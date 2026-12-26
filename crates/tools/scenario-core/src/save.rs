@@ -8,7 +8,7 @@
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
 use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
-use crate::scenario::{Changes, Scenario};
+use crate::scenario::{Changes, GeometryChanges, Scenario};
 use crate::{Error, Result};
 use map::Map;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
@@ -329,11 +329,22 @@ pub struct PreviewSnapshot {
 
 impl PreviewSnapshot {
     pub fn new(scenario: &Scenario) -> Self {
+        Self::of(scenario, scenario.changes())
+    }
+
+    /// A copy only to look at, with the Modeling and Textures tools' edits
+    /// as they stand in place of the ones last handed to the save. The
+    /// scenario keeps its own.
+    pub fn showing(scenario: &Scenario, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Self {
+        Self::of(scenario, scenario.changes_with(geometry, bitmap))
+    }
+
+    fn of(scenario: &Scenario, changes: Changes) -> Self {
         Self {
             tag: scenario.tag,
             address: scenario.address,
             size: scenario.size,
-            changes: scenario.changes(),
+            changes,
             area_record: scenario.area_record(),
         }
     }

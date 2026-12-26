@@ -113,9 +113,13 @@ struct NativePlan {
 
 #[cfg(feature = "native-preview")]
 impl Doc {
+    fn is_custom(&self) -> bool {
+        self.package.is_some() || (self.derived && !self.imported)
+    }
+
     fn lighting_origin(&self) -> level_light::relight::MapOrigin {
         use level_light::relight::MapOrigin;
-        if self.package.is_some() || (self.derived && !self.imported) {
+        if self.is_custom() {
             MapOrigin::Custom
         } else {
             MapOrigin::Shipped
@@ -632,6 +636,13 @@ impl Session {
         Ok(())
     }
 
+    /// Whether the open map is lit by our own bakes: a new map or a
+    /// package's, and never a shipped level.
+    #[cfg(feature = "native-preview")]
+    pub fn is_custom(&self) -> bool {
+        self.doc.as_ref().is_some_and(Doc::is_custom)
+    }
+
     /// Whether the open map is a new map (no disc base).
     pub fn is_derived(&self) -> bool {
         self.doc.as_ref().is_some_and(|d| d.derived)
@@ -854,6 +865,11 @@ impl Session {
     /// Selection alone leaves the cached placement forms valid.
     pub fn placement_rev(&self) -> u64 {
         self.placement_rev
+    }
+    /// Revision of the open map's writes a renderer reads
+    /// ([`Scenario::art_rev`]): from 0 when a map opens.
+    pub fn art_rev(&self) -> u64 {
+        self.doc.as_ref().map_or(0, |d| d.scenario.art_rev())
     }
 
     fn refresh_markers(&mut self) {

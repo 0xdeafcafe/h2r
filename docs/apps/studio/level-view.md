@@ -1,7 +1,7 @@
 # The level without the game
 
-Status: Partly built. Slices 1 and 2 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/apps/level-view` (`level.rs` reads the level, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Status: Partly built. Slices 1, 2 and 4 are built; what is not is marked **Design** in [the slices](#slices).
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/apps/level-view` (`level.rs` reads the level, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
 Opening a level starts two processes. `level-view` has the renderer and no
@@ -16,7 +16,7 @@ behind it at low priority and is needed for Play. The rule that must hold:
           ┌───────────────────────────────────────────────────────────┐
  Studio ──┤                                                           │
    │      └─> level-view   native-render + level-frame                │  no simulation
-   │            level.open, level.look, level.place                   │  no guest, no game crate
+   │            level.open, level.look, level.place, level.image      │  no guest, no game crate
    │                                                                  │
    └────────> h2           lifted game + native-render  <─────────────┘  needed for Play
 ```
@@ -70,9 +70,9 @@ the picture; Escape closes it. The Cinematics stage and a popped-out Game
 window show the game's picture only.
 
 The game's picture takes over at rest because it has what the renderer
-alone lacks: [the gaps](#what-the-renderer-alone-does-not-draw) and tag
-edits. When slices 3 to 5 have closed those, `level-view` stays on show
-until Play and comes back on Edit (**Design**).
+alone lacks: [the gaps](#what-the-renderer-alone-does-not-draw). When
+slices 3 and 5 have closed those, `level-view` stays on show until Play and
+comes back on Edit (**Design**).
 
 ### The handover
 
@@ -116,7 +116,25 @@ at normal priority: they do not let a process raise it again.
 | Moving, adding, removing a placement | `level.place`: the whole list, newest wins | the live link, as today |
 | Time of day, sun, clouds, Lighting look | `level.look` | `render.*`, as today |
 | Layers | `level.look` | the viewport's own |
-| Tag fields, bitmaps, geometry, undo of them | **Design**: the play copy the game takes is opened again (`level.open`) | the mount or the reload |
+| A paint stroke | `level.image`: the first image's pixels, in the next frame | `pair.preview` |
+| Tag fields, BSP data, geometry, a bitmap's other images, size or format, undo of them | an edited copy of the level, read again (`level.open {keep}`) | the mount or the reload |
+
+An edited copy is written when nothing has changed for 300 ms, no stroke is
+down and the process has read the copy before it. It holds the level with
+every edit made so far, saved or not, and leaves the document's own state
+alone (`PreviewSnapshot::showing`). While the process reads it, the last
+picture stays, with the camera, the placements and the painted images.
+
+The World shows the level without waiting for edits made before its first
+picture; they follow in the first copy.
+
+`game.status` `level_view.edits` says whether the picture has the edits:
+
+| `state` | Means |
+|---|---|
+| `shown` | it has all of them |
+| `waiting` | a copy is due, being written or being read |
+| `failed` | `why` says why the copy was refused, not written or not read. The picture is the one before, and the next edit tries again |
 
 ### What the renderer alone does not draw
 
@@ -178,8 +196,9 @@ and answers one JSON-RPC line per request.
 
 | Method | Does |
 |---|---|
-| `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial` |
-| `level.status` | the level, `opening` (what is being read), `ready` or `failed` with the reason, frames drawn, whether the picture has settled, the gaps |
+| `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial`. `keep` reads the open level again from an edited copy: its picture, camera, placements and images stay, for good if the copy does not read. `custom` marks a map people made, whose lighting is baked |
+| `level.status` | the level, `opening` (what is being read), `ready` or `failed` with the reason, frames drawn, whether the picture has settled, the gaps; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without |
+| `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
@@ -195,7 +214,7 @@ and answers one JSON-RPC line per request.
 | 1 | The process: opens a level, draws it, publishes the picture | Built |
 | 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Built |
 | 3 | `HostSky` and `HostObjects` in a crate below `game-core` | Design |
-| 4 | Tag, bitmap and geometry edits reach the process | Design |
+| 4 | Tag, bitmap and geometry edits reach the process | Built |
 | 5 | The process draws in Edit whether or not a game is at rest; the comparison | Design |
 | 6 | `game.rebuild {target: "renderer"}` | Design |
 
@@ -213,6 +232,12 @@ and answers one JSON-RPC line per request.
   written to a file in a temporary folder that goes with the process.
 - A Halo 1 map read from its source has no Halo 2 map for the process and
   keeps its card.
+- An edited copy costs a whole read of the level, and the process holds two
+  copies of the level until it is read. Its bitmaps are encoded on Studio's
+  own thread, as a save encodes them.
+- Edits a save refuses are refused in a copy too, with the same reason.
+- `level.image` paints the world's surfaces. A bitmap only objects use is
+  shown by a copy.
 
 ## Not verified
 
@@ -220,6 +245,7 @@ and answers one JSON-RPC line per request.
   game starting behind it.
 - How much longer a game takes to boot in the background state.
 - The memory both processes hold with one level open.
+- The time from an edit to its picture.
 
 ## Related
 

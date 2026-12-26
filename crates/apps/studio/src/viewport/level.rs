@@ -447,7 +447,6 @@ impl SkyLayer {
     }
 }
 
-
 /// What the game's renderer draws nothing of in `look`, nothing standing
 /// in: each BSP the game's world cannot draw (`bsp_gaps`, in the Game
 /// look). The sky model's and the objects' are their own

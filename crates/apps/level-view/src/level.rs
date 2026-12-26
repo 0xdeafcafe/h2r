@@ -11,6 +11,7 @@
 //!                                     Frame (own texture, alpha 1)
 //! ```
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 
@@ -27,14 +28,13 @@ use scenario_edit::session::{BakeRoots, ReadStage, read_map};
 use scenario_edit::{MapSource, Session};
 
 use crate::picture::Frame;
-use crate::state::{Pose, Shared, Wanted};
+use crate::state::{Image, Pose, Shared, Wanted};
 use crate::wire::{OpenParams, State};
 
 /// The clip planes of a pose's picture, the ones Studio unprojects a pick
 /// with (`studio::play::camera`).
 pub const NEAR: f32 = 0.05;
 pub const FAR: f32 = 4000.0;
-
 
 /// A level read and uploaded, ready to draw.
 struct Loaded {
@@ -56,9 +56,16 @@ pub struct Level {
     ctx: gfx::GfxContext,
     shared: Arc<Shared>,
     picture: LevelPicture,
+    /// The open last followed, and the one its level began with
+    /// (`Wanted::base`).
     serial: u64,
+    base: u64,
     reading: Option<mpsc::Receiver<Result<Loaded, String>>>,
     loaded: Option<Loaded>,
+    /// The open `loaded` was read for.
+    shown: u64,
+    /// The images drawn into `loaded`'s textures, and how many took each.
+    painted: HashMap<u32, (Arc<Image>, usize)>,
     /// The placements [`NativeObjects::place`] was last given.
     placed: Option<Arc<Vec<Marker>>>,
     drawn: u64,
@@ -73,8 +80,11 @@ impl Level {
             shared,
             picture: LevelPicture::default(),
             serial: 0,
+            base: 0,
             reading: None,
             loaded: None,
+            shown: 0,
+            painted: HashMap::new(),
             placed: None,
             drawn: 0,
             target: None,
@@ -82,13 +92,15 @@ impl Level {
     }
 
     /// Follows `wanted` to its level: the last one is let go before the
-    /// new one is read. Returns true when a level became ready to draw.
+    /// new one is read, and the same one read again is drawn until then.
+    /// Returns true when a level became ready to draw.
     pub fn follow(&mut self, wanted: &Wanted) -> bool {
         if wanted.serial != self.serial {
             self.serial = wanted.serial;
-            self.loaded = None;
-            self.picture.level_changed();
-            self.placed = None;
+            if wanted.base != self.base {
+                self.base = wanted.base;
+                self.drop_loaded();
+            }
             self.reading = wanted.open.clone().map(|open| {
                 read(
                     self.ctx.clone(),
@@ -117,13 +129,20 @@ impl Level {
                     s.stage = None;
                     s.gaps = gaps;
                 });
+                self.drop_loaded();
                 self.loaded = Some(loaded);
+                self.shown = self.serial;
                 true
             }
             Err(why) => {
                 eprintln!("level-view: {why}");
+                let state = if self.is_ready() {
+                    State::Ready
+                } else {
+                    State::Failed
+                };
                 self.shared.say(self.serial, |s| {
-                    s.state = State::Failed;
+                    s.state = state;
                     s.stage = None;
                     s.why = Some(why);
                 });
@@ -132,8 +151,63 @@ impl Level {
         }
     }
 
+    fn drop_loaded(&mut self) {
+        self.loaded = None;
+        self.picture.level_changed();
+        self.placed = None;
+        self.painted.clear();
+    }
+
+    /// Draws each new image into the textures of the level's worlds made
+    /// from its bitmap, and tells the client which none took.
+    pub fn paint(&mut self, wanted: &Wanted) {
+        let Some(loaded) = &self.loaded else { return };
+        let images = &wanted.images;
+        let mut changed = self.painted.len();
+        self.painted.retain(|tag, _| images.contains_key(tag));
+        changed -= self.painted.len();
+        for (&tag, image) in images.iter() {
+            if self
+                .painted
+                .get(&tag)
+                .is_some_and(|(drawn, _)| Arc::ptr_eq(drawn, image))
+            {
+                continue;
+            }
+            let written: usize = lock(&loaded.worlds)
+                .iter()
+                .map(|w| {
+                    w.repaint_base(
+                        &self.ctx.queue,
+                        map::TagId(tag),
+                        image.width,
+                        image.height,
+                        &image.rgba,
+                    )
+                })
+                .sum();
+            self.painted.insert(tag, (Arc::clone(image), written));
+            changed += 1;
+        }
+        if changed > 0 {
+            let mut undrawn: Vec<u32> = self
+                .painted
+                .iter()
+                .filter(|(_, (_, written))| *written == 0)
+                .map(|(tag, _)| *tag)
+                .collect();
+            undrawn.sort_unstable();
+            self.shared.say(self.serial, |s| s.undrawn = undrawn);
+        }
+    }
+
     pub fn is_ready(&self) -> bool {
         self.loaded.is_some()
+    }
+
+    /// The open the picture is of, once there is one.
+    pub fn shown(&self) -> Option<u64> {
+        self.is_ready().then_some(self.shown)
     }
 
     pub fn is_reading(&self) -> bool {
@@ -158,6 +232,15 @@ impl Level {
             if let Some(objects) = lock(&loaded.objects).as_mut() {
                 objects.place(&loaded.models, placements.iter(), &[]);
             }
+            let unread: std::collections::BTreeSet<u32> = placements
+                .iter()
+                .filter_map(|m| m.object)
+                .filter(|&o| o != map::TagId::NULL && !loaded.models.has_read(o))
+                .map(|o| o.0)
+                .collect();
+            self.shared.say(self.serial, |s| {
+                s.unread = unread.into_iter().collect();
+            });
             self.placed = Some(Arc::clone(placements));
         }
         let camera = match wanted.pose {
@@ -177,7 +260,7 @@ impl Level {
         self.drawn += 1;
         Some(Frame {
             seq: self.drawn,
-            serial: self.serial,
+            serial: self.shown,
             texture,
             size: hosted.size,
             camera: PictureCamera {
@@ -257,7 +340,6 @@ pub fn pose_camera(pose: &Pose, size: (u32, u32)) -> frame_types::RenderCamera {
     }
 }
 
-
 /// Reads and uploads open `serial` on a thread of its own. A newer open
 /// stops it at its next stage.
 fn read(
@@ -331,7 +413,11 @@ fn load(
         },
     )
     .map_err(|e| e.to_string())?;
-    session.install(map);
+    if open.custom {
+        session.install_custom(map);
+    } else {
+        session.install(map);
+    }
 
     shared.say(serial, |s| {
         s.stage = Some("the world's textures and light".into())

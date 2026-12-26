@@ -328,6 +328,16 @@ impl Session {
         self.refresh_markers();
     }
 
+    /// [`Session::install`] for a map another session calls custom
+    /// ([`Session::is_custom`]), read from that session's file: it is lit
+    /// by our bakes. It is only drawn: a save would not know its base.
+    pub fn install_custom(&mut self, read: ReadMap) {
+        self.install(read);
+        if let Some(doc) = self.doc.as_mut() {
+            doc.derived = true;
+        }
+    }
+
     /// Make a map read for a package (`package` its directory, `id` its
     /// `MapId`, `label` its name) the open map, as
     /// [`Session::open_package`] leaves it.

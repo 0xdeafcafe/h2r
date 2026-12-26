@@ -85,7 +85,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
     let mut settling = Settling::default();
     let mut frame: Option<Frame> = None;
     let mut captures: Vec<(Capture, Instant)> = Vec::new();
-    let (mut rev, mut serial, mut drawn) = (0, 0, 0);
+    let (mut rev, mut base, mut drawn) = (0, 0, 0);
     let mut said: Option<String> = None;
     let mut until: Option<Instant> = None;
     loop {
@@ -99,9 +99,9 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
             rev = wanted.rev;
             settling.change(now);
         }
-        if wanted.serial != serial {
+        if wanted.base != base {
             // The last level's picture is not the new one's.
-            serial = wanted.serial;
+            base = wanted.base;
             (frame, drawn) = (None, 0);
             answer(&mut captures, || {
                 Err(RpcError::new(
@@ -114,6 +114,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         if level.follow(&wanted) {
             settling.change(now);
         }
+        level.paint(&wanted);
 
         let readers = pictures.readers(now);
         if level.is_ready()
@@ -126,9 +127,11 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
                 drawn += 1;
             }
         }
-        let settled = level.is_ready() && settling.is_settled();
-        shared.say(serial, |s| {
+        // A level being read again is about to change its picture.
+        let settled = level.is_ready() && !level.is_reading() && settling.is_settled();
+        shared.say(wanted.serial, |s| {
             s.settled = settled;
+            s.shown = level.shown();
             s.size = [wanted.size.0, wanted.size.1];
             s.frames = drawn;
         });

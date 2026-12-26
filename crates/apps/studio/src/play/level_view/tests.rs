@@ -14,6 +14,8 @@ fn job(name: &str) -> Job {
             shared: None,
             discs: Vec::new(),
             bakes: None,
+            custom: false,
+            keep: false,
         },
         bytes: None,
     }
@@ -34,6 +36,41 @@ fn the_newest_of_each_thing_waits_and_an_open_drops_the_last_levels() {
     wanted.merge(Wanted { pose: Some(json!(2)), ..Default::default() });
     assert!(wanted.open.as_ref().is_some_and(|(world, _)| *world == 2), "a pose leaves the open");
     assert!(wanted.any());
+}
+
+/// The open level's edited copy leaves what waits for the level.
+#[test]
+fn an_edited_copy_keeps_the_levels_camera_placements_and_images() {
+    let mut copy = job("lockout");
+    copy.params.keep = true;
+    let painting = |shade| Some(Painting { width: 1, height: 1, rgba: vec![shade; 4] });
+    let mut wanted = Wanted {
+        place: Some((1, Vec::new())),
+        pose: Some(json!(1)),
+        images: BTreeMap::from([(5, painting(1)), (6, painting(1))]),
+        ..Default::default()
+    };
+    wanted.merge(Wanted { open: Some((1, copy)), images: BTreeMap::from([(5, painting(2)), (6, None)]), ..Default::default() });
+    assert!(wanted.place.is_some() && wanted.pose.is_some());
+    assert_eq!(wanted.images[&5].as_ref().unwrap().rgba, [2; 4]);
+    assert!(wanted.images[&6].is_none(), "it is let go");
+    wanted.merge(Wanted { open: Some((2, job("warlock"))), ..Default::default() });
+    assert!(wanted.place.is_none() && wanted.images.is_empty());
+}
+
+/// A picture of the level stays its picture through its edited copies.
+#[test]
+fn an_edited_copy_is_the_same_level() {
+    let mut view = LevelView::default();
+    view.said.opened = Some((3, Ok(Opens { first: 4, last: 6 })));
+    assert_eq!(view.opens(3), Some(Opens { first: 4, last: 6 }));
+    assert_eq!(view.opens(2), None);
+    view.said.status = Status { serial: 5, state: State::Ready, ..Default::default() };
+    assert!(view.reading(3), "the newest copy is not read");
+    view.said.status = Status { serial: 6, state: State::Ready, why: Some("no".into()), ..Default::default() };
+    assert!(!view.reading(3));
+    assert_eq!(view.edits_json(3), json!({"state": "failed", "why": "no"}));
+    assert_eq!(view.failure(), None, "the picture before them stands");
 }
 
 #[test]

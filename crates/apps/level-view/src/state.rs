@@ -2,14 +2,15 @@
 //! state the socket's threads and the draw loop share. A newer value takes
 //! the place of an older one that was not drawn yet.
 
-use std::sync::{Condvar, Mutex, MutexGuard, mpsc};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
 use scenario_edit::geometry::Marker;
 
-use crate::wire::{LevelLook, OpenParams, PlaceParams, State, Status};
+use crate::wire::{ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, State, Status};
 
 /// The picture's size before a client gives one.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -27,14 +28,57 @@ pub struct Pose {
     pub fov: f32,
 }
 
+/// The largest side of a `level.image`, the renderer's own limit.
+const MAX_IMAGE: u32 = 8192;
+
+/// A bitmap's image 0 as a client paints it.
+#[derive(Debug)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Image {
+    fn read(pixels: &Pixels) -> Result<Self, String> {
+        let Pixels {
+            width,
+            height,
+            file,
+        } = pixels;
+        if ![width, height].iter().all(|s| (1..=MAX_IMAGE).contains(*s)) {
+            return Err(format!("an image of {width}x{height}"));
+        }
+        let rgba = std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
+        let want = *width as usize * *height as usize * 4;
+        if rgba.len() != want {
+            return Err(format!(
+                "{} has {} bytes, and {width}x{height} pixels are {want}",
+                file.display(),
+                rgba.len()
+            ));
+        }
+        Ok(Self {
+            width: *width,
+            height: *height,
+            rgba,
+        })
+    }
+}
+
 /// The newest value of each thing asked for.
 #[derive(Clone, Debug)]
 pub struct Wanted {
     pub serial: u64,
+    /// The open that began this level: `serial`, or an earlier one when the
+    /// opens since kept its picture (`OpenParams::keep`).
+    pub base: u64,
     pub open: Option<OpenParams>,
     pub look: LevelLook,
-    /// The placements of open `serial`, once a client gave them.
-    pub placements: Option<std::sync::Arc<Vec<Marker>>>,
+    /// The placements of the level, once a client gave them.
+    pub placements: Option<Arc<Vec<Marker>>>,
+    /// The level's bitmaps being painted, by tag.
+    pub images: Arc<BTreeMap<u32, Arc<Image>>>,
     /// None draws from the level's opening camera.
     pub pose: Option<Pose>,
     pub size: (u32, u32),
@@ -68,9 +112,11 @@ impl Default for Shared {
             inner: Mutex::new(Inner {
                 wanted: Wanted {
                     serial: 0,
+                    base: 0,
                     open: None,
                     look: LevelLook::default(),
                     placements: None,
+                    images: Arc::default(),
                     pose: None,
                     size: DEFAULT_SIZE,
                     rev: 0,
@@ -117,32 +163,79 @@ impl Shared {
     }
 
     /// `level.open`: this level in place of any other. Its placements and
-    /// its camera are its own until a client gives them.
+    /// its camera are its own until a client gives them. With `keep` it is
+    /// the open level read again, and everything given for it stays.
     pub fn open(&self, params: OpenParams) -> Result<u64, RpcError> {
         if params.name.is_empty() {
             return Err(invalid("name is empty"));
         }
-        Ok(self.change(|inner| {
-            let w = &mut inner.wanted;
+        let mut inner = self.lock();
+        let Inner {
+            wanted: w, status, ..
+        } = &mut *inner;
+        if params.keep {
+            if w.open.as_ref().is_none_or(|open| open.name != params.name) {
+                return Err(invalid(format!(
+                    "{} is not the open level: open it without keep",
+                    params.name
+                )));
+            }
             w.serial += 1;
+            status.serial = w.serial;
+            status.state = State::Opening;
+            (status.stage, status.why) = (None, None);
+        } else {
+            w.serial += 1;
+            w.base = w.serial;
             w.placements = None;
+            w.images = Arc::default();
             w.pose = None;
-            inner.opened = Instant::now();
-            inner.status = Status {
+            *status = Status {
                 serial: w.serial,
                 name: Some(params.name.clone()),
                 state: State::Opening,
                 size: [w.size.0, w.size.1],
                 ..Status::default()
             };
-            w.open = Some(params);
-            w.serial
-        }))
+        }
+        w.open = Some(params);
+        w.rev += 1;
+        let serial = w.serial;
+        inner.opened = Instant::now();
+        drop(inner);
+        self.changed.notify_all();
+        Ok(serial)
     }
 
     pub fn look(&self, look: LevelLook) -> Result<(), RpcError> {
         look.check().map_err(invalid)?;
         self.change(|inner| inner.wanted.look = look);
+        Ok(())
+    }
+
+    /// `level.image`: refused, as the placements are, for another open.
+    pub fn image(&self, params: &ImageParams) -> Result<(), RpcError> {
+        let image = params
+            .pixels
+            .as_ref()
+            .map(Image::read)
+            .transpose()
+            .map_err(invalid)?;
+        let mut inner = self.lock();
+        if params.serial != inner.wanted.serial {
+            return Err(invalid(format!(
+                "the image is of open {}, and open {} is the level",
+                params.serial, inner.wanted.serial
+            )));
+        }
+        let images = Arc::make_mut(&mut inner.wanted.images);
+        match image {
+            Some(image) => images.insert(params.tag, Arc::new(image)),
+            None => images.remove(&params.tag),
+        };
+        inner.wanted.rev += 1;
+        drop(inner);
+        self.changed.notify_all();
         Ok(())
     }
 
@@ -163,7 +256,7 @@ impl Shared {
                 params.serial, inner.wanted.serial
             )));
         }
-        inner.wanted.placements = Some(std::sync::Arc::new(markers));
+        inner.wanted.placements = Some(Arc::new(markers));
         inner.wanted.rev += 1;
         drop(inner);
         self.changed.notify_all();
@@ -307,7 +400,71 @@ mod tests {
             shared: None,
             discs: Vec::new(),
             bakes: None,
+            custom: false,
+            keep: false,
         }
+    }
+
+    /// The open level's edited copy keeps all that was given for it, and
+    /// only its own.
+    #[test]
+    fn a_level_read_again_keeps_its_camera_placements_and_images() {
+        let s = Shared::default();
+        let again = |name| OpenParams {
+            keep: true,
+            ..open(name)
+        };
+        assert!(s.open(again("first")).is_err(), "no level is open");
+        s.open(open("first")).unwrap();
+        s.view(&ViewParams {
+            eye: Some([1.0; 3]),
+            yaw: Some(0.0),
+            pitch: Some(0.0),
+            fov: Some(60.0),
+            reset: false,
+        })
+        .unwrap();
+        s.place(PlaceParams {
+            serial: 1,
+            placements: Vec::new(),
+        })
+        .unwrap();
+        let file =
+            std::env::temp_dir().join(format!("level-view-image-{}.rgba", std::process::id()));
+        std::fs::write(&file, [7; 8]).unwrap();
+        let image = |serial, width, file: Option<&std::path::Path>| ImageParams {
+            serial,
+            tag: 9,
+            pixels: file.map(|file| Pixels {
+                width,
+                height: 1,
+                file: file.to_owned(),
+            }),
+        };
+        assert!(s.image(&image(1, 3, Some(&file))).is_err(), "12 bytes");
+        assert!(s.image(&image(1, 0, Some(&file))).is_err());
+        s.image(&image(1, 2, Some(&file))).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        s.say(1, |st| {
+            st.state = State::Ready;
+            st.frames = 4;
+        });
+
+        assert!(s.open(again("second")).is_err(), "another level's name");
+        assert_eq!(s.open(again("first")), Ok(2));
+        let w = s.wait(0, None).wanted;
+        assert_eq!((w.serial, w.base), (2, 1));
+        assert!(w.pose.is_some() && w.placements.is_some());
+        assert_eq!(w.images[&9].rgba, [7; 8]);
+        let st = s.status();
+        assert_eq!((st.serial, st.state, st.frames), (2, State::Opening, 4));
+        assert!(s.image(&image(1, 2, None)).is_err(), "of the open before");
+        s.image(&image(2, 2, None)).unwrap();
+        assert!(s.wait(0, None).wanted.images.is_empty());
+
+        assert_eq!(s.open(open("first")), Ok(3));
+        let w = s.wait(0, None).wanted;
+        assert_eq!((w.base, w.pose, w.placements.is_none()), (3, None, true));
     }
 
     #[test]

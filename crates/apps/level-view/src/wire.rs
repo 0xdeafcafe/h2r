@@ -16,6 +16,8 @@ pub mod method {
     pub const LOOK: &str = "level.look";
     /// The placements to draw, all of them.
     pub const PLACE: &str = "level.place";
+    /// A bitmap's pixels as they are being painted, or none any more.
+    pub const IMAGE: &str = "level.image";
 
     /// Every method the process answers.
     pub const ALL: &[&str] = &[
@@ -23,6 +25,7 @@ pub mod method {
         STATUS,
         LOOK,
         PLACE,
+        IMAGE,
         agent_proto::method::STATUS,
         agent_proto::method::METHODS,
         agent_proto::picture::OPEN,
@@ -57,6 +60,15 @@ pub struct OpenParams {
     /// Where the level's light bakes are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bakes: Option<Bakes>,
+    /// The level is a custom one, lit by our bakes
+    /// (`scenario_edit::Session::is_custom`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom: bool,
+    /// The open level again, from a file with its edits: the picture,
+    /// camera, placements and images stay until it is read, and stay for
+    /// good when it does not read. Refused for a level of another name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep: bool,
 }
 
 /// A level's image in the tag store.
@@ -102,13 +114,18 @@ pub struct Status {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub state: State,
+    /// The open the picture is of: an earlier one than `serial` while the
+    /// level is read again (`keep`), and after that failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown: Option<u64>,
     /// What is being read, while it opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
-    /// Why the level failed to open.
+    /// Why the level failed to open, or, when it is `ready`, why it was not
+    /// read again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
-    /// Frames of this open drawn.
+    /// Frames of this level drawn.
     pub frames: u64,
     /// Nothing is compiling and the last change has been drawn.
     pub settled: bool,
@@ -117,8 +134,14 @@ pub struct Status {
     /// What this process does not draw of the level, each with its cause.
     #[serde(default)]
     pub gaps: Vec<String>,
+    /// The bitmaps of `level.image` that no texture of the level took: only
+    /// a copy of the level with their pixels shows them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undrawn: Vec<u32>,
+    /// The placed object tags whose models were not read with the level.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<u32>,
 }
-
 
 /// One placed object (`scenario_edit::geometry::Marker`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -142,6 +165,30 @@ pub struct PlaceParams {
     /// The open these placements are of; refused for another.
     pub serial: u64,
     pub placements: Vec<Placement>,
+}
+
+/// `level.image`'s params.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageParams {
+    /// The open the bitmap is of; refused for another.
+    pub serial: u64,
+    /// The `bitm` tag. The pixels are its image 0's.
+    pub tag: u32,
+    /// Without it the tag's pixels are let go: the next read of the level
+    /// draws its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixels: Option<Pixels>,
+}
+
+/// Pixels in a file, read before the call is answered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    /// `width * height` pixels, four bytes each: red, green, blue, alpha.
+    pub file: PathBuf,
 }
 
 impl Placement {
@@ -184,7 +231,6 @@ impl Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn a_placement_crosses_the_wire_whole() {

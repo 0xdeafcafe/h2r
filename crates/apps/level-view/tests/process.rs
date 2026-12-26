@@ -70,6 +70,10 @@ fn start(name: &str) -> Option<(Process, Client)> {
 }
 
 fn open(client: &mut Client, map: &Path) -> u64 {
+    open_as(client, map, false)
+}
+
+fn open_as(client: &mut Client, map: &Path, keep: bool) -> u64 {
     let params = OpenParams {
         name: "fixture".into(),
         map: map.to_owned(),
@@ -78,6 +82,8 @@ fn open(client: &mut Client, map: &Path) -> u64 {
         shared: None,
         discs: Vec::new(),
         bakes: None,
+        custom: false,
+        keep,
     };
     let opened = client.call(method::OPEN, json!(params)).unwrap();
     serde_json::from_value::<wire::Opened>(opened)
@@ -238,6 +244,69 @@ fn a_newer_level_replaces_one_that_does_not_open() {
     client
         .call(method::PLACE, json!({"serial": second, "placements": []}))
         .unwrap();
+}
+
+/// An edit's copy of the level replaces the picture once it is read, and
+/// one that does not read leaves the picture there.
+#[test]
+fn a_level_read_again_keeps_its_picture_until_the_new_one() {
+    let Some((process, mut client)) = start("again") else {
+        return;
+    };
+    let map = process.dir.join("fixture.map");
+    std::fs::write(&map, scenario_edit::fixture::fixture_with_textured_bsp()).unwrap();
+    client
+        .call(
+            agent_proto::host_window::method::RESIZE,
+            json!({"width": 160, "height": 100}),
+        )
+        .unwrap();
+    client.call(method::LOOK, json!({"view": "flat"})).unwrap();
+    let first = open(&mut client, &map);
+    client
+        .call(agent_proto_render::method::RENDER_VIEW, over_the_floor())
+        .unwrap();
+    let opened: Opened = serde_json::from_value(
+        client
+            .call(picture::OPEN, json!({"transport": "ring", "width": 160}))
+            .unwrap(),
+    )
+    .unwrap();
+    let ring = Ring::open(opened.path.as_deref().unwrap()).unwrap();
+    let mut pixels = Vec::new();
+    let frame = wait_for("frame", || ring.read_newest(&mut pixels));
+    assert_eq!(frame.tick, Some(first));
+
+    let broken = open_as(&mut client, &process.dir.join("missing.map"), true);
+    let kept = wait_for("the failed read", || {
+        Some(status(&mut client)).filter(|s| s.serial == broken && s.why.is_some())
+    });
+    assert_eq!((kept.state, kept.shown), (State::Ready, Some(first)));
+
+    // An image of no bitmap of the level: held, and said to be undrawn.
+    let file = process.dir.join("image.rgba");
+    std::fs::write(&file, [255; 16]).unwrap();
+    let image = json!({"width": 2, "height": 2, "file": &file});
+    client
+        .call(
+            method::IMAGE,
+            json!({"serial": broken, "tag": 1, "pixels": image}),
+        )
+        .unwrap();
+    wait_for("the undrawn image", || {
+        (status(&mut client).undrawn == [1]).then_some(())
+    });
+
+    let copy = process.dir.join("copy.map");
+    std::fs::copy(&map, &copy).unwrap();
+    let again = open_as(&mut client, &copy, true);
+    wait_for("the new picture", || {
+        ring.read_newest(&mut pixels)
+            .filter(|f| f.tick == Some(again))
+    });
+    let shown = status(&mut client);
+    assert_eq!((shown.state, shown.why), (State::Ready, None));
+    assert_eq!(shown.undrawn, [1], "it is still held");
 }
 
 #[test]
