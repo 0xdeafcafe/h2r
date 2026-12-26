@@ -11,7 +11,8 @@ use studio_proto::{code, method as m};
 
 use crate::api::{Api, Reply};
 use crate::app::model_view::Shading;
-use crate::app::tag_tests;
+use crate::app::{tag_api, tag_tests};
+use tags::defs::{self, Defs, Record, Val};
 
 const BIPED: &str = r"bipd:invented\stickman";
 const GRAPH: &str = r"jmad:invented\stickman";
@@ -328,4 +329,244 @@ fn port_maps_nodes_by_name_and_makes_a_clip_the_player_lists() {
         code_of(api.call(&mut app, m::ANIM_PORT, json!({"from": GRAPH, "to": GRAPH, "animations": []}))),
         code::REFUSED
     );
+}
+
+/// An `hlmt` record of the definitions' blank `path` element with `fields`.
+fn element(path: &str, fields: &[(&str, Val)]) -> Record {
+    let d = Defs::builtin().group(map::FourCC(*b"hlmt")).unwrap();
+    let mut r = defs::default_record(d.child(path).unwrap());
+    for (name, value) in fields {
+        r.set(name, value.clone()).unwrap();
+    }
+    r
+}
+
+/// Region `one` drawn as `base` three times in four, `torso` when it is
+/// destroyed, else as `torso`; a hull that breaks in two steps, and a head
+/// that is broken only by the whole object.
+fn random_and_breakable(r: &mut Record) {
+    let states = "variants.regions.permutations.states";
+    let base = element(
+        "variants.regions.permutations",
+        &[
+            ("permutation", Val::text("base")),
+            ("probability", Val::Float(0.75)),
+            (
+                "states",
+                Val::Block(vec![element(states, &[("permutation_name", Val::text("torso")), ("state", Val::Enum(4))])]),
+            ),
+        ],
+    );
+    let torso = element(
+        "variants.regions.permutations",
+        &[
+            ("permutation", Val::text("torso")),
+            ("runtime_model_permutation_index", Val::Int(1)),
+            ("probability", Val::Float(0.25)),
+        ],
+    );
+    r.set("variants[0].regions[0].permutations", Val::Block(vec![base, torso])).unwrap();
+    let section = "new_damage_info.damage_sections";
+    let step = |left: f32, state: u32, flags: u32| {
+        element(
+            "new_damage_info.damage_sections.instant_responses",
+            &[
+                ("damage_threshold", Val::Float(left)),
+                ("region", Val::text("one")),
+                ("new_state", Val::Enum(state)),
+                ("flags", Val::Flags(flags)),
+            ],
+        )
+    };
+    let hull = element(
+        section,
+        &[
+            ("name", Val::text("hull")),
+            ("vitality_percentage", Val::Float(0.5)),
+            ("instant_responses", Val::Block(vec![step(0.5, 2, 0), step(0.0, 4, 1)])),
+        ],
+    );
+    let head = element(
+        section,
+        &[("name", Val::text("head")), ("instant_responses", Val::Block(vec![step(0.0, 4, 0)]))],
+    );
+    let info = element(
+        "new_damage_info",
+        &[("maximum_vitality", Val::Float(200.0)), ("damage_sections", Val::Block(vec![hull, head]))],
+    );
+    r.set("new_damage_info", Val::Block(vec![info])).unwrap();
+}
+
+fn open_shaped(t: &Temp, shape: &dyn Fn(&mut Record)) -> (crate::App, Api) {
+    let map = super::tests::anim_map_shaped(true, true, shape);
+    let (app, ..) = tag_tests::app_with_registry(&t.0, map, tags::registry::Registry::builtin());
+    (app, Api::new())
+}
+
+fn change(api: &mut Api, app: &mut crate::App, what: Value) -> Value {
+    let mut params = what;
+    params["tag"] = json!(BIPED);
+    call(api, app, m::MODEL_SETUP_SET, params)
+}
+
+/// Region `one`'s choices in variant `v`: name and probability.
+fn choices(setup: &Value, v: usize) -> Vec<(String, f64)> {
+    setup["variants"][v]["regions"][0]["permutations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["name"].as_str().unwrap().to_owned(), p["probability"].as_f64().unwrap()))
+        .collect()
+}
+
+fn pair(name: &str, probability: f64) -> (String, f64) {
+    (name.to_owned(), probability)
+}
+
+#[test]
+fn save_keeps_the_choices_it_does_not_draw_and_their_damage_states() {
+    let t = Temp::new("keep-choices");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    let was = [pair("base", 0.75), pair("torso", 0.25)];
+    assert_eq!(choices(&setup(&mut api, &mut app), 0), was);
+    change(&mut api, &mut app, json!({"pick": {"region": "one", "permutation": "torso"}}));
+    let saved = change(&mut api, &mut app, json!({"save": 0}));
+    assert_eq!(choices(&saved["setup"], 0), [pair("base", 0.0), pair("torso", 1.0)]);
+    assert_eq!(saved["setup"]["regions"][0]["picked"], "torso");
+    assert!(saved["said"].as_str().unwrap().contains("other choice stays"), "{}", saved["said"]);
+    let damage = call(&mut api, &mut app, m::MODEL_DAMAGE_READ, json!({"tag": BIPED}));
+    let looks = &damage["variant"]["regions"][0]["choices"];
+    assert_eq!(looks[0]["states"][0]["permutation"], "torso", "the kept choice still breaks as it did");
+    // One undo step gives the chances back.
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "tags"}));
+    assert_eq!(choices(&setup(&mut api, &mut app), 0), was);
+}
+
+#[test]
+fn save_with_nothing_picked_leaves_the_random_choices_alone() {
+    let t = Temp::new("save-nothing");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    let saved = change(&mut api, &mut app, json!({"save": 0}));
+    assert!(saved["said"].as_str().unwrap().contains("nothing is picked"), "{}", saved["said"]);
+    assert_eq!(choices(&saved["setup"], 0), [pair("base", 0.75), pair("torso", 0.25)]);
+    let hlmt = tag_api::lookup(&app.tags, &json!("hlmt")).unwrap();
+    assert!(!app.tags.is_changed(hlmt));
+}
+
+#[test]
+fn a_saved_pick_is_the_place_the_game_draws_by() {
+    let t = Temp::new("pick-place");
+    let (mut app, mut api) = open(&t);
+    let place = |app: &crate::App| {
+        let hlmt = tag_api::lookup(&app.tags, &json!("hlmt")).unwrap();
+        let tag = tag_api::read_tag(&app.tags, hlmt).unwrap();
+        tag["fields"]["variants"][0]["regions"][0]["permutations"][0]["runtime_model_permutation_index"].clone()
+    };
+    assert_eq!(place(&app), 0);
+    change(&mut api, &mut app, json!({"pick": {"region": "one", "permutation": "torso"}}));
+    change(&mut api, &mut app, json!({"save": 0}));
+    assert_eq!(place(&app), 1, "torso is the region's second permutation");
+}
+
+#[test]
+fn a_chance_changes_beside_the_others() {
+    let t = Temp::new("chance");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    let chance = |permutation: Value, probability: f64| {
+        json!({"chance": {"index": 0, "region": "one", "permutation": permutation, "probability": probability}})
+    };
+    let set = change(&mut api, &mut app, chance(json!("base"), 0.5));
+    assert_eq!(choices(&set["setup"], 0), [pair("base", 0.5), pair("torso", 0.25)]);
+    let refused = |api: &mut Api, app: &mut crate::App, what: Value| {
+        let mut params = what;
+        params["tag"] = json!(BIPED);
+        code_of(api.call(app, m::MODEL_SETUP_SET, params))
+    };
+    assert_eq!(refused(&mut api, &mut app, chance(json!("base"), 2.0)), code::REFUSED);
+    assert_eq!(refused(&mut api, &mut app, chance(json!("legs"), 0.5)), code::REFUSED);
+    // A region keeps at least one choice the game can draw.
+    change(&mut api, &mut app, chance(json!("base"), 0.0));
+    assert_eq!(refused(&mut api, &mut app, chance(json!("torso"), 0.0)), code::REFUSED);
+    assert_eq!(choices(&setup(&mut api, &mut app), 0), [pair("base", 0.0), pair("torso", 0.25)]);
+    // Drawing nothing is a choice too, added where the list may grow.
+    app.session.set_allow_growth(true);
+    app.tags.allow_growth = true;
+    let hidden = change(&mut api, &mut app, chance(Value::Null, 0.25));
+    let all = &hidden["setup"]["variants"][0]["regions"][0]["permutations"];
+    assert_eq!(all[2]["hidden"], true);
+    assert_eq!(all[2]["probability"], 0.25);
+}
+
+#[test]
+fn a_copy_keeps_every_choice_or_nothing_changes() {
+    // A variant that lists no region copies into a grown list.
+    let t = Temp::new("copy-plain");
+    let (mut app, mut api) = open_shaped(&t, &|r| {
+        r.set("variants[0].regions", Val::Block(Vec::new())).unwrap();
+        r.set("variants[0].region_map", Val::List(vec![Val::Int(-1); 16])).unwrap();
+    });
+    app.session.set_allow_growth(true);
+    app.tags.allow_growth = true;
+    let made = change(&mut api, &mut app, json!({"copy": {"index": 0, "name": "twin"}}));
+    let names: Vec<&str> = made["setup"]["variants"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["default", "twin"]);
+    assert_eq!(made["setup"]["variant"], 1, "the copy is shown");
+    call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "tags"}));
+    assert_eq!(setup(&mut api, &mut app)["variants"].as_array().unwrap().len(), 1, "one undo step");
+
+    // One whose copy has no room for its choices is refused with the
+    // reason, and no half of it is left.
+    let t = Temp::new("copy-random");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    app.session.set_allow_growth(true);
+    app.tags.allow_growth = true;
+    match api.call(&mut app, m::MODEL_SETUP_SET, json!({"tag": BIPED, "copy": {"index": 0, "name": "twin"}})) {
+        Ok(made) => assert_eq!(choices(&made["setup"], 1), choices(&made["setup"], 0)),
+        Err(e) => {
+            assert_eq!(e.code, code::REFUSED);
+            assert!(e.message.contains("is not copied"), "{}", e.message);
+            let now = setup(&mut api, &mut app);
+            assert_eq!(now["variants"].as_array().unwrap().len(), 1);
+            assert_eq!(choices(&now, 0), [pair("base", 0.75), pair("torso", 0.25)]);
+        }
+    }
+    assert_eq!(
+        code_of(api.call(&mut app, m::MODEL_SETUP_SET, json!({"tag": BIPED, "copy": {"index": 0, "name": "default"}}))),
+        code::REFUSED,
+        "a name the model has"
+    );
+}
+
+#[test]
+fn damage_reads_as_what_breaks_when() {
+    let t = Temp::new("damage");
+    let (mut app, mut api) = open_shaped(&t, &random_and_breakable);
+    let d = call(&mut api, &mut app, m::MODEL_DAMAGE_READ, json!({"tag": BIPED}));
+    assert_eq!(d["health"]["maximum"], 200.0);
+    assert_eq!(d["shields"], Value::Null);
+    let hull = &d["sections"][0];
+    assert_eq!(hull["name"], "hull");
+    assert_eq!(hull["vitality"], 100.0);
+    assert_eq!(hull["responses"][0]["damage"], 50.0);
+    assert_eq!(hull["responses"][0]["state"], "medium_damage");
+    assert_eq!(hull["responses"][1]["words"], "at 0% left (100 damage): one becomes destroyed, kills object");
+    assert_eq!(d["words"][0], "health 200");
+    let looks = &d["variant"]["regions"][0]["choices"];
+    assert_eq!(looks[0]["share"], 75.0);
+    assert_eq!(looks[0]["states"][0]["state"], "destroyed");
+    let notes = d["notes"].as_array().unwrap();
+    let says = |what: &str| notes.iter().any(|n| n.as_str().unwrap().contains(what));
+    assert!(says("head takes no damage of its own"), "{notes:?}");
+    assert!(says("hull puts one in medium damage"), "{notes:?}");
+    // Its paths are tag.set's.
+    let path = format!("{}.damage_threshold", hull["responses"][0]["path"].as_str().unwrap());
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": "hlmt", "path": path, "value": 0.25}));
+    let d = call(&mut api, &mut app, m::MODEL_DAMAGE_READ, json!({"tag": BIPED}));
+    assert_eq!(d["sections"][0]["responses"][0]["damage"], 75.0, "an unsaved edit shows");
+    // The invented model without the block takes no damage.
+    let t = Temp::new("no-damage");
+    let (mut app, mut api) = open(&t);
+    let d = call(&mut api, &mut app, m::MODEL_DAMAGE_READ, json!({"tag": BIPED}));
+    assert_eq!(d["health"], Value::Null);
+    assert_eq!(d["sections"], json!([]));
 }

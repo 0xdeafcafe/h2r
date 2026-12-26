@@ -306,6 +306,33 @@ pub const HILL_STRIP_REST: f32 = 0.35;
 pub const HILL_STRIP_FILTERED: f32 = 0.6;
 pub const HILL_STRIP_EDIT: f32 = 0.85;
 
+/// A boundary drawn as in the game (`boundary`), at rest, filtered in, in
+/// the edit form and live. The strip's alpha: brighter at rest than
+/// [`HILL_STRIP_REST`], since here the material is the marker.
+pub const BOUNDARY_STRIP: [f32; 4] = [0.75, 0.85, 0.9, 1.0];
+/// A hill's colour with nobody in it, or both sides: the grey `0x002be3b0`
+/// gives (`0x004409f4`).
+pub const HILL_UNHELD: [f32; 3] = [0.5; 3];
+/// The goal ring's colour (`0x00244470`).
+pub const GOAL_RING: [f32; 3] = [1.0; 3];
+/// The ground edge's alpha.
+pub const BOUNDARY_EDGE: [f32; 4] = [0.6, 0.85, 1.0, 1.0];
+/// The inner edge of a spawn zone, over the outer one's alpha.
+pub const BOUNDARY_INNER: f32 = 0.45;
+/// The ground glow's width inside the outline and its alpha there.
+pub const BOUNDARY_GLOW: [[f32; 2]; 4] = [[0.45, 0.22], [0.5, 0.28], [0.5, 0.3], [0.6, 0.45]];
+/// The alpha of the strip's top in a focused boundary's outline, whose foot
+/// is full, and of the hairlines at the heights a selected area reaches.
+pub const BOUNDARY_TOP: f32 = 0.4;
+pub const BOUNDARY_REACH: f32 = 0.3;
+/// How far the glow reaches outside the outline, over its width inside.
+pub const BOUNDARY_SPILL: f32 = 0.5;
+/// The upright glow's alpha at the ground, drawn where no strip is.
+pub const BOUNDARY_WALL: [f32; 4] = [0.22, 0.26, 0.28, 0.34];
+/// The same glow made from a strip's own vertices
+/// (`hill_strip::glow_colour`): its alpha at the ground over the strip's.
+pub const BOUNDARY_WALL_OF_STRIP: f32 = 0.3;
+
 /// Keep square cells on both axes. Small zones have at least four cells on their longer
 /// side, and a full-map trigger costs no more lines than a room-sized one.
 pub(crate) fn grid_step(long_side: f32) -> f32 {

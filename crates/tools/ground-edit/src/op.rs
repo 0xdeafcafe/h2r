@@ -7,7 +7,11 @@ use crate::area::Area;
 use crate::brush::{Ramp, Stroke};
 use crate::cut::{Extrude, Slice};
 use crate::edit::Change;
+use crate::erode::Erode;
 use crate::join::{self, Join};
+use crate::paint::{Fill, Repaint};
+use crate::regenerate::Regenerate;
+use crate::run::Run;
 use crate::sheet::{Draft, Ground, units};
 use crate::stamp::{Mirror, Stamp};
 use crate::{Result, within};
@@ -40,6 +44,14 @@ pub enum Op {
     Join(Join),
     /// Takes a join off again.
     Unjoin { id: String },
+    /// Sets the materials and the rules that lay them.
+    Paint(Repaint),
+    /// Paints an area by hand, or gives it back to the rules.
+    Fill(Fill),
+    /// Weathers the ground: rain cuts channels, loose slopes settle.
+    Erode(Erode),
+    /// Makes new ground from a seed and a style.
+    Regenerate(Regenerate),
 }
 
 impl Op {
@@ -58,6 +70,9 @@ impl Op {
             }
             Op::Join(j) => j.draft(ground),
             Op::Unjoin { id } => join::unjoin(ground, id),
+            Op::Paint(p) => p.draft(ground),
+            Op::Fill(f) => f.draft(ground),
+            Op::Erode(_) | Op::Regenerate(_) => Run::new(ground, self)?.whole(ground),
         }
     }
 }

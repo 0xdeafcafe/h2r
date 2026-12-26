@@ -634,13 +634,13 @@ impl Manifest {
         if let Some(image) = &self.package.image {
             let bad = |why: String| ManifestError::Image(image.clone(), why);
             let path = dir.join(relative(image)?);
-            let len = std::fs::metadata(&path)
+            let len = hostfs::metadata(&path)
                 .map_err(|e| bad(e.to_string()))?
                 .len();
             if len > MAX_IMAGE_BYTES {
                 return Err(bad(format!("{len} bytes, over {MAX_IMAGE_BYTES}")));
             }
-            let bytes = std::fs::read(&path).map_err(|e| bad(e.to_string()))?;
+            let bytes = hostfs::read(&path).map_err(|e| bad(e.to_string()))?;
             if image_signature(&bytes).is_none() {
                 return Err(bad("not a PNG or JPEG file".into()));
             }

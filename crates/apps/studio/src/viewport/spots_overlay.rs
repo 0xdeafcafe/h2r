@@ -8,27 +8,27 @@ use scenario_edit::geometry::Camera;
 use scenario_edit::layers::LayerId;
 use scenario_edit::nav_view::NavPick;
 
-use crate::app::App;
+use super::desk::Desk;
 
 /// The farthest a line's end may be from the eye (world units): the
 /// nearer spots are the ones to try, and a whole map's would hide the game.
 pub const REACH: f32 = 70.0;
 
 /// Whether the layer draws over the picture now.
-pub fn shown(app: &App) -> bool {
-    app.layers.visible(LayerId::BotSpots) && app.session.bot_nav().is_some()
+pub fn shown(desk: &Desk<'_>) -> bool {
+    desk.layers.visible(LayerId::BotSpots) && desk.session.bot_nav().is_some()
 }
 
 /// The spots' posts, strips and lips in world space, for the game to draw
 /// (`super::world_marks`). They carry no distance limit ([`REACH`]
 /// belongs to the camera): the game's depth test hides what the level
 /// covers.
-pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    if !shown(app) {
+pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if !shown(desk) {
         return;
     }
-    let Some(bots) = app.session.bot_nav() else { return };
-    let selected = match app.session.selected_nav() {
+    let Some(bots) = desk.session.bot_nav() else { return };
+    let selected = match desk.session.selected_nav() {
         Some(NavPick::Spot(i)) => Some(i),
         _ => None,
     };
@@ -40,12 +40,12 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
 
 /// Draw the spots over the picture at `rect` (origin and size) seen from
 /// `cam`.
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    if !shown(app) || by_game {
+pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    if !shown(desk) || by_game {
         return;
     }
-    let Some(bots) = app.session.bot_nav() else { return };
-    let selected = match app.session.selected_nav() {
+    let Some(bots) = desk.session.bot_nav() else { return };
+    let selected = match desk.session.selected_nav() {
         Some(NavPick::Spot(i)) => Some(i),
         _ => None,
     };

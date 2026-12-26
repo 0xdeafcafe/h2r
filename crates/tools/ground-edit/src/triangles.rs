@@ -87,7 +87,8 @@ impl Built {
     }
 
     /// The same triangles for the collision compiler. `material` gives each
-    /// one's index in the level's material list from its middle.
+    /// one's index in the level's material list from its middle:
+    /// [`Ground::material_at`] says which of the ground's own it is most.
     pub fn polygons(&self, material: impl Fn([f32; 3]) -> u16) -> Vec<Polygon> {
         self.faces()
             .map(|f| {

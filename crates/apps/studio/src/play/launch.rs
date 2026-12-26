@@ -795,8 +795,15 @@ pub(super) fn menu_reason_in(log: &str) -> Option<String> {
 }
 
 /// The editor's scratch for a launch: `$TMPDIR/h2studio-play-<pid>`.
+/// Tests that launch games side by side in one process each have their own.
 pub fn scratch() -> PathBuf {
-    std::env::temp_dir().join(format!("h2studio-play-{}", std::process::id()))
+    let name = format!("h2studio-play-{}", std::process::id());
+    #[cfg(test)]
+    let name = match std::thread::current().name() {
+        Some(test) => format!("{name}-{}", test.replace("::", "-")),
+        None => name,
+    };
+    std::env::temp_dir().join(name)
 }
 
 /// How many games' logs [`log_dir`] keeps.

@@ -51,6 +51,16 @@ fn ext_takes(field: ExtField, value: i32) -> bool {
             }
             e.unlimited_grenades = n == 1;
         }
+        ExtField::TimeOfDay | ExtField::DayLength => {
+            let Ok(n) = u8::try_from(n) else {
+                return false;
+            };
+            if field == ExtField::TimeOfDay {
+                e.time_of_day = n;
+            } else {
+                e.day_length = n;
+            }
+        }
     }
     let mut v = GameVariant::stock(GameType::Slayer).unwrap();
     v.set_ext(&e).is_ok()
@@ -87,6 +97,19 @@ fn the_table_matches_the_record() {
                         Some(ext::PERCENT)
                     },
                     ExtField::UnlimitedGrenades | ExtField::DayNight => None,
+                    // The hour and the day's length are choices from 0.
+                    ExtField::TimeOfDay | ExtField::DayLength => {
+                        let end = if field == ExtField::TimeOfDay {
+                            *ext::TIME_OF_DAY.end()
+                        } else {
+                            *ext::DAY_LENGTH.end()
+                        };
+                        assert!(matches!(row.kind, Kind::Choice { .. }), "{}", row.name);
+                        assert_eq!(row.kind.range(), (0, i32::from(end)), "{}", row.name);
+                        assert!(ext_takes(field, lo) && ext_takes(field, hi), "{}", row.name);
+                        assert!(!ext_takes(field, lo - 1) && !ext_takes(field, hi + 1), "{}", row.name);
+                        continue;
+                    }
                 };
                 match want {
                     Some(r) => assert_eq!(

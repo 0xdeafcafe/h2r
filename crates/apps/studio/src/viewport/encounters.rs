@@ -11,9 +11,9 @@ use scenario_edit::encounters::{self as enc, EncounterState, Target};
 use scenario_edit::geometry::{self, Camera, Vec3};
 use scenario_edit::marker_view::game_markers::look;
 
-use super::{GizmoOp, Pointer, Press};
+use super::{GizmoOp, Pointer, Press, StageAction};
 use crate::app::encounters::{EncounterAction, Placing, yaw_from};
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::theme::{self, icon};
 
 /// How far a spawn's facing line reaches, world units.
@@ -154,7 +154,7 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
         return false;
     }
     if press.cancel && app.encounters.placing.is_some() {
-        app.dispatch(Action::Encounter(EncounterAction::Arm(None)));
+        app.stage_dispatch(StageAction::Encounter(EncounterAction::Arm(None)));
         return true;
     }
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
@@ -177,7 +177,7 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
             Placing::Position => area_of(state, selected).map(|(zone, area)| EncounterAction::AddPosition { zone, area, at }),
         };
         match action {
-            Some(a) => app.dispatch(Action::Encounter(a)),
+            Some(a) => app.stage_dispatch(StageAction::Encounter(a)),
             None => app.error(match placing {
                 Placing::Start => "Encounters: select a squad to add a spawn to",
                 Placing::Position => "Encounters: select an area to add a firing position to",
@@ -188,7 +188,7 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
     let px = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
     match pick(state, &pointer.camera, pointer.aspect, size, px) {
         Some(t) => {
-            app.dispatch(Action::Encounter(EncounterAction::Select(Some(t))));
+            app.stage_dispatch(StageAction::Encounter(EncounterAction::Select(Some(t))));
             true
         }
         None => false,

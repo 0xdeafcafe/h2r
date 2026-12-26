@@ -74,6 +74,8 @@ building-kit = { path = "../../tools/building-kit" }
 structure-pack = { path = "../../tools/structure-pack" }
 font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }
 png.workspace = true
+# `h2 playspace slopes`: what kind of ground a material's name says.
+ground-edit = { path = "../../tools/ground-edit" }
 # `h2 playspace terrain`: the retail ground sampler the Director shares.
 studio-director = { path = "../studio-director" }
 # `h2 rules`: the scripted game types' tooling (docs/formats/rules/rules-engine.md).

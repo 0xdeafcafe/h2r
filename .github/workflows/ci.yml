@@ -236,8 +236,9 @@ jobs:
 
   # The browser builds compile for wasm32 (docs/apps/web-runtime/wasm32-port.md,
   # docs/apps/studio-web/web-editor.md): the game crates the site runs, the site's
-  # module, Studio's web build, and the renderer the game draws through on
-  # WebGPU (gfx, native-render, scene-extract). A check only: the Pages
+  # module, Studio's web build and the crates behind its tools, and the
+  # renderer the game draws through on WebGPU (gfx, native-render,
+  # scene-extract). A check only: the Pages
   # workflow links them, and lets Studio's full build fail without holding
   # the site, so this is where a break shows.
   wasm32:
@@ -262,6 +263,21 @@ jobs:
           -p h2-web -p studio-web -p building-kit -p structure-pack
           -p wasmgen-abi -p wasmgen -p lift-web
           -p gfx -p native-render -p scene-extract
+      # Studio's documents (docs/apps/studio-web/studio-crates.md): the
+      # crates behind its tools, without scenario-edit's viewport. Its own
+      # step, as --no-default-features applies to every package named.
+      - name: Check Studio's documents for wasm32
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo check --locked --target wasm32-unknown-unknown
+          --no-default-features
+          -p hostfs -p zstd-any -p map -p content -p variants
+          -p level-packs -p live-proto
+          -p anim-edit -p sound-edit -p bitmap-edit -p geometry-edit
+          -p hopper-edit -p hud-edit -p content-kit -p shader-edit
+          -p editor-core -p scenario-edit -p workspace
+          -p starter-map -p starter-templates -p forge-build -p forge-nav
+          -p path-array -p plan-gen -p blockout-build -p building-kit
       # The web runtime's page contract (docs/apps/web-runtime/web-runtime.md): std
       # only. Its own step, as --no-default-features applies to every
       # package named.

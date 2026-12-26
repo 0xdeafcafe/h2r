@@ -1855,7 +1855,7 @@ section per context; its table scrolls under the fixed note. The menus take thei
 | `clipboard.copy {what, placements?, tag?, path?, indices?, from?, to?, text?}` | copy the selection, named placements, a field, a list element, a chunk of a list (`what: elements`), a tag's path or text |
 | `clipboard.cut {what, ...}` | copy and remove placements, a list element or a chunk of a list |
 | `clipboard.paste {to?, at?, tag?, path?, text?}` | paste at the cursor (`at`), onto a field, before or after an element or over it (`to: element`, `after`, `over`); `text` is the system clipboard's |
-| `clipboard.duplicate {what, ...}` | duplicate placements or a list element in place |
+| `clipboard.duplicate {what, ...}` | duplicate placements, a list element or a chunk of a list in place |
 | `clipboard.clear` | empty it |
 | `drop.check {payload, target}` | `{ok, does, why}`: what the drop would do, or the refusal. A shader on `{surface}` answers "<old> → <new>, N faces", "… N faces of this flat area" with `narrow`, or "… the N selected faces" when the hit face is selected |
 | `drop.apply {payload, target, discard?}` | the drop; `REFUSED` with `drop.check`'s reason. A shader on `{surface}` is one undo step of the whole BSP, opened for the default structure first when none is open |

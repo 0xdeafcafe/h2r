@@ -167,9 +167,10 @@ long."
 - Whether a piece runs into others already standing is not checked by a
   fit.
 - One style has a name: Delta stone, `05a_deltaapproach`.
-- A level's own neighbour is refused where its edge is longer than the one
-  it stands against, and where it stood at no quarter turn. The report
-  counts both.
+- A level's own neighbour cannot go back where it stood when its edge is
+  longer than the one it stands against, or when it stood at no quarter
+  turn. The report counts the first as "too long", or as "fits elsewhere
+  only" when another of its edges fits, and the second as an odd angle.
 
 ## Not verified
 

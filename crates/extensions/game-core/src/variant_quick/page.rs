@@ -154,6 +154,11 @@ pub fn change(
             e.day_night = value == 1;
             next.set_ext(&e).map_err(|e| format!("{}: {e}", row.label))?;
         }
+        Mark::TimeOfDay => {
+            let mut e = record.ext();
+            e.time_of_day = u8::try_from(value).map_err(|_| format!("{value} is not an hour"))?;
+            next.set_ext(&e).map_err(|e| format!("{}: {e}", row.label))?;
+        }
         Mark::Option { index } => {
             let field = crate::variant_page::option_rows(ir)
                 .into_iter()

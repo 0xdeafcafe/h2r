@@ -97,6 +97,13 @@ impl File {
     pub fn sync_data(&self) -> io::Result<()> {
         Ok(())
     }
+    /// No file system here keeps times.
+    pub fn set_modified(&self, _time: std::time::SystemTime) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no modification times",
+        ))
+    }
     pub fn try_clone(&self) -> io::Result<File> {
         Ok(File {
             ops: self.ops.duplicate()?,

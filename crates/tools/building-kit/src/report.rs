@@ -42,6 +42,7 @@ pub struct Edges {
 }
 
 /// Where [`fits`] puts the level's own neighbour, over the edges tried.
+/// Every edge asked is in exactly one of the counts ([`Tries::counted`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Tries {
     pub asked: usize,
@@ -50,7 +51,8 @@ pub struct Tries {
     pub top_five: usize,
     /// Sixth or worse.
     pub later: usize,
-    /// It fits, and not where it stood.
+    /// It fits, and not where it stood: by another of its edges, say, when
+    /// the one it stood by is too long.
     pub elsewhere: usize,
     /// It does not fit, by [`Refusal::key`](crate::Refusal::key).
     pub refused: BTreeMap<String, usize>,
@@ -116,6 +118,12 @@ impl Report {
 }
 
 impl Tries {
+    /// The counts together, which is what was asked.
+    pub fn counted(&self) -> usize {
+        let refused: usize = self.refused.values().sum();
+        self.first + self.top_five + self.later + self.elsewhere + refused
+    }
+
     /// Adds what another part of the edges gave.
     pub fn add(&mut self, other: &Tries) {
         self.asked += other.asked;
@@ -251,6 +259,11 @@ pub fn try_edges(library: &Library, picks: &[Pick]) -> Tries {
             None => out.elsewhere += 1,
         }
     }
+    assert_eq!(
+        out.counted(),
+        out.asked,
+        "an edge was counted twice or not at all"
+    );
     out
 }
 

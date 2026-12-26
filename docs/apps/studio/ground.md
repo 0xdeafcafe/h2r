@@ -1,6 +1,6 @@
 # The ground tool: one height sheet, shaped and sent live
 
-Status: Partly built. The core is written: the sheet, brushes, copies, cuts, water, joins, triangles and climb checks. Paint, erosion and making ground from a seed are not, nor are the Studio screen and the calls to the running game.
+Status: Partly built. The core is written; the Studio screen and the calls to the running game are not.
 Code: `crates/tools/ground-edit/src/lib.rs` (`Ground`, `Op`). Tests: `crates/tools/ground-edit/src/tests/`.
 Switch: none.
 
@@ -22,6 +22,7 @@ or not at all, and its undo gives back the same ground to the bit.
           ├──► Change.edit   ──► History (undo, redo)
           └──► the sheet
                  ├──► Ground::triangles(budget) ──► drawing, collision
+                 ├──► rules, then hand paint    ──► weights in every patch
                  ├──► Ground::lakes             ──► water sheets
                  └──► Ground::climb, .relief    ──► what the brush says
 ```
@@ -32,7 +33,8 @@ or not at all, and its undo gives back the same ground to the bit.
 |---|---|
 | Block | one live patch of the game ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md), "Live terrain patches"): 32 units, 64 x 64 cells, at a whole lattice cell |
 | Sample | a height at a cell's corner, in whole 1/512 of a unit; neighbouring blocks share the samples on their edge |
-| Hole, lock | a bit a cell, a bit a sample. Nothing but `lock` changes a locked sample |
+| Hole, lock | a bit a cell, a bit a sample. Nothing but `lock` changes a locked sample, or the hole and hand paint of a cell with a locked corner |
+| Paint | a cell's share of each of up to 4 materials, adding up to 255 |
 | Size | up to 256 blocks, the most patches the game keeps. A 160 x 160 level is 25 |
 | Range | a block's lowest and highest are at most 128 units apart, as the patch holds. An operation past that is refused, naming the block |
 
@@ -43,15 +45,19 @@ operation gives the same bits on every machine.
 
 | `Op` | Does |
 |---|---|
-| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten`, `cut_out`, `noise`, `cliff`, `hole` |
+| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten`, `cut_out`, `noise`, `cliff`, `hole`, `paint` |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
-| `stamp` | copies a circle or an outline onto another place: turn, scale, soft edge, holes too |
+| `stamp` | copies a circle or an outline onto another place: turn, scale, soft edge, holes and hand paint too |
 | `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match |
 | `slice` | cuts along a line and moves its left up or down, the whole side or fading over a reach |
 | `extrude` | pulls an outlined area up or down on walls, keeping its shape or level |
 | `lock` | locks an area, or frees it |
 | `water` | sets the level everything under is water. The ground stays |
 | `join`, `unjoin` | meets a mesh piece's open rim, or lets go |
+| `paint` | sets the materials and the rules that lay them |
+| `fill` | paints an area by hand, or gives it back to the rules |
+| `erode` | rain cuts channels and lays down what it carries; loose slopes settle to their rest. Strength of each, and time in steps |
+| `regenerate` | new ground from a seed and a style: `hills`, `canyon`, `coast`, `mesa`, `snow_ridges` |
 
 A stroke's weight comes from the distance to its path, so it does not
 depend on how often the mouse was read. `Drag` uses that: each step works
@@ -63,6 +69,107 @@ ground the whole stroke would give (**Test**
 
 A height sheet has no upright wall and no overhang. The steepest wall is
 one cell wide, and a cave is a mesh piece with a join.
+
+### Weather and new ground
+
+Both work on an area or the whole map, and both are done in steps:
+
+```
+ Run::new(ground, op) ─► step ─► step ─► ... ─► finish: one Edit, one undo
+                          │ Change.blocks go to the game after each
+                          ├─ stop at any step: finish, and Run::op is the op so far
+                          └─ cancel: the ground as it was
+```
+
+| | `erode` | `regenerate` |
+|---|---|---|
+| Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 10 to 16 of weather |
+| Given | `rain` and `settle` 0 to 1, `rest` (the slope loose ground lies at, 34 degrees), `seed` | `style`, `seed`, `rise`, `scale`, `level`; each style has its own when they are left out |
+| Stopped after n | the same op with `time` n | the same op with `stop` n |
+
+Locked ground and joins stay, and so does hand paint; rules follow the new
+shape. The change eases in over `soft` world units from the area's edge and
+from anything that stays. `Op` on its own does every step at once and gives
+the same ground (**Test** `steps_add_up_to_the_op_and_one_undo`).
+
+| Style | Lays |
+|---|---|
+| `hills` | round hills with open ground between |
+| `canyon` | high ground cut by a winding floor through the middle, its walls in ledges |
+| `coast` | sea, a beach 12 units wide at 6 degrees, hills behind. The sea is the ground's water level; a whole map without one is given it, a part of a map is not |
+| `mesa` | a flat floor with flat-topped, steep hills, one in the middle |
+| `snow_ridges` | sharp ridges, long one way, with drifts between |
+
+Rain is drops, one after another: each runs downhill, takes ground while it
+is fast and lays it down where it slows, and later drops find the channels
+of earlier ones. Settling moves ground between neighbours and loses none.
+
+### Paint
+
+```
+ bottom material ─► rule 1 ─► rule 2 ─► ... ─► hand paint ─► weights (add up to 255)
+ everything else    each covers what is        covers all    Patch.materials,
+                    under it by its strength   the rules     Patch.weights
+```
+
+| Part | Is |
+|---|---|
+| Materials | 1 to 4 for the whole ground, by the game's names (`starter/<name>`, `shad:<tag path>`, `dev`). The first is everything else |
+| Rules | up to 16, from the bottom up, each laying one material with its own strength where all its tests hold |
+| Hand paint | kept apart from the rules, a share of a cell for each material. No rule changes it; taking it off (`paint` or `fill` with no material) shows the rules again |
+| Hidden material | the ground as if it had never been painted with it; its rules and hand paint are kept |
+
+The limit is four for the whole ground, not for each block: a patch holds
+four, and the game blends paint over the edge of two patches only when both
+name the same ones.
+
+| Test (`By`) | Measures |
+|---|---|
+| `slope` | degrees from level |
+| `height` | world height |
+| `facing` | degrees between the way the ground falls and a direction. Level ground faces no way |
+| `water` | world units from the water's edge, 0 in the water, up to 64 |
+| `curve` | how far the ground stands above what is some way round it: below 0 a hollow, above 0 a ridge |
+| `noise` | seeded, -1 to 1 |
+
+A test passes between `from` and `to`, either of which can be left out, and
+`soft` is how wide each limit is. `ragged` breaks a rule's soft edges up
+with noise.
+
+A stroke works out again only the cells it can reach: its own, those a
+`curve` test compares with them, and the land round any that became wet or
+dry (**Test** `a_sculpting_stroke_repaints_only_round_itself`). `Work.painted`
+counts them.
+
+### Looks
+
+`Look::dress` gives a `paint` operation for one of four starts. The caller
+lists the materials of the open level, or of one the user picks, the most
+used on its ground first; nothing else is used. A material's kind comes
+from the caller (a role the level names, or the surface the game gives it)
+or from its name.
+
+| Look | Needs | Uses when it is there |
+|---|---|---|
+| `grass_and_rock` | grass, rock where it is steep | dirt on banks and in hollows, sand at the water |
+| `sand` | sand | dirt in hollows, rock where it is steep |
+| `snow` | snow | dirt on banks, rock on ridges and where it is steep |
+| `forerunner_floor` | Forerunner floor | dirt in hollows, Forerunner wall where it is steep |
+
+Without what it needs a look is refused, naming it. `Dress.missing` lists
+what it went without. Hand paint stays, in the new material of its kind or
+else the bottom one.
+
+`h2 playspace slopes` measures where retail ground changes, for the looks'
+limits: for each level's visible surfaces under open sky it gives how steep
+each kind of ground is, and the slopes at which a steeper kind is a
+quarter, half and three quarters of the two. Half is a rule's `from`; the
+quarters are about a third of its `soft` apart.
+
+```sh
+h2 playspace slopes --out "$TMPDIR/ground-slopes.json"   # every level on the disc
+h2 playspace slopes coagulation zanzibar                 # some, to the screen
+```
 
 ### Triangles
 
@@ -91,6 +198,22 @@ a strip of triangles fills the gap between the sheet's own samples and the
 rim's own corners. The strip is worked out when it is asked for, so it
 follows later strokes.
 
+A structure from the library is placed on the ground with its measured rim:
+
+| Step | Call |
+|---|---|
+| 1. Move the rim's corners to where the piece stands | the placer's own |
+| 2. Meet it | `Op::Join { id, outline, blend }`, one for each closed rim; `outline` is the corners in world units, height included, either way round |
+| 3. Draw and collide with the gap | `Ground::strips`, or `Built.strips`, beside the piece's own triangles |
+| 4. Send the ground | `Change.blocks`, as for any operation. The live patch shows the covered cells as holes |
+| Move it | undo the join, then join at the new place. Joining again under the same `id` moves the join and leaves the ground eased at the old place |
+| Take it away | undo, or `Op::Unjoin { id }`, which closes the sheet and leaves the heights |
+
+`Ground::joins` lists what is placed. A rim cannot cross itself, leave the
+ground or take a cell another join has. The strip uses the rim's corners as
+they are, so it meets the piece without a crack only when they are the
+piece's own vertices.
+
 ### Lakes
 
 `Ground::lakes` gives each separate body of water: its outer shore and its
@@ -109,6 +232,8 @@ with what is missing.
 
 ## Not verified
 
+- The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
+- How erosion and the styles look in a game. The tests count what they move.
 - No stroke has gone to a running game, and no level has been built from a sheet.
 - How many surfaces the collision compiler splits on real ground, so how much of the 32,767 the default budget should leave.
 - The steepest slope a Warthog climbs (**S**: drive one up ramps in a game).

@@ -148,7 +148,13 @@ impl Cx<'_, '_> {
             }
             match key {
                 Some("add") if b.add.is_none() => self.bar_op(r, child, n, shown, BlockOp::Add),
-                Some("duplicate") if n > 0 && b.duplicate.is_none() && chunk.len() == 1 => {
+                Some("duplicate") if n > 0 && chunk.len() > 1 => {
+                    self.actions.push(Action::Clipboard(ClipAction::Duplicate(Source::Elements {
+                        tag, path: r.path.clone(), indices: chunk,
+                    })));
+                    pick::clear_elements();
+                }
+                Some("duplicate") if n > 0 && b.duplicate.is_none() => {
                     self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
                 }
                 Some("remove") if n > 0 && b.delete.is_none() => {
@@ -444,30 +450,36 @@ impl Cx<'_, '_> {
         let many = picked.len() > 1;
         let chunk = if many { picked } else { vec![shown] };
 
-        let duplicate = if many {
-            Some("Duplicate copies one element: copy the picked ones and paste them".to_owned())
-        } else {
-            why(Op::Block(BlockOp::Duplicate(shown)), b.duplicate)
-        };
+        let copy = if many { Op::Duplicate(chunk.clone()) } else { Op::Block(BlockOp::Duplicate(shown)) };
+        let duplicate = why(copy.clone(), b.duplicate);
         if verb(ui, "Duplicate", "block-duplicate", duplicate.as_deref(), || {
             let copies = sl
                 .as_ref()
-                .and_then(|l| structure::copy_plan(doc, tag, l, shown).ok())
+                .and_then(|l| structure::copies_plan(doc, tag, l, &chunk).ok())
                 .and_then(|c| c.words())
                 .map_or(String::new(), |w| format!(": {w}"));
-            keys::tip(&self.renumber_tip(
-                r,
-                &Op::Block(BlockOp::Duplicate(shown)),
-                n,
-                format!("Duplicate element {shown} to index {}{copies}", shown + 1),
-            ), "duplicate")
+            let what = match (many, chunk.iter().max()) {
+                (true, Some(last)) => format!("Duplicate the {} picked elements to index {}{copies}", chunk.len(), last + 1),
+                _ => format!("Duplicate element {shown} to index {}{copies}", shown + 1),
+            };
+            keys::tip(&self.renumber_tip(r, &copy, n, what), "duplicate")
         }) {
-            self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
+            if many {
+                self.actions.push(Action::Clipboard(ClipAction::Duplicate(Source::Elements {
+                    tag,
+                    path: r.path.clone(),
+                    indices: chunk.clone(),
+                })));
+                pick::clear_elements();
+            } else {
+                self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
+            }
         }
 
         if width <= right - left {
             ui.same_line();
         }
+        let gone = if many { Op::Remove(chunk.clone()) } else { Op::Block(BlockOp::Remove(shown)) };
         let delete = if many {
             b.delete.map(str::to_owned)
         } else {
@@ -475,7 +487,7 @@ impl Cx<'_, '_> {
         };
         let what = if many { format!("Delete the {} picked elements", chunk.len()) } else { format!("Delete element {shown}") };
         if verb(ui, "Delete", "block-delete", delete.as_deref(), || {
-            keys::tip(&self.renumber_tip(r, &Op::Block(BlockOp::Remove(shown)), n, what.clone()), "remove")
+            keys::tip(&self.renumber_tip(r, &gone, n, what.clone()), "remove")
         }) {
             if many {
                 self.actions.push(Action::Clipboard(ClipAction::Delete(Source::Elements {

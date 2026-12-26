@@ -12,6 +12,7 @@
 //! Two items adding one path, an item adding a path a lower layer holds,
 //! and an item that does not build stop the build, each named by package
 //! and item.
+use hostfs::PathExt;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -154,19 +155,19 @@ pub fn take_keys(packages: &[Loaded], name: &str) -> Result<Vec<(TagKey, String)
 pub fn keep(workspace: &Path, made: &Made) -> tags::repo::Result<(TagRepo, PathBuf)> {
     let root = workspace.join(GENERATED_DIR);
     let dir = root.join(&made.fingerprint);
-    if !dir.join(COMPLETE_FILE).is_file() {
+    if !dir.join(COMPLETE_FILE).fs_is_file() {
         let tmp = root.join(format!("{}.tmp{}", made.fingerprint, timeline::process_id()));
-        let _ = std::fs::remove_dir_all(&tmp);
+        let _ = hostfs::remove_dir_all(&tmp);
         let mut repo = TagRepo::create(&tmp)?;
         for t in &made.tags {
             repo.put(t)?;
         }
         let list: String = made.tags.iter().map(|t| format!("{}\n", t.key)).collect();
-        std::fs::write(tmp.join(COMPLETE_FILE), list)?;
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
+        hostfs::write(tmp.join(COMPLETE_FILE), list)?;
+        if dir.fs_exists() {
+            hostfs::remove_dir_all(&dir)?;
         }
-        std::fs::rename(&tmp, &dir)?;
+        hostfs::rename(&tmp, &dir)?;
     }
     Ok((TagRepo::open(&dir)?, dir))
 }

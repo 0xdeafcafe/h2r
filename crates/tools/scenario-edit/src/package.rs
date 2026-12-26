@@ -162,7 +162,7 @@ fn write(
     }
     let image = match &form.image {
         Some(p) => {
-            let bytes = std::fs::read(p).map_err(|e| bad(format!("{}: {e}", p.display())))?;
+            let bytes = hostfs::read(p).map_err(|e| bad(format!("{}: {e}", p.display())))?;
             let kind = store::image_kind(&bytes)?;
             Some((format!("preview.{kind}"), bytes))
         }
@@ -224,7 +224,7 @@ fn write(
                 let relative = content::manifest::relative(file).map_err(|e| bad(e.to_string()))?;
                 let path = existing.dir.join(relative);
                 let bytes =
-                    std::fs::read(&path).map_err(|e| bad(format!("{}: {e}", path.display())))?;
+                    hostfs::read(&path).map_err(|e| bad(format!("{}: {e}", path.display())))?;
                 kept.push((file, bytes));
             }
             true

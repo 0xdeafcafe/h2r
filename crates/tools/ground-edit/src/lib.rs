@@ -16,6 +16,12 @@
 //! - [`stamp`]: ground copied elsewhere, or onto the other half of the map.
 //!   [`cut`]: slices and raised areas. [`area`]: the shapes they work in, and
 //!   locks. [`water`]: the lakes a water level makes.
+//! - [`paint`]: up to four materials, blended: rules lay them by themselves
+//!   ([`rules`]), and hand paint lies over the rules. [`look`]: materials and
+//!   rules to start from, in one go.
+//! - [`erode`]: rain and settling. [`regenerate`]: new ground from a seed and
+//!   a style. [`run`]: either one a step at a time, so a window can show it
+//!   happen and stop it.
 //! - [`patch`]: a block as `world.patch.set` takes it.
 //! - [`triangles`]: the whole ground as few triangles as its shape allows,
 //!   the same for drawing and collision. [`join`]: where it meets a cave or a
@@ -34,11 +40,18 @@ pub mod brush;
 pub mod cut;
 pub mod drag;
 pub mod edit;
+pub mod erode;
+mod field;
 pub mod join;
+pub mod look;
 pub mod op;
 mod outline;
+pub mod paint;
 pub mod patch;
 pub mod query;
+pub mod regenerate;
+pub mod rules;
+pub mod run;
 pub mod sheet;
 pub mod stamp;
 mod swath;
@@ -50,11 +63,17 @@ pub use brush::{Brush, Ramp, Side, Stroke};
 pub use cut::{Extrude, Slice};
 pub use drag::Drag;
 pub use edit::{Change, Edit, History, Work};
+pub use erode::Erode;
 pub use join::{Join, Strip};
+pub use look::{Dress, Kind, Look, Offer};
 pub use mesh_edit::Falloff;
 pub use op::Op;
+pub use paint::{Fill, Material, Paint, Repaint, Weights};
 pub use patch::Patch;
 pub use query::{Climb, Climber, Point, Relief};
+pub use regenerate::{Regenerate, Style};
+pub use rules::{By, Rule, When};
+pub use run::Run;
 pub use sheet::{BlockId, Ground};
 pub use stamp::{Level, Mirror, Stamp, Symmetry};
 pub use triangles::{BlockMesh, Budget, Built, MOST_TRIANGLES};

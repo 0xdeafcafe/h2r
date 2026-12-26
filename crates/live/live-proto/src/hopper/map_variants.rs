@@ -113,7 +113,7 @@ pub fn beside(file: &std::path::Path) -> std::path::PathBuf {
 /// that have moved.
 pub fn read_beside(path: &std::path::Path, file: &[u8]) -> Result<Table, String> {
     let at = beside(path);
-    let bytes = match std::fs::read(&at) {
+    let bytes = match hostfs::read(&at) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Table::new()),
         Err(e) => return Err(format!("{}: {e}", at.display())),
@@ -134,14 +134,14 @@ pub fn read_beside(path: &std::path::Path, file: &[u8]) -> Result<Table, String>
 pub fn write_beside(path: &std::path::Path, file: &[u8], table: &Table) -> std::io::Result<()> {
     let at = beside(path);
     if table.is_empty() {
-        return match std::fs::remove_file(&at) {
+        return match hostfs::remove_file(&at) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
         };
     }
     let mut json = serde_json::to_vec_pretty(&VariantsDoc::of(file, table))?;
     json.push(b'\n');
-    std::fs::write(at, json)
+    hostfs::write(at, json)
 }
 
 /// An entry's map variant as the admin view and `GET /v1/hoppers/pins`

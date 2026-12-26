@@ -195,7 +195,8 @@ Set-valued built-ins, only with a set as their first argument:
 
 Value built-ins: `clamp(v, lo, hi)`, `min(a, b)`, `max(a, b)` (all `int`s or all `time`s), `len(table)`,
 `seconds(n)` (n x 30 ticks, a `time`), `whole_seconds(t)`, `ticks(t)`, `squad(n)`, `now()` (the tick, a `time`), `random(n)` (a
-draw modulo `n`; 0 with no draw for `n <= 0`).
+draw modulo `n`; 0 with no draw for `n <= 0`), `time_of_day()` (the clock hour the match is at, a `fixed`; -1.0 for
+the map's own light).
 
 Powers: `grant(p, forge.place, budget 20, palette "x")` (a palette is
 optional), `revoke(p, forge.place)`, `granted(p, forge.place) -> bool`. The
@@ -209,10 +210,10 @@ Fields (read through an owner):
 | `team` | `score` |
 | `object` | `number`, `id`, `carrier` (`player?`), `team` (`team?`) |
 | `squad` | `alive` |
-| `variant` | `team_play`, `score_limit`, `time_limit`, `lives`, `respawn_time`, `friendly_fire`, `rounds`, `oddball_ball_count`, `king_moving_hill`, `ctf_flag_type`, `ctf_reset_time`, `ctf_touch_return`, `ctf_flag_at_home`, `assault_arm_time`, `territories_count`, `territories_contest_time` |
+| `variant` | `team_play`, `score_limit`, `time_limit`, `lives`, `respawn_time`, `friendly_fire`, `rounds`, `oddball_ball_count`, `king_moving_hill`, `ctf_flag_type`, `ctf_reset_time`, `ctf_touch_return`, `ctf_flag_at_home`, `assault_arm_time`, `territories_count`, `territories_contest_time`, `time_of_day` (0 the map's own), `day_night`, `day_length` |
 
 `variant.<field>` types are bool for `team_play`, `friendly_fire`,
-`ctf_touch_return`, `ctf_flag_at_home` and int for the rest. A read through
+`ctf_touch_return`, `ctf_flag_at_home`, `day_night` and int for the rest. A read through
 `none` gives the slot's initial value; a write through `none` does nothing.
 
 ## Events
@@ -340,6 +341,8 @@ outline and folding. A name is the declaration's number, a `const`.
 | `announce` | `"<block>.<event>"`, player | `audio.play` | queued | named (the game's own event about the player, with its line and announcer sound: `"flavor.killing_spree"`, `"general.gained_lead"`, `"ctf.flag_captured"`; the names are `EVENTS` in `crates/formats/rules/src/voice.rs`, and another is a compile error) |
 | `sound_at` | sound, vec or object | `audio.play` | queued | named (played at the point, or where the object or zone is, on every machine; whoever is near enough hears it) |
 | `music`, `music_stop` | music; none | `audio.play` | now | named (one looping sound, `lsnd`, on every machine until the other call, other music or the round's end; a host whose map lacks it refuses the script by its path) |
+| `set_time_of_day` | hour fixed, pace fixed | `sky.time` | now | named (the sun at a clock hour, 0.0 to 24.0, on every machine, moving at `pace` clock hours a minute of play; until `reset_time_of_day` or the round's end; seen with Lighting set to Dynamic) |
+| `reset_time_of_day` | | `sky.time` | now | named (back to the game type's hour, or the map's light) |
 | `say` | object, line | `audio.play` | queued | named (an AI unit speaks a line of its own voice on every machine: `say(o, "seefoe")`; the line is written in the call, and a map with no such line refuses the script) |
 | `place_squad` | squad, Class, int, label | `ai.squads` | queued | named |
 | `place_squad_at` | squad, Class, int, int, int | `ai.squads` | queued | named |
@@ -419,6 +422,5 @@ exits 1.
 | `the options take N bits; a variant carries 32` | too many or too wide options |
 | `a grant needs a budget: budget n` | `grant` with no `budget` |
 | `on kill takes 2 arguments` | wrong argument count |
-| `a second handler for on kill` | two handlers for one event |
 | `expected the end of the line` | two statements on a line without `;` |
 | `the handler has more than 32768 ops` / `256 registers` | one handler too large; split work across events or tables |

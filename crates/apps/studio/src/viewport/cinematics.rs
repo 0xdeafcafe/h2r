@@ -21,12 +21,12 @@ use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::{self, Camera, Vec3};
 use ::workspace::cinematic::Cinematic;
 
-use super::{GizmoOp, ViewportView};
+use super::{GizmoOp, StageAction, ViewportView};
 use crate::app::cinematics::authored::{self, Edit, Pick};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 use crate::app::camera_keys::CameraKeys;
 use crate::app::cinematics::{lanes, lens_at, path, pose_at};
-use crate::app::{Action, App, CinematicAction};
+use crate::app::{App, CinematicAction};
 use crate::theme;
 
 /// How far a point's look line reaches, world units.
@@ -290,7 +290,7 @@ pub fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
 /// seen by `cam` (while the stage is not in the shot): it lights up, says
 /// its shot, and a click puts the playhead on that shot. Whether the
 /// pointer is on one (the viewport's other clicks then leave it alone).
-pub(super) fn setup_pick(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], hovered: bool, actions: &mut Vec<Action>) -> bool {
+pub(super) fn setup_pick(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], hovered: bool, actions: &mut Vec<StageAction>) -> bool {
     SETUP_HOVER.with(|h| h.set(None));
     let tool = &app.cinematics;
     if tool.hide_points || tool.in_shot || !hovered {
@@ -329,8 +329,8 @@ pub(super) fn setup_pick(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], hover
         s.lens
     ));
     if ui.is_mouse_clicked(MouseButton::Left) {
-        actions.push(Action::Cinematic(CinematicAction::Scrub(s.tick)));
-        actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
+        actions.push(StageAction::Cinematic(CinematicAction::Scrub(s.tick)));
+        actions.push(StageAction::Cinematic(CinematicAction::ScrubEnd));
     }
     true
 }
@@ -420,7 +420,7 @@ impl CameraKeys for AuthoredKey {
             }
             Pick::Title(_) | Pick::Shot(_) => return,
         };
-        app.dispatch(Action::Cinematic(CinematicAction::AuthorDrag(edit)));
+        app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorDrag(edit)));
     }
 
     fn dragging(&self, app: &App) -> bool {
@@ -428,7 +428,7 @@ impl CameraKeys for AuthoredKey {
     }
 
     fn end(&self, app: &mut App) {
-        app.dispatch(Action::Cinematic(CinematicAction::AuthorEnd));
+        app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorEnd));
         let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
         let what = if matches!(self.pick, Pick::Flag(_)) { "flag" } else { "camera point" };
         app.info(format!("{verb} {what} {}", self.name));
@@ -486,10 +486,10 @@ impl ViewportView {
         }
         let over_handle = near.is_some() && !r.1;
         if over_handle && !r.0 && ui.is_mouse_clicked(MouseButton::Left) {
-            app.dispatch(Action::Cinematic(CinematicAction::AuthorPick(near)));
+            app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(near)));
         }
         if over_handle && ui.is_mouse_clicked(MouseButton::Right) {
-            app.dispatch(Action::Cinematic(CinematicAction::AuthorPick(near)));
+            app.stage_dispatch(StageAction::Cinematic(CinematicAction::AuthorPick(near)));
             ui.open_popup("##cine-world-menu");
             ATE_RIGHT.with(|a| a.set(true));
         }
@@ -694,7 +694,7 @@ impl CameraKeys for PointKey {
     fn drag(&self, app: &mut App, model: &[f32; 16]) {
         let (position, orientation) = moved(self.op, self.before.position, self.before.orientation, model);
         let index = self.index;
-        app.dispatch(Action::Cinematic(CinematicAction::Gesture { index, position, orientation }));
+        app.stage_dispatch(StageAction::Cinematic(CinematicAction::Gesture { index, position, orientation }));
     }
 
     fn dragging(&self, app: &App) -> bool {
@@ -702,7 +702,7 @@ impl CameraKeys for PointKey {
     }
 
     fn end(&self, app: &mut App) {
-        app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
+        app.stage_dispatch(StageAction::Cinematic(CinematicAction::EndGesture));
         let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
         app.info(format!("{verb} camera point {}", self.before.name));
     }

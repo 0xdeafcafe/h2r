@@ -207,6 +207,7 @@ Actions:
 | `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a `sound` of the map played in the ears of an audience | `SOUND_START_AT_MARKER` `0x1891d0` at each audience player's unit, and a sound cue to every machine (`rules/world/audio.rs`; [rules-world-api.md](rules-world-api.md#audio)). | named | `audio.play` |
 | `sound_at(s, at)`: a `sound` of the map played at a point on every machine | `SOUND_START_AT_POINT` `0x1895f0`, and a placed sound cue (`rules/world/audio.rs`) | named | `audio.play` |
 | `music(s)`, `music_stop()`: one looping sound of the map on every machine | `0x18a430` and `0x18a4d0` from the VM's state (`RulesExt::music`), and a music cue (`rules/world/audio.rs`) | named | `audio.play` |
+| `time_of_day()`, `set_time_of_day(hour, pace)`, `reset_time_of_day()`: the clock hour the match is lit for | the VM's state (`RulesExt::sun`), a clock cue (`rules/world/show.rs`) and the live sun (`game_core::match_sun`) | named | none to read, `sky.time` |
 | `say(u, line)`: an AI unit speaks a line of its own voice, by its name in the map's voice banks | `SOUND_START_AT_MARKER` `0x1891d0` and `BIPED_DIALOGUE_LIP_SYNC` `0x109220`, and the actor channel's `Line` record (`rules/world/audio.rs::speak`) | named | `audio.play` |
 | `announce(event, p)`: one of the game's own events about a player, by name | `GAME_EVENT_NEW` `0x19ebb0`, then `GAME_EVENT_POST` `0x19eb90` (`rules/start_line.rs`) | named | `audio.play` |
 | `bot_go(p, at)`, `bot_hold(p, zone)`, `bot_follow(p, q)`, `bot_attack(p, q)`, `bot_free(p)`: an outside order to a phantom bot, its brain's goal while it stands | the phantom registry (`bots::phantom::order`): a hint to the seat's brain on the host, with a zone resolved through the census and the scenario's netgame flags (`rules/world/bots.rs`). No guest entry: the pad replicates as any player's input. An order to a seat no phantom holds is a refused call | named | `bots.orders` |
@@ -251,6 +252,7 @@ plain words each:
 | `ai.squads` | places and commands AI | no |
 | `vehicles.drive` | flies and loads vehicles | no |
 | `bots.orders` | gives bots orders | no |
+| `sky.time` | changes the time of day | no |
 | `hud.message` | shows messages | no |
 | `hud.widgets`, `hud.waypoints` | draws on the HUD; marks places and things | no |
 | `hud.objective` | shows objectives, marks and a clock | no |

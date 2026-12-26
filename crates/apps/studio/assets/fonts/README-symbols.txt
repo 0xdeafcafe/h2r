@@ -28,7 +28,13 @@ E1B4 E1BF E1C3 E1D5 E1DD E1F2 E1FF E20D E226 E231 E247 E27D E29A E29B E29E E2A0
 E2A1 E2B4 E2CC E2D0 E2E5 E2EA E2ED E30B E30C E3A2 E408 E412 E45F E494 E4A0
 E4F1 E529 E536 E63F.
 
-Inter-Regular.ttf, Inter-Medium.ttf and Inter-SemiBold.ttf are Inter 4.001
-(git-66647c0bb, SIL OFL 1.1, Inter-LICENSE.txt), the static Latin cut Google
-Fonts serves (fonts.googleapis.com/css?family=Inter:400,500,600&subset=latin,
-the .ttf each face links): 230 codepoints, 518 glyphs, unmodified.
+Selawik-Regular.ttf, Selawik-Semibold.ttf and Selawik-Semilight.ttf are Selawik
+1.01 (github.com/microsoft/Selawik, SIL OFL 1.1, Selawik-LICENSE.txt),
+unmodified: the interface's text.
+
+Inter-Regular.ttf and Inter-SemiBold.ttf are Inter 4.001 (git-66647c0bb, SIL
+OFL 1.1, Inter-LICENSE.txt), the static Latin cut Google Fonts serves
+(fonts.googleapis.com/css?family=Inter:400,600&subset=latin, the .ttf each face
+links): 230 codepoints, 518 glyphs, unmodified. The regular draws the
+characters Selawik has not got; the semibold is the app icon's
+(scripts/ick-icon/render.sh).
