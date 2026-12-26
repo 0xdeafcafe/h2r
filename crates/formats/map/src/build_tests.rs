@@ -1188,3 +1188,13 @@ fn a_bsp_array_outside_a_pinned_maps_bsps_is_refused() {
         assert!(set.build().is_err(), "{pairs:x?}");
     }
 }
+
+#[test]
+fn a_reference_is_read_from_its_fixup_or_its_bytes() {
+    let id = TagId(0xe174_0001);
+    let mut block = Block::zeroed(0x20);
+    block.tag_ref(0, id).tag_ref(8, TagId::NULL);
+    block.put_u32(0x14, id.0);
+    let named: Vec<_> = [0, 8, 0x10, 0x18, 0x20].map(|at| block.tag_at(at)).into();
+    assert_eq!(named, [Some(id), None, Some(id), None, None]);
+}

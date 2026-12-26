@@ -227,6 +227,21 @@ impl Block {
     pub fn tag_ref(&mut self, offset: u32, id: TagId) -> &mut Self {
         self.fixup(offset, FixupKind::TagRef(id))
     }
+    /// The tag the reference at `offset` names: its fixup's, or the datum
+    /// in the bytes, which is how the tree of a decomposed map's own tag
+    /// has it. `None` for a null one.
+    pub fn tag_at(&self, offset: u32) -> Option<TagId> {
+        let own = self.fixups.iter().find_map(|f| match f.kind {
+            FixupKind::TagRef(id) if f.offset == offset => Some(id),
+            _ => None,
+        });
+        let id = own.or_else(|| {
+            let at = offset as usize + 4;
+            let datum = self.bytes.get(at..at + 4)?;
+            Some(TagId(u32::from_le_bytes(datum.try_into().ok()?)))
+        })?;
+        (id != TagId::NULL && id.0 != 0).then_some(id)
+    }
     /// Datum at `offset`.
     pub fn tag_id(&mut self, offset: u32, id: TagId) -> &mut Self {
         self.fixup(offset, FixupKind::TagId(id))
