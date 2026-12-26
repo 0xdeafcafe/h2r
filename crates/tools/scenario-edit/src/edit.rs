@@ -46,8 +46,8 @@ pub enum Op {
         block: BlockKind,
         tag: TagRef,
     },
-    /// Give placement `index` the script name `name`, or take its name
-    /// off ([`crate::scenario::names`]).
+    /// Give placement or device group `index` the script name `name`, or
+    /// take its name off ([`crate::scenario::names`]).
     ObjectName {
         block: BlockKind,
         index: usize,
@@ -108,13 +108,12 @@ impl Op {
             self,
             Op::Add { .. }
                 | Op::PaletteAdd { .. }
-                | Op::ObjectName { .. }
                 | Op::VolumeName { .. }
                 | Op::VolumeAdd { .. }
                 | Op::BspLink(_)
                 | Op::Data { .. }
                 | Op::Encounters(_)
-        )
+        ) || matches!(self, Op::ObjectName { block, .. } if *block != BlockKind::DeviceGroups)
     }
 }
 
@@ -322,15 +321,26 @@ impl History {
             let is_volume = |u: &&Undo| {
                 matches!(u, Undo::VolumeAdded { kind: VolumeKind::Trigger, .. })
             };
+            let is_group = |u: &&Undo| {
+                matches!(u, Undo::Added { block: BlockKind::DeviceGroups, .. })
+            };
             let added = before.iter().filter(is_volume).count();
+            let groups = before.iter().filter(is_group).count();
             if added > 0 && scenario.script_holds_last_volumes(added) {
                 Some("a trigger volume")
+            } else if groups > 0 && scenario.script_holds_last_groups(groups) {
+                Some("a device group")
             } else {
                 before.iter().find_map(|u| match u {
                     Undo::VolumeRemoved(r)
                         if r.kind == VolumeKind::Trigger && scenario.script_holds_volume(r.index) =>
                     {
                         Some("a trigger volume")
+                    }
+                    Undo::Removed(r)
+                        if r.kind == BlockKind::DeviceGroups && scenario.script_holds_group(r.index) =>
+                    {
+                        Some("a device group")
                     }
                     Undo::ObjectNamed(n) if scenario.script_holds_naming(n) => Some("an object"),
                     Undo::Encounters(e) if scenario.encounters().moves_script_squad(e) => Some("a squad"),

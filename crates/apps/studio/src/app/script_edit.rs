@@ -164,8 +164,8 @@ impl Loaded {
         Ok(next)
     }
 
-    /// The object names, trigger volumes and squads the scripts' literals
-    /// hold, by index (a starting location holds its squad's).
+    /// The object names, trigger volumes, squads and device groups the
+    /// scripts' literals hold, by index (a starting location holds its squad's).
     fn names_used(&self) -> Vec<Used> {
         self.entries
             .iter()
@@ -180,6 +180,7 @@ impl Loaded {
                     let low = (bits & 0xffff) as usize;
                     let (kind, index) = match type_name {
                         "trigger_volume" => (NameKind::Volume, low),
+                        "device_group" => (NameKind::DeviceGroup, low),
                         "ai" => match bits >> 30 {
                             0 => (NameKind::Squad, low),
                             3 => (NameKind::Squad, ((bits >> 16) & 0x3fff) as usize),
@@ -214,6 +215,7 @@ impl Loaded {
                     NameKind::Volume => level.volumes.triggers.len(),
                     NameKind::Squad => level.encounters().now.squads.len(),
                     NameKind::SquadGroup => level.encounters().now.groups.len(),
+                    NameKind::DeviceGroup => level.block(scenario_edit::BlockKind::DeviceGroups).len(),
                 };
                 u.index >= count
                     || level

@@ -885,7 +885,7 @@ impl App {
                 Entry::Occupied(e) => e.get().clone(),
                 Entry::Vacant(e) => e.insert(s.new_entry(block, None, None).map_err(|e| e.to_string())?).clone(),
             };
-            if block == BlockKind::Scenery {
+            if def.object_type.is_some() {
                 ids.give(&mut entry).map_err(|e| e.to_string())?;
             }
             let mut put = |field: Option<&FieldDef>, bytes: &[u8]| {

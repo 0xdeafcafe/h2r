@@ -13,6 +13,9 @@ use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod data;
+pub mod devices;
+#[cfg(test)]
+mod devices_tests;
 pub mod ground;
 pub mod names;
 #[cfg(test)]
@@ -410,6 +413,8 @@ pub struct Removed {
     /// Object names repointed by the removal: (name index, old placement
     /// index).
     pub renamed: Vec<(usize, i16)>,
+    /// For a device group: what named the last one, which took this slot.
+    pub regrouped: Vec<devices::GroupUse>,
     pub(crate) layout: LayoutChange,
     id: PlacementId,
     before_appends: Vec<u64>,
@@ -494,6 +499,8 @@ pub struct Scenario {
     script_volumes: Vec<usize>,
     /// Object name entries they name.
     script_objects: Vec<usize>,
+    /// Device groups they name.
+    script_groups: Vec<usize>,
     /// Why the volume blocks may not be edited, when they may not.
     volume_lock: Option<String>,
     /// The scenario has compiled script nodes (see [`SCRIPT_NODES`]).
@@ -760,6 +767,7 @@ impl Scenario {
             volume_strings: Vec::new(),
             script_volumes: Vec::new(),
             script_objects: Vec::new(),
+            script_groups: Vec::new(),
             volume_lock,
             scripted,
             tags,
@@ -1052,6 +1060,12 @@ impl Scenario {
                     let n = self.block(kind).palette.len() as i64;
                     if v != -1 && !(0..n).contains(&v) {
                         return Err(Error::Value(def.name, "not an entry of the palette"));
+                    }
+                }
+                if devices::is_group_field(def) {
+                    let n = self.block(BlockKind::DeviceGroups).len() as i64;
+                    if v != -1 && !(0..n).contains(&v) {
+                        return Err(Error::Value(def.name, "not a device group of this level"));
                     }
                 }
             }
@@ -1790,10 +1804,15 @@ impl Scenario {
         if let Some(why) = self.remove_refusal(kind) {
             return Err(Error::Refused(why));
         }
-        let block = self.block_mut(kind);
-        if index >= block.len() {
+        if index >= self.block(kind).len() {
             return Err(Error::NoEntry(kind, index));
         }
+        if kind == BlockKind::DeviceGroups
+            && let Some(why) = self.device_group_remove_refusal(index)
+        {
+            return Err(Error::Declined(why));
+        }
+        let block = self.block_mut(kind);
         let last = block.len() - 1;
         let ty = block.def.object_type;
         let entry = block.entries.swap_remove(index);
@@ -1822,12 +1841,18 @@ impl Scenario {
                 self.names.set_placement(n, to);
             }
         }
+        let regrouped = if kind == BlockKind::DeviceGroups && index != last {
+            self.repoint_groups(last, index)?
+        } else {
+            Vec::new()
+        };
         Ok(Removed {
             kind,
             index,
             entry,
             id,
             renamed,
+            regrouped,
             layout,
             before_appends,
         })
@@ -1876,7 +1901,9 @@ impl Scenario {
         for &(n, p) in removed.renamed.iter().rev() {
             self.names.set_placement(n, p);
         }
-        Ok(())
+        // The moved group is last again.
+        let last = self.block(removed.kind).len() - 1;
+        self.point_groups(&removed.regrouped, last)
     }
 
     /// Why entries may not be added to a block, if they may not.
@@ -1942,11 +1969,14 @@ impl Scenario {
         Ok(())
     }
 
-    /// A new element for a block: a copy of element `like` if given, else a
+    /// A new element for a block: a copy of element `like` if given (a
+    /// device group's without its name, which is one group's), else a
     /// zeroed element whose palette index is the palette's first entry
-    /// (when it has one) and whose name index is -1. Fresh scenery gets
-    /// an editor identity in the placement header. The position, when
-    /// given, is written to the position field.
+    /// (when it has one) and whose name index is -1. A fresh object
+    /// placement has the header every one on the disc has: an ID of its
+    /// own, its object type, the editor as its source and no folder. A
+    /// fresh device is in no device group. The position, when given, is
+    /// written to the position field.
     pub fn new_entry(
         &self,
         kind: BlockKind,
@@ -1955,7 +1985,13 @@ impl Scenario {
     ) -> Result<Vec<u8>> {
         let block = self.block(kind);
         let mut entry = match like {
-            Some(i) => block.entry(i).ok_or(Error::NoEntry(kind, i))?.to_vec(),
+            Some(i) => {
+                let mut e = block.entry(i).ok_or(Error::NoEntry(kind, i))?.to_vec();
+                if kind == BlockKind::DeviceGroups {
+                    e[..layout::DEVICE_GROUP_NAME].fill(0);
+                }
+                e
+            }
             None => {
                 let mut e = vec![0; block.def.stride as usize];
                 if let Some(f) = block.def.role(Role::PaletteIndex) {
@@ -1967,13 +2003,24 @@ impl Scenario {
                     let o = f.offset as usize;
                     e[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
                 }
-                if kind == BlockKind::Scenery {
+                if let Some(ty) = block.def.object_type {
                     // The palette selects the model, not the object's runtime
                     // type. Zero here is a biped from the structure BSP.
                     self.object_ids().give(&mut e)?;
-                    e[0x2e] = block.def.object_type.unwrap() as u8;
+                    e[0x2e] = ty as u8;
                     e[0x2f] = 1; // editor
                     e[0x32..0x34].copy_from_slice(&(-1i16).to_le_bytes()); // no folder
+                }
+                if kind == BlockKind::LightFixtures {
+                    // As every light on the disc: no BSP of origin and no
+                    // folder, and the type and ID of no object.
+                    for at in [0x2c, 0x32] {
+                        e[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
+                    }
+                }
+                for f in block.def.fields.iter().filter(|f| devices::is_group_field(f)) {
+                    let o = f.offset as usize;
+                    e[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
                 }
                 e
             }
@@ -2014,10 +2061,16 @@ impl Scenario {
     }
 
     /// A short label for an element: the base name of its palette tag or
-    /// item reference (from the map's own tag names), else its index.
+    /// item reference (from the map's own tag names), a device group's own
+    /// name, else its index.
     pub fn label(&self, kind: BlockKind, index: usize) -> String {
-        let tag = self.object_tag(kind, index);
-        match tag.and_then(|r| self.tag_name(r.id)) {
+        let name = match kind {
+            BlockKind::DeviceGroups => self.device_group_name(index),
+            _ => self
+                .object_tag(kind, index)
+                .and_then(|r| self.tag_name(r.id)),
+        };
+        match name {
             Some(name) => format!("{index}: {name}"),
             None => format!("{index}"),
         }

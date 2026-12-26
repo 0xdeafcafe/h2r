@@ -268,8 +268,9 @@ create an object for each index in `create`.
   palette entry, position and rotation. A named record, nonzero placement
   flags, a scale and type-specific fields are written to the block and the
   entry is reported `created: false` with the reason; that entry shows
-  after a reload. Bipeds, light fixtures and sound scenery are the same
-  until `placement::BLOCKS` covers them. Calling the engine's own
+  after a reload. A placement's ID, object type, source and folder are its
+  header and not such fields, nor is a device group of -1. Bipeds and
+  sound scenery are the same until `placement::BLOCKS` covers them. Calling the engine's own
   create-from-scenario-record entry removes these limits and stays a
   research point (**S**: its register and stack convention; the by-name
   caller is `object_create` at `0x000bb670`, which hands the record to the
@@ -283,8 +284,14 @@ create an object for each index in `create`.
   ([netgame-equipment.md](../../engine/engine/netgame-equipment.md)). Netgame flags are
   walked too, but their results are cached per game (**E**, same
   section): **shows next game**.
-- **Not live:** trigger volumes, kill triggers, AI squads and device
-  groups (their readers are not disassembled; **S**), a palette entry for
+- **Read once, as the level loads:** device groups, lights and decals
+  (their readers are not disassembled; **S**). An added entry, a removed
+  one and a changed field all wait: the block is one **After reload** row
+  that says so, and no write is sent (`play::sync::diff`,
+  `drive/placements.rs` `live`). Sound scenery, which the game makes no
+  live object of, waits the same way.
+- **Not live:** trigger volumes, kill triggers and AI squads
+  (their readers are not disassembled; **S**), a palette entry for
   a tag the map does not hold, and a new object name. They are written to
   the block where it has room and marked After reload.
 
