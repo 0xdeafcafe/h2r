@@ -438,7 +438,7 @@ fn an_announcer_line_in_a_variable_is_refused_a_place() {
             &format!(
                 "label pad: object\nglobal var cue: sound = {cue:?}\nglobal var line: sound = \"announcer/attack\"\n\
                  table lines: (n: int, cue: sound) = [\n    (1, {cue:?}),\n]\n\
-                 fn pick() -> sound = cue\nfn play(s: sound) {{ sound_at(s, pad) }}\n\
+                 fn chosen() -> sound = cue\nfn play(s: sound) {{ sound_at(s, pad) }}\n\
                  on spawn(p) {{ sound_to_all(line)\n {body} }}\n"
             ),
         )
@@ -448,7 +448,7 @@ fn an_announcer_line_in_a_variable_is_refused_a_place() {
         "let s = cue\nsound_at(s, pad)",
         "sound_at(lines[0].cue, pad)",
         "let row = lines[0]\nsound_at(row.cue, pad)",
-        "sound_at(pick(), pad)",
+        "sound_at(chosen(), pad)",
         "play(cue)",
     ] {
         compile(&on("sound/a", body)).unwrap_or_else(|e| panic!("{body}: {e:?}"));
