@@ -5,6 +5,7 @@
 mod doc;
 mod edit;
 pub mod envelope;
+mod fft;
 pub mod flac;
 pub mod fx;
 pub mod lipsync;

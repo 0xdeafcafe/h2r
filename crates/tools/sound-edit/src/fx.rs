@@ -1,5 +1,13 @@
 //! Effects as settings: a clip, a track and the whole mix each carry a
 //! [`Chain`] of them, applied in order.
+mod denoise;
+mod dynamics;
+mod filters;
+pub mod presets;
+pub(crate) mod run;
+mod space;
+mod stretch;
+
 use serde::{Deserialize, Serialize};
 
 use crate::edit::{DEFAULT_CEILING_DBFS, MAX_GAIN_DB, reorder};
@@ -382,6 +390,8 @@ impl From<Vec<Effect>> for Chain {
     }
 }
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 #[path = "fx_tests.rs"]
 mod tests;

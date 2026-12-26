@@ -6,7 +6,7 @@ many-track project.
 
 ## One sound
 
-The waveform edits of a package sound, UI-free. A source WAV is never
+The waveform edits of a package sound. A source WAV is never
 rewritten: its edits are a list in `<name>.sound.yaml` ([`SoundDoc`]),
 and [`render`] applies the list to the decoded source, so an edit is undone
 by dropping it from the list and reordered by moving it.
@@ -28,7 +28,8 @@ frames at the project's rate.
 - `project`: [`Project`], its tracks, clips, markers, labels and loop points; cut, copy, paste, split, trim, move, crossfade and ripple; [`History`] (undo and redo); snapping to edges, marks, a grid or beats.
 - `pool`: [`Pool`], the decoded sources at the project's rate, each through its own edit list. A clone shares the samples.
 - `envelope`: volume lines and fade shapes.
-- `fx`: effects as settings, and the chains of them on a clip, a track and the mix.
+- `fx`: effects as settings, and the chains of them on a clip, a track and the mix: gain, normalise (peak and loudness), equaliser, high and low pass, compressor, limiter, echo, reverb (the game mixer's own), drive, pitch, speed, reverse and noise removal. `fx::presets` has the radio and helmet voices.
+- `fx::run`: most effects run block by block and give the same samples whatever the blocks. Normalise, pitch, speed and reverse hear the whole signal first.
 - `take`: recording as an append API. The caller owns the device.
 
 ## Who uses it
