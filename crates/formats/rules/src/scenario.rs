@@ -438,6 +438,10 @@ fn due_timers(vm: &Vm) -> Vec<String> {
 pub fn step(vm: &mut Vm, game: &mut FakeGame, tick: u32, start: bool, inputs: &[Input]) -> Stepped {
     vm.begin_tick(tick);
     game.begin_tick(tick);
+    // The fake map has every squad the script names.
+    if game.level_squads.is_empty() {
+        game.level_squads = vm.ir().level_squads().into_iter().map(str::to_owned).collect();
+    }
     // The host's boundary: a put the world refused is told to the VM first.
     for (object, at) in std::mem::take(&mut game.refused_steps) {
         vm.put_refused(object, at.map(|v| (f64::from(v) / 65536.0) as f32));
