@@ -7,6 +7,7 @@
 
 pub(crate) mod compare;
 mod edits;
+pub(super) mod handover;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -852,6 +853,7 @@ impl Play {
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         app.pairing.level_view = view;
         compare::drive(app, now);
+        self.drive_handover(app, now);
 
         let start = Start {
             idle: app.pairing.held && app.pairing.play_state == PlayState::Idle,
