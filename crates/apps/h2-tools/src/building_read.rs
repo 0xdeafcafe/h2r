@@ -62,7 +62,8 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
         let what = || format!("{name}, structure {bsp}");
         let render = StructureRender::read(&mut map, id).with_context(what)?;
         let shaders = bsp_shaders(&mut map, id).with_context(what)?;
-        let sections = StructureSections::read(&mut map, &mut raw, id).with_context(what)?;
+        let sections = StructureSections::read(&mut map, &mut raw, id)
+            .map_err(|e| anyhow::anyhow!("{}: {e}", what()))?;
         let mut builder = Builder::new(name, bsp as u32);
         let mut name_of = |shader: map::TagId| {
             (shader != map::TagId::NULL)
