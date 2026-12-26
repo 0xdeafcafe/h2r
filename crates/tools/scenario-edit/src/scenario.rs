@@ -17,6 +17,7 @@ pub mod ground;
 pub mod names;
 #[cfg(test)]
 mod names_tests;
+pub mod object_ids;
 pub mod palette;
 #[cfg(test)]
 mod palette_tests;
@@ -491,6 +492,8 @@ pub struct Scenario {
     /// Trigger volumes the map's compiled scripts name
     /// ([`Self::set_script_uses`]).
     script_volumes: Vec<usize>,
+    /// Object name entries they name.
+    script_objects: Vec<usize>,
     /// Why the volume blocks may not be edited, when they may not.
     volume_lock: Option<String>,
     /// The scenario has compiled script nodes (see [`SCRIPT_NODES`]).
@@ -756,6 +759,7 @@ impl Scenario {
             strings: None,
             volume_strings: Vec::new(),
             script_volumes: Vec::new(),
+            script_objects: Vec::new(),
             volume_lock,
             scripted,
             tags,
@@ -1966,15 +1970,7 @@ impl Scenario {
                 if kind == BlockKind::Scenery {
                     // The palette selects the model, not the object's runtime
                     // type. Zero here is a biped from the structure BSP.
-                    let used: std::collections::BTreeSet<_> = self.blocks.iter()
-                        .filter(|b| b.def.object_type.is_some())
-                        .flat_map(|b| &b.entries)
-                        .map(|row| u32::from_le_bytes(row[0x28..0x2c].try_into().unwrap()))
-                        .collect();
-                    let id = (1..=i32::MAX as u32)
-                        .find(|id| !used.contains(id))
-                        .ok_or(Error::Invalid("no free scenario object ID"))?;
-                    e[0x28..0x2c].copy_from_slice(&id.to_le_bytes());
+                    self.object_ids().give(&mut e)?;
                     e[0x2e] = block.def.object_type.unwrap() as u8;
                     e[0x2f] = 1; // editor
                     e[0x32..0x34].copy_from_slice(&(-1i16).to_le_bytes()); // no folder

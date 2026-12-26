@@ -46,10 +46,6 @@ const PREVIEW_BOXES: usize = 1000;
 /// A piece's length when its model has no box, world units.
 const PLAIN_LENGTH: f64 = 1.0;
 
-/// Where an object placement keeps its unique id (`Scenario::new_entry`
-/// writes it).
-const OBJECT_ID: std::ops::Range<usize> = 0x28..0x2c;
-
 const NO_LEVEL: &str = "Open a level first: a path places pieces on it";
 
 /// One of the pieces a path repeats: an item of a block's palette.
@@ -878,16 +874,9 @@ impl App {
     fn path_entries(&self, puts: &[Put]) -> Result<Vec<Op>, String> {
         let s = self.session.scenario().ok_or(NO_LEVEL)?;
         let mut blank: HashMap<BlockKind, Vec<u8>> = HashMap::new();
-        // An object's id is its own: `new_entry` gives the first free one,
-        // which every entry of one command would share.
-        let mut ids: HashSet<u32> = s
-            .blocks
-            .iter()
-            .filter(|b| b.def.object_type.is_some())
-            .flat_map(|b| (0..b.len()).filter_map(|i| b.entry(i)))
-            .filter_map(|e| Some(u32::from_le_bytes(e.get(OBJECT_ID)?.try_into().ok()?)))
-            .collect();
-        let mut next_id = 1u32;
+        // `new_entry` gives the first free object ID, which every entry of
+        // one command would share.
+        let mut ids = s.object_ids();
         let mut ops = Vec::with_capacity(puts.len());
         for p in puts {
             let block = p.piece.block;
@@ -897,10 +886,7 @@ impl App {
                 Entry::Vacant(e) => e.insert(s.new_entry(block, None, None).map_err(|e| e.to_string())?).clone(),
             };
             if block == BlockKind::Scenery {
-                while !ids.insert(next_id) {
-                    next_id += 1;
-                }
-                entry[OBJECT_ID].copy_from_slice(&next_id.to_le_bytes());
+                ids.give(&mut entry).map_err(|e| e.to_string())?;
             }
             let mut put = |field: Option<&FieldDef>, bytes: &[u8]| {
                 if let Some(f) = field {

@@ -18,6 +18,7 @@
 //! writes. The undo stack is the [`Doc`]'s: the tables before each
 //! compile.
 
+use hs::casts::types::{OBJECT_NAME, SCENERY_NAME};
 use hs::table_writes::{self, Writes};
 use hs::{Expression, Item, Literal, Message, Options, Scenario};
 use scenario_edit::NameKind;
@@ -132,6 +133,16 @@ pub enum Outcome {
     Failed(Refusal),
 }
 
+/// A name one of the scripts' literals holds.
+struct Used {
+    kind: NameKind,
+    index: usize,
+    /// The literal's data word, type and token.
+    bits: u32,
+    type_name: String,
+    spelling: String,
+}
+
 impl Loaded {
     /// This read with `tables` in place of the map's: decompiled again,
     /// the builtin names learned from them, the links read again.
@@ -153,33 +164,69 @@ impl Loaded {
         Ok(next)
     }
 
-    /// The trigger volumes and squads the scripts' literals hold, by index
-    /// (a starting location holds its squad's).
-    fn names_used(&self) -> Vec<(NameKind, usize)> {
-        let mut out: Vec<_> = self
-            .entries
+    /// The object names, trigger volumes and squads the scripts' literals
+    /// hold, by index (a starting location holds its squad's).
+    fn names_used(&self) -> Vec<Used> {
+        self.entries
             .iter()
             .flat_map(|e| &e.source.tokens)
             .filter_map(|t| match self.tables.expression(t.datum) {
                 Ok(Expression::Atom {
                     source_type,
-                    literal: Literal::Symbol { bits, .. },
+                    literal: Literal::Symbol { bits, spelling, .. },
                     ..
-                }) if bits != u32::MAX => match self.catalog.type_name(source_type).ok()? {
-                    "trigger_volume" => Some((NameKind::Volume, (bits & 0xffff) as usize)),
-                    "ai" => match bits >> 30 {
-                        0 => Some((NameKind::Squad, (bits & 0xffff) as usize)),
-                        3 => Some((NameKind::Squad, ((bits >> 16) & 0x3fff) as usize)),
-                        _ => None,
-                    },
-                    _ => None,
-                },
+                }) if bits != u32::MAX => {
+                    let type_name = self.catalog.type_name(source_type).ok()?;
+                    let low = (bits & 0xffff) as usize;
+                    let (kind, index) = match type_name {
+                        "trigger_volume" => (NameKind::Volume, low),
+                        "ai" => match bits >> 30 {
+                            0 => (NameKind::Squad, low),
+                            3 => (NameKind::Squad, ((bits >> 16) & 0x3fff) as usize),
+                            _ => return None,
+                        },
+                        _ if (OBJECT_NAME..=SCENERY_NAME).contains(&source_type) => (NameKind::Object, low),
+                        _ => return None,
+                    };
+                    Some(Used {
+                        kind,
+                        index,
+                        bits,
+                        type_name: type_name.to_owned(),
+                        spelling: spelling.to_owned(),
+                    })
+                }
                 _ => None,
             })
-            .collect();
-        out.sort_unstable();
-        out.dedup();
-        out
+            .collect()
+    }
+
+    /// Why these tables cannot take the place of `now`'s in `level`: they
+    /// name a thing `now`'s do not, and it is gone or its name is another's.
+    fn step_refusal(&self, now: &Loaded, level: &scenario_edit::Scenario) -> Option<String> {
+        let held = now.names_used();
+        self.names_used()
+            .into_iter()
+            .filter(|u| !held.iter().any(|h| (h.kind, h.index) == (u.kind, u.index)))
+            .find(|u| {
+                let count = match u.kind {
+                    NameKind::Object => level.names.len(),
+                    NameKind::Volume => level.volumes.triggers.len(),
+                    NameKind::Squad => level.encounters().now.squads.len(),
+                    NameKind::SquadGroup => level.encounters().now.groups.len(),
+                };
+                u.index >= count
+                    || level
+                        .script_value(&u.type_name, &u.spelling)
+                        .is_some_and(|bits| bits != u.bits)
+            })
+            .map(|u| {
+                format!(
+                    "refused: the script names {}, which the level no longer has where the script looks for it. \
+                     Compile the script again, or undo the level's change first",
+                    u.spelling
+                )
+            })
     }
 }
 
@@ -280,7 +327,8 @@ impl super::App {
     }
 
     /// Undo (or, with `redo`, redo) the last compile; `false` when there
-    /// is none.
+    /// is none. Refused when it would bring back a script that names a
+    /// thing the level has lost since.
     pub fn script_step(&mut self, redo: bool) -> Result<bool, Refusal> {
         self.sync_scripts();
         let doc = self
@@ -304,7 +352,13 @@ impl super::App {
         };
         let tried = table_writes::writes(&doc.header, doc.base, &doc.source, &target)
             .map_err(Refusal::refused)
-            .and_then(|w| l.rebuilt(target.clone()).map_err(Refusal::Refused).map(|n| (w, n)));
+            .and_then(|w| l.rebuilt(target.clone()).map_err(Refusal::Refused).map(|n| (w, n)))
+            .and_then(|(w, next)| {
+                match self.session.scenario().and_then(|level| next.step_refusal(l, level)) {
+                    Some(why) => Err(Refusal::Refused(why)),
+                    None => Ok((w, next)),
+                }
+            });
         let (writes, next) = match tried {
             Ok(x) => x,
             Err(e) => {
@@ -329,11 +383,11 @@ impl super::App {
         Ok(true)
     }
 
-    /// Tell the session which volumes and squads the compiled scripts name,
-    /// so that none is removed or moved from under them.
+    /// Tell the session what the compiled scripts name, so that nothing is
+    /// removed or moved from under them.
     pub(super) fn scripts_hold_names(&mut self) {
         let uses = match &self.scripts.state {
-            Some(Ok(l)) => l.names_used(),
+            Some(Ok(l)) => l.names_used().iter().map(|u| (u.kind, u.index)).collect(),
             _ => Vec::new(),
         };
         self.session.set_script_uses(&uses);

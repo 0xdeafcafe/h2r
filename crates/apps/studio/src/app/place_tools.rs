@@ -344,6 +344,8 @@ impl App {
             Op::Set(SetField { block: item.block, index, field, value })
         };
         let first = block.len();
+        // Scenery rows of one command would all get the same free ID.
+        let mut ids = s.object_ids();
         // A tag no palette lists yet gets its entry in the same step.
         let slot = item.tag.and_then(|id| s.palette_slot(id));
         if let Some(why) = slot.as_ref().and_then(|slot| self.session.palette_growth_refusal(slot)) {
@@ -357,6 +359,9 @@ impl App {
             if let Some(f) = def.field("name index") {
                 let o = f.offset as usize;
                 entry[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
+            }
+            if item.block == BlockKind::Scenery {
+                ids.give(&mut entry).map_err(|e| e.to_string())?;
             }
             ops.push(Op::Add { block: item.block, entry });
             let index = first + k;

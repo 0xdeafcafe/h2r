@@ -9,6 +9,8 @@
 //! HaloScript's do.
 use std::borrow::Cow;
 
+use tags::bytes::i16_at;
+
 use super::*;
 
 /// The object names the engine reads at most (`cmp ax,280h`,
@@ -512,8 +514,8 @@ impl Scenario {
     }
 
     /// The things the map's compiled scripts name, as the scripts' owner
-    /// last read them: a volume or squad among them is not removed, and
-    /// none is moved to another index by a removal.
+    /// last read them: a volume or squad among them is not removed, none is
+    /// moved to another index, and no undo or redo does either.
     pub(crate) fn set_script_uses(&mut self, uses: &[(NameKind, usize)]) {
         let of = |kind| {
             uses.iter()
@@ -522,7 +524,30 @@ impl Scenario {
                 .collect::<Vec<_>>()
         };
         self.script_volumes = of(NameKind::Volume);
+        self.script_objects = of(NameKind::Object);
         self.encounters.script_squads = of(NameKind::Squad);
+    }
+
+    /// Whether undoing what appended the last `added` trigger volumes would
+    /// take one a compiled script names.
+    pub(crate) fn script_holds_last_volumes(&self, added: usize) -> bool {
+        let len = self.volume_block(VolumeKind::Trigger).len();
+        let last = len.saturating_sub(added)..len;
+        self.script_volumes.iter().any(|i| last.contains(i))
+    }
+    /// Whether a compiled script names the volume in slot `index`.
+    pub(crate) fn script_holds_volume(&self, index: usize) -> bool {
+        index < self.volume_block(VolumeKind::Trigger).len() && self.script_volumes.contains(&index)
+    }
+    /// Whether undoing `named` leaves a name a compiled script holds with
+    /// no object.
+    pub(crate) fn script_holds_naming(&self, named: &ObjectNamed) -> bool {
+        named.slots.iter().any(|(n, before)| {
+            let nothing = before
+                .as_ref()
+                .is_none_or(|e| i16_at(e, layout::OBJECT_NAME_PLACEMENT) < 0);
+            nothing && self.script_objects.contains(n)
+        })
     }
 
     /// Why compiled scripts keep trigger volume `index` where it is.

@@ -472,7 +472,9 @@ Read in the XBE (**E**) unless marked:
   moves with the element. HaloScript and the runtime keep name indices,
   not placement indices (`0x0011c380`, `0x0029fd80`, `0x0020a130`).
 - The placement's object ID (`+0x28`) is matched by value
-  (`0x000bf760`), not by index.
+  (`0x000bf760`), not by index. New scenery rows each take the lowest free
+  ID (`scenario/object_ids.rs`), several in one command included; a
+  duplicate of one placement keeps its source's.
 - Runtime objects keep their placement index (`+0x1a`) and the
   placement's object ID (type `+0xaa`, source `+0xab`); the re-create pass
   `0x000d5640` rebuilds its mask from them each time it runs (see "Object
@@ -591,8 +593,11 @@ for a name two things share, one that names nothing, or an object of
 another type than the literal's (`weapon_name` takes weapons only).
 `Session::set_script_uses` holds the volumes and squads the scripts
 compiled in Studio name: none is removed, or moved to another index by a
-removal, until the script stops naming it. Undoing the step that added
-one is not refused.
+removal, until the script stops naming it. An undo or redo that would do
+either, or leave a name a script holds with no object, is refused and says
+to undo or change the script first (`History::step_refusal`). The scripts
+keep their own undo steps; one that would bring back a script naming a
+thing the level has lost since is refused too.
 
 Not covered: a squad's starting locations. Their value is known
 (`0xc0000000 | squad << 16 | location`), but not how a script spells one,
