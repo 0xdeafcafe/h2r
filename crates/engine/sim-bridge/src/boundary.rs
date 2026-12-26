@@ -1,6 +1,7 @@
 //! The remaining lifted callers enter the typed simulation here.
 use guest_callback::site::{Family, Site, site};
 
+mod mixed01;
 mod mixed33;
 mod mixed31;
 mod mixed24;
@@ -44,6 +45,9 @@ mod sessions;
 mod simulation;
 
 pub static SITES: &[Site] = &[
+    site(0x00013d50, 35, 0x74cceb59bdc352df, mixed01::set_dirty_message, &[]),
+    site(0x0001c7f0, 32, 0x2e7b570d7ed9aab0, mixed01::release_vertex_shader, &[]),
+    site(0x00020e50, 96, 0xf83b4992a7adb83e, mixed01::clear_occlusion, &[]),
     site(0x002797a0, 179, 0x313c8310888c58c6, mixed33::entity_iterator_next, &[]),
     site(0x00263d30, 54, 0x590bd8035bdfa9a3, mixed31::actor_get_perception_knowledge, &[]),
     site(0x0026bf10, 137, 0x6bab75ec42e843a6, mixed31::object_pathfinding_immediate, &[]),

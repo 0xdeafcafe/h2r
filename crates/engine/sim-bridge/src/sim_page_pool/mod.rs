@@ -11,18 +11,18 @@
 //! | `0x13d830` release | `page_pool::release` |
 //! | `0x13d8b0` resize | `page_pool::resize` |
 //!
-//! An owner's callback is a guest call at retail's `ESP` with retail's
-//! registers, except the decal store's two (`0x43820`, `0x43850`), which
-//! run in Rust ([`crate::sim_decal_build::NATIVES`]). Each entry is the
+//! The vertex shader release and the decal store's two callbacks run in
+//! Rust. Other owners receive the original stack and registers. Each entry is the
 //! retail function itself, so the kernel's `base` is 0.
 
 use guest_layout::entry::{Cx, EntryResult, Ret};
-use guest_layout::memory::GuestMemory;
+use guest_layout::handle::DatumHandle;
+use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::{self, Point};
 use hooks::Builder;
 use sim_effects::page_pool::{self, Create};
 
-use crate::sim_decal_build::NATIVES;
+use crate::sim_decal_build::NATIVES as DECAL_CALLBACKS;
 use crate::typed_entries::TypedEntries;
 
 #[cfg(test)]
@@ -41,13 +41,30 @@ pub const POINTS: [&Point; 6] = [
     &points::PAGE_POOL_RESIZE,
 ];
 
+pub(crate) const SHADER_DIRECTORY: u32 = 0x0051_f0f0;
+
+fn release_shader(m: &mut dyn GuestMemory, handle: u32) -> Result<u32, MemFault> {
+    let eviction = sim_effects::vertex_shader_cache::release(DatumHandle(handle));
+    let record = SHADER_DIRECTORY + eviction.offset;
+    for offset in eviction.fields {
+        m.set_u32(record + offset, eviction.invalid)?;
+    }
+    Ok(record)
+}
+
+const NATIVES: &[(u32, page_pool::Native)] = &[
+    DECAL_CALLBACKS[0],
+    DECAL_CALLBACKS[1],
+    (0x0001_c7f0, release_shader),
+];
+
 /// The owners' callbacks the constructors' callers store (released,
 /// locked), which the entries call through each record. Declared so the
-/// lift keeps them whatever holds their address: the decal pool's two are
-/// Rust entries and need no declaration. A record whose callback is not
+/// lift keeps them whatever holds their address. Native callbacks need
+/// no declaration. A record whose callback is not
 /// here is still called; only its lift root is the holder's.
 pub const GUEST_CALLS: &[u32] = &[
-    0x0001_c7f0, 0x002b_cc80, // 0x1c88a
+    0x002b_cc80, // 0x1c88a, locked
     0x0012_38f0, 0x0012_38b0, // 0x123201, the resource cache
     0x0012_d200, 0x0012_d1a0, // 0x12c177
     0x0012_e290, 0x0012_e210, // 0x12d957

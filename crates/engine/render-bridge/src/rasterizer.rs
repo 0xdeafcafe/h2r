@@ -63,7 +63,6 @@ pub const GUEST_CALLS: &[u32] = &[
     points::FADE_RECORD_CREATE.base,
     points::GEOMETRY_CACHE_CREATE.base,
     points::TEXTURE_CACHE_CREATE.base,
-    points::RASTERIZER_BIT_CLEAR.base,
     points::RASTERIZER_STATE_CREATE.base,
     points::PALETTE_ALLOCATE.base,
     points::TEXTURE_ALLOCATE.base,
@@ -539,10 +538,13 @@ async fn initialize(cx: Cx, block: u32) -> EntryResult {
     plain(&cx, &points::FADE_RECORD_CREATE).await?;
     plain(&cx, &points::GEOMETRY_CACHE_CREATE).await?;
     plain(&cx, &points::TEXTURE_CACHE_CREATE).await?;
-    cx.write(|m| zero_words(m, 0x0051_f408, 0x1030))?;
-    for i in 0..0x1ff {
-        call(&cx, GuestCall::new(points::RASTERIZER_BIT_CLEAR.base).eax(i)).await?;
-    }
+    cx.write(|m| -> Result<(), MemFault> {
+        zero_words(m, 0x0051_f408, 0x1030)?;
+        for i in 0..0x1ff {
+            crate::front_end::flare_free(m, i)?;
+        }
+        Ok(())
+    })?;
     // `0x12864..0x12895`: `0x34` bytes of game state, the size's checksum
     // (`game_state::allocate_record`: the cursor moves, the size word goes
     // to the body's frame, then the checksum folds that word).

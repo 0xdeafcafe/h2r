@@ -37,6 +37,7 @@ use hooks::{BuildError, Builder, Feature, Manifest};
 use scene_extract::GuestRead;
 pub use scene_extract::flares::Quad;
 use scene_extract::flares::{self as fl, Entry, Lens, ReadConstants};
+use sim_effects::occlusion;
 
 pub const ID: &str = "native-flare-query";
 
@@ -461,20 +462,38 @@ pub fn with_host<R>(f: impl FnOnce(&dyn Host, &mut State) -> R) -> Option<R> {
     Some(with_state(|state| f(&*host, state)))
 }
 
+struct QuerySlots<'a> {
+    mem: &'a mut dyn GuestMemory,
+    state: &'a mut State,
+    index: u32,
+}
+
+impl occlusion::Store for QuerySlots<'_> {
+    type Error = &'static str;
+
+    fn ended(&mut self, offset: u32) -> Result<u32, Self::Error> {
+        self.mem.u32(fl::ENDED.wrapping_add(offset)).map_err(|_| "unread")
+    }
+
+    fn set_ended(&mut self, set: u32, offset: u32, bits: u32) -> Result<(), Self::Error> {
+        self.mem.set_u32(fl::ENDED.wrapping_add(offset), bits).map_err(|_| "unwritable")?;
+        self.state.slots.remove(&fl::slot(set, self.index));
+        Ok(())
+    }
+
+    fn reset(&mut self, offset: u32, reset: occlusion::Reset) -> Result<(), Self::Error> {
+        let entry = fl::ENTRIES.wrapping_add(offset);
+        for (i, word) in reset.words().into_iter().enumerate() {
+            self.mem.set_u32(entry.wrapping_add(4 * i as u32), word).map_err(|_| "unwritable")?;
+        }
+        Ok(())
+    }
+}
+
 /// `0x00020e50(eax index)`: the entry's bits cleared in all three sets,
 /// the entry zeroed, its flags `0xff80`.
 pub fn free(mem: &mut dyn GuestMemory, state: &mut State, index: u32) -> Result<(), &'static str> {
-    for set in 0..3 {
-        let (word, bit) = fl::ended_bit(set, index);
-        let v = mem.u32(word).map_err(|_| "unread")?;
-        mem.set_u32(word, v & !bit).map_err(|_| "unwritable")?;
-        state.slots.remove(&fl::slot(set, index));
-    }
-    let at = fl::entry_addr(index);
-    for k in 0..8 {
-        mem.set_u32(at + 4 * k, if k == 1 { 0xff80 } else { 0 }).map_err(|_| "unwritable")?;
-    }
-    Ok(())
+    occlusion::Query::new(index as i32).clear(&mut QuerySlots { mem, state, index })
 }
 
 /// The byte the reader leaves for `e` read from `set`: `None` when it

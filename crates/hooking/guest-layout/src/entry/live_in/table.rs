@@ -10,7 +10,6 @@ use super::{EAX, EBX, ECX, EDI, EDX, ESI};
 pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00012360, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // render-frame
     (0x000123b0, 0, 0, EDX), // rasterizer
-    (0x00013d50, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00014850, 0, EAX | EBX | EDI, EAX | EBX | EDI), // rasterizer
     (0x000158f0, EAX | ECX | EBX, EAX | ECX | EBX, EAX | ECX | EBX), // rasterizer
     (0x000159b0, EAX | ECX | EBX, EAX | ECX | EBX, EAX | ECX | EBX), // rasterizer
@@ -26,7 +25,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0001fa50, ECX, ECX | ESI | EDI, ECX | ESI | EDI), // render-front-end
     (0x000204f0, EAX | ESI, EAX | ESI, EAX | ESI), // hs-runtime
     (0x00020720, EAX, EAX, EAX), // render-frame
-    (0x00020e50, EAX, EAX, EAX), // rasterizer
     (0x000226a0, 0, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x00024590, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x00025600, ESI, ESI, ESI), // hs-runtime

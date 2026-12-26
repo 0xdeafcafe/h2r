@@ -349,20 +349,33 @@ const FLARE_COUNT: u32 = 0x0052_33ec;
 /// Three 64-byte bitmaps; entry `i` is bit `i` of each (`0x5233f0`).
 const FLARE_BITMAPS: u32 = 0x0052_33f0;
 
+pub use sim_effects::occlusion;
+
+struct LiveQueries<'a>(&'a mut dyn GuestMemory);
+
+impl occlusion::Store for LiveQueries<'_> {
+    type Error = MemFault;
+
+    fn ended(&mut self, offset: u32) -> Result<u32, MemFault> {
+        self.0.u32(FLARE_BITMAPS.wrapping_add(offset))
+    }
+
+    fn set_ended(&mut self, _: u32, offset: u32, bits: u32) -> Result<(), MemFault> {
+        self.0.set_u32(FLARE_BITMAPS.wrapping_add(offset), bits)
+    }
+
+    fn reset(&mut self, offset: u32, reset: occlusion::Reset) -> Result<(), MemFault> {
+        let entry = FLARE_ENTRIES.wrapping_add(offset);
+        self.0.write(entry, &[0; 32])?;
+        self.0.set_u32(entry.wrapping_add(4), reset.apply(0))
+    }
+}
+
 /// `0x20e50` (`RASTERIZER_BIT_CLEAR`): entry `index` freed: its bit cleared
 /// in the three bitmaps, its eight words zeroed, and `0xff80` set in the
 /// second.
 pub fn flare_free(mem: &mut dyn GuestMemory, index: u32) -> Result<(), MemFault> {
-    let mask = !(1u32 << (index & 0x1f));
-    let first = FLARE_BITMAPS.wrapping_add(((index as i32 >> 5) as u32).wrapping_mul(4));
-    for n in 0..3 {
-        let at = first.wrapping_add(0x40 * n);
-        let word = mem.u32(at)?;
-        mem.set_u32(at, word & mask)?;
-    }
-    let entry = FLARE_ENTRIES.wrapping_add(index << 5);
-    mem.write(entry, &[0; 32])?;
-    mem.set_u32(entry.wrapping_add(4), 0xff80)
+    occlusion::Query::new(index as i32).clear(&mut LiveQueries(mem))
 }
 
 /// `0x2e1e0` (`object_new`'s free of a reused index, EAX the handle): every

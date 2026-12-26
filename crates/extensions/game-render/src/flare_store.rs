@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use guest_layout::{GuestMemory, points};
 use hooks::render_rows::At;
 use hooks::{Builder, Feature, Manifest};
+use render_bridge::front_end::occlusion;
 
 pub const ID: &str = "flare-store";
 const THEATER_CAMERA: &str = "theater-camera";
@@ -84,18 +85,32 @@ fn in_use(bytes: &[u8]) -> impl Iterator<Item = (u32, u32)> + '_ {
     })
 }
 
+struct SavedQueries<'a>(&'a mut [u8]);
+
+impl occlusion::Store for SavedQueries<'_> {
+    type Error = std::convert::Infallible;
+
+    fn ended(&mut self, offset: u32) -> Result<u32, Self::Error> {
+        Ok(word(self.0, ENDED + offset))
+    }
+
+    fn set_ended(&mut self, _: u32, offset: u32, bits: u32) -> Result<(), Self::Error> {
+        set_word(self.0, ENDED + offset, bits);
+        Ok(())
+    }
+
+    fn reset(&mut self, offset: u32, reset: occlusion::Reset) -> Result<(), Self::Error> {
+        for (i, value) in reset.words().into_iter().enumerate() {
+            set_word(self.0, ENTRIES + offset + 4 * i as u32, value);
+        }
+        Ok(())
+    }
+}
+
 /// `0x00020e50(eax index)`: the entry's bit cleared in the three ended
 /// sets, the entry zeroed and `+4` set to `0xff80`.
 pub fn free(bytes: &mut [u8], index: u32) {
-    for set in 0..3 {
-        let w = ENDED + set * ENDED_SET_BYTES + 4 * (index >> 5);
-        let v = word(bytes, w);
-        set_word(bytes, w, v & !(1 << (index & 31)));
-    }
-    let e = ENTRIES + ENTRY_SIZE * index;
-    for k in 0..8 {
-        set_word(bytes, e + 4 * k, if k == 1 { 0xff80 } else { 0 });
-    }
+    let Ok(()) = occlusion::Query::new(index as i32).clear(&mut SavedQueries(bytes));
 }
 
 /// The salt of object slot `index`, 0 when the slot is free, past the
