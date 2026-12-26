@@ -77,9 +77,6 @@ impl Session {
     /// The structures that stand in the level from here on. One selected
     /// stays so while it is among them.
     pub fn stand(&mut self, stood: Vec<Stood>) {
-        if self.stood == stood {
-            return;
-        }
         self.stood = stood;
         if self.selected_stood().is_none() {
             self.stood_selected = None;
@@ -92,7 +89,8 @@ impl Session {
 
     /// The one that is selected.
     pub fn selected_stood(&self) -> Option<&Stood> {
-        let id = self.stood_selected?;
+        // A new entry is selected with no word to this one.
+        let id = self.stood_selected.filter(|_| self.selected.is_none())?;
         self.stood.iter().find(|s| s.id == id)
     }
 
@@ -102,10 +100,12 @@ impl Session {
         self.stood_selected = id.filter(|id| self.stood.iter().any(|s| s.id == *id));
     }
 
-    /// The nearest structure along `ray`, and how far along it is.
-    pub fn stood_hit(&self, ray: &Ray) -> Option<(f32, u32)> {
+    /// The nearest structure along `ray` that is none of `but`, and how far
+    /// along it is.
+    pub fn stood_hit(&self, ray: &Ray, but: &[u32]) -> Option<(f32, u32)> {
         self.stood
             .iter()
+            .filter(|s| !but.contains(&s.id))
             .filter_map(|s| Some((s.hit(ray)?, s.id)))
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -113,7 +113,7 @@ impl Session {
     /// [`Self::gesture_set`] on the selected structure: it moves, and turns
     /// about its upright.
     pub(super) fn move_stood(&mut self, position: Vec3, yaw: f32) {
-        let Some(id) = self.stood_selected else {
+        let Some(id) = self.selected_stood().map(|s| s.id) else {
             return;
         };
         if let Some(s) = self.stood.iter_mut().find(|s| s.id == id)
@@ -163,20 +163,25 @@ mod tests {
             origin: [0.0, 0.5, 1.0],
             dir: [1.0, 0.0, 0.0],
         };
-        let (t, id) = s.stood_hit(&ray).unwrap();
+        let (t, id) = s.stood_hit(&ray, &[]).unwrap();
         assert_eq!((t.round(), id), (11.0, 1), "the nearer one");
+        assert_eq!(
+            s.stood_hit(&ray, &[1]).map(|(_, id)| id),
+            Some(2),
+            "the one behind it"
+        );
         let over = Ray {
             origin: [0.0, 0.5, 4.0],
             ..ray
         };
-        assert_eq!(s.stood_hit(&over), None);
+        assert_eq!(s.stood_hit(&over, &[]), None);
         // Turned a quarter it is a unit further on along +y.
         s.stand(vec![wall(1, [0.0, 10.0, 0.0], NORTH)]);
         let north = Ray {
             origin: [0.5, 0.0, 1.0],
             dir: [0.0, 1.0, 0.0],
         };
-        assert_eq!(s.stood_hit(&north).map(|(t, _)| t.round()), Some(11.0));
+        assert_eq!(s.stood_hit(&north, &[]).map(|(t, _)| t.round()), Some(11.0));
         let corner = s.stood()[0].corners()[0];
         assert!(
             (corner[0] - 1.0).abs() < 1e-4 && (corner[1] - 11.0).abs() < 1e-4,
@@ -241,7 +246,7 @@ mod tests {
             origin: [0.0; 3],
             dir: [1.0, 0.0, 0.0],
         };
-        assert_eq!(s.stood_hit(&ray), None);
+        assert_eq!(s.stood_hit(&ray, &[]), None);
         s.select_stood(Some(1));
         assert_eq!(s.selection_sphere().map(|(c, _)| c), Some([5.0, 0.0, 0.0]));
         assert!(s.selected_transform().is_some());
