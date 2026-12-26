@@ -1,5 +1,5 @@
 //! What a map wears over the level's own picture
-//! (docs/apps/studio/water-and-sky.md, "In Studio's picture"): the sky, fog
+//! (docs/apps/studio/water-and-sky.md, "What the game draws"): the sky, fog
 //! and water of the documents Studio edits, before a build puts them in the
 //! map.
 //!
