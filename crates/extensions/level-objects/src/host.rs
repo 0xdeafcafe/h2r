@@ -1167,7 +1167,7 @@ pub struct ObjectsDraw {
     /// The game's objects stage for the opaque slot; `None` when no draw
     /// is ready.
     pub stage: Option<Box<dyn native_render::stage::Stage>>,
-    /// The sorted layer's stage for the `AfterLights` slot
+    /// The sorted layer's stage for the `Transparents` slot
     /// ([`HostObjects::stage_sorted`]); `None` from [`HostObjects::stage`],
     /// and while a sorted pipeline compiles.
     pub sorted: Option<Box<dyn native_render::stage::Stage>>,
@@ -1184,6 +1184,8 @@ pub struct ObjectsDraw {
 impl ObjectsDraw {
     /// The hosted view's operations in draw order. Layer 1 binds the
     /// accumulation target over scene depth before the opaque colour pass.
+    /// The sorted layer is last, over the sky and the screen fog, as the
+    /// game draws its sorted list.
     pub fn into_ops(self) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
         use frame_types::{Slot, SlotAt};
         use native_render::FrameOp;
@@ -1191,7 +1193,7 @@ impl ObjectsDraw {
         let mut ops: Vec<_> = self.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
         ops.extend(self.stage.map(|s| stage(Slot::Opaque, s)));
         ops.extend(self.after.into_iter().map(|op| (Slot::AfterLights, op)));
-        ops.extend(self.sorted.map(|s| stage(Slot::AfterLights, s)));
+        ops.extend(self.sorted.map(|s| stage(Slot::Transparents, s)));
         ops
     }
 }
@@ -1535,7 +1537,7 @@ mod tests {
 
     #[test]
     fn hosted_objects_keep_depth_before_colour_and_overlays_before_glass() {
-        use frame_types::Slot::{AfterLights, Opaque};
+        use frame_types::Slot::{AfterLights, Opaque, Transparents};
         use native_render::FrameOp;
         struct Pass(&'static str);
         impl native_render::Stage for Pass {
@@ -1563,7 +1565,7 @@ mod tests {
             }
             _ => panic!("unexpected frame operation"),
         }).collect();
-        assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (AfterLights, "overlay"), (AfterLights, "glass")]);
+        assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (AfterLights, "overlay"), (Transparents, "glass")]);
     }
 
     /// A model of a turned node and a palette: two nodes, the second

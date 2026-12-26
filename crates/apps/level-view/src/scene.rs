@@ -41,15 +41,19 @@ pub struct Tables {
     formats: Option<StreamFormats>,
     defaults: Option<frame_scene::Defaults>,
     constants: Result<SkyConstants, String>,
+    /// The screen fog's constants.
+    pub fog: Result<Arc<scene_extract::fog_screen::Image>, String>,
 }
 
 impl Tables {
-    pub fn read(xbe: &xbe::Xbe<'_>, palette: Option<&ScenePalette>) -> Self {
+    /// The tables of `xbe`, whose bytes are `file`.
+    pub fn read(file: &[u8], xbe: &xbe::Xbe<'_>, palette: Option<&ScenePalette>) -> Self {
         Self {
             palettes: ScenePalette::stage_palettes(palette),
             formats: native_view::stream_formats(xbe),
             defaults: native_view::object_defaults(xbe),
             constants: native_view::sky_constants(xbe),
+            fog: scene_extract::fog_screen::Image::read(file).map(Arc::new),
         }
     }
 
@@ -61,6 +65,7 @@ impl Tables {
             formats: None,
             defaults: None,
             constants: Err(format!("the executable: {why}")),
+            fog: Err(format!("the executable: {why}")),
         }
     }
 }

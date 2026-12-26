@@ -6436,6 +6436,7 @@ dependencies = [
  "map",
  "native-render",
  "scenario-edit",
+ "scene-extract",
  "serde",
  "serde_json",
  "tags",

@@ -12,6 +12,7 @@
 //! no game crate.
 
 pub mod draw;
+pub mod fog;
 pub mod level;
 pub mod picture;
 pub mod read;

@@ -121,6 +121,29 @@ The model pass draws the objects until every program of the lit ones is
 compiled, and again while a new one compiles. An object is at rest: the
 simulation gives it its pose and its function values.
 
+### The screen fog
+
+A game view blends the sky's fog over its finished world, so what is far
+away takes the fog's colour (`0x00025d50`). On Coagulation that is 40% of
+the sky's `fog_a` over the ring and the canyon's far walls.
+
+```text
+ opaque ─> the world's later layers ─> emblems ─> sky model ─> screen fog ─> objects' glass
+```
+
+`fog.rs` draws it in the Game look with the Fog layer on:
+
+| | From |
+|---|---|
+| Colours, densities, distances | the sky tag's `fog_a`, `fog_b` and `sky_fog` (`AtmosphereUniforms::screen_sky`) |
+| Where it goes | the game's ported setup, over the executable's constants (`scene_extract::fog_screen`) |
+| Thickness by distance | the shader tags' ramp bitmap (`NativeWorld::fog_ramp`) and the frame's depth |
+| Drawn by | `native_render::fog_screen::ScreenFogGpu` |
+
+It comes with the game's own world: a sketch has none, and a debug look has
+none. The world's own glass is drawn before it, where the game sorts that
+glass after it. Under a 3D sky it keeps the map's colours at every hour.
+
 ### Who reads the picture
 
 The process draws only for a reader: a picture whose newest frame stays
@@ -245,7 +268,7 @@ picture; they follow in the first copy.
 | Dynamic lights | the light table is filled by the game | scenario light placements as typed rows |
 | Decals and decorators | planned from guest tables by `game-render` | the BSP tag's own blocks through `native_render::load` |
 | Water and mirrors | their passes take the game's camera stack | `World::water` planes as stages |
-| Bloom and screen effects | read from the game's post state | the sky's and scenario's values as a struct |
+| Bloom and screen effects | read from the game's post state; the screen fog is drawn | the sky's and scenario's values as a struct |
 
 ### The same picture, checked
 

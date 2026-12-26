@@ -140,7 +140,7 @@ use `HostObjects::stage_sorted`. Each placement takes the following passes.
 | 1 | before layer 3 | the depth and the texture accumulation target | `ObjectsDraw.before` (Opaque) |
 | 3 | | the opaque parts | `ObjectsDraw.stage` (Opaque) |
 | 2 | after the lights | parts whose shader has a layer-2 pass, one with no layer 3 too (Chief's emblem, `mc_emblem`) | `ObjectsDraw.after` (AfterLights) |
-| 15 | last | the sorted parts (glass, a shield's sheen), as the sorted list (`0x00040f60`) and the sky's walk (`sky::plan`) draw them | `ObjectsDraw.sorted` (AfterLights) |
+| 15 | last | the sorted parts (glass, a shield's sheen), as the sorted list (`0x00040f60`) and the sky's walk (`sky::plan`) draw them; over the sky and the screen fog | `ObjectsDraw.sorted` (Transparents) |
 
 Layer 1 writes the scene's depth and fills the texture accumulation target
 (`Game(1)`). Layer 3's passes test that depth `Equal`, write none, and read
@@ -169,7 +169,7 @@ colour bound again; for layer 2 the pass alone.
       +--> sorted parts (Items.sorted), farthest placement first
              --> plan_items (15): push_layer + push_layer_item per part and pass
              --> plan_layer_item (opaque_states, the pass's own over them)
-             --> ObjectsPass (ViewSlot::Late) --> ObjectsDraw.sorted (AfterLights)
+             --> ObjectsPass (ViewSlot::Late) --> ObjectsDraw.sorted (Transparents)
 ```
 
 A scene layer hands the frame its ops in order through
