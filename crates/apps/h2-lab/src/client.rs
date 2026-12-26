@@ -9,6 +9,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
 use cli_help::{Help, Row};
+use content::disc_mark::{self, Way};
 use serde_json::{Value, json};
 
 use super::proto::{self, BuildSpec, RunReq, SimReq};
@@ -1437,6 +1438,7 @@ fn put_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
             .to_string(),
     };
     let bytes = std::fs::read(&file).with_context(|| format!("reading {}", file.display()))?;
+    disc_mark::check(&file.display().to_string(), &bytes, Way::Lab)?;
     ensure!(
         bytes.len() <= proto::PUT_MAX,
         "{} is over {} MiB",
@@ -1496,6 +1498,7 @@ fn sync(r: &Remote, branches: &[String]) -> Result<Vec<(String, String)>> {
             None
         } else {
             let bases: Vec<String> = serde_json::from_value(info["bases"].clone())?;
+            transfer::check_marks(repo, &source, &bases)?;
             Some(transfer::make_bundle(&source, &bases)?)
         };
         let bytes = match &bundle {

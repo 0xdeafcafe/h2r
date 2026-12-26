@@ -389,7 +389,9 @@ Saving never writes the installed files:
 - **Export map...** writes the patched `.map` (`save::save_as`) anywhere
   but the installed content: `App::save_refusal` refuses a path inside
   `T:\$c` on the host, or any installed pack map file (whatever the data
-  root).
+  root). A map that holds something
+  [built from your disc](structure-pack.md#built-from-your-disc) is refused
+  at any path; Save as writes it.
 
 Tests (`app::map_pack_tests`, a synthetic install of the fixture map
 under invented names and records):

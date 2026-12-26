@@ -22,6 +22,7 @@ use ::workspace::{
     Loaded, PACKAGES_DIR, Target, added_tag, build_map, builder, changes_map, check_package,
     check_set, forbidden_files, lock_findings, read_lock, scope_of, store_findings,
 };
+use content::disc_mark::{self, Way};
 use content::package::{
     ALWAYS_ON, Credit, Header, Item, Kind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, Maps, PACKAGE_FORMAT,
     SET_FILE, Set, SetFile, valid_slug,
@@ -1722,6 +1723,9 @@ pub(crate) fn exportable(data: &Path, store: &Path, id: &str) -> Res<(Loaded, Pa
         return Err(Params(format!("invalid package id {id:?}")));
     }
     let (loaded, dir) = loaded_local(data, id)?;
+    let files = loaded.files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+    disc_mark::check_package(&loaded.package.manifest, files, Way::Export)
+        .map_err(|e| Refused(e.to_string()))?;
     let mut refused = forbidden_files(&dir);
     refused.extend(store_findings(store, &loaded).into_iter().map(|f| f.what));
     if !refused.is_empty() {

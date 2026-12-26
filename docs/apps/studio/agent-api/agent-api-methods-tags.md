@@ -536,7 +536,8 @@ Notes on some:
   data references and raw pointers, and a bitmap's images or a sound's
   permutations. `tag.export` writes a tag bundle (`.h2tag`,
   [editor.md](../editor.md#tag-bundles)) to `out`, else under
-  `<data>/tag-bundles/`, refused in a Git checkout; `tag.import`
+  `<data>/tag-bundles/`, refused in a Git checkout and
+  for a map [built from the player's disc](../structure-pack.md#built-from-your-disc); `tag.import`
   replaces the open map's tags with a bundle's as one undo step of the
   `tags` document. It does not add tags: one the map lacks refuses the
   import unless `skip_missing`.

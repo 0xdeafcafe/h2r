@@ -630,7 +630,8 @@ refusals and checks, including those that cannot run yet. Code: `api/stage.rs`.
 `package.target` selects the edit target, and `package.enable`,
 `package.order` and `package.stack` manage and inspect the loaded set.
 `package.check`, `package.diff`, `package.build`, `package.play` and
-`package.export` check, build and deliver content. Built-in packages are
+`package.export` check, build and deliver content. `package.export` is
+`REFUSED` for a package [built from the player's disc](../structure-pack.md#built-from-your-disc). Built-in packages are
 read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 
 ## Changes
