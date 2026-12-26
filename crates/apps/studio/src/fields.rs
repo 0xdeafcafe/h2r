@@ -43,6 +43,7 @@ mod flags;
 pub mod form;
 pub mod fx;
 mod level;
+mod marks;
 pub mod model_view;
 mod paste;
 pub mod picker;

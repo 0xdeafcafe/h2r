@@ -185,6 +185,7 @@ pub(super) fn apply_with(
             done.skipped.extend(result.skipped);
         }
     }
+    super::sheets::lay(pack, doc, &mut done, &mut extra);
     (done, built, extra)
 }
 
@@ -206,7 +207,7 @@ fn paint(s: &mut Surface, look: u16, wave: [f32; 9]) {
     }
 }
 
-fn map_keys(pack: &Pack) -> HashSet<u64> {
+pub(super) fn map_keys(pack: &Pack) -> HashSet<u64> {
     pack.looks
         .iter()
         .flat_map(|l| &l.maps)

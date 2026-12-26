@@ -6,8 +6,9 @@ continue a session or open Devices, Packages, Game content or Games.
 
 **Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens it. **View > Home** (Cmd+1) brings Home forward while the map and its edits remain open.
 
-Four rows stand over every page and two under it (`ui/shell/`). The page
-between them is a [screen](screens.md), or an old page of `ui/frame.rs`.
+Four rows stand over every page and one under it (`ui/shell/`). Between them
+is the document in front, a [screen](screens.md) or an old page of
+`ui/frame.rs`, with its [panes](#docking) round it.
 
 The words, one each across the window and the guide:
 
@@ -25,14 +26,16 @@ The words, one each across the window and the guide:
  +---------------------------------------------------------------------------+
  | (i) coagulation* - ick                         [ Search or run anything ] |  title
  | FILE EDIT VIEW LEVEL TAG GAME ANIMATE TOOLS WINDOW HELP                   |  menus
- | <- v ->  New v Open Save Save all | Undo Redo | > Play v [As you]  [Unsorted v] |  toolbar
- | Home | World | coagulation* x | warthog.vehicle x                       v |  documents
- +---------------------------------------------------------------------------+
- |                                                                           |
- |                         the page in front                                 |
- |                                                                           |
- +---------------------------------------------------------------------------+
- | Console   Problems 3   Jobs   Game sync   Review   Chat                   |  edge tabs
+ | <- v ->  New v Open Save Save all | Undo Redo | > v || [] () # [Unsorted v] |  toolbar
+ +------------+-------------------------------------------------+------------+
+ | Level    v | Home | coagulation* | warthog.vehicle x       v | Properties |  documents
+ |            +=================================================+            |
+ |            |                                                 |            |
+ |  a pane    |               the document in front             |  a pane    |
+ |            |                                                 |            |
+ | Level Lib  +-------------------------------------------------+ Prop. More |  panes' tabs
+ +------------+-------------------------------------------------+------------+
+ | Problems 3   Output   Changes   Review   Console   Chat                   |  put away
  | Ready                         Bake lightmaps 42%   2 errors   No live view|  status
  +---------------------------------------------------------------------------+
 ```
@@ -42,15 +45,15 @@ The words, one each across the window and the guide:
 | Title | `ui/shell/chrome.rs` | the product's mark, the front document's name (`*` after it while it has unsaved work) and the find box, which opens the [command bar](#command-bar). On macOS the row is the window's own title bar: the system's lights stand at its left, a drag moves the window and a double press fills the screen |
 | Menus | `ui/native_menu.rs` | every command ([Menus](#menus)). macOS shows the same menus in the system's menu bar too |
 | Toolbar | `ui/shell/toolbar.rs` | history, files, undo, the game, what waits on you, the package ([The toolbar](#the-toolbar)) |
-| Documents | `ui/shell/doc_tabs.rs` | one tab for each open page and document ([Documents](#documents)) |
-| Edge tabs | `ui/shell/foot.rs` | Console, Problems, Jobs, Game sync, Review and Chat, each with its count. A press slides the pane out over the page's foot, another puts it away |
+| Documents | `ui/shell/doc_tabs.rs` | one tab for each open page and document, over the document and no wider ([Documents](#documents)) |
+| Panes | `ui/shell/docks.rs` | what stands round the document: a title each, tabs at the foot of a place with more than one, and at the window's edge the words of those put away ([Docking](#docking)) |
 | Status | `ui/shell/foot.rs` | what the next press does, then the work running, the newest unseen error, the screen's own cells and the game ([The status bar](#the-status-bar)) |
 
-**View > Layout** and **View > Panels** control the old pages' layout ([Docking](#docking)): three
-fixed regions (the page, the side panel at its left or right, the drawer),
-a layout kept per workspace, and the lock that keeps it as it is. While the
-layout is editable, drag a divider to size the side panel or the drawer; a tag page's outline
-and aside have grips of their own.
+The **Window** menu ends with the panes of the page in front, ticked while
+they show. **View > Layout** has **Lock layout**, which keeps every pane where
+it is and as wide as it is, and **Reset layout**. Its other rows and
+**View > Panels** are for the side panel of a page with no screen yet
+([The World's dock](#the-worlds-dock)).
 
 ### Where each kind of item goes
 
@@ -66,7 +69,7 @@ Each kind of item has one place, and none is listed in two (a test in
 | Work running, a device build among it | the status bar |
 | The running game | the status bar's last cell: a press opens its session menu |
 | The Live account | **Tools > Live account** |
-| A Map home tool | its icon on the side panel's rail ([Docking](#docking)) |
+| A World tool with no screen of its own | its icon on the side panel's rail ([The World's dock](#the-worlds-dock)) |
 | The Inspector | the side panel, while no World tool is in front |
 | The viewport's own controls | the bar and the strip of the World's screen |
 
@@ -80,7 +83,9 @@ Each kind of item has one place, and none is listed in two (a test in
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
 | Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as |
-| What waits on you | a rebuild, a restart or a reload that has to be asked for, as buttons with its words |
+| Pause, Stop, Restart | the running game |
+| Rebuild the game | builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands beside it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
+| What waits on you | a restart or a reload that has to be asked for, as buttons with its words |
 | Saves to | the working package ([Saves to](#saves-to)) |
 
 A tool, its menu row and its key are one command of the catalogue, so they
@@ -163,13 +168,13 @@ catalogue ──► the window's menus, and the system's on macOS
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command bar..., Quick open..., the two write rules. Edit follows the panel with the keys |
-| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout: the fixed regions, as `layout.set` sets them), Panels ▸ (the side and drawer panels) |
-| Level | Scenarios, Lightmaps, Place water, Draw a path, Forge |
+| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
+| Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
 | Tag | Tag library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
 | Tools | Check, Devices, Live account, Component kit |
-| Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front |
+| Window | Next and Previous tab, Close page, Close others, Reopen closed tab, Minimize, Zoom, Bring All to Front, then the panes of the page in front, each with its key (⌥1 to ⌥4). A row shows its pane and goes to it, or closes one that shows |
 | Help | Keyboard shortcuts |
 
 F10 opens the first menu. With one open, the pointer over another title or
@@ -182,10 +187,12 @@ before resolves to one place.
 
 ### Documents
 
-The tabs over the page (`ui/shell/doc_tabs.rs`) are Home, the open level's
-pages, the link pages and the documents, in the order of
-[Pages and focus](#pages-and-focus). **World** is the level's tab and carries
-its name.
+The tabs over the document (`ui/shell/doc_tabs.rs`) are Home, the open level,
+its Scripts and Cinematics once they have been opened, the link pages and the
+documents, in the order of [Pages and focus](#pages-and-focus). **World** is
+the level's tab and carries its name. The tabs are as wide as the document,
+between the panes at its sides, on a line of the accent that the front tab
+joins.
 
 | Part | Shows |
 |---|---|
@@ -228,7 +235,7 @@ package or a file brings it in front of Home.
 |---|---|---|
 | Home | `home` | its own page (`page:home`): [Needs attention](home.md#needs-attention) when there are repairs, the hero, recent levels and start tiles (`first_start`) |
 | World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
-| Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
+| Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
@@ -289,9 +296,9 @@ Scripts and Cinematics need a level (refused without one). The old open
 actions are the same opens: `OpenEngineVr` is `vr`, `OpenText` `strings`,
 `OpenFonts` `fonts`.
 
-The strip, in order: World and the level's Scripts and Cinematics (while a
-level is open), Tags, the link pages in the order they opened, then the
-other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
+The strip, in order: World (while a level is open), its Scripts and
+Cinematics if they are open, Tags, the link pages in the order they opened,
+then the other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
 one name are told apart by the nearest part of their key that differs
 (`kit · test` beside `kit · other`, `told_apart` in
 `app/shell.rs`).
@@ -319,7 +326,8 @@ write) at zero in the deep-link files.
 
 **Keys.** Shift+Cmd+] and Shift+Cmd+[ step to the next and the previous
 page of the strip, wrapping, those its width hides included; Cmd+W closes
-the unpinned page in front as **Close page** does (`App::close_front_page`),
+the unpinned page in front, Scripts and Cinematics among them, as **Close
+page** does (`App::close_front_page`),
 Alt+Cmd+W closes the other saved documents and Shift+Cmd+T reopens the
 tag tab closed last. They are the catalogue's **Window** commands (Next
 tab, Previous tab, Close page, Close others, Reopen closed tab;
@@ -366,7 +374,8 @@ and **Close page** close the others (`ui/shell/doc_tabs.rs`).
 **File > Close scenario** closes the level after checking for unsaved
 edits. Agents close the scenario with `shell.close {doc: "map"}`.
 
-Closing `home` or `world` through `shell.close` is refused. A chain
+`shell.close {doc: "scripts"}` and `"cinematics"` close those tabs of the open
+level. Closing `home` or `world` through `shell.close` is refused. A chain
 close that would drop Home is also refused (`chain.close`).
 
 A setup tab asks first in the pending-edits
@@ -430,22 +439,80 @@ file picker. Each is centred and can't be dragged
 
 ### Docking
 
-The window under the page strip is four fixed regions (`app::dock`, drawn
-by `ui/frame/docking.rs`). A panel's region never changes: nothing floats,
-nothing is dragged from one region to another, and there are no layout
-presets.
+Round the document of every page there are four places for panes
+(`ui/shell/docks.rs` draws them, `ui/shell/places.rs` has the rectangles,
+`app/panes.rs` keeps them). Nothing floats, and there are no layout presets.
+
+```text
++-------+------------------------------+-------+
+| left  | the document's tabs          | right |
+|       +------------------------------+       |
+|       | the document                 +-------+
+|       |                              | below |
+|       +------------------------------+       |
+|       | foot                         |       |
++-------+------------------------------+-------+
+| the words of the panes put away              |
++----------------------------------------------+
+```
+
+| Whose panes | Which | Move |
+|---|---|---|
+| The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
+| Several screens' | Level, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place |
+| The window's own | Problems, Output, Changes, Review, Console, Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
+
+Panes of one place share it as tabs at its foot. A place with no open pane
+takes no room, and the document takes it.
+
+| To | Do |
+|---|---|
+| Size a place | drag the gap beside it; a double click gives it its usual size back |
+| Move a pane | drag it by its title: a guide shows the sides it can dock at, and the place lights before you let go. Its menu has the same places |
+| Fill the window with it | double click its title, or **Fill the window**; the same again puts it back, and so does going to another part of the page |
+| Put it away | the pin, or **Hide**: every pane of its place goes to the window's edge, as words over bars |
+| Look at one put away | press its word: it slides out over the page. Escape, or a press elsewhere, sends it back. The pin keeps it open |
+| Close it | the cross. The **Window** menu brings it back where it was |
+
+One part of the page has the keyboard (`ui/shell/focus.rs`). A pane that has
+it has a title of the accent, and every other title is grey; the front
+document's tab is grey while a pane has it. A menu open over a part leaves
+that part as it was.
+
+| Key | Goes to |
+|---|---|
+| ⌥1 to ⌥4 | the first to the fourth place with a pane docked: left, right, below, foot |
+| ⌥0, Escape | the document |
+| ⌥F6, ⇧⌥F6 | the next part, or the one before |
+
+The arrow keys are a pane's rows' as soon as it has the keyboard; in the
+World's document they stay the camera's.
+
+Each screen keeps its own arrangement (`Panes`, in the session): sizes, the
+pane in front of each place, what moved, closed and was put away. Pages with
+no screen of their own share one. Which pane at the foot is open and how high
+the foot is belong to the window, on every page alike (`Frame::drawer`,
+`Widths::drawer`). A window nobody has arranged docks Problems when the first
+document opens (`Panes::fresh`), and **Reset layout** makes it so again.
+**Lock layout** takes away the gaps' drags and the moves, and refuses
+`layout.set`'s. Panes come and go with no motion.
+
+`layout.get` and `layout.set` read and set all of it
+([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
+
+### The World's dock
+
+A page with no [screen](screens.md) draws its document as two fixed regions
+(`app::dock`, drawn by `ui/frame/docking.rs`), beside the same panes at the
+foot.
 
 ```text
 +-----------------------------+-+--+---------------------+
 | main: the page in front     ||| R | the tool's name     |
-| World (the viewport)        ||| A +---------------------+
+|                             ||| A +---------------------+
 | (library sidebar at left)   ||| I | side: the Inspector |
 |                             ||| L | or a World tool     |
 +-----------------------------+-+--+---------------------+
-| drawer: Console, Problems, Jobs, Game sync, Review      |
-+---------------------------------------------------------+
-| drawer row: the five tabs, the status                   |
-+---------------------------------------------------------+
 ```
 
 | Region | Holds | Chosen by |
@@ -453,11 +520,9 @@ presets.
 | Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
 | Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
-| Drawer | one of Console, Problems, Jobs, Game sync and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
 
-No region draws a tab strip of its own: no `##dock-strip-*` window exists,
-over the World. A region with nothing to show now (no
-level open, the Inspector while the tools are in front) takes no room.
+A region with nothing to show now (no level open, the Inspector while the
+tools are in front) takes no room.
 
 The World's tools sit on the side panel's **rail** (`rail_tools`,
 `rail_rect` in `ui/frame/docking.rs`):
@@ -467,19 +532,15 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 | Look | A strip of icon buttons, one a tool, along the side panel's outer edge; the front tool's icon is lit and a tooltip names the tool. The tool's name heads its body (`##side-head`) |
 | Click | Picks the tool for the map (`choose_level_tab`, so the shortcuts and `chain.layout {level_tab}` agree) |
 | Edge | The side panel's edge nearer the window's edge, so the rail follows the panel to the left or the right |
-| Short | A rail too short for its icons (the drawer dragged up) scrolls with the wheel and brings the front tool into view when it or the rail's height changes (`rail_reveal`). Under the list, **+N** counts the tools out of view (`rail_hidden`); its tooltip names them and a click lists them to pick from (`rail_more`) |
+| Short | A rail too short for its icons (a tall pane at the foot) scrolls with the wheel and brings the front tool into view when it or the rail's height changes (`rail_reveal`). Under the list, **+N** counts the tools out of view (`rail_hidden`); its tooltip names them and a click lists them to pick from (`rail_more`) |
 
 | Part | Rule |
 |---|---|
 | Side panel | At the right by default; **View → Layout → Side panel on the other edge** moves it (`layout.set {side}`). **View → Layout → Side panel** hides it (`layout.set {side_open}`) and shows it again; a hidden side panel gives the main region its width. Choosing a World tool (the rail, a menu, `chain.layout {level_tab}`, Level → Lightmaps) shows it again |
-| Width | The tool column takes its width from the window. The Bench share divides the space left beside the library. A drag pins the width (` and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
-| Drawer | The row's tabs open and close the five panels under the current page; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
-| Menus | View → Panels lists the side and drawer panels, checked while open: a side panel's row shows the side panel (a tool's row also picks the tool) or hides it when it already shows; a drawer panel's row opens or closes the drawer on it (`App::toggle_panel`). **View → Layout → Reset layout** puts both workspaces back to the default |
+| Width | The tool column takes its width from the window. The Bench share divides the space left beside the library. A drag pins the width (the backtick key and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
+| Menus | View → Panels lists the side panel's, checked while open: a row shows the side panel (a tool's row also picks the tool) or hides it when it already shows (`App::toggle_panel`). **View → Layout → Reset layout** puts it back with the panes |
 | Kept | One layout across pages (the side's edge, whether it shows, its pinned width) in the session (`Frame::dock`, `app/restore.rs`). A session kept before the regions were fixed (a tree of places and floating panels) loads with the default layout and the rest of the session (`Dock::restore`) |
 | Lock | **Lock layout** stops the divider drags, the side panel's rows and `layout.set`'s side and size keys |
-
-`layout.get` and `layout.set` read and set the regions
-([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
 While a tag of an open level is on the Bench, the World stays beside it at the
 class's share (`ui/frame.rs` `parks_home`), so an edit to the tag shows in the
@@ -514,7 +575,7 @@ choice uses the normal split and floors.
 The World beside a tag keeps its 260 pt minimum when both panes fit.
 
 The standalone Textures, UI Screens, HUD and variant editors and the package
-stack use the full work area. The Drawer uses the space above its row when it is open.
+stack use the full work area. A pane docked at the foot takes its height from them.
 
 | Bench shows | When |
 |---|---|
@@ -535,7 +596,7 @@ takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
 `chain.layout {here?, library?, level_tab?, drawer?, tags?}` sets the divider,
-[sidebar](#the-tag-library-sidebar), World tool, drawer and [Scenario tags](#map-tags) filters. `chain.get`
+[sidebar](#the-tag-library-sidebar), World tool, pane at the foot (`drawer`) and [Scenario tags](#map-tags) filters. `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
 
@@ -759,7 +820,8 @@ Studio saves the last tool for each level in the session
 | Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
 
 The central document strip keeps the level available beside open tags.
-Scripts and Cinematics use the document area. **World** returns to the level. **Devices** stays available on Home and displays the active
+Scripts and Cinematics use the document area, each in a tab from the time you
+open it (**Level > Scripts**, **Level > Cinematics**). **World** returns to the level. **Devices** stays available on Home and displays the active
 build status while you work.
 
 Pick a tag in the [sidebar](#map-tags) to preview it beside the World.
@@ -803,7 +865,7 @@ A group is `###{kind}` (`###scenery`, `###volumes`, `###blockout`), its eye
 ### The tag library sidebar
 
 The tag library is a fixed region at the window's left edge, from the page
-strip down to the drawer, beside the document's pages and the tag tools
+strip down to the panes at the foot, beside the document's pages and the tag tools
 (`ui/frame/sidebar.rs`, state `frame.library` in `app/frame.rs`, region
 `Region::Library` in `app/dock.rs`). On any other page it lies over the
 page's left edge when it is asked. It is no tab and no page: showing it never
@@ -1004,9 +1066,9 @@ In [frame-content.md](frame-content.md#surfaces-and-controls).
 
 In [frame-content.md](frame-content.md#content).
 
-### Drawer
+### The panes at the foot
 
-In [frame-content.md](frame-content.md#drawer).
+In [frame-content.md](frame-content.md#the-panes-at-the-foot).
 
 ### Tag browser
 

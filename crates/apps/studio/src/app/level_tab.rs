@@ -102,7 +102,7 @@ impl LevelTab {
 }
 
 impl App {
-    fn level_tab_key(&self) -> Option<String> {
+    pub(super) fn level_tab_key(&self) -> Option<String> {
         if let Some(map) = self.loaded_halo1() {
             return Some(format!("h1/{map}"));
         }

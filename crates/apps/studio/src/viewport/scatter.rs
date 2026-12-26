@@ -24,6 +24,8 @@ use super::brush::{self, Brush};
 
 /// The most points one scatter makes.
 pub const MAX_POINTS: usize = 500;
+/// The most of them when all are plants, which are no placements.
+pub const MAX_PLANTS: usize = 4_000;
 /// Darts thrown per point asked for before the scatter stops short.
 pub const ATTEMPTS: usize = 30;
 /// Density is counted per this many square world units of floor.
@@ -446,14 +448,14 @@ impl Scatter {
     }
 }
 
-/// The count an amount asks for over `region`, at most [`MAX_POINTS`].
-pub fn wanted(amount: Amount, region: &Region) -> usize {
+/// The count an amount asks for over `region`, at most `most`.
+pub fn wanted(amount: Amount, region: &Region, most: usize) -> usize {
     let n = match amount {
         Amount::Count(n) => n,
         Amount::Density(d) if d.is_finite() && d > 0.0 => (d * region.floor() / DENSITY_FLOOR).round() as usize,
         Amount::Density(_) => 0,
     };
-    n.min(MAX_POINTS)
+    n.min(most)
 }
 
 /// A new seed for **Re-roll**: the next of `seed`'s sequence.
@@ -535,15 +537,15 @@ mod tests {
     #[test]
     fn count_and_density_ask_for_their_numbers() {
         let region = square(20.0);
-        assert_eq!(wanted(Amount::Count(12), &region), 12);
+        assert_eq!(wanted(Amount::Count(12), &region, MAX_POINTS), 12);
         // 400 square units at 2 per 100.
-        assert_eq!(wanted(Amount::Density(2.0), &region), 8);
-        assert_eq!(wanted(Amount::Count(10_000), &region), MAX_POINTS);
-        assert_eq!(wanted(Amount::Density(-1.0), &region), 0);
+        assert_eq!(wanted(Amount::Density(2.0), &region, MAX_POINTS), 8);
+        assert_eq!(wanted(Amount::Count(10_000), &region, MAX_POINTS), MAX_POINTS);
+        assert_eq!(wanted(Amount::Density(-1.0), &region, MAX_POINTS), 0);
         let s = scatter(&Spec { amount: Amount::Density(2.0), ..spec(0, 0.5) }, &region, &flat(0.0), &[]);
         assert_eq!(s.points.len(), 8);
         let circle = Region::Circle { center: [0.0; 3], radius: 10.0, height: 2.0 };
-        assert_eq!(wanted(Amount::Density(1.0), &circle), 3);
+        assert_eq!(wanted(Amount::Density(1.0), &circle, MAX_POINTS), 3);
     }
 
     #[test]

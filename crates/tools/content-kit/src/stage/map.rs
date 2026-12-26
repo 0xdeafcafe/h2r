@@ -936,7 +936,8 @@ pub struct Rebuild {
     pub brushed: Brushed,
     /// A `sky ` of the map the scenario names in place of the stage's
     /// dome. `None`: the sky the scenario's skies block names, when it is
-    /// not the stage's dome; else the dome.
+    /// not the stage's dome; else the dome. A layout with a sky of its own
+    /// (`Layout::dome`) has that, whatever is named.
     pub sky: Option<TagKey>,
 }
 
@@ -1083,7 +1084,7 @@ pub fn rebuild_over(
         .read(&base.scenario)?
         .ok_or_else(|| Error::Base(format!("{}: no {}", base.map, base.scenario)))?;
     let (scenario, named, gaps) = own_scenario(scnr, &keys)?;
-    let sky = sky.or(named);
+    let sky = if layout.dome.is_some() { None } else { sky.or(named) };
     let roots = extra_roots(base, &keys, Some(&brushed), sky.as_ref(), Vec::new(), |p| {
         rebuild_free(base, &hidden, p)
     })?;

@@ -803,6 +803,9 @@ pub struct Frame {
     pub dock: super::dock::Dock,
     /// The rectangles of the panels the last frame drew, for `layout.get`.
     pub dock_seen: Vec<(super::dock::Panel, super::dock::Area)>,
+    /// Where the panes round the document are (`app::panes`), kept by the
+    /// session.
+    pub panes: super::panes::Panes,
     /// The body the last frame drew under the bar: `first_start` (Home),
     /// `scripts`, `cinematics`, `bench` or `dock`; `None` before any frame
     /// (`shell.tabs` reports it).
@@ -839,8 +842,8 @@ pub struct Widths {
     pub map_panel_collapsed: bool,
     /// The tag sheet's Links panel.
     pub links: Option<f32>,
-    /// The drawer's height (Jobs, Problems, Console) when it is open; None
-    /// is the default share of the frame.
+    /// How tall the pane at the foot is (Problems, Output, the Console);
+    /// `None` is its usual height.
     pub drawer: Option<f32>,
 }
 
@@ -965,9 +968,9 @@ impl Split {
     }
 }
 
-/// A tab of the drawer at the window's foot: what Studio says and what
-/// it is doing, and nothing a home lists (docs/apps/studio/studio-redesign.md,
-/// "Two homes").
+/// One of the window's own panes, at the foot of every page
+/// (docs/apps/studio/frame.md, "Docking"): what ick says and what it is
+/// doing. `Frame::drawer` is the one that is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drawer {
     Console,
@@ -996,8 +999,8 @@ impl Drawer {
         match self {
             Drawer::Console => "Console",
             Drawer::Problems => "Problems",
-            Drawer::Jobs => "Jobs",
-            Drawer::Patches => "Game sync",
+            Drawer::Jobs => "Output",
+            Drawer::Patches => "Changes",
             Drawer::Review => "Review",
         }
     }

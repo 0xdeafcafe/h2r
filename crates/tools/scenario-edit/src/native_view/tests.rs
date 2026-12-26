@@ -1655,6 +1655,9 @@ fn disc_ascension_draws_layer_1_and_binds_its_layer_3_consumers() {
     let camera = Camera::frame(&bounds);
     let (device, queue) = device().expect("a wgpu device");
     let mut world = NativeWorld::new(&device, &queue, &load, Lighting::Game);
+    let before = load.parts_refused();
+    world.compile(&device);
+    assert_eq!(load.parts_refused(), before, "compiling ahead leaves the naming to the draw");
     let (_, _, draws) = frame(&device, &queue, &mut world, &camera, [64, 64]);
     let refused = load.parts_refused();
     assert!(draws > 0, "layer 1 submitted no draws: {refused:?}");

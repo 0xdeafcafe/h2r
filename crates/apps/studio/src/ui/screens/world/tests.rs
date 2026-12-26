@@ -22,6 +22,16 @@ fn press(h: &mut Headless, app: &mut App, part: &str) {
     frames(h, app, 3);
 }
 
+/// `app`'s window with `tool` in hand, for the tools' own tests. Hold
+/// `ONE_CONTEXT`.
+pub(super) fn window(app: &mut App, tool: WorldTool) -> Headless {
+    let mut h = Headless::new([1600.0, 1000.0], 1.0).unwrap();
+    frames(&mut h, app, 2);
+    app.take_world_tool(tool).unwrap();
+    frames(&mut h, app, 4);
+    h
+}
+
 /// `test` in a window with the invented level open.
 fn world(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());

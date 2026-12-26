@@ -71,9 +71,6 @@ pub struct TagsUi {
     pub export_dependencies: bool,
     /// Export raw resources (pixels, geometry) as blobs.
     pub export_resources: bool,
-    /// The Shader tab's state: the preview shape, its picture and the
-    /// bitmap picker (docs/apps/studio/rich-editors.md, "Shaders").
-    pub shader: fields::shader::ShaderUi,
     /// The effects family's views' state (rich-editors.md, "Effects,
     /// particles, decals and sky").
     pub fx: fields::fx::FxUi,
@@ -951,7 +948,6 @@ pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mu
             gpu,
             pictures,
             panel: &mut st.panel,
-            shader: &mut st.shader,
             fx: &mut st.fx,
         };
         (view.draw)(ui, app, id, &mut cx, actions);

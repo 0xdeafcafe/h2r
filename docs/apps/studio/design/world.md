@@ -166,6 +166,8 @@ An event reads as a sentence: when, only if, after, how often, do. The list
 is at the bottom and the picked event in the right pane. Drag its **Do** rows
 to order them. **Play** in the options bar tries this event alone. **Script**
 shows the same events as text, and an edit in either shows in the other.
+Each tool's parts and presses: [squads](../encounters.md#the-tool),
+[events](../events.md#the-tool).
 
 ## Limits
 
@@ -206,7 +208,7 @@ Xbox, or the level is over it.
 | Geometry | `bsp.whole.op`, `bsp.whole.shape`, `bsp.whole.drag`, `bsp.whole.paint`, `bsp.mesh.sealed` |
 | Building | `Library`, `Target` and `fits` in `crates/tools/building-kit` |
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
-| Events | `EventList`, `read`, `write` and `check` in `crates/formats/rules/src/events` |
+| Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | In the game | `game.play`, `game.possession` |
 
 ## Not verified
@@ -214,5 +216,5 @@ Xbox, or the level is over it.
 - Not built: the box drag on nothing, the pictures' ghost of a carried piece,
   Group and Mirror, a row of a group's own, One, Along a path and Scatter in
   Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
-- Building and events have no Studio calls. The crates named above do
-  the work; the app's side is to be made with the screens.
+- Building has no Studio calls. The crates named above do the
+  work; the app's side is to be made with the screens.

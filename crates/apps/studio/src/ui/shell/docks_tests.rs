@@ -1,0 +1,190 @@
+//! The panes of the Shortcuts page, the smallest whole screen, and the
+//! window's own at its foot.
+
+use std::sync::MutexGuard;
+
+use dear_imgui_rs::Key;
+
+use super::*;
+use crate::app::Action;
+use crate::app::frame::Drawer;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+
+const PLACES: &str = "win:###pane-shortcuts-places";
+const PROBLEMS: &str = "win:###pane-window-problems";
+
+struct Rig {
+    h: Headless,
+    app: App,
+    _turn: MutexGuard<'static, ()>,
+}
+
+impl Rig {
+    fn new() -> Option<Self> {
+        let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let h = Headless::new([1400.0, 900.0], 1.0).ok()?;
+        let mut rig = Self { h, app: App::new(), _turn: turn };
+        rig.app.dispatch(Action::OpenPage("shortcuts".into()));
+        rig.wait();
+        Some(rig)
+    }
+
+    /// Long enough for the keyboard to reach where it was sent.
+    fn wait(&mut self) {
+        for _ in 0..5 {
+            self.h.frame(&mut self.app, 1.0 / 60.0).unwrap();
+        }
+    }
+
+    fn step(&mut self, step: Step) {
+        self.h.step(&mut self.app, &step).unwrap();
+        self.wait();
+    }
+
+    fn click(&mut self, at: &str) {
+        self.step(Step::Click(at.into(), Button::Left));
+    }
+
+    fn alt(&mut self, key: Key) {
+        self.h.hold(Key::ModAlt, true);
+        self.step(Step::Key(key, 1));
+        self.h.hold(Key::ModAlt, false);
+        self.wait();
+    }
+
+    fn rect(&self, target: &str) -> Option<[f32; 4]> {
+        self.h.scene.find(target).ok().map(|(r, _)| r)
+    }
+
+    fn has(&self) -> Part {
+        self.h.studio.shell.has
+    }
+
+    fn pick(&mut self, id: &'static str) {
+        self.h.studio.shell.pick(id);
+        self.wait();
+    }
+}
+
+#[test]
+fn a_pane_let_go_docks_where_the_side_says() {
+    let none = |_: Place| false;
+    let all = |_: Place| true;
+    let cases = [
+        (None, Side::Left, Some(Place::Left)),
+        (None, Side::Right, Some(Place::Right)),
+        (None, Side::Foot, Some(Place::Foot)),
+        (None, Side::Middle, None),
+        (Some(Place::Left), Side::Middle, Some(Place::Left)),
+        (Some(Place::Left), Side::Foot, None),
+        (Some(Place::Right), Side::Foot, Some(Place::Below)),
+        (Some(Place::Below), Side::Top, Some(Place::Right)),
+    ];
+    for (on, side, to) in cases {
+        assert_eq!(landing(on, side, none), to, "{on:?} {side:?}");
+    }
+    assert_eq!(landing(Some(Place::Right), Side::Foot, all), None, "there is a pane below already: beside its tab instead");
+}
+
+/// A word at the window's edge slides its pane out over the page with the
+/// keyboard in it; Escape and a click on the page put it away.
+#[test]
+fn a_pane_put_away_slides_out_until_the_keyboard_leaves_it() {
+    let Some(mut rig) = Rig::new() else { return };
+    assert!(rig.rect(PROBLEMS).is_none(), "the window's own start put away");
+    let page = rig.rect("win:###screen-shortcuts").unwrap();
+    rig.click("##edge-row>###edge-problems");
+    assert!(rig.rect(PROBLEMS).is_some());
+    assert_eq!(rig.has(), Part::Out);
+    assert_eq!(rig.rect("win:###screen-shortcuts"), Some(page), "it lies over the page");
+    assert_eq!(rig.app.frame.drawer, None, "it is not docked");
+    rig.step(Step::Key(Key::Escape, 1));
+    assert!(rig.rect(PROBLEMS).is_none(), "Escape puts it away");
+    assert_eq!(rig.has(), Part::Document);
+
+    rig.click("##edge-row>###edge-problems");
+    rig.click("win:###screen-shortcuts@700,200");
+    assert!(rig.rect(PROBLEMS).is_none(), "so does a click on the page");
+}
+
+/// The pin docks what slid out, and puts away what is docked. A docked pane
+/// takes its room from the page and the others are its tabs.
+#[test]
+fn the_pin_docks_a_pane_and_puts_it_away() {
+    let Some(mut rig) = Rig::new() else { return };
+    let page = rig.rect("win:###screen-shortcuts").unwrap();
+    rig.click("##edge-row>###edge-problems");
+    rig.click("###problems-Pin");
+    assert_eq!(rig.app.frame.drawer, Some(Drawer::Problems));
+    let docked = rig.rect("win:###screen-shortcuts").unwrap();
+    assert!(docked[3] < page[3], "{docked:?} {page:?}");
+    assert!(rig.rect("win:##edge-row").is_none(), "none is put away");
+    rig.click("###problems-Hide");
+    assert_eq!(rig.app.frame.drawer, None);
+    assert_eq!(rig.rect("win:###screen-shortcuts"), Some(page));
+}
+
+/// Option and a number go to a docked pane, Option and 0 to the document,
+/// and the document's tab is only lit while the document has the keyboard.
+#[test]
+fn the_keys_move_between_the_document_and_its_panes() {
+    let Some(mut rig) = Rig::new() else { return };
+    assert_eq!(rig.has(), Part::Document);
+    rig.alt(Key::Key1);
+    assert_eq!(rig.has(), Part::Pane(Place::Left));
+    rig.alt(Key::Key0);
+    assert_eq!(rig.has(), Part::Document);
+    rig.alt(Key::F6);
+    assert_eq!(rig.has(), Part::Pane(Place::Left));
+    rig.step(Step::Key(Key::Escape, 1));
+    assert_eq!(rig.has(), Part::Document, "Escape leaves a pane");
+}
+
+#[test]
+fn the_gap_beside_a_pane_sizes_it_and_a_double_click_gives_its_usual_size() {
+    let Some(mut rig) = Rig::new() else { return };
+    let width = |rig: &Rig| rig.rect(PLACES).map(|r| r[2] - r[0]).unwrap();
+    let usual = width(&rig);
+    let [x, y, right, bottom] = rig.rect("win:###splitter-left").unwrap();
+    let middle = [(x + right) * 0.5, (y + bottom) * 0.5];
+    rig.step(Step::Move(format!("{},{}", middle[0], middle[1])));
+    rig.step(Step::Down);
+    rig.step(Step::Move(format!("{},{}", middle[0] + 60.0, middle[1])));
+    rig.step(Step::Up);
+    assert!((width(&rig) - usual - 60.0).abs() <= 2.0, "{} from {usual}", width(&rig));
+    rig.step(Step::Click("win:###splitter-left".into(), Button::Double));
+    assert_eq!(width(&rig), usual);
+    assert!(rig.app.frame.panes.layout("shortcuts").sizes.is_empty(), "nothing is kept for the usual size");
+}
+
+/// A pane closed is brought back by the Window menu where it was moved to.
+#[test]
+fn a_closed_pane_comes_back_where_it_was_moved() {
+    let Some(mut rig) = Rig::new() else { return };
+    rig.app.frame.panes.edit("shortcuts").dock("places", Place::Right, Place::Left);
+    rig.wait();
+    let page = rig.rect("win:###screen-shortcuts").unwrap();
+    assert!(rig.rect(PLACES).unwrap()[0] >= page[2], "it is at the right of the document");
+    rig.click("###places-Close");
+    assert!(rig.rect(PLACES).is_none());
+    rig.pick("places");
+    assert!(rig.rect(PLACES).unwrap()[0] >= page[2]);
+    assert_eq!(rig.has(), Part::Pane(Place::Right), "it comes back with the keyboard");
+    rig.pick("places");
+    assert!(rig.rect(PLACES).is_none(), "picked while it shows, it closes");
+}
+
+/// A double click on a title fills the window with the pane, and another
+/// puts the rest back.
+#[test]
+fn a_title_double_clicked_fills_the_window() {
+    let Some(mut rig) = Rig::new() else { return };
+    let before = rig.rect(PLACES).unwrap();
+    rig.step(Step::Click("###places".into(), Button::Double));
+    let filled = rig.rect(PLACES).unwrap();
+    assert!(filled[2] - filled[0] > 1300.0, "{filled:?}");
+    assert!(rig.rect("win:###screen-shortcuts").is_none());
+    rig.step(Step::Click("###places".into(), Button::Double));
+    assert_eq!(rig.rect(PLACES), Some(before));
+}

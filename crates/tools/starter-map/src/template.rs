@@ -482,6 +482,10 @@ pub struct Template {
     pub volume: Option<Volume>,
     pub multiplayer: Multiplayer,
     pub campaign: Campaign,
+    /// The map's own sky ([`crate::sky`]), from its package and not from a
+    /// template's file.
+    #[serde(skip)]
+    pub worn: Option<crate::sky::Dressed>,
 }
 
 /// What both kinds share: the base, the biped and the scenario path.
@@ -587,11 +591,16 @@ impl Template {
 
     /// [`Template::layout`] lit by the structure's `mood`
     /// (`blockout_build::mood`): its sun and fill over the ground's
-    /// `lights`. With no mood it is [`Template::layout`] exactly.
+    /// `lights`. With no mood it is [`Template::layout`] exactly. The map's
+    /// own sky ([`Template::worn`]) leads over both, and is on the dome.
     pub fn lit_layout(&self, player: Player) -> Result<Layout> {
         let mut layout = self.layout(player)?;
         if let Some(mood) = self.mood() {
             mood.apply(&mut layout.lights);
+        }
+        if let Some(worn) = &self.worn {
+            worn.light(&mut layout.lights);
+            layout.dome = Some(worn.dome.clone());
         }
         Ok(layout)
     }
@@ -608,8 +617,12 @@ impl Template {
         Some(tags::repo::TagKey::new(map::FourCC(*b"sky "), path.to_owned()))
     }
 
-    /// An authored mood takes priority over the multiplayer base's sky.
+    /// An authored mood takes priority over the multiplayer base's sky, and
+    /// the map's own sky over both.
     pub fn sky_for(&self, kind: Kind) -> Option<TagKey> {
+        if self.worn.is_some() {
+            return None;
+        }
         self.sky().or_else(|| match kind {
             Kind::Multiplayer => self.multiplayer.sky.as_ref().map(|path| {
                 TagKey::new(map::FourCC(*b"sky "), path.clone())
@@ -654,6 +667,24 @@ impl Template {
     pub fn with_structure(mut self, doc: blockout_build::Document) -> Template {
         self.structure = Some(doc);
         self
+    }
+
+    /// The same template under the map's own sky.
+    pub fn with_sky(mut self, worn: Option<crate::sky::Dressed>) -> Template {
+        self.worn = worn;
+        self
+    }
+
+    /// A player's eye where the first one starts, where a sky's fog is taken.
+    pub fn eye(&self, kind: Kind) -> [f32; 3] {
+        /// A player's eye over the ground, world units.
+        const EYE: f32 = 0.62;
+        let first = match kind {
+            Kind::Multiplayer => self.multiplayer.spawns.first().map(|s| s.at),
+            Kind::Campaign => Some(self.campaign.start.at),
+        };
+        let [x, y, z] = first.unwrap_or_default();
+        [x, y, z + EYE]
     }
 
     /// The template `name` of [`crate::TEMPLATES`].

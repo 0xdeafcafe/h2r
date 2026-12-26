@@ -346,7 +346,7 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the drawer, the World's
+(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario`, `all`, `changed` or `favourites`), the pane at the foot (`drawer`), the World's
 tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
 With no level open, `level_tab` is null.
 
@@ -361,14 +361,14 @@ Here; `chain.forward` returns along the links a hop has not dropped;
 for no such link or if the close would remove Home).
 
 `chain.layout {here?, library?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
-shows, folds, sizes or scopes the tag library sidebar, opens or closes the drawer, or picks the World's tool
+shows, folds, sizes or scopes the tag library sidebar, docks a pane at the foot or puts it away, or picks the World's tool
 ([frame.md](../frame.md#the-tag-library-sidebar)).
 
 | Field | Values |
 |---|---|
 | `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open), `all`, `changed` (the tags edited here or supplied by a package) or `favourites`. `home` is refused: the tag library is the sidebar |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer under the current page. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
+| `drawer` | `console`, `problems`, `jobs`, `patches` (Changes) or `review` docks that pane at the foot of the page in front. An empty string puts them away. `imports` is refused: Imports is a page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -431,25 +431,28 @@ absent (another level, an index past the list, no game) answers
 
 ### Layout
 
-The four fixed regions are the tag library sidebar, the main page,
-the side panel (the Inspector or a World tool) at the left or right,
-and the drawer below them ([frame.md](../frame.md#docking)). `layout.get`
-reads them for the workspace in front (`workspace`: `map` or `repository`);
-`layout.set` sets them, as View → Layout, View → Panels and the dividers
-do. Nothing floats, nothing moves from one region to another, and there
-are no presets.
-Both are `api/layout.rs`.
+Panes stand round the page in front at four places, `left`, `right`, `below`
+and `foot` ([frame.md](../frame.md#docking)). `layout.get` reads them and
+`layout.set` moves, sizes, closes and puts them away, as their titles, the
+gaps and the Window menu do. A page with no screen of its own also has fixed
+regions: the tag library sidebar, the main page and the side panel (the
+Inspector or a World tool) at the left or right. Nothing floats and there are
+no presets. Both methods are `api/layout.rs`.
 
 `layout.get {}` answers:
 
 | Field | Meaning |
 |---|---|
-| `workspace`, `locked` | The workspace in front and whether its layout is locked |
+| `workspace`, `locked` | The workspace in front (`map` or `repository`) and whether its layout is locked |
+| `screen` | The key the page in front keeps its panes under; `page` for the pages with no screen of their own |
+| `panes` | `[{id, label, place, moves, open, docked, shown, rect}]`, every pane the page can have, in the order of their tabs. `moves` is false for the window's own, which stay at the foot. `open` is false once closed, `docked` false while its place is put away, `shown` whether the last frame drew it, at `rect` |
+| `pane_sizes` | `{left, right, below, foot}`: the size each was given, points; null follows the window |
+| `put_away` | The places put away to the window's edge |
 | `side` | `left` or `right`: the edge the side panel sits at |
 | `side_open` | Whether the side panel shows |
 | `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
-| `drawer` | `console`, `problems`, `jobs`, `patches` or `review`; null while the drawer is closed |
-| `drawer_height` | The drawer's pinned height, points; null for the default share |
+| `drawer` | The window's own pane docked at the foot: `console`, `problems`, `jobs` (Output), `patches` (Changes) or `review`; null while none is |
+| `drawer_height` | The foot's pinned height, points; null for the default share. `pane_sizes.foot` is the same |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
 | `library` | `{open, width, scope, overlay}` gives visibility, expanded width in points, `scenario`, `all`, `changed` or `favourites`, and whether the sidebar covers the page |
@@ -460,31 +463,36 @@ The panel ids are `world`, `library` (the tag library sidebar; `tags-home`, `rep
 `environment`, `geometry`, `encounters`, `firefight`,
 `siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
 
-`layout.set {library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
+`layout.set {panes?, pane_sizes?, put_away?, library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
 changes the layout and answers `layout.get`:
 
 | Key | Result |
 |---|---|
+| `panes: {id: to}` | Each pane of the page in front to a place (`"left"`, `"right"`, `"below"`, `"foot"`), or `"open"` or `"closed"`. `INVALID_PARAMS` for a pane the page has not, naming those it has; `REFUSED` to move one of the window's own |
+| `pane_sizes: {place: points}` | How wide a place is, how tall for `below` and `foot`; null gives its usual size back |
+| `put_away: {place: true}` | Puts a place's panes away to the window's edge; `false` docks them again |
 | `library_open` | `true` shows the sidebar, over the page below 1200 pt. `false` folds it to the strip |
 | `library_width` | Positive width in points, clamped to 220 through 420. `null` restores 280 |
 | `side: "left"` or `"right"` | The side panel to that edge |
 | `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
 | `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
-| `drawer: id` or `null` | Opens the drawer on that panel under the current page, or closes it |
-| `drawer_height: points` or `null` | Pins the drawer's height, or gives it back to the default share |
+| `drawer: id` or `null` | Docks that pane of the window's under the current page, or puts them away |
+| `drawer_height: points` or `null` | Pins the foot's height, or gives it back to the default share |
 | `world_mode: id` | Picks the World's tool and shows the side panel. `REFUSED` with no level open |
 | `world_beside: true`, `false` or `null` | Sets the tag head's **World beside** switch |
 
 Any other key is `INVALID_PARAMS` naming these, the old `preset`, `move`,
 `open` and `close` among them; so is a bad value. A request with a bad part
 changes nothing. A locked layout refuses `side`, `side_open: false`,
-`side_width`, `library_width` and `drawer_height` with `REFUSED`. The same lock applies to `chain.layout` when setting `library.width`.
-`chain.layout {drawer, level_tab, here}` sets the same drawer, tool and
+`side_width`, `library_width`, `drawer_height`, `pane_sizes` and a pane's move
+with `REFUSED`. The same lock applies to `chain.layout` when setting `library.width`.
+`chain.layout {drawer, level_tab, here}` sets the same pane, tool and
 share.
 
 ```sh
 h2 studio layout.set '{"side":"left","side_width":420}'
 h2 studio layout.set '{"drawer":"problems","world_mode":"environment"}'
+h2 studio layout.set '{"panes":{"library":"right"},"pane_sizes":{"right":340}}'
 h2 studio layout.set '{"side_open":false}'
 h2 studio layout.get '{}'
 ```
@@ -684,7 +692,7 @@ a patch (`p-0001`) or an item no patch lowers to (`item:<source>`).
 
 `problems.list {source?, asset?}` reads the Problems panel's findings and
 counts, with the checks run and skipped. The footer counts errors and
-warnings. **Notes** shows informational rows in the drawer. Hover over
+warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
 returns all severities.
 

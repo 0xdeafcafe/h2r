@@ -13,6 +13,7 @@ status = "in progress"
 [dependencies]
 # The level meter `normalise` and the render's numbers use.
 audio = { path = "../../platform/audio", default-features = false }
+key-curves.workspace = true
 serde.workspace = true
 serde_yaml_ng.workspace = true
 

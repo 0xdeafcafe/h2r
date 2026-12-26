@@ -204,6 +204,9 @@ const fn alt_cmd(key: &'static str) -> Chord {
 const fn ctrl(key: &'static str) -> Chord {
     Chord { key, cmd: false, ctrl: true, shift: false, alt: false }
 }
+const fn shift_ctrl(key: &'static str) -> Chord {
+    Chord { key, cmd: false, ctrl: true, shift: true, alt: false }
+}
 
 /// What the shell runs for a row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -241,6 +244,17 @@ pub enum Command {
     /// Z with any other tool turns the game's lighting off and on.
     Along(u8),
     LocalAxes,
+    /// The pane docked nth, 1 the first (`ui::shell`, `app::panes::Place`).
+    Pane(u8),
+    /// Back to the page's document from any pane.
+    Document,
+    /// The next part of the page, or the one before: the document, then
+    /// its panes.
+    NextPart,
+    PreviousPart,
+    /// A menu row with no key of its own kind, by its id
+    /// (`app::commands::catalogue`).
+    Row(&'static str),
     /// The Home tab.
     Home,
     NavBack,
@@ -336,6 +350,20 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("]"), X::Global, C::ChainForward, "Forward again"),
     shell(shift_cmd("]"), X::Global, C::NextPage, "The next page of the strip"),
     shell(shift_cmd("["), X::Global, C::PreviousPage, "The page before"),
+    shell(ctrl("Tab"), X::Global, C::NextPage, "The next page of the strip"),
+    shell(shift_ctrl("Tab"), X::Global, C::PreviousPage, "The page before"),
+    shell(alt("0"), X::Global, C::Document, "The document, from a pane"),
+    shell(alt("1"), X::Global, C::Pane(1), "The first pane docked: the left, the right, below it, the bottom"),
+    shell(alt("2"), X::Global, C::Pane(2), "The second pane docked"),
+    shell(alt("3"), X::Global, C::Pane(3), "The third pane docked"),
+    shell(alt("4"), X::Global, C::Pane(4), "The fourth pane docked"),
+    shell(alt("F6"), X::Global, C::NextPart, "The next pane, then the document"),
+    shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
+    shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
+    shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
+    shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
+    shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
+    shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
     shell(shift_cmd("T"), X::Global, C::ReopenClosed, "Reopen the tag tab closed last"),
@@ -378,6 +406,8 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
+    shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
+    shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
     shell(key("Z"), X::Scene, C::Along(2), "The game's lighting off and on. After G, R or S: along Z"),

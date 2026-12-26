@@ -1336,18 +1336,15 @@ impl App {
             self.terrain.picked.stale();
             self.paint_pieces();
         } else if scatter.brushing() {
-            scatter.armed = false;
-            scatter.brush.put_away();
+            self.paint_things_away();
         }
         Ok(())
     }
 
     /// Ground or Paint put away.
     pub(crate) fn terrain_let_go(&mut self) -> Result<(), String> {
-        let scatter = &mut self.place_tools.scatter;
-        if scatter.brushing() {
-            scatter.armed = false;
-            scatter.brush.put_away();
+        if self.place_tools.scatter.brushing() {
+            self.paint_things_away();
         }
         self.terrain_hold(Holding::Nothing)
     }

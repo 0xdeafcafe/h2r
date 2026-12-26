@@ -136,6 +136,7 @@ impl Open {
             world: desk.layers.visible(LayerId::Structure),
             objects: desk.layers.visible(LayerId::Objects),
             fog: desk.layers.visible(LayerId::Fog),
+            sky: desk.layers.visible(LayerId::Sky),
             transparent: desk.layers.transparent_geometry,
             ..LevelLook::default()
         };
@@ -145,6 +146,7 @@ impl Open {
             collision: desk.session.collision(),
             fog: self.vp.atmosphere().view_fog,
             camera: level_picture::camera(camera, size),
+            dressing: None,
             scene: Vec::new(),
         };
         let drawn = self.picture.draw(ctx, level, &look, size);

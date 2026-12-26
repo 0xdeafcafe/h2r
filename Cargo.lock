@@ -10770,6 +10770,7 @@ name = "sound-edit"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "key-curves",
  "serde",
  "serde_yaml_ng",
 ]
@@ -11054,10 +11055,12 @@ dependencies = [
  "hostfs",
  "map",
  "pathfind",
+ "png 0.18.1",
  "scenario-edit",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sky-edit",
  "starter-templates",
  "structure-import",
  "structure-pack",

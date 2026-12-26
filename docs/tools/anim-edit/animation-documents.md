@@ -1,8 +1,8 @@
 # Animation documents: the graph, the clip, the rig and the mouth
 
-Status: Partly built. Built: the graph, clip editing and the rig (slices 1 to 3). Design: lip sync (slice 4).
-Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `rig.rs` (`Limit`), `fit.rs`; `crates/tools/mesh-edit/src/ops/weights.rs`; `crates/tools/geometry-edit/src/rig.rs` (`RigEdit`) and `skin.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `app/rig.rs` (`MarkerEdit`), `api/anim/graph.rs`, `api/anim/clip.rs` and `api/geometry/rig.rs`.
-Tests: `crates/tools/anim-edit/src/graph/tests.rs`, `clip_tests.rs` and `rig_tests.rs`, `crates/tools/mesh-edit/src/ops/weights_tests.rs`, `crates/tools/geometry-edit/src/rig_tests.rs` and `skin_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs` and `clip_tests.rs`, `crates/apps/studio/src/api/geometry/rig_tests.rs`.
+Status: Built, except adding a bone to a model ([Not built](#not-built)). No editor draws it yet.
+Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `rig.rs` (`Limit`), `mouth.rs` (`Face`), `fit.rs`; `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`); `crates/tools/sound-edit/src/mouth.rs` (`hear`); `crates/tools/mesh-edit/src/ops/weights.rs`; `crates/tools/geometry-edit/src/rig.rs` (`RigEdit`) and `skin.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `app/anim/mouth.rs`, `app/rig.rs` (`MarkerEdit`), `api/anim/graph.rs`, `api/anim/clip.rs`, `api/anim/mouth.rs` and `api/geometry/rig.rs`.
+Tests: `crates/tools/anim-edit/src/graph/tests.rs`, `clip_tests.rs`, `rig_tests.rs` and `mouth_tests.rs`, `crates/formats/key-curves/src/mouth_tests.rs`, `crates/tools/sound-edit/src/mouth_tests.rs`, `crates/tools/mesh-edit/src/ops/weights_tests.rs`, `crates/tools/geometry-edit/src/rig_tests.rs` and `skin_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs`, `clip_tests.rs` and `mouth_tests.rs`, `crates/apps/studio/src/api/geometry/rig_tests.rs`.
 Switch: none.
 
 What a creature, a weapon or a vehicle does is a graph: which clip plays
@@ -42,7 +42,7 @@ undo steps.
 | 1 (built) | [The graph](#the-graph) | sets, states, overlays, transitions, damage and events, read and edited | `anim.graph`, `anim.graph.find`, `anim.graph.clip`, `anim.graph.edit` |
 | 2 (built) | [Clips](#clips) | insert, cut, trim, loop, retime, mirror, layers, foot lock | `anim.clip.edit`, `anim.clip.layers` |
 | 3 (built) | [The rig](#the-rig) | chains with a pole, joint limits, parents, markers, weights | `anim.clip.edit` for the first three; `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` |
-| 4 | [The mouth](#the-mouth) | mouth shapes on the character's face, from a line | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys` |
+| 4 (built) | [The mouth](#the-mouth) | mouth shapes on the character's face, from a line | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys`, `anim.mouth.clip` |
 
 ## The graph
 
@@ -255,14 +255,75 @@ The game plays one number for a mouth: how far the `talk` overlay is
 blended ([rich-editors.md](../../apps/studio/rich-editors.md#sounds-and-facial-animation)).
 A full face in a cutscene is a clip.
 
-| Step | What |
-|---|---|
-| Shapes | a named pose of the character's own face bones: open, wide, round, closed, teeth on lip |
-| From audio | each stretch of a line gets the shape that fits it, with a weight that rises and falls |
-| Keys | one `Curve<f32>` for each shape, each key free to move |
-| Out | the jaw curve for a line in play, and a face clip for a cutscene |
+```mermaid
+flowchart LR
+  L["A line's audio"] -->|anim.mouth.auto| K["MouthKeys<br/>shape: weight over time"]
+  K <-->|anim.mouth.keys| S["The line<br/>.sound.yaml, or the map's jaw curve"]
+  P["A pose"] -->|"anim.mouth.shapes set"| F["The character's shapes<br/>mouth_open, mouth_wide .."]
+  K --> C["An overlay clip"]
+  F --> C
+```
 
-A character with only a jaw gets the jaw.
+The keys are [mouth keys](../cine-edit/mouth-keys.md): five shapes, each a
+weight over time, and the same for every character. This part gives them a
+face and an ear.
+
+### The character's shapes
+
+A shape is an **overlay clip of the character's graph** that plays as
+`mouth_open`, `mouth_wide`, `mouth_round`, `mouth_teeth` or `mouth_closed`,
+found where the game finds `talk`. Frame 0 is the shape, held as a change
+from rest. So a shape is keyed, saved and built as any clip is, and there is
+no other file.
+
+| `open` comes from | When |
+|---|---|
+| a draft or clip `mouth_open` | there is one |
+| the graph's `talk` overlay | there is not |
+| the jaw bone turned by 20 degrees | nor is there a `talk`. A guess |
+
+Any other shape with no clip shows as `open`, by as much as it opens the
+jaw, so a character with a jaw alone still talks.
+
+To make one, pose the face in any document and keep that frame
+(`anim.mouth.shapes` with `set`). It takes the bones under the head, or the
+bones named, as one undo step of the shape's clip.
+
+How far a shape opens the jaw is measured against `open` where both are
+posed and there is a jaw bone (`Face::jaw`). Otherwise it is the usual
+amount (`Amounts::JAW`).
+
+### A line's shapes
+
+`sound_edit::mouth::hear` starts from the classes `sound_edit::lipsync` puts
+each tick in, and tells vowels apart by their first two resonances.
+
+| Heard | Shape |
+|---|---|
+| a vowel with a high first resonance, "ah" | `open` |
+| a low first and a high second, "ee" | `wide` |
+| a low first and a low second, "oo" | `round` |
+| an even hiss, "f" and "th" | `teeth` |
+| a hiss that is all high, "s" | `wide`, a little |
+| the silent tick before a voice starts, "p" and "b" | `closed` |
+
+A vowel is as strong as it is loud. Straight lines join the keys, as few as
+keep near every tick. It hears no words: a hum, an "m" inside a word and a
+"sh" are taken for their nearest. Audio under 8 kHz gives `open` alone, by
+loudness.
+
+### Where it goes
+
+| Line | Keeps |
+|---|---|
+| a package's sound | the keys, in `.sound.yaml` (`mouth`). The build works out the game's curve, for an added sound and for one that replaces the map's |
+| a sound of the open map | the jaw's curve alone, at its stored length |
+| a cutscene | an overlay clip of the shapes, one frame a tick (`anim.mouth.clip`), laid over what the actor does |
+
+## Not built
+
+- Adding a bone to a render model. A mesh is bound to the bones its model
+  has.
 
 ## Not verified
 

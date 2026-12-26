@@ -1,7 +1,78 @@
 //! The settings file of a sound, `<name>.sound.yaml`.
-use serde::{Deserialize, Serialize};
+use std::fmt;
+
+use key_curves::mouth::{Amounts, MouthKeys};
+use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+use serde::de::{MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::edit::{Edit, MAX_GAIN_DB};
+
+/// What a line's mouth does: the bytes the game plays, or the keys they
+/// are made from (docs/tools/cine-edit/mouth-keys.md).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Mouth {
+    /// One jaw-aperture byte per 30 Hz tick ([`crate::lipsync`]); none for
+    /// an unvoiced line.
+    Bytes(Vec<u8>),
+    /// A weight for each shape. No shapes at all is a closed mouth.
+    Keys(MouthKeys),
+}
+
+impl Default for Mouth {
+    fn default() -> Self {
+        Mouth::Bytes(Vec::new())
+    }
+}
+
+impl Mouth {
+    /// The line is unvoiced: it has no curve, which is not a closed mouth.
+    pub fn is_none(&self) -> bool {
+        matches!(self, Mouth::Bytes(b) if b.is_empty())
+    }
+
+    /// The curve the game plays for a line `ticks` long. Bytes stay as they
+    /// are.
+    pub fn bytes(&self, ticks: usize) -> Vec<u8> {
+        match self {
+            Mouth::Bytes(b) => b.clone(),
+            Mouth::Keys(k) => k.bytes(ticks, &Amounts::JAW),
+        }
+    }
+}
+
+impl From<Vec<u8>> for Mouth {
+    fn from(bytes: Vec<u8>) -> Self {
+        Mouth::Bytes(bytes)
+    }
+}
+
+impl<'de> Deserialize<'de> for Mouth {
+    /// A list is bytes and a map is keys, so a mistake in either is
+    /// reported as that mistake.
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Either;
+
+        impl<'de> Visitor<'de> for Either {
+            type Value = Mouth;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                write!(f, "a list of bytes, or a map of mouth shapes")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Mouth, A::Error> {
+                Vec::deserialize(SeqAccessDeserializer::new(seq)).map(Mouth::Bytes)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Mouth, A::Error> {
+                MouthKeys::deserialize(MapAccessDeserializer::new(map)).map(Mouth::Keys)
+            }
+        }
+
+        from.deserialize_any(Either)
+    }
+}
 
 fn one() -> f64 {
     1.0
@@ -24,10 +95,9 @@ pub struct Permutation {
     /// Edits of this permutation's file, as the sound's own `edits`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<Edit>,
-    /// Its mouth curve, one jaw-aperture byte per 30 Hz tick
-    /// ([`crate::lipsync`]); empty for an unvoiced line.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mouth: Vec<u8>,
+    /// What its mouth does; left out for an unvoiced line.
+    #[serde(default, skip_serializing_if = "Mouth::is_none")]
+    pub mouth: Mouth,
 }
 
 /// What `set` changes of a permutation; a field left `None` stays.
@@ -46,7 +116,7 @@ impl Permutation {
             gain_db: 0.0,
             skip_fraction: 0.0,
             edits: Vec::new(),
-            mouth: Vec::new(),
+            mouth: Mouth::default(),
         }
     }
 
@@ -88,9 +158,9 @@ pub struct SoundDoc {
     /// adding a new one; the build refuses a `tag` the map lacks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replace: bool,
-    /// The source WAV's mouth curve, as a permutation's `mouth`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mouth: Vec<u8>,
+    /// The source WAV's mouth, as a permutation's `mouth`.
+    #[serde(default, skip_serializing_if = "Mouth::is_none")]
+    pub mouth: Mouth,
 }
 
 impl SoundDoc {
@@ -128,6 +198,20 @@ impl SoundDoc {
                 self.permutations
                     .get_mut(i)
                     .map(|p| &mut p.edits)
+                    .ok_or_else(|| format!("permutation {i}: the sound lists {n}"))
+            }
+        }
+    }
+
+    /// What `permutation`'s mouth does (the source WAV's when `None`).
+    pub fn mouth_mut(&mut self, permutation: Option<usize>) -> Result<&mut Mouth, String> {
+        match permutation {
+            None => Ok(&mut self.mouth),
+            Some(i) => {
+                let n = self.permutations.len();
+                self.permutations
+                    .get_mut(i)
+                    .map(|p| &mut p.mouth)
                     .ok_or_else(|| format!("permutation {i}: the sound lists {n}"))
             }
         }

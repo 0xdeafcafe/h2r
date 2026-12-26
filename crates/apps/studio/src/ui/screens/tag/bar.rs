@@ -35,7 +35,7 @@ use crate::ui::interact;
 /// are left before the words by the level choice go.
 const FIND_W: f32 = 180.0;
 const REACH_W: f32 = 180.0;
-const REACH_WORDS: &str = "Edits apply to";
+pub(in crate::ui::screens) const REACH_WORDS: &str = "Edits apply to";
 const CRUMBS_LEAST: f32 = 260.0;
 /// Under this the views are one list, and the rest keep their icons: how
 /// wide each is then.
@@ -168,7 +168,7 @@ fn find(ui: &Ui, st: &mut TagsUi, width: f32) {
 }
 
 /// **Edits apply to**: this level alone, or every level that has the tag.
-fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
+pub(in crate::ui::screens) fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
     let Some((key, access)) = app.shown_tags().tag(id).map(|t| (TagKey::new(t.group, &t.name), t.access.clone())) else { return };
     let address = Address::tag(&key);
     let browsed = app.browsing().map(str::to_owned);

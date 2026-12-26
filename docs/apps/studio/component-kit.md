@@ -159,7 +159,9 @@ and, for several things, a count.
   2 point ring.
 - **Tab** and **⇧Tab** move between parts. Arrows move inside one: rows, tabs,
   a grid, the choices of a combo.
-- **⌃Tab** moves between open documents. **⌥1** to **⌥9** go to a pane.
+- **⌃Tab** moves between open documents. **⌥1** to **⌥4** go to the panes at
+  the left, the right, below that and the foot, **⌥0** to the document and
+  **⌥F6** to the next of them.
 - **Space** switches or selects. **Return** opens or commits. **Escape** backs
   out one step: the drag, the edit, the popup, the selection.
 - Typing in a list jumps to the name. **F2** renames.
@@ -205,12 +207,13 @@ short shows its whole name.
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
 | Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
-| Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
+| Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
 | Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
-| Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
@@ -219,9 +222,44 @@ short shows its whole name.
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
+| [Over a picture](#over-a-picture) | | | |
+| Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
+
+## The grid
+
+Cells in columns that say one thing of many rows: a model's looks and its
+damage. Code: `crates/apps/studio/src/ui/kit/grid.rs`. The page keeps a
+`Cells` (the cursor, the box picked, what is open) and gives a `Grid` its
+headings and a way to ask for a cell; the grid answers one `GridHit` and
+changes nothing.
+
+| Part | Rule |
+|---|---|
+| Answer | One for the whole box: the page stores it on every cell of `Cells::picked` in one undo step |
+| Cell | Words, a dim note at its right, a mark at its edge. It takes words, one of a list, or nothing |
+| List | Opens under the cell with a search; Return picks the first that fits |
+| Number | Dragged, from end to end in 200 points, Shift ten times finer; answered once, when let go |
+| `ON_NOW` | The fill of a cell that says what the picture shows |
+| Gold edge | Something is wrong with the cell; its tooltip says what |
+| Held columns | The first ones stay while the rest go along |
+| Tab | One stop, the cursor's cell. Up from the first row is the headings |
+| Keys | The page leaves its own bare keys alone while `Cells::has_keys` |
+
+## Over a picture
+
+`marks::Over` (`crates/apps/studio/src/ui/kit/marks.rs`) draws on a stage's
+picture, in places from 0 to 1. None of it takes a click: the stage says where
+that was.
+
+| Mark | Is |
+|---|---|
+| `outline` | 2 points of accent round what is picked, 1 of grey round what the pointer is over |
+| `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
+| `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
+| `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
 ## The timeline
 

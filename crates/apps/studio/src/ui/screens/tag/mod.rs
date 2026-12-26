@@ -13,6 +13,8 @@ pub(in crate::ui) mod path;
 mod side;
 mod views;
 
+pub(super) use form::missing;
+
 use map::TagId;
 use tags::repo::TagKey;
 
@@ -89,7 +91,7 @@ impl Tag {
 }
 
 /// The link in front, when a tag's.
-fn front(app: &App) -> Option<(&Link, &TagKey)> {
+pub(super) fn front(app: &App) -> Option<(&Link, &TagKey)> {
     let link = app.frame.chain.current()?;
     match &link.address {
         Address::Tag { key, .. } => Some((link, key)),
@@ -120,7 +122,7 @@ fn view_of(app: &App) -> Option<View> {
 
 /// The tag in front, where it is in the document shown: the one selected
 /// there when two have its name.
-fn entry(app: &App) -> Option<&TagEntry> {
+pub(super) fn entry(app: &App) -> Option<&TagEntry> {
     let (_, key) = front(app)?;
     let doc = app.shown_tags();
     let is = |t: &&TagEntry| t.group == key.group && t.name.eq_ignore_ascii_case(&key.path);

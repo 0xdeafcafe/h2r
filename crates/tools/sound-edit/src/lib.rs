@@ -12,6 +12,7 @@ pub mod lipsync;
 pub mod loops;
 pub mod mix;
 pub mod mixdown;
+pub mod mouth;
 pub mod overview;
 pub mod pool;
 pub mod project;
@@ -23,7 +24,7 @@ mod wave;
 #[cfg(test)]
 mod tests;
 
-pub use doc::{Permutation, PermutationPatch, SoundDoc};
+pub use doc::{Mouth, Permutation, PermutationPatch, SoundDoc};
 pub use edit::{
     DEFAULT_CEILING_DBFS, Edit, MAX_GAIN_DB, RenderError, apply, insert, remove, render, reorder, undo,
 };

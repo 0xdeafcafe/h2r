@@ -91,10 +91,15 @@ the variant. Save leaves hidden regions unchanged.
 |---|---|
 | Save | the regions picked over the variant, and no other. The pick gets probability 1 and the region's other choices 0, their damage states kept. A region with one choice has it replaced; a pick the variant does not list among several is added; a variant region and its `region_map` entry are added where the variant lacks them |
 | Copy | the whole variant under a new name: every choice, chance, damage state and child object (`tag_structure`'s deep copy). Refused, with nothing changed, where the copy has no room |
+| Keep (`model.setup.set {keep}`) | a copy of the variant shown under a new name, with what the picture shows written into it: the picks, and the versions its damage brought |
+| Wear (`model.setup.set {wear}`) | one permutation, or none, as what a variant always draws for a region; its other choices stay at no chance |
+| Dress (`model.setup.set {dress}`) | Wear for several regions and variants at once; what shows it already is left alone |
+| Fit (`model.setup.set {fit}`) | an entry of the variant's `objects`: a tag on a point of the model, or none there. Another variant that fits the same tag gives its `child_marker` |
+| Usual (`model.setup.set {usual}`) | the object's `default_variant`. A `hlmt` alone has none and is refused |
 | Chance (`model.setup.set {chance}`) | one permutation's probability among a region's choices, listing it when it is not; the last choice with a chance cannot lose it |
 | New | a variant that draws exactly the picture: a blank `region_map` (all -1) and the name; then every region's pick, a second step |
-| Delete | removes the variant element |
-| Rename | the variant's `name` string ID |
+| Delete | removes the variant element. The object that starts as it starts as the first one left |
+| Rename | the variant's `name` string ID, and the object's `default_variant` when it names it |
 
 Writes use `tag_api::set_field` and `tag_api::block` through
 `App::tag_step`. A browsed map is refused. A choice is written with its
@@ -121,6 +126,55 @@ when what is left is down to `damage_threshold` (1 untouched, 0 nothing),
 so `0.25` on a section of 200 is 150 damage
 (`sim_objects::damage::section::amount`). The notes name a state a section
 puts a region in that the variant has no look for.
+
+#### The table
+
+`parts` is the same damage by part and state (`app/model_damage/plan.rs`).
+The tag keeps it another way round: sections get hit, their responses put a
+part in a state, and the look says which version the part shows there.
+
+| Table | Tag |
+|---|---|
+| The whole | the section nothing hits that has `takes_full_damage_when_object_dies` or `..._destroyed` |
+| A part's health | the section most of its steps are in, the whole's aside; with none, the one of its name |
+| A step | a response whose `region` is the part; its own section's first |
+| What the whole does by itself | its section's responses with no region, under Destroyed |
+| A version | the look's `states` entry of that state with no property flag (a flagged one is a fast wheel's blur) |
+
+`warnings` are what it marks, each with the edits that put it right: a worse
+step that comes sooner, a step with no version, a part with no health, and
+versions named for a state that no step shows.
+
+`model.damage.set` (`app/model_damage/edit.rs`) edits it in the same words as
+one undo step. A step makes what it needs:
+
+| Made | As |
+|---|---|
+| `new_damage_info` | health 100 |
+| the part's section | a fifth of the health, the pause and the time to mend of the others, hit by the materials that carry the part's name |
+| the whole's section | `main`, all of the health, `takes_full_damage_when_object_dies` |
+| the response | in its place by what is left; `runtime_region_index` beside the name, which is what the game reads |
+| the look's version | the one named for the state (`major`, `lamp_major`), unless one is given |
+
+It refuses more than 16 steps in a section, the bits the game keeps, and a
+step that waits past the eighth, the three bits it keeps the waiting one in.
+
+#### Hitting it
+
+`model.damage.hit` hits the model in the picture (`app/model_damage/hit.rs`).
+The tag does not change.
+
+- What is kept is the blows. They are played again on the damage as it is, so
+  a step moved to another place shows at once on a part that is hurt.
+- The arithmetic is `sim_objects::damage::section`'s. What a hit has over its
+  next step is lost, so one hit brings one step, and any at the same place. A
+  part only gets worse. `needs`, `skip` and the flags about special deaths
+  count.
+- `with` a weapon is its first barrel's projectile, its landing and its going
+  off added; what a material or the distance takes off is not counted.
+- `left` wears every part down evenly. `mend` makes a part new and gives the
+  whole back what its hits took.
+- `model.setup.set {keep}` keeps what the picture shows as a look.
 
 ### Playing
 

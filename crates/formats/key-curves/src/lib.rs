@@ -6,6 +6,7 @@
 //! | [`Curve`] | a number, or several that move together, by keys |
 //! | [`Keyed`] | a value that is fixed until somebody keys it |
 //! | [`Steps`] | a choice, a name or a flag, held from key to key |
+//! | [`mouth::MouthKeys`] | what a mouth does over a line, by shape |
 //!
 //! Time is an `f64` in the caller's own unit: ticks, seconds or frames. A
 //! value at a time depends on the keys and that time alone, so times may be
@@ -18,6 +19,7 @@ mod curve;
 mod edit;
 mod key;
 mod keyed;
+pub mod mouth;
 mod reduce;
 mod steps;
 mod value;

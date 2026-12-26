@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeSet, HashMap},
     io::{Read, Seek},
 };
-use tags::collision::{Bsp, Child};
+use tags::collision::Bsp;
 
 pub(in crate::lighting) struct ClusterLookup {
     tree: Bsp,
@@ -32,23 +32,8 @@ impl ClusterLookup {
     }
 
     pub(in crate::lighting) fn cluster(&self, p: [f32; 3]) -> Option<usize> {
-        let mut next = Child::Node(0);
-        for _ in 0..=self.tree.nodes.len() {
-            match next {
-                Child::None => return None,
-                Child::Leaf(i) => return usize::try_from(*self.clusters.get(i as usize)?).ok(),
-                Child::Node(i) => {
-                    let n = self.tree.nodes.get(i as usize)?;
-                    let [x, y, z, d] = self.tree.planes.get(usize::from(n.plane))?.0;
-                    next = if (z * p[2] + y * p[1]) + x * p[0] >= d {
-                        n.front
-                    } else {
-                        n.back
-                    };
-                }
-            }
-        }
-        None
+        let leaf = self.tree.leaf_at(p)?;
+        usize::try_from(*self.clusters.get(leaf as usize)?).ok()
     }
 }
 
@@ -56,7 +41,7 @@ impl ClusterLookup {
 impl ClusterLookup {
     /// Cluster 0 from `x = 0` up, and nothing behind it.
     pub(in crate::lighting) fn half() -> Self {
-        use tags::collision::{Node3d, Plane};
+        use tags::collision::{Child, Node3d, Plane};
         Self {
             tree: Bsp {
                 nodes: vec![Node3d { plane: 0, back: Child::Leaf(0), front: Child::Leaf(1) }],
@@ -205,7 +190,7 @@ mod tests {
 
     #[test]
     fn placement_samples_use_the_leaf_cluster_in_mixed_sky_bsps() {
-        use tags::collision::{Node3d, Plane};
+        use tags::collision::{Child, Node3d, Plane};
         let lookup = ClusterLookup {
             tree: Bsp {
                 nodes: vec![Node3d {

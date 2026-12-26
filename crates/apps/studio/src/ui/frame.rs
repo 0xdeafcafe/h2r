@@ -1,27 +1,14 @@
-//! The one frame (docs/apps/studio/frame.md): the global bar and the chain
-//! row (`bar`), then the workspace and the Drawer. The workspace is three
-//! fixed regions (`docking`): the page, the side panel at its left or right
-//! (hidden when asked), and the drawer.
-//!
-//! ```text
-//! +----------------------------------------------------------+
-//! | global bar: Studio, packages, writes to, the game        |
-//! | chain: Here > link > link                                |
-//! +---------------------------+-+----------------------------+
-//! | HERE                      |||  BENCH: header, strip,     |
-//! | Scenario viewport, or the||| editor and its tools       |
-//! | Library when no level     |||                            |
-//! +---------------------------+-+----------------------------+
-//! | drawer body (when a tab is open)                         |
-//! | Console | Problems | Jobs                           note |
-//! +----------------------------------------------------------+
-//! ```
+//! The page in front (docs/apps/studio/frame.md). `ui::shell` draws the
+//! window round it: the rows over it, the panes beside it and the foot. A
+//! page with a screen (`ui::screens`) is drawn there too; one without is
+//! drawn here, in windows of its own over the rectangle it is given: the
+//! dock of the World, the Bench of a document, or the page itself.
 use dear_imgui_rs::{
     Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, Ui, Window, WindowFlags,
 };
 
 use super::{Studio, controls, map_is_visible};
-use crate::app::frame::{self, Drawer, NodeType};
+use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
 use crate::app::shell::{Body, LinkPage, Page};
 use crate::app::{Action, App, Doc, Surface};
@@ -39,7 +26,7 @@ mod tag_actions;
 pub(in crate::ui) use tag_actions::ask_export;
 mod tag_header;
 mod tag_tabs;
-pub(crate) use rect::{PANE, Rect, next, pane, pinned};
+pub(crate) use rect::{PANE, Rect, next, pane, pinned, raised};
 pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
 pub(crate) use tag_tabs::{live_mark, tabs_json};
 
@@ -48,8 +35,6 @@ pub(crate) use tag_tabs::{live_mark, tabs_json};
 const PANE_GAP: f32 = theme::PANE_GAP;
 /// The pitch of a head row, points.
 const HEAD_ROW: f32 = theme::STRIP_H;
-/// The divider's hit width, centred on the gap.
-const DIVIDER_W: f32 = 7.0;
 
 /// Lists and inspectors flanking a work area. Keep the centre on the
 /// canvas and give keyboard focus to the same window as before.
@@ -58,36 +43,6 @@ pub(crate) fn side_panel(ui: &Ui, window: Window<'_>, body: impl FnOnce()) {
         let _face = theme::panel_face(ui);
         body();
     });
-}
-
-/// The parts' rectangles this frame.
-struct Regions {
-    /// Everything above the drawer's row: the dock's area.
-    above: Rect,
-    /// What is above the open drawer: a page that has no dock fills it.
-    main: Rect,
-    drawer_row: Rect,
-    drawer: Option<Rect>,
-    /// The drawer's top edge: dragged to resize it.
-    drawer_edge: Option<Rect>,
-}
-
-fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
-    let vp = ui.main_viewport();
-    let (pos, size) = (vp.work_pos(), vp.work_size());
-    let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
-    let row_h = super::shell::foot::HEIGHT;
-    let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
-    let (main, drawer) = match active_drawer(app) {
-        Some(_) => {
-            let h = drawer_height(app, above.size[1]);
-            let (m, d) = above.split_y(above.size[1] - h);
-            (m, Some(d))
-        }
-        None => (above, None),
-    };
-    let drawer_edge = drawer.map(|d| Rect::new(d.pos[0], d.pos[1] - PANE_GAP * 0.5 - DIVIDER_W * 0.5, d.size[0], DIVIDER_W));
-    Regions { above, main, drawer_row, drawer, drawer_edge }
 }
 
 /// The share of `area`'s width the viewport or the tag tree takes when its
@@ -109,32 +64,6 @@ fn main_share(app: &App, width: f32) -> f32 {
         if here == 0.0 { bench_share::HERE_MIN.min(total * 0.5) } else { here }
     };
     (here / total).clamp(0.05, 0.95)
-}
-
-/// The drawer's smallest height and the room it leaves above it.
-const DRAWER_MIN: f32 = 80.0;
-const DRAWER_ROOM: f32 = 160.0;
-
-/// The open drawer's height in a space `above` points tall: the height the
-/// user dragged it to, else 36 % of it or what its content asks for, kept between [`DRAWER_MIN`] and
-/// what leaves [`DRAWER_ROOM`] above.
-fn drawer_height(app: &App, above: f32) -> f32 {
-    let max = (above - DRAWER_ROOM).max(DRAWER_MIN);
-    app.frame.widths.drawer.unwrap_or_else(|| (above * 0.36).min(content_height(app))).clamp(DRAWER_MIN, max).round()
-}
-
-/// The height the open drawer's content asks for when the user has not
-/// dragged it: the pending edits drawer is a short table under a heading, the
-/// others take the share.
-fn content_height(app: &App) -> f32 {
-    match active_drawer(app) {
-        Some(Drawer::Patches) => 190.0,
-        _ => f32::MAX,
-    }
-}
-
-fn active_drawer(app: &App) -> Option<Drawer> {
-    app.frame.drawer
 }
 
 /// The one action an empty bench offers.
@@ -524,7 +453,8 @@ pub(super) fn open(app: &mut App, a: Address) {
 }
 
 impl Studio {
-    /// Here, the divider, the Bench and the Drawer, under the bar's rows.
+    /// The page in front and all that is round it, under the bar's rows
+    /// (`ui::shell`).
     pub(super) fn frame_body(
         &mut self,
         ui: &Ui,
@@ -548,22 +478,26 @@ impl Studio {
         }
         self.frame_keys(ui, app);
         app.sync_pages();
+        if app.frame.panes.fresh && app.front_doc().is_some() {
+            app.frame.panes.fresh = false;
+            app.frame.drawer.get_or_insert(crate::app::frame::Drawer::Problems);
+        }
         if app.frame.library.overlay && !app.frame.library.narrow() && self.library_beside(app) {
             // The page changed under it to one the library stands beside.
             app.frame.library.overlay = false;
+        }
+        if std::mem::take(&mut app.pairing.open_pending) {
+            app.frame.drawer = Some(frame::Drawer::Patches);
         }
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
         // "Pages and focus"). The body is drawn from it, never picked here.
         let page = app.front_page();
         let shown = app.page_body(page);
-        let r = regions(ui, app, top);
-        // A page with a screen of its own (`ui::screens`) has its own panes
-        // round it: not the dock, nor the tag library.
-        let docked = shown == Body::Dock && !self.shell.has(app, page);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
-        // The panes sit PANE_GAP apart over one RULE rectangle, so every
-        // gap between two of them is one hairline.
+        // The parts of a page with no screen yet sit PANE_GAP apart over
+        // one RULE rectangle, so every gap between two of them is one
+        // hairline.
         let vp = ui.main_viewport();
         let (origin, extent) = (vp.work_pos(), vp.work_size());
         ui.get_background_draw_list()
@@ -574,51 +508,56 @@ impl Studio {
             )
             .filled(true)
             .build();
+        app.frame.dock_seen.clear();
+        let r = Rect::new(origin[0], origin[1] + top, extent[0], extent[1] - top);
+        self.page_frame(ui, app, gpu, page, r, actions);
+        app.frame.body_drawn = Some(shown.id());
+        app.check_body(page, shown);
+        // A tab picked changes the page in front, so it waits until the
+        // page is drawn and checked.
+        super::shell::doc_tabs::answer(&mut self.shell, app, actions);
+    }
+
+    /// Draw `page`, one with no screen yet (`ui::screens`), over `r`: its
+    /// own panels in windows of their own, and the tag library where the
+    /// page has it.
+    pub(super) fn old_page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) {
+        let shown = app.page_body(page);
         // The tag library stands beside the document's pages and the tag
         // tools, docked or folded to its strip (`App::library_beside`). Any
         // other page takes the whole width, and Cmd+L opens the library over
         // its left edge.
         let beside = self.library_beside(app);
-        let places = sidebar::places(app, r.main, beside);
+        let places = sidebar::places(app, r, beside);
+        let docked = shown == Body::Dock;
         // A page with no dock takes the sidebar's width off its left edge.
-        let body_main = if docked || !beside { r.main } else { places.page };
-        if !docked {
-            app.frame.dock_seen.clear();
-            if let (Some(drawer), Some(rect)) = (active_drawer(app), r.drawer) {
-                use crate::app::dock::{Area, Panel};
-                app.frame.dock_seen.push((Panel::of_drawer(drawer), Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
-            }
-            if beside {
-                self.sidebar(ui, app, places.sidebar, actions);
-                self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
-            }
+        let body = if docked || !beside { r } else { places.page };
+        if beside && !docked {
+            self.sidebar(ui, app, places.sidebar, actions);
+            self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
         }
-        // The match is the pages that have no screen yet.
-        let screen = self.screen(ui, app, gpu, page, body_main, actions);
         match shown {
-            _ if screen => {}
-            Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body_main, actions),
+            Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body, actions),
             Body::Scripts => {
                 self.sidebar_tags.release(app);
                 if app.pairing.input.captured() && !app.game_window.popped() {
                     app.pairing.input.request_release();
                 }
                 let _dense = theme::density(ui, theme::Density::Compact);
-                self.scripts_bench(ui, app, body_main, actions);
+                self.scripts_bench(ui, app, body, actions);
             }
             Body::Cinematics => {
                 self.sidebar_tags.release(app);
-                self.cinematics_document(ui, app, gpu, body_main, actions);
+                self.cinematics_document(ui, app, gpu, body, actions);
             }
-            Body::Bench => self.bench(ui, app, gpu, body_main, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, body_main, actions),
-            Body::Page(page) => self.page(ui, app, gpu, page, body_main),
+            Body::Bench => self.bench(ui, app, gpu, body, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, body, actions),
+            Body::Page(page) => self.page(ui, app, gpu, page, body),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
-                self.dock_body(ui, app, gpu, r.above, actions);
+                self.dock_body(ui, app, gpu, r, actions);
             }
         }
-        app.frame.body_drawn = Some(shown.id());
         self.sidebar_overlay(ui, app, &places, actions);
         // Where the library was drawn, for View > Panels and the agent API:
         // over the page when it is open there, else its strip or body beside
@@ -628,17 +567,6 @@ impl Studio {
             use crate::app::dock::{Area, Panel};
             app.frame.dock_seen.retain(|(panel, _)| *panel != Panel::Library);
             app.frame.dock_seen.push((Panel::Library, Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
-        }
-        app.check_body(page, shown);
-        {
-            let _t = crate::perf::span("ui.drawer");
-            // The dock draws the drawer's panels itself; a page that has no
-            // dock keeps the drawer under it.
-            let (body, edge) = if docked { (None, None) } else { (r.drawer, r.drawer_edge) };
-            self.drawer(ui, app, gpu, r.drawer_row, body, actions);
-            if let (Some(edge), Some(drawer)) = (edge, body) {
-                self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
-            }
         }
     }
 
@@ -746,42 +674,6 @@ impl Studio {
             let next = crate::app::bench_share::split(app).next();
             crate::app::bench_share::set_user(app, next);
         }
-    }
-
-    /// The drawer's top edge: a drag sets its height to the pointer, a
-    /// double-click puts back the default share. `bottom` is the drawer's
-    /// lower edge.
-    fn drawer_edge(&mut self, ui: &Ui, app: &mut App, r: Rect, bottom: f32) {
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
-        let window = pinned(
-            ui.window("##drawer-edge"),
-            r,
-            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
-        );
-        window.build(|| {
-            let _popups = theme::popup_padding(ui);
-            ui.invisible_button("##drawer-edge", r.size);
-            let hot = ui.is_item_hovered() || ui.is_item_active();
-            if hot {
-                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
-            }
-            if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
-                app.frame.widths.drawer = None;
-            } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
-                let y = ui.io().mouse_pos()[1];
-                app.frame.widths.drawer = Some((bottom - y).max(DRAWER_MIN));
-            }
-            ui.set_item_tooltip("Drag to resize the drawer · double-click for the default height");
-            if hot {
-                let y = r.pos[1] + r.size[1] * 0.5;
-                ui.get_window_draw_list()
-                    .add_line([r.pos[0], y], [r.pos[0] + r.size[0], y], theme::DIM)
-                    .thickness(2.0)
-                    .build();
-            }
-        });
     }
 
     /// The Bench: the header with the edit strip and the lenses, the body,
@@ -1486,75 +1378,6 @@ impl Studio {
             _ => {}
         }
     }
-
-    /// The drawer: its tab row at the foot of the window, and the open
-    /// tab's body above it.
-    fn drawer(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        gpu: &mut Gpu<'_>,
-        row: Rect,
-        body: Option<Rect>,
-        actions: &mut Vec<Action>,
-    ) {
-        self.foot(ui, app, row);
-        let (Some(r), Some(d)) = (body, active_drawer(app)) else {
-            return;
-        };
-        self.drawer_body(ui, app, gpu, d, r, actions);
-    }
-
-    /// One drawer tab's body in `r`: under the window for a page with no
-    /// dock, else the rectangle its panel got.
-    pub(super) fn drawer_body(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        gpu: &mut Gpu<'_>,
-        d: Drawer,
-        r: Rect,
-        actions: &mut Vec<Action>,
-    ) {
-        match d {
-            Drawer::Problems => {
-                next(r);
-                self.problems_window(ui, app, actions);
-            }
-            Drawer::Jobs => {
-                next(r);
-                self.console.jobs_window(ui, app, &self.fonts);
-            }
-            Drawer::Patches => {
-                // The generation pane is there only while an image is
-                // picked; the waiting edits take the whole drawer else.
-                if app.image_panel.slot.is_none() {
-                    next(r);
-                    self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
-                    return;
-                }
-                let (waiting, generate) = r.split_x(r.size[0] * 0.5);
-                next(waiting);
-                self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
-                let dialogs = self.dialogs;
-                let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
-                side_panel(ui, window, || super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
-            }
-            Drawer::Review => {
-                next(r);
-                self.review_window(ui, app, actions, gpu);
-            }
-            Drawer::Console => {
-                let (log, console) = r.split_x((r.size[0] * 0.30).min(420.0));
-                next(log);
-                self.log_window(ui, app);
-                next(console);
-                let key = super::console::key(self.scope).clone();
-                self.console.window(ui, app, self.scope, &key, &self.fonts);
-            }
-        }
-    }
-
 
 }
 

@@ -47,7 +47,7 @@ mod tool_pages;
 mod view;
 pub use page::Doc;
 pub use tool_pages::TOOL_PAGES;
-pub use view::{Body, Dest, LinkPage, Mismatch, Page};
+pub use view::{Body, Dest, LinkPage, Mismatch, Page, level_page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -431,6 +431,9 @@ pub struct Tabs {
     /// The link pages open in the strip, in the order they opened, each
     /// with the link it was last on ([`App::sync_pages`]).
     links: Vec<(LinkPage, super::frame::Link)>,
+    /// The levels' Scripts and Cinematics open in the strip, each with its
+    /// level's key ([`App::sync_pages`]).
+    level: Vec<(String, Page)>,
     /// Each tool page's switch and tab as last synced
     /// ([`App::sync_tool_pages`]).
     tools: tool_pages::Seen,
