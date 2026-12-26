@@ -99,6 +99,10 @@ by re-registering (pipelines); nothing else on the host caches tag data.
 | a `pass.*` toggle | next stage drawn | its setter switches a bit the frame graph reads at each stage (`native_render::passes`) |
 | the shader `parameters` block | never by itself | the draw path does not read it (shad.txt): edit the postprocess |
 | a bitmap's own header or LOD pointers | when the game reloads it | its texture cache already holds the pixels |
+| a projectile's gravity scales, final speed, collision radius, range and what starts its timer | next tick, shots in flight included | the flight step reads them each tick (E `0x000f8eb0`, `0x000fc030`); `proj.txt` marks them `applies=frame` |
+| a projectile's initial speed, turn rate, arming time, fuse and damage ranges | next shot | read when the projectile is made (E `0x000f8200` to `0x000f8487`); `applies=creation` |
+| a projectile's effects, damage and material responses | next hit or detonation | read there (E `0x000faa60`, `0x000fc330`); `applies=use` |
+| a damage effect's amounts, cones, stun, shake and player responses | next time it is dealt | read as the damage is dealt (E `0x000d74e0`, `0x000d9b60`, `0x000ca0b0`); `jpt_.txt` marks them `applies=use` |
 | placements, object definitions | when the object is made again | read once at creation |
 
 The journal is per map: an edit records the scenario datum it was made

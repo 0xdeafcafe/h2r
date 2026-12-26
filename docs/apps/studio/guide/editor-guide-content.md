@@ -356,122 +356,195 @@ masterchief`; add `--hud-widget <name>` to select a widget by its name.
 
 ## 9. Tags: every field of a tag
 
-**Tags** shows every tag of the open map. Editable fields include a
-weapon's numbers, a projectile's flags and a vehicle's weapon reference.
-Open a map in **Maps** first (a disc map, one of your
-packages, or a converted Halo 1 map), then select the **Tags** tab beside **Scene**.
+A tag's tab shows every field the tag has: a weapon's numbers, a
+projectile's flags, a vehicle's weapon reference. Open a scenario first
+([Opening a level](../frame.md#opening-a-level)), then find the tag.
 
-- **Which map** (the list at the top left) groups the source's maps by
-  type, with caches such as `shared`, `single_player_shared` and
-  `mainmenu` at the bottom under **Shared and menu**. Browse another
-  map's tags read-only or select the row marked **(open map)** to
-  edit the Scenario tool's map. Selecting `shared` or
-  `single_player_shared` in **Maps** opens its tags here.
-- **The tag tree** (left) starts with **Scenario**. Expand Structure,
-  Skies, Objects or Other references to see what the level uses. Select
-  Globals to inspect the map's globals tag. Each object palette row gives
-  the number of placements using that entry. Selecting it opens the tag
-  and outlines its placements in the viewport. **All tags** offers
-  **Groups** and **Paths**. Search with words such as `weap rifle`, each
-  matching the group or name. **Not reachable from the scenario** helps
-  find tags outside the walk from the scenario and globals. If that walk
-  is incomplete, the section says so and leaves the list empty.
-  A `*` marks an edit. `[Pending]` marks edited tag metadata waiting
-  to reach a paired game. Double-click a tag to open it as a tab in the
-  bar, in the editor its kind gets (a bitmap in **Textures**, the
-  scenario in **Map**, the rest here); each tag's tab has its own undo. Shared-cache marks show where the data lives,
-  such as `[shared]` for resources and `[in shared]` for tag fields.
-- **The fields** (Inspector) are the selected tag's fields, top to bottom.
-  Fields we have a name for show it in white; the rest show grey, named
-  by where they are (`+0x14`), with their value shown the way it looks
-  most likely (a decimal number, a whole number or hex). Right-click a
-  grey field to see it another way. Hover a field for its type, where it
-  is and what we know about it.
-- **Scenario** shows the source fields read-only. Expand a placement or
-  palette block and choose **Open … in Scene**. A placement link selects
-  the displayed placement if it exists. A palette link selects the
-  first placement that uses the displayed entry.
-- **Structure BSPs and lightmaps** open in the field inspector. Their
-  rows identify the BSP. Field and block edits save to that BSP's
-  region, and blocks use their original capacity.
-- The **Bytes** lens of the Bench shows the field you last clicked in the
-  fields list; moving the mouse does not change it. **Field details**
-  explains the field: what it is, its unit, its value in the map file
-  when you changed it, with **Reset to file value**, and when the game
-  sees a change. **Developer details** inside it has the path for
-  scripts, the offset, the address and the bytes. **Bytes** (open) shows the raw bytes of the field's
-  part of the tag, the field lit in blue and bytes you changed in orange.
-  **Data and resources** lists each block of raw data inside the tag
-  with its size, and each resource (pixels, model geometry, sound) with
-  the map it is in (`local` for this one, or `shared`,
-  `single_player_shared`, `mainmenu`), where and how big. A bitmap has
-  **Preview**, which draws its first image.
+### Find a tag
+
+The **tag library** is the column at the window's left edge. Cmd+L (Ctrl+L
+outside macOS) shows it and puts the keys in its search.
+
+| Pick | To see |
+|---|---|
+| **This scenario** | The open level's tags, by **Type**, **Path**, **Related** or **Similar**. The chips keep some types. Tags you changed stand under **Edited** |
+| **Everything** | The whole library's tags, by **Path** or **Type** |
+
+Type words from a tag's name or its type to narrow the list. Click a tag
+to look at it in a preview tab, which the next click replaces.
+Double-click, or edit the tag, to keep its tab. Alt-click opens it on **Tag
+data**. Cmd+P finds a tag from anywhere: start with `#` to see only tags.
+
+Right-click a tag in **This scenario** for **Find uses**, which keeps the
+tags that reach it and outlines its placements in the World.
+
+### The tag's page
+
+```text
+ ▣ battle_rifle  weap  (● Package · scope ▾)  3 unsaved     ‹ ›  Ask  Tag actions  Save
+ Weapon   Tag data   Bytes   Live   Changes
+ [Find a field] | (Changed 3) (Unnamed) | Compare [Off|Saved|Disc]              ⌄ ⌃
+ what the field is · how it is stored · range · Disc · Saved
+ Item › Predicted resources 23 › 4 battle_rifle_lod › Weight                       ⎘
+ Outline        | the fields                               | Preview, Links, History
+ path · problems                                      live state · format · size · maps
+```
+
+| Part | What it does |
+|---|---|
+| Head | The tag's name, type and path, the package its saves go to and the maps they reach, and how many changes are unsaved |
+| First tab | The type's own view, such as **Weapon**, **Bitmap** or **Wave**. Types without one open on **Tag data** |
+| **Tag data** | The fields, described below |
+| **Bytes** | The raw bytes, with the selected field lit |
+| **Live** | What a running game has of this tag and what it waits for |
+| **Changes** | Every change to the tag with its **Disc**, **Saved** and **Draft** values, its state and the package that holds it |
+| **Outline** | The tag's sections and lists. Click one to go there. An amber dot marks unsaved changes inside. A narrow page has **Jump to** in its place |
+| Path line | Where the selected field is. Click a part to go there, or `⎘` to copy the path |
+| Side panel | **Preview**, then **Links** with what the tag **Uses** and what it is **Used by**, then **History** and **Resources**. On a narrow page, **Preview** and **Links** are buttons beside the tabs |
+
+A tag that cannot be edited here says why in a band above the fields. The
+scenario's placements read **Edited in Scene.** because the World edits
+them. Structure BSPs and lightmaps edit like any other tag; their lists
+keep the length they have.
+
+The files several maps share, `shared` and `single_player_shared`, are not
+levels. Pick one in **Maps** and its tags open for editing while your
+level stays open.
 
 ### Field names
 
-Hover a tag field to read its description in the tooltip and the detail
-row. A field with no established name
-is labelled by its type and offset (`Value at +0x14`) and sits in the
-folded **Unnamed fields** group at the end of its element, which says
-what it holds; **Show unnamed fields** opens every group, and **Show
-as** picks how an unnamed value reads (Decimal, Whole number or Hex). The
-evidence line, when there is one, identifies an engine reader with `E` or
-a disc check with `V`. See [Field names](../editor.md#field-names).
+A field's label is its name in words. Select a field to read what it is,
+its range, and its Disc and Saved values in the line under the toolbar.
+Hover for the same with its type and evidence: `E` names the place in the
+game that reads it, `V` a check against the disc.
 
-How to change things:
+Fields nobody has named are folded at the foot of each section or list
+entry (`3 unnamed · 1 reserved · 5 bytes of padding`). Click the line to
+open them, or turn on **Unnamed** in the toolbar to open them all. Each is
+labelled by its type and place, such as `Value at +0x14`, and **Show as**
+picks how it reads: Decimal, Whole number or Hex. See
+[Field names](../editor.md#field-names).
+
+### Find a field
+
+Type in **Find a field** (Cmd+F). The results take the outline's column,
+and a click takes the fields there.
+
+| Pick | It looks through |
+|---|---|
+| **Names** | Field names, then their values |
+| **Values** | Values only. A search that starts with `=`, such as `=0.5`, does the same |
+| **Changed** | The fields that differ from the saved tag. The toolbar's **Changed** is the same switch |
+| **Refs** | The tags that fields point at |
+
+**In:** picks the whole tag or the list entry you are looking at. A search
+through a very long list stops to ask: **Continue** or **Search all**.
+Cmd+G and Shift+Cmd+G step through the results, and Escape brings the
+outline back.
+
+### Change a field
 
 - **Numbers**: drag left or right, or double-click and type. Angles show
-  in degrees.
-- **Text** shows a byte counter while you type. Leave one byte for the
-  end of the string.
-- **Choices** offer buttons for up to four names and a dropdown for
-  longer lists. The row menu has **Enter a number...** for values outside
-  the list. An unnamed value reads `Unknown (7)`.
+  in degrees, and a unit stands beside its number.
+- **Text** shows a byte counter while you type.
+- **Choices** are buttons for up to four names and a dropdown for more.
+  **Enter a number...** in the row menu sets a value outside the list. A
+  value with no name reads `Unknown (7)`.
 - **Switches (flags)** have a checkbox per named bit. Click the count to
-  fold or expand a long grid. **Unnamed bits** shows the rest.
+  fold or open a long grid. **Unnamed bits** holds the rest.
 - **Colours** open their picker when you click the well.
-- **Names (string IDs)**: type a name and press Enter. A name the map
-  doesn't have yet is added to it when you save (under 128 characters).
-  Undo takes it back. Maps with new names have not been tried in the game
-  yet.
-- **References to other tags** show the name and kind. Click the name to
-  choose a tag or the arrow to open it. Hover for the full path.
-  In the row menu, **Import...** replaces the target from a tag bundle
-  and **Clear** removes the reference.
-- **Lists inside a tag (blocks)**: each list is a bar on the page. Click
-  the bar to open it: it shows one entry's fields, and the button beside
-  the list's name (`1  scope`, the entry's number and its title or name)
-  opens the list of entries to pick another; a long list has a filter
-  box there. Under the bar, **Add** puts a blank entry at the end,
-  **Insert** puts one before the entry shown, **Duplicate** copies it,
-  **Delete** removes it and **Delete all** empties the list. **Open
-  alone** shows one entry as the whole panel, with breadcrumbs back to
-  the tag. The two chevron buttons at the right end of the toolbar open
-  and fold every list. **Edit > Allow growing full blocks** lets lists in ordinary
-  tag data grow beyond their original size. Save writes the longer list
-  at the end of the map's tag data. Hover a greyed-out button for the
-  reason. Other things in the map that point at
-  a list entry by its number are not updated when entries move.
-- **A tag you change joins your project**: the first change to a tag
-  from the disc brings it into the project without asking, and its
-  Changes tab lists what you changed. Undo every change and it is the disc's
-  tag again.
-- **Data** (raw bytes inside a tag): edit the hex; the length must stay
-  the same.
+- **Runs of numbers**, such as a position or bounds, have **View as** and
+  **Math...** in the row menu.
+- **Names (string IDs)**: type to search the map's names and pick one. A
+  name the map doesn't have is added only when you choose **Add as new
+  string ID**.
+- **References to other tags** show the name and type. Click the name to
+  choose a tag, or `↗` to open it. You can also drag a tag from the
+  library onto the field. **Clear** and **Import...** are in the row menu.
+- **Data** (raw bytes inside a tag) opens its hex when you open the row. A
+  curve opens its curve editor.
 
-Some things are shown but cannot be changed, with the reason shown:
-counts and addresses (use Add/Remove to change a block) and scenario
-fields (use the Scenario tool for placements).
+The `⋯` at the end of a row is the row menu: copy, paste, reset to the
+saved value or the disc's, and **Show in Bytes**. Press `?` for every key.
 
-Every change is an undo step (one drag is one step). **Export map...**
-writes your tag edits and placement edits together. **Save** on the edit
-target holds the tag edits; it names placement edits as not saved and
-opens **Export map...** for them. The Scenario tool's
-`*` shows when the map has unsaved edits of either kind.
+Counts, addresses and sizes are shown but never edited: change a list with
+its own buttons. Every change is one undo step, and one drag is one step.
+
+### Lists inside a tag
+
+Each list has a head with its name and count. Click it to open the list.
+
+| Entries | The list shows |
+|---|---|
+| 1 | The entry's fields |
+| 2 to 8 | A tab per entry |
+| 9 and up | A table with a filter. **Columns** picks what it shows |
+
+**+ Add** puts a blank entry at the end. The entry's `⋯`, or a right-click
+on it, has **Insert before** and **Insert after**, **Duplicate**, **Delete**,
+copy, paste, move and **Compare with element**. The head's `⋯` has
+**Paste elements**, **Delete all**, **Copy all**, **Open alone** (the entry
+as the whole page) and **Show bytes**. Drag a tab or a table row's grip to
+reorder. The two chevrons at the right end of the toolbar open and fold
+every list.
+
+A full list can't take another entry until **Edit > Allow growing full
+blocks** is on. Other things in the map that point at an entry by its
+number are not updated when entries move.
+
+### See what changed
+
+Changed fields carry a bar at their left. **Compare** in the toolbar puts
+the saved or the disc value beside each field that differs, with an arrow
+that puts it back.
+
+The **Changes** tab lists the changes of **This tag** or **All tags**. Each
+state has a chip with its count: **Unsaved**, **Saved**, **Skipped** and
+**Needs export**. **Checkpoint…** names the draft as it is, to come back to
+it in one step. **Copy to…** writes the tag's saved changes to another
+package.
+
+With a game connected on the same map and **Edit** on, changes are sent as
+you make them and each changed field says where it stands:
+
+| Mark | Means |
+|---|---|
+| `Sent · Now` | The game has it and reads it every tick or frame |
+| `Sent · Next use` | It shows the next time the game uses the field, such as the next shot |
+| `Sent · Next spawn` | It shows on objects made from now on |
+| `Sent · Not known` | The game has it. When it reads the field is not known, so reload to be sure |
+| `Waiting` | **Edit** is off |
+| `Waiting for reload` | It shows when the map loads again |
+| `Not sent` | The game refused it. Hover for the reason |
+
+Sending does not save. A change that was only sent is gone when the game
+closes.
+
+### Save a tag
+
+**Save** (Cmd+S) writes the tag's changes to the package named in the head,
+or to **Unsorted** when none is chosen. A band under the head says what was
+saved and lists anything the package could not take. A change marked **Needs
+export**, such as a new list order the package cannot hold, is written with
+the whole map by **File > Export > Export map...**.
+
+If a run of Studio did not end properly, the band offers **Restore** for
+the changes it left. Some data is stored once for two tags: an edit there
+names the other tag and waits for **Edit both** or **Cancel**.
+
+### Bytes
+
+**Bytes** follows the field you selected, not the mouse. Beside the bytes,
+**Field details** says what the field is, its unit, its value in the map
+file with **Reset to file value**, and when the game sees a change.
+**Developer details** inside it has the path for scripts, the offset, the
+address and the evidence. **Data and resources** lists the raw data inside
+the tag and each resource (pixels, model geometry, sound) with the file
+that holds it and its size.
 
 ### Export and import a tag
 
-**Tag > Export...** at the right of the scope row writes the selected tag to a file of its
+**Tag actions > Export…** writes the tag to a file of its
 own, a *tag bundle* (`.h2tag`): its fields, its lists, the tags it
 points at by name and its names as text. Tick **With referenced tags** to put the
 tags it points at in the same file (and the ones they point at), and
@@ -480,7 +553,7 @@ large). You can export from any map, the shared ones included. Bundles
 hold what is on your disc, so keep them out of Git repositories: the
 editor won't write one inside a checkout.
 
-**Import over this tag...** replaces the selected tag of the open map
+**Tag actions > Import over this tag…** replaces the tag of the open map
 with a bundle's tag of the same kind; **Import tags...** (with no tag
 selected) replaces each tag of the open map that has the same group and
 name as one in the bundle. An import is one undo step and is saved with
