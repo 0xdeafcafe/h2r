@@ -141,7 +141,7 @@ with (`forge_doc::labelled`):
 | --- | --- | --- |
 | a machine on a position group | its object name | `Machine` |
 | any other named object, a machine on no group among them | its object name | `Object` |
-| a netgame flag | its type's label, such as `ctf_flag_spawn` | `Area` |
+| a netgame flag that some setting of its game type uses | its type's label, such as `ctf_flag_spawn` | `Area` |
 | a trigger volume with a name | its name | `Area` |
 | two things or more of one label | the same | `SquadPlace` |
 | a squad `ff_slot_00` to `ff_slot_15` of the Firefight kit | `ff_slot_00` | `Squad(0)` |
