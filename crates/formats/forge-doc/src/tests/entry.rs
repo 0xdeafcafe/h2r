@@ -398,6 +398,7 @@ fn every_entry_rule_has_a_refusing_case() {
     };
     let added = Endpoint::Added(OpId(1));
     let bare = Endpoint::base(FLAGS, 0);
+    let weapons = map::scenario_layout::block(WEAPONS).max_count.unwrap() as u32;
     let cases: Vec<(Vec<Op>, &str)> = vec![
         // The target.
         (
@@ -409,7 +410,7 @@ fn every_entry_rule_has_a_refusing_case() {
         (
             vec![set_entry(
                 1,
-                printed(WEAPONS, 128, OTHER_PRINT),
+                printed(WEAPONS, weapons, OTHER_PRINT),
                 "scale",
                 Value::Float(f(1.0)),
             )],

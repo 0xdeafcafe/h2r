@@ -166,6 +166,7 @@ fn document_header_and_references_refuse_invalid_values() {
 #[test]
 fn field_writes_refuse_invalid_values() {
     let limits = Limits::default();
+    let weapons = map::scenario_layout::block(BlockKind::Weapons).max_count.unwrap() as u32;
     let invalid = [
         (
             set(1, BlockKind::Weapons, 0, "unknown", Value::Int(0)),
@@ -250,7 +251,7 @@ fn field_writes_refuse_invalid_values() {
                 id: OpId(1),
                 edit: Edit::Placement(Placement::Add {
                     block: BlockKind::Weapons,
-                    like: Some(128),
+                    like: Some(weapons),
                     fields: vec![],
                 }),
             },
@@ -261,7 +262,7 @@ fn field_writes_refuse_invalid_values() {
                 id: OpId(1),
                 edit: Edit::Placement(Placement::Remove {
                     block: BlockKind::Weapons,
-                    index: 128,
+                    index: weapons,
                 }),
             },
             "index exceeds",
