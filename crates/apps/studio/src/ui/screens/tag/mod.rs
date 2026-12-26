@@ -4,7 +4,7 @@
 //! links and its history in the panes beside it ([`side`]). The switch in
 //! the bar goes to the tag's other views ([`views`]) and back.
 
-pub(crate) mod bar;
+pub(in crate::ui::screens) mod bar;
 mod copy_to;
 pub(in crate::ui) mod find;
 mod form;
