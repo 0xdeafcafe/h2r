@@ -59,6 +59,50 @@ const SECTION_LAYOUT: SectionLayout = SectionLayout {
     descriptor_stride: 0x20,
 };
 
+/// A BSP's bytes from its root, long enough to hold its cache block
+/// wherever a build put it: a changed block is in the map's ordinary
+/// metadata, past the BSP (`map::build::TagSet::bsp_arrays`), and what lies
+/// between the two is left zero. A shipped BSP is read as it is.
+pub fn read_bsp<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
+    bsp: TagId,
+) -> Result<Vec<u8>> {
+    let root = map
+        .tag(bsp)?
+        .location
+        .ok_or(map::Error::NoTagData)?
+        .address;
+    let mut bytes = map.read_tag_bytes(bsp)?;
+    let Some(space) = map.metadata_space() else {
+        return Ok(bytes);
+    };
+    if bytes.len() < CACHE_BLOCK + 8 {
+        return Ok(bytes);
+    }
+    let (count, at) = (
+        u32_at(&bytes, CACHE_BLOCK),
+        u32_at(&bytes, CACHE_BLOCK + 4),
+    );
+    let past = |a: u32| a.checked_sub(space.virtual_base).filter(|n| *n < space.size);
+    if count == 0 || at < root {
+        return Ok(bytes);
+    }
+    let (Some(from), start) = (past(at), (at - root) as usize) else {
+        return Ok(bytes);
+    };
+    if start < bytes.len() {
+        return Ok(bytes);
+    }
+    // The block's arrays follow it, so its end is where the last tag is.
+    let rest = map.read_file_range(
+        space.file_offset + u64::from(from),
+        u64::from(space.size - from),
+    )?;
+    bytes.resize(start, 0);
+    bytes.extend(rest);
+    Ok(bytes)
+}
+
 /// How a class of a set draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlantKind {
