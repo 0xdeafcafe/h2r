@@ -1214,7 +1214,7 @@ link survives it (`play/link_watch.rs`):
 
 | Event | The link |
 |---|---|
-| one call with no answer in 10 s | that call fails alone; the connection stays (`link::CALL_TIMEOUT`) |
+| one call with no answer in 10 s | that call fails alone; the connection stays (`link::CALL_TIMEOUT`). It is no error: no toast and no red line, one debug line in the Log for the whole wait (`Play::not_answered`). The camera is placed again a second later, `session.methods` and `edit.map` are asked again, and the status poll comes round by itself |
 | a map reload with no answer | the link reconnects to check the map's identity |
 | reconnecting, the new link answers (its status, a refusal while it loads) | `waiting`: `Waiting for the gameâ¦`, never given up while it answers; paired again by itself once the load ends and `edit.map` answers |
 | reconnecting, no answer for 30 s | given up: `lost` (`link_watch::gives_up`, from the later of the drop and the last answer) |
@@ -1229,7 +1229,10 @@ request at a time, its status polls included, so a game that holds one
 (a level load, a structure activation for a collision commit, an edit
 waiting for a tick) leaves the World's picture still. The request in the
 socket and its start are `Link::unanswered`. Held for 2 s
-(`recovery::UNANSWERED`), the World says so (`recovery::busy`):
+(`recovery::UNANSWERED`), the World says so (`recovery::busy`). A call that
+timed out keeps the wait's clock running into the next one, so the line stays
+until the game answers anything (`Play::unanswered_at`). Red is for a game
+that has ended or whose link is given up:
 
 | Where | What it shows |
 |---|---|

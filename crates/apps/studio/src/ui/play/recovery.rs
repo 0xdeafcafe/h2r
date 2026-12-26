@@ -531,9 +531,10 @@ pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
         .filled(true)
         .rounding(theme::CONTAINER_R)
         .build();
-    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::WARN).rounding(theme::CONTAINER_R).build();
+    // Calm: a busy game is waited for, so the line is no warning.
+    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::LINE).rounding(theme::CONTAINER_R).build();
     let text_at = [at[0] + pad[0], at[1] + pad[1]];
-    draw.add_text(text_at, theme::TEXT, &text);
+    draw.add_text(text_at, theme::DIM, &text);
     controls::record_overlay(&text, text_at, [tw, th]);
 }
 /// What **More** holds.
