@@ -177,7 +177,7 @@ fn toolbar(ui: &Ui, tool: &EncountersTool, state: &EncounterState, selected: Opt
     }
     ui.same_line();
     if controls::action(ui, &format!("{} Squad", icon::PLUS), "enc-add-squad") {
-        let name = crate::app::encounters::fresh_name("squad", state.now.squads.iter().map(|s| s.name()));
+        let name = crate::app::encounters::fresh_name("squad", state.now.ai_names());
         actions.push(Action::Encounter(Ea::AddSquad { name }));
     }
     ui.set_item_tooltip("Add a squad with no spawns");

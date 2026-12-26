@@ -7,8 +7,9 @@ Section 4 of the editor guide: editing what is on a map, playing it, saving, pac
 ## 4. Scenario: editing what is on a map
 
 The Scenario tool edits the objects a map places: scenery, vehicles,
-equipment, weapons, machines, sound scenery, crates, player starting
-locations, netgame flags (CTF flags, hills, bomb spots and so on),
+equipment, weapons, machines, controls, sound scenery, crates, lights,
+decals, device groups (what switches machines and controls on and moves
+them), player starting locations, netgame flags (CTF flags, hills, bomb spots and so on),
 netgame equipment (the weapons and items that respawn in multiplayer) and
 starting equipment. It doesn't change the level's geometry.
 
@@ -410,7 +411,8 @@ While the game runs, the editor stays paired with it:
   as many entries as the map loaded with, plus any you removed), and a
   matchmade Live game. A named entry, one with placement flags, a scale
   or type-specific fields is written but appears only after a reload,
-  and sound scenery always waits for one. If the game's answer is lost,
+  and sound scenery, lights, decals and device groups always wait for
+  one, a changed value too. If the game's answer is lost,
   the entry stays under **Reload map** and is never sent twice.
 - with **Edit** on, geometry and painted pixels go to the game too.
   Moving vertices of a cluster, an instanced definition or a model

@@ -43,6 +43,10 @@ pub fn noun(block: BlockKind) -> (&'static str, &'static str) {
         BlockKind::NetgameFlags => ("goal", "goals"),
         BlockKind::NetgameEquipment => ("item spawner", "item spawners"),
         BlockKind::StartingEquipment => ("starting equipment", "starting equipment"),
+        BlockKind::DeviceGroups => ("device group", "device groups"),
+        BlockKind::Controls => ("control", "controls"),
+        BlockKind::LightFixtures => ("light", "lights"),
+        BlockKind::Decals => ("decal", "decals"),
     }
 }
 

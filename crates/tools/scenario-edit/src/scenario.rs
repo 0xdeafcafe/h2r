@@ -13,7 +13,17 @@ use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod data;
+pub mod devices;
+#[cfg(test)]
+mod devices_tests;
 pub mod ground;
+pub mod names;
+#[cfg(test)]
+mod names_tests;
+pub mod object_ids;
+pub mod palette;
+#[cfg(test)]
+mod palette_tests;
 
 /// The `scnr` root is at least this long: the furthest block pair this crate
 /// reads is crates' palette at `+0x330`.
@@ -123,7 +133,10 @@ pub struct Block {
     // A removal carries this trail in its undo receipt.
     before_appends: Vec<u64>,
     /// The palette's tag references, when the block has a palette.
+    /// It only grows ([`Scenario::palette_slot`]).
     pub palette: Vec<TagRef>,
+    /// The source's palette entries, whole.
+    palette_rows: Vec<Vec<u8>>,
 }
 impl Block {
     /// Identity of the block's ordered placement slots. Zero names the source
@@ -400,6 +413,8 @@ pub struct Removed {
     /// Object names repointed by the removal: (name index, old placement
     /// index).
     pub renamed: Vec<(usize, i16)>,
+    /// For a device group: what named the last one, which took this slot.
+    pub regrouped: Vec<devices::GroupUse>,
     pub(crate) layout: LayoutChange,
     id: PlacementId,
     before_appends: Vec<u64>,
@@ -417,7 +432,8 @@ pub struct VolumeRemoved {
     pub repointed: Vec<(VolumeKind, usize, i16)>,
 }
 
-/// The scenario object names block, kept so a removal can repoint names.
+/// The scenario object names block. Naming an object edits or appends an
+/// entry ([`names`]), and a removal repoints the ones it moves.
 #[derive(Clone, Debug, Default)]
 pub struct Names {
     pub address: u32,
@@ -462,7 +478,7 @@ pub struct Scenario {
     pub address: u32,
     pub size: u32,
     pub blocks: Vec<Block>,
-    /// Scenario object names (edited only by removals).
+    /// Scenario object names ([`names`]).
     pub names: Names,
     /// Trigger volumes and what names them, decoded from
     /// [`Self::volume_block`] after every edit.
@@ -470,8 +486,21 @@ pub struct Scenario {
     /// The trigger volume, kill trigger and BSP switch blocks' bytes, by
     /// [`VolumeKind`].
     volume_blocks: [VolumeBlock; 3],
-    /// Each trigger volume name's text, by string ID, from the map's table.
+    /// Each trigger volume name's text, by string ID: the map's own, and
+    /// the ones given since ([`names`]).
     volume_names: HashMap<u32, String>,
+    /// The map's string table, when the scenario was read from a map.
+    strings: Option<std::sync::Arc<[Option<String>]>>,
+    /// Volume names the map's table lacks, in the order they were given.
+    /// A save adds the ones still used ([`Self::volume_rows`]).
+    volume_strings: Vec<String>,
+    /// Trigger volumes the map's compiled scripts name
+    /// ([`Self::set_script_uses`]).
+    script_volumes: Vec<usize>,
+    /// Object name entries they name.
+    script_objects: Vec<usize>,
+    /// Device groups they name.
+    script_groups: Vec<usize>,
     /// Why the volume blocks may not be edited, when they may not.
     volume_lock: Option<String>,
     /// The scenario has compiled script nodes (see [`SCRIPT_NODES`]).
@@ -578,6 +607,7 @@ impl Scenario {
         let mut scenario = Self::decode(id, loc.address, &bytes, tags, &mut fetch)?;
         scenario.volumes.resolve_names(map.strings());
         scenario.encounters.resolve_names(map.strings());
+        scenario.strings = Some(map.strings().into());
         scenario.volume_names = scenario
             .volumes
             .triggers
@@ -635,12 +665,8 @@ impl Scenario {
         let mut blocks = Vec::new();
         for def in layout::BLOCKS {
             let (start, entries) = elements(def.offset, def.stride)?;
-            let palette = match &def.palette {
-                Some(p) => elements(p.offset, p.stride)?
-                    .1
-                    .iter()
-                    .map(|e| TagRef::decode(e))
-                    .collect(),
+            let palette_rows = match &def.palette {
+                Some(p) => elements(p.offset, p.stride)?.1,
                 None => Vec::new(),
             };
             blocks.push(Block {
@@ -651,7 +677,8 @@ impl Scenario {
                 entries,
                 layout_rev: 0,
                 before_appends: Vec::new(),
-                palette,
+                palette: palette_rows.iter().map(|e| TagRef::decode(e)).collect(),
+                palette_rows,
             });
         }
         let (names_at, names_entries) = elements(layout::OBJECT_NAMES, layout::OBJECT_NAME_STRIDE)?;
@@ -736,6 +763,11 @@ impl Scenario {
             volumes,
             volume_blocks,
             volume_names: HashMap::new(),
+            strings: None,
+            volume_strings: Vec::new(),
+            script_volumes: Vec::new(),
+            script_objects: Vec::new(),
+            script_groups: Vec::new(),
             volume_lock,
             scripted,
             tags,
@@ -1030,6 +1062,12 @@ impl Scenario {
                         return Err(Error::Value(def.name, "not an entry of the palette"));
                     }
                 }
+                if devices::is_group_field(def) {
+                    let n = self.block(BlockKind::DeviceGroups).len() as i64;
+                    if v != -1 && !(0..n).contains(&v) {
+                        return Err(Error::Value(def.name, "not a device group of this level"));
+                    }
+                }
             }
             (FieldType::TagRef, Value::Tag(r)) => {
                 if !r.is_none() {
@@ -1052,7 +1090,7 @@ impl Scenario {
 
     /// Whether any element differs from the source.
     pub fn is_modified(&self) -> bool {
-        self.blocks.iter().any(|b| b.entries != b.original)
+        self.blocks.iter().any(|b| b.entries != b.original || b.palette_modified())
             || self.names.entries != self.names.original
             || self.volume_blocks.iter().any(VolumeBlock::is_modified)
             || self.data_modified()
@@ -1146,6 +1184,7 @@ impl Scenario {
         out.sound_refusal = self.sound.refusal.clone();
         for b in &self.blocks {
             let root = self.address + b.def.offset;
+            out.tag_grown.extend(b.palette_grown(self.address));
             if b.len() > b.capacity() {
                 out.grown.push(Grown {
                     kind: b.def.kind,
@@ -1167,27 +1206,27 @@ impl Scenario {
                     .push((root, (b.len() as u32).to_le_bytes().to_vec()));
             }
         }
-        diff_into(
-            &mut out.patches,
-            self.names.address,
-            layout::OBJECT_NAME_STRIDE,
-            &self.names.entries,
-            &self.names.original,
-        );
+        self.names
+            .changes(self.address, &mut out.patches, &mut out.tag_grown);
         // The volume blocks, by the same rules; one that outgrew its
         // source is written as the tag editor's grown blocks are.
+        let triggers = self.volume_rows(&mut out.strings);
         for (kind, b) in VolumeKind::ALL.iter().zip(&self.volume_blocks) {
             let (offset, stride) = kind.block();
             let root = self.address + offset;
+            let rows = match kind {
+                VolumeKind::Trigger => &*triggers,
+                VolumeKind::Kill | VolumeKind::BspSwitch => b.entries(),
+            };
             if b.len() > b.capacity() {
                 out.tag_grown.push(TagGrown {
                     root,
                     count: b.len() as u32,
-                    bytes: b.entries.concat(),
+                    bytes: rows.concat(),
                 });
                 continue;
             }
-            diff_into(&mut out.patches, b.address, stride, &b.entries, &b.original);
+            diff_into(&mut out.patches, b.address, stride, rows, &b.original);
             if b.len() != b.capacity() {
                 out.patches
                     .push((root, (b.len() as u32).to_le_bytes().to_vec()));
@@ -1508,8 +1547,9 @@ impl Scenario {
 
     /// Why entry `index` of a volume block may not be removed, if it may
     /// not: a trigger volume a kill trigger or BSP switch names (each is
-    /// named), or a source volume of a scripted map, whose scripts may
-    /// name it or the last volume by index.
+    /// named), one a script compiled here names by index or whose removal
+    /// would move one, or a source volume of a scripted map, whose scripts
+    /// may name it or the last volume by index.
     pub fn volume_remove_refusal(&self, kind: VolumeKind, index: usize) -> Option<String> {
         if let Some(why) = self.volume_refusal(kind) {
             return Some(why);
@@ -1533,6 +1573,9 @@ impl Scenario {
                 self.volumes.label(index),
                 names.join(" and ")
             ));
+        }
+        if let Some(why) = self.script_volume_refusal(index) {
+            return Some(why);
         }
         (self.scripted && index < block.capacity()).then(|| {
             format!(
@@ -1761,10 +1804,15 @@ impl Scenario {
         if let Some(why) = self.remove_refusal(kind) {
             return Err(Error::Refused(why));
         }
-        let block = self.block_mut(kind);
-        if index >= block.len() {
+        if index >= self.block(kind).len() {
             return Err(Error::NoEntry(kind, index));
         }
+        if kind == BlockKind::DeviceGroups
+            && let Some(why) = self.device_group_remove_refusal(index)
+        {
+            return Err(Error::Declined(why));
+        }
+        let block = self.block_mut(kind);
         let last = block.len() - 1;
         let ty = block.def.object_type;
         let entry = block.entries.swap_remove(index);
@@ -1793,12 +1841,18 @@ impl Scenario {
                 self.names.set_placement(n, to);
             }
         }
+        let regrouped = if kind == BlockKind::DeviceGroups && index != last {
+            self.repoint_groups(last, index)?
+        } else {
+            Vec::new()
+        };
         Ok(Removed {
             kind,
             index,
             entry,
             id,
             renamed,
+            regrouped,
             layout,
             before_appends,
         })
@@ -1847,7 +1901,9 @@ impl Scenario {
         for &(n, p) in removed.renamed.iter().rev() {
             self.names.set_placement(n, p);
         }
-        Ok(())
+        // The moved group is last again.
+        let last = self.block(removed.kind).len() - 1;
+        self.point_groups(&removed.regrouped, last)
     }
 
     /// Why entries may not be added to a block, if they may not.
@@ -1913,11 +1969,14 @@ impl Scenario {
         Ok(())
     }
 
-    /// A new element for a block: a copy of element `like` if given, else a
+    /// A new element for a block: a copy of element `like` if given (a
+    /// device group's without its name, which is one group's), else a
     /// zeroed element whose palette index is the palette's first entry
-    /// (when it has one) and whose name index is -1. Fresh scenery gets
-    /// an editor identity in the placement header. The position, when
-    /// given, is written to the position field.
+    /// (when it has one) and whose name index is -1. A fresh object
+    /// placement has the header every one on the disc has: an ID of its
+    /// own, its object type, the editor as its source and no folder. A
+    /// fresh device is in no device group. The position, when given, is
+    /// written to the position field.
     pub fn new_entry(
         &self,
         kind: BlockKind,
@@ -1926,7 +1985,13 @@ impl Scenario {
     ) -> Result<Vec<u8>> {
         let block = self.block(kind);
         let mut entry = match like {
-            Some(i) => block.entry(i).ok_or(Error::NoEntry(kind, i))?.to_vec(),
+            Some(i) => {
+                let mut e = block.entry(i).ok_or(Error::NoEntry(kind, i))?.to_vec();
+                if kind == BlockKind::DeviceGroups {
+                    e[..layout::DEVICE_GROUP_NAME].fill(0);
+                }
+                e
+            }
             None => {
                 let mut e = vec![0; block.def.stride as usize];
                 if let Some(f) = block.def.role(Role::PaletteIndex) {
@@ -1938,21 +2003,24 @@ impl Scenario {
                     let o = f.offset as usize;
                     e[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
                 }
-                if kind == BlockKind::Scenery {
+                if let Some(ty) = block.def.object_type {
                     // The palette selects the model, not the object's runtime
                     // type. Zero here is a biped from the structure BSP.
-                    let used: std::collections::BTreeSet<_> = self.blocks.iter()
-                        .filter(|b| b.def.object_type.is_some())
-                        .flat_map(|b| &b.entries)
-                        .map(|row| u32::from_le_bytes(row[0x28..0x2c].try_into().unwrap()))
-                        .collect();
-                    let id = (1..=i32::MAX as u32)
-                        .find(|id| !used.contains(id))
-                        .ok_or(Error::Invalid("no free scenario object ID"))?;
-                    e[0x28..0x2c].copy_from_slice(&id.to_le_bytes());
-                    e[0x2e] = block.def.object_type.unwrap() as u8;
+                    self.object_ids().give(&mut e)?;
+                    e[0x2e] = ty as u8;
                     e[0x2f] = 1; // editor
                     e[0x32..0x34].copy_from_slice(&(-1i16).to_le_bytes()); // no folder
+                }
+                if kind == BlockKind::LightFixtures {
+                    // As every light on the disc: no BSP of origin and no
+                    // folder, and the type and ID of no object.
+                    for at in [0x2c, 0x32] {
+                        e[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
+                    }
+                }
+                for f in block.def.fields.iter().filter(|f| devices::is_group_field(f)) {
+                    let o = f.offset as usize;
+                    e[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
                 }
                 e
             }
@@ -1993,10 +2061,16 @@ impl Scenario {
     }
 
     /// A short label for an element: the base name of its palette tag or
-    /// item reference (from the map's own tag names), else its index.
+    /// item reference (from the map's own tag names), a device group's own
+    /// name, else its index.
     pub fn label(&self, kind: BlockKind, index: usize) -> String {
-        let tag = self.object_tag(kind, index);
-        match tag.and_then(|r| self.tag_name(r.id)) {
+        let name = match kind {
+            BlockKind::DeviceGroups => self.device_group_name(index),
+            _ => self
+                .object_tag(kind, index)
+                .and_then(|r| self.tag_name(r.id)),
+        };
+        match name {
             Some(name) => format!("{index}: {name}"),
             None => format!("{index}"),
         }

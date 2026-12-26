@@ -71,7 +71,13 @@ point stands on) and `islands` (sectors joined by links).
 
 - The map's own squads, zones and areas stay, and groups and orders keep
   their count: scripts and orders name them by their place
-  (`KEEP_SOURCE`). Squads added in the session may be removed.
+  (`KEEP_SOURCE`). Squads added in the session may be removed, unless a
+  script compiled in Studio names one that would go or change its index
+  (`KEEP_SCRIPTED_SQUAD`).
+- A squad's or squad group's name is one no other squad or group has,
+  ignoring case, and one a script can spell
+  ([scenario-editor.md](scenario-editor.md), "Names"). The map's own
+  repeats stay until they are renamed.
 - On a map with compiled scripts, the map's own starting locations stay
   (`KEEP_SCRIPTED_START`): a script may name a squad's spawns by their
   place.

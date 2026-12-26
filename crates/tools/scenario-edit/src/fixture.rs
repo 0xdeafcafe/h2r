@@ -219,6 +219,20 @@ pub fn fixture_with_string(key: u32, text: &str) -> Vec<u8> {
     b
 }
 
+/// [`fixture_at_end`] whose spare kit tag is a weapon no palette lists.
+pub fn fixture_with_spare_weapon() -> Vec<u8> {
+    fixture_with_spare(*b"weap")
+}
+
+/// [`fixture_at_end`] whose spare kit tag is a `class` no palette lists.
+pub fn fixture_with_spare(class: [u8; 4]) -> Vec<u8> {
+    let mut bytes = fixture();
+    let mut classes = CLASSES;
+    classes[3] = class;
+    tag_index(&mut bytes, &classes, &PAYLOADS);
+    at_end(bytes)
+}
+
 /// An available character outside the encounter palette. The spare kit
 /// tag stands in for a map-local character with the same path.
 pub fn fixture_with_spare_character() -> Vec<u8> {
@@ -386,6 +400,15 @@ pub fn fixture_at_end() -> Vec<u8> {
 /// volume blocks can grow.
 pub fn fixture_with_volumes_at_end() -> Vec<u8> {
     at_end(fixture_with_volumes())
+}
+
+/// [`fixture_with_volumes_at_end`] with a string table: volume 0 is named
+/// `yard`, and `cellar` names nothing.
+pub fn fixture_with_named_volumes() -> Vec<u8> {
+    let mut b = fixture_with_volumes();
+    string_ids(&mut b, &["", "yard", "cellar"]);
+    put(&mut b, sfile(VOLUMES_AT), (4 << 24) | 1);
+    at_end(b)
 }
 
 /// `b` with a copy of its tag index and metadata placed after everything

@@ -1817,8 +1817,10 @@ the id at execution, so a removed object or reused slot returns
   with the ownerless `placement_data_new` and `object_new` sequence of
   `sim.spawn`. Only then does it delete the old occupant. A creation
   refusal leaves the old object in the game. The method accepts unnamed
-  records with zero placement flags, default scale and zero type-specific fields. Other creation fields
-  return `REFUSED` before deletion. The preview has `linked: false`.
+  records with zero placement flags, default scale and no type-specific fields. The header every
+  placement has (its ID, object type, source and editor folder) is no such field, and a device's
+  groups are none at -1 (`placement::has_extra_fields`). Other creation fields return `REFUSED`
+  before deletion. The preview has `linked: false`.
   The host keeps the preview's salted id and placement in memory. Another
   respawn replaces it, including when addressed by the returned id. A
   fresh multiplayer activation or a change of scenario clears the records.
@@ -1896,7 +1898,7 @@ capacity}` when the block grew into the edit arena.
   call, so the object carries its placement as a loaded one does.
   `linked` is read back from the made object. The honoured record is the
   one respawn honours: an unnamed entry with zero placement flags, default
-  scale and zero type-specific fields. Any other record is written and its
+  scale and no type-specific fields. Any other record is written and its
   index comes back `created: false` with the reason; it shows after a
   reload.
 - **Blocks the engine walks itself.** Starting locations, netgame

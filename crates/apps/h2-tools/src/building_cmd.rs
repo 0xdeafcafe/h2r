@@ -171,7 +171,8 @@ fn library(source: &MapSource, style: &Style) -> Result<Library> {
     let mut structures = Vec::new();
     for level in &style.levels {
         let read =
-            building_read::level(source, level).with_context(|| format!("reading {level}"))?;
+            building_read::level(source, level, building_read::Placements::First)
+                .with_context(|| format!("reading {level}"))?;
         if read.failed > 0 {
             eprintln!("{level}: {} sections did not decode", read.failed);
         }

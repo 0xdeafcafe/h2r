@@ -190,6 +190,7 @@ pub mod chat_session;
 pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
+pub mod rebuild;
 pub mod jobs;
 pub mod extract;
 pub mod imports;
@@ -517,6 +518,17 @@ pub enum Action {
     AddVolume {
         frame: Option<scenario_edit::volumes::Frame>,
         kill: bool,
+    },
+    /// Give a placement the name scripts call it by, or take it off.
+    NameObject {
+        block: BlockKind,
+        index: usize,
+        name: Option<String>,
+    },
+    /// The same for a trigger volume.
+    NameVolume {
+        index: usize,
+        name: Option<String>,
     },
     /// Remove an entry of a volume block: a trigger volume or a kill
     /// trigger.
@@ -1039,6 +1051,8 @@ pub struct App {
     pub update: crate::update::Update,
     /// The local device build, deployment or live debug session.
     pub device_build: crate::device_build::DeviceBuild,
+    /// The engine edit loop: `h2` built and its game started again ([`rebuild`]).
+    pub rebuild: rebuild::Rebuild,
     /// The outliner's filter text.
     pub filter: String,
     /// Where edits go and what waits for it (`app::edit_target`).
@@ -1412,6 +1426,7 @@ impl App {
             quit: false,
             update: Default::default(),
             device_build: Default::default(),
+            rebuild: Default::default(),
             filter: String::new(),
             edits: EditState::default(),
             packages: Vec::new(),
@@ -2280,6 +2295,14 @@ impl App {
                     self.info(format!("Linked BSP {} to {}", link.from, link.to));
                     self.record_placement_selection(before);
                 }
+            }
+            Action::NameObject { block, index, name } => {
+                let r = self.session.name_object(block, index, name.as_deref());
+                self.ok_or_log(r);
+            }
+            Action::NameVolume { index, name } => {
+                let r = self.session.name_volume(index, name.as_deref());
+                self.ok_or_log(r);
             }
             Action::RemoveVolume(kind, i) => {
                 let r = self.session.remove_volume(kind, i);
