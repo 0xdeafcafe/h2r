@@ -347,3 +347,29 @@ go -C scripts/port-plan run . -baseline ../../reports/lift -discover ../../repor
 The exported count describes compiler output. The installed count covers
 ABI-compatible bindings. Only the comparison of the two discovery reports
 shows how many lifted functions leave the game.
+
+### Owner tables for a signed export
+
+Run `scripts/port-plan/tables/generate.sh EXPORT RAW_SIGNATURES` from the
+checkout. Place `target.txt` beside the original four-column signatures
+file. The export supplies its own signature decisions and source index.
+Output stays private under `~/Library/Caches/h2recomp/rewrite-pairs/tables/`.
+The optional third argument selects another private directory.
+
+- `modules.tsv` assigns original object-file modules by the ordered rules
+  in `scripts/port-plan/tables/modules.tsv`. An empty placement needs
+  evidence. Generated crate names do not decide renderer or simulation ownership.
+- `owners.tsv` uses exact symbol names and recovered record names as keys.
+  A view needs a traced base and at least one matching field. The minimum
+  of four possible target accesses applies across the owner. Layouts
+  without an established identity stay in `layouts.tsv` and `layout-fields.tsv`.
+  Declared byte spans may cover only a prefix of a larger allocation.
+- `fields.tsv` gives decimal offsets and byte widths. Conversion requires
+  both to match. An unmatched access remains unresolved. Extraction
+  conflicts appear in `extraction-rejects.tsv`.
+- `ranked.tsv` orders owners by target access counts. Each read or write
+  aggregate contributes to the upper bound when any accessor is a target
+  and to the lower bound when all are. Named counts require a matching
+  field. `summary.tsv` reports export totals separately. Region totals
+  include accesses without recovered views and cannot serve as a denominator
+  for these aggregates.
