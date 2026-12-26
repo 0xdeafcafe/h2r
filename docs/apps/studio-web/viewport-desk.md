@@ -53,6 +53,8 @@ pub(crate) trait Stage {
     /// The light `id`: its place in the level and its position.
     fn light(&mut self, _id: &str) -> Option<(usize, [f32; 3])> { None }
     fn move_light(&mut self, _id: &str, _to: [f32; 3]) -> Result<(), String> { Err("lights are not edited here".into()) }
+    /// The sun, the clouds and the Lighting look the level draws with.
+    fn inputs(&mut self, _now: Instant) -> Inputs { Inputs::default() }
     fn sky(&mut self) -> Option<&mut dyn Sky> { None }
     fn live(&mut self) -> Option<&mut dyn Live> { None }
     fn files(&self) -> Option<&dyn MapFiles> { None }
@@ -195,8 +197,8 @@ pub(crate) trait MapFiles {
 | `flight` | `viewport.rs` | `fly(&mut self, camera, dt) -> bool` | no flight |
 | `camera.mode` | `viewport.rs`, `mirror` | `camera_mode(&self)` | the editor's camera |
 | `camera.cursor` | `viewport.rs` | `point_at(ray, world_rev)` | not sent |
-| `placements.show`, `.drawn_by_game` | `viewport.rs` | `show_marks`, `marks_drawn_by_game` | Studio draws them |
-| `gizmo.show`, `.drawn_by_game` | `viewport.rs` | `show_gizmo`, `gizmo_drawn_by_game` | Studio draws it |
+| `placements.show`, `.drawn_by_game` | `viewport.rs` | `show_marks`; `World::marks_by_game` | Studio draws them |
+| `gizmo.show`, `.drawn_by_game` | `viewport.rs` | `show_gizmo`; `World::gizmo_by_game` | Studio draws it |
 | `world_pick.{seen_at, hover_at, point, pointer, click}` | `viewport.rs`, `world_pick` | the same five | nothing under the pointer |
 | `hover_source`, `select_world_pick`, `world_picked`, `drop_world_pick` | `world_pick` | the same four, given the `DeskMut` | nothing picked |
 | `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk`. `placement_action`, `apply` and `apply_loose` answer the `StageAction` a click makes and change nothing; `SelectLive` is a live object no placement stands for | the level's own picks only |
@@ -209,7 +211,7 @@ Plain data the viewport takes from `play` moves out with no trait: `presence::Ca
 
 ## The picture
 
-`ViewportView::draw` does not draw the level. Natively the running game does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
+`ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 
 The browser has no running game, so its picture comes from the snapshot's path, kept between frames:
 
@@ -219,9 +221,24 @@ The browser has no running game, so its picture comes from the snapshot's path, 
 | the first frames | up to `WARM_FRAMES` draws with a 20 ms sleep between | one draw a frame; what is not loaded yet is missing from it |
 | `World` | the game's camera | `camera: *session.camera()`, `steer: true`, as `ui/level_editors.rs` does for `Stage::Studio` |
 | the marks | the game's, or `picture_marks` over its frame | `picture_marks` alone, which holds the tools' marks too. `Placements::sync` still uploads the collision and navigation layers, and takes an argument that leaves out its own glyphs, so no placement is drawn twice. `set_overlays(false)` is no use here: it drops the layers with the glyphs |
-| `Inputs` | `app::environment::level_inputs(app, now)` | `Inputs::default()` until there is a `Sky` |
+| `Inputs` | `app::environment::level_inputs(app, now)` | `Stage::inputs`, which answers `Inputs::default()` until there is a `Sky` |
 
 `draw_framed`'s part that makes and fills the three moves out of `api/` as a function over `&Desk`, and both builds call it.
+
+### Shared with the renderer's process
+
+`level-view` draws a level with no game, as the browser does, so the two share the drawing and `Stage` holds no picture. `World` is the seam: the game, the process and the page each make one.
+
+| Piece | Today | Shared as |
+|---|---|---|
+| the level's stages | `level_view::layers`, used by `viewport/level.rs`, `app/pose_level.rs` and the process | a crate with no socket and no process, which wasm32 builds |
+| one frame of a level | `level_view::level::Level::draw`, and `viewport::level::LevelView::draw` beside it with the sky model and the lit objects | one function in that crate: worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are scene layers the caller adds, since `HostSky` and `HostObjects` are in a game crate |
+| how it looks | `Inputs` with `Layers` in Studio, `LookParams` on the wire; `play::level_view::look_of` turns one into the other | one struct of those ten values, made from the `Desk` and `Stage::inputs` |
+| the placements | `Session::markers` at a `placement_rev`; `level.place` sends the whole list | nothing on `Stage`: both read the `Desk`'s `Session` |
+| what the picture lacks | `level_view::level::GAPS`, `viewport::level::Drawn::gaps` | the crate's list, shown in the page as in Studio |
+| who draws the marks and the gizmo | `ui/game_view.rs` (`draw_level`) sets `drawn_by_game` to false on the `Bridge` around `ViewportView::draw`, then puts it back | two fields of `World`, false for the process's picture and the page's, so `Live` has neither call |
+
+The process keeps what is its own: the socket, `OpenParams` with its paths, the reader thread, the picture's transports and `render.capture`.
 
 ## Callers outside the viewport
 
@@ -257,8 +274,8 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 3 (built) | `StageAction` with `From`, and the viewport's action lists on it | `viewport::action::tests`, the pick and picture tests |
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
 | 5 (built) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting`. What dispatches, or edits a tag, keeps the `App` until step 6: `bsp_whole`'s `run`, `encounters::input`, the gizmos of `encounters`, `cinematics` and `lighting`, `sculpt` | each tool's tests |
-| 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not |
-| 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
+| 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not, and with the renderer's process on show beside a paired game |
+| 7 | the level's stages and frame in a crate the renderer's process shares; the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |
 
 Steps 2 to 6 touch files the component kit changes, so they wait for it. Step 1 touches `viewport/level.rs`, `app/environment.rs` and `api/view.rs` only.
