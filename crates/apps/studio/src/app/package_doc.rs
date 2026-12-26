@@ -262,6 +262,7 @@ fn builds(item: &Item) -> Vec<String> {
         Bitmap => words(&["bitm"]),
         Animation => words(&["jmad"]),
         Sound if changes_map(item) => words(&["snd!", "ugh!"]),
+        Cinematic => words(&["scripts", "camera points", "cutscene flags"]),
         Screens => words(&["wgit", "wgtz"]),
         ScreenEdits => words(&["wgit"]),
         Skin => words(&["skin", "wigl"]),

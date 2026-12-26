@@ -1,0 +1,410 @@
+//! A cinematic put in an invented map: tags of invented names, no disc
+//! bytes.
+use std::io::Cursor;
+
+use cine_edit::timeline::{
+    Actor, Body, Camera, Clip, Effect, Event, Kind, Line, Spot, Stand, Timeline, Track, What,
+};
+use map::build::{Block, FixupKind, TagPayload, TagSet};
+use map::{CacheType, Map, TagId};
+
+use super::*;
+use crate::build::Report;
+use crate::tests::{cc, pkg, target};
+use crate::{build, builder, check_package};
+
+const HERO: &str = "invented\\hero\\hero";
+const LINE: &str = "invented\\snd\\line";
+const SPARK: &str = "invented\\fx\\spark";
+const GRAPH: &str = "invented\\hero\\moves";
+
+fn add(set: &mut TagSet, group: &[u8; 4], name: &str, block: Block) -> TagId {
+    set.add_group(cc(group), None, None);
+    set.add_tag(cc(group), name, TagPayload::Built(block))
+        .unwrap()
+}
+
+/// A map with a scenario of nothing, and the tags a scene names.
+fn empty_map() -> TagSet {
+    let name = "invented\\scenarios\\tiny";
+    let mut set = TagSet::new(CacheType::Multiplayer, "tiny", name);
+    set.globals = add(&mut set, b"matg", "globals\\globals", Block::zeroed(0x284));
+    set.scenario = add(&mut set, b"scnr", name, Block::zeroed(0x3e0));
+    add(&mut set, b"bipd", HERO, Block::zeroed(0x200));
+    add(&mut set, b"snd!", LINE, Block::zeroed(0x20));
+    add(&mut set, b"effe", SPARK, Block::zeroed(0x40));
+    let mut animation = Block::zeroed(0x6c);
+    animation.string_id(0, "walk");
+    let mut graph = Block::zeroed(0xbc);
+    graph.block(0x2c, 1, animation);
+    add(&mut set, b"jmad", GRAPH, graph);
+    set
+}
+
+fn scene(script: &str) -> Cinematic {
+    let mut doc = Cinematic::new("The scene", "tiny");
+    doc.script = script.into();
+    doc.points = vec![Point {
+        name: format!("{script}_wide"),
+        position: [1.0, 2.0, 3.0],
+        orientation: [0.5, 0.25, 0.0],
+    }];
+    doc.flags = vec![Flag {
+        name: format!("{script}_mark"),
+        position: [4.0, 5.0, 6.0],
+        facing: [1.5, 0.0],
+    }];
+    let mut line = Timeline::new();
+    line.cast.push(Actor {
+        name: "hero".into(),
+        object: format!("{script}_hero"),
+        tag: Some(format!("bipd:{HERO}")),
+        position: [7.0, 8.0, 9.0],
+        yaw: 0.75,
+    });
+    doc = doc.with_timeline(line);
+    put(
+        &mut doc,
+        0,
+        90,
+        What::Camera(Camera::new(Stand::Point {
+            point: format!("{script}_wide"),
+        })),
+    );
+    doc
+}
+
+/// Adds a clip on a track of its own.
+fn put(doc: &mut Cinematic, at: u32, len: u32, what: What) {
+    let line = doc.timeline.as_mut().unwrap();
+    let kind = what.kind();
+    let mut track = Track::new(line.new_id(), kind.name(), kind);
+    if matches!(kind, Kind::Body | Kind::Dialogue) {
+        track.actor = Some("hero".into());
+    }
+    let clip = Clip::new(line.new_id(), kind.name(), at, len, what);
+    track.clips.push(clip);
+    line.main.tracks.push(track);
+}
+
+fn walk(animation: &str) -> What {
+    What::Body(Body::Animation {
+        graph: GRAPH.into(),
+        animation: animation.into(),
+        looped: false,
+    })
+}
+
+fn say(sound: &str) -> What {
+    What::Dialogue(Line {
+        sound: sound.into(),
+        speaker: None,
+        subtitle: String::new(),
+    })
+}
+
+fn spark(script: &str) -> What {
+    What::Effect(Effect {
+        effect: SPARK.into(),
+        spot: Spot::Flag {
+            flag: format!("{script}_mark"),
+        },
+    })
+}
+
+fn package(docs: &[&Cinematic]) -> Loaded {
+    let texts: Vec<(String, String)> = docs
+        .iter()
+        .map(|d| (d.source_path(), d.to_yaml()))
+        .collect();
+    let items: Vec<_> = texts
+        .iter()
+        .map(|(path, _)| ("cinematic", path.as_str(), None, "all"))
+        .collect();
+    let files: Vec<_> = texts
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_bytes()))
+        .collect();
+    pkg("scenes", &[], &items, &files)
+}
+
+fn put_in(set: &mut TagSet, docs: &[&Cinematic]) -> Result<Report, String> {
+    build(set, &[package(docs)], &target(), None).map_err(|e| e.why)
+}
+
+fn block(set: &TagSet, id: TagId) -> &Block {
+    match &set.tag(id).unwrap().payload {
+        TagPayload::Built(block) => block,
+        _ => panic!("not built"),
+    }
+}
+
+/// The rows of the scenario's block at `at`, and how many.
+fn rows(set: &TagSet, at: u32) -> (u32, &Block) {
+    let root = block(set, set.scenario);
+    match &root.fixups.iter().find(|f| f.offset == at).unwrap().kind {
+        FixupKind::Block { count, child } => (*count, child),
+        _ => panic!("no block at {at:#x}"),
+    }
+}
+
+fn named(row: &[u8], at: usize, name: &str) -> bool {
+    row[at..].starts_with(name.as_bytes()) && row[at + name.len()] == 0
+}
+
+fn floats<const N: usize>(row: &[u8], at: usize) -> [f32; N] {
+    std::array::from_fn(|i| tags::bytes::f32_at(row, at + 4 * i))
+}
+
+/// The scripts of the finished map, read as the game's tools read them.
+fn scripts(set: &TagSet) -> hs::Scenario {
+    let bytes = set.build().unwrap().0;
+    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let scripts = hs::Scenario::read(&mut map).unwrap();
+    let catalog = hs::Catalog::of_map(&scripts).unwrap();
+    scripts.validate(&catalog).unwrap();
+    scripts
+}
+
+fn script_names(scripts: &hs::Scenario) -> Vec<(&str, u16)> {
+    let all = scripts.scripts().iter();
+    all.map(|s| (s.name().unwrap(), s.kind())).collect()
+}
+
+const STARTUP: u16 = 0;
+const STATIC: u16 = 3;
+
+#[test]
+fn a_scene_goes_into_a_map_that_has_no_scripts() {
+    let mut set = empty_map();
+    let mut doc = scene("scene");
+    put(&mut doc, 0, 40, walk("walk"));
+    put(&mut doc, 10, 30, say(LINE));
+    put(&mut doc, 20, 10, spark("scene"));
+    let report = put_in(&mut set, &[&doc]).unwrap();
+    assert_eq!(report.changed.len(), 1, "{:?}", report.changed);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+    let (count, points) = rows(&set, 0x1e8);
+    assert_eq!(count, 1);
+    assert!(named(&points.bytes, 4, "scene_wide"));
+    assert_eq!(
+        floats::<6>(&points.bytes, 0x28),
+        [1.0f32, 2.0, 3.0, 0.5, 0.25, 0.0]
+    );
+    // The document's flag, and one where the hero stands.
+    let (count, flags) = rows(&set, 0x1e0);
+    assert_eq!(count, 2);
+    assert!(named(&flags.bytes, 4, "scene_mark"));
+    assert_eq!(
+        floats::<5>(&flags.bytes, 0x24),
+        [4.0f32, 5.0, 6.0, 1.5, 0.0]
+    );
+
+    let found = scripts(&set);
+    assert_eq!(
+        script_names(&found),
+        [("scene", STATIC), ("scene_end", STATIC)]
+    );
+    // Each tag the script names is in its list, and in the literal itself.
+    let id = |group, path: &str| set.find(cc(group), path).unwrap();
+    let mut want = [id(b"snd!", LINE), id(b"effe", SPARK), id(b"jmad", GRAPH)];
+    let mut listed: Vec<TagId> = found.references().iter().map(|r| r.id()).collect();
+    want.sort();
+    listed.sort();
+    assert_eq!(listed, want);
+    let mut literals = found.nodes().iter().filter(|n| n.atom() && !n.global());
+    let said = literals.find(|n| n.opcode() == 32).unwrap();
+    assert_eq!(said.data(), id(b"snd!", LINE).0);
+    let (_, nodes) = rows(&set, 0x238);
+    let strings = nodes
+        .fixups
+        .iter()
+        .filter(|f| f.kind == FixupKind::StringId("walk".into()));
+    assert_eq!(strings.count(), 1);
+}
+
+#[test]
+fn an_actor_is_placed_and_waits_for_the_script() {
+    let mut set = empty_map();
+    put_in(&mut set, &[&scene("one"), &scene("two")]).unwrap();
+    let hero = set.find(cc(b"bipd"), HERO).unwrap();
+    // One choice of biped for the two of them.
+    let (count, palette) = rows(&set, 0x68);
+    assert_eq!(count, 1);
+    assert_eq!(palette.fixups[0].kind, FixupKind::TagRef(hero));
+
+    let (count, placed) = rows(&set, 0x60);
+    let (names, objects) = rows(&set, 0x48);
+    assert_eq!((count, names), (2, 2));
+    let u16_at = |b: &[u8], at: usize| u16::from_le_bytes([b[at], b[at + 1]]);
+    let u32_at = tags::bytes::u32_at;
+    for (i, name) in ["one_hero", "two_hero"].iter().enumerate() {
+        let row = &placed.bytes[i * 0x54..][..0x54];
+        assert_eq!((u16_at(row, 0), u16_at(row, 2)), (0, i as u16));
+        assert_eq!(u32_at(row, 4), 1, "not there by itself");
+        assert_eq!(floats::<4>(row, 8), [7.0f32, 8.0, 9.0, 0.75]);
+        assert_eq!(u32_at(row, 0x28), i as u32 + 1, "a number of its own");
+        let row = &objects.bytes[i * 0x24..][..0x24];
+        assert!(named(row, 0, name));
+        assert_eq!((u16_at(row, 0x20), u16_at(row, 0x22)), (0, i as u16));
+    }
+    scripts(&set);
+}
+
+#[test]
+fn everything_the_map_has_not_got_is_named_at_once() {
+    let mut set = empty_map();
+    let mut doc = scene("scene");
+    put(&mut doc, 0, 40, say("invented\\snd\\absent"));
+    let recording = "absent_walk".to_owned();
+    put(&mut doc, 0, 40, What::Body(Body::Recording { recording }));
+    let call = "(object_create absent_door)".to_owned();
+    put(&mut doc, 5, 1, What::Event(Event { call }));
+    let call = "(absent_call)".to_owned();
+    put(&mut doc, 6, 1, What::Event(Event { call }));
+    let line = doc.timeline.as_mut().unwrap();
+    line.cast.push(Actor {
+        name: "other".into(),
+        object: "scene_other".into(),
+        tag: Some("bipd:invented\\absent\\absent".into()),
+        position: [0.0; 3],
+        yaw: 0.0,
+    });
+    doc.start = Start::Script {
+        script: "absent_intro".into(),
+    };
+    let before = block(&set, set.scenario).clone();
+    let why = put_in(&mut set, &[&doc]).unwrap_err();
+    for says in [
+        "no sound \"invented\\\\snd\\\\absent\"",
+        "no recording \"absent_walk\"",
+        "no object \"absent_door\"",
+        "`absent_call`",
+        "no tag invented\\absent\\absent.bipd",
+        "no script \"absent_intro\"",
+        "goes before the cinematic",
+    ] {
+        assert!(why.contains(says), "{says} isn't in: {why}");
+    }
+    assert_eq!(*block(&set, set.scenario), before);
+}
+
+#[test]
+fn a_name_the_map_has_is_not_taken_twice() {
+    let doc = scene("scene");
+    let mut set = empty_map();
+    let mut other = scene("other");
+    other.points[0].name = "scene_wide".into();
+    other.points[0].position[0] = 9.0;
+    // Its shot goes by the point's name.
+    let line = other.timeline.as_mut().unwrap();
+    line.main.tracks[0].clips[0].what = What::Camera(Camera::new(Stand::Point {
+        point: "scene_wide".into(),
+    }));
+    let why = put_in(&mut set, &[&doc, &other]).unwrap_err();
+    assert!(why.contains("camera point \"scene_wide\" already"), "{why}");
+
+    let mut set = empty_map();
+    put_in(&mut set, &[&doc]).unwrap();
+    let why = put_in(&mut set, &[&doc]).unwrap_err();
+    for says in ["script \"scene\" already", "object \"scene_hero\" already"] {
+        assert!(why.contains(says), "{says} isn't in: {why}");
+    }
+}
+
+#[test]
+fn the_level_can_start_it() {
+    let mut set = empty_map();
+    let mut first = scene("first");
+    first.start = Start::Level;
+    let mut second = scene("second");
+    second.start = Start::Script {
+        script: "first_start".into(),
+    };
+    put_in(&mut set, &[&first, &second]).unwrap();
+    let found = scripts(&set);
+    assert_eq!(
+        script_names(&found),
+        [
+            ("first", STATIC),
+            ("first_end", STATIC),
+            ("first_start", STARTUP),
+            ("second", STATIC),
+            ("second_end", STATIC),
+        ]
+    );
+    let root = found.script("first_start").unwrap().root();
+    let calls: Vec<u16> = found
+        .reachable([root])
+        .unwrap()
+        .into_iter()
+        .filter_map(|d| found.node(d).ok())
+        .filter(|n| n.script_call())
+        .map(|n| n.opcode())
+        .collect();
+    // Script 0 is the first, 3 the second.
+    assert!(calls.contains(&0) && calls.contains(&3), "{calls:?}");
+}
+
+#[test]
+fn what_is_not_played_is_said() {
+    let mut set = empty_map();
+    let mut doc = scene("scene");
+    put(&mut doc, 0, 40, walk("run"));
+    let title = cine_edit::timeline::TitleCard {
+        title: "chapter".into(),
+        text: "One".into(),
+    };
+    put(&mut doc, 30, 40, What::Title(title));
+    let report = put_in(&mut set, &[&doc]).unwrap();
+    let [why] = &report.skipped[..] else {
+        panic!("{:?}", report.skipped);
+    };
+    assert!(why.contains("no animation \"run\""), "{why}");
+    assert!(why.contains("the title \"chapter\" isn't shown"), "{why}");
+    let names = scripts(&set).builtin_names().unwrap();
+    assert!(!names.values().any(|n| n == "cinematic_set_title"));
+}
+
+#[test]
+fn a_map_it_is_not_for_is_left_alone() {
+    let mut doc = scene("scene");
+    doc.map = "elsewhere".into();
+    let mut set = empty_map();
+    let before = block(&set, set.scenario).clone();
+    put_in(&mut set, &[&doc]).unwrap();
+    assert_eq!(*block(&set, set.scenario), before);
+    assert!(list(&[package(&[&doc])], &target()).is_empty());
+}
+
+#[test]
+fn a_package_check_reads_the_script_with_no_map() {
+    let mut doc = scene("scene");
+    let call = "(level_only_call 1 2)".to_owned();
+    put(&mut doc, 5, 1, What::Event(Event { call }));
+    assert!(check_package(&package(&[&doc])).is_empty());
+    let call = "(camera_control)".to_owned();
+    put(&mut doc, 6, 1, What::Event(Event { call }));
+    let found = check_package(&package(&[&doc]));
+    assert_eq!(found.len(), 1);
+    assert!(builder(content::package::Kind::Cinematic).is_some());
+}
+
+#[test]
+fn the_cinematics_of_a_map_are_listed() {
+    let mut picture = scene("picture");
+    picture.timeline.as_mut().unwrap().cast.clear();
+    let mut acted = scene("acted");
+    acted.start = Start::Level;
+    let listed = list(&[package(&[&picture, &acted])], &target());
+    let short: Vec<_> = listed
+        .iter()
+        .map(|l| (l.script.as_str(), l.ticks, l.world, l.starts_itself))
+        .collect();
+    assert_eq!(
+        short,
+        [("picture", 90, false, false), ("acted", 90, true, true)]
+    );
+    assert_eq!(listed[0].end_script, "picture_end");
+}
