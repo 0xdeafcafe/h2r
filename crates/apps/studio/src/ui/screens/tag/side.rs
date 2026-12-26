@@ -19,7 +19,7 @@ const LINKS: usize = 8;
 
 /// The panes a tag of `group` has. One with nothing to show is left out:
 /// a tag with no preview has no Preview pane.
-pub(super) fn panes(group: FourCC, curve: bool) -> Vec<Pane> {
+pub(in crate::ui::screens) fn panes(group: FourCC, curve: bool) -> Vec<Pane> {
     let mut panes = Vec::new();
     if peek_kind(group) != PeekKind::Info {
         panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Right).size(size::RIGHT.0));
@@ -34,7 +34,7 @@ pub(super) fn panes(group: FourCC, curve: bool) -> Vec<Pane> {
 }
 
 /// Pane `id` of tag `t`.
-pub(super) fn draw(id: &str, cx: &mut Cx<'_, '_>, t: &TagEntry) {
+pub(in crate::ui::screens) fn draw(id: &str, cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let ui = cx.ui;
     let room = cx.room;
     let _dense = theme::density(ui, theme::Density::Compact);

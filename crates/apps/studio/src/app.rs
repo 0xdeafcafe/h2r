@@ -875,6 +875,8 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// A command of the Material screen (`app::material`).
     Material(material::MaterialAction),
+    /// A command of the Effect screen (`app::effect_edit`).
+    Effect(effect_edit::EffectAction),
 
     // Playlists.
     /// Open a `multiplayer_hopper.dat` (either form).
@@ -1178,6 +1180,9 @@ pub struct App {
     pub(crate) tag_run: Option<tag_record::Run>,
     /// Items of an effect, copied (`app/effect_edit.rs`).
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// Where the items of the last edit of an effect are, for its screen to
+    /// pick them.
+    pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     /// Pictures and models the art screens are waiting for.
@@ -1505,6 +1510,7 @@ impl App {
             string_drafts: string_drafts::StringDrafts::default(),
             tag_run: None,
             effect_clip: None,
+            effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
@@ -2453,6 +2459,7 @@ impl App {
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
+            Action::Effect(a) => self.run_effect(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
                 self.run_map_tag(action);

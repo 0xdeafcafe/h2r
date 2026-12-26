@@ -11,7 +11,7 @@ pub(in crate::ui) mod find;
 mod form;
 pub(in crate::ui) mod jump;
 pub(in crate::ui) mod path;
-mod side;
+pub(super) mod side;
 
 pub(super) use form::missing;
 

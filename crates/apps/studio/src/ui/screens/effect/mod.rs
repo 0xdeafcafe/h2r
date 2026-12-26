@@ -1,0 +1,506 @@
+//! An effect (docs/apps/studio/design/effect.md): the picture of it
+//! ([`film`]) over what plays when ([`line`]), with what is picked in the
+//! pane beside ([`side`]). A particle, a decal, a flare or a light alone has
+//! the same screen with one track ([`alone`]).
+
+mod alone;
+mod curve;
+mod film;
+mod line;
+mod lines;
+mod plain;
+mod side;
+mod value;
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use effect_edit::{CurveId, CurveName, EFFE, Edit, EffectTag, EmitterView, ItemId, Kind, List, Note, Place as When, Reference, TICK, Timeline};
+use map::{FourCC, TagId};
+
+use self::alone::{Alone, AloneSide};
+use self::film::{Film, Of};
+use self::line::Line;
+use self::side::Side;
+use super::pick::Pick;
+use super::tag;
+use crate::app::art_reads::MapKey;
+use crate::app::effect_edit::EffectAction;
+use crate::app::fx::{self, Effect};
+use crate::app::shell::Page;
+use crate::app::{Action, App, Doc, frame};
+use crate::ui::interact;
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::drag::{self, Cargo};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::{bar, feedback, menu, tabs};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+/// The Timeline's height to start.
+const LINE_H: f32 = 264.0;
+const SPEED_W: f32 = 72.0;
+const FROM_W: f32 = 168.0;
+const SHOW_W: f32 = 76.0;
+const GROUND_W: f32 = 84.0;
+/// Under these the words before the lists go, then what is least asked for.
+const WORDS: f32 = 900.0;
+const LISTS: f32 = 640.0;
+const ADD: &str = "##effect-add-list";
+const START: &str = "##effect-start-list";
+
+/// What is in front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Front {
+    Effect(TagId),
+    /// A tag an effect is made of, by itself.
+    Alone(TagId),
+    /// A tag this level has not got.
+    Missing,
+}
+
+impl Front {
+    fn tag(self) -> Option<TagId> {
+        match self {
+            Self::Effect(tag) | Self::Alone(tag) => Some(tag),
+            Self::Missing => None,
+        }
+    }
+}
+
+fn front(app: &App, page: Page) -> Option<Front> {
+    if matches!(page, Page::Doc(Doc::Material(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
+        return None;
+    }
+    let (link, key) = tag::front(app).filter(|_| !app.textures_in_front())?;
+    let effect = key.group == EFFE;
+    let lens = if effect { "effect" } else { alone::lens_of(key.group)? };
+    if frame::tab_of(&link.address, &link.lens) != lens {
+        return None;
+    }
+    Some(match tag::entry(app) {
+        None => Front::Missing,
+        Some(t) if effect => Front::Effect(t.id),
+        Some(t) => Front::Alone(t.id),
+    })
+}
+
+/// One source of a system's particles, or a beam, with the game's own
+/// values along each of its curves.
+struct Source {
+    view: EmitterView,
+    lines: Vec<effect_edit::Line>,
+}
+
+/// The effect in front, read.
+struct Open {
+    tag: TagId,
+    doc: EffectTag,
+    line: Timeline,
+    /// The same as the picture reads it.
+    read: Effect,
+    notes: Vec<Note>,
+    /// The items that cannot play, and why.
+    wrong: BTreeMap<ItemId, String>,
+    /// Why it cannot be changed.
+    off: Option<&'static str>,
+    sources: RefCell<BTreeMap<(ItemId, usize), Option<Rc<Source>>>>,
+}
+
+impl Open {
+    fn read(app: &App, tag: TagId) -> Result<Self, String> {
+        let tags = app.shown_tags();
+        let doc = app.effect(tag)?;
+        let line = doc.timeline(&|r| app.effect_lasts(r)).map_err(|e| e.to_string())?;
+        let fx::Read::Effect(read) = fx::read(tags, tag)? else { return Err("It is not an effect".to_owned()) };
+        let notes = doc.notes().map_err(|e| e.to_string())?;
+        let mut wrong: BTreeMap<ItemId, String> = notes.iter().filter_map(|n| Some((n.item?, n.what.clone()))).collect();
+        for item in line.items.iter().filter(|i| i.kind != Kind::Push) {
+            match &item.reference {
+                None => {
+                    wrong.entry(item.id).or_insert_with(|| "It has no tag, so nothing plays".to_owned());
+                }
+                Some(of) if !has(app, of) => {
+                    wrong.insert(item.id, format!("{} is not in this level", of.path));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(Self { tag, off: tags.refusal(tag), doc, line, read, notes, wrong, sources: RefCell::default() })
+    }
+
+    fn item(&self, id: ItemId) -> Option<&effect_edit::Item> {
+        self.line.items.iter().find(|i| i.id == id)
+    }
+
+    /// How long the clock runs: all of it, or a second of nothing.
+    fn length(&self) -> f32 {
+        if self.line.items.is_empty() { 1.0 } else { self.line.length.max(TICK) as f32 }
+    }
+
+    /// When the event before `event` ends.
+    fn ends_before(&self, event: usize) -> f64 {
+        event.checked_sub(1).and_then(|n| self.line.events.get(n)).map_or(0.0, |e| e.end)
+    }
+
+    /// Source `n` of an item, worked out once.
+    fn source(&self, id: ItemId, n: usize) -> Option<Rc<Source>> {
+        let mut sources = self.sources.borrow_mut();
+        sources.entry((id, n)).or_insert_with(|| self.work_out(id, n).map(Rc::new)).clone()
+    }
+
+    fn work_out(&self, id: ItemId, n: usize) -> Option<Source> {
+        let view = match id.list {
+            List::Particles => self.doc.emitter(id, n).ok()?,
+            List::Beams if n == 0 => {
+                let of = |curve| self.doc.curve(CurveId { item: id, emitter: None, curve }).ok();
+                EmitterView { movement: None, fields: Vec::new(), curves: CurveName::BEAM.into_iter().filter_map(of).collect() }
+            }
+            _ => return None,
+        };
+        let lines = view.curves.iter().map(|c| self.doc.line(c.id, value::STEPS).ok()).collect::<Option<_>>()?;
+        Some(Source { view, lines })
+    }
+}
+
+/// Whether the level has a tag. Its class may be the one a part is made by.
+fn has(app: &App, of: &Reference) -> bool {
+    let Ok(group) = <[u8; 4]>::try_from(of.group.as_bytes()) else { return false };
+    app.shown_tags().tags().iter().any(|t| t.group == FourCC(group) && t.name.eq_ignore_ascii_case(&of.path))
+}
+
+/// What the tag in front read as.
+enum Shown {
+    Effect(Box<Open>),
+    Alone(Box<Alone>),
+    /// It does not open, and why.
+    Shut(String),
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct EffectScreen {
+    shown: Option<Shown>,
+    /// What `shown` was read from.
+    of: Option<(TagId, u64, MapKey)>,
+    film: Film,
+    line: Line,
+    side: Side,
+    alone: AloneSide,
+    pick: Pick,
+    ready: Option<(usize, Front)>,
+}
+
+impl EffectScreen {
+    /// What is in front, made ready once a frame before any part draws.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<Front> {
+        let at = front(cx.app, cx.page)?;
+        let frame = cx.ui.frame_count();
+        if self.ready == Some((frame, at)) {
+            return Some(at);
+        }
+        self.ready = Some((frame, at));
+        let Some(tag) = at.tag() else { return Some(at) };
+        if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
+            let st = &mut cx.studio.tags;
+            st.begin(cx.app, &entry);
+            // The old panel's own tab follows the page.
+            st.sheet_tab = None;
+            st.panel.follow_level(cx.app, tag);
+        }
+        self.read(cx.app, at, tag);
+        if let Some((of, items)) = cx.app.effect_made.take()
+            && of == tag
+        {
+            self.line.pick(&items);
+        }
+        let length = self.length();
+        self.film.step(cx.ui.io().delta_time(), length);
+        Some(at)
+    }
+
+    /// Reads the tag again when it, or the map it is in, is another.
+    fn read(&mut self, app: &App, at: Front, tag: TagId) {
+        let now = (tag, app.shown_tags().rev(), app.art_map());
+        if self.of.as_ref() == Some(&now) {
+            return;
+        }
+        let other = self.of.as_ref().is_none_or(|(was, _, map)| *was != tag || *map != now.2);
+        self.of = Some(now);
+        if other {
+            self.line.clear();
+            self.alone.clear();
+        }
+        self.alone.follow(app);
+        let shown = if matches!(at, Front::Effect(_)) {
+            Open::read(app, tag).map_or_else(Shown::Shut, |open| Shown::Effect(Box::new(open)))
+        } else {
+            Shown::Alone(Box::new(Alone::read(app, tag)))
+        };
+        let effect = if let Shown::Effect(open) = &shown {
+            self.line.keep(open);
+            Some(&open.read)
+        } else {
+            None
+        };
+        self.film.follow(app, tag, effect);
+        if let Some(effect) = effect {
+            self.film.changed(effect);
+        }
+        self.shown = Some(shown);
+    }
+
+    fn length(&self) -> f32 {
+        match &self.shown {
+            Some(Shown::Effect(open)) => open.length(),
+            Some(Shown::Alone(alone)) => alone.length(&self.alone),
+            _ => 1.0,
+        }
+    }
+
+    /// Nothing is in it: what to do about that.
+    fn empty(&mut self, cx: &mut Cx<'_, '_>, tag: TagId, off: Option<&str>) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let [w, h] = cx.room;
+        let foot = size::BUTTON + space::WORD;
+        feedback::empty(ui, "effect-empty", Icon::Effect, "Nothing in this effect yet", "Drag a particle, light, sound or decal here from the Library.", None, [w, (h - foot).max(1.0)]);
+        let add = Button::new("effect-add-particles", "Add particles", "Puts a system of particles in it, for you to say which").icon(Icon::Add).tone(Tone::Primary).off(off);
+        let from = Button::new("effect-start-from", "Start from another effect\u{2026}", "Puts all that another effect of the level has in this one").off(off);
+        let (add_w, from_w) = (add.natural(ui), from.natural(ui));
+        // Under the words, which are in the middle of the rest.
+        let words_h = 24.0 + space::WORD + 2.0 * size::ROW;
+        let top = y + ((h - foot - words_h) * 0.5).max(0.0).round() + words_h + space::WORD;
+        let left = (x + (w - add_w - space::WORD - from_w) * 0.5).max(x).round();
+        ui.set_cursor_screen_pos([left, top]);
+        if add.show(ui) {
+            cx.actions.push(line::edit(tag, Edit::Add { kind: Kind::Particles, reference: None, marker: None, at: When::Time(0.0) }, None));
+            self.line.wants_tag = true;
+        }
+        ui.set_cursor_screen_pos([left + add_w + space::WORD, top]);
+        if from.show(ui) {
+            self.pick.open(ui, START);
+        }
+        let doc = cx.app.shown_tags();
+        if let Some(path) = self.pick.show(ui, doc, START, &[EFFE], "") {
+            let from = doc.tags().iter().find(|t| t.group == EFFE && t.name == path).map(|t| t.id);
+            cx.actions.extend(from.map(|from| Action::Effect(EffectAction::StartFrom { tag, from })));
+        }
+        ui.set_cursor_screen_pos([x, y + h]);
+    }
+
+    /// What is let go over the picture starts where the clock is.
+    fn drops(&self, cx: &mut Cx<'_, '_>, [x, y]: [f32; 2], open: &Open) {
+        let takes = |c: &drag::Carried| match &c.what {
+            Cargo::Tag { class, .. } if open.off.is_none() => {
+                Some(line::kind_of(class).map(|k| format!("Add {} at {:.2} s", k.label().to_lowercase(), self.film.time)).ok_or_else(|| "An effect has nothing like it".to_owned()))
+            }
+            Cargo::Tag { .. } => open.off.map(|why| Err(why.to_owned())),
+            _ => None,
+        };
+        let Some(got) = drag::land(cx.ui, [x, y], [x + cx.room[0], y + cx.room[1]], takes) else { return };
+        if let Cargo::Tag { path, class } = got.what
+            && let Some(kind) = line::kind_of(&class)
+        {
+            let at = When::Time(f64::from(self.film.time));
+            cx.actions.push(line::edit(open.tag, Edit::Add { kind, reference: Some(Reference { group: class, path }), marker: None, at }, None));
+        }
+    }
+}
+
+impl Screen for EffectScreen {
+    fn id(&self) -> &'static str {
+        "effect"
+    }
+
+    fn shows(&self, app: &App, page: Page) -> bool {
+        front(app, page).is_some()
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let Some(tag) = front(app, app.front_page()).and_then(Front::tag) else { return Vec::new() };
+        let group = app.shown_tags().tag(tag).map_or(EFFE, |t| t.group);
+        let mut panes = vec![Pane::new("properties", "Properties", Icon::Settings, Place::Right)];
+        // A flare has no time of its own.
+        if group != fx::LENS {
+            panes.push(Pane::new("timeline", "Timeline", Icon::Film, Place::Foot).size(LINE_H));
+        }
+        // The picture is the document's, so the pane of one is not here.
+        for mut pane in tag::side::panes(group, false).into_iter().filter(|p| p.id != "preview") {
+            pane.place = Place::Right;
+            panes.push(pane);
+        }
+        panes
+    }
+
+    fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
+        let Some(tag) = self.ready(cx).and_then(Front::tag) else { return };
+        match (pane, &self.shown) {
+            ("properties", Some(Shown::Effect(open))) => self.side.draw(cx, open, &mut self.line, &self.film),
+            ("properties", Some(Shown::Alone(alone))) => self.alone.draw(cx, alone),
+            ("timeline", Some(Shown::Effect(open))) => {
+                self.line.draw(cx, open, &mut self.film);
+                self.line.keys(cx, open, self.film.time);
+                if self.line.wants_tag {
+                    cx.show_pane("properties");
+                }
+            }
+            ("timeline", Some(Shown::Alone(alone))) => {
+                let length = alone.length(&self.alone);
+                self.line.alone(cx, tag, (&alone.name, alone.kind()), &alone.curves(), length, &mut self.film);
+            }
+            ("properties" | "timeline", _) => super::parts::words_in(cx.ui, "It does not open here"),
+            _ => {
+                if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
+                    tag::side::draw(pane, cx, &entry);
+                }
+            }
+        }
+    }
+
+    fn bars(&self, app: &App) -> Bars {
+        Bars { tools: front(app, app.front_page()).and_then(Front::tag).is_some(), strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        const VIEWS: [(&str, &str); 2] = [("Timeline", "What plays when, over the picture of it"), ("Form", "Every field of the tag, by its name")];
+        let Some(tag) = self.ready(cx).and_then(Front::tag) else { return };
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let width = cx.room[0] - 2.0 * space::ICON;
+        let (wide, roomy) = (width >= WORDS, width >= LISTS);
+        let length = self.length();
+        let word = |words: &str| {
+            if wide {
+                bar::word(ui, words);
+                bar::next(ui);
+            }
+        };
+        let mut nothing = None;
+        if let Some(Shown::Effect(open)) = &self.shown {
+            nothing = open.line.items.is_empty().then_some("There is nothing in it yet");
+            if Tool::new("effect-add", Icon::Add, "Add", "Puts something in the effect where the clock is").key(Bound::None).more().off(open.off).show(ui) {
+                menu::open_below(ui, ADD, false);
+            }
+            if let Some(_list) = menu::popup(ui, ADD) {
+                line::adds(cx, open, When::Time(f64::from(self.film.time)));
+            }
+            bar::gap(ui);
+        }
+        let still = matches!(&self.shown, Some(Shown::Alone(a)) if a.kind() == Kind::Flare).then_some("A flare has no time of its own");
+        self.film.transport(ui, "effect", length, nothing.or(still));
+        if roomy {
+            bar::gap(ui);
+            word("Speed");
+            self.film.speeds(ui, SPEED_W);
+        }
+        match &self.shown {
+            Some(Shown::Effect(_)) => {
+                bar::gap(ui);
+                word("Fired from");
+                self.film.fired_from(ui, cx.app, FROM_W);
+                bar::next(ui);
+                if Tool::new("effect-again", Icon::Refresh, "Again", "Plays it once more from the start").key(Bound::None).off(nothing).show(ui) {
+                    self.film.again();
+                }
+            }
+            Some(Shown::Alone(alone)) if alone.kind() == Kind::Particles => {
+                bar::gap(ui);
+                word("Seen in");
+                if self.alone.played_in(cx, tag, FROM_W) {
+                    // Its clock is the effect's now, or its own again.
+                    self.film.go(0.0);
+                    self.film.fit();
+                }
+            }
+            _ => {}
+        }
+        let left = ui.item_rect_max()[0];
+        let mut right = x + width - tabs::switch_width(ui, &VIEWS);
+        ui.set_cursor_screen_pos([right, y]);
+        if tabs::switch(ui, "effect-view", &VIEWS, 0) == Some(1) {
+            tag::show(cx.app, "data");
+        }
+        right -= bar::GAP + GROUND_W;
+        if right > left + space::WORD {
+            ui.set_cursor_screen_pos([right, y]);
+            self.film.ground(ui, GROUND_W);
+        }
+        right -= bar::GAP + SHOW_W;
+        if right > left + space::WORD {
+            ui.set_cursor_screen_pos([right, y]);
+            self.film.shows(ui, SHOW_W);
+        }
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        // The keys of a tag's form are for its own fields, not for these.
+        interact::panel(cx.ui, interact::Panel::Page);
+        let Some(at) = self.ready(cx) else { return };
+        if at == Front::Missing {
+            return tag::missing(cx);
+        }
+        let corner = cx.ui.cursor_screen_pos();
+        let length = self.length();
+        match self.shown.take() {
+            Some(Shown::Effect(open)) => {
+                if open.line.items.is_empty() {
+                    self.empty(cx, open.tag, open.off);
+                } else {
+                    let picked = self.line.items();
+                    self.film.draw(cx, Of::Effect { open: &open, muted: &self.line.muted, picked: &picked }, length);
+                }
+                self.drops(cx, corner, &open);
+                self.shown = Some(Shown::Effect(open));
+            }
+            Some(Shown::Alone(alone)) => {
+                match (alone.picture(&self.alone), &alone.read) {
+                    (Some(of), _) => self.film.draw(cx, of, length),
+                    (None, Err(why)) => shut(cx, why),
+                    (None, _) => {}
+                }
+                self.shown = Some(Shown::Alone(alone));
+            }
+            Some(Shown::Shut(why)) => {
+                shut(cx, &why);
+                self.shown = Some(Shown::Shut(why));
+            }
+            None => {}
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let Some(tag) = front(app, app.front_page()).and_then(Front::tag) else { return Status::default() };
+        let mut cells = tag::cells(app, tag);
+        let empty = matches!(&self.shown, Some(Shown::Effect(open)) if open.line.items.is_empty());
+        let hint = match &self.shown {
+            _ if empty => "Drop a particle on the timeline to start it at that moment.",
+            Some(Shown::Effect(_)) => "Space plays. Drag the end of a bar to make it last longer.",
+            Some(Shown::Alone(alone)) if alone.kind() == Kind::Particles => "Space plays. Press a curve to open it.",
+            _ => "Drag to turn it, wheel to go nearer.",
+        };
+        let clock = if empty { "Nothing to play".to_owned() } else { format!("{:.3} s", self.film.time) };
+        cells.insert(0, Cell { id: "clock", words: clock, does: "Where the clock is", acts: false });
+        Status { hint: hint.to_owned(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "problems" => cx.app.frame.drawer = Some(frame::Drawer::Problems),
+            "live" => tag::show(cx.app, "live"),
+            _ => {}
+        }
+    }
+}
+
+/// A tag this screen cannot read, with the way to its fields.
+fn shut(cx: &mut Cx<'_, '_>, why: &str) {
+    let act = Some(("Open its fields", "Shows every field of the tag by its name"));
+    if feedback::empty(cx.ui, "effect-shut", Icon::Warning, "This effect does not open here", why, act, cx.room) {
+        tag::show(cx.app, "data");
+    }
+}
+
+#[cfg(test)]
+mod tests;

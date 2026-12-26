@@ -8,9 +8,10 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use map::TagId;
 use native_render::gpu::Image;
-use scenario_edit::native_view::preview::{self, MaterialPreview, Shape};
+use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Shape};
 use tags_material::ShaderLibrary;
 
+use super::fx::render;
 use super::graph_picture::{self, Mesh};
 use super::shader::{self, ShaderRead};
 use super::{App, shader_users, tag_api};
@@ -105,6 +106,12 @@ pub(crate) struct DiscLook {
     pub read: Got<ShaderRead>,
 }
 
+/// An object an effect is fired from: where its markers are, and its box.
+pub(crate) struct Thing {
+    pub markers: Vec<(String, Matrix)>,
+    pub bounds: Option<([f32; 3], [f32; 3])>,
+}
+
 /// Which look: the shader, the count of the document's changes, the shape.
 pub(crate) type LookKey = (TagId, u64, Shape);
 
@@ -115,6 +122,8 @@ pub(crate) struct ArtReads {
     images: Reads<String, Image>,
     meshes: Reads<TagId, Mesh>,
     looks: Reads<LookKey, DiscLook>,
+    systems: Reads<(TagId, u64), render::System>,
+    things: Reads<TagId, Thing>,
     pub(super) users: Reads<(), shader_users::Graph>,
 }
 
@@ -182,6 +191,47 @@ impl App {
                 Ok(move || {
                     let (mut map, mut files) = map.open()?;
                     graph_picture::read_mesh(&mut map, &mut files, object)
+                })
+            },
+        )
+    }
+
+    /// The particle `key.0` as the game's own draw takes it, with its
+    /// edits at the document's count `key.1`, once it is read.
+    pub(crate) fn art_system(&mut self, key: &(TagId, u64)) -> Option<Got<render::System>> {
+        let particle = key.0;
+        self.art_read(
+            key,
+            |art| &mut art.systems,
+            |app| {
+                let map = app.shown_map()?;
+                Ok(move || {
+                    let (mut map, mut files) = map.open()?;
+                    render::build(&mut map, &mut files, particle)
+                })
+            },
+        )
+    }
+
+    /// Where the markers of `object` are, once it is read.
+    pub(crate) fn art_thing(&mut self, object: TagId) -> Option<Got<Thing>> {
+        self.art_read(
+            &object,
+            |art| &mut art.things,
+            |app| {
+                let map = app.shown_map()?;
+                Ok(move || {
+                    let (mut map, mut files) = map.open()?;
+                    let ctx = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+                    let piece = preview::object(&mut map, &ctx, &mut files, object, None)?;
+                    let markers = preview::markers(&ctx, piece.mode)?;
+                    let at = |m: &preview::ModelMarker| {
+                        (m.name.clone(), preview::marker_frame(&piece, m))
+                    };
+                    Ok(Thing {
+                        markers: markers.iter().map(at).collect(),
+                        bounds: piece.bounds(),
+                    })
                 })
             },
         )
