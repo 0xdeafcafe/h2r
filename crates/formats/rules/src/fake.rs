@@ -119,7 +119,7 @@ pub struct FakeGame {
     /// reads, set by a scenario, by `teleport` and by a mover's step.
     pub object_positions: BTreeMap<u32, [i32; 3]>,
     /// Each object's velocity in 16.16 world units a second: what
-    /// `object_vel` reads, set by a mover's step.
+    /// `object_vel` reads, set by a mover's step and by `push`.
     pub object_velocities: BTreeMap<u32, [i32; 3]>,
     /// The world's half-width in 16.16 world units: a `teleport` with a
     /// coordinate past it is refused, as the engine answers false for a
@@ -1137,6 +1137,16 @@ impl Game for FakeGame {
                     self.refused.push(("teleport", format!("{at:?} is outside the world")));
                 } else {
                     self.object_positions.insert(o, at);
+                }
+            }
+            return;
+        }
+        if call.entry.id == id::PUSH {
+            if let [Arg::Object(Some(o)), Arg::Fixed(x), Arg::Fixed(y), Arg::Fixed(z)] = call.args[..] {
+                let velocity = self.object_velocities.entry(o).or_default();
+                match crate::caps::pushed(*velocity, [x, y, z]) {
+                    Ok(v) => *velocity = v,
+                    Err(why) => self.refused.push(("push", why)),
                 }
             }
             return;

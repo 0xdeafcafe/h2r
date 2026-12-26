@@ -435,8 +435,8 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/ru
   start if it omits `requires hud.superbounce`. `on touchdown`,
   `on launch` and `on grounded` come from the superbounce mode's medal
   chain, so a host delivers them only to a script that `requires
-  hud.superbounce`. `push` and
-  `launch` have no entry until R9. `check` lists these as unhostable. The host runtime
+  hud.superbounce`. `launch` and
+  `set_velocity` have no entry; `push` moves objects. `check` lists these as unhostable. The host runtime
   also delivers only `init`, `round_start`, `kill`, `quit`, `timer`,
   `tick`, `bounce`, `bounced`, `touchdown`, `launch`, `grounded`, `spawn`,
   `death`, `enter`, `leave`, `arrive`, `damage`, `pickup` and `drop`;
@@ -449,9 +449,10 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/ru
   Spartan or Elite, at each spawn), `show_area` and `hide_area` (a zone's
   boundary drawn in play, at most eight), `teleport` (an object put at a
   `vec` or at another object's place; a position outside the world is a
-  refused call), `move_to` and `stop` (a mover of at most 16, stepped each
+  refused call), `push` (a velocity added to an object's, at most 50 world
+  units a second; not a player's unit), `move_to` and `stop` (a mover of at most 16, stepped each
   tick, with `on arrive(o)` on its end tick; `face`, `move_along`, `attach`
-  and a player's `teleport` are refused by name) and the `bot_*` orders
+  and a player's `teleport` or `push` are refused by name) and the `bot_*` orders
   (a `bot_*` order to a seat no phantom holds is a refused call), and
   `message`, `message_team` and `message_all`, which it shows to the host's
   own players and sends to clients as a show cue

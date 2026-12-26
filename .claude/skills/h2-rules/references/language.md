@@ -318,6 +318,7 @@ game answers it from its `enter` and `leave` events.
 | `object_pos`, `object_vel` | object, int axis (0 x, 1 y, 2 z) | none | read, fixed | named (`o.position`, `o.velocity` and `o.speed` are three reads each and a `vec_length`) |
 | `vec_length` | fixed, fixed, fixed | none | VM, fixed | `length(v)`, `distance(a, b)`, `o.speed`; exact over any 16.16 vector |
 | `teleport` | object, vec, or object, or object and vec offset | `objects.move` | queued | named (a position outside the world is a refused call, recorded, that moves nothing) |
+| `push` | object, vec | `objects.move` | queued | named (the vec added to the object's velocity, in world units a second; refused, recorded: over 50, a player's unit, a carried or attached object, a type that never moves) |
 | `move_to` | object, vec or object, time | `objects.move` | now | named (a mover in the VM's state, at most 16, one a second for an object, stepped each tick, `on arrive(o)` on its end tick; a time of 0 is one tick) |
 | `stop` | object | `objects.move` | now | named (ends the object's mover with no `on arrive`) |
 | `set_open` | object, bool | `objects.move` | now | named (a barrier put 64 units below its place and back; a put the world refuses closes it again in the state) |
@@ -326,9 +327,9 @@ game answers it from its `enter` and `leave` events.
 | `airborne`, `crouching`, `primed` | player | none | read, bool | named (`p.airborne`, `p.crouching`, `p.primed` read the biped's airborne bit, crouch request or primed pair word; the host needs `requires hud.superbounce`; the fake answers from the scenario's `body`) |
 | `sees` | object, object | none | VM, bool | named (`sees(a, b)`: nothing solid between two live objects. The first request reads false. The host traces retained pairs at the next tick boundary before handlers run, so the first answer takes one tick. The VM drops a pair after 30 ticks without a request. A 33rd pair is a script error.) |
 
-`push`, `launch` and `set_velocity` have no entry: they wait on R9 (how a
-client's own predicted biped takes a host-set velocity), so a script that
-names one is a compile error.
+`launch` has no entry: it waits on R9 (how a client's own predicted biped
+takes a host-set velocity). Nor has `set_velocity`: write
+`push(o, v - o.velocity)`. A script that names either is a compile error.
 
 `hud name: text at koth.hill` declares a widget at a HUD kit element (kinds
 `text`, `banner`, `meter`; at most 16), `waypoint name [at koth.mark]` a
@@ -406,7 +407,7 @@ exits 1.
 | `a set is only allowed in for each, count, first and pick` | a set used as a value |
 | `a vec is the value of an expression, not a type to store` | a `vec` variable, option, column, parameter or result: keep x, y and z as `fixed` |
 | `<move_along, face, attach, detach> is not built: ...` | a name of the objects slice that waits on research or the drop-ship slice |
-| `teleport moves an object, and x is a player ... (R9)` | `teleport` or `move_to` of a player |
+| `teleport moves an object, and x is a player ... (R9)` | `teleport`, `move_to` or `push` of a player |
 | `fn x calls itself; recursion is not allowed` | recursion |
 | `an int option needs a range: int 1..5` | `option n: int = 3` |
 | `can't compare time with int in "p.held >= 1". Write 1s for a second or 30t for ticks.` (`unit.mix`) | a `time` mixed with an `int`; also a `timer` set from an `int` option |

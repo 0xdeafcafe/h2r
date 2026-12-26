@@ -397,6 +397,7 @@ impl Game for GuestGame<'_> {
             // (`crate::objective_hud`).
             id::OBJECTIVE | id::OBJECTIVE_MARK | id::METER | id::COUNTDOWN => None,
             id::TELEPORT => crate::rules::world::objects::plan(call).map(Call::Put),
+            id::PUSH => crate::rules::world::objects::plan_push(call).map(Call::Push),
             id::SET_LOADOUT => {
                 let tag = |n: usize| match call.args.get(n) {
                     Some(Arg::Tag(t)) => t.clone(),

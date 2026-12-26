@@ -1630,6 +1630,17 @@ impl<'s> Cx<'s> {
                 });
                 return Ok(None);
             }
+            // `push(o, v)`: the `vec` as three fixed registers.
+            "push" if !self.fns.contains_key(name) => {
+                let (o, _) = self.expr(f, &args[0])?;
+                let [x, y, z] = self.vec_expr(f, &args[1])?;
+                f.emit(Op::Call {
+                    entry: caps::id::PUSH,
+                    args: vec![o, x, y, z],
+                    dst: None,
+                });
+                return Ok(None);
+            }
             // `sound_at(s, at)`: the place as `teleport` takes one.
             "sound_at" if !self.fns.contains_key(name) => {
                 let (sound, _) = self.expr(f, &args[0])?;

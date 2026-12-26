@@ -2,7 +2,7 @@
 //! version. See `docs/formats/rules/rules-engine.md`, "The engine API" and "Roles,
 //! powers and capabilities".
 
-use crate::ty::Ty;
+use crate::ty::{Ty, fixed};
 
 /// The API version this build implements. A blob naming another is refused.
 pub const API_VERSION: u16 = 1;
@@ -381,6 +381,7 @@ pub mod id {
     pub const UNIT_OF: u16 = 153;
     pub const SHOW_MARKER: u16 = 154;
     pub const HIDE_MARKER: u16 = 155;
+    pub const PUSH: u16 = 156;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -782,7 +783,34 @@ pub const ENTRIES: &[Entry] = &[
     // (`game::rules::world::walls`). A display only, so no capability.
     act(id::SHOW_MARKER, "show_marker", &[Object, Team], None, Now, Named),
     act(id::HIDE_MARKER, "hide_marker", &[Object], None, Now, Named),
+    // `push(o, v)`: `v` added to the object's velocity, in world units a
+    // second, queued to the tick boundary where the engine's own impulse
+    // (`0xb77d0`) gives the object and its physics body the velocity and
+    // wakes it. A push past [`PUSH_SPEED`] is a refused call ([`pushed`]).
+    act(id::PUSH, "push", &[Object, Fixed, Fixed, Fixed], Some("objects.move"), Queued, Named),
 ];
+
+/// The fastest a `push` is and leaves an object, in world units a second.
+pub const PUSH_SPEED: i32 = 50;
+
+/// An object's velocity after a `push`, all 16.16 world units a second: the
+/// two added, held to [`PUSH_SPEED`]. A push past it is refused, with why.
+pub fn pushed(now: [i32; 3], by: [i32; 3]) -> Result<[i32; 3], String> {
+    let limit = fixed::from_int(PUSH_SPEED);
+    let length = |v: [i32; 3]| fixed::length(v[0], v[1], v[2]);
+    if length(by) > limit {
+        return Err(format!(
+            "a push of {:.2} world units a second is over {PUSH_SPEED}",
+            f64::from(length(by)) / f64::from(fixed::ONE)
+        ));
+    }
+    let sum: [i32; 3] = std::array::from_fn(|k| now[k].saturating_add(by[k]));
+    let speed = length(sum);
+    if speed <= limit {
+        return Ok(sum);
+    }
+    Ok(sum.map(|v| (i64::from(v) * i64::from(limit) / i64::from(speed)) as i32))
+}
 
 /// The word `message(to, text)` takes for everyone.
 pub const EVERYONE: &str = "all";
@@ -1299,13 +1327,15 @@ mod tests {
 
     #[test]
     fn objects_in_motion_are_gated_by_objects_move() {
-        for name in ["teleport", "move_to", "stop", "set_open"] {
+        for name in ["teleport", "move_to", "stop", "set_open", "push"] {
             let e = entry_named(name).unwrap();
             assert_eq!(e.kind, Kind::Action, "{name}");
             assert_eq!(e.cap, Some("objects.move"), "{name}");
             assert!(e.status.hostable(), "{name}");
         }
         assert_eq!(entry_named("teleport").unwrap().order, Order::Queued);
+        assert_eq!(entry_named("push").unwrap().order, Order::Queued);
+        assert_eq!(entry(id::PUSH, API_VERSION).unwrap().args, &[Object, Fixed, Fixed, Fixed]);
         assert_eq!(entry_named("move_to").unwrap().order, Order::Now);
         assert_eq!(entry_named("set_open").unwrap().order, Order::Now);
         assert_eq!(entry(id::SET_OPEN, API_VERSION).unwrap().args, &[Object, Bool]);
@@ -1321,6 +1351,19 @@ mod tests {
     }
 
     #[test]
+    fn a_push_adds_to_the_velocity_and_is_held_to_its_speed() {
+        let v = |x, y, z| [fixed::from_int(x), fixed::from_int(y), fixed::from_int(z)];
+        assert_eq!(pushed(v(1, 0, -2), v(0, 3, 5)), Ok(v(1, 3, 3)));
+        assert_eq!(pushed(v(0, 0, 0), v(0, 0, 50)), Ok(v(0, 0, 50)), "the bound itself");
+        let why = pushed(v(0, 0, 0), v(30, 40, 1)).unwrap_err();
+        assert!(why.contains("is over 50"), "{why}");
+        // Two in the bound that add up past it: the direction is kept.
+        assert_eq!(pushed(v(30, 0, 0), v(30, 0, 0)), Ok(v(50, 0, 0)));
+        assert_eq!(pushed(v(60, 80, 0), v(0, 0, 0)), Ok(v(30, 40, 0)));
+        assert!(pushed([i32::MAX; 3], v(1, 1, 1)).is_ok(), "no overflow");
+    }
+
+    #[test]
     fn physics_reads_are_named_and_have_no_entry_capability() {
         for name in ["airborne", "crouching", "primed"] {
             let e = entry_named(name).unwrap();
@@ -1332,7 +1375,7 @@ mod tests {
         assert_eq!((sees.kind, sees.result, sees.cap), (Kind::VmOnly, Some(Bool), None));
         assert_eq!(sees.args, &[Object, Object]);
         assert_eq!(sees.status, Named);
-        assert!(entry_named("push").is_none() && entry_named("launch").is_none(), "R9 is open");
+        assert!(entry_named("launch").is_none(), "R9 is open");
     }
 
     #[test]

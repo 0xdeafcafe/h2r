@@ -54,6 +54,7 @@ pub fn of(e: &Entry) -> Option<Sig> {
         // and the lowering turn into its position.
         id::TELEPORT => given(&[O, Type::Vec], None),
         id::MOVE_TO => given(&[O, Type::Vec, Type::Time], None),
+        id::PUSH => given(&[O, Type::Vec], None),
         id::SHOW_AREA | id::SHOW_MARKER => given(&[Z, T_], None),
         // The place may be an object, as `teleport`'s may.
         id::SOUND_AT => given(&[Type::SOUND, Type::Vec], None),

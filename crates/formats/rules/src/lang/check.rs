@@ -392,6 +392,8 @@ fn world_refusal(name: &str) -> Option<&'static str> {
     Some(match name {
         "move_along" => "it needs a `path` label, which the drop-ship slice builds; move_to takes one point",
         "face" => "whether the engine's position and facing flags carry a host-set facing to clients is not researched (R2); teleport and move_to keep the object's facing",
+        "launch" => "how the player's own machine takes a velocity the host sets is not researched (R9); push moves an object",
+        "set_velocity" => "push(o, v - o.velocity) gives an object the velocity v",
         "attach" | "detach" => "the engine's attach routine is not traced; move_to with the parent's position each tick follows it",
         _ => return None,
     })
@@ -3556,7 +3558,10 @@ impl<'s> Cx<'s> {
         let mut ok = true;
         for (k, (a, &want)) in args.iter().zip(&wants).enumerate() {
             // The object moved and the place it goes to.
-            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2 || entry.id == id::SOUND_AT && k == 1 {
+            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2
+                || entry.id == id::SOUND_AT && k == 1
+                || entry.id == id::PUSH && k == 0
+            {
                 ok &= self.moved_arg(a, want, k, offset_form, name).is_some();
                 continue;
             }
@@ -3629,8 +3634,8 @@ impl<'s> Cx<'s> {
         ok.then_some(sig.result)
     }
 
-    /// The object `teleport` and `move_to` move (a player is refused by
-    /// name: how the player's own machine takes a position the host sets is
+    /// The object `teleport`, `move_to` and `push` move (a player is refused by
+    /// name: how the player's own machine takes what the host sets is
     /// not researched) and the place it goes to: a `vec`, or an object,
     /// whose position it is (with an offset after it, only an object).
     /// `sound_at`'s place is checked the same way.
@@ -3668,7 +3673,7 @@ impl<'s> Cx<'s> {
         if got.handle() == Some(Handle::Player) {
             let x = describe(a);
             let m = format!(
-                "{name} moves an object, and {x} is a player. Moving a player's unit is not built: how the player's own machine takes a position the host sets is not researched (R9)."
+                "{name} moves an object, and {x} is a player. Moving a player's unit is not built: how the player's own machine takes a position or a velocity the host sets is not researched (R9)."
             );
             self.err("type.mismatch", a.pos, m);
             return None;

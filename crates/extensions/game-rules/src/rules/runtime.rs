@@ -252,6 +252,7 @@ pub const ACTIONS: &[u16] = &[
     // Put at the boundary (`super::world::objects`); the VM keeps a mover
     // and tells the game each tick's step.
     id::TELEPORT,
+    id::PUSH,
     id::MOVE_TO,
     id::STOP,
     // The VM keeps the open barriers and steps each to its place
@@ -437,6 +438,8 @@ pub enum Call {
     /// `teleport`, or a mover's step: the object put at a place
     /// (`super::world::objects`).
     Put(super::world::objects::Place),
+    /// `push`: a velocity added to the object's (`super::world::objects`).
+    Push(super::world::objects::Push),
     /// `offer_pick`: the value picker opened for one local player with the
     /// offer's rows (`super::world::pick`).
     OfferPick(super::world::pick::Ask),
@@ -478,6 +481,7 @@ impl Call {
             Call::Announce { .. } => "announce",
             Call::SetLoadout { .. } => "set_loadout",
             Call::Put(_) => "put_object",
+            Call::Push(_) => "push",
             Call::OfferPick(_) => "offer_pick",
             Call::OfferChoice(_) => "offer",
         }

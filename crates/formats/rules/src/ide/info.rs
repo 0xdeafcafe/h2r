@@ -343,6 +343,11 @@ fn entry_note(entry: u16) -> Option<&'static str> {
             "The place is a `vec`, or an object or a zone, whose position it is when the call runs. \
              Every machine plays it there, and the players near enough hear it."
         }
+        caps::id::PUSH => {
+            "Adds the `vec` to the object's velocity, in world units a second: at most 50, \
+             and the object leaves at no more than 50. A player, a player's unit, a carried or attached \
+             object and one that never moves are not pushed."
+        }
         caps::id::ANNOUNCE => {
             "Posts one of the game's own events with the player as its cause: \
              every machine shows its line and plays its announcer sound to whom the game says it to. \
