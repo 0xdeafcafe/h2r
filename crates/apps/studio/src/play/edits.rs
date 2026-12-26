@@ -582,7 +582,11 @@ impl Play {
                 tag.clone(),
                 &format!("{b:?}"),
                 Effect::Reload,
-                "placement layout changed",
+                if super::objects::drive::placements::live(*b).is_some() {
+                    "placement layout changed"
+                } else {
+                    "the game reads these once, as the level loads"
+                },
             );
             tag_sync::set_class(&mut row, crate::app::live::Class::Shape);
             row["target"] = json!({"panel": "pending"});

@@ -15,6 +15,8 @@ status = "in progress"
 forge-shapes = { path = "../../formats/forge-shapes" }
 # The level's collision: each solid compiled, then merged into the level.
 collision-build = { path = "../collision-build" }
+# Who climbs what, as the ground's brush asks it (`Gauges::climbers`).
+ground-edit = { path = "../ground-edit" }
 # The structure's faces and materials (`stage::brushed`).
 content-kit = { path = "../content-kit" }
 # The gauges read the base's tags.

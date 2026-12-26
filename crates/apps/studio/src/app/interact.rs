@@ -763,11 +763,7 @@ impl App {
         let map = self.session.map_name().map(str::to_owned);
         let mut objects = Vec::new();
         for (kind, i) in all {
-            let entry = s
-                .block(kind)
-                .entry(i)
-                .ok_or_else(|| format!("no {kind:?} placement {i}"))?
-                .to_vec();
+            let entry = s.new_entry(kind, Some(i), None).map_err(|e| e.to_string())?;
             objects.push(ObjectClip { block: kind, entry, map: map.clone() });
         }
         Ok(Clip::Objects(objects))

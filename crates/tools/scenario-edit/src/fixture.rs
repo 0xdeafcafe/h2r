@@ -221,9 +221,14 @@ pub fn fixture_with_string(key: u32, text: &str) -> Vec<u8> {
 
 /// [`fixture_at_end`] whose spare kit tag is a weapon no palette lists.
 pub fn fixture_with_spare_weapon() -> Vec<u8> {
+    fixture_with_spare(*b"weap")
+}
+
+/// [`fixture_at_end`] whose spare kit tag is a `class` no palette lists.
+pub fn fixture_with_spare(class: [u8; 4]) -> Vec<u8> {
     let mut bytes = fixture();
     let mut classes = CLASSES;
-    classes[3] = *b"weap";
+    classes[3] = class;
     tag_index(&mut bytes, &classes, &PAYLOADS);
     at_end(bytes)
 }

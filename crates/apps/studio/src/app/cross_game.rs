@@ -124,8 +124,8 @@ pub struct Candidate {
     pub maps: BTreeSet<String>,
     /// The open map holds it.
     pub here: bool,
-    /// The palette entry that places it in the open level.
-    pub palette: Option<(scenario_edit::BlockKind, usize)>,
+    /// How the open level places it: the palette entry, or the one to add.
+    pub slot: Option<scenario_edit::PaletteSlot>,
     /// The converted levels holding it.
     pub provenance: Vec<Provenance>,
     pub availability: Availability,
