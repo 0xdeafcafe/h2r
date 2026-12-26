@@ -411,6 +411,44 @@ fn a_sound_is_a_tag_of_the_sound_group() {
     error(&script("audio.play", "on tick { sound_to(\"sound/a\", team 0) }\n"), "type.mismatch");
 }
 
+#[test]
+fn an_announced_event_is_one_the_game_has() {
+    let kill = |call: &str| script("audio.play", &format!("on spawn(p) {{ {call} }}\n"));
+    let ok = kill("announce(\"ctf.flag_taken\", p)");
+    assert!(compile(&ok).is_ok(), "{:#?}", diagnose(&ok).diagnostics);
+    let m = error(&kill("announce(\"ctf.flag_stolen\", p)"), "event.unknown");
+    assert!(m.starts_with("ctf.flag_stolen is no game event; ctf has game_start, flag_taken"), "{m}");
+    // The capability is needed, and the player is one that is there.
+    error(&script("", "on spawn(p) { announce(\"ctf.flag_taken\", p) }\n"), "cap.missing");
+    let maybe = "on kill(victim, killer) { announce(\"ctf.flag_taken\", killer) }\n";
+    error(&script("audio.play", maybe), "null.arg");
+}
+
+#[test]
+fn the_verifier_holds_an_announced_event_to_the_games_own() {
+    use rules::ir::Op;
+    use rules::verify::Fault;
+    use rules::{Refusal, verify};
+    let src = script("audio.play", "on spawn(p) { announce(\"ctf.flag_taken\", p) }\n");
+    let ir = compile(&src).unwrap();
+    assert!(verify(&ir).is_ok());
+    let mut other = ir.clone();
+    let at = other.strings.iter().position(|s| s == "ctf.flag_taken").unwrap();
+    other.strings[at] = "ctf.flag_stolen".into();
+    let fault = |ir| match verify(ir) {
+        Err(Refusal::Op { fault, .. }) => fault,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(fault(&other), Fault::GameEvent("ctf.flag_stolen".into()));
+    // The name's register is written by no constant.
+    let mut moved = ir.clone();
+    let code = &mut moved.handlers[0].code;
+    let at = code.iter().position(|op| matches!(op, Op::Const { value, .. } if *value >= 0)).unwrap();
+    let Op::Const { dst, .. } = code[at] else { unreachable!() };
+    code.insert(at + 1, Op::Move { dst, src: dst });
+    assert_eq!(fault(&moved), Fault::VoiceName("announce"));
+}
+
 // ---- time ----
 
 #[test]

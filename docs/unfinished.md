@@ -56,7 +56,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Forge block-out pieces](extensions/forge/forge-blockout.md) | shapes, natural pieces, dev textures, barrier rows | tag slots and live writes (BO10), the barrier's enable input, collision group options | L | game |
 | [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime, stats, skulls, two player teams | the 16-player playlist (FF13, waits on a CPU probe) | S | hardware, game |
 | [Rules engine](formats/rules/rules-engine.md) | the language, the VM, the workbench, the host runtime | its page records the host runtime as run on invented memory only | S | game |
-| [Rules world API](formats/rules/rules-world-api.md) | messages, script HUD, moving objects, events, bot orders, modules | `say`, `sound_at`, `music` and `announce`, generic AI orders, skull writes, `push` and `attach`, held weapon and tag values | L | game |
+| [Rules world API](formats/rules/rules-world-api.md) | messages, script HUD, moving objects, events, bot orders, modules | `say`, `sound_at` and `music`, generic AI orders, skull writes, `push` and `attach`, held weapon and tag values | L | game |
 | [Rules without carriers](formats/rules/game-types-without-carriers.md) | Slayer scripts, zones, the flag, bomb and ball as objects, AI ground with the reload in Forge | the `points` label on the game's own scoreboard (GT6) | M | game |
 | [Game type markers](formats/game-markers/gametype-markers.md) | drawing in Studio, Forge and play, areas in a saved map, walls on every client | a script showing a marker (MK15), a spawn's use (MK16) | S | owner |
 

@@ -332,7 +332,20 @@ pub(crate) fn entry_doc(e: &Entry) -> String {
         }
         None => "Core: no capability to declare.".to_string(),
     };
-    format!("{what}{order}\n\n{cap}\n\nStatus: {}", status_words(e.status))
+    let note = entry_note(e.id).map_or_else(String::new, |n| format!("{n}\n\n"));
+    format!("{what}{order}\n\n{note}{cap}\n\nStatus: {}", status_words(e.status))
+}
+
+/// What an entry's signature does not say about its arguments.
+fn entry_note(entry: u16) -> Option<&'static str> {
+    Some(match entry {
+        caps::id::ANNOUNCE => {
+            "Posts one of the game's own events with the player as its cause: \
+             every machine shows its line and plays its announcer sound to whom the game says it to. \
+             The event is written in the call, its block first: `\"flavor.double_kill\"`."
+        }
+        _ => return None,
+    })
 }
 
 /// What a type word means: the front-end types of

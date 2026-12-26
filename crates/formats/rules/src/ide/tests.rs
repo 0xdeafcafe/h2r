@@ -1338,6 +1338,15 @@ fn tag_places_offer_tag_paths() {
 }
 
 #[test]
+fn an_announced_event_is_offered_by_name() {
+    let src = "rules \"T\" 1\ntype slayer\non kill(victim, killer) {\n    announce(\"\", victim)\n}\n";
+    let l = complete(src, p(3, "    announce(\"".len() as u32));
+    let names = labels(&l);
+    assert!(names.contains(&"flavor.killing_spree") && names.contains(&"general.gained_lead"), "{names:?}");
+    assert!(!names.iter().any(|n| n.ends_with('_')), "an event with no name is not offered");
+}
+
+#[test]
 fn a_text_string_offers_nothing() {
     let src = "rules \"T\" 1\ntype slayer\non kill(victim, killer) {\n    say(victim, \"hi\")\n}\n";
     let l = complete(src, p(3, "    say(victim, \"h".len() as u32));

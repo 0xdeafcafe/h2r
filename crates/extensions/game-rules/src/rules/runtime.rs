@@ -205,6 +205,8 @@ pub const ACTIONS: &[u16] = &[
     id::SOUND_TO,
     id::SOUND_TO_TEAM,
     id::SOUND_TO_ALL,
+    // A game event posted at the boundary (`super::start_line::announce`).
+    id::ANNOUNCE,
     // Kept in the VM's state; the spawn chooser's hooks read it
     // (`super::world::spawns`), so no call is made at the boundary.
     id::SPAWN_AREAS,
@@ -393,6 +395,9 @@ pub enum Call {
     /// for this machine's players, made at the boundary by
     /// [`Runtime::pre_tick`] (`super::world::audio`).
     SoundTo { to: ::rules::show::To, path: String },
+    /// `announce`: a game event with the player as its cause
+    /// (`super::start_line::announce`).
+    Announce { event: ::rules::voice::GameEvent, player: u8 },
     /// The play of a sound the boundary published: the sound's tag path to
     /// this machine's own players in the audience.
     Play {
@@ -444,6 +449,7 @@ impl Call {
             Call::NextRound => "next_round",
             Call::Message(_) => "message",
             Call::SoundTo { .. } | Call::Play { .. } => "sound",
+            Call::Announce { .. } => "announce",
             Call::SetLoadout { .. } => "set_loadout",
             Call::Put(_) => "put_object",
             Call::OfferPick(_) => "offer_pick",

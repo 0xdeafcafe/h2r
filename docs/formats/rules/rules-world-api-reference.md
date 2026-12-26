@@ -374,7 +374,7 @@ Capability `audio.play` ("plays sounds, dialogue and music").
 | `say(u, line)`: a unit speaks a line of its own voice | `say` | the unit's voice bank resolves the vocalisation (`0x1144a0`), `SOUND_START_AT_MARKER`, `BIPED_DIALOGUE_LIP_SYNC` (`0x109220`): the path a client plays a replicated line with (**Code**, `actor_net/client.rs`) | not built: no table of a map's dialogue names gives the `line` type its checked index | the actor channel's `Line` record, which exists |
 | `sound_at(s, o)`: a sound at an object or a point | `sound_at` | `SOUND_IMPULSE_ALLOCATE` admits a one-shot; the scripts' `sound_impulse_start` evaluator is `0x2a9e00`; its body is not read (R4) | traced | a `Cue` with the object's entity or the point |
 | `music(s)`, `music_stop()` | `music`, `music_stop` | a looping sound's start and stop: not traced (R5) | untraced | the show state's music slot, so a late machine starts it at the right offset |
-| `announce(event, p)`: a retail game event, with its retail line and announcer sound | `announce` | the game-engine event record and its responses (`0x19de80`, `0x19e890`, `0x19e770`, hud-kit.md); how a host raises one with a player is R5. The first argument is the retail event's kind number until R5 names them | traced | the game engine event (type 7), on System Link too |
+| `announce("flavor.killing_spree", p)`: one of the game's own events about a player, with its retail line and announcer sound | `announce` | an event record with the event's type and index and the player and their team as its cause, built by `GAME_EVENT_NEW` (`0x19ebb0`) and posted by `GAME_EVENT_POST` (`0x19eb90`) (`rules/start_line.rs::announce`) | named | the game engine event (type 7), on System Link too |
 
 A sound is a tag the loaded map holds, checked like any tag path: a `sound`
 is a string interned with the sound group (`TagGroup::Sound`), and the
@@ -407,7 +407,20 @@ audience, dead or alive, joins it to the announcer's queue
 of ours refuses the script at the start, by its path (`audio::refusal`).
 The cue is the same sound cue, so a viewer and a film say it too.
 
-A script that names `say`, `sound_at`, `music`, `music_stop` or `announce`
+The event `announce` names is `"<block>.<event>"`, a string written in the
+call: the blocks and their events are `rules::voice::EVENTS`, the game's own
+names for the responses of its multiplayer globals (`mulg`,
+`crates/formats/tag-defs-data/defs/mulg.txt`). The blocks are `general`,
+`flavor`, `slayer`, `ctf`, `oddball`, `king`, `juggernaut`, `territories` and
+`assault`; any script may name any of them, whatever its type. Another name
+is the compile error `event.unknown`, and the verifier refuses a blob that
+holds one. The game picks who hears the event by the responses it has for it:
+the player it is about, the player's team, or everyone
+(`GAME_EVENT_SUBJECTS`, `0x19de80`). A response that needs a second player,
+such as a kill's victim, says nothing, since the record names none. Nothing
+is scored and no medal is counted.
+
+A script that names `say`, `sound_at`, `music` or `music_stop`
 is refused at the start by the entry's name: R4 and R5 have not settled
 what each does on the host. `sound_at` waits on R4: the body of
 `sound_impulse_start` (`0x2a9e00`) is not read, so a positioned one-shot has

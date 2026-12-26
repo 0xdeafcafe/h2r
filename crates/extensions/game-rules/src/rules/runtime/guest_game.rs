@@ -342,6 +342,12 @@ impl Game for GuestGame<'_> {
                 crate::rules::world::audio::outgoing(call)
                     .map(|(to, path)| Call::SoundTo { to, path })
             }
+            // The verifier holds the name to the game's own events.
+            id::ANNOUNCE => match call.args.as_slice() {
+                [Arg::Text(name), Arg::Player(Some(player))] => ::rules::voice::event(name)
+                    .map(|event| Call::Announce { event, player: *player }),
+                _ => None,
+            },
             // The winner is not passed: naming one is not traced.
             id::END_ROUND => Some(Call::End),
             // The engine is not told the winner: the script scores it.

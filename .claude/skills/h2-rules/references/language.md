@@ -335,7 +335,8 @@ waypoint (at most 8), and `section "Name"` splits the script for the
 outline and folding. A name is the declaration's number, a `const`.
 | `message` | player, team or `all`; text | `hud.message` | now | untraced |
 | `sound_to`, `sound_to_team`, `sound_to_all` | sound, player; sound, team; sound | `audio.play` | queued | named (played at each audience player's unit, and sent to every machine as a cue; a host with no sound-tag lookup refuses the script by the sound's path) |
-| `say`, `sound_at`, `music`, `music_stop`, `announce` | | `audio.play` | queued | not built, traced or untraced: refused by name (research R4, R5) |
+| `announce` | `"<block>.<event>"`, player | `audio.play` | queued | named (the game's own event about the player, with its line and announcer sound: `"flavor.killing_spree"`, `"general.gained_lead"`, `"ctf.flag_captured"`; the names are `EVENTS` in `crates/formats/rules/src/voice.rs`, and another is a compile error) |
+| `say`, `sound_at`, `music`, `music_stop` | | `audio.play` | queued | not built, traced or untraced: refused by name (research R4, R5) |
 | `place_squad` | squad, Class, int, label | `ai.squads` | queued | named |
 | `place_squad_at` | squad, Class, int, int, int | `ai.squads` | queued | named |
 | `hunt`, `erase_squad` | squad | `ai.squads` | queued | named |

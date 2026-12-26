@@ -3590,6 +3590,23 @@ impl<'s> Cx<'s> {
                 ok = false;
             }
         }
+        if ok && let Some(a) = crate::voice::name_arg(entry.id).and_then(|k| args.get(k)) {
+            // Read by the checker and by a host at the start.
+            match &a.kind {
+                ExprKind::Str(event) if entry.id == id::ANNOUNCE => {
+                    if crate::voice::event(event).is_none() {
+                        self.err("event.unknown", a.pos, crate::voice::event_problem(event));
+                        ok = false;
+                    }
+                }
+                ExprKind::Str(_) => {}
+                _ => {
+                    let m = format!("{name} takes a name as a string written in the call");
+                    self.err("type.mismatch", a.pos, m);
+                    ok = false;
+                }
+            }
+        }
         if sig.result.is_none() && !no_value(self) {
             return None;
         }

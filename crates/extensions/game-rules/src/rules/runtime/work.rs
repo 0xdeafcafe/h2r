@@ -71,6 +71,9 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             Call::Play { audience, ref path } => {
                 crate::rules::world::audio::play(cx, audience, path).await
             }
+            Call::Announce { event, player } => {
+                crate::rules::start_line::announce(cx, event, player).await
+            }
             Call::SetLoadout {
                 player,
                 ref primary,

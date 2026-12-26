@@ -86,6 +86,9 @@ pub struct FakeGame {
     pub messages: Vec<FakeMessage>,
     /// Sounds played, in call order (each is in [`FakeGame::calls`] too).
     pub sounds: Vec<FakeSound>,
+    /// Game events announced, in call order: the event as the script names
+    /// it and the player it is about.
+    pub announced: Vec<(String, u8)>,
     /// The retail event or original clip posted at each audible round start.
     pub start_lines: Vec<RoundLine>,
     /// What a point is called on the scoreboard and in the post-game, as
@@ -1005,6 +1008,12 @@ impl Game for FakeGame {
             }
             return;
         }
+        if call.entry.id == id::ANNOUNCE {
+            if let [Arg::Text(event), Arg::Player(Some(player))] = call.args.as_slice() {
+                self.announced.push((event.clone(), *player));
+            }
+            return;
+        }
         if matches!(
             call.entry.id,
             id::FLY | id::HOVER | id::SEAT | id::EJECT | id::UNLOAD | id::PLACE_SQUAD_IN
@@ -1409,6 +1418,21 @@ mod tests {
         );
         assert!(g.sounds.iter().all(|s| s.path == "sound/stinger"));
         assert_eq!(g.calls_to("sound_to").len(), 3);
+    }
+
+    #[test]
+    fn a_script_announces_a_game_event_about_a_player() {
+        let src = "rules \"Streak\" 1\ntype slayer\nrequires audio.play\n\
+                   on kill(victim, killer) { if let k = killer { announce(\"flavor.killing_spree\", k) } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = crate::vm::Vm::new(ir, 0, 0).unwrap();
+        let mut g = FakeGame::with_players(2);
+        vm.begin_tick(1);
+        vm.fire(&mut g, Input::Kill { victim: 0, killer: Some(1) });
+        assert!(g.announced.is_empty(), "a queued call is made at the next boundary");
+        vm.begin_tick(2);
+        vm.flush_queue(&mut g);
+        assert_eq!(g.announced, [("flavor.killing_spree".to_string(), 1)]);
     }
 
     #[test]
