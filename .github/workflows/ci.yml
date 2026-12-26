@@ -276,6 +276,8 @@ jobs:
           -p anim-edit -p sound-edit -p bitmap-edit -p geometry-edit
           -p hopper-edit -p hud-edit -p content-kit
           -p editor-core -p scenario-core -p scenario-edit -p workspace
+          -p starter-map -p starter-templates -p forge-build -p forge-nav
+          -p path-array -p plan-gen -p blockout-build -p building-kit
       # The web runtime's page contract (docs/apps/web-runtime/web-runtime.md): std
       # only. Its own step, as --no-default-features applies to every
       # package named.

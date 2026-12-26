@@ -19,6 +19,7 @@ use crate::blend::BlendMode;
 use crate::brush::{Falloff, Walker, round_cover};
 use crate::color::Channels;
 use crate::error::Error;
+use crate::mesh::{MeshHit, MeshMap, MeshStamp, Trail};
 use crate::rect::Rect;
 use crate::tiles::{MAX_SIZE, TILE, check_size};
 
@@ -285,12 +286,22 @@ impl PaintBrush {
     }
 
     /// Its size at a pressure.
-    fn size_at(&self, pressure: f32) -> f32 {
+    pub(crate) fn size_at(&self, pressure: f32) -> f32 {
         if !self.pressure.size {
             return self.size;
         }
         let least = self.pressure.least_size;
         self.size * (least + (1.0 - least) * pressure)
+    }
+
+    /// The most a stamp at a pressure covers, and how much of the way there
+    /// it goes.
+    fn strength(&self, pressure: f32) -> (f32, f32) {
+        let on = |by: bool, v: f32| if by { v * pressure } else { v };
+        (
+            on(self.pressure.opacity, self.opacity),
+            on(self.pressure.flow, self.flow),
+        )
     }
 
     /// Distance between stamps at a pressure, in pixels (at least half).
@@ -307,6 +318,8 @@ pub struct BrushStroke {
     /// The cosine and sine of the tip's angle.
     turn: (f32, f32),
     walker: Walker,
+    /// Where it is on a model, when it is painted on one.
+    trail: Trail,
     bounds: Rect,
     /// The sheet, a full tile of 0 to 1 for each tile reached.
     sheet: BTreeMap<(u32, u32), Vec<f32>>,
@@ -328,6 +341,7 @@ impl BrushStroke {
             tip: brush.tip.as_ref().map(|t| t.levels()).unwrap_or_default(),
             turn,
             walker: Walker::default(),
+            trail: Trail::default(),
             bounds: Rect::new(0, 0, width, height),
             sheet: BTreeMap::new(),
         })
@@ -351,6 +365,45 @@ impl BrushStroke {
             self.dab(d, &mut touched);
         }
         Ok(touched.into_values().collect())
+    }
+
+    /// Extends the stroke to a place on a model, whose map is of a picture of
+    /// this size. Returns what [`BrushStroke::to`] does.
+    pub fn to_model(&mut self, map: &MeshMap, hit: &MeshHit) -> Result<Vec<Rect>, Error> {
+        if (map.width(), map.height()) != (self.bounds.w, self.bounds.h) {
+            return Err(Error::Params(format!(
+                "the model is laid on {}x{}, the picture is {}x{}",
+                map.width(),
+                map.height(),
+                self.bounds.w,
+                self.bounds.h
+            )));
+        }
+        let stamps = self.trail.go(&mut self.walker, &self.brush, map, hit)?;
+        let mut touched = BTreeMap::new();
+        for s in &stamps {
+            self.lay(s, &mut touched);
+        }
+        Ok(touched.into_values().collect())
+    }
+
+    /// Lays a stamp whose pixels are worked out already.
+    fn lay(&mut self, s: &MeshStamp, touched: &mut BTreeMap<(u32, u32), Rect>) {
+        let (most, flow) = self.brush.strength(s.pressure);
+        for &(x, y, c) in &s.pixels {
+            let tile = (x / TILE, y / TILE);
+            let sheet = self
+                .sheet
+                .entry(tile)
+                .or_insert_with(|| vec![0.0; (TILE * TILE) as usize]);
+            let a = &mut sheet[within_tile(x, y)];
+            *a = built(self.brush.build, *a, c, most, flow);
+            let r = Rect::new(x, y, 1, 1);
+            touched
+                .entry(tile)
+                .and_modify(|t| *t = t.union(r))
+                .or_insert(r);
+        }
     }
 
     /// The coverage of the pixels of `r`, which lies inside one tile.
@@ -378,9 +431,7 @@ impl BrushStroke {
         if size <= 0.0 {
             return;
         }
-        let on = |by: bool, v: f32| if by { v * p } else { v };
-        let most = on(self.brush.pressure.opacity, self.brush.opacity);
-        let flow = on(self.brush.pressure.flow, self.brush.flow);
+        let (most, flow) = self.brush.strength(p);
         // A picture reaches its corners, a round tip its rim.
         let reach = if self.tip.is_empty() {
             size * 0.5 + 1.0
@@ -427,11 +478,7 @@ impl BrushStroke {
                             continue;
                         }
                         let a = &mut sheet[within_tile(px, py)];
-                        let was = *a;
-                        *a = match brush.build {
-                            Build::Flow => was.max(was + (most - was) * c * flow),
-                            Build::Greatest => was.max(c * most * flow),
-                        };
+                        *a = built(brush.build, *a, c, most, flow);
                     }
                 }
                 touched
@@ -450,6 +497,14 @@ impl BrushStroke {
         }
         let i = self.tip.iter().rposition(|l| l.wide.max(l.high) >= size);
         Some(i.unwrap_or(0))
+    }
+}
+
+/// What a pixel's coverage `was` is once a stamp covers `c` of it.
+fn built(build: Build, was: f32, c: f32, most: f32, flow: f32) -> f32 {
+    match build {
+        Build::Flow => was.max(was + (most - was) * c * flow),
+        Build::Greatest => was.max(c * most * flow),
     }
 }
 

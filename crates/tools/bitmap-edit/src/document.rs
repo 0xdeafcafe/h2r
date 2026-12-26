@@ -548,6 +548,21 @@ impl Document {
             .unwrap_or_default()
     }
 
+    /// As [`Document::composite`], but a clear pixel has the colour the lowest
+    /// layer shown has there, where the composite has none. For a texture
+    /// whose alpha is a mask of its own: the game shows what is under a 0.
+    pub fn composite_kept(&self) -> Vec<u8> {
+        let mut out = self.composite();
+        if let Some(c) = lowest(&self.state.nodes) {
+            for (o, p) in out.chunks_exact_mut(4).zip(c.to_rgba().chunks_exact(4)) {
+                if o[3] == 0 {
+                    o[..3].copy_from_slice(&p[..3]);
+                }
+            }
+        }
+        out
+    }
+
     /// The colour the picture shows at a pixel.
     pub fn pick(&self, x: u32, y: u32) -> Option<[u8; 4]> {
         let (_, px) = self.composite_rect(Rect::new(x, y, 1, 1));
@@ -1034,6 +1049,14 @@ impl Document {
         })?;
         Ok(done.unwrap_or(0))
     }
+}
+
+/// The pixels of the lowest layer shown.
+fn lowest(nodes: &[Arc<Node>]) -> Option<&Canvas> {
+    nodes
+        .iter()
+        .filter(|n| n.visible && n.opacity > 0.0)
+        .find_map(|n| n.canvas().or_else(|| lowest(n.children())))
 }
 
 /// Calls `f` for every layer, bottom first, a group before what it holds.

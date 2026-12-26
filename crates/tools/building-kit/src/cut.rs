@@ -9,6 +9,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Serialize;
+
 use crate::geom::{self, EMPTY, Vec2, Vec3, cross, dot, length, scale, sub};
 use crate::pieces::Skipped;
 use crate::structure::{MaterialKind, Part, Structure};
@@ -289,6 +291,33 @@ pub(crate) struct Cut {
     pub step: Vec<bool>,
     /// Per triangle: part of a glowing strip.
     pub strip: Vec<bool>,
+    pub joined: Joined,
+    pub tees: Tees,
+}
+
+/// Patches joined back to a neighbour after the cut.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Joined {
+    /// Steps to their flights.
+    pub steps: usize,
+    /// Backs of niches to their walls.
+    pub niches: usize,
+    /// Patches too small to use.
+    pub small: usize,
+}
+
+/// T-junctions: where one face's edge runs along part of another's without
+/// the same corners. The level is whole there and its triangles do not say
+/// so.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Tees {
+    /// Pairs of edges.
+    pub edges: usize,
+    pub length: f32,
+    /// Pairs of fragments that only a T-junction cuts apart: no valley, no
+    /// change of material and no room opening between them.
+    pub cuts: usize,
+    pub cut_length: f32,
 }
 
 pub(crate) fn cut(soup: &Soup, s: &Settings) -> Cut {
@@ -312,19 +341,25 @@ pub(crate) fn cut(soup: &Soup, s: &Settings) -> Cut {
         }
     }
     let strip = strips(soup);
-    let step = flights(soup, &mut sets, s);
-    niches(soup, &mut sets, s);
-    patches(soup, &mut sets, s);
+    let (step, steps) = flights(soup, &mut sets, s);
+    let joined = Joined {
+        steps,
+        niches: niches(soup, &mut sets, s),
+        small: patches(soup, &mut sets, s),
+    };
 
     let mut number: BTreeMap<u32, u32> = BTreeMap::new();
-    let owner = (0..n as u32)
+    let owner: Vec<u32> = (0..n as u32)
         .map(|t| {
             let next = number.len() as u32;
             *number.entry(sets.of(t)).or_insert(next)
         })
         .collect();
+    let tees = tees(soup, &owner, s);
     Cut {
         owner,
+        joined,
+        tees,
         count: number.len(),
         step,
         strip,
@@ -390,8 +425,8 @@ fn strips(soup: &Soup) -> Vec<bool> {
 }
 
 /// Joins each flight of steps, cut to single steps by the valleys between
-/// them, and says which triangles are in one.
-fn flights(soup: &Soup, sets: &mut Sets, s: &Settings) -> Vec<bool> {
+/// them. Says which triangles are in one, and how many steps joined.
+fn flights(soup: &Soup, sets: &mut Sets, s: &Settings) -> (Vec<bool>, usize) {
     let shapes = shapes(soup, sets);
     let is_step = |r: u32| {
         let (shape, tri) = (&shapes[r as usize], &soup.tris[r as usize]);
@@ -428,16 +463,19 @@ fn flights(soup: &Soup, sets: &mut Sets, s: &Settings) -> Vec<bool> {
         found.entry(flights.of(r)).or_default().push(r);
     }
     let mut whole: BTreeSet<u32> = BTreeSet::new();
+    let mut joined = 0;
     for flight in found.values().filter(|f| f.len() >= s.steps) {
         let mut name = flight[0];
         for &r in flight {
             name = sets.join(name, r);
         }
         whole.insert(name);
+        joined += flight.len() - 1;
     }
-    (0..soup.tris.len() as u32)
+    let step = (0..soup.tris.len() as u32)
         .map(|t| whole.contains(&sets.of(t)))
-        .collect()
+        .collect();
+    (step, joined)
 }
 
 /// Per set, the sets of the same room it touches and how much edge they
@@ -463,8 +501,9 @@ fn neighbours(soup: &Soup, sets: &mut Sets) -> (Vec<BTreeMap<u32, f32>>, Vec<f32
     (near, rim)
 }
 
-/// Joins an upright patch to the wall that surrounds it.
-fn niches(soup: &Soup, sets: &mut Sets, s: &Settings) {
+/// Joins an upright patch to the wall that surrounds it, and counts them.
+fn niches(soup: &Soup, sets: &mut Sets, s: &Settings) -> usize {
+    let mut joined = 0;
     let shapes = shapes(soup, sets);
     let (near, rim) = neighbours(soup, sets);
     for (r, near) in near.iter().enumerate() {
@@ -481,14 +520,17 @@ fn niches(soup: &Soup, sets: &mut Sets, s: &Settings) {
         });
         if let Some((&o, _)) = wall {
             sets.join(r as u32, o);
+            joined += 1;
         }
     }
+    joined
 }
 
 /// Joins every patch too small to use, the smallest first, to the
 /// neighbour of its own room it shares the most edge with: stone to stone
-/// before stone to rock.
-fn patches(soup: &Soup, sets: &mut Sets, s: &Settings) {
+/// before stone to rock. Counts them.
+fn patches(soup: &Soup, sets: &mut Sets, s: &Settings) -> usize {
+    let mut joined = 0;
     let mut shapes = shapes(soup, sets);
     let (mut near, _) = neighbours(soup, sets);
     let mut queue: BTreeSet<(u32, u32)> = shapes
@@ -507,6 +549,7 @@ fn patches(soup: &Soup, sets: &mut Sets, s: &Settings) {
             .map(|(&o, &shared)| (shapes[o as usize].is_natural() == natural, shared, o))
             .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(b.2.cmp(&a.2)));
         let Some((_, _, o)) = best else { continue };
+        joined += 1;
         let keep = sets.join(r, o);
         let gone = if keep == r { o } else { r };
         let shape = shapes[gone as usize];
@@ -521,5 +564,104 @@ fn patches(soup: &Soup, sets: &mut Sets, s: &Settings) {
         if shapes[keep as usize].is_small(s) {
             queue.insert((shapes[keep as usize].area.to_bits(), keep));
         }
+    }
+    joined
+}
+
+/// How far a corner may lie off an edge and be on it, and the shortest
+/// stretch two edges must run together.
+const ON_EDGE: f32 = 0.005;
+const TOGETHER: f32 = 0.02;
+
+/// Counts the T-junctions: of the edges with one face, those of one room
+/// that lie on the same line and overlap. One of the two then has a corner
+/// inside the other, which is what is looked for.
+fn tees(soup: &Soup, owner: &[u32], s: &Settings) -> Tees {
+    let cell = |p: Vec3| p.map(|x| x.floor() as i32);
+    let face = |e: u32| soup.on(e)[0];
+    let part = |e: u32| soup.tris[face(e) as usize].part;
+    let lonely: Vec<u32> = (0..soup.edges.len() as u32)
+        .filter(|&e| soup.on(e).len() == 1 && matches!(part(e), Part::Room(_)))
+        .collect();
+    let mut from: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &e in &lonely {
+        for v in soup.edges[e as usize].ends {
+            from.entry(v).or_default().push(e);
+        }
+    }
+    let mut corners: BTreeMap<[i32; 3], Vec<u32>> = BTreeMap::new();
+    for &v in from.keys() {
+        let at = cell(soup.positions[v as usize]);
+        corners.entry(at).or_default().push(v);
+    }
+
+    let mut pairs: BTreeMap<(u32, u32), f32> = BTreeMap::new();
+    for &e in &lonely {
+        let edge = &soup.edges[e as usize];
+        let [a, b] = edge.ends.map(|v| soup.positions[v as usize]);
+        let (d, long) = (sub(b, a), edge.length);
+        let way = scale(d, 1.0 / long);
+        // How far along the edge a point is, and how far off its line.
+        let place = |p: Vec3| {
+            let t = dot(sub(p, a), way);
+            (t, length(sub(p, geom::add(a, scale(way, t)))))
+        };
+        // The cells it runs through, a unit of it at a time.
+        let mut cells: BTreeSet<[i32; 3]> = BTreeSet::new();
+        let runs = (long.ceil() as usize).max(1);
+        for k in 0..runs {
+            let mut near = EMPTY;
+            for f in [k, k + 1] {
+                let p = geom::add(a, scale(d, f as f32 / runs as f32));
+                geom::grow(&mut near, p.map(|x| x - ON_EDGE));
+                geom::grow(&mut near, p.map(|x| x + ON_EDGE));
+            }
+            let (low, high) = (cell(near[0]), cell(near[1]));
+            for x in low[0]..=high[0] {
+                for y in low[1]..=high[1] {
+                    for z in low[2]..=high[2] {
+                        cells.insert([x, y, z]);
+                    }
+                }
+            }
+        }
+        for &v in cells.iter().filter_map(|c| corners.get(c)).flatten() {
+            let (t, off) = place(soup.positions[v as usize]);
+            if off > ON_EDGE || t <= ON_EDGE || t >= long - ON_EDGE {
+                continue;
+            }
+            for &f in &from[&v] {
+                let ends = soup.edges[f as usize].ends;
+                let other = if ends[0] == v { ends[1] } else { ends[0] };
+                let (u, off) = place(soup.positions[other as usize]);
+                let together = t.max(u).min(long) - t.min(u).max(0.0);
+                if f != e && off <= ON_EDGE && together > TOGETHER && part(f) == part(e) {
+                    pairs.insert((e.min(f), e.max(f)), together);
+                }
+            }
+        }
+    }
+
+    let mut cuts: BTreeMap<(u32, u32), f32> = BTreeMap::new();
+    for (&(e, f), &together) in &pairs {
+        let (f, g) = (face(e), face(f));
+        let (a, b) = (&soup.tris[f as usize], &soup.tris[g as usize]);
+        let sum = b.v.iter().fold([0.0; 3], |sum, &v| {
+            geom::add(sum, soup.positions[v as usize])
+        });
+        let middle = scale(sum, 1.0 / 3.0);
+        let rise = dot(a.normal, sub(middle, soup.positions[a.v[0] as usize]));
+        let one = a.material == b.material
+            && (dot(a.normal, b.normal) >= s.crease_cos || rise <= ON_EDGE);
+        let (x, y) = (owner[f as usize], owner[g as usize]);
+        if one && x != y {
+            *cuts.entry((x.min(y), x.max(y))).or_insert(0.0) += together;
+        }
+    }
+    Tees {
+        edges: pairs.len(),
+        length: pairs.values().sum(),
+        cuts: cuts.len(),
+        cut_length: cuts.values().sum(),
     }
 }

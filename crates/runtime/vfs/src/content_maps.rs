@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use std::fs::File;
+use hostfs::File;
 use content::{
     BaseRef, Data, Library, MapId, Package,
     patch::{FileSource, Overlay, Source},
@@ -137,6 +137,18 @@ enum Reader {
     Mapped(memmap2::Mmap, HostFile, File),
 }
 
+/// The server copy mapped, where there is a file to map: the browser reads
+/// it through `hostfs`.
+fn map_server_copy(file: &File) -> Option<memmap2::Mmap> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::disc::map_read_only(file);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = file;
+        None
+    }
+}
+
 pub(crate) struct Served {
     map: ContentMap,
     reader: Reader,
@@ -205,7 +217,7 @@ impl Served {
                 if n == header.len()
                     && crate::map_override::matching_server_copy(&mut file, size, len, &header)
                 {
-                    if let Some(mapping) = crate::disc::map_read_only(&file) {
+                    if let Some(mapping) = map_server_copy(&file) {
                         served.reader = Reader::Mapped(mapping, HostFile { generation: None, path, offset: 0, len }, file);
                     } else {
                         served.reader = Reader::File(FileSource::new(file)?, HostFile { generation: None, path, offset: 0, len });
@@ -236,17 +248,18 @@ impl Served {
         self.map.package.id
     }
 
-    pub(crate) fn film_source(&self) -> Result<crate::FilmMapSource> {
-        let mut source = match &self.reader {
-            Reader::File(f, _) => crate::FilmMapSource::region(f.file().try_clone()?, 0),
-            Reader::Mapped(_, region, file) => crate::FilmMapSource::immutable_region(file.try_clone()?, 0, region.len),
-            Reader::Overlay { base, overlay } => crate::FilmMapSource::overlay(
-                crate::FilmMapSource::region(base.file.try_clone()?, base.offset),
-                base.len, overlay.clone(), self.id(),
-            ),
+    pub(crate) fn film_source(&self) -> Result<Option<crate::FilmMapSource>> {
+        use crate::FilmMapSource;
+        let source = match &self.reader {
+            Reader::File(f, _) => FilmMapSource::package_region(f.file(), 0, None)?,
+            Reader::Mapped(_, region, file) => FilmMapSource::package_region(file, 0, Some(region.len))?,
+            Reader::Overlay { base, overlay } => FilmMapSource::package_region(&base.file, base.offset, None)?
+                .map(|region| FilmMapSource::overlay(region, base.len, overlay.clone(), self.id())),
         };
-        source.alias = self.alias;
-        Ok(source)
+        Ok(source.map(|mut source| {
+            source.alias = self.alias;
+            source
+        }))
     }
 
     pub(crate) fn host_file(&self) -> Option<HostFile> {
