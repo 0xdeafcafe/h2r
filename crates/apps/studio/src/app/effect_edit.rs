@@ -3,18 +3,112 @@
 //! an [`effect_edit::EffectTag`], through `app::tag_record`, so a batch is
 //! one undo step and saves as any field edit does.
 
-use effect_edit::{Clip, EFFE, Edit, EffectTag, ItemId, Place, Reference, Template};
+use effect_edit::{
+    Carries, Clip, EFFE, Edit, EffectTag, ItemId, Place, Reference, Shape, Template,
+};
 use map::TagId;
 use serde_json::{Value, json};
+use tags::defs::{self, Defs, Record, Val};
+use tags::effects::function::Function;
+use tags::repo::{Body, LooseTag};
 
 use super::{App, fx, tag_api};
 
 /// What a paste puts in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Paste {
+pub enum Paste {
     /// What [`App::copy_effect_items`] took.
     Copied,
     Template(Template),
+}
+
+/// What the Effect screen does to an effect, or to a particle's own curves.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EffectAction {
+    /// Changes to an effect, one undo step; `run` names a drag.
+    Edit {
+        tag: TagId,
+        edits: Vec<Edit>,
+        run: Option<u64>,
+    },
+    Copy {
+        tag: TagId,
+        items: Vec<ItemId>,
+    },
+    Paste {
+        tag: TagId,
+        what: Paste,
+        at: Place,
+    },
+    /// A copy of items beside them, at the same times.
+    Duplicate {
+        tag: TagId,
+        items: Vec<ItemId>,
+    },
+    /// Everything in it comes from a template.
+    Start {
+        tag: TagId,
+        template: Template,
+    },
+    /// Everything in it comes from another effect of the map.
+    StartFrom {
+        tag: TagId,
+        from: TagId,
+    },
+    /// One of a particle's own curves ([`OWN_CURVES`]).
+    Curve {
+        tag: TagId,
+        field: &'static str,
+        shape: Shape,
+        run: Option<u64>,
+    },
+}
+
+/// The curves a particle tag (`prt3`) has of its own, over its life: the
+/// field in its definition, and where that is.
+pub const OWN_CURVES: [(&str, u32); 5] = [
+    ("color", 0x1c),
+    ("alpha", 0x2c),
+    ("size", 0x3c),
+    ("rotation", 0x4c),
+    ("frame", 0x5c),
+];
+
+/// What a particle's own curve `field` gives.
+pub fn own_carries(field: &str) -> Carries {
+    if field == "color" {
+        Carries::Colour
+    } else {
+        Carries::Number
+    }
+}
+
+/// The bytes of the function `field` of a decoded particle.
+fn own_function<'a>(particle: &'a mut Record, field: &str) -> Result<&'a mut Vec<u8>, String> {
+    match particle.get_mut(field) {
+        Some(Val::Struct(property)) => match property.get_mut("function") {
+            Some(Val::Data(bytes)) => Ok(bytes),
+            _ => Err(format!("the curve `{field}` has no bytes")),
+        },
+        _ => Err(format!("the particle has no curve `{field}`")),
+    }
+}
+
+/// `loose` with the function of its curve `field` written from `shape`.
+fn with_curve(loose: &LooseTag, field: &str, shape: &Shape) -> Result<LooseTag, String> {
+    let def = Defs::builtin()
+        .group(loose.key.group)
+        .ok_or("no layout for this group")?;
+    let Body::Tree(tree) = &loose.body else {
+        return Err("its bytes are part of another tag, so change that one instead".into());
+    };
+    let mut record = defs::decode(def, loose).map_err(|e| e.to_string())?;
+    let bytes = own_function(&mut record, field)?;
+    let was = Function::parse(bytes).map_err(|e| e.to_string())?;
+    let written = effect_edit::fit(shape, &was, own_carries(field)).map_err(|e| e.to_string())?;
+    *bytes = written.function.to_bytes();
+    defs::encode_as(def, loose.key.clone(), &record, tree.region, tree.format)
+        .map_err(|e| e.to_string())
 }
 
 /// One edit's words, or how many there are.
@@ -134,6 +228,107 @@ impl App {
             .map_err(|e| e.to_string())?;
             Ok((effect.write().map_err(|e| e.to_string())?, items))
         })
+    }
+
+    /// Runs one of the Effect screen's commands. A refusal is an error in
+    /// the log, in a sentence.
+    pub(super) fn run_effect(&mut self, action: EffectAction) {
+        let (tag, made) = match action {
+            EffectAction::Edit { tag, edits, run } => (tag, self.edit_effect(tag, &edits, run)),
+            EffectAction::Copy { tag, items } => {
+                (tag, self.copy_effect_items(tag, &items).map(|_| Vec::new()))
+            }
+            EffectAction::Paste { tag, what, at } => (tag, self.paste_effect(tag, what, at)),
+            EffectAction::Duplicate { tag, items } => (tag, self.duplicate_effect(tag, &items)),
+            EffectAction::Start { tag, template } => {
+                (tag, self.start_effect(tag, template).map(|()| Vec::new()))
+            }
+            EffectAction::StartFrom { tag, from } => {
+                (tag, self.start_effect_from(tag, from).map(|()| Vec::new()))
+            }
+            EffectAction::Curve {
+                tag,
+                field,
+                shape,
+                run,
+            } => (
+                tag,
+                self.edit_own_curve(tag, field, &shape, run)
+                    .map(|()| Vec::new()),
+            ),
+        };
+        match made {
+            Ok(items) if !items.is_empty() => self.effect_made = Some((tag, items)),
+            Ok(_) => {}
+            Err(why) => self.error(why),
+        }
+    }
+
+    /// Writes the particle `tag`'s own curve `field`, one undo step or one
+    /// drag's.
+    pub(crate) fn edit_own_curve(
+        &mut self,
+        tag: TagId,
+        field: &str,
+        shape: &Shape,
+        run: Option<u64>,
+    ) -> Result<(), String> {
+        let label = format!("change the particle's {field}");
+        self.edit_loose(tag, label, run, |loose| {
+            Ok((with_curve(&loose, field, shape)?, ()))
+        })
+    }
+
+    /// Copies items of the effect `tag` beside themselves, one undo step,
+    /// and leaves what was copied last as it is.
+    pub(crate) fn duplicate_effect(
+        &mut self,
+        tag: TagId,
+        items: &[ItemId],
+    ) -> Result<Vec<ItemId>, String> {
+        let effect = self.effect(tag)?;
+        let clip = effect.copy(items).map_err(|e| e.to_string())?;
+        let line = effect
+            .timeline(&|r| self.effect_lasts(r))
+            .map_err(|e| e.to_string())?;
+        let first = line
+            .items
+            .iter()
+            .filter(|i| items.contains(&i.id))
+            .map(|i| i.start)
+            .min_by(f64::total_cmp)
+            .ok_or("no item was given")?;
+        self.edit_loose(tag, "duplicate".to_owned(), None, |loose| {
+            let mut effect = EffectTag::open(loose).map_err(|e| e.to_string())?;
+            let items = effect
+                .paste(&clip, Place::Time(first))
+                .map_err(|e| e.to_string())?;
+            Ok((effect.write().map_err(|e| e.to_string())?, items))
+        })
+    }
+
+    /// Makes the effect `tag` over from the effect `from` of the same map.
+    pub(crate) fn start_effect_from(&mut self, tag: TagId, from: TagId) -> Result<(), String> {
+        self.is_effect(tag)?;
+        self.is_effect(from)?;
+        let body = self.loose_tag(from)?.body;
+        if matches!(body, Body::Alias { .. }) {
+            return Err("that effect's bytes are part of another one: start from that".into());
+        }
+        self.edit_loose(
+            tag,
+            "start again from another effect".to_owned(),
+            None,
+            |loose| {
+                Ok((
+                    LooseTag {
+                        key: loose.key,
+                        body,
+                    },
+                    (),
+                ))
+            },
+        )
     }
 
     /// Makes the effect `tag` over from a template: everything in it goes.

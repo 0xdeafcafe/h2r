@@ -8,8 +8,9 @@
 //! capabilities; the same options (name, type, range, default, in order),
 //! so the record's option bits read the same; the same enums by name and
 //! variant names; the same slots per scope (name and type, in order); the
-//! same Forge labels; and the same palette names, which grants index.
-//! What may change freely: handlers, functions, constant tables, messages,
+//! same palette names, which grants index; and every Forge label the old one
+//! names, declared alike, wherever it stands in the table.
+//! What may change freely: further Forge labels, handlers, functions, constant tables, messages,
 //! tags, the script's name and version, option labels and descriptions,
 //! and a slot's initial value (a running slot keeps its value; the new
 //! initial value applies to rows the script has not written yet, such as a
@@ -20,13 +21,13 @@
 //! tag-table index, and those tables may change. Each is moved to the
 //! same string or tag in the new tables, or to the slot's new initial
 //! value (`none` for a tag) when the new blob lacks it. Queued calls are
-//! carried the same way. The VM's hook is [`crate::Vm::swap_program`].
+//! carried the same way, and so is the label of a team's spawn rule. The VM's hook is [`crate::Vm::swap_program`].
 
 use std::fmt;
 
 use crate::ir::{Ir, Scope};
 use crate::ty::{NONE, Ty};
-use crate::vm::RulesExt;
+use crate::vm::{RulesExt, Spawns};
 use crate::{Refusal, caps};
 
 /// One way the new blob's state shape differs from the old one's.
@@ -50,8 +51,9 @@ pub enum Reason {
     SlotCount { scope: &'static str, old: usize, new: usize },
     /// The slot at this position of its scope differs in name or type.
     Slot { scope: &'static str, name: String },
-    /// The Forge label table differs.
-    Labels,
+    /// The new script names no such Forge label, or declares it another way.
+    /// The state may name it.
+    Label { text: String },
     /// The palette names differ (grants index them).
     Palettes,
     /// The script scores another way (a `uses` line or its handlers).
@@ -82,7 +84,7 @@ impl fmt::Display for Reason {
                 write!(f, "the script has {new} {scope} variables, not {old}")
             }
             Reason::Slot { scope, name } => write!(f, "{scope} variable {name} changed"),
-            Reason::Labels => f.write_str("the Forge labels the script names changed"),
+            Reason::Label { text } => write!(f, "Forge label {text} is gone or changed"),
             Reason::Palettes => f.write_str("the palettes the script declares changed"),
             Reason::Uses => f.write_str("the script scores another way (uses)"),
             Reason::Settings => f.write_str("the record settings the script sets changed"),
@@ -188,8 +190,8 @@ pub fn compatible(old: &Ir, new: &Ir) -> Result<(), Vec<Reason>> {
             }
         }
     }
-    if old.labels != new.labels {
-        out.push(Reason::Labels);
+    for l in old.labels.iter().filter(|l| !new.labels.contains(l)) {
+        out.push(Reason::Label { text: l.text.clone() });
     }
     let palettes = |ir: &Ir| -> Vec<String> {
         ir.palettes.iter().map(|p| string(ir, p.name).to_string()).collect()
@@ -218,11 +220,17 @@ fn moved(old: &Ir, new: &Ir, ty: Ty, v: i32, fallback: i32) -> i32 {
             let paths = |ir: &Ir| -> Vec<String> { ir.tags.iter().map(|t| t.path.clone()).collect() };
             find(&paths(old), &paths(new))
         }
+        Ty::Label => usize::try_from(v)
+            .ok()
+            .and_then(|i| old.labels.get(i))
+            .and_then(|l| new.labels.iter().position(|n| n == l))
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(v),
         _ => v,
     }
 }
 
-/// Moves the values in `ext` that index `old`'s string and tag tables to
+/// Moves the values in `ext` that index `old`'s string, tag and label tables to
 /// `new`'s (module doc). Call only when [`compatible`] said yes: the slot
 /// layout is then the same.
 pub fn carry(old: &Ir, new: &Ir, ext: &mut RulesExt) {
@@ -259,6 +267,13 @@ pub fn carry(old: &Ir, new: &Ir, ext: &mut RulesExt) {
         .music
         .and_then(|t| u16::try_from(moved(old, new, Ty::Tag, i32::from(t), NONE)).ok())
         .filter(|&t| new.tags.get(usize::from(t)).is_some_and(|t| t.group == crate::ir::TagGroup::Music));
+    for rule in ext.spawns.iter_mut().flatten() {
+        if let Spawns::Areas { label, .. } = rule
+            && let Ok(l) = u16::try_from(moved(old, new, Ty::Label, i32::from(*label), NONE))
+        {
+            *label = l;
+        }
+    }
     let api = new.header.api_version;
     for q in &mut ext.queue {
         let Some(entry) = caps::entry(q.entry, api) else {

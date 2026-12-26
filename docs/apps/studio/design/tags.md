@@ -1,9 +1,10 @@
 # Tags
 
-Status: Partly built. The preview has no **Drive**, **Fire** or **Damage**:
-they need a place in the running game to try a tag in. The tag document: a
-form with one value column, its search, its bytes, and the panes beside it.
-Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
+Status: Partly built. **Put in the package** and renaming a name everywhere are
+still to come. The tag document: a form with one value column, its search, its
+bytes, the panes beside it, and its **Drive**, **Fire** and **Damage** in the
+running game.
+Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
 ```text
@@ -72,8 +73,47 @@ alone, and the grey words after the field say what it is everywhere else.
 | Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
-**Turret** and the like stand over the preview when the model takes parts. A
-click in the picture drives or fires. Escape gives the pointer back.
+**Turret** and the like stand over the preview when the model takes parts.
+
+## Trying it in the game
+
+**Try it** puts the tag in the open level, in ick's own game, with you beside
+it. The pane shows the game's picture. A click in it gives the game the keys,
+the mouse and the controller; Escape gives them back.
+
+| Tab | Kinds | Try it | While it is tried |
+|---|---|---|---|
+| Drive | vehicle | You sit in the driver's seat | **Upright**, **Ramp**, **Slope**, **Drop**, the seat |
+| Fire | weapon, projectile, effect | You hold it, or the first weapon that fires it | Boards 5, 10, 20 and 30 units off, the weapon |
+| Damage | model, vehicle, biped, crate | One stands before you | The weapon |
+
+**Start over** makes a new one at the start. **Stop** puts everything back.
+
+Damage starts with ick's own picture and a list of the parts: a click on a
+part hurts it until its next state shows, **Destroy it** leaves nothing, and
+**Mend it** makes it new
+([model.damage.hit](../model-tab.md#hitting-it)). It needs no game.
+
+```text
+ y                 +-----+          a ramp at 30 degrees, open at its end
+ |    start        |ramp>|
+ +--x  o>    | |  | |    | |        boards, when something is fired
+             +---------+-------+
+             | slope > | deck  |    15 degrees up to a drop of 4 units
+             +---------+-------+
+```
+
+| Question | Answer |
+|---|---|
+| Where | On live instances (`world.instance.set`) in clear air over the level, near where the World looks, else over a player start. The [content stage](../content-stage.md) is another map: it has not the edited tag, and loading it would drop the level |
+| No room, or a game whose instances hold nothing up | On the ground where the World looks. **Ramp** and **Slope** are off, and **Drop** lets go from 5 units up |
+| An edit | Reaches the thing as it is typed. A field read only when an object is made makes it again where it is, 0.4 s after the last key, and you get back in |
+| What comes back at the end | The player's place, what they held, Edit or Play, the World's camera and its picture. What was made is deleted |
+| What does not | The level's own time: while a tag is tried the simulation runs, so its actors and vehicles carry on. The tag's edits stay |
+| What ends it | **Stop**, another page or tab for half a second, **Edit**, or the level loading again |
+| The [subject](../live-editors.md#the-subject) | Does not stand meanwhile |
+
+One call is out at a time (`play::try_it::Step`), in the order it lists.
 
 ## Bytes
 
@@ -107,4 +147,5 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 | Search | `tag.find`, `tag.search`, `library.list` |
 | Names | `string_id.list`, `string_id.uses`, `string_id.rename`, `string_id.merge` |
 | Beside it | `tag.changes`, `tag.uses`, `tag.refs`, `tag.checkpoint.list`, `tag.checkpoint.restore`, `game.preview` |
+| In the game | `preview.try`, `preview.do`, `preview.stop`, `preview.state`, `model.damage.hit` |
 | Bytes | `tag.bytes`, `edit.raw.append` |

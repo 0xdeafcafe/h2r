@@ -120,6 +120,7 @@ impl App {
         self.level_file = LevelFile::default();
         self.lighting_tool.coming.clear();
         self.lighting_tool.in_play = Default::default();
+        self.forget_brought();
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
         if !self.level_goes_to_package() {
@@ -127,6 +128,7 @@ impl App {
         }
         if let Some(map) = self.session.map_name().map(str::to_owned) {
             self.expect_package_lights(&map);
+            self.expect_package_takes(&map);
         }
         self.open_level_item();
         self.open_plants_item();

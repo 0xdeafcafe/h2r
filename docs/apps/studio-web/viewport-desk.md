@@ -111,8 +111,9 @@ What each waits for:
 | the shell's rows | the title, the menus, the toolbar, the document tabs and the panes at the foot (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,window_panes,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s |
 | keys | the browser's `Studio::keys` runs the level's rows of `shortcuts::TABLE`; the nudge keys, copy and paste and the rest are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| World | the screen itself (`ui/screens/world`, which has the `Hand` trait and no tool yet); each pane needs its document (the outliner and the inspector read `TagDoc`, the library reads packages) |
-| Tag | `TagDoc` reads files and starts threads; the browser has `h2_web::doc::WebDoc`. The two need one trait, or `TagDoc` in a crate without a host (slice 2 of [web-editor.md](web-editor.md#slices)) |
+| World | the screen itself (`ui/screens/world`): its `Hand` tools name the native `App`'s water, palettes and level tabs, and each pane needs its document (the outliner and Properties read `TagDoc`, the Library reads files and packages) |
+| the squads tool | `App::frame_selection` (`app/editing.rs`) frames the squad in hand in the native build alone: `encounter_in_hand` and `run_encounter` are the native `App`'s. They edit the scenario, which the browser has, so they belong in both |
+| Tag | the screen itself (`ui/screens/tag`). `TagDoc` reads files and starts threads; the browser has `h2_web::doc::WebDoc`. The two need one trait, or `TagDoc` in a crate without a host (slice 2 of [web-editor.md](web-editor.md#slices)) |
 | saving a level | the copy is written from the tag document's patches; the `Session`'s changes have no way to the worker |
 
 ### In a screen

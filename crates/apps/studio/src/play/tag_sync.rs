@@ -1098,6 +1098,7 @@ impl super::Play {
         publish_held(app);
         // What the game does not show of its own after the writes it took.
         self.subject_follow(app, &written);
+        self.try_follow(app, &written, std::time::Instant::now());
         self.subject_update(app);
     }
 }

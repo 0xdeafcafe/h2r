@@ -932,11 +932,11 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 
 | Method | Does |
 |---|---|
-| `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted}`), null where the level has no sheet; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`; the tool in hand. `offers` adds the level's materials by the names Paint takes |
+| `terrain.state {offers?}` | `ground` (`{at, blocks, size, of, z, water, layers, steps, last, holes, cannot_climb, counted}`), null where the level has no sheet; `opening` and `running`, how far a file, weather or new ground is; `problem`, `game_refused`; the tool in hand. `offers` adds what a ground can be made of (`{material, title, kind, from}`, `from` the level it is of) by the names Paint takes |
 | `terrain.at {at, radius?}` | `z`, `normal`, `slope` in degrees, `layer`, and the `shape` within `radius` (6) |
 | `terrain.new {at?, blocks?, z?, replace?}` | lays a level sheet: `at` the lattice cell of its south-west block, a block 32 units. With nothing given it goes under all of the level. `replace` throws an old sheet away, which Undo does not bring back |
 | `terrain.do {ops, name?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame |
-| `terrain.look {look}` | `grass_and_rock`, `sand`, `snow` or `forerunner_floor` from the level's own materials; `missing` is what it would use as well |
+| `terrain.look {look}` | `grass_and_rock`, `island`, `sand`, `desert`, `snow` or `forerunner_floor`, of the ground and cliffs the disc's levels have ([ground.md](../ground.md#what-it-is-made-of)); `missing` is what it would use as well |
 | `terrain.undo {redo?}`, `terrain.stop {}` | takes a step back or does it again; ends weather or new ground there, keeping what is done |
 | `terrain.tool {hand?, tool?, size?, strength?, soft?, layer?, things?, picked?}` | what the pointer holds and how it is set, for Ground or Paint. A refusal changes nothing |
 
@@ -961,7 +961,7 @@ No level open is `NO_DOCUMENT`. A change that does not read, or that the documen
 
 ### Palettes
 
-What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings what another map holds and waits with it (`place.waiting`, `place.settle`, `place.unbring`; [editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
+What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings in what another map holds ([editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
 
 ### Plan
 

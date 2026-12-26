@@ -176,7 +176,7 @@ fn a_palette_is_listed_a_page_at_a_time_with_how_each_is_placed() {
     assert_eq!((ids(&v["entries"]), &v["entries"][0]["route"]), (vec!["tag:weap:objects\\test\\blaster"], &json!("here")));
     let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "animals"}));
     assert_eq!((ids(&v["entries"]), &v["entries"][0]["route"]), (vec!["tag:crea:objects\\test\\deer"], &json!("bring")));
-    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "plants"}));
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "cover"}));
     assert_eq!((&v["entries"][0]["route"], &v["entries"][0]["reason"]), (&json!("bring"), &Value::Null), "{v}");
 
     // The counts follow what narrows the list.
@@ -242,4 +242,36 @@ fn a_piece_of_a_level_is_not_laid_by_a_brush() {
     let e = api.call(&mut app, m::PLACE_SCATTER, p).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     assert!(e.message.contains("Ground (One)"), "{}", e.message);
+}
+
+#[test]
+fn a_rock_is_laid_to_be_built_in_and_taken_up_again() {
+    let (t, mut api, mut app) = ready("palettes-rock");
+    let recipe = json!({
+        "key": "one-rock-0-4", "name": "Rock 1 (One)", "level": "one", "style": "human", "kind": "rock",
+        "ground": 0.0, "cut": [{"centre": [0.0, 0.0, 0.0], "size": [1.0, 1.0, 1.0]}],
+    });
+    let mut all = things();
+    all.entries.last_mut().unwrap().recipe = Some(serde_json::from_value(recipe).unwrap());
+    std::fs::write(t.path("data/studio/palettes.json"), serde_json::to_vec(&all).unwrap()).unwrap();
+    let p = json!({
+        "item": {"tag": "level:one:0:4"}, "ground": false, "count": 2, "spacing": 5,
+        "area": {"box": {"min": [0, 0, 0], "max": [20, 20, 1]}},
+    });
+    let e = api.call(&mut app, m::PLACE_SCATTER, p.clone()).unwrap_err();
+    assert!(e.code == code::REFUSED && e.message.contains("New map"), "{}", e.message);
+
+    let dir = t.path("data").join("maps").join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"kind":"multiplayer"}"#).unwrap();
+    app.open_package_for_test("yard");
+    let v = call(&mut api, &mut app, m::PLACE_SCATTER, p);
+    assert_eq!((&v["rocks"], &v["block"], &v["placed"]), (&json!(2), &json!("ground"), &json!([])), "{v}");
+    let v = call(&mut api, &mut app, m::PLACE_ROCKS, json!({}));
+    assert_eq!((v["waiting"].as_array().unwrap().len(), &v["refusal"]), (2, &Value::Null), "{v}");
+    // The invented map is no package of its own.
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_ROCKS, json!({"build": true}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_ROCKS, json!({"build": true, "clear": true}))), code::INVALID_PARAMS);
+    let v = call(&mut api, &mut app, m::PLACE_ROCKS, json!({"clear": true}));
+    assert_eq!((&v["taken"], &v["waiting"]), (&json!(2), &json!([])), "{v}");
 }

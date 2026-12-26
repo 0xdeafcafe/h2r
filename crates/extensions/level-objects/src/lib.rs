@@ -56,6 +56,7 @@ mod models;
 mod pass;
 pub mod plan;
 pub mod rasterizer_textures;
+mod read_ahead;
 mod seams;
 pub mod sky;
 mod states;
@@ -65,6 +66,7 @@ pub use layers::{LayerModels, view_token};
 pub use loading::*;
 pub use models::*;
 pub use pass::*;
+pub use read_ahead::{Reopen, merge_used_palettes};
 pub use seams::*;
 pub use states::*;
 

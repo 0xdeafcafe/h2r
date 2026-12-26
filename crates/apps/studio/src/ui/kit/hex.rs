@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn the_keys_move_the_caret_and_type_over_its_byte() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-        let mut h = Headless::new([1500.0, 1600.0], 1.0).unwrap();
+        let mut h = Headless::new([1500.0, 2200.0], 1.0).unwrap();
         let mut app = App::new();
         app.open_page("kit").unwrap();
         show_part(4);

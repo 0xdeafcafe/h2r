@@ -146,6 +146,8 @@ that uses it (`app::subject::spawn_tag`); with none, `refusal` says so.
 The subject is the tag in front, else the one selected in the Tags tool
 (`App::subject`); a new subject deletes the object of the old one
 (`world.object.delete`) before its own is made, so one object stands.
+While a tag is [tried in the game](design/tags.md#trying-it-in-the-game) no
+subject stands.
 
 So every kind has a game view even where Studio's renderer cannot draw
 it. For those kinds (effects, particles, decals, lens flares) the Game

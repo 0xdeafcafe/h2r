@@ -296,6 +296,9 @@ pub enum Request {
     Grip(GripOp),
     /// One scoped handoff, ability or list read from the World toolbar.
     Possession(u64),
+    /// A tag tried in the game, from its Preview pane or `preview.try`
+    /// (`play::try_it`).
+    Try(super::try_it::Op),
     /// The VR section (`game.vr`).
     Vr(super::vr::VrOp),
     /// The VR bench (`vr.bench.*`).
@@ -589,6 +592,8 @@ pub struct Bridge {
     /// and Objects (`play::engine::live`).
     pub engine_live: super::engine::live::Live,
     pub(crate) possession: super::possession::State,
+    /// The tag tried in the game (`play::try_it`).
+    pub trying: super::try_it::View,
     /// Inspect's pick, speed and step (`play::inspect`).
     pub inspect: super::inspect::Inspect,
     /// The Environment tool's A/B slots, set cache and light inspector
@@ -678,6 +683,7 @@ impl Default for Bridge {
             engine: Default::default(),
             engine_live: Default::default(),
             possession: Default::default(),
+            trying: Default::default(),
             inspect: Default::default(),
             light_tools: Default::default(),
             environment: Default::default(),

@@ -335,6 +335,12 @@ fn main() -> Result<()> {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
+    // The maps a killed Studio played from, each time: one is a few hundred
+    // megabytes. This one's go when `main` is left, after its game.
+    let _ = std::thread::Builder::new()
+        .name("tidy-temp".into())
+        .spawn(|| host_dirs::tidy::studio_temp(&std::env::temp_dir()));
+    let _scratch = studio::play::launch::ScratchGuard;
     let data = args
         .data
         .clone()

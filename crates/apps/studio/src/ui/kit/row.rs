@@ -12,7 +12,7 @@ use crate::theme;
 
 /// What a row's fill says: selected, in a pane that has the keyboard or
 /// one that has not.
-fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
+pub(super) fn row_fill(on: &Touch, selected: bool, focused: bool) -> [f32; 4] {
     match (selected, focused) {
         (true, true) => on.ease(t::SELECTED, theme::SELECT_HOVER, theme::SELECT_PRESS),
         (true, false) => t::SELECTED_IDLE,
@@ -308,7 +308,7 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     hit
 }
 
-fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
+pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::FIELD;
     let shown = theme::fit(ui, words, room);
     let at = if c.right { x + w - space::FIELD - ui.calc_text_size(&shown)[0] } else { x + space::FIELD };

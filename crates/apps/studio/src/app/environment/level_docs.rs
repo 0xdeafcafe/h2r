@@ -251,7 +251,7 @@ const NO_LEVEL: &str = "Open a level first: its sky and its water are its own";
 /// The documents are the open level's: read again when another opens, or when
 /// the package edits go to is another. What was not written yet is written
 /// where it came from.
-pub(super) fn follow(app: &mut App) -> Result<(), String> {
+pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
     let key = light_sets::map_of(app).filter(|_| app.session.is_open()).map(|map| Key {
         home: match app.opened_package() {
             Some(name) => Home::Map(name.to_owned()),

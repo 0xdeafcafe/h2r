@@ -820,6 +820,12 @@ pub mod method {
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
+    // A tag tried in the game (docs/apps/studio/design/tags.md, "Trying it
+    // in the game"; api/try_it.rs).
+    pub const PREVIEW_TRY: &str = "preview.try";
+    pub const PREVIEW_DO: &str = "preview.do";
+    pub const PREVIEW_STOP: &str = "preview.stop";
+    pub const PREVIEW_STATE: &str = "preview.state";
     pub const GAME_POGO: &str = "game.pogo";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
@@ -895,10 +901,8 @@ pub mod method {
     // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
     pub const PLACE_PLANTS: &str = "place.plants";
     pub const PLACE_UNPLANT: &str = "place.unplant";
-    // Strokes of another map's things (app/place_bring.rs).
-    pub const PLACE_WAITING: &str = "place.waiting";
-    pub const PLACE_SETTLE: &str = "place.settle";
-    pub const PLACE_UNBRING: &str = "place.unbring";
+    // A level's own rocks (app/rocks.rs; editor-scenario.md, "Rocks").
+    pub const PLACE_ROCKS: &str = "place.rocks";
     // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
     pub const PALETTES_LIST: &str = "palettes.list";
     pub const PALETTES_SIMILAR: &str = "palettes.similar";
