@@ -14,6 +14,9 @@
 //!   "player_responses[0].duration": 0.5
 //! ```
 //!
+//! A path ending `#data` is a data reference's payload, in hex, as an edit
+//! file's is.
+//!
 //! A tag reference names a tag by `<group>:<path>`, and the tag must be in
 //! the map by then: an item may name tags that the base has or that earlier
 //! items added. A tag path that is taken stops the build.
@@ -51,7 +54,7 @@ use tags::defs::{Record, Str, StructDef, Val, default_record, from_built, parse_
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::edit::{
-    BlockLine, change, check_block_line, def_of, field_of, parse_group_ref, text_of, write_back,
+    BlockLine, change, check_block_line, check_set_path, def_of, field_of, parse_group_ref, text_of, write_back,
     yaml_failure,
 };
 
@@ -150,7 +153,7 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
         check_block_line(def, b)?;
     }
     for (path, _) in sets(&file)? {
-        field_of(def, path)?;
+        check_set_path(def, path)?;
     }
     for b in &file.borrow {
         check_borrow(def, group, b)?;

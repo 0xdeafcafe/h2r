@@ -1805,6 +1805,7 @@ impl Api {
         play.update(app);
         app.poll_simulation();
         app.poll_bot_nav();
+        app.poll_light_probe();
         app.poll_ground();
         // The workspace's background extraction, as the window polls it
         // each frame.
