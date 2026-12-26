@@ -137,23 +137,57 @@ pub(crate) struct Bars {
     pub strip: bool,
 }
 
+/// A pane more than one screen has beside its document: Level, Library,
+/// Package. It is written once, in `ui::screens::shared`, and keeps its own
+/// state, so a scroll or a search stays from one document to the next.
+pub(crate) trait SharedPane {
+    /// Its id is its own: no screen has a pane of that name.
+    fn pane(&self) -> Pane;
+
+    /// Whether it stands beside `page`, which a [`Screen`] draws.
+    fn beside(&self, app: &App, page: Page) -> bool;
+
+    /// What its tab says after its name: "9", "2 to save".
+    fn note(&self, app: &App) -> Option<String> {
+        let _ = app;
+        None
+    }
+
+    /// Its content, under its title.
+    fn draw(&mut self, cx: &mut Cx<'_, '_>);
+}
+
 /// One screen of the window. Only the first three are asked of every one.
 /// Everything is drawn with `ui::kit`.
 pub(crate) trait Screen {
     /// Its key: its panes' sizes and places are kept under it.
     fn id(&self) -> &'static str;
 
-    /// Whether it draws `page`.
-    fn shows(&self, page: Page) -> bool;
+    /// Whether it draws `page`, with what is open in `app`.
+    fn shows(&self, app: &App, page: Page) -> bool;
 
     /// Its document, over the whole of `cx.room`.
     fn document(&mut self, cx: &mut Cx<'_, '_>);
 
     /// Its panes now, in the order of their tabs. One that has nothing to
-    /// do with what is open is left out.
+    /// do with what is open is left out. Those of a place come after the
+    /// [`SharedPane`]s there.
     fn panes(&self, app: &App) -> Vec<Pane> {
         let _ = app;
         Vec::new()
+    }
+
+    /// The pane in front at `place` until another is picked: the first one
+    /// there when `None`. It may name a [`SharedPane`].
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        let _ = place;
+        None
+    }
+
+    /// What the tab of its pane `id` says after its name: a count.
+    fn note(&self, app: &App, id: &str) -> Option<String> {
+        let _ = (app, id);
+        None
     }
 
     /// Pane `id`'s content, under its title.
@@ -195,6 +229,7 @@ pub(crate) trait Screen {
 #[derive(Default)]
 pub(crate) struct Shell {
     screens: Vec<Box<dyn Screen>>,
+    shared: Vec<Box<dyn SharedPane>>,
     /// The pane in front at each place of each screen.
     front: BTreeMap<(&'static str, Place), &'static str>,
 }
@@ -205,19 +240,25 @@ const FLAGS: WindowFlags = WindowFlags::NO_SCROLLBAR.union(WindowFlags::NO_SCROL
 
 impl Shell {
     pub(crate) fn new() -> Self {
-        Self { screens: super::screens::all(), front: BTreeMap::new() }
+        Self { screens: super::screens::all(), shared: super::screens::shared(), front: BTreeMap::new() }
     }
 
-    fn screen_of(&self, page: Page) -> Option<usize> {
-        self.screens.iter().position(|s| s.shows(page))
+    fn screen_of(&self, app: &App, page: Page) -> Option<usize> {
+        self.screens.iter().position(|s| s.shows(app, page))
+    }
+
+    /// Whether a [`Screen`] draws `page`, with its own panes round it.
+    pub(super) fn has(&self, app: &App, page: Page) -> bool {
+        self.screen_of(app, page).is_some()
     }
 
     fn draw(&mut self, n: usize, r: Rect, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Self { screens, front } = self;
+        let Self { screens, shared, front } = self;
         let screen = screens[n].as_mut();
         let id = screen.id();
-        let panes = screen.panes(cx.app);
+        let beside = shared.iter().filter(|p| p.beside(cx.app, cx.page)).map(|p| p.pane());
+        let panes: Vec<Pane> = beside.chain(screen.panes(cx.app)).collect();
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
 
@@ -225,7 +266,9 @@ impl Shell {
         let placed = places::place(rest, |place| panes.iter().find(|p| p.place == place).map(|p| p.size));
         for (place, area) in &placed.panes {
             let here: Vec<&Pane> = panes.iter().filter(|p| p.place == *place).collect();
-            let on = front.get(&(id, *place)).and_then(|f| here.iter().position(|p| p.id == *f)).unwrap_or(0);
+            let on = |id: &str| here.iter().position(|p| p.id == id);
+            let picked = front.get(&(id, *place)).and_then(|f| on(f));
+            let on = picked.or_else(|| screen.starts_on(*place).and_then(on)).unwrap_or(0);
             let shown = here[on];
             part(cx, &format!("{}###pane-{id}-{}", shown.words, shown.id), *area, |cx| {
                 let [w, h] = cx.room;
@@ -234,9 +277,20 @@ impl Shell {
                 title.show(cx.ui, w);
                 let tabs_h = if here.len() > 1 { size::FOOT_TAB } else { 0.0 };
                 cx.room = [w, (h - size::PANE_TITLE - tabs_h).max(1.0)];
-                touch::scroll(cx.ui, &format!("##pane-{}", shown.id), cx.room, || screen.pane(shown.id, cx));
+                touch::scroll(cx.ui, &format!("##pane-{}", shown.id), cx.room, || match shared.iter_mut().find(|p| p.pane().id == shown.id) {
+                    Some(pane) => pane.draw(cx),
+                    None => screen.pane(shown.id, cx),
+                });
                 if here.len() > 1 {
-                    let words: Vec<&str> = here.iter().map(|p| p.words).collect();
+                    let tab = |p: &&Pane| {
+                        let note = match shared.iter().find(|s| s.pane().id == p.id) {
+                            Some(pane) => pane.note(cx.app),
+                            None => screen.note(cx.app, p.id),
+                        };
+                        note.map_or_else(|| p.words.to_owned(), |note| format!("{} {note}", p.words))
+                    };
+                    let words: Vec<String> = here.iter().map(tab).collect();
+                    let words: Vec<&str> = words.iter().map(String::as_str).collect();
                     if let Some(to) = tabs::foot_tabs(cx.ui, &format!("{id}-{place:?}"), &words, on, w) {
                         front.insert((id, *place), here[to].id);
                     }
@@ -294,7 +348,7 @@ fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, body: impl FnOnce(&mut Cx<'_, 
 impl Studio {
     /// Draw `page` over `r` if a [`Screen`] has it. Whether one had.
     pub(super) fn screen(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: Page, r: Rect, actions: &mut Vec<Action>) -> bool {
-        let Some(n) = self.shell.screen_of(page) else { return false };
+        let Some(n) = self.shell.screen_of(app, page) else { return false };
         // The frame is off the window while it draws, so a screen can use
         // the rest of it.
         let mut shell = std::mem::take(&mut self.shell);

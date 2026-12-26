@@ -28,10 +28,12 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 | Method | Gives | Left out |
 |---|---|---|
 | `id` | the key its panes' places and sizes are kept under | needed |
-| `shows` | whether it draws a `Page` (`app/shell/view.rs`); one screen may draw several | needed |
+| `shows` | whether it draws a `Page` (`app/shell/view.rs`), with what is open; one screen may draw several | needed |
 | `document` | the middle, over all of `cx.room` | needed |
 | `panes` | a `Pane` for each: id, name, icon, place, starting size, keys. Those of one place share it as tabs, in this order | no panes |
 | `pane` | the content of the pane asked for, under its title | nothing drawn |
+| `starts_on` | the pane in front at a place until another is picked | the first there |
+| `note` | what a pane's tab says after its name: a count | the name alone |
 | `bars` | which of the next two it has | neither |
 | `tools` | the bar over the document: what can be done to it, left to right | not called |
 | `strip` | the upright bar at the document's left: the tools the pointer can take in hand | not called |
@@ -53,6 +55,23 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 
 The window's title, menus, toolbar (Back, Save, Undo, Play), document tabs and
 status bar are the shell's. A screen adds nothing to them but `status`.
+
+## Panes several screens have
+
+Level, Library and Package stand beside every document. Each is one
+`SharedPane` (`ui/shell/mod.rs`), listed in `shared()` in `ui/screens/mod.rs`,
+which keeps its own scroll and search from one document to the next.
+
+| Method | Gives |
+|---|---|
+| `pane` | its id, name, icon, place and size. No screen has a pane of the same id |
+| `beside` | whether it stands beside a page |
+| `note` | what its tab says after its name |
+| `draw` | its content, under its title |
+
+They come before the screen's own panes of the same place. A page with a
+screen has neither the old dock nor the old tag library beside it; the old
+drawer (Console, Problems, Jobs) still opens under it.
 
 ## Adding a screen
 
