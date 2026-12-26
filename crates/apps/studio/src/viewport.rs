@@ -789,8 +789,8 @@ impl ViewportView {
             self.cycle_next = true;
         }
         // The Path tool takes the pointer while it is in hand
-        // (viewport/path_tool.rs).
-        if self.placing_text.is_none() && path_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        // (viewport/path_tool.rs), except from a tool armed for one click.
+        if !self.tool_armed() && path_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         // The Water tool takes the pointer while it is in hand
