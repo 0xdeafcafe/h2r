@@ -47,6 +47,7 @@
 pub mod clankers;
 pub mod defaults;
 pub mod layout;
+pub mod map_variants;
 pub mod variant;
 
 pub use layout::{

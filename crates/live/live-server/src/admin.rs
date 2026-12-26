@@ -32,11 +32,13 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use live_proto::hopper::clankers::ClankerHoppers;
 use live_proto::hopper::defaults::{self, RETAIL_MAPS};
+use live_proto::hopper::map_variants::{EntryVariant, Table};
 use live_proto::hopper::variant::VariantRecord;
 use live_proto::hopper::{
     Descriptor, Entry, HALO_2_HOPPER_FILE, HOPPERS, Hopper, HopperError, HopperFile, HopperText,
     MAX_RECORDS, RECORD, Record, VARIANT_AT, check_descriptor, set_slot_entry,
 };
+use live_proto::maps::MapId;
 use live_proto::motd::Motd;
 use live_proto::sign;
 use live_proto::{
@@ -49,6 +51,7 @@ use sha2::{Digest, Sha256};
 
 use crate::app::{ApiError, Live, MAX_TITLE_FILE, invalid, not_found};
 use crate::dispatch::Subscriber;
+use crate::hopper_variants;
 use crate::model::State as ModelState;
 use crate::store::RecordedEvent;
 
@@ -96,7 +99,7 @@ fn json<T: Serialize>(status: StatusCode, body: &T) -> Response {
     (status, axum::Json(body)).into_response()
 }
 
-fn hopper_error(e: HopperError) -> ApiError {
+pub(crate) fn hopper_error(e: HopperError) -> ApiError {
     invalid(e.to_string())
 }
 
@@ -379,6 +382,18 @@ pub async fn publish(
     name: &str,
     bytes: &[u8],
 ) -> Result<PublishedFile, ApiError> {
+    publish_with(live, title, name, bytes, |_| None).await
+}
+
+/// [`publish`], with an event of the file's own written in the same append:
+/// `also` is given the file as published.
+pub(crate) async fn publish_with(
+    live: &Live,
+    title: TitleId,
+    name: &str,
+    bytes: &[u8],
+    also: impl FnOnce(&PublishedFile) -> Option<crate::store::NewEvent>,
+) -> Result<PublishedFile, ApiError> {
     if !valid_file_name(name) {
         return Err(invalid("file names are [A-Za-z0-9_.-]{1,64}"));
     }
@@ -401,8 +416,11 @@ pub async fn publish(
         types::TITLE_FILE_PUBLISHED,
         data,
     );
-    let recorded = live.store().append(vec![event], &[]).await?;
-    live.wait_applied(recorded[0].position).await?;
+    let mut events = vec![event];
+    events.extend(also(&meta));
+    let recorded = live.store().append(events, &[]).await?;
+    live.wait_applied(recorded.last().expect("one appended").position)
+        .await?;
     Ok(meta)
 }
 
@@ -529,6 +547,9 @@ pub struct RecordDoc {
     /// the record's variant is exactly, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builtin: Option<String>,
+    /// The Forge map variant the entry plays (hopper_variants.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_variant: Option<EntryVariant>,
 }
 
 /// A record's game variant: name, game-engine index, team play, and whether
@@ -654,7 +675,7 @@ fn record_builtin(file: &HopperFile, i: usize, j: usize) -> Option<String> {
     defaults::builtin_key(&v).map(String::from)
 }
 
-fn hoppers_doc(live: &Live, file: &HopperFile) -> ApiResult<HoppersDoc> {
+fn hoppers_doc(live: &Live, file: &HopperFile, table: &Table) -> ApiResult<HoppersDoc> {
     let hoppers = (0..HOPPERS)
         .map(|i| {
             let h = file.hopper(i).map_err(hopper_error)?;
@@ -685,6 +706,7 @@ fn hoppers_doc(live: &Live, file: &HopperFile) -> ApiResult<HoppersDoc> {
                             scripted,
                         }),
                         builtin: record_builtin(file, i, j),
+                        map_variant: table.get(&(i, j)).map(|id| live.entry_variant(id)),
                     })
                 })
                 .collect::<Result<Vec<_>, ApiError>>()?;
@@ -791,6 +813,20 @@ pub struct RecordPatch {
     /// variant and are ignored; `from` may not be given with it.
     #[serde(default)]
     pub variant: Option<String>,
+    /// The Forge map variant the entry plays, by the `MapId` of the map it
+    /// builds. Absent: the one of the slot the entry comes from (`from`);
+    /// `null`: none (`hopper_variants::patched`).
+    #[serde(default, deserialize_with = "given")]
+    pub map_variant: Option<Option<MapId>>,
+}
+
+/// A field that is present, `null` or not: `None` is left to the default.
+fn given<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 /// Applies a patch to the parsed file. Pure, so it is easy to test; the
@@ -1258,7 +1294,7 @@ pub async fn get_hopper(
 ) -> ApiResult<Response> {
     live.authorize_read(bearer(&headers))?;
     let title = title_id(&title)?;
-    let (_, bytes) = published_file(&live, title, HALO_2_HOPPER_FILE)
+    let (meta, bytes) = published_file(&live, title, HALO_2_HOPPER_FILE)
         .await
         .map_err(|e| {
             if e.code == ErrorCode::NotFound {
@@ -1275,7 +1311,8 @@ pub async fn get_hopper(
             "the published {HALO_2_HOPPER_FILE} does not parse ({e}); import a base image"
         ))
     })?;
-    Ok(json(StatusCode::OK, &hoppers_doc(&live, &file)?))
+    let table = live.entry_variants(title, &meta.sha256);
+    Ok(json(StatusCode::OK, &hoppers_doc(&live, &file, &table)?))
 }
 
 /// `GET /v1/hoppers/clankers`: which of Halo 2's served hoppers are
@@ -1321,7 +1358,7 @@ pub async fn put_hopper(
     require_admin(&live, &author)?;
     live.rate_limit(&author, lxm::TITLES_WRITE)?;
     let bytes = body_bytes(body)?;
-    let (_, current) = published_file(&live, title, HALO_2_HOPPER_FILE)
+    let (meta, current) = published_file(&live, title, HALO_2_HOPPER_FILE)
         .await
         .map_err(|e| {
             if e.code == ErrorCode::NotFound {
@@ -1345,9 +1382,20 @@ pub async fn put_hopper(
         |prefix| live.slot_script_ir(prefix),
         |id| live.map_census(id),
     )?;
+    let table = hopper_variants::patched(&live.entry_variants(title, &meta.sha256), &patch);
+    let edited: Vec<usize> = patch
+        .hoppers
+        .iter()
+        .filter(|h| !h.clear)
+        .map(|h| h.index)
+        .collect();
+    hopper_variants::check(&file, &edited, &table, |id| live.entry_variant(id))?;
     let built = file.build_checked().map_err(|e| invalid(e.to_string()))?;
-    let published = publish(&live, title, HALO_2_HOPPER_FILE, &built).await?;
-    let doc = hoppers_doc(&live, &file)?;
+    let published = publish_with(&live, title, HALO_2_HOPPER_FILE, &built, |file| {
+        live.variants_event(title, &file.sha256, &table)
+    })
+    .await?;
+    let doc = hoppers_doc(&live, &file, &table)?;
     Ok(json(
         StatusCode::OK,
         &serde_json::json!({
@@ -1592,6 +1640,7 @@ mod tests {
             from,
             from_hopper: None,
             variant: None,
+            map_variant: None,
         }
     }
 
@@ -2019,6 +2068,7 @@ mod tests {
                     dwords: r.dwords,
                     variant: None,
                     builtin: None,
+                    map_variant: None,
                 })
                 .collect(),
         };
@@ -2063,6 +2113,7 @@ mod tests {
             from: None,
             from_hopper: None,
             variant: Some(variant.into()),
+            map_variant: None,
         }
     }
 
@@ -2077,6 +2128,7 @@ mod tests {
             from: Some(j),
             from_hopper: None,
             variant: None,
+            map_variant: None,
         }
     }
 
