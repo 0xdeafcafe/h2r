@@ -406,7 +406,7 @@ The skies are each map's own. Presets of ick's 3D sky come later.
 
 The Level background draws a map's level by the game's renderer as the
 World viewport draws it: its BSPs' worlds (`NativeWorld`, Game
-lighting, `level_view::layers::world_layers`) and its sky
+lighting, `level_picture::layers::world_layers`) and its sky
 (`app::pose_level`), loaded off the UI thread (`GameStage::level_route`).
 The level is a frame of its own from the stage's camera carried into the
 level (`pose_level::level_view`): the stage's point under the
