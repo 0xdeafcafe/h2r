@@ -141,6 +141,7 @@ catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout: the fixed regions, as `layout.set` sets them), Panels ▸ (the side and drawer panels) |
 | Go | Command bar, Quick open, Home (Cmd+1), World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits, Inspect (Session, Rendering, Objects, VR) |
+| Tools | Component kit |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts |
 | Maps (bar) | Scenarios, New scenario..., Forge, Lightmaps. Forge and Lightmaps need an open scenario |
@@ -192,7 +193,7 @@ package or a file brings it in front of Home.
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
-| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
+| Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps, Component kit | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`, `kit` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | Textures | `textures` | `bench` with the bitmap list, canvas and inspector. The tab opens even with no scenario selected |
@@ -362,6 +363,7 @@ as one page of the strip, never as a window over the frame
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
 | New picture | `new-asset` | File > New > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
+| Component kit | `kit` | Tools > Component kit | none |
 
 - **One tab each.** Opening a tool that is open brings its tab forward.
   `shell.open {page: "<key>"}` and `shell.dialog {id: "<key>"}` open the

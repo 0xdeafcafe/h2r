@@ -53,6 +53,7 @@ impl Studio {
                 LinkPage::History => history::page(ui, app, &mut self.history, actions),
                 LinkPage::Clouds => clouds_editor::page(ui, app, &mut self.tags.clouds, gpu),
                 LinkPage::Shortcuts => interact::sheet_page(ui, app),
+                LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
                 LinkPage::NewPicture => new_asset::page(ui, app, &mut self.new_asset_ui, gpu),
                 LinkPage::GenerateLightmaps => light_dialog::page(ui, app),
                 _ => {}

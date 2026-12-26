@@ -909,7 +909,7 @@ fn paint(ui: &Ui, r: &Regions) {
     let dl = ui.get_window_draw_list();
     for (rect, c) in [
         (r.outline, theme::CANVAS),
-        (r.centre, theme::INPUT),
+        (r.centre, theme::WELL),
         (r.inspector, theme::CANVAS),
         (r.transport, theme::RAISED),
         (r.timeline, theme::CANVAS),
@@ -1183,7 +1183,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         let shown = tool.skim.filter(|&s| s != at);
         // While the pointer skims, the time is the skim's, in the accent.
         match shown {
-            Some(s) => ui.text_colored(theme::ACCENT, tl::time_in(s, d)),
+            Some(s) => ui.text_colored(theme::ACCENT_BRIGHT, tl::time_in(s, d)),
             None => ui.text(tl::time_in(at, d)),
         }
         let hint = match d {
@@ -1200,7 +1200,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         ui.set_item_tooltip(hint);
         if let Some((a, z)) = tool.view.range {
             ui.same_line_with_spacing(0.0, 14.0);
-            ui.text_colored(theme::ACCENT, format!("In {} \u{2013} Out {}", tl::time_in(a, d), tl::time_in(z, d)));
+            ui.text_colored(theme::ACCENT_BRIGHT, format!("In {} \u{2013} Out {}", tl::time_in(a, d), tl::time_in(z, d)));
             ui.set_item_tooltip("ick's play keeps to the in and out range (I and O set it at the playhead)");
             ui.same_line_with_spacing(0.0, 2.0);
             let clear = ToolItem::new(Mark::Font(icon::CLOSE), "doc-range-clear", "Clear in and out (X)");
