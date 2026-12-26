@@ -473,6 +473,22 @@ fn the_control_link_kinds_call_what_each_needs() {
 }
 
 #[test]
+fn ground_mode_resets_the_support_but_keeps_unused_words_and_padding() {
+    let mut w = World::new();
+    let mut l = link(0, 0);
+    l[4..].fill(0xa5a5_a5a5);
+    with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 1).await);
+    assert!(addrs(&w).is_empty());
+    let p = &l[4..];
+    let one = 1f32.to_bits();
+    assert_eq!(l[0], 1);
+    assert_eq!(&p[..9], &[0, 0, 0, NONE, 0xa5a5_a5a5, 0xa5a5_a5a5, 0xa5a5_a5a5, NONE, NONE]);
+    assert_eq!(&p[9..22], &[one, one, 0, 0, 0, one, 0, 0, 0, one, 0, 0, 0]);
+    assert_eq!(&p[22..29], &[NONE, NONE, 0xa500_ffff, 0, 0, one, 0]);
+    assert!(p[29..].iter().all(|&word| word == 0xa5a5_a5a5));
+}
+
+#[test]
 fn a_position_kind_releases_the_old_payload_and_takes_the_object_position() {
     // The object has no parent: its position is read from its body, not through the guest.
     const AT: [f32; 3] = [4.5, -1.25, 9.0];
@@ -485,18 +501,23 @@ fn a_position_kind_releases_the_old_payload_and_takes_the_object_position() {
     let o = w.object(0);
     place(&mut w, o);
     let mut l = link(4, o.raw());
+    l[4..].fill(0xface_cafe);
     with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 5).await);
-    assert_eq!(addrs(&w), vec![0x1fc350, 0x1fc2f0, 0x1c3770]);
-    let last = w.probe.calls[1].1.clone();
-    assert_eq!(last.stack[0], 1, "kind 5 sets the flag");
-    assert_eq!(last.mem[1].as_ref().expect("the position block").words, AT.map(f32::to_bits), "the position is the body's");
+    assert_eq!(addrs(&w), vec![0x1fc350, 0x1c3770]);
+    assert_eq!(&l[4..7], &AT.map(f32::to_bits));
+    assert_eq!(&l[7..13], &[0; 6]);
+    assert_eq!(&l[13..16], &[NONE, 0xface_0001, 0xface_cafe]);
 
     let mut w = World::new();
     let o = w.object(0);
     place(&mut w, o);
     let mut l = link(5, o.raw());
     with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 5).await);
-    assert_eq!(addrs(&w), vec![0x1fc350, 0x1fc2f0], "the same kind tells nothing");
+    assert_eq!(addrs(&w), vec![0x1fc350], "the same kind tells nothing");
+    assert_eq!(l[14], 1);
+    with_cx!(w, cx, actor_tail::f1e54d0(&mut cx, &mut l, 4).await);
+    assert_eq!(l[14], 0);
+    assert_eq!(addrs(&w), vec![0x1fc350, 0x1fc350, 0x1c3770]);
 }
 
 /// A new kind outside the init table is a gap (a panic under `H2_GAPS=panic`): the kind is stored and

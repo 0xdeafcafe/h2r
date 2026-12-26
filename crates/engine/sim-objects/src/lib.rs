@@ -13,6 +13,7 @@
 //! guest call or a tick.
 #![deny(clippy::disallowed_methods)]
 
+pub mod character_physics;
 pub mod hud_fade;
 pub mod liquid_state_queries;
 pub mod placement_state;

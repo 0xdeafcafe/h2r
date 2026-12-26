@@ -732,11 +732,6 @@ pub async fn f1fc350(cx: &mut AiCx<'_>, object: u32, payload: &mut [u32]) {
     payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
 }
 
-/// `1f03e0` (`eax` a pointer to the payload of a control link, written): the payload of a kind 1 link.
-pub async fn f1f03e0(cx: &mut AiCx<'_>, payload: &mut [u32]) {
-    payload_call(cx, 0x1f03e0, payload).await;
-}
-
 /// `1ec570` (`eax` a pointer to the payload of a control link, written): the payload of a kind 3 link.
 pub async fn f1ec570(cx: &mut AiCx<'_>, payload: &mut [u32]) {
     payload_call(cx, 0x1ec570, payload).await;
@@ -750,14 +745,6 @@ pub async fn f1eb640(cx: &mut AiCx<'_>, payload: &mut [u32]) {
 async fn payload_call(cx: &mut AiCx<'_>, addr: u32, payload: &mut [u32]) {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload))];
     call_mem(cx, addr, &[], &[], &mut mem).await;
-    payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
-}
-
-/// `1fc2f0` (`eax` a pointer to the payload of a control link, written, `edx` a pointer to three floats, stack 0 a
-/// flag byte, `ret 4`): the payload of a kind 4 (flag clear) or kind 5 link at the position.
-pub async fn f1fc2f0(cx: &mut AiCx<'_>, payload: &mut [u32], position: [f32; 3], flag: bool) {
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload)), Some(Mem::floats(Slot::Reg(Reg::Edx), &position))];
-    call_mem(cx, 0x1fc2f0, &[], &[u32::from(flag)], &mut mem).await;
     payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
 }
 

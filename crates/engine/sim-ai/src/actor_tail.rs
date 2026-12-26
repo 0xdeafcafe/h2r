@@ -8,6 +8,7 @@
 //! A pick at or past a block's count is the block's first element, as retail does; a pick below zero reads
 //! before the block, a gap that reads what retail reads there from guest memory (`crate::tags::retail`).
 
+use sim_objects::character_physics::{SentinelLink, initialize_ground, initialize_sentinel};
 use sim_world::Handle;
 
 use crate::cx::AiCx;
@@ -333,7 +334,9 @@ pub async fn f1e54d0(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], new: u8) {
 async fn init_link(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], kind: u8, five: bool) {
     let object = link[1];
     match kind {
-        1 => x::ai::f1f03e0(cx, &mut link[4..]).await,
+        1 => {
+            let Ok(()) = initialize_ground(&mut link[4..]);
+        }
         2 => {
             link[4] = 0;
             for i in 0..3 {
@@ -343,7 +346,7 @@ async fn init_link(cx: &mut AiCx<'_>, link: &mut [u32; LINK_WORDS], kind: u8, fi
         3 => x::ai::f1ec570(cx, &mut link[4..]).await,
         4 | 5 => {
             let at = x::obj::object_get_origin(cx, object).await;
-            x::ai::f1fc2f0(cx, &mut link[4..], at, five).await;
+            let Ok(()) = initialize_sentinel(&mut SentinelLink { payload: &mut link[4..], position: at, mode: five });
         }
         6 => x::ai::f1eb640(cx, &mut link[4..]).await,
         _ => unreachable!("init_link takes a row of the init table, 1 to 6"),
