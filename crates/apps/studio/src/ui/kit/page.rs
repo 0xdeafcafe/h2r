@@ -606,6 +606,9 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("With an eye", &mut |state| {
             Row::new("eye", "Spawns").icon(Icon::Players).list().does("A layer of the level").trail(Icon::Show, "Hide", "Hides the layer in the 3D view").dim(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("Whose it is", &mut |state| {
+            Row::new("of", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").changed(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
+        });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");
             Card { id: "level", tip, note: "multiplayer", picture: None, icon: Icon::Level, selected: state.on(), off: state.off() }.row(ui, COLUMN - 8.0);
@@ -641,6 +644,13 @@ fn rows(ui: &Ui, s: &mut Sample) {
     tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
+    heading(ui, "What a search found");
+    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 3.0 * size::ROW], || {
+        row::found(ui, "kit-found-close", "2 fields with", "spread");
+        row::group(ui, "Barrels");
+        Row::new("kit-found-0", "Minimum error").of("primary").note("0\u{b0}").list().does("Goes to the field").show(ui);
+        Row::new("kit-found-1", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").selected(true, true).show(ui);
+    });
     heading(ui, "Table");
     let columns = [
         Column { title: "Where", width: 260.0, right: false },

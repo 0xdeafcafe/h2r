@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use super::kit::button::{Button, Tone};
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
-use super::kit::row::Row;
+use super::kit::row::{self, Row};
 use super::kit::tips::Tip;
 use super::kit::tokens::{self as t, size, space};
 use super::kit::drag::{self, Cargo, Carried};
@@ -829,7 +829,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
     let (mut picked, mut opened) = (None, None);
     scroll(ui, "##library-results-here", [0.0, height], || {
         if tags.is_empty() {
-            tag_explorer::heading(ui, "No tags match");
+            row::group(ui, "No tags match");
         }
         let mut clipper = ListClipper::new(tags.len()).items_height(size::ROW).begin(ui);
         if let (true, Some(at)) = (moved, cursor) {
@@ -902,7 +902,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
             tag_explorer::scroll_to(ui, at);
         }
         if rows.is_empty() {
-            tag_explorer::heading(ui, if st.folds.filtering() { "No tags match" } else { "No tags" });
+            row::group(ui, if st.folds.filtering() { "No tags match" } else { "No tags" });
         }
         for i in ListClipper::new(rows.len()).items_height(size::ROW).begin(ui).iter() {
             let row = rows[i];
