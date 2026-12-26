@@ -23,6 +23,8 @@ content-kit = { path = "../content-kit" }
 forge-shapes = { path = "../../formats/forge-shapes" }
 # The structure: brushes built to faces, materials and collision.
 blockout-build = { path = "../blockout-build" }
+# The map's own sky, drawn to the dome's picture and the lightmap's light.
+sky-edit = { path = "../sky-edit" }
 # The structure from a mesh file: the scene, its build and its record.
 structure-import = { path = "../structure-import" }
 forge-build = { path = "../forge-build" }
@@ -47,6 +49,8 @@ collision-build = { path = "../collision-build" }
 # directory.
 xiso.workspace = true
 tempfile.workspace = true
+# Pictures for a sky's test.
+png.workspace = true
 # The pieces' collision compiled as the kit compiles it, and the invented
 # map the placement tests build on.
 content-kit = { path = "../content-kit", features = ["fixture"] }

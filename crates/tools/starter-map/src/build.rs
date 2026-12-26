@@ -125,6 +125,8 @@ pub struct Built {
     /// The mesh the structure was imported from ([`write`] saves it in the
     /// package).
     pub mesh: Option<Mesh>,
+    /// The map's own sky as it was built with it ([`write`] writes it down).
+    pub worn: Option<crate::sky::Worn>,
 }
 
 /// A structure imported from a mesh file, in place of the template's brushes.
@@ -204,7 +206,7 @@ fn keep_mesh(sources: &Path, mesh: &Mesh, source: &[u8], io: &dyn Fn(std::io::Er
     content::store::write_atomic(&sources.join(structure_import::doc::FILE), yaml.as_bytes()).map_err(io)
 }
 
-fn remove_if_there(at: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_if_there(at: &Path) -> std::io::Result<()> {
     match hostfs::remove_file(at) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -344,6 +346,9 @@ pub fn build_key(template: &Template, req: &Request, base: &Base) -> String {
         text.extend_from_slice(part.as_bytes());
     }
     text.extend_from_slice(&base.header);
+    if let Some(sky) = &template.worn {
+        text.extend_from_slice(sky.worn.key.as_bytes());
+    }
     tags::repo::hex(&tags::repo::sha256(&text))
 }
 
@@ -446,7 +451,7 @@ pub fn build_over_with(
             cleared.push((name.clone(), empty_block(tree, 0, *at)));
         }
     }
-    let sky = if template.base_environment {
+    let sky = if template.base_environment && template.worn.is_none() {
         let Body::Tree(tree) = &scnr.body else {
             return Err(Error::Base(format!("{} is an alias", base.scenario)));
         };
@@ -575,6 +580,7 @@ pub fn build_over_with(
         notes: {
             let mut notes = placed.notes;
             notes.extend(mesh_notes);
+            notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| format!("sky: {n}"))));
             notes
         },
         structure: structure.as_ref().map(|(_, r)| r.clone()),
@@ -592,6 +598,7 @@ pub fn build_over_with(
         report,
         structure: structure.map(|(d, _)| d),
         mesh: settled,
+        worn: template.worn.as_ref().map(|w| w.worn.clone()),
     })
 }
 
@@ -873,6 +880,7 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
             remove_if_there(&sources.join(file)).map_err(io)?;
         }
     }
+    crate::sky::keep(&sources, built.worn.as_ref()).map_err(io)?;
     Ok(Written {
         name: req.name.clone(),
         kind: req.kind,
@@ -897,6 +905,8 @@ pub const RESTRUCTURED: &str = "structure replaced; the scenario kept";
 /// `sources/<name>/blockout.yaml` when the package keeps one. The new map
 /// is the package's first layer and its edit layer is empty (the edits are
 /// in the map); the package's name, list entry, packs and image stay.
+/// A sky document in the package ([`crate::sky`]) is worn in place of the
+/// template's sky and light.
 /// The mesh's source (`sources/<name>/structure.glb`, or
 /// `structure.gltf`) and `structure.yaml` are written, and
 /// `report.json` gets the import report as `imported`, `structure` null,
@@ -951,6 +961,9 @@ pub fn restructure(
             .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
         template = template.with_structure(doc);
     }
+    let eye = template.eye(kind);
+    let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
+    let template = template.with_sky(worn);
 
     // The package's map as the user left it: the derived map's layers need
     // no disc map.
@@ -966,6 +979,7 @@ pub fn restructure(
     let kept = mesh.source()?;
     text.extend_from_slice(&kept);
     text.extend_from_slice(format!("{:?}", mesh.options).as_bytes());
+    text.extend_from_slice(template.worn.as_ref().map_or("", |w| w.worn.key.as_str()).as_bytes());
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     drop(text);
 
@@ -1027,6 +1041,7 @@ pub fn restructure(
     let io = |e: std::io::Error| Error::Package(format!("{}: {e}", saved.dir.display()));
     let sources = saved.dir.join("sources").join(name);
     keep_mesh(&sources, mesh, &kept, &io)?;
+    crate::sky::keep(&sources, template.worn.as_ref().map(|w| &w.worn)).map_err(io)?;
 
     let json = |e: serde_json::Error| Error::Package(format!("the report: {e}"));
     report["imported"] = serde_json::to_value(&imported.report).map_err(json)?;
@@ -1038,6 +1053,7 @@ pub fn restructure(
     }
     if let Some(notes) = report["notes"].as_array_mut() {
         notes.push(RESTRUCTURED.into());
+        notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| serde_json::Value::from(format!("sky: {n}")))));
     }
     let out = serde_json::to_vec_pretty(&report)
         .map_err(|e| Error::Package(format!("the report: {e}")))?;
