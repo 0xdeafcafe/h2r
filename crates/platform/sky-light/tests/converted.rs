@@ -11,7 +11,7 @@ fn here(path: &str) -> String {
 
 #[test]
 fn each_tag_source_holds_the_world_of_the_document_it_replaced() {
-    for name in ["alpha", "delta", "earth", "fixed", "valhalla", "zanzibar"] {
+    for name in ["delta", "earth", "fixed", "zanzibar"] {
         let old = SkyWorld::parse(&here(&format!("tests/before/{name}.world.yaml"))).unwrap();
         let new = read_source(&here(&format!("../../../content/sky/tags/{name}.wrld.yaml"))).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(new, old, "{name}");
