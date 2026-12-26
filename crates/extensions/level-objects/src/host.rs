@@ -508,7 +508,8 @@ pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -
 /// The light an object standing on a level takes, with no game to sample
 /// it: `floor`'s, a colour and the way toward it as the lightmap under the
 /// object has them (`NativeLoad::level_light`), else `sun`'s, the sky's own
-/// sun. `None` with neither.
+/// sun. `None` with neither. A caller with the floor's stored texels takes
+/// the game's own rule ([`sampled_light`]).
 ///
 /// The key comes from the floor's way, at least 15 degrees up, or from
 /// above and to one side with none; a way from below is taken as one from
@@ -550,6 +551,52 @@ pub fn floor_light(floor: Option<([f32; 3], [f32; 3])>, sun: Option<([f32; 3], [
         secondary,
         secondary_direction: second.map(|c| -c),
     })
+}
+
+/// The light the game gives an object over a floor (`0x000d4080`, the arm
+/// of a level with no lighting tag of its own, which every retail level is):
+/// `page` and `base` are the lightmap's and the base map's texels under the
+/// object as they are stored, and `way` the floor's lighting vector, longer
+/// the more of the light comes from one way. A `unit` (a biped, a vehicle or
+/// a weapon) has more light around it on a bright floor.
+///
+/// It is the game's sum and not its registers' last bit
+/// (docs/engine/native-render/notes/2026-12-06-h1-object-lighting.md).
+pub fn sampled_light(page: [f32; 3], base: [f32; 3], way: [f32; 3], unit: bool) -> ObjectLight {
+    let length = way[0].hypot(way[1]).hypot(way[2]);
+    let toward = if length > 0.0 { way.map(|v| v / length) } else { [0.0, 0.0, 1.0] };
+    let toward = off_vertical(toward);
+    let base = base.map(|c| c.clamp(0.25, 0.75));
+    let brightness = 0.299 * page[0] + 0.587 * page[1] + 0.114 * page[2];
+    let lifted = if unit { 0.48 } else { 0.05 };
+    let around = (0.4 - 0.1 * length) * (0.7 + lifted * brightness);
+    let one_way = length * length;
+    let bounced = std::array::from_fn(|c| {
+        (1.0 - one_way) * page[c] + one_way * (2.0 * base[c] * page[c]).clamp(0.0, 1.0)
+    });
+    let lit = |colour: [f32; 3], share: f32| colour.map(|c| (c * share).clamp(0.0, 1.0));
+    // The light from the floor comes up at the other side, 5 degrees round.
+    let (sin, cos) = 5f32.to_radians().sin_cos();
+    ObjectLight {
+        ambient: lit(page, around),
+        primary: lit(page, 0.4 + 0.05 * length),
+        primary_direction: toward.map(|v| -v),
+        secondary: lit(bounced, 0.4 - 0.05 * length),
+        secondary_direction: [toward[0] * cos - toward[1] * sin, toward[0] * sin + toward[1] * cos, toward[2]],
+    }
+}
+
+/// `way`, a unit vector, no nearer to straight up or down than 15 degrees.
+fn off_vertical(way: [f32; 3]) -> [f32; 3] {
+    let limit = 15f32.to_radians().cos();
+    if way[2].abs() <= limit {
+        return way;
+    }
+    let flat = way[0].hypot(way[1]);
+    let (x, y) = if flat > 0.0 { (way[0] / flat, way[1] / flat) } else { (1.0, 0.0) };
+    let z = limit.copysign(way[2]);
+    let out = (1.0 - z * z).sqrt();
+    [x * out, y * out, z]
 }
 
 /// A placement as a root of the shadow list: at rest under its placement
@@ -1464,6 +1511,15 @@ impl HostObjects {
         self.colours.get(&definition.0).copied()
     }
 
+    /// Where the game samples the level's light for `definition` at
+    /// `placement` (the middle of it), and whether it is one of the units
+    /// of [`sampled_light`]; `None` when it did not load.
+    pub fn light_point(&self, definition: TagId, placement: &frame_scene::NodeMatrix) -> Option<([f32; 3], bool)> {
+        let (_, rest) = self.rest.get(&definition.0)?;
+        let unit = self.shadow.get(&definition.0).is_some_and(|tags| tags.object_type <= 2);
+        Some((rest.placed_sphere(&matrix(placement)).0, unit))
+    }
+
     /// How many definitions loaded, each with a rest model to place.
     pub fn loaded(&self) -> usize {
         self.rest.len()
@@ -1681,6 +1737,31 @@ mod tests {
         let dark = floor_light(Some(([0.01; 3], [1.0, 0.0, 0.1])), None).unwrap();
         assert_eq!(dark.primary_direction, [0.0, 0.0, -1.0]);
         assert_eq!(floor_light(None, None), None);
+    }
+
+    /// The game's own light over a floor: its lights are the texel's colour
+    /// at every strength of it, and its two directions are never upright.
+    #[test]
+    fn a_floors_texels_light_an_object_as_the_game_has_them() {
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        // All of the light from one way, 45 degrees up.
+        let half = 0.5f32.sqrt();
+        let page = [0.5, 0.25, 0.125];
+        let bright = 0.299 * 0.5 + 0.587 * 0.25 + 0.114 * 0.125;
+        let lit = sampled_light(page, [0.1, 0.5, 1.0], [half, 0.0, half], true);
+        assert!(near(lit.ambient, page.map(|c| c * 0.3 * (0.7 + 0.48 * bright))), "{lit:?}");
+        assert!(near(lit.primary, page.map(|c| c * 0.45)), "{lit:?}");
+        assert!(near(lit.primary_direction, [-half, 0.0, -half]), "{lit:?}");
+        // The floor's own colour, held to its middle half, twice over.
+        assert!(near(lit.secondary, [0.25, 0.25, 0.1875].map(|c| c * 0.35)), "{lit:?}");
+        assert!(lit.secondary_direction[2] > 0.0 && lit.secondary_direction[1] > 0.0, "{lit:?}");
+
+        // Light from everywhere: no bounce, and a way 15 degrees off upright.
+        let flat = sampled_light(page, [0.5; 3], [0.0; 3], false);
+        assert!(near(flat.ambient, page.map(|c| c * 0.4 * (0.7 + 0.05 * bright))), "{flat:?}");
+        assert!(near(flat.primary, flat.secondary), "{flat:?}");
+        let tilt = 15f32.to_radians();
+        assert!(near(flat.primary_direction, [-tilt.sin(), 0.0, -tilt.cos()]), "{flat:?}");
     }
 
     /// A placed scenery object above the ground casts: the shadow list

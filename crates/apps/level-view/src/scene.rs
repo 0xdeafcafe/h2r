@@ -16,7 +16,8 @@ use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_objects::Seams;
 use level_objects::host::{
-    HostObjects, HostPlacement, HostSky, HostStage, SkyConstants, floor_light,
+    HostObjects, HostPlacement, HostSky, HostStage, ObjectLight, SkyConstants, floor_light,
+    sampled_light,
 };
 use map::{MapReader, TagId};
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
@@ -252,16 +253,28 @@ impl Lit {
             .enumerate()
             .filter_map(|(i, marker)| {
                 let definition = (*self.definitions.get(&marker.object?)?)?;
+                let placement = native_view::placement_matrix(marker);
                 Some(HostPlacement {
                     key: u32::try_from(i).ok()? + 1,
                     definition,
-                    placement: native_view::placement_matrix(marker),
-                    light: floor_light(self.lights.at(marker.position), self.sun),
+                    placement,
+                    light: self.light(definition, &placement),
                     nodes: None,
                     colours: self.objects.change_colours(definition),
                 })
             })
             .collect();
+    }
+
+    /// The game's light for an object there, from the floor under it; the
+    /// sky's sun with no floor.
+    fn light(&self, definition: TagId, at: &frame_scene::NodeMatrix) -> Option<ObjectLight> {
+        let point = self.objects.light_point(definition, at);
+        let (middle, unit) = point.unwrap_or((at.position, false));
+        match self.lights.sample(middle) {
+            Some(floor) => Some(sampled_light(floor.page, floor.base, floor.way, unit)),
+            None => floor_light(None, self.sun),
+        }
     }
 
     /// The last frame drew every object, so nothing need stand in for them.

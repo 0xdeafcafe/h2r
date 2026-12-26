@@ -114,12 +114,19 @@ game (`Seams::ALONE`).
 | From | the scenario's first `sky ` tag | the open document's placements (`level.place`), else the map's |
 | Drawn in | every look | the Game look; the debug views have the model pass's |
 | Layers | its transparent layer | depth, main, emblems and glass (`HostObjects::stage_sorted`) |
-| Light | its own materials | the lightmap of the floor under each, else the sky's sun (`host::floor_light`, which Studio's viewport uses too) |
+| Light | its own materials | the game's rule over the floor under each (`host::sampled_light`, `0x000d4080`), else the sky's sun |
 | Moves | with the camera, as the game's | with an edit, at once: its light is looked up where it stands |
 
 The model pass draws the objects until every program of the lit ones is
 compiled, and again while a new one compiles. An object is at rest: the
 simulation gives it its pose and its function values.
+
+The game's rule reads the lightmap's texel and the base map's under the
+middle of the object (`LevelLights::sample`), as they are stored. A crate, a
+piece of scenery and a vehicle on the same floor differ only in how much
+light is around them. The base maps are the sketches' coarse ones. Studio's
+own viewport and the Pose stage have a rule of their own
+(`host::floor_light`).
 
 ### The screen fog
 

@@ -327,18 +327,23 @@ impl Job {
                     .collect::<Vec<_>>()
             };
             let (seen, hidden) = sketch::base_maps(&shapes, self.shared.view_from());
+            // The sketches' textures, whose colours light the objects too.
+            let mut coarse = HashMap::new();
             if sketches {
-                let mut images = HashMap::new();
-                self.sketch("the grey picture's upload", &drawn(&images));
+                self.sketch("the grey picture's upload", &drawn(&coarse));
                 for (what, part) in [
                     ("the coarse textures in view", &seen),
                     ("the other coarse textures", &hidden),
                 ] {
                     if !part.is_empty() {
-                        images.extend(self.stage(what, || readers.images(part, sketch::coarse))?);
-                        self.sketch("the coarse picture's upload", &drawn(&images));
+                        coarse.extend(self.stage(what, || readers.images(part, sketch::coarse))?);
+                        self.sketch("the coarse picture's upload", &drawn(&coarse));
                     }
                 }
+            } else {
+                let every = [seen.as_slice(), &hidden].concat();
+                let read = || readers.images(&every, sketch::coarse);
+                coarse = self.stage("the floors' colours", read)?;
             }
 
             let (facts, survey) = joined(facts)?;
@@ -360,7 +365,7 @@ impl Job {
                 })
             };
             let lit = {
-                let (facts, floors) = (Arc::clone(&facts), drawn(&HashMap::new()));
+                let (facts, floors) = (Arc::clone(&facts), drawn(&coarse));
                 threads.spawn(move || {
                     let load = || {
                         let lights = LevelLights::of(&floors);
