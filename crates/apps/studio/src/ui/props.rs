@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn transform_numbers_keep_a_gutter_and_stack_before_the_digits_touch_it() {
-        assert_eq!(axis_layout(188.0, 34.0), (true, 44.0));
+        assert_eq!(axis_layout(188.0, 34.0), (true, 45.0));
         for room in [188.0, 246.0, 400.0] {
             let (inline, width) = axis_layout(room, 34.0);
             assert!(inline && width >= 42.0);

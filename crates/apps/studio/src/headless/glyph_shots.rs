@@ -154,10 +154,12 @@ fn a_sorted_element_table_marks_its_column() {
     let dir = temp("table");
     let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, ten_parts(), crate::app::tag_tests::registry());
     h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app, "data");
+    // The tag's page has a view of its own from here.
     let shown = crate::fields::table::View { table: true, ..Default::default() };
     app.tag_fields.form.set_table(crate::app::tag_tests::weap_id(), "parts", shown);
     app.tag_fields.form.set_open(crate::app::tag_tests::weap_id(), "parts", true);
-    open_weapon(&mut h, &mut app, "data");
+    h.frames(&mut app, 4).unwrap();
     let head = |h: &Headless| h.scene.items.iter().find(|i| i.label.contains("Value") && i.label.contains("##head")).map(|i| i.label.clone());
     let value = head(&h).expect("the table's Value column");
     // Twice: ascending, then descending.

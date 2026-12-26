@@ -53,9 +53,8 @@ pub(in crate::ui) struct Tag {
     /// A curve is open beside the form, and its pane was brought in front.
     curve: bool,
     curve_shown: bool,
-    /// The frame and the tag last made ready, and how many of its changes
-    /// no package has.
-    ready: Option<(usize, TagId, usize)>,
+    /// The frame and the tag last made ready.
+    ready: Option<(usize, TagId)>,
 }
 
 impl Tag {
@@ -64,11 +63,12 @@ impl Tag {
     fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<TagEntry> {
         let t = entry(cx.app)?.clone();
         let frame = cx.ui.frame_count();
-        if self.ready.is_some_and(|(at, id, _)| (at, id) == (frame, t.id)) {
+        if self.ready == Some((frame, t.id)) {
             return Some(t);
         }
         let st = &mut cx.studio.tags;
-        self.ready = Some((frame, t.id, st.begin(cx.app, &t)));
+        self.ready = Some((frame, t.id));
+        st.begin(cx.app, &t);
         // The old panel's own tab follows the page, and nothing here moves it.
         st.sheet_tab = None;
         if cx.app.tag_fields.tab != rich::DATA_TAB {
@@ -133,9 +133,6 @@ fn cells(app: &App, id: TagId) -> Vec<Cell> {
     }
     let (words, does) = game(app.live.target(), crate::ui::frame::issue_of(app, id));
     cells.push(Cell { id: "live", words: words.to_owned(), does, acts: true });
-    if app.live.target() != Target::Off {
-        cells.push(Cell { id: "game", words: "Game running".to_owned(), does: "A game is linked to ick", acts: false });
-    }
     cells
 }
 
@@ -180,7 +177,7 @@ impl Screen for Tag {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         self.help.clear();
         let Some(t) = self.ready(cx) else { return form::missing(cx) };
-        form::draw(cx, &t, self.ready.map_or(0, |(.., unsaved)| unsaved));
+        form::draw(cx, &t);
         let panel = &cx.studio.tags.panel;
         self.help.push_str(&panel.help_line);
         let curve = fields::curve::is_open(panel);

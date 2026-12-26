@@ -1069,6 +1069,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "building-chunks"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "serde",
+ "serde_yaml_ng",
+ "structure-pack",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "building-kit"
 version = "0.1.0"
 dependencies = [
@@ -4914,6 +4925,7 @@ dependencies = [
  "asf",
  "assets",
  "audio",
+ "building-chunks",
  "building-kit",
  "campaign-evolved-game",
  "cli-common",

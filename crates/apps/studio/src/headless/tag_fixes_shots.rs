@@ -75,8 +75,7 @@ fn expect(h: &Headless, id: &str, what: &str, size: [f32; 2], missing: &mut Vec<
 }
 
 /// The status bar says the selected row: its path in words, and on Bytes
-/// its offset and size. The bar draws plain text (`ui::tags::status`), so
-/// the scene holds no item for it: the row the bar is drawn from is read.
+/// its offset and size.
 fn selected(app: &App, what: &str, bytes: bool, size: [f32; 2], missing: &mut Vec<String>) {
     let Some(s) = app.tag_views.live.selected.as_ref().filter(|s| s.tag == weap()) else {
         missing.push(format!("{what} {size:?}: no row is selected"));

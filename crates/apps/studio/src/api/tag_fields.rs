@@ -8,6 +8,8 @@
 //! are the Scenario tool's (`scenario.*`, `tag.set` paths
 //! `<block>[<i>].<field>`), and the Tags tool reads it only.
 
+use std::collections::BTreeMap;
+
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -68,13 +70,16 @@ fn fields(app: &mut App, p: &P) -> Reply {
     let (at, layout) = tag_api::field_element(doc, tag, path)
         .map_err(|reason| err(code::REFUSED, reason))?;
     let (mut shown, _) = rows(app, tag, path, at, &layout, unnamed);
-    // The gold bar and its grey words: a value of this level's own.
-    let levels = super::level_values::of_rows(app, tag);
-    for row in &mut shown {
+    mark_level(&super::level_values::of_rows(app, tag), &mut shown);
+    Ok(json!({ "fields": shown }))
+}
+
+/// The gold bar of `rows` and its grey words: a value of this level's own.
+fn mark_level(levels: &BTreeMap<String, Value>, rows: &mut [Value]) {
+    for row in rows {
         let of = row["path"].as_str().and_then(|p| levels.get(p));
         row["level"] = of.map_or(Value::Null, |v| json!({ "everywhere": v["everywhere"], "text": v["text"], "why": v["why"], "unsaved": v["unsaved"] }));
     }
-    Ok(json!({ "fields": shown }))
 }
 
 /// Which of an element's unnamed rows [`rows`] gives.
@@ -245,6 +250,7 @@ fn view(app: &mut App, p: &P) -> Reply {
             "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
         }));
     };
+    let levels = super::level_values::of_rows(app, tag);
     let doc = app.shown_tags();
     let (field, element) = match app.browsing() {
         None => {
@@ -269,7 +275,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     };
     let element = steps.last().map_or(String::new(), |s| s.path.clone());
     let filtering = !app.tag_fields.search.is_empty() || app.tag_fields.changed;
-    let (shown, unnamed_hidden, budget) = if filtering {
+    let (mut shown, unnamed_hidden, budget) = if filtering {
         // The hit list replaces the rows.
         let (link, issues) = linked(app);
         let mut walked = steps.clone();
@@ -289,6 +295,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         let (shown, hidden) = rows(app, tag, &element, at, &layout, Unnamed::AsShown { focus });
         (shown, hidden, None)
     };
+    mark_level(&levels, &mut shown);
     let crumbs: Vec<String> = panel::row::breadcrumbs(doc, tag, &steps)
         .into_iter()
         .map(|(text, _)| text)

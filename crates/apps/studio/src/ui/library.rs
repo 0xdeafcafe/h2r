@@ -1107,18 +1107,19 @@ mod tests {
         assert_eq!(edit_mark(&app, None, None), (true, None));
         assert_eq!(edit_mark(&app, Some(id), None), (false, None));
         let mut library = LibraryUi::default();
-        assert_eq!(library.read_marks(&mut app, false), 0);
+        // The packages in the build change tags of their own.
+        let packaged = library.read_marks(&mut app, false);
         let edit = crate::app::tag_api::set_field(&app.tags, id, "speed", &json!(3.0)).unwrap();
         app.dispatch(Action::Tag(edit));
         assert_eq!(edit_mark(&app, Some(id), None), (false, Some("Edited")));
-        assert_eq!(library.read_marks(&mut app, true), 0, "they wait while the mouse is down");
-        assert_eq!(library.read_marks(&mut app, false), 1);
+        assert_eq!(library.read_marks(&mut app, true), packaged, "they wait while the mouse is down");
+        assert_eq!(library.read_marks(&mut app, false), packaged + 1);
         let home = TagsHome::default();
         library.answer(&mut app, &home, &Tokens::default(), LibraryScope::Changed, None);
-        assert_eq!(library.shown(), ["tag:weap:objects\\test\\blaster"], "the Changed scope lists it");
+        assert!(library.shown().iter().any(|t| *t == "tag:weap:objects\\test\\blaster"), "the Changed scope lists it");
         app.tags.undo().unwrap();
         assert_eq!(edit_mark(&app, Some(id), None), (false, None));
-        assert_eq!(library.read_marks(&mut app, false), 0);
+        assert_eq!(library.read_marks(&mut app, false), packaged);
         assert_eq!(edit_mark(&app, None, Some("Edited")), (false, Some("Edited")));
     }
 

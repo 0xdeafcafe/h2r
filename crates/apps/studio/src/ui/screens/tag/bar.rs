@@ -249,8 +249,8 @@ fn crumb_bar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32, acti
     app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
     let inks = inks(app.shown_tags(), id, &list, app.tag_views.live.own_first);
     let words: Vec<(&str, [f32; 4])> = list.iter().zip(inks).map(|(c, ink)| (c.text.as_str(), ink)).collect();
-    if let Some((n, at)) = form::crumb_row(ui, "tag-path", &words, room) {
-        match &list[n].kind {
+    if let Some(form::CrumbHit { step, at, .. }) = form::crumb_row(ui, "tag-path", &words, None, room) {
+        match &list[step].kind {
             CrumbKind::Tag => form::to_top("tag-form"),
             CrumbKind::Section { name } => {
                 let first = app.shown_tags().layout(id).and_then(|l| l.fields.iter().find(|f| f.section == *name)).map(|f| f.name.clone());
@@ -261,7 +261,7 @@ fn crumb_bar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32, acti
             CrumbKind::Block { path } => go_to(app, id, path, actions),
             CrumbKind::Field => go_to(app, id, &path, actions),
             CrumbKind::Element { .. } => {
-                st.picking = Some(n);
+                st.picking = Some(step);
                 controls::popup_anchor::open_popup_from(ui, PICK_LIST, at);
             }
         }

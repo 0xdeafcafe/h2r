@@ -67,6 +67,13 @@ impl Touch {
         ui.is_key_pressed(key)
     }
 
+    /// Its menu is asked for: a right click on it, or the menu key or
+    /// Shift+F10 while it has the keyboard.
+    pub(crate) fn asks_menu(&self, ui: &Ui) -> bool {
+        let clicked = self.hovered && theme::posed().is_none() && ui.is_mouse_clicked(MouseButton::Right);
+        clicked || self.key(ui, Key::Menu) || (ui.io().key_shift() && self.key(ui, Key::F10))
+    }
+
     /// The keyboard's ring inside its edge (white on the accent), and the
     /// sweep of a [`busy`] part.
     pub(crate) fn ring(&self, ui: &Ui, dl: &Paint, on_accent: bool) {

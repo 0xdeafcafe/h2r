@@ -94,7 +94,7 @@ fn the_sound_tags_head_at_each_width_clean_and_dirty() {
         let mut app = sound_app(&dir);
         h.frames(&mut app, 4).unwrap();
         open(&mut h, &mut app, slot2(), "primary");
-        for id in ["##tag-scope", "###tag-save", "###tag-head-more", "##tag-tab-wave", "##tag-tab-data", "##bench-status"] {
+        for id in ["##tag-scope", "###tag-save", "###tag-head-more", "##tag-tab-wave", "##tag-tab-data"] {
             assert!(h.scene.find(id).is_ok(), "{width}: {id} is drawn");
         }
         assert!(h.scene.find("##tag-head-unsaved").is_err(), "{width}: clean, no unsaved count");

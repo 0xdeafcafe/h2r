@@ -51,6 +51,8 @@ pub(crate) struct Need {
     pub ways: Vec<[Vec2; 2]>,
     /// Of a wall, its storey, room and side.
     pub wall: Option<[usize; 3]>,
+    /// Of a floor, its storey and room.
+    pub room: Option<[usize; 2]>,
     /// Seen from outside the building.
     pub outside: bool,
 }
@@ -179,10 +181,11 @@ pub(crate) fn needs(plan: &Plan) -> Vec<Need> {
                 }
             }
         }
-        for room in &floor.rooms {
+        for (r, room) in floor.rooms.iter().enumerate() {
             let ring = room.ring();
             let name = format!("{}, {}", floor.name, room.name);
             let mut need = level_need(&ring, level, What::Floor, name + ", floor");
+            need.room = Some([f, r]);
             // Over a room it must stay within the slab.
             need.over = if f == 0 { DEEP } else { plan.slab + 0.1 };
             out.push(need);
@@ -299,6 +302,7 @@ fn wall(side: &Side, level: f32, high: f32, over: f32, name: String) -> Need {
         over,
         ways: Vec::new(),
         wall: None,
+        room: None,
         outside: false,
     }
 }
@@ -327,6 +331,7 @@ fn level_need(ring: &[Vec2], level: f32, what: What, name: String) -> Need {
         over: DEEP,
         ways: Vec::new(),
         wall: None,
+        room: None,
         outside: false,
     }
 }

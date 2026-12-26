@@ -23,14 +23,24 @@ type Named = (
     &'static [&'static str],
 );
 
-const NAMED: &[Named] = &[(
-    // The mossy stone and metal temples of Delta Halo. No other level uses
-    // their materials for more than a few faces.
-    "delta-stone",
-    "Delta stone",
-    &["05a_deltaapproach", "05b_deltatowers"],
-    &["covenant", "human", "industrial"],
-)];
+const NAMED: &[Named] = &[
+    (
+        // The mossy stone and metal temples of Delta Halo. No other level uses
+        // their materials for more than a few faces.
+        "delta-stone",
+        "Delta stone",
+        &["05a_deltaapproach", "05b_deltatowers"],
+        &["covenant", "human", "industrial"],
+    ),
+    (
+        // The grey Forerunner halls of three multiplayer levels, each a whole
+        // building with nothing cut off.
+        "forerunner-halls",
+        "Forerunner halls",
+        &["lockout", "ascension", "beavercreek"],
+        &[],
+    ),
+];
 
 impl Style {
     pub fn new(key: &str, name: &str, levels: &[&str], without: &[&str]) -> Style {
@@ -82,6 +92,6 @@ mod tests {
         assert_eq!(Style::named("boxes"), None);
         assert_eq!(Style::of_level("05a_deltaapproach"), delta);
         assert_eq!(Style::of_level("05b_deltatowers"), delta);
-        assert_eq!(Style::of_level("lockout").levels, ["lockout"]);
+        assert_eq!(Style::of_level("zanzibar").levels, ["zanzibar"]);
     }
 }

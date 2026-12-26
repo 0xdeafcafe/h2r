@@ -407,6 +407,10 @@ struct Loaded {
     grown: BTreeMap<u32, u32>,
     /// Grown allocations: provisional address → elements they hold.
     allocs: BTreeMap<u32, u32>,
+    /// Where a grown block's elements stood before: provisional address →
+    /// the old address and its length. Nothing reaches the old elements
+    /// while a pair points at the new ones.
+    left: BTreeMap<u32, (u32, u32)>,
 }
 
 /// The elements of a grown list where they lie in `Loaded::ext`.
@@ -865,6 +869,7 @@ impl TagDoc {
             ext: Vec::new(),
             grown: BTreeMap::new(),
             allocs: BTreeMap::new(),
+            left: BTreeMap::new(),
         });
         self.rev += 1;
         self.shape_rev += 1;
@@ -1599,6 +1604,7 @@ impl TagDoc {
             .ok_or("no address room left to grow into")?;
         l.ext.resize((end - u64::from(l.ext_base)) as usize, 0);
         l.allocs.insert(at, cap);
+        l.left.insert(at, (a, n * size));
         l.grown.insert(pair, size);
         let mut pair_bytes = (n + 1).to_le_bytes().to_vec();
         pair_bytes.extend(at.to_le_bytes());
@@ -2202,11 +2208,15 @@ impl TagDoc {
     }
 
     /// The loaded file's own pairs that point into grown room, and the
-    /// elements each has there.
+    /// elements each has there. A list inside the elements a grown block
+    /// left behind is not one: its pair is in the block's new room.
     fn grown_roots(&self) -> Vec<(u32, Room)> {
-        let base = self.loaded.as_ref().map_or(0, |l| l.ext_base);
-        let mut out = self.grown_pairs(0, base);
-        out.retain(|(_, room)| room.count > 0);
+        let Some(l) = self.loaded.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = self.grown_pairs(0, u32::MAX);
+        let left: Vec<(u32, u32)> = out.iter().filter_map(|(_, room)| l.left.get(&room.at)).copied().collect();
+        out.retain(|(pair, room)| *pair < l.ext_base && room.count > 0 && !left.iter().any(|(at, len)| pair.wrapping_sub(*at) < *len));
         out
     }
 

@@ -23,6 +23,12 @@ pub enum Keyed<V> {
     Curve(Curve<V>),
 }
 
+impl<V: Default> Default for Keyed<V> {
+    fn default() -> Self {
+        Keyed::Fixed(V::default())
+    }
+}
+
 impl<V: Value> Keyed<V> {
     /// The value at a time.
     pub fn at(&self, t: f64) -> V {

@@ -161,7 +161,7 @@ bring them back, for every tag, kept in the layout's file
 
 A kind's own editor, Live and Changes are the older page: a head, the tabs,
 the body and a status bar (`ui/tags.rs` `fields`, `ui/frame/tag_header.rs`,
-`ui/frame/tag_tabs.rs`, `ui/tags/status.rs`, `ui/tags/layout.rs`;
+`ui/frame/tag_tabs.rs`, `ui/tags/layout.rs`;
 [design-standards.md](design-standards.md#the-tag-document-grid)).
 
 | Page width | Editor | Beside it |
@@ -182,7 +182,7 @@ fold `⟩` is on the aside's head; the rail's `⟨` and its tabs open it again.
 | Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`), on the Tag screen's bar too: **Open** (in a new tab, reveal in the tag tree, the tag in the World, [World beside](frame.md#docking) from a kind's editor), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Export…**, **Import over this tag…**, off with the reason on a read-only tag), **Draft** (**New checkpoint…**, off with **No changes to keep**, and each checkpoint's **Restore**), then the tag's facts: its size, BSP and a shared map's note. A row that needs more opens a dialog |
 | Read only | Only when the tag cannot be edited here (`tags::access_band`): a line with the reason and, when the reason is the layout (`tag_doc::TOO_SHORT`), up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no line |
 | Drawer | On a narrow page, **Preview** and **Links 67** open drawers on the editor's right edge (`ui/tags/drawer.rs`). **Preview** also holds History and Resources. The same button or Escape closes the drawer |
-| Status bar | `ui/tags/status.rs`: the selected field's place, offset and size; the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+| Status bar | the window's own ([frame.md](frame.md#the-status-bar)): what the row the keys are on is, the problems' count, and what the game does with an edit (a press opens Live) |
 
 #### Tabs
 
@@ -327,8 +327,8 @@ row.
 | ← → | Fold or open a section or list, change tabs or choose a segment | Move the caret or move across a grid |
 | Enter | Edit the value, open a picker or toggle a head | Commit and return to the row |
 | Space | Toggle a switch or play a sound reference. With no row outlined, peek the row under the pointer, as Space does everywhere | Type a space in text |
-| Tab, ⇧Tab | Edit the next or previous field. From no row Tab goes through the [Summary](tag-fields.md#tag-data-summary) first, its tiles then **n changed**; Tab off that edits the first field, and ⇧Tab off the first field returns to the Summary | Commit and move the same way |
-| Esc | Clear the cursor, or the Summary's focus | Cancel and return to the row |
+| Tab, ⇧Tab | Edit the next or previous field. From no row Tab edits the first field and ⇧Tab the last | Commit and move the same way |
+| Esc | Clear the cursor | Cancel and return to the row |
 | ⌥Enter | Open the row menu | |
 | ⌘⌫, ⌥⌘⌫ | Reset to Saved or Disc | |
 | ⌥⌘↑, ⌥⌘↓ | Previous or next section | |

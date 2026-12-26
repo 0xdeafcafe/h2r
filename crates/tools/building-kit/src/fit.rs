@@ -201,7 +201,7 @@ impl Refusal {
     }
 
     /// Whether this module came nearer than `other`.
-    fn beats(&self, other: &Refusal) -> bool {
+    pub(crate) fn beats(&self, other: &Refusal) -> bool {
         let (a, b) = (self.rank(), other.rank());
         a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).is_gt()
     }

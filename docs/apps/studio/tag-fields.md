@@ -8,36 +8,7 @@ Switch: none.
 The form is drawn with the kit's parts ([component-kit.md](component-kit.md), "Tag forms"),
 on [one grid](design-standards.md#the-sheet-row).
 
-## Tag data summary
-
-The root form starts with **Overview** (`fields/summary.rs`), a section of
-read-only facts, folded until it is opened. Each fact is a row.
-Click a row to select its field and scroll there, or reach it with Tab
-(from no row, or ⇧Tab off the form's first row) and press Enter. The
-form opens the layer and list element on the way. Edit the value on its
-row ([Keys](tag-editing.md#keys)).
-
-| Kind | Facts in display order |
-|---|---|
-| Weapon | Class, magazine, autoaim, zoom levels, triggers, barrels |
-| Biped | Default team, bounding radius, camera FOV, seats, weapons |
-| Style | Attitude, decay, behaviours on, special movement |
-| Sound | Class, sample rate, encoding, compression, pitch ranges, duration |
-| Bitmap | Layout, usage, import format, requested mips, sequences, images |
-| Effect | Events, locations, loop start, looping sound, always play distance, never play distance |
-
-The definition supplies each path. A missing path leaves out its row.
-Magazine shows rounds per load times the number of full loads in the
-maximum total, plus any remainder. Autoaim pairs the angle with the range.
-
-Other kinds show each list and its count, the number of references set
-where there are references, and the first four set scalars. The references row goes to the first
-set reference or, when all are empty, the first reference.
-
-The last line counts changes across the tag and set fields among the
-named root rows, including inherited rows and excluding storage.
-Click **n changed** to clear the query and show [Changed](#finding-a-field)
-for the whole tag.
+## Sections
 
 When the kind has fields of its own, its inherited sections start folded.
 Each fold shows its field count. Click the title to open it.
@@ -80,7 +51,7 @@ Outside a change the same place says what a run's numbers are (`min, max`).
 
 The [row cursor](tag-editing.md#keys) puts the description, storage,
 range, default and Disc and Saved values of the current row in the page's
-status bar (`Cx::help_body`, `row::baseline`, `ui/tags/status.rs`): a row a
+status bar (`Cx::help_body`, `row::baseline`): a row a
 key moved to, or one clicked. Pointing at a name shows the same in its
 tooltip. Saved includes the enabled packages. Disc reads the map as
 shipped.

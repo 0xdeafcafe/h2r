@@ -518,13 +518,13 @@ mod tests {
 
     #[test]
     fn properties_keep_a_readable_height_and_the_tree_its_rows() {
-        assert_eq!((TREE_MIN, PROPS_MIN, SELECTED_MIN), (66.0, 217.0, 393.0));
+        assert_eq!((TREE_MIN, PROPS_MIN, SELECTED_MIN), (54.0, 193.0, 353.0));
         // The default share, with room for both.
         assert_eq!(split_height(1000.0, 0.38), 380.0);
         // Dragged down: Properties keep their least.
         assert_eq!(split_height(1000.0, 0.9), 720.0);
         // Dragged up: the tree keeps its rows.
-        assert_eq!(split_height(1000.0, 0.05), 110.0);
+        assert_eq!(split_height(1000.0, 0.05), 90.0);
         // A short panel: the share, short of Properties' least.
         assert_eq!(split_height(500.0, 0.38), 190.0);
         // Even a dragged grip leaves the head and six rows above the drawer.

@@ -13,7 +13,7 @@ Studio's native build links 219 crates of this workspace. This page says which o
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
-The required check also names `building-kit`, which Studio does not link.
+The required check also names `building-chunks` and `building-kit`, which Studio does not link.
 
 ## What a document stands on
 
