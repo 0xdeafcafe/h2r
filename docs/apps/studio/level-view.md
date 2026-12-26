@@ -1,7 +1,7 @@
 # The level without the game
 
-Status: Design.
-Code: `crates/apps/level-view` (the process), `crates/apps/studio/src/play/level_view.rs` (Studio's side).
+Status: Partly built. The renderer process is built; Studio does not start it yet. What is not built is marked **Design** in [the slices](#slices).
+Code: `crates/apps/level-view` (`level.rs` draws, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol). Tests: the same files, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
 Opening a level starts two processes. `level-view` has the renderer and no
@@ -148,20 +148,20 @@ and answers one JSON-RPC line per request.
 | Method | Does |
 |---|---|
 | `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial` |
-| `level.status` | the level, `opening`, `ready` or `failed` with the reason, frames drawn, the gaps |
+| `level.status` | the level, `opening` (what is being read), `ready` or `failed` with the reason, frames drawn, whether the picture has settled, the gaps |
 | `level.look` | sun, clouds, Lighting look and the layers shown |
-| `level.place` | the placements to draw |
+| `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |
-| `render.picture.open`, `.close` | the picture, on a surface or a ring |
-| `render.capture` | the picture as a PNG; `tick`, `pass`, `lighting`, `options` and `game_id` are refused |
+| `render.picture.open`, `.close` | the picture, on a surface or a ring. A frame's `tick` is the `serial` of the open it shows |
+| `render.capture` | the picture as a PNG, once it has settled (two seconds after the last change or compiled program); `tick`, `pass`, `lighting`, `options` and `game_id` are refused |
 | `session.status`, `session.methods` | as the game's |
 
 ## Slices
 
 | | What | State |
 |---|---|---|
-| 1 | The process: opens a level, draws it, publishes the picture | Design |
+| 1 | The process: opens a level, draws it, publishes the picture | Built |
 | 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Design |
 | 3 | `HostSky` and `HostObjects` in a crate below `game-core` | Design |
 | 4 | Tag, bitmap and geometry edits reach the process | Design |
@@ -170,9 +170,8 @@ and answers one JSON-RPC line per request.
 
 ## Rules and limits
 
-- `level-view` never depends on `game-core`, `game-render`, `render-bridge`,
-  `agent` or `boot`. The test `the_process_links_no_game_crate` reads
-  `Cargo.lock` for it.
+- `level-view` never depends on `game-core`, `game-render`, `agent` or `boot`.
+  The test `the_process_links_no_game_crate` reads `Cargo.lock` for it.
 - `level-view` is found beside Studio's binary, then beside the `h2` in use.
 - A level whose map is only in Studio's memory (a new map, a package) is
   written to a file in the process's scratch folder for it to read.

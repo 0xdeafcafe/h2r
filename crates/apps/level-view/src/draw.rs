@@ -1,0 +1,247 @@
+//! The draw loop: the process's main thread. It sleeps until something is
+//! asked for, and draws only for a reader or a capture.
+//!
+//! ```text
+//!  a change, a read level ─> dirty ─┐
+//!  programs still compiling ────────┼─> someone reads? ─> draw ─> publish
+//!  the settle time after a change ──┘        no: sleep
+//! ```
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use agent_proto::{RpcError, code};
+use agent_proto_render::CaptureReply;
+use agent_proto_render::compare::{Rgba, write_png};
+
+use crate::level::Level;
+use crate::picture::{Frame, Pictures, Readers, read_rgba};
+use crate::state::{Capture, Shared};
+
+/// How long after a change, or after the last program waited to compile,
+/// the level is drawn again: a program one frame asks for shows in a later
+/// one.
+pub const SETTLE: Duration = Duration::from_secs(2);
+/// Between the frames of a settling picture.
+const SETTLE_FRAME: Duration = Duration::from_millis(33);
+/// How soon a sleeping reader is looked at again.
+const ASLEEP: Duration = Duration::from_millis(50);
+/// How long a capture waits for the picture to settle.
+const CAPTURE_WAIT: Duration = Duration::from_secs(30);
+
+/// When the picture on show is the one asked for.
+#[derive(Debug, Default)]
+pub struct Settling {
+    until: Option<Instant>,
+    next: Option<Instant>,
+    dirty: bool,
+}
+
+impl Settling {
+    /// Something of the picture changed.
+    pub fn change(&mut self, now: Instant) {
+        self.dirty = true;
+        self.until = Some(now + SETTLE);
+    }
+
+    /// Whether a frame is due at `now`.
+    pub fn due(&self, now: Instant) -> bool {
+        self.dirty || (self.until.is_some() && self.next.is_none_or(|t| now >= t))
+    }
+
+    /// A frame was drawn with `queued` programs waiting to compile.
+    pub fn drew(&mut self, now: Instant, queued: usize) {
+        self.dirty = false;
+        if queued > 0 {
+            self.until = Some(now + SETTLE);
+        }
+        self.next = Some(now + SETTLE_FRAME);
+        if self.until.is_some_and(|t| now >= t) {
+            self.until = None;
+        }
+    }
+
+    pub fn is_settled(&self) -> bool {
+        !self.dirty && self.until.is_none()
+    }
+
+    /// When the next frame is due, with nothing new asked for.
+    pub fn wake(&self) -> Option<Instant> {
+        self.until.and(self.next)
+    }
+}
+
+fn sooner(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Draws until [`Shared::end`].
+pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
+    let mut level = Level::new(ctx.clone(), Arc::clone(shared));
+    let mut settling = Settling::default();
+    let mut frame: Option<Frame> = None;
+    let mut captures: Vec<(Capture, Instant)> = Vec::new();
+    let (mut rev, mut serial, mut drawn) = (0, 0, 0);
+    let mut said: Option<String> = None;
+    let mut until: Option<Instant> = None;
+    loop {
+        let woken = shared.wait(rev, until);
+        if woken.end {
+            return;
+        }
+        let now = Instant::now();
+        let wanted = woken.wanted;
+        if wanted.rev != rev {
+            rev = wanted.rev;
+            settling.change(now);
+        }
+        if wanted.serial != serial {
+            // The last level's picture is not the new one's.
+            serial = wanted.serial;
+            (frame, drawn) = (None, 0);
+            answer(&mut captures, || {
+                Err(RpcError::new(
+                    code::UNAVAILABLE,
+                    "a newer level took its place",
+                ))
+            });
+        }
+        captures.extend(woken.captures.into_iter().map(|c| (c, now + CAPTURE_WAIT)));
+        if level.follow(&wanted) {
+            settling.change(now);
+        }
+
+        let readers = pictures.readers(now);
+        if level.is_ready()
+            && settling.due(now)
+            && (readers == Readers::Awake || !captures.is_empty())
+        {
+            if let Some(new) = level.draw(&wanted) {
+                settling.drew(Instant::now(), gfx::compile::Compiler::global().queued());
+                frame = Some(new);
+                drawn += 1;
+            }
+        }
+        let settled = level.is_ready() && settling.is_settled();
+        shared.say(serial, |s| {
+            s.settled = settled;
+            s.size = [wanted.size.0, wanted.size.1];
+            s.frames = drawn;
+        });
+
+        // A capture is of the settled picture, or of what there is once its
+        // wait is over.
+        let mut again = None;
+        if !level.is_ready() && !level.is_reading() {
+            let why = shared
+                .status()
+                .why
+                .unwrap_or_else(|| "no level is open".into());
+            answer(&mut captures, || {
+                Err(RpcError::new(code::UNAVAILABLE, why.clone()))
+            });
+        } else if let Some(shot) = frame
+            .as_ref()
+            .filter(|_| settled || captures.iter().any(|(_, t)| now >= *t))
+        {
+            if !captures.is_empty() {
+                let reply = capture(ctx, shot);
+                answer(&mut captures, || reply.clone());
+            }
+        } else if captures.iter().any(|(_, t)| now >= *t) {
+            answer(&mut captures, || {
+                Err(RpcError::new(code::TIMEOUT, "the level is still opening"))
+            });
+        }
+        if let Some(shown) = &frame {
+            match pictures.publish(ctx, shown) {
+                Ok(next) => again = next,
+                Err(why) => {
+                    if said.as_ref() != Some(&why) {
+                        eprintln!("level-view: {why}");
+                        said = Some(why);
+                    }
+                    again = Some(now + ASLEEP);
+                }
+            }
+        }
+        until = sooner(again, captures.iter().map(|(_, t)| *t).min());
+        if level.is_ready() && (readers == Readers::Awake || !captures.is_empty()) {
+            until = sooner(until, settling.wake());
+        }
+        if readers == Readers::Asleep {
+            until = sooner(until, Some(now + ASLEEP));
+        }
+    }
+}
+
+fn answer(
+    captures: &mut Vec<(Capture, Instant)>,
+    reply: impl Fn() -> Result<CaptureReply, RpcError>,
+) {
+    for (capture, _) in captures.drain(..) {
+        let _ = capture.send(reply());
+    }
+}
+
+/// Writes `frame` beside the game's own captures.
+fn capture(ctx: &gfx::GfxContext, frame: &Frame) -> Result<CaptureReply, RpcError> {
+    let failed = |why: String| RpcError::new(code::UNAVAILABLE, why);
+    let pixels = read_rgba(ctx, frame).map_err(failed)?;
+    let path: PathBuf = agent_proto::cache_dir().join("frames").join(format!(
+        "level-view-{}-{}.png",
+        std::process::id(),
+        frame.seq
+    ));
+    write_png(
+        &path,
+        &Rgba {
+            width: frame.size.0,
+            height: frame.size.1,
+            pixels,
+        },
+    )
+    .map_err(|e| failed(e.to_string()))?;
+    Ok(CaptureReply {
+        path: path.display().to_string(),
+        present: frame.seq,
+        ..CaptureReply::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_settles_after_the_last_program_compiled() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut s = Settling::default();
+        assert!(s.is_settled() && !s.due(t0) && s.wake().is_none());
+        s.change(t0);
+        assert!(s.due(t0) && !s.is_settled());
+        s.drew(t0, 3);
+        assert!(!s.due(at(10)), "the next frame is a settle frame away");
+        assert!(s.due(at(40)));
+        s.drew(at(1900), 1);
+        s.drew(at(2100), 0);
+        assert!(!s.is_settled(), "a program waited at 1.9 s");
+        s.drew(at(4000), 0);
+        assert!(s.is_settled() && !s.due(at(9000)) && s.wake().is_none());
+    }
+
+    #[test]
+    fn a_change_is_drawn_at_once() {
+        let t0 = Instant::now();
+        let mut s = Settling::default();
+        s.change(t0);
+        s.drew(t0, 0);
+        s.change(t0 + Duration::from_millis(1));
+        assert!(s.due(t0 + Duration::from_millis(1)));
+    }
+}

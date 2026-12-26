@@ -164,7 +164,7 @@ cheap to keep.
 
 `h2` and `h2studio` share one build. `cargo h2 …` builds `cli` alone
 (`cargo run` takes one `-p`); `h2 update`, `cargo h2-all` and `just
-update` build `-p cli -p studio`. Cargo resolves features over the
+update` build `-p cli -p studio -p level-view`. Cargo resolves features over the
 packages named, so a crate both reach with other features in the two
 builds compiles twice, and so does everything above it (`boot`,
 `game-render`, `cli` itself). On macOS the two resolve the same features for every
@@ -353,7 +353,7 @@ new key for every crate. xtask does not use it.
 ### 5. The gate
 
 **Studio checks** (`.github/workflows/studio.yml`) builds one macOS
-nextest archive for `studio`, `studio-director`, `incursion-live` and `studio-proto`. Both CI and
+nextest archive for `studio`, `studio-director`, `incursion-live`, `studio-proto` and `level-view`. Both CI and
 `cargo xtask test -p studio` run the library's tests.
 The optional macOS Rules web view tests live there too.
 
@@ -385,7 +385,7 @@ Studio tests use Cargo's default number of codegen units
 ([compiler measurements](notes/not-adopted.md#studio-tests-on-2026-12-17)).
 The `studio-build-timings` artifact holds Cargo's HTML report for the
 test build for seven days. To collect the same timings locally, use
-`H2_BUILD_SHA=unknown H2_BUILD_BRANCH=unknown H2_BUILD_UNIX=0 cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p incursion-live -p studio-proto --archive-file target/studio.tar.zst`
+`H2_BUILD_SHA=unknown H2_BUILD_BRANCH=unknown H2_BUILD_UNIX=0 cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p incursion-live -p studio-proto -p level-view --archive-file target/studio.tar.zst`
 and open `target/cargo-timings/cargo-timing.html`.
 
 Four runners download the archive and its nextest binary.

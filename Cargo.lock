@@ -6307,6 +6307,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-view"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "agent-proto-render",
+ "canvas-fit",
+ "editor-core",
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "level-frame",
+ "libc",
+ "map",
+ "native-render",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "sky-clouds",
+ "tags",
+ "wgpu",
+ "xbe",
+]
+
+[[package]]
 name = "lewton"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11136,6 +11160,7 @@ dependencies = [
  "level-packs",
  "level-sources",
  "libc",
+ "level-view",
  "live-hle",
  "live-mirror",
  "live-proto",
