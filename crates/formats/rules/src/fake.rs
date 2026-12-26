@@ -89,6 +89,8 @@ pub struct FakeGame {
     /// Sounds played at a point, in call order: the sound's tag path and the
     /// point in 16.16 world units.
     pub placed_sounds: Vec<(String, [i32; 3])>,
+    /// Lines said (`say`), in call order: the unit and the line's name.
+    pub said: Vec<(u32, String)>,
     /// The music playing (`music`), by its tag path; none for silence
     /// (`vm::RulesExt::music`).
     pub music: Option<String>,
@@ -1036,6 +1038,12 @@ impl Game for FakeGame {
             }
             _ => {}
         }
+        if call.entry.id == id::SAY {
+            if let [Arg::Object(Some(unit)), Arg::Text(line)] = call.args.as_slice() {
+                self.said.push((*unit, line.clone()));
+            }
+            return;
+        }
         if call.entry.id == id::ANNOUNCE {
             if let [Arg::Text(event), Arg::Player(Some(player))] = call.args.as_slice() {
                 self.announced.push((event.clone(), *player));
@@ -1466,6 +1474,21 @@ mod tests {
         vm.begin_tick(2);
         vm.flush_queue(&mut g);
         assert_eq!(g.announced, [("flavor.killing_spree".to_string(), 1)]);
+    }
+
+    #[test]
+    fn a_script_has_a_unit_say_a_line_at_the_boundary() {
+        let src = "rules \"Taunt\" 1\ntype slayer\nrequires audio.play\n\
+                   on damage(o, by, amount) { say(o, \"seefoe\") }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = crate::vm::Vm::new(ir, 0, 0).unwrap();
+        let mut g = FakeGame::with_players(2);
+        vm.begin_tick(1);
+        vm.fire(&mut g, Input::Damage { object: 0x5830_0019, by: Some(1), amount: 0x1_0000 });
+        assert!(g.said.is_empty(), "a queued call is made at the next boundary");
+        vm.begin_tick(2);
+        vm.flush_queue(&mut g);
+        assert_eq!(g.said, [(0x5830_0019, "seefoe".to_string())]);
     }
 
     #[test]

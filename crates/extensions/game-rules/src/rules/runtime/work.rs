@@ -69,6 +69,7 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             // no engine call.
             Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. } => Ok(()),
             Call::PlayAt { at, ref path } => crate::rules::world::audio::play_placed(cx, at, path).await,
+            Call::Say { unit, ref line } => crate::rules::world::audio::speak(cx, unit, line).await,
             Call::Music { ref from, ref to } => {
                 crate::rules::world::audio::change_music(cx, from.as_deref(), to.as_deref()).await
             }

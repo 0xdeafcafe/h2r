@@ -428,6 +428,20 @@ fn a_placed_sound_takes_a_point_or_an_object() {
 }
 
 #[test]
+fn a_said_line_is_written_in_the_call() {
+    let on = |call: &str| script("audio.play", &format!("label elite: object\non spawn(p) {{ {call} }}\n"));
+    let ok = on("say(elite, \"seefoe\")");
+    assert!(compile(&ok).is_ok(), "{:#?}", diagnose(&ok).diagnostics);
+    // A player is no unit of its own: `p.unit` is.
+    error(&on("say(p, \"seefoe\")"), "type.mismatch");
+    let held = script(
+        "audio.play",
+        "label elite: object\nglobal var line: text = \"seefoe\"\non spawn(p) { say(elite, line) }\n",
+    );
+    assert!(compile(&held).is_err());
+}
+
+#[test]
 fn music_is_a_looping_sound_and_no_other_tag() {
     let on = |call: &str| {
         script(

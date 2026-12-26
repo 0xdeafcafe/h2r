@@ -561,9 +561,10 @@ pub const ENTRIES: &[Entry] = &[
     // VM's state holds (`vm::RulesExt::music`), a looping sound of the map
     // every machine plays. `announce` names a retail game event
     // (`voice::EVENTS`), which the host posts with the player as its cause.
-    // `say` is listed so a script naming it is refused by its name: it needs
-    // a table of a map's dialogue names (R4).
-    act(id::SAY, "say", &[Object, Text], Some("audio.play"), Queued, Status::NotBuilt),
+    // `say` has an AI unit speak a line of its own voice, named as the map's
+    // dialogue banks name it and written in the call, so a host checks it at
+    // the start.
+    act(id::SAY, "say", &[Object, Text], Some("audio.play"), Queued, Named),
     act(id::SOUND_AT, "sound_at", &[Tag, Fixed, Fixed, Fixed], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO, "sound_to", &[Tag, Player], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO_TEAM, "sound_to_team", &[Tag, Team], Some("audio.play"), Queued, Named),
@@ -1243,7 +1244,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_builds_its_entries_and_refuses_what_r4_leaves_open() {
+    fn audio_builds_its_entries() {
         for name in ["sound_to", "sound_to_team", "sound_to_all"] {
             let e = entry_named(name).unwrap();
             assert_eq!(e.kind, Kind::Action, "{name}");
@@ -1267,10 +1268,9 @@ mod tests {
             assert_eq!((e.order, e.args, e.cap), (Order::Now, args, Some("audio.play")), "{name}");
             assert!(e.status.hostable(), "{name}");
         }
-        // The open entry is listed and no host makes it.
         let e = entry_named("say").unwrap();
-        assert_eq!(e.cap, Some("audio.play"));
-        assert!(!e.hostable_on(0));
+        assert_eq!((e.order, e.args, e.cap), (Order::Queued, &[Object, Text][..], Some("audio.play")));
+        assert!(e.status.hostable());
         let c = capability("audio.play", API_VERSION).unwrap();
         assert!(!c.grantable);
         assert_eq!(

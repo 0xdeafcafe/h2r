@@ -348,6 +348,10 @@ impl Game for GuestGame<'_> {
                 }
                 _ => None,
             },
+            id::SAY => match call.args.as_slice() {
+                [Arg::Object(Some(unit)), Arg::Text(line)] => Some(Call::Say { unit: *unit, line: line.clone() }),
+                _ => None,
+            },
             // The verifier holds the name to the game's own events.
             id::ANNOUNCE => match call.args.as_slice() {
                 [Arg::Text(name), Arg::Player(Some(player))] => ::rules::voice::event(name)

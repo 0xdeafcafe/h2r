@@ -25,8 +25,10 @@
 //! change it by [`change_music`]: the game's own start and stop of a looping
 //! sound, with no object, so it is heard everywhere alike.
 //!
-//! `say` is listed by `rules::caps` and refused by name (the research row
-//! R4).
+//! `say` has an AI unit speak a line of its own voice ([`speak`]) as a client
+//! plays a replicated one, and sends it to the clients as such a line
+//! (`crate::actor_net::dialogue::say`). A line is named as the loaded map's
+//! dialogue banks (`udlg`) name it.
 //!
 //! A script names a sound by its tag path, and the running game holds no
 //! tag paths. The loaded map's file does: its tag index names each `snd!`
@@ -47,7 +49,7 @@ use ::rules::show::{self as cue, Audience, Cue, PlacedCue, SoundCue, To};
 use ::rules::vm::{Arg, Call as VmCall};
 use agent::sim::calls::addr;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
-use guest_layout::{GuestMemory, MemFault, points};
+use guest_layout::{DatumHandle, GuestMemory, MemFault, points};
 
 use super::super::runtime::Call;
 use super::show;
@@ -63,6 +65,7 @@ pub const GUEST_CALLS: &[u32] = &[
     points::SOUND_START_AT_POINT.base,
     LOOP_START,
     LOOP_STOP,
+    points::BIPED_DIALOGUE_LIP_SYNC.base,
 ];
 
 /// Starts a looping sound: its tag, an object (none is -1) and a scale. The
@@ -114,28 +117,49 @@ pub fn sounds_of<R: Read + Seek>(map: &map::Map<R>) -> HashMap<(TagGroup, String
         .collect()
 }
 
-/// Installs the lookup of the sounds in `source`, a map file; none (a map
-/// that cannot be read) takes the lookup away, so a script that plays a
-/// sound is refused by its path.
+/// The dialogue lines `map` names: each name in a voice bank (`udlg`) with
+/// its string id, which the loaded bank's row holds too. A bank whose data is
+/// in another map's file adds none.
+pub fn lines_of<R: Read + Seek>(map: &mut map::Map<R>) -> HashMap<String, u32> {
+    let banks: Vec<_> = map.tags().iter().filter(|t| &t.group.0 == b"udlg").map(|t| t.id).collect();
+    let mut lines = HashMap::new();
+    for bank in banks {
+        for id in line_ids(map, bank).unwrap_or_default() {
+            if let Some(Some(name)) = map.strings().get((id & 0xff_ffff) as usize).filter(|_| id != 0) {
+                lines.insert(name.clone(), id);
+            }
+        }
+    }
+    lines
+}
+
+/// The string id of each row of the voice bank `bank`.
+fn line_ids<R: Read + Seek>(map: &mut map::Map<R>, bank: map::TagId) -> Option<Vec<u32>> {
+    const ROWS: usize = 0xc;
+    const ROW: usize = 0x10;
+    let word = |bytes: &[u8], at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let head = map.read_tag_bytes(bank).ok()?;
+    let size = word(&head, ROWS)?.checked_mul(ROW as u32)?;
+    let at = map.file_offset(word(&head, ROWS + 4)?, size).ok()?;
+    let rows = map.read_file_range(at, u64::from(size)).ok()?;
+    rows.chunks_exact(ROW).map(|row| word(row, 4)).collect()
+}
+
+/// The loaded map's dialogue lines by name ([`lines_of`]); none before a map
+/// is read.
+static LINES: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+
+fn lines() -> MutexGuard<'static, Option<HashMap<String, u32>>> {
+    LINES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Installs the lookup of the sounds and lines in `source`, a map file; none
+/// (a map that cannot be read) takes the lookup away, so a script that plays
+/// a sound is refused by its path.
 pub fn install_map(source: Option<vfs::FileSource>) {
-    let table = source.and_then(|source| match source {
-        vfs::FileSource::Memory(bytes) => {
-            map::Map::from_reader(std::io::Cursor::new(&bytes[..])).ok().map(|m| sounds_of(&m))
-        }
-        vfs::FileSource::Host(f) => {
-            let file = std::fs::File::open(&f.path).ok()?;
-            let m = map::Map::from_region(file, f.offset, f.len).ok()?;
-            Some(sounds_of(&m))
-        }
-        vfs::FileSource::Spliced(f) => {
-            let m = map::Map::from_reader(f.reader().ok()?).ok()?;
-            Some(sounds_of(&m))
-        }
-        vfs::FileSource::Stream(f) => {
-            let m = map::Map::from_reader(std::io::BufReader::new(f.reader())).ok()?;
-            Some(sounds_of(&m))
-        }
-    });
+    let mut map = source.and_then(crate::map_override::open_source);
+    let table = map.as_ref().map(sounds_of);
+    *lines() = map.as_mut().map(lines_of);
     set_resolver(table.map(|t| {
         Box::new(move |group: TagGroup, path: &str| t.get(&(group, path.to_string())).copied()) as Resolver
     }));
@@ -174,6 +198,9 @@ pub fn refusal(ir: &Ir) -> Option<String> {
             t.path
         ));
     }
+    if let Some(why) = line_refusal(ir) {
+        return Some(why);
+    }
     let plays = ir.handlers.iter().flat_map(|h| &h.code).any(|op| {
         matches!(op, Op::Call { entry, .. }
             if matches!(*entry, id::SOUND_TO | id::SOUND_TO_TEAM | id::SOUND_TO_ALL | id::SOUND_AT | id::MUSIC))
@@ -201,6 +228,22 @@ pub fn refusal(ir: &Ir) -> Option<String> {
         "the script plays the {kind} {}, which the loaded map does not hold",
         missing.path
     ))
+}
+
+/// Why this host cannot run `ir`, by the line's name: the script says a line
+/// no voice of the loaded map has.
+fn line_refusal(ir: &Ir) -> Option<String> {
+    let said = ::rules::voice::said(ir);
+    let first = said.first()?;
+    let held = lines();
+    let Some(known) = held.as_ref() else {
+        return Some(format!(
+            "the script says the line {first}, and this host has not read the loaded map's dialogue \
+             (docs/formats/rules/rules-world-api.md, \"Audio\")"
+        ));
+    };
+    let missing = said.iter().find(|line| !known.contains_key(**line))?;
+    Some(format!("the script says the line {missing}, which no voice of the loaded map has"))
 }
 
 /// The sound of a `sound_to*` call and who it is for. A call through
@@ -341,6 +384,32 @@ pub async fn play_placed(cx: &Cx, at: [i32; 3], path: &str) -> anyhow::Result<()
     Ok(())
 }
 
+/// Has the AI unit `unit` speak `line`, a line of its own voice, here and on
+/// every client.
+pub async fn speak(cx: &Cx, unit: u32, line: &str) -> anyhow::Result<()> {
+    use crate::actor_net::client::guest as voice;
+    let name = lines().as_ref().and_then(|l| l.get(line).copied());
+    let name = name.ok_or_else(|| anyhow::anyhow!("no voice of the loaded map has the line {line}"))?;
+    let speaker = cx
+        .read(|m| match DatumHandle::from_raw(unit) {
+            Some(unit) => voice::speaker(m, unit),
+            None => Ok(None),
+        })
+        .map_err(guest)?
+        .ok_or_else(|| anyhow::anyhow!("object {unit:#010x} is no AI unit in the game"))?;
+    let found = cx
+        .read(|m| {
+            let Some(row) = voice::line_row(m, speaker, name)? else {
+                return Ok(None);
+            };
+            Ok::<_, MemFault>(voice::line_sound(m, speaker, row)?.map(|sound| (row, sound)))
+        })
+        .map_err(guest)?;
+    let (row, sound) = found.ok_or_else(|| anyhow::anyhow!("the unit's voice has no line {line}"))?;
+    cx.read(|m| crate::actor_net::dialogue::say(m, unit, row));
+    voice::play_line(cx, speaker, sound).await.map_err(guest)
+}
+
 /// Changes the music this machine plays: stops the looping sound `from` and
 /// starts `to`, each by its tag path. A start is heard from its beginning.
 pub async fn change_music(cx: &Cx, from: Option<&str>, to: Option<&str>) -> anyhow::Result<()> {
@@ -454,9 +523,9 @@ mod tests {
     /// looping sound.
     fn invented_map() -> (Vec<u8>, u32) {
         let (matg, scnr, snd) = (FourCC(*b"matg"), FourCC(*b"scnr"), FourCC(*b"snd!"));
-        let lsnd = FourCC(*b"lsnd");
+        let (lsnd, udlg) = (FourCC(*b"lsnd"), FourCC(*b"udlg"));
         let mut set = TagSet::new(map::CacheType::Multiplayer, "invented", "test");
-        for g in [matg, scnr, snd, lsnd] {
+        for g in [matg, scnr, snd, lsnd, udlg] {
             set.add_group(g, None, None);
         }
         set.globals = set.add_tag(matg, "globals", TagPayload::Built(Block::zeroed(0x284))).unwrap();
@@ -467,6 +536,12 @@ mod tests {
             .add_tag(snd, "sound\\stinger", TagPayload::Built(Block::zeroed(0x14)))
             .unwrap();
         set.add_tag(lsnd, "sound\\theme", TagPayload::Built(Block::zeroed(0x2c))).unwrap();
+        // A voice of two lines.
+        let mut rows = Block::zeroed(0x20);
+        rows.string_id(0x4, "pain_mjr").string_id(0x14, "seefoe");
+        let mut voice = Block::zeroed(0x18);
+        voice.block(0xc, 2, rows);
+        set.add_tag(udlg, "sound\\elite", TagPayload::Built(voice)).unwrap();
         (set.build().unwrap().0, stinger.0)
     }
 
@@ -708,6 +783,28 @@ mod tests {
             [1.5f32.to_bits(), (-2.0f32).to_bits(), 0, 0x7f7f_7f7f, 0, 0, 0, 7, 3]
         );
         set_resolver(None);
+    }
+
+    /// A line is one the loaded map's voices name; another is refused at the
+    /// start by its name, and so is any line on a map the host cannot read.
+    #[test]
+    fn a_said_line_is_one_a_voice_of_the_loaded_map_has() {
+        let _g = serial();
+        install_invented();
+        let says = |line: &str| {
+            ::rules::compile(&format!(
+                "rules \"A\" 1\ntype slayer\nrequires audio.play\nlabel elite: object\n\
+                 on spawn(p) {{ say(elite, \"{line}\") }}\n"
+            ))
+            .unwrap()
+        };
+        assert_eq!(refusal(&says("seefoe")), None);
+        assert_eq!(refusal(&says("pain_mjr")), None);
+        let why = refusal(&says("see_foe")).unwrap();
+        assert!(why.contains("see_foe"), "{why}");
+        install_map(None);
+        let why = refusal(&says("seefoe")).unwrap();
+        assert!(why.contains("seefoe") && why.contains("has not read"), "{why}");
     }
 
     /// A change of music stops the last looping sound and starts the next by

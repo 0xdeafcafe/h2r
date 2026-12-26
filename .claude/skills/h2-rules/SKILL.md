@@ -443,7 +443,7 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/ru
   reads only scores, kills, deaths, `alive`, `team_of`, `lives`,
   `round_time_left`, `is_objective`, `carrier_of`, the label reads,
   `inside`, `player_of`, `object_pos`, `object_vel` and the three biped reads; makes only `score`, `end_round`, `next_round`, `set_lives`,
-  `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `sound_at` (one at a point), `music` and `music_stop` (one looping sound for everyone), `announce` (one of the game's own events about a player), `set_loadout` (the
+  `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `sound_at` (one at a point), `music` and `music_stop` (one looping sound for everyone), `say` (an AI unit's own line), `announce` (one of the game's own events about a player), `set_loadout` (the
   multiplayer weapon list's tags only), `spawn_areas` and `spawn_near`
   (a team's spawn rule, read at each spawn), `set_body` (a team's body,
   Spartan or Elite, at each spawn), `show_area` and `hide_area` (a zone's

@@ -339,7 +339,7 @@ outline and folding. A name is the declaration's number, a `const`.
 | `announce` | `"<block>.<event>"`, player | `audio.play` | queued | named (the game's own event about the player, with its line and announcer sound: `"flavor.killing_spree"`, `"general.gained_lead"`, `"ctf.flag_captured"`; the names are `EVENTS` in `crates/formats/rules/src/voice.rs`, and another is a compile error) |
 | `sound_at` | sound, vec or object | `audio.play` | queued | named (played at the point, or where the object or zone is, on every machine; whoever is near enough hears it) |
 | `music`, `music_stop` | music; none | `audio.play` | now | named (one looping sound, `lsnd`, on every machine until the other call, other music or the round's end; a host whose map lacks it refuses the script by its path) |
-| `say` | | `audio.play` | queued | not built: refused by name (research R4) |
+| `say` | object, line | `audio.play` | queued | named (an AI unit speaks a line of its own voice on every machine: `say(o, "seefoe")`; the line is written in the call, and a map with no such line refuses the script) |
 | `place_squad` | squad, Class, int, label | `ai.squads` | queued | named |
 | `place_squad_at` | squad, Class, int, int, int | `ai.squads` | queued | named |
 | `hunt`, `erase_squad` | squad | `ai.squads` | queued | named |

@@ -230,8 +230,8 @@ group.
   the bound holds on any map, checked or not.
 - `lower.rs` writes each label from its declaration (`check::Label`):
   kind, `min`, `max`, the numbered and per-team flags, and its map text.
-  A tag path used as a weapon is `TagGroup::Weapon`; every other is
-  `TagDef::any`. The checker refuses a label outside `label_char` and a
+  A tag path used as a weapon, a sound or music has that `TagGroup`; every
+  other is `TagDef::any`. One path used as two of them is an error. The checker refuses a label outside `label_char` and a
   65th label.
 - A front end that writes IR directly declares its labels the same way:
   Firefight's `ZONE_LABEL` (`crates/formats/firefight/src/script.rs`) is

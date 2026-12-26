@@ -241,6 +241,7 @@ pub fn event_problem(name: &str) -> String {
 pub fn name_arg(entry: u16) -> Option<usize> {
     match entry {
         id::ANNOUNCE => Some(0),
+        id::SAY => Some(1),
         _ => None,
     }
 }
@@ -283,9 +284,35 @@ pub(crate) fn name_of<'a>(ir: &'a Ir, code: &[Op], pc: usize) -> Option<&'a str>
     }
 }
 
+/// The dialogue lines a script's `say` calls name, once each.
+pub fn said(ir: &Ir) -> Vec<&str> {
+    let mut lines = Vec::new();
+    for h in &ir.handlers {
+        for (pc, op) in h.code.iter().enumerate() {
+            if matches!(op, Op::Call { entry: id::SAY, .. })
+                && let Some(line) = name_of(ir, &h.code, pc)
+                && !lines.contains(&line)
+            {
+                lines.push(line);
+            }
+        }
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_lines_a_script_says_are_listed_once() {
+        let src = "rules \"T\" 1\ntype slayer\nrequires audio.play\nlabel elite: object\n\
+                   on spawn(p) { say(elite, \"seefoe\")\nsay(elite, \"seefoe\") }\n\
+                   on tick { say(elite, \"pain_mjr\") }\n";
+        let mut lines = said(&crate::compile(src).unwrap()).into_iter().map(str::to_string).collect::<Vec<_>>();
+        lines.sort();
+        assert_eq!(lines, ["pain_mjr", "seefoe"]);
+    }
 
     #[test]
     fn an_event_is_its_blocks_type_and_its_place_in_it() {

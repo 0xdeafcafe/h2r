@@ -207,6 +207,9 @@ pub const ACTIONS: &[u16] = &[
     id::SOUND_TO_ALL,
     // Played at a point on every machine, and sent as a cue.
     id::SOUND_AT,
+    // Spoken by an AI unit, and sent with the game's own lines
+    // (`super::world::audio::speak`).
+    id::SAY,
     // Kept in the VM's state; the boundary plays what stands there
     // (`super::world::audio::change_music`) and every machine is sent it.
     id::MUSIC,
@@ -408,6 +411,9 @@ pub enum Call {
     SoundAt { at: [i32; 3], path: String },
     /// The play of a placed sound the boundary published, on this machine.
     PlayAt { at: [i32; 3], path: String },
+    /// `say`: an AI unit speaks a line of its own voice, by name
+    /// (`super::world::audio::speak`).
+    Say { unit: u32, line: String },
     /// A change of the music this machine plays: the looping sound that
     /// stops and the one that starts, by tag path
     /// (`super::world::audio::change_music`).
@@ -467,6 +473,7 @@ impl Call {
             Call::Message(_) => "message",
             Call::SoundTo { .. } | Call::Play { .. } => "sound",
             Call::SoundAt { .. } | Call::PlayAt { .. } => "sound_at",
+            Call::Say { .. } => "say",
             Call::Music { .. } => "music",
             Call::Announce { .. } => "announce",
             Call::SetLoadout { .. } => "set_loadout",

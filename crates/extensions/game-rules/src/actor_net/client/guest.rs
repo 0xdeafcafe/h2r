@@ -64,6 +64,14 @@ pub fn resolve(
     let Some(unit) = DatumHandle::from_raw(m.u32(row + 8)?) else {
         return Ok(None);
     };
+    let Some(unit) = speaker(m, unit)? else {
+        return Ok(None);
+    };
+    Ok((m.u32(unit.body.addr + BODY_ENTITY)? == entity).then_some(unit))
+}
+
+/// The unit `unit` of this machine, when it is there and no player's.
+pub fn speaker(m: &dyn GuestMemory, unit: DatumHandle) -> Result<Option<Unit>, MemFault> {
     let Some(pool) = objects::array(m)? else {
         return Ok(None);
     };
@@ -77,10 +85,7 @@ pub fn resolve(
         return Ok(None);
     }
     let body = objects::Body::at(header.body(m)?);
-    if body.addr == 0
-        || m.u32(body.addr + BODY_ENTITY)? != entity
-        || m.u32(body.addr + UNIT_PLAYER)? != NONE
-    {
+    if body.addr == 0 || m.u32(body.addr + UNIT_PLAYER)? != NONE {
         return Ok(None);
     }
     Ok(Some(Unit { unit, kind, body }))
@@ -198,6 +203,21 @@ pub fn line_sound(
     if vocalization > i16::MAX as u16 {
         return Ok(None);
     }
+    let Some((count, rows)) = bank(m, unit)? else {
+        return Ok(None);
+    };
+    let index = u32::from(vocalization);
+    if index >= count {
+        return Ok(None);
+    }
+    let Some(sound) = DatumHandle::from_raw(m.u32(rows + 0x10 * index + 0xc)?) else {
+        return Ok(None);
+    };
+    Ok(tag_address(m, sound, GroupTag::from_chars(*b"snd!"))?.map(|_| sound))
+}
+
+/// The unit's voice bank: how many rows it has and where they are.
+fn bank(m: &dyn GuestMemory, unit: Unit) -> Result<Option<(u32, u32)>, MemFault> {
     let speech = m.u16(unit.body.addr + UNIT_SPEECH)? as i16;
     if speech <= 0 {
         return Ok(None);
@@ -206,18 +226,21 @@ pub fn line_sound(
     let Some(bank) = tag_address(m, voice, GroupTag::from_chars(*b"udlg"))? else {
         return Ok(None);
     };
-    let index = u32::from(vocalization);
-    if index >= m.u32(bank + 0xc)? {
-        return Ok(None);
-    }
-    let rows = m.u32(bank + 0x10)?;
-    if rows == 0 {
-        return Ok(None);
-    }
-    let Some(sound) = DatumHandle::from_raw(m.u32(rows + 0x10 * index + 0xc)?) else {
+    let (count, rows) = (m.u32(bank + 0xc)?, m.u32(bank + 0x10)?);
+    Ok((rows != 0).then_some((count, rows)))
+}
+
+/// The row of the unit's voice bank named `line` (a string id).
+pub fn line_row(m: &dyn GuestMemory, unit: Unit, line: u32) -> Result<Option<u16>, MemFault> {
+    let Some((count, rows)) = bank(m, unit)? else {
         return Ok(None);
     };
-    Ok(tag_address(m, sound, GroupTag::from_chars(*b"snd!"))?.map(|_| sound))
+    for row in 0..count.min(i16::MAX as u32) {
+        if m.u32(rows + 0x10 * row + 4)? == line {
+            return Ok(Some(row as u16));
+        }
+    }
+    Ok(None)
 }
 
 fn tag_address(

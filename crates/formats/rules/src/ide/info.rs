@@ -348,6 +348,10 @@ fn entry_note(entry: u16) -> Option<&'static str> {
              every machine shows its line and plays its announcer sound to whom the game says it to. \
              The event is written in the call, its block first: `\"flavor.double_kill\"`."
         }
+        caps::id::SAY => {
+            "An AI unit speaks a line of its own voice, on every machine. The line is written in the call, \
+             as the map's dialogue banks name it: `\"seefoe\"`. A map with no such line refuses the script."
+        }
         caps::id::MUSIC => {
             "Plays a looping sound of the map to every machine until `music_stop()`, other music or the round's end. \
              The music already playing plays on. A machine that joins starts it from its beginning."
