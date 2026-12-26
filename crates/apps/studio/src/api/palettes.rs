@@ -3,12 +3,15 @@
 //! person's favourites and last placed (`app::palettes`). `place.scatter`
 //! places what these list, by `id`.
 
+use std::sync::Arc;
+
 use level_palettes::{Catalogue, Entry, Filter, Look, Palette, Place, Route, Within, shelf};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::palettes::Progress;
 
 /// Entries in one answer unless asked, and at most.
 const PAGE: usize = 60;
@@ -18,15 +21,15 @@ const ALIKE: usize = 12;
 
 const LIST: MethodDef = def(
     m::PALETTES_LIST,
-    "What a level can be filled with, from every map on the owner's disc (docs/apps/studio/level-palettes.md): the entries of a `palette` (rocks, plants, animals, human, covenant, forerunner, flood, vehicles, weapons, lights; `unsorted` for what nothing speaks for; none for every palette), narrowed by `look` (who made it), a `map` it is in and `text` (words, each in its name, path, kind or materials), a page at a time. `route` says what placing it takes: `here` (the open level holds it), `bring` (place.scatter with `bring: true`), `structure` (a level's own rock, built from the disc by its `recipe`) or `no`, with the `reason`. `palettes` counts every palette under the same `look`, `map` and `text`. REFUSED, with the command that makes it, while there is no catalogue",
+    "What a level can be filled with, from every map on the owner's disc (docs/apps/studio/level-palettes.md): the entries of a `palette` (rocks, plants, animals, human, covenant, forerunner, flood, vehicles, weapons, lights; `unsorted` for what nothing speaks for; none for every palette), narrowed by `look` (who made it), a `map` it is in and `text` (words, each in its name, path, kind or materials), a page at a time. `route` says what placing it takes: `here` (the open level holds it), `bring` (place.scatter with `bring: true`), `structure` (a level's own rock, built from the disc by its `recipe`) or `no`, with the `reason`. `palettes` counts every palette under the same `look`, `map` and `text`. The first call reads the disc in the background and keeps what it finds: until that is done `reading` says how far it is, and the lists are empty. REFUSED with no Halo 2 disc to read",
     r#"{"palette?":"string","look?":"string","map?":"string","text?":"string","offset?":"integer","limit?":"integer (default 60, at most 500)"}"#,
-    r#"{"total":"integer","offset":"integer","entries":"[{id:string (place.scatter's item.tag),name:string,kind:string,palette:string|null (null: unsorted),look:string|null,extents:[x,y,z]|null,radius:number (across the floor),maps:[string],moves:string,collision:boolean,physics:boolean,why:string (what sorted it),route:here|bring|structure|no,reason:string|null,recipe:string|null,favourite:boolean}]","palettes":"[{id,title,count}]","unsorted":"integer"}"#,
+    r#"{"total":"integer","offset":"integer","entries":"[{id:string (place.scatter's item.tag),name:string,kind:string,palette:string|null (null: unsorted),look:string|null,extents:[x,y,z]|null,radius:number (across the floor),maps:[string],moves:string,collision:boolean,physics:boolean,why:string (what sorted it),route:here|bring|structure|no,reason:string|null,recipe:string|null,favourite:boolean}]","palettes":"[{id,title,count}]","unsorted":"integer","reading":"{done:integer,total:integer (0 until the maps are counted),map:string (the last one read)}|null"}"#,
     r#"{"palette":"rocks","text":"mossy"}"#,
 );
 
 const SIMILAR: MethodDef = def(
     m::PALETTES_SIMILAR,
-    "More like entry `id`: the things of its palette most like it by materials, name, size and proportions, the most alike first, each with its `score` (to 1) and `why`",
+    "More like entry `id`: the things of its palette most like it by materials, name, size and proportions, the most alike first, each with its `score` (to 1) and `why`. REFUSED while the disc is being read",
     r#"{"id":"string","limit?":"integer (default 12, at most 500)"}"#,
     r#"{"of":"a palettes.list entry","entries":"[a palettes.list entry with {score:number, why_alike:string}]"}"#,
     r#"{"id":"tag:scen:objects\\test\\rock"}"#,
@@ -42,9 +45,17 @@ const FAVOURITE: MethodDef = def(
 
 const SAVED: MethodDef = def(
     m::PALETTES_SAVED,
-    "The person's favourites, the newest first, and the last 32 things place.scatter placed, the last first. `missing` names the ids this disc's catalogue does not have",
+    "The person's favourites, the newest first, and the last 32 things place.scatter placed, the last first. `missing` names the ids this disc's catalogue does not have. Empty while the disc is being read",
     "{}",
-    r#"{"favourites":"[a palettes.list entry]","recent":"[a palettes.list entry]","missing":"[string]"}"#,
+    r#"{"favourites":"[a palettes.list entry]","recent":"[a palettes.list entry]","missing":"[string]","reading":"as palettes.list's"}"#,
+    "{}",
+);
+
+const READ: MethodDef = def(
+    m::PALETTES_READ,
+    "Read the disc for the palettes again, in the background: another disc is open, or the catalogue is an older Studio's. The calls answer with the one there is until the new one is kept. Nothing starts while a read is on. REFUSED with no Halo 2 disc to read",
+    "{}",
+    r#"{"reading":"as palettes.list's"}"#,
     "{}",
 );
 
@@ -52,7 +63,7 @@ pub struct PalettesApi;
 
 impl Provider for PalettesApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, SIMILAR, FAVOURITE, SAVED]
+        vec![LIST, SIMILAR, FAVOURITE, SAVED, READ]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -62,6 +73,7 @@ impl Provider for PalettesApi {
             m::PALETTES_SIMILAR => Some(similar(app, &p)),
             m::PALETTES_FAVOURITE => Some(favourite(app, &p)),
             m::PALETTES_SAVED => Some(saved(app)),
+            m::PALETTES_READ => Some(read(app)),
             _ => None,
         }
     }
@@ -119,6 +131,21 @@ fn entry_json(app: &App, e: &Entry) -> Value {
     })
 }
 
+fn reading_json(at: Option<Progress>) -> Value {
+    at.map_or(Value::Null, |at| json!({"done": at.done, "total": at.of, "map": at.map}))
+}
+
+/// The catalogue, or why there is nothing to look in yet.
+fn catalogue(app: &mut App) -> Result<Arc<Catalogue>, agent_proto::RpcError> {
+    let (catalogue, reading) = app.palettes_stand().map_err(refused)?;
+    catalogue.ok_or_else(|| refused(reading.unwrap_or_default().said()))
+}
+
+fn read(app: &mut App) -> Reply {
+    app.palettes_read(true).map_err(refused)?;
+    Ok(json!({"reading": reading_json(app.palettes.progress())}))
+}
+
 fn list(app: &mut App, p: &P) -> Reply {
     let within = match p.opt_str("palette")? {
         None => Within::Palettes,
@@ -141,7 +168,8 @@ fn list(app: &mut App, p: &P) -> Reply {
         text: p.opt_str("text")?.unwrap_or_default().to_owned(),
     };
     let (offset, limit) = (p.opt_usize("offset")?.unwrap_or(0), limit(p, PAGE)?);
-    let catalogue = app.palettes.catalogue().map_err(refused)?;
+    let (catalogue, reading) = app.palettes_stand().map_err(refused)?;
+    let catalogue = catalogue.unwrap_or_default();
     app.sync_tags();
     let found = catalogue.matching(&filter);
     let count = |within| catalogue.matching(&Filter { within, ..filter.clone() }).len();
@@ -151,12 +179,13 @@ fn list(app: &mut App, p: &P) -> Reply {
         "entries": found.iter().skip(offset).take(limit).map(|e| entry_json(app, e)).collect::<Vec<_>>(),
         "palettes": Palette::ALL.map(|p| json!({"id": p.key(), "title": p.title(), "count": count(Within::One(p))})),
         "unsorted": count(Within::Unsorted),
+        "reading": reading_json(reading),
     }))
 }
 
 fn similar(app: &mut App, p: &P) -> Reply {
     let (id, limit) = (p.str("id")?, limit(p, ALIKE)?);
-    let catalogue = app.palettes.catalogue().map_err(refused)?;
+    let catalogue = catalogue(app)?;
     app.sync_tags();
     let unknown = || refused(format!("no {id} in the palettes"));
     let of = catalogue.get(id).ok_or_else(unknown)?;
@@ -179,7 +208,10 @@ fn favourite(app: &mut App, p: &P) -> Reply {
 }
 
 fn saved(app: &mut App) -> Reply {
-    let catalogue = app.palettes.catalogue().map_err(refused)?;
+    let (catalogue, reading) = app.palettes_stand().map_err(refused)?;
+    let Some(catalogue) = catalogue else {
+        return Ok(json!({"favourites": [], "recent": [], "missing": [], "reading": reading_json(reading)}));
+    };
     app.sync_tags();
     let shelf = app.palettes.shelf();
     let rows = |catalogue: &Catalogue, ids: &[String]| {
@@ -191,5 +223,5 @@ fn saved(app: &mut App) -> Reply {
     missing.extend(gone);
     missing.sort();
     missing.dedup();
-    Ok(json!({"favourites": favourites, "recent": recent, "missing": missing}))
+    Ok(json!({"favourites": favourites, "recent": recent, "missing": missing, "reading": reading_json(reading)}))
 }

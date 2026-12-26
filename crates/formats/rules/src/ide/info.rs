@@ -348,6 +348,21 @@ fn entry_note(entry: u16) -> Option<&'static str> {
              and the object leaves at no more than 50. A player, a player's unit, a carried or attached \
              object and one that never moves are not pushed."
         }
+        caps::id::SET_OPEN => {
+            "Opens or closes a door of the map by its own machine, as a switch of the map would. \
+             One it opens stays open, and a locked one does nothing. \
+             Any other object is a barrier: it is put 64 units below its place, and back."
+        }
+        caps::id::SET_LOCKED => {
+            "Holds a door or a lift of the map where it is or is going: no switch, no player who walks up to it \
+             and no `set_open` or `set_position` works it, until it is let go or the round ends. \
+             The machines that move with it are locked with it. Any other object is left alone."
+        }
+        caps::id::SET_POSITION => {
+            "Sends a door or a lift of the map to a part of the way along its own travel: \
+             0.0 is its start, 1.0 its end. It moves at its own speed and stays there. \
+             An object that is no machine of the map is a refused call."
+        }
         caps::id::ANNOUNCE => {
             "Posts one of the game's own events with the player as its cause: \
              every machine shows its line and plays its announcer sound to whom the game says it to. \
@@ -374,6 +389,33 @@ fn entry_note(entry: u16) -> Option<&'static str> {
         caps::id::RESET_TIME_OF_DAY => {
             "Gives the game type's own time of day back, or the map's light when it sets none."
         }
+        caps::id::TITLE => {
+            "Shows a line across the middle of every player's screen for three seconds, at most 62 characters. \
+             A later title takes its place."
+        }
+        caps::id::PLAY_CINEMATIC => {
+            "Plays a cinematic of the map to every player at once, by its script's name. The match goes on under it: \
+             a player can be shot while they watch. A later one ends it, and so do the next round and the script's end. \
+             A machine that joins while it plays does not see it. \
+             The host refuses one that changes the world and not only the picture."
+        }
+        caps::id::SET_CHECKPOINT => {
+            "From here on each player spawns at one of the starting locations nearest where they stand now. \
+             One who is down, or joins later, spawns near a team-mate's place. Everyone reads `Checkpoint`. \
+             The match is not saved and nothing is put back: scores, squads and doors stay as they are. \
+             It holds until the next one, a `spawn_areas` or `spawn_near` for the team, or the round's end."
+        }
+        caps::id::DROP_SQUAD => {
+            "Places a squad as `place_squad` does, by the drop ship of its class: a Phantom or a Pelican \
+             the map's Firefight kit parks. It flies in for 8 seconds and unloads, and those it has no seat for \
+             land on foot. A squad sent for while the ship is out waits for it. \
+             A map with no such ship refuses the script."
+        }
+        caps::id::DAMAGE => {
+            "Takes a part of a full body from the object's health: 0.5 is half of it, 1.0 all of it. \
+             A shield does not stop it. At nothing left the object is killed or destroyed, with nobody to credit. \
+             An object that cannot be hurt is a refused call."
+        }
         _ => return None,
     })
 }
@@ -389,7 +431,7 @@ pub(crate) fn type_word_doc(w: &str) -> Option<&'static str> {
         "player" => "A player (a roster slot). `player?` may be `none`.",
         "team" => "A team (0 to 7). `team?` may be `none`.",
         "object" => "Anything placed or made that has a handle. `object?` may be `none`.",
-        "zone" => "An object with a volume: a Forge trigger volume, or a netgame flag with its capture volume. A zone is an object.",
+        "zone" => "An object with a volume: a trigger volume of the map, or a netgame flag with its capture volume. A zone is an object.",
         "squad" => "A kit squad slot, 0 to 15: `squad(n)`.",
         "timer" => "A global variable that counts ticks down; 0 is stopped. Reaching 0 fires `on timer`.",
         "Class" | "class" => "A kit class name.",
@@ -431,7 +473,7 @@ pub(crate) fn keyword_doc(w: &str) -> Option<&'static str> {
         "player" => "A player, or `none`. `player var` declares a variable of each player.",
         "team" => "A team, or `none`; `team 0` is a team value. `team var` declares a variable of each team.",
         "object" => "An object handle, or `none` as `object?`. `object var` declares a variable of each object.",
-        "zone" => "An object with a volume: a Forge trigger volume, or a netgame flag. A zone is an object.",
+        "zone" => "An object with a volume: a trigger volume of the map, or a netgame flag. A zone is an object.",
         "weapon" => "A tag path that must be a weapon's. A weapon is a tag.",
         "table" => "Constant rows of typed columns: `table t: (k: int, v: int) = [(0, 1)]`; `t[i].v` reads a cell.",
         "fn" => "A function, inlined at each call; it does not recurse. A block function has no value; a value function gives one expression: `fn lead(t: team) -> bool = t.score > 10`.",

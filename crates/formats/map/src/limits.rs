@@ -204,6 +204,6 @@ mod tests {
             assert!(b.max_count > Some(Limits::RETAIL.placements_of(t)), "{}", b.label);
             seen += 1;
         }
-        assert_eq!(seen, 8, "the eight placement blocks the editor knows");
+        assert_eq!(seen, 9, "the nine placement blocks the editor knows");
     }
 }

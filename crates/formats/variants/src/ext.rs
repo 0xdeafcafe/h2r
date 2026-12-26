@@ -222,6 +222,14 @@ impl Ext {
         Sun::of_settings(i32::from(self.time_of_day), self.day_night, i32::from(self.day_length))
     }
 
+    /// The time of day settings alone, when any is set: what changes only
+    /// the picture, and no player's rules.
+    pub fn light(&self) -> Option<Ext> {
+        let Ext { day_night, time_of_day, day_length, .. } = *self;
+        let light = Ext { day_night, time_of_day, day_length, ..Ext::RETAIL };
+        (!light.is_default()).then_some(light)
+    }
+
     /// Movement speed as a factor of the game's (1.0 for 100%).
     pub fn speed_scale(&self) -> f32 {
         f32::from(self.speed) / 100.0

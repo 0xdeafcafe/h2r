@@ -131,8 +131,7 @@ impl PlayUi {
         }
         let world = app.session.world_rev();
         let now = Instant::now();
-        let Some(picture) = app.pairing.level_view.picture_mut() else { return false };
-        picture.show(now);
+        let Some(picture) = app.pairing.level_view.place(now) else { return false };
         picture.poll(now);
         app.pairing.level_view.shows(world)
     }

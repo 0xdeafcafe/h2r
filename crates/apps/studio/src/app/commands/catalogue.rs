@@ -15,6 +15,7 @@ use super::menu_bar::WindowItem;
 use crate::app::game_setup::{MapMode, SetupAction};
 use crate::app::shell::Page;
 use crate::app::shortcuts::{self, Command as K};
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc};
 use crate::theme::icon as i;
 use crate::ui::content_rows::Row;
@@ -409,9 +410,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // View.
     def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
     def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
-    def("move-gizmo", M::View, "Gizmo", i::MOVE, "Move gizmo", "The gizmo moves the selection", R::Window(W::Move)).key(K::GizmoMove),
-    def("rotate-gizmo", M::View, "Gizmo", i::ROTATE, "Rotate gizmo", "The gizmo turns the selection", R::Window(W::Rotate)).key(K::GizmoRotate),
-    def("scale-gizmo", M::View, "Gizmo", i::MAXIMIZE, "Scale gizmo", "The gizmo sizes the selection", R::Window(W::Scale)).key(K::GizmoScale),
+    def("move-gizmo", M::View, "Gizmo", i::MOVE, "Move gizmo", "The gizmo moves the selection", R::Window(W::Move)).key(K::Take(WorldTool::Move)),
+    def("rotate-gizmo", M::View, "Gizmo", i::ROTATE, "Rotate gizmo", "The gizmo turns the selection", R::Window(W::Rotate)).key(K::Take(WorldTool::Rotate)),
+    def("scale-gizmo", M::View, "Gizmo", i::MAXIMIZE, "Scale gizmo", "The gizmo sizes the selection", R::Window(W::Scale)).key(K::Take(WorldTool::Scale)),
     def("local-axes", M::View, "Gizmo", i::CROSSHAIR, "Gizmo in local axes", "The gizmo follows the selection's own axes", R::Window(W::Local)).key(K::LocalAxes),
     def("snap-grid", M::View, "Snapping", i::CROSSHAIR, "Snap to grid", "Moves land on the grid's steps", R::Window(W::SnapGrid)),
     def("snap-angles", M::View, "Snapping", i::ROTATE, "Snap angles", "Turns land on the angle steps", R::Window(W::SnapAngles)),

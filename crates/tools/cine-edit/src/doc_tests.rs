@@ -145,3 +145,51 @@ fn a_document_that_cannot_compile_says_why() {
     c.flags[0].position[2] = f32::NAN;
     assert!(c.check().unwrap_err().contains("not finite"));
 }
+
+#[test]
+fn what_starts_it_is_kept_and_checked() {
+    let mut c = invented();
+    assert!(!c.to_yaml().contains("start:"), "an event is the default");
+    for start in [
+        Start::Level,
+        Start::Script {
+            script: "level_intro".into(),
+        },
+    ] {
+        c.start = start;
+        assert_eq!(Cinematic::parse(&c.to_yaml()).unwrap(), c);
+    }
+    for script in ["", "The_Arrival", "the_arrival_end"] {
+        c.start = Start::Script {
+            script: script.into(),
+        };
+        assert!(c.check().unwrap_err().starts_with("start: "), "{script:?}");
+    }
+}
+
+#[test]
+fn the_end_script_has_a_name_of_its_own() {
+    let mut c = invented();
+    assert_eq!(c.end_script(), "the_arrival_end");
+    c.script = "a".repeat(NAME_MAX);
+    assert_eq!(c.end_script(), format!("{}_end", "a".repeat(27)));
+    c.script = format!("{}_end", "a".repeat(27));
+    assert_eq!(c.end_script(), format!("{}_end2", "a".repeat(26)));
+}
+
+#[test]
+fn a_long_wait_is_more_than_one_call() {
+    let mut c = invented();
+    c.titles.clear();
+    c.shots = vec![Shot::Cut {
+        point: "wide".into(),
+        ticks: 70_000,
+        travel: 0,
+    }];
+    let source = c.compiled().source;
+    let waits: Vec<&str> = source.lines().filter(|l| l.contains("(sleep ")).collect();
+    assert_eq!(
+        waits,
+        ["    (sleep 32767)", "    (sleep 32767)", "    (sleep 4466)"]
+    );
+}

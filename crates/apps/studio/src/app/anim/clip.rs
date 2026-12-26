@@ -166,8 +166,7 @@ impl App {
         let clip = self.anim_doc(doc)?;
         let mut layers = clip.layers().to_vec();
         edit(&mut layers).map_err(AnimError::Refused)?;
-        let mut channels = layers.iter().flat_map(Layer::channels);
-        let bare = channels.any(|(node, kind)| clip.keys(node, kind).is_empty());
+        let bare = layers.iter().flat_map(Layer::channels).any(|(node, kind)| clip.keys(node, kind).is_empty());
         let rest = if bare && !self.anim_doc_overlay(doc)? {
             Some(self.rest_of(doc, model)?)
         } else {

@@ -95,6 +95,84 @@ impl Scenario {
         })
     }
 
+    /// Name `group` tag `path`, which the map does not hold and a package's
+    /// build adds, so that placements, undo and the level document take it
+    /// like any other. Answers its id: the map's own when it does hold the
+    /// tag, else one no map uses.
+    ///
+    /// The map itself cannot be written with a placement of it
+    /// ([`Changes::level_refusal`]); a play copy is written without
+    /// ([`Self::playable`]).
+    pub fn expect_tag(&mut self, group: FourCC, path: &str) -> TagId {
+        let held = self.tags.iter().find(|(_, t)| {
+            t.group == group && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(path))
+        });
+        if let Some((id, _)) = held {
+            return *id;
+        }
+        // A map's ids count up from its first salt: none has this one.
+        let id = (0u32..)
+            .map(|n| TagId(0xffff_0000 | n))
+            .find(|id| !self.tags.contains_key(id))
+            .expect("a map has under 65535 tags");
+        self.tags.insert(id, TagInfo { group, name: Some(path.to_owned()) });
+        self.expected.insert(id);
+        id
+    }
+
+    /// Whether `id` is a tag to come ([`Self::expect_tag`]).
+    pub fn is_expected(&self, id: TagId) -> bool {
+        self.expected.contains(&id)
+    }
+
+    /// The placements of tags to come.
+    pub fn expected_rows(&self) -> Vec<(BlockKind, usize)> {
+        if self.expected.is_empty() {
+            return Vec::new();
+        }
+        self.blocks
+            .iter()
+            .filter(|b| b.palette.iter().any(|t| self.is_expected(t.id)))
+            .flat_map(|b| (0..b.len()).map(|i| (b.def.kind, i)))
+            .filter(|&(kind, i)| self.object_tag(kind, i).is_some_and(|t| self.is_expected(t.id)))
+            .collect()
+    }
+
+    /// Why the map cannot be written: a palette names a tag it does not hold.
+    pub(super) fn expected_refusal(&self) -> Option<String> {
+        let tag = self.blocks.iter().flat_map(|b| &b.palette).find(|t| self.is_expected(t.id))?;
+        let name = self.tags.get(&tag.id)?.name.as_deref()?;
+        Some(format!(
+            "the level places {}:{name}, a tag its package adds when it builds: save the level to the package, not to a map",
+            tags::defs::fourcc_text(tag.group)
+        ))
+    }
+
+    /// The scenario without its placements of tags to come, which a game
+    /// could not make: what a play copy is written from. `None` when it has
+    /// none.
+    pub fn playable(&self) -> Result<Option<Self>> {
+        if self.expected_refusal().is_none() {
+            return Ok(None);
+        }
+        let mut out = self.clone();
+        // From the last: a removal puts the last row in the place it empties.
+        for (kind, i) in self.expected_rows().into_iter().rev() {
+            out.remove(kind, i)?;
+        }
+        let expected = std::mem::take(&mut out.expected);
+        for b in &mut out.blocks {
+            while b.palette.last().is_some_and(|t| expected.contains(&t.id)) {
+                b.palette.pop();
+            }
+            // One with an entry after it keeps its place, naming nothing.
+            for t in b.palette.iter_mut().filter(|t| expected.contains(&t.id)) {
+                t.id = TagId::NULL;
+            }
+        }
+        Ok(Some(out))
+    }
+
     /// Append `tag` to `kind`'s palette and return its index. Refused for
     /// a block with no palette, a tag the map does not hold under that
     /// group, a group the palette does not take, a tag it lists already

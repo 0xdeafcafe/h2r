@@ -683,6 +683,21 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
 }
 
 #[cfg(test)]
+impl GiGeometry {
+    /// Triangles of solid materials `0..shaders`, whose shader is the
+    /// material's number.
+    pub fn solid(tris: Vec<GiTri>, shaders: u32) -> Self {
+        Self {
+            tris,
+            water: Vec::new(),
+            shaders: (0..shaders).map(TagId).collect(),
+            warnings: Vec::new(),
+            coverage: (0..shaders).map(|_| Coverage::Solid).collect(),
+        }
+    }
+}
+
+#[cfg(test)]
 /// Geometric shadow caster for the forward model's independent area fixture.
 pub(super) fn test_roof(x_edge: f32, z: f32) -> impl Fn(Vec3, Vec3, f32) -> [bool; 2] {
     let corners = [

@@ -1701,7 +1701,16 @@ impl<'s> Cx<'s> {
             return internal(pos, "an unknown function");
         };
         let mut regs = Vec::with_capacity(args.len());
-        for a in args {
+        for (k, a) in args.iter().enumerate() {
+            // A squad's place is the label, also of one object or zone.
+            if matches!(entry.id, caps::id::PLACE_SQUAD | caps::id::DROP_SQUAD)
+                && k == 3
+                && let ExprKind::Name(n) = &a.kind
+            {
+                let label = self.set_label(f, n, a.pos)?;
+                regs.push(f.konst(Ty::Label, i32::from(label), a.pos)?);
+                continue;
+            }
             regs.push(self.expr(f, a)?.0);
         }
         match entry.result {

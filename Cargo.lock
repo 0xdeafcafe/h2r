@@ -6360,6 +6360,7 @@ dependencies = [
  "building-kit",
  "editor-core",
  "level-geo",
+ "level-palettes",
  "map",
  "pathfind",
  "scenario-core",
@@ -6397,6 +6398,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "agent-proto-render",
+ "background",
  "canvas-fit",
  "editor-core",
  "frame-scene",
@@ -9797,6 +9799,7 @@ dependencies = [
  "bytemuck",
  "content",
  "content-hash",
+ "forge-doc",
  "frame-scene",
  "game-markers",
  "gfx",
@@ -9805,6 +9808,7 @@ dependencies = [
  "level-light",
  "map",
  "native-render",
+ "rules",
  "scenario-core",
  "scene-extract",
  "serde",
@@ -11282,6 +11286,7 @@ dependencies = [
  "level-packs",
  "level-palettes",
  "level-picture",
+ "level-read",
  "level-sources",
  "level-view",
  "libc",
@@ -12836,6 +12841,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "water-edit"
+version = "0.1.0"
+dependencies = [
+ "ground-edit",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "wayland-backend"
 version = "0.3.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13943,6 +13958,7 @@ dependencies = [
  "h2-game",
  "h3-game",
  "hostfs",
+ "hs",
  "hud-kit-core",
  "indexmap",
  "level-packs",

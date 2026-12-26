@@ -416,3 +416,34 @@ fn replacing_with_an_empty_text_is_an_empty_translation_not_a_miss() {
     assert_eq!(l.replace_text(Language::English, id, &[]), 2);
     assert_eq!(l.first_text(id, Language::English).as_deref(), Some(""));
 }
+
+#[test]
+fn a_list_gains_rows_and_no_other_range_moves() {
+    let mut l = localization();
+    let (old, new) = (StringId(0x03000001), StringId(0x04000009));
+    let words: Vec<u16> = "né 雪".encode_utf16().collect();
+    let own = LanguageRange { start: 1, count: 1 };
+    let range = l
+        .extend_range(Language::English, own, &[(new, words.clone())])
+        .unwrap();
+    assert_eq!(range, LanguageRange { start: 3, count: 2 });
+    let table = l.table(Language::English);
+    // Its own row again, then the new one, past the three that were there.
+    let ids: Vec<u32> = table.entries().iter().map(|e| e.id.0).collect();
+    assert_eq!(ids, [0, old.0, old.0, old.0, new.0]);
+    assert_eq!(table.text_at(3), table.text_at(1));
+    assert_eq!(table.utf16_at(4), Some(words.clone()));
+    let (index, blob) = table.encode();
+    let again = LocaleTable::decode(&index, blob).unwrap();
+    assert_eq!(again.utf16_at(4), Some(words));
+
+    // An empty list of an empty language, and a range the table hasn't got.
+    let none = LanguageRange { start: -1, count: 0 };
+    let range = l
+        .extend_range(Language::Korean, none, &[(new, vec![0x61])])
+        .unwrap();
+    assert_eq!(range, LanguageRange { start: 0, count: 1 });
+    let past = LanguageRange { start: 4, count: 9 };
+    assert!(l.extend_range(Language::English, past, &[]).is_err());
+    assert_eq!(l.table(Language::English).entries().len(), 5);
+}

@@ -69,7 +69,7 @@ impl Screen for Shortcuts {
         "shortcuts"
     }
 
-    fn shows(&self, page: Page) -> bool {
+    fn shows(&self, _app: &App, page: Page) -> bool {
         page == Page::Link(LinkPage::Shortcuts)
     }
 

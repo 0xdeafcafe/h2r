@@ -43,6 +43,8 @@ pub enum BlockKind {
     LightFixtures,
     /// The placed decals block.
     Decals,
+    /// The placed creatures block: animals and other `crea` objects.
+    Creatures,
 }
 
 impl BlockKind {
@@ -64,6 +66,7 @@ impl BlockKind {
             Self::Controls => "controls",
             Self::LightFixtures => "light_fixtures",
             Self::Decals => "decals",
+            Self::Creatures => "creatures",
         }
     }
 
@@ -210,6 +213,19 @@ pub const OBJECT_NAME_STRIDE: u32 = 0x24;
 pub const OBJECT_NAME_TYPE: usize = 0x20;
 /// Offset of the placement index in an object name element.
 pub const OBJECT_NAME_PLACEMENT: usize = 0x22;
+
+/// Trigger volumes: `(count, address)` at `scnr+0x108`, stride
+/// [`cluster_switch::SIZE`] (E: the scripts' volume test `0x0011c470`). An
+/// element starts with its name's string ID.
+pub const TRIGGER_VOLUMES: u32 = 0x108;
+/// Offset of the object name (`i16`, -1 for none) whose object a trigger
+/// volume moves with.
+pub const TRIGGER_VOLUME_OBJECT: usize = 4;
+/// Offset of a trigger volume's frame: its forward, then its up at `+0x18`,
+/// its corner at `+0x24` and its size along forward, left and up at `+0x30`.
+pub const TRIGGER_VOLUME_FORWARD: usize = 0xc;
+/// Offset of a trigger volume's size.
+pub const TRIGGER_VOLUME_SIZE: usize = 0x30;
 
 /// Width of the name an element of the device groups block starts with:
 /// text up to the first NUL.
@@ -743,6 +759,21 @@ pub static BLOCKS: &[BlockDef] = &[
         add_refusal: None,
         max_count: Some(i16::MAX as usize),
         object_type: None,
+    },
+    // No map on the disc has an entry. The game makes one as it makes any
+    // object placement: its descriptor (`0x00468568`) names this block.
+    BlockDef {
+        kind: BlockKind::Creatures,
+        label: "Creatures",
+        offset: 0x368,
+        stride: 0x34,
+        stride_evidence: "E: object type table 0x00468630",
+        palette: palette(0x370, std::slice::from_ref(b"crea")),
+        fields: OBJECT,
+        remove_refusal: None,
+        add_refusal: None,
+        max_count: Some(placements(12)),
+        object_type: Some(12),
     },
 ];
 

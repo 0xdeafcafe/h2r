@@ -218,7 +218,7 @@ pub enum Kind {
     /// (`cinematics/<map>/<script>.cine.yaml`, `workspace::cinematic`) of
     /// camera points, cutscene flags, titles and shots, scoped to its map
     /// (docs/apps/studio/cinematics.md, "Package cinematics"). The build
-    /// checks it and changes no map yet.
+    /// puts it in that map's scenario ("In a built map").
     Cinematic,
     /// A level's changed placements: a level document
     /// (`levels/<map>.level.toml`, [`crate::level_doc`]) of rows added,

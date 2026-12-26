@@ -264,3 +264,52 @@ fn a_layer_plays_over_the_document_until_it_is_flattened() {
         assert_eq!(e.code, want, "{params}: {e}");
     }
 }
+
+/// The timeline runs over the document as it is edited, not the clip it
+/// was read from, and the head stays inside it.
+#[test]
+fn the_timeline_follows_a_trim() {
+    use crate::app::anim::Transport;
+    let t = Temp::new("timeline");
+    let (mut app, mut api) = open(&t, super::read_tests::read_map());
+    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let source = app.anim_info(tag).unwrap().animations[0].clone();
+    let doc = app.anim_open(tag, 0).unwrap();
+    let mut head = Transport { frame: 1000.0, playing: true, ..Transport::default() };
+    assert_eq!(app.anim_timeline(None, &source, &mut head), source.frames);
+    assert_eq!(head.frame, (source.frames - 1) as f32);
+    let trim = json!({"doc": doc, "edits": [{"do": "trim", "from": 0, "to": 1}]});
+    call(&mut api, &mut app, m::ANIM_CLIP_EDIT, trim);
+    assert_eq!(app.anim_timeline(Some(doc), &source, &mut head), 2);
+    assert_eq!((head.frame, head.playing), (1.0, true));
+}
+
+/// The arm is brought over the body by turning the body, then the body is
+/// limited to less than that.
+#[test]
+fn a_bone_reaches_and_a_limit_holds_it_back() {
+    let t = Temp::new("reach");
+    let (mut app, mut api) = open(&t, super::tests::anim_map(true));
+    let doc = doc(&mut api, &mut app, "point", 12, &[]);
+    let reach = json!({"do": "reach", "bone": "arm", "start": "body", "at": [0, 0, 1], "from": 4, "to": 8, "ease": 0});
+    let done = call(&mut api, &mut app, m::ANIM_CLIP_EDIT, json!({"doc": doc, "edits": [reach]}));
+    assert_eq!(done["done"], json!(["Reach with arm over frames 4 to 8"]));
+    let node = |api: &mut Api, app: &mut App| {
+        call(api, app, m::ANIM_NODES, json!({"doc": doc}))["nodes"][0].clone()
+    };
+    assert_eq!(node(&mut api, &mut app)["limit"], Value::Null);
+    let limit = json!({"kind": "hinge", "axis": [0.0, 1.0, 0.0], "range": [-30.0, 30.0]});
+    let edits = json!([{"do": "limit", "bone": "body", "limit": limit}, {"do": "keep_limits"}]);
+    let done = call(&mut api, &mut app, m::ANIM_CLIP_EDIT, json!({"doc": doc, "edits": edits}));
+    assert_eq!(done["done"], json!(["Limit body", "Bring 1 joints inside their limits"]));
+    assert_eq!(node(&mut api, &mut app)["limit"], limit);
+    // Now the reach comes short, by the distance across 60 degrees.
+    let done = call(&mut api, &mut app, m::ANIM_CLIP_EDIT, json!({"doc": doc, "edits": [reach]}));
+    assert_eq!(done["done"], json!(["Reach with arm over frames 4 to 8, 1.000 short at most"]));
+    let bad = json!({"do": "limit", "bone": "body", "limit": {"kind": "cone", "swing": 400, "twist": [0, 0]}});
+    let e = refused(api.call(&mut app, m::ANIM_CLIP_EDIT, json!({"doc": doc, "edits": [bad]})));
+    assert_eq!(e.code, code::REFUSED);
+    let bad = json!({"do": "limit", "bone": "body", "limit": {"kind": "slide"}});
+    let e = refused(api.call(&mut app, m::ANIM_CLIP_EDIT, json!({"doc": doc, "edits": [bad]})));
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}

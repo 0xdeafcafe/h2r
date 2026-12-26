@@ -800,7 +800,7 @@ maps = "multiplayer"
 | `sky-preset` | one 3D sky preset YAML (`content/sky/tags/<name>.skyp.yaml`, `sky_light::preset::SkyPreset`); `maps` names the levels whose own sky it is, each entry `[game:]map[#slot,...]` (`content::package::SkyRoute`: the game `h1`, `h2` or `h3` and the scenario's sky index; a bare name is every game and sky; empty is picker-only) | no tag: the game resolves the map's own preset ([3d-sky note](../../engine/native-render/notes/2026-12-07-3d-sky.md), "Presets"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `level_packs::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, texels per metre, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
-| `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`workspace::cinematic::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | no tag yet: checked by `workspace::cinematic`, it changes no map; Studio compiles it to the cutscene script it times and plays | sim |
+| `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | the map's `scnr`: camera points, cutscene flags, actors and scripts ([cinematics.md](cinematics.md#in-a-built-map)); Studio compiles it to the cutscene script it times and plays | sim |
 | `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
@@ -1528,7 +1528,8 @@ checked on a running game.
 | `anim.pose {tag, animation, frame?, model?, out?}` or `anim.pose {doc, frame?, base?, model?, out?}` | sample a source clip or document, with a model render when available |
 | `anim.read {tag, animation, tolerance?, keys?}` or `anim.read {doc, keys?}` | the source reduction and its document ID, or the document's current keys |
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
-| `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides or feet, and the clips laid over it |
+| `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides, feet or joints, and the clips laid over it |
+| `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |
 | `anim.check {doc, model?}` | per-node codec quantisation and loop seam, and feet under the model-space ground plane |
@@ -1843,10 +1844,12 @@ waits for the return to World.
 | F, Enter (Scene list) | A level | Frame the selection |
 | Up, Down | The Scene list | The placement above, below |
 | The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
-| Shift+A, Q (or a middle click) | The viewport | The add menu, the pie menu at the cursor |
-| G, R, S, Shift+D, X | The viewport | Grab, rotate, scale, duplicate and grab, delete ([Blender keys](editor-scenario.md#blender-keys)) |
-| Shift+S, Alt+X | A level | The scale gizmo; local or world axes |
-| Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+L, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, Path, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep W, E, End, Cmd+D, Del and Cmd+F. The rows show the key |
+| Shift+A, a middle click | The viewport | The add menu, the pie menu at the cursor |
+| Shift+D | The viewport | Duplicate and grab ([Blender keys](editor-scenario.md#blender-keys)) |
+| Q, G, R, S, A, P, V, W, K, L | A level | Take a tool: Select, Move, Rotate, Scale, Place, Path, Volume, Water, Sky, Light ([the World](design/world.md#tools)). Held, the key only lends it |
+| X, Y, Z | A level | After G, R or S, along that axis from the keys; Z otherwise turns the lighting off and on |
+| Alt+X | A level | Local or world axes |
+| Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+L, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, Path, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep G, R, End, Cmd+D, Del and Cmd+F. The rows show the key |
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 

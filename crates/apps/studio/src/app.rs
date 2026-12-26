@@ -11,6 +11,7 @@ pub mod announcer;
 pub(crate) mod halo2_disc;
 pub mod anim;
 pub mod anim_graph;
+pub mod rig;
 pub mod pose;
 pub mod pose_brow;
 pub mod pose_catalog;
@@ -110,6 +111,8 @@ pub mod level_file;
 mod level_patches;
 pub mod light_inspect;
 pub mod lighting;
+pub mod light_probe;
+pub mod new_light;
 pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
@@ -126,6 +129,7 @@ pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod path_tool;
+pub mod brush_tool;
 pub mod place_bring;
 pub mod place_tools;
 pub mod water;
@@ -245,6 +249,7 @@ pub mod map_tags;
 pub mod places;
 pub mod props;
 pub mod world;
+pub mod world_tool;
 mod world_show;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
@@ -1004,6 +1009,8 @@ pub struct App {
     /// The bots' nav mesh and spots loading for the open map
     /// ([`bot_nav`]).
     bot_nav: bot_nav::BotNavLoad,
+    /// The BSP `lighting.at` asks the light bake's scene about.
+    light_probe: light_probe::LightProbe,
     /// The AI ground's build and what it made ([`ground`]).
     ground: ground::GroundBuild,
     /// The playlist editor.
@@ -1096,6 +1103,8 @@ pub struct App {
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
+    /// The tool in hand over the level (`app::world_tool`).
+    pub world: world_tool::WorldState,
     /// The package that keeps the open level ([`level_file`]).
     pub level_file: level_file::LevelFile,
     /// What the viewport's level shows: the Lighting menu's look, drawn
@@ -1390,6 +1399,7 @@ impl App {
             pending: None,
             data_root: None,
             bot_nav: Default::default(),
+            light_probe: Default::default(),
             ground: Default::default(),
             hoppers: HopperSession::new(),
             playlist_table: Default::default(),
@@ -1435,6 +1445,7 @@ impl App {
             palettes: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
+            world: Default::default(),
             level_file: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),

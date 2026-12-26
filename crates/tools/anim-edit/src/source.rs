@@ -11,7 +11,7 @@ use tags::anim_write::{
     SelectedChannels, animated_stream_selected, flag_set_selected, static_stream_selected,
 };
 
-use crate::{AnimDoc, How, Interp, Key, Layer, Node, Tracks};
+use crate::{AnimDoc, How, Interp, Key, Layer, Limit, Limits, Node, Tracks};
 
 /// An animation item joins an existing local graph. The graph path has no
 /// group prefix. The skeleton is in graph order, including unkeyed nodes.
@@ -29,6 +29,17 @@ pub struct Source {
     /// comes out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<SourceLayer>,
+    /// How far the joints turn: for whoever edits it next. A build plays
+    /// the keys as they are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<SourceLimit>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceLimit {
+    pub node: usize,
+    pub limit: Limit,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -204,6 +215,11 @@ impl Source {
                     channels: channels_of(&layer.tracks),
                 })
                 .collect(),
+            limits: doc
+                .limits()
+                .iter()
+                .map(|(&node, &limit)| SourceLimit { node, limit })
+                .collect(),
         }
     }
 
@@ -271,6 +287,18 @@ impl Source {
             layers.push(layer);
         }
         doc.layers = Arc::new(layers);
+        let mut limits = Limits::new();
+        for l in &self.limits {
+            let problem = |err: String| format!("the limit of node {}: {err}", l.node);
+            l.limit.check().map_err(problem)?;
+            if l.node >= nodes.len() {
+                return Err(problem(format!("the skeleton has {} nodes", nodes.len())));
+            }
+            if limits.insert(l.node, l.limit).is_some() {
+                return Err(problem("it is given twice".into()));
+            }
+        }
+        doc.limits = Arc::new(limits);
         Ok(doc)
     }
 }

@@ -1840,7 +1840,7 @@ impl App {
 
     /// [`Action::StepOut`]: leave the innermost thing. Edit mode first,
     /// then the selection (placements, a volume), then the picked BSP
-    /// area. With nothing to leave, nothing happens.
+    /// area, then the tool in hand: Select is under them all.
     pub(super) fn step_out(&mut self) {
         if self.path_tool.on {
             return self.desk_mut().path_step_out();
@@ -1878,7 +1878,10 @@ impl App {
         }
         if self.blockout.on {
             let _ = self.blockout_set_mode(false, None);
+            return;
         }
+        // Nothing picked and nothing open: the tool itself goes.
+        let _ = self.take_world_tool(super::world_tool::WorldTool::Select);
     }
 
     /// The row of the Scene list `step` rows from the primary selection,

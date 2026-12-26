@@ -2178,48 +2178,97 @@ fn footprints(world: &World, sources: &Sources, surfels: &[Surfel]) -> Vec<Footp
         .collect()
 }
 
-/// A placed light's unit-strength share at a surface point: a sphere's
-/// [`point_share`], or a frustum's facing times its [`Cone::profile`], zero
-/// where the level is in the way.
-pub fn light_share(world: &World, light: &PointLight, p: V3, n: V3) -> Option<f32> {
+/// What a light does at a surface point before the level is asked whether
+/// it is in the way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reach {
+    /// Past the light's radius or cutoff, or at the light itself.
+    OutOfReach,
+    /// Within its cutoff, but beside or behind a frustum.
+    OutsideCone,
+    /// The surface faces away from it.
+    FacingAway,
+    /// It lights the point with `share` of its strength, unless something
+    /// lies on the ray from `origin` along `toward` within `distance`.
+    Lit { origin: V3, toward: V3, distance: f32, share: f32 },
+}
+
+/// A placed light's [`Reach`] at a surface point: a sphere's linear radial
+/// falloff ([`point_reach`]) or a frustum's [`Cone::profile`], times facing.
+pub fn light_reach(light: &PointLight, p: V3, n: V3) -> Reach {
     let Some(cone) = &light.cone else {
-        return point_share(world, light.position, light.radius, p, n);
+        return point_reach(light.position, light.radius, p, n);
     };
     let o = add(p, scale(n, LIFT));
     let d = sub(light.position, o);
     let distance = length(d);
     if !(distance > 0.0) {
-        return None;
+        return Reach::OutOfReach;
     }
-    let profile = cone.profile(scale(d, -1.0))?;
-    let l = scale(d, 1.0 / distance);
-    let facing = dot(n, l);
-    (facing > 0.0 && !world.blocked(o, l, distance)).then_some(facing * profile)
+    let offset = scale(d, -1.0);
+    let Some(profile) = cone.profile(offset) else {
+        return if dot(offset, cone.axis) < cone.cutoff { Reach::OutsideCone } else { Reach::OutOfReach };
+    };
+    faced(o, n, d, distance, profile)
 }
 
-/// A point light's unit-strength share at a surface point: linear radial
-/// falloff times facing, zero where the level is in the way.
-pub fn point_share(world: &World, light: V3, radius: f32, p: V3, n: V3) -> Option<f32> {
+/// A point light's [`Reach`] at a surface point.
+pub fn point_reach(light: V3, radius: f32, p: V3, n: V3) -> Reach {
     let o = add(p, scale(n, LIFT));
     let d = sub(light, o);
     let distance = length(d);
     if !(distance > 0.0 && distance < radius) {
-        return None;
+        return Reach::OutOfReach;
     }
-    let l = scale(d, 1.0 / distance);
-    let facing = dot(n, l);
-    (facing > 0.0 && !world.blocked(o, l, distance)).then(|| facing * (1.0 - distance / radius))
+    faced(o, n, d, distance, 1.0 - distance / radius)
+}
+
+/// `strength` times the facing of a surface at `o` to the light `d` away.
+fn faced(o: V3, n: V3, d: V3, distance: f32, strength: f32) -> Reach {
+    let toward = scale(d, 1.0 / distance);
+    let facing = dot(n, toward);
+    if facing > 0.0 {
+        Reach::Lit { origin: o, toward, distance, share: facing * strength }
+    } else {
+        Reach::FacingAway
+    }
+}
+
+impl Reach {
+    /// The share once the level is asked: `None` where it is in the way.
+    fn seen(self, world: &World) -> Option<f32> {
+        match self {
+            Reach::Lit { origin, toward, distance, share } if !world.blocked(origin, toward, distance) => Some(share),
+            _ => None,
+        }
+    }
+}
+
+/// A placed light's unit-strength share at a surface point ([`light_reach`]),
+/// zero where the level is in the way.
+pub fn light_share(world: &World, light: &PointLight, p: V3, n: V3) -> Option<f32> {
+    light_reach(light, p, n).seen(world)
+}
+
+/// A point light's unit-strength share at a surface point ([`point_reach`]),
+/// zero where the level is in the way.
+pub fn point_share(world: &World, light: V3, radius: f32, p: V3, n: V3) -> Option<f32> {
+    point_reach(light, radius, p, n).seen(world)
+}
+
+/// A sun's [`Reach`] at a surface point: its facing, with no end to the ray.
+pub fn sun_reach(direction: V3, p: V3, n: V3) -> Reach {
+    let facing = dot(n, direction);
+    if facing <= 0.0 {
+        return Reach::FacingAway;
+    }
+    Reach::Lit { origin: add(p, scale(n, LIFT)), toward: direction, distance: f32::INFINITY, share: facing }
 }
 
 /// The sun's unit-strength share at a surface point: facing, zero where
 /// the level is in the way.
 pub fn sun_share(world: &World, direction: V3, p: V3, n: V3) -> f32 {
-    let facing = dot(n, direction);
-    if facing <= 0.0 || world.blocked(add(p, scale(n, LIFT)), direction, f32::INFINITY) {
-        0.0
-    } else {
-        facing
-    }
+    sun_reach(direction, p, n).seen(world).unwrap_or(0.0)
 }
 
 /// An orthonormal frame about `n` (Duff et al. 2017).
@@ -2483,6 +2532,35 @@ mod tests {
             .sum();
         assert_eq!(units, 190, "the dropped weight is shared, not lost");
         assert!(links[..10].iter().all(|&l| sender(l) < 10));
+    }
+
+    /// A reach says why a light does not light a point, and its share is
+    /// what [`light_share`] gives with nothing in the way.
+    #[test]
+    fn a_reach_says_why_a_light_does_not_light_a_point() {
+        let world = World::new(Vec::new(), Vec::new(), &crate::Solid);
+        let cone = crate::Cone {
+            axis: [0.0, 0.0, -1.0],
+            right: [1.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0],
+            slopes: [1.0, 1.0],
+            near_extent: [0.0, 0.0],
+            falloff: 2.0,
+            cutoff: 6.0,
+            gel: None,
+        };
+        let light = |cone| PointLight { position: [0.0, 0.0, 4.0], radius: 6.0, definition: 0, cone };
+        let up = [0.0, 0.0, 1.0];
+        for l in [light(None), light(Some(cone))] {
+            let flat = l.cone.is_some();
+            let Reach::Lit { distance, share, .. } = light_reach(&l, [0.0; 3], up) else { panic!("under it") };
+            assert!((distance - 4.0).abs() < 0.01 && share > 0.3);
+            assert_eq!(light_share(&world, &l, [0.0; 3], up), Some(share));
+            assert_eq!(light_reach(&l, [0.0; 3], [0.0, 0.0, -1.0]), Reach::FacingAway);
+            assert_eq!(light_reach(&l, [0.0, 0.0, -3.0], up), Reach::OutOfReach);
+            let beside = light_reach(&l, [4.4, 0.0, 0.0], up);
+            assert_eq!(beside == Reach::OutsideCone, flat, "{beside:?}");
+        }
     }
 
     /// A sender dropped past [`MAX_LINKS`] gives its rays to the kept

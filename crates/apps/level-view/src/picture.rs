@@ -9,6 +9,9 @@
 //!
 //! A picture whose newest frame stays unread for [`IDLE_AFTER`] is asleep:
 //! it gets no frames, and with every picture asleep the level is not drawn.
+//! Another level wakes each one until it has a frame of it
+//! ([`Pictures::wait_for`]): a client that looks away while a level opens
+//! finds its picture when it looks again.
 //! A frame's `tick` is the open it shows ([`crate::wire::Opened::serial`]),
 //! so a reader never takes the last level's picture for the new one's.
 
@@ -75,20 +78,24 @@ struct Entry {
     opened: Instant,
     next_due: Instant,
     frame: u64,
-    /// The newest [`Frame::seq`] published.
+    /// The newest [`Frame::seq`] published, and the open it shows.
     seq: u64,
+    serial: u64,
     read_seen: u64,
     read_moved: Instant,
 }
 
 impl Entry {
-    fn asleep(&mut self, now: Instant) -> bool {
+    /// `level`: the open its picture must be of, or a later one.
+    fn asleep(&mut self, now: Instant, level: u64) -> bool {
         let read = self.out.read_ack();
         if read != self.read_seen {
             self.read_seen = read;
             self.read_moved = now;
         }
-        self.frame > read && now.saturating_duration_since(self.read_moved) >= IDLE_AFTER
+        self.serial >= level
+            && self.frame > read
+            && now.saturating_duration_since(self.read_moved) >= IDLE_AFTER
     }
 }
 
@@ -125,6 +132,8 @@ pub struct Pictures {
 struct Inner {
     next_id: u64,
     open: BTreeMap<u64, Entry>,
+    /// The open that began the level being drawn.
+    level: u64,
 }
 
 impl Pictures {
@@ -201,6 +210,7 @@ impl Pictures {
             next_due: now,
             frame: 0,
             seq: 0,
+            serial: 0,
             read_seen: 0,
             read_moved: now,
         };
@@ -236,12 +246,20 @@ impl Pictures {
         self.lock().open.retain(|_, e| e.conn != conn);
     }
 
+    /// The level that began with open `level` is drawn next: every picture
+    /// is awake until it has a frame of it.
+    pub fn wait_for(&self, level: u64) {
+        self.lock().level = level;
+    }
+
     /// Whether anyone reads: the level is drawn for them.
     pub fn readers(&self, now: Instant) -> Readers {
         let mut readers = Readers::None;
-        for e in self.lock().open.values_mut().filter(|e| e.started) {
+        let mut inner = self.lock();
+        let level = inner.level;
+        for e in inner.open.values_mut().filter(|e| e.started) {
             readers = Readers::Asleep;
-            if !e.asleep(now) {
+            if !e.asleep(now, level) {
                 return Readers::Awake;
             }
         }
@@ -257,8 +275,10 @@ impl Pictures {
         let now = Instant::now();
         let mut again: Option<Instant> = None;
         let mut pixels: Option<Vec<u8>> = None;
-        for (id, e) in self.lock().open.iter_mut() {
-            if !e.started || e.seq == frame.seq || e.asleep(now) {
+        let mut inner = self.lock();
+        let level = inner.level;
+        for (id, e) in inner.open.iter_mut() {
+            if !e.started || e.seq == frame.seq || e.asleep(now, level) {
                 continue;
             }
             if e.next_due > now {
@@ -314,6 +334,7 @@ impl Pictures {
             };
             e.frame = number;
             e.seq = frame.seq;
+            e.serial = frame.serial;
             e.next_due = now + e.interval;
             let event = PictureEvent {
                 id: *id,
@@ -528,7 +549,22 @@ mod tests {
         }
         assert_eq!(p.readers(Instant::now() + IDLE_AFTER * 2), Readers::Asleep);
         assert!(ring.read_newest(&mut Vec::new()).is_some());
-        assert_eq!(p.readers(Instant::now() + IDLE_AFTER * 2), Readers::Awake);
+        let later = Instant::now() + IDLE_AFTER * 2;
+        assert_eq!(p.readers(later), Readers::Awake);
+
+        // The next frame is not taken either, and another level opens: the
+        // picture is awake until it has had a frame of that one.
+        let publish = |frame, serial| {
+            let mut inner = p.lock();
+            let e = inner.open.get_mut(&opened.id).unwrap();
+            (e.frame, e.serial) = (frame, serial);
+        };
+        publish(2, 1);
+        assert_eq!(p.readers(later + IDLE_AFTER), Readers::Asleep);
+        p.wait_for(2);
+        assert_eq!(p.readers(later + IDLE_AFTER), Readers::Awake);
+        publish(3, 2);
+        assert_eq!(p.readers(later + IDLE_AFTER), Readers::Asleep);
         p.close_conn(2);
         assert!(path.exists(), "another connection's end closes nothing");
         p.close_conn(1);

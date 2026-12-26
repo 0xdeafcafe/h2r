@@ -39,6 +39,23 @@ impl Timeline {
                 &format!("actor {:?}", a.name),
                 &[&a.position[..], &[a.yaw]].concat(),
             )?;
+            if let Some(tag) = &a.tag {
+                let names = a
+                    .tag_parts()
+                    .is_some_and(|(group, path)| group.len() == 4 && !path.trim().is_empty());
+                need(names, || {
+                    format!(
+                        "actor {:?}: a tag is a group and a path, bipd:objects\\..., not {tag:?}",
+                        a.name
+                    )
+                })?;
+                need(valid_name(&a.object), || {
+                    format!(
+                        "actor {:?}: the build can't name an object {:?}",
+                        a.name, a.object
+                    )
+                })?;
+            }
         }
         let mut ids = BTreeSet::new();
         let mut titles = BTreeSet::new();
@@ -216,7 +233,12 @@ impl Timeline {
             What::Body(Body::Recording { recording }) => filled("recording", recording),
             What::Weapon(w) => w.weapon.as_deref().map_or(Ok(()), |w| filled("weapon", w)),
             What::Dialogue(l) => filled("sound", &l.sound)
-                .and_then(|()| l.speaker.as_deref().map_or(Ok(()), |s| self.known(s))),
+                .and_then(|()| l.speaker.as_deref().map_or(Ok(()), |s| self.known(s)))
+                .and_then(|()| {
+                    need(l.subtitle.encode_utf16().count() <= 255, || {
+                        "a subtitle has at most 255 characters".into()
+                    })
+                }),
             What::Sound(s) => match &s.source {
                 SoundSource::Mix { mix } => filled("mix", mix),
                 SoundSource::Tag { sound, .. } => filled("sound", sound),

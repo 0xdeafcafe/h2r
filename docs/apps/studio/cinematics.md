@@ -385,7 +385,7 @@ over the marks (Live World is off, `controls::empty_card`,
 A cinematic made in Studio is a package item, not an edit of the map's
 scripts: `cinematics/<map>/<script>.cine.yaml` in the edit target, an item
 of kind `cinematic` scoped to its map (`cine_edit::doc`, built by the
-`Cinematic` builder, which changes no map). Its document holds a title, the
+`Cinematic` builder, [In a built map](#in-a-built-map)). Its document holds a title, the
 script name, the map, camera points, cutscene flags, titles and shots.
 A `timeline` of tracks can take the place of the titles and shots
 ([cinematic-timeline.md](../../tools/cine-edit/cinematic-timeline.md)).
@@ -446,6 +446,94 @@ named for the camera, else the only node), in `marker`'s frame when named,
 one key a tick at 30 a second from the nearest frame, each key's yaw,
 pitch and roll from the node's rotation (`yaw_pitch_roll`). With `anchor`
 the keys are in that flag's frame: the flag's position, turned by its yaw.
+
+### In a built map
+
+A build puts the cinematic in the map its document names
+(`workspace::cinematic::apply`, `cinematic/install.rs`). It needs no game
+executable: `hs::Catalog::of_map` has the calls a cinematic uses, and the
+map's own scripts teach it the rest.
+
+| Goes in | As |
+|---|---|
+| Camera points and cutscene flags | rows of the scenario's blocks. One the map has already, in the same place, is shared |
+| An actor with a `tag` | a palette entry, a placement that isn't made until the script makes it, and an object name |
+| A weapon an actor holds | a placement of the `weap`, as an actor's is, by the name `<script>_held`. The script makes it, ties it to the hand (`objects_attach`) and takes it away. The hand is the marker the actor's tag names (`+0x158`): `right_hand` for most, `right_hand_elite` for an elite |
+| The script and its end script | nodes, strings and script rows added to the map's own |
+| A mix (`<mix>.mix.yaml`) | the stretch each clip plays, as a `snd!` at `cinematics\<script>\<mix>` (`cinematic/mixes.rs`), 44,100 Hz stereo |
+| A title with words | a row of the scenario's titles, set as the game's own chapter titles are, and a string `<script>_<title>` in its title list |
+| A subtitle | a string `<script>_line_<n>` in the scenario's subtitle list |
+| An actor's way along a path | an animation of its own, `walk` in a `jmad` at `cinematics\<script>\<actor>_walk` ([below](#an-actor-on-its-way)) |
+| Sounds, effects and graphs the script names | references from the scenario, so the map loads them |
+
+| `start` | What runs it |
+|---|---|
+| left out | a rules event, or any script, by the name in `script` |
+| `{on: level}` | a startup script the build adds, `<script>_start` |
+| `{on: script, script: NAME}` | the level's script `NAME`, once it has done everything else |
+
+A cinematic goes in whole or not at all. These stop it, and the error names
+every one of them at once:
+
+- a sound, effect, animation graph, weapon or actor's tag the map hasn't got. An item
+  that adds it goes before the cinematic in the package
+- an object, camera point, flag or recording the script names and the map
+  hasn't got
+- a mix the package hasn't got, a sound file the mix plays, or a clip that starts
+  after its mix is over
+- an animation an actor's way is made of, which its graph hasn't got, or which
+  only goes over another
+- a script, or an actor's object, by a name the map has already
+- a camera point or flag by a name the map has in another place
+- a call the game doesn't have, or one with the wrong values
+
+These are in the build's report as notes, and the cinematic goes in without
+them: samples of a mix that were too loud, a title with no words that the map hasn't got either, an animation its graph hasn't got, and each
+clip the game doesn't play (`Compiled::limits`).
+
+`h2 package check` compiles the script with no map, so it finds bad calls and
+values, and opens each mix with its sound files. What a map lacks is found
+when it is built.
+
+A mix and its sound files are `data` items of the same package. The mix names
+each file by its path in the package, or from its own folder: a 16-bit WAV or a
+FLAC. Its sound class is `scripted_cinematic_foley`, unless
+`<mix>.mix.sound.yaml` names another (`class: cinematic_music`). Nothing else
+in that file is used.
+
+`workspace::cinematic::list(packages, target)` gives the cinematics of a map:
+title, script, end script, length, whether it changes the world, and whether
+the level starts it. To stop one, end its script and run its end script.
+
+| Limit | Why |
+|---|---|
+| Not yet played in the game | only the tables have been checked, by tests on made-up maps |
+| An actor's way | the clip has been read back by our own reader, not played in the game. The ground isn't looked at: the actor is at the height of the path |
+| A weapon in a hand | not seen in the game. Its own scenes tie scenery that looks like a weapon to the hand, and not the weapon itself, so whether a real one falls, or can be picked up, is not known |
+| A long mix | how the game plays one sound of more than 65 seconds that doesn't loop is not known: one of the sound's length fields stops there |
+| A mix's class | how loud the game plays each class in a cinematic has not been listened to |
+| A multiplayer map's scripts | whether the game runs a script added to one is not known |
+| The player can still move | `cinematic_start` alone may not stop input. The game's own cinematics also call `player_enable_input` and `cinematic_show_letterbox`: add them as script clips |
+| Titles and subtitles have one language | the words are the same in every language the map has text in |
+| Who sees a subtitle | the game's own rule: each player's subtitle setting decides, and left alone it shows them only to a player whose console isn't in the game's own language |
+
+#### An actor on its way
+
+No script call walks somebody along a path. The game's own scenes move
+everybody by the first bone of their animations, and when one ends its actor
+stands where that bone got to (`0x112dc0`, `0x11b710`). The build does the
+same: `cine_edit::walk` lists, for each tick of the way, the place, the turn
+and the poses the Body track has there, and `cinematic/walks.rs` bakes them
+into one clip (`animation/alone.rs` puts it in a graph with the skeleton of
+the first animation's graph and nothing else).
+
+| Rule | What follows |
+|---|---|
+| The script puts the actor at the start, plays the clip, stops it at the end and puts the actor there | the place is exact at both ends |
+| The clip starts at no distance and faces along x | the same way elsewhere is the same clip |
+| Poses are mixed as the timeline mixes them, a later Body clip over an earlier one by its fade | a stop or a turn can blend in on the way |
+| The feet move as fast as the Body track's animation does | match the way's speed to the animation's, or the feet slide. Use an animation that walks in place: the travel of one that moves adds to the way |
+| With nothing on the Body track | the actor is put at the start and then at the end, and the build's report says so |
 
 ## The document
 
@@ -1140,7 +1228,7 @@ the same the other way.
 | 3 | Edit the script from the timeline: retime a shot (rewrite its `sleep`) and add a shot through the Scripts tool's compiler ([rich-editors.md](rich-editors.md), "Scripts"); the set piece's actors, lines and calls | built |
 | 3b | Move any call in time, a `camera_set`'s travel and cut style; the timeline panel | built; a shot's point and field of view open |
 | 4 | Cutscene flags and titles: gizmo and fields, add and remove (the blocks grow), title text from the string list | open |
-| 4a | Package cinematics: new from a template on the page, points, flags and titles added, moved and removed on the page and in World, JMA shots, saved as package source ([Package cinematics](#package-cinematics)) | built; not yet played in the game |
+| 4a | Package cinematics: new from a template on the page, points, flags and titles added, moved and removed on the page and in World, JMA shots, saved as package source ([Package cinematics](#package-cinematics)), and put in the built map ([In a built map](#in-a-built-map)) | built; not yet played in the game |
 | 5 | Seek in the game: play from a tick, pause and step a cutscene, and put the camera and letterbox back after a stop | built; not yet run against the game |
 | 6 | Recordings on the timeline as bars with their own length; possess an actor and record a take; the main menu's flythrough | built; picking a camera point in the viewport open |
 | 7 | A recording as keyframed curves: lanes under an actor, a curve editor, flag blocks, and `cine.read` and `cine.set {recording}` ([Recording curves](#recording-curves)) | built; not yet played in the game |

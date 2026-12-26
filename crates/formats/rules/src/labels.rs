@@ -14,6 +14,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::ir::{Ir, LabelDef, LabelKind, TagGroup};
 
+/// The label a script finds a level's thing by, from the name the level
+/// gives it: the name in lowercase, as names match ignoring case. None when
+/// that is not 1 to 32 of a label's characters.
+pub fn of_name(name: &str) -> Option<String> {
+    let text = name.to_ascii_lowercase();
+    let spelled = !text.is_empty() && text.len() <= crate::ir::MAX_LABEL_BYTES && text.chars().all(crate::ir::label_char);
+    spelled.then_some(text)
+}
+
 /// What a labelled placement is, which the map decides and a label does
 /// not store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -24,7 +33,7 @@ pub enum Class {
     Object,
     /// A netgame flag, with its own label or its type's built-in one.
     Flag,
-    /// A Forge trigger volume.
+    /// A trigger volume of the map.
     Volume,
     /// A starting location.
     Spawn,

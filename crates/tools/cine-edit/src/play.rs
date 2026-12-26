@@ -189,7 +189,7 @@ impl Flat {
 
 /// How far a fade has come, `at` ticks in.
 fn part(fade: Fade, at: f64) -> f64 {
-    if at >= f64::from(fade.ticks) {
+    if fade.ticks == 0 || at >= f64::from(fade.ticks) {
         1.0
     } else {
         fade.ease.of(at / f64::from(fade.ticks))
@@ -455,25 +455,28 @@ impl Player {
     /// Where an actor is and which way it faces.
     pub fn place_of(&self, actor: &str, t: f64) -> Option<(Vec3, f64)> {
         let mine = |f: &Flat| f.kind == Kind::Move && f.actor.as_deref() == Some(actor);
-        let moved = self.latest(t, mine).and_then(|f| {
-            let What::Move(m) = &f.clip.what else {
-                return None;
-            };
-            let time = f.content(t.min(f.end));
-            let path = self.paths.get(&f.clip.id)?;
-            let frame = path.frame_at(m.travel.along.at(time) * path.length());
-            let yaw = match &m.yaw {
-                Some(yaw) => yaw.at(time),
-                None => angles(frame.forward).map_or(0.0, |a| a[0]),
-            };
-            Some((frame.position, yaw))
-        });
+        let moved = self.latest(t, mine).and_then(|f| self.moved(f, t));
         moved.or_else(|| {
             self.cast
                 .iter()
                 .find(|a| a.name == actor)
                 .map(|a| (a.position, a.yaw))
         })
+    }
+
+    /// Where a move has its actor. After its end, where it ended.
+    pub(crate) fn moved(&self, f: &Flat, t: f64) -> Option<(Vec3, f64)> {
+        let What::Move(m) = &f.clip.what else {
+            return None;
+        };
+        let time = f.content(t.min(f.end));
+        let path = self.paths.get(&f.clip.id)?;
+        let frame = path.frame_at(m.travel.along.at(time) * path.length());
+        let yaw = match &m.yaw {
+            Some(yaw) => yaw.at(time),
+            None => angles(frame.forward).map_or(0.0, |a| a[0]),
+        };
+        Some((frame.position, yaw))
     }
 
     fn acting(&self, actor: &Actor, t: f64) -> Acting {

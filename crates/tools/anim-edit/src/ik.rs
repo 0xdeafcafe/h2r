@@ -158,7 +158,7 @@ pub fn part(q: [f32; 4], t: f32) -> [f32; 4] {
     [axis[0] * s, axis[1] * s, axis[2] * s, c]
 }
 
-fn any_normal(v: [f32; 3]) -> [f32; 3] {
+pub(crate) fn any_normal(v: [f32; 3]) -> [f32; 3] {
     let other = if v[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     norm(cross(v, other)).unwrap_or([0.0, 0.0, 1.0])
 }
@@ -175,11 +175,11 @@ pub(crate) fn scale(a: [f32; 3], k: f32) -> [f32; 3] {
     [a[0] * k, a[1] * k, a[2] * k]
 }
 
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(crate) fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
@@ -187,7 +187,7 @@ pub(crate) fn len(a: [f32; 3]) -> f32 {
     dot(a, a).sqrt()
 }
 
-fn norm(a: [f32; 3]) -> Option<[f32; 3]> {
+pub(crate) fn norm(a: [f32; 3]) -> Option<[f32; 3]> {
     let l = len(a);
     (l > 1e-9 && l.is_finite()).then(|| scale(a, 1.0 / l))
 }

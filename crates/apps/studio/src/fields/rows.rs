@@ -396,7 +396,7 @@ impl Cx<'_, '_> {
         if let Some(text) = hit.copied {
             self.take_copied(r, &text);
         }
-        let control_y = if place.under { top + size::FORM_ROW } else { top };
+        let control_y = size::FORM_FIELD + if place.under { top + size::FORM_ROW } else { top };
         ui.set_cursor_screen_pos([x + place.x, control_y]);
         self.row = Some(RowAt { x, wx, grid, place, control_y });
         ui.set_next_item_width(place.w);
@@ -465,7 +465,7 @@ impl Cx<'_, '_> {
         } else if hit.reset {
             self.reset_row(r, disc);
         }
-        crate::ui::kit::touch::end_at(ui, [row.x, end[1].max(row.control_y + size::FORM_ROW)]);
+        crate::ui::kit::touch::end_at(ui, [row.x, end[1].max(row.control_y - size::FORM_FIELD + size::FORM_ROW)]);
     }
 
     /// Put the row's value back to the disc's, else to the saved one.

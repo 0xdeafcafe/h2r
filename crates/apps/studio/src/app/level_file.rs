@@ -21,6 +21,7 @@ use ::workspace::patches::Patch;
 use scenario_edit::{BlockKind, Command};
 
 use super::{App, level_patches, package_doc};
+use crate::viewport::desk::ToolStore as _;
 
 /// Where the open level is kept.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -109,10 +110,14 @@ impl App {
     /// said, and stays in its package as it is.
     pub(super) fn open_saved_level(&mut self) {
         self.level_file = LevelFile::default();
+        self.lighting_tool.coming.clear();
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
         if !self.level_goes_to_package() {
             return;
+        }
+        if let Some(map) = self.session.map_name().map(str::to_owned) {
+            self.expect_package_lights(&map);
         }
         self.open_level_item();
         let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");

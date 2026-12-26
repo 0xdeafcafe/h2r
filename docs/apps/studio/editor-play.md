@@ -94,9 +94,9 @@ One key and one button switch between **Edit** and **Play**
 | Shift on Play | **Spartan to camera**: Walk here again, replacing him |
 
 The Play bar shows **Edit** while he plays and **Play** while he is frozen;
-with no Spartan yet its **Walk here** button is the Play. **P** with no text
-field focused is the key (Shift+Alt+P is Spartan to camera, since Shift+P
-is the level's Place list; at rest it walks). P, F5 and Shift+F5 do
+with no Spartan yet its **Walk here** button is the Play. **F6** with no text
+field focused is the key (Shift+F6 is Spartan to camera; at rest it
+walks). F6, F5 and Shift+F5 do
 nothing while a menu or a dialog is open (`ui::play::play_key`).
 
 At tick zero a held level can still be waiting for its first local player.
@@ -119,7 +119,7 @@ A game whose own session is paused (mounted, `session.pause`) is a
 third state: Play resumes it through the game's resume and moves no Spartan,
 and the cinematic seek refuses it (`play::mode_switch`, `Rest` and `Stance`).
 After Stop, Play (a Walk from the kept game) finishes in the same state as
-any start, so P pauses and resumes him again. Without `sim.mount` the game's own `session.pause` is used and the
+any start, so F6 pauses and resumes him again. Without `sim.mount` the game's own `session.pause` is used and the
 camera stays.
 
 **Possess a live actor.** In World during a solo playtest, open **Possess**.

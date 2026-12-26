@@ -162,7 +162,7 @@ fn erosion(draw: &Draw) -> Done {
         }
         let mut ground = level(5)?;
         // New ground, stopped before its own weather.
-        let hills = Regenerate { stop: Some(RISES), rise: Some(16.0), ..Regenerate::new(Area::All, Style::Hills, 2) };
+        let hills = Regenerate { stop: Some(RISES), rise: Some(20.0), ..Regenerate::new(Area::All, Style::Hills, 2) };
         ground.apply(&Op::Regenerate(hills))?;
         if let Some((rain, time)) = weather {
             ground.apply(&Op::Erode(Erode { rain, time, ..Erode::new(Area::All) }))?;

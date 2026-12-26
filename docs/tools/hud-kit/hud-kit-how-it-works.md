@@ -248,6 +248,10 @@ written (`model::banner_fault`). The preview draws it centred across the
 frame with its top 40 pixels above the frame's bottom
 (`preview::BANNER_UP`), in the notifications' colour.
 
+A script's `title` uses the same line for one event:
+`hud_kit::title(user, text)` keeps the last text asked for and writes it at
+the next tick, after the banners, so it stands over a banner of that tick.
+
 ### World marks
 
 A world mark is an element of a HUD that lies on the level's geometry
