@@ -1,7 +1,7 @@
 # Placed objects with no guest
 
 Status: World and Pose draw placed models with level lighting, overlays, sorted parts and shadows. Studio estimates the light from the BSP and sky tags.
-Code: `crates/extensions/level-objects/src/host.rs` (`HostObjects`, `RestModel`), `src/loading.rs` and `src/models.rs` (`load_definition`), `src/casters.rs` (`CasterSet`), `src/plan.rs` (`opaque`, `held_objects`, `issue`), `src/seams.rs` (`Seams`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `level_objects::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
+Code: `crates/extensions/level-objects/src/host.rs` (`HostObjects`, `RestModel`), `src/loading.rs` and `src/models.rs` (`load_definition`), `src/read_ahead.rs` (`ReadAhead`), `src/casters.rs` (`CasterSet`), `src/plan.rs` (`opaque`, `held_objects`, `issue`), `src/seams.rs` (`Seams`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `level_objects::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
 Switch: none.
 
 A host with no game (Studio's own drawing) draws a scenario's placed objects
@@ -15,8 +15,16 @@ textures and coverage) and the definition's sun caster model
 ```text
  game:  load_objects  --+
                         +--> load_definition --> preload_model, CasterSet::add
- host:  HostObjects::load
+ host:  HostObjects::load, ::load_ahead
 ```
+
+A whole level loads with `HostObjects::load_ahead`: up to eight threads read
+the render models, each on its own handle of the map, make their stage
+textures and hand their programs' sources to a `shader_cache::Prewarm`, while
+the caller uploads the definitions in their own order (`src/read_ahead.rs`,
+the host's form of the
+[game's read-ahead](native-objects-residency.md)). A model no reader sent is
+read at its upload.
 
 The host keeps one thing the game's load does not: each definition's rest
 model (`RestModel`), made beside its caster model from the same default
