@@ -192,6 +192,7 @@ impl LayerId {
                 Controls => "controls",
                 LightFixtures => "light_fixtures",
                 Decals => "decals",
+                Creatures => "creatures",
             },
             Self::SpawnPoints => "spawn_points",
             Self::Flags => "flags",

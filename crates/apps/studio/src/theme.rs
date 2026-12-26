@@ -680,6 +680,7 @@ pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>)
         Controls => [0.6, 0.4, 0.9],
         LightFixtures => [0.9, 0.9, 0.2],
         Decals => [0.55, 0.55, 0.45],
+        Creatures => [0.45, 0.8, 0.4],
     }
 }
 
@@ -5626,6 +5627,7 @@ pub fn block_icon(kind: scenario_edit::BlockKind) -> &'static str {
         Controls => icon::COG,
         LightFixtures => icon::EYE,
         Decals => icon::PALETTE,
+        Creatures => icon::USERS,
     }
 }
 

@@ -153,7 +153,7 @@ id. An id the disc's catalogue lacks is named, not dropped.
 | `here` | The level holds the tag |
 | `bring` | Another map holds it: it comes in with everything it reaches |
 | `structure` | A level's own geometry: the structure pack builds its recipe |
-| `no` | A creature or a decorator set, which the scenario has no placed list for, or a piece of a level's ground |
+| `no` | A decorator set, which the game paints over the ground, or a piece of a level's ground |
 
 ## In the editor
 
@@ -214,6 +214,9 @@ command then fails after printing the rest.
 
 ## Not verified
 
+- An animal is placed as any object is, and no map on the disc does it: they
+  come from flocks and squads. What one does on its own, with no flock, has
+  not been seen in the game.
 - The limits for a loose rock are chosen, not measured over the disc.
 - A crate with a physics body is said to move when pushed. A tag that fixes
   its body in place is not told apart.

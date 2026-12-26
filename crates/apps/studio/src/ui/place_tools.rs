@@ -18,13 +18,14 @@ use crate::viewport::launch::{self, Axis};
 use crate::viewport::scatter::{self, Yaw};
 
 /// The blocks a scatter offers, in the order the list shows them.
-pub const SCATTER_BLOCKS: [BlockKind; 8] = [
+pub const SCATTER_BLOCKS: [BlockKind; 9] = [
     BlockKind::Scenery,
     BlockKind::Crates,
     BlockKind::Weapons,
     BlockKind::Equipment,
     BlockKind::Vehicles,
     BlockKind::Machines,
+    BlockKind::Creatures,
     BlockKind::StartingLocations,
     BlockKind::NetgameEquipment,
 ];
@@ -56,6 +57,8 @@ pub(super) fn block_mark(block: BlockKind) -> Mark {
         BlockKind::Equipment => icon::SHIELD,
         BlockKind::Vehicles => icon::CAR,
         BlockKind::Machines => icon::COG,
+        // The bundled icons have no animal, and the people are the spawns'.
+        BlockKind::Creatures => icon::SPARKLES,
         BlockKind::StartingLocations => icon::USERS,
         BlockKind::NetgameEquipment => icon::ZAP,
         _ => icon::BOX,

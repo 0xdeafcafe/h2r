@@ -7,8 +7,8 @@ Section 4 of the editor guide: editing what is on a map, playing it, saving, pac
 ## 4. Scenario: editing what is on a map
 
 The Scenario tool edits the objects a map places: scenery, vehicles,
-equipment, weapons, machines, controls, sound scenery, crates, lights,
-decals, device groups (what switches machines and controls on and moves
+equipment, weapons, machines, controls, sound scenery, crates, creatures
+(animals), lights, decals, device groups (what switches machines and controls on and moves
 them), player starting locations, netgame flags (CTF flags, hills, bomb spots and so on),
 netgame equipment (the weapons and items that respawn in multiplayer) and
 starting equipment. It doesn't change the level's geometry.

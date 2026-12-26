@@ -124,10 +124,10 @@ impl Group {
             BlockKind::Scenery | BlockKind::SoundScenery => Group::Scenery,
             BlockKind::Crates => Group::Crates,
             BlockKind::Machines => Group::Machines,
-            // Forge places none of these four: `ThingKind::of` has no kind
+            // Forge places none of these five: `ThingKind::of` has no kind
             // for them, and the loaded map's palette leaves them out.
             BlockKind::Controls | BlockKind::DeviceGroups => Group::Machines,
-            BlockKind::LightFixtures | BlockKind::Decals => Group::Scenery,
+            BlockKind::LightFixtures | BlockKind::Decals | BlockKind::Creatures => Group::Scenery,
             BlockKind::StartingLocations => Group::Spawns,
             BlockKind::NetgameFlags => Group::Goals,
         }
