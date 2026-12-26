@@ -165,18 +165,6 @@ fn a_live_environment_change_holds_quit_and_a_map_change() {
     assert!(!app.pairing.environment.dirty(), "Discard reverts it");
 }
 
-#[test]
-fn a_typed_water_height_holds_quit() {
-    let t = Temp::new("water");
-    let mut app = app_with(&t);
-    app.water.height_draft = Some(("w1".into(), 2.5));
-    app.dispatch(Action::Quit);
-    assert_eq!(rows(&app), [PendingEdit::WaterHeight { id: "w1".into() }]);
-    app.resolve(Answer::Discard);
-    assert!(app.should_quit());
-    assert!(app.water.height_draft.is_none());
-}
-
 /// The rules script's row of the held list.
 fn rules_row(app: &App) -> PendingEdit {
     let held = rows(app);

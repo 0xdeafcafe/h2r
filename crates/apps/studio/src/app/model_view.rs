@@ -1236,7 +1236,7 @@ impl App {
 
     /// The `hlmt` a variant edit writes: refused for a render model alone
     /// and for a map the Tags tool only browses.
-    pub(super) fn writable_hlmt(&self, setup: &Setup) -> Result<TagId, String> {
+    pub(crate) fn writable_hlmt(&self, setup: &Setup) -> Result<TagId, String> {
         if self.browsing().is_some() {
             return Err("the Model tab writes variants into the open level, whose World draws them: open this map in the Scenario tool to edit its variants".into());
         }

@@ -83,6 +83,16 @@ pub(crate) fn mark(ui: &Ui, picture: TextureId, at: [f32; 2], side: f32) {
     ui.get_window_draw_list().add_image(picture, at, [at[0] + side, at[1] + side], [0.0; 2], [1.0; 2], crate::theme::IMAGE);
 }
 
+/// `picture`, `[pw, ph]` of its own pixels, in the middle of `[w, h]` at
+/// the cursor: as big as it fits, up to twice its own size.
+pub(crate) fn fitted(ui: &Ui, picture: TextureId, [pw, ph]: [f32; 2], [w, h]: [f32; 2]) {
+    let [x, y] = ui.cursor_screen_pos();
+    let fit = (w / pw.max(1.0)).min(h / ph.max(1.0)).min(2.0);
+    let [pw, ph] = [pw * fit, ph * fit];
+    let at = [(x + (w - pw) * 0.5).round(), (y + (h - ph) * 0.5).round()];
+    ui.get_window_draw_list().add_image(picture, at, [at[0] + pw, at[1] + ph], [0.0; 2], [1.0; 2], crate::theme::IMAGE);
+}
+
 /// The part of the sheet `icon` takes at `s` pixels a point.
 fn uv(icon: Icon, s: u32) -> ([f32; 2], [f32; 2]) {
     let n = Icon::ALL.iter().position(|i| *i == icon).unwrap_or(0);

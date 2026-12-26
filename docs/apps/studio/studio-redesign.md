@@ -27,7 +27,7 @@ before its slice starts.
 
 | Part | State | Where |
 |---|---|---|
-| The window: the document bar, View > Editors, a dock layout per surface, the command bar, the game link (SH5) | built | `ui/shell/`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
+| The window: the document bar, View > Editors, a dock layout per surface, the command pane, the game link (SH5) | built | `ui/shell/`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
 | One command layer for the window and the API | built | `App::dispatch`, `App::perform` (`app.rs`), `api/mod.rs` |
 | Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built, with a strip below the toolbar | `app/shell.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
 | The browser's rows: the Tags root by path with variants over `TagRepo`, the Packages and Live roots, Kind, Map, search, badges, `asset.list`, `asset.thumb` (a package's PNG bitmap item, a bitmap tag of the open map), `asset.copy`, `asset.where_used`, `asset.edits`, `asset.drop` (SH2, FL13, FL16, FL17) | built | `app/assets.rs`, `app/assets/{browse,thumbs,drop}.rs`, `api/assets.rs` |
@@ -315,8 +315,8 @@ have no right column and no Game):
 
   | Command | Where |
   |---|---|
-  | Undo, Redo | Edit, Cmd+Z and Shift+Cmd+Z, Go to anything |
-  | Check | Edit (`doc_header::edit_menu`), Go to anything; its rows are the Problems tab's |
+  | Undo, Redo | Edit, Cmd+Z and Shift+Cmd+Z, the command pane |
+  | Check | Edit (`doc_header::edit_menu`), the command pane; its rows are the Problems tab's |
   | Revert, Links, Open with, Show in Browser, New from this | Edit |
   | Save | File, Cmd+S |
 - **One dock layout each** (`ui/layout.rs`). Every layout has its own
@@ -370,71 +370,34 @@ have no right column and no Game):
   ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
   (`ui/cinematics.rs`, [cinematics.md](cinematics.md)) and **Pending** are
   tabs beside Game in Level.
-**Command bar.** Cmd/Ctrl+K searches the open tag's fields, commands and
-destinations (`ui/palette.rs` over `command.list` and `command.run`).
-Cmd/Ctrl+P opens the same bar with destinations selected. One input sits
-over one list of sections, each a dim header with its row count.
-Text that no row names goes to the agent: an **Ask the agent** row sends
-it to the Agent panel's conversation, the bar being the one place to type
-([studio-chat.md](studio-chat.md#one-bar), `shell.command`).
+**Command pane.** Cmd/Ctrl+K or Cmd/Ctrl+P searches everything with a name,
+runs any command and sends what nothing names to the agent
+(`ui/palette.rs` over `command.list` and `command.run`,
+[frame-content.md](frame-content.md#command-pane)). How it looks and its
+keys are the kit's ([component-kit.md](component-kit.md#command-pane)).
 
-With a tag open (the Tags tool or a tag document in front) its fields
-come first, then the other sections in the order of their best row.
-Recent places and successful commands rise among fuzzy matches; with
-several words, each must start a word of the row (fields and tags keep
-their own matching). The
-query's words are drawn in the accent colour wherever they match.
-
-```text
-+--------------------------------------------------------------------+
-| rounds                                                             |
-+--------------------------------------------------------------------+
-| Fields in weap: objects\weapons\rifle\battle_rifle               3 |
-| > Barrels > 0 > Rounds per second              9.5  Decimal number |
-|   Barrels > 0 > Rounds total initial           108  Whole number   |
-|   Barrels > 1 > Rounds per second               60  Decimal number |
-| Tags                                                             2 |
-|   battle_rifle_rounds   weap · objects\...\battle_rifle_rounds     |
-|   ...                                                              |
-| Commands                                                         7 |
-|   ...                                                              |
-|   2 more                                                           |
-+--------------------------------------------------------------------+
-| Barrels 0 > Rounds per second · Decimal number · barrels[0].rounds |
-| Up/Down move · Enter go · Tab section · = values ... · Esc close   |
-+--------------------------------------------------------------------+
-```
-
-- **Field rows** (`fields::find`, the field panel's search): the element
-  crumbs and the label on the left, the current value and the field's
-  kind (dim) on the right. Words match the label, the name, the path,
-  the description, the type words, choice and switch names, and the
-  value text (a number, a choice, the switches on, a referenced tag's
-  name, a list's size). Hits are ranked: the label word for word, the
-  label, the name or path, the value, then the other text; the walk's
-  order within each. Enter runs `tag.view {tag, field}`: the Tags tool
-  shows the field from the root, opens its lists, scrolls to it and
-  clears the panel's filters. `=` searches values only (`=plasma`,
-  `=0.5`).
-- **Sections** that share the list show 8 field rows or 5 of any other
-  kind, then a `N more` row; Enter or a click on it shows the section
-  whole. A section alone is never cut. The list draws through
-  `ListClipper` and asks for at most 200 rows a kind.
-- **Keys.** Up and Down move over rows, skipping headers; Page Up and
-  Page Down move 14 rows; Home and End go to the first and last row; Tab
-  and Shift+Tab go to the next and previous section's first row. Enter
-  goes to a field or destination, runs a command, opens a method's
-  argument form, or opens a `N more` row. A click selects; a double click
-  runs. Esc leaves the form, then closes the bar. The selected row's
-  detail is one dim line under the list, the key hint under that.
+- **Order.** With a tag open (the Tags tool or a tag document in front) its
+  fields come first, then the other kinds by their best row. Recent places
+  and commands that ran rise among fuzzy matches; with several words, each
+  must start a word of the row (fields and tags keep their own matching).
+- **Field rows** (`fields::find`, the field panel's search). Words match
+  the label, the name, the path, the description, the type words, choice
+  and switch names, and the value text (a number, a choice, the switches
+  on, a referenced tag's name, a list's size). Hits are ranked: the label
+  word for word, the label, the name or path, the value, then the other
+  text; the walk's order within each. Return runs `tag.view {tag, field}`:
+  the Tags tool shows the field from the root, opens its lists, scrolls to
+  it and clears the panel's filters.
 
 | Prefix | Search |
 |---|---|
-| `=` | The open tag's fields, by value only. |
-| `>` | Menu commands and actions registered with the Studio agent API. Shortcuts appear on the right. Enter opens the selected method's argument form. |
 | `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
-| `@` | Objects in the open level. Enter selects the placement. |
-| `:` | Home and the panels. Enter brings the destination forward. |
+| `@` | Objects in the open level. Return selects the placement. |
+| `:` | The open tag's fields; all of them with nothing typed. |
+| `=` | The open tag's fields, by value only (`=plasma`, `=0.5`). |
+| `>` | Commands, settings, the panes to go to, and the actions registered with the Studio agent API. |
+| `/` | What is on or off (`catalogue::Def::switch`), with which way it stands. |
+| `?` | Every key of the shortcut table. |
 
 ### The browser
 
@@ -596,7 +559,7 @@ extensions ([rules-editors.md](../../formats/rules/rules-editors.md)); **Open in
 
 ### Navigation
 
-- Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens its destination search.
+- Cmd/Ctrl+K or Cmd/Ctrl+P opens the command pane.
   The **+n** menu lists documents outside the visible strip.
   Alt+Left and Alt+Right step the navigation history across documents
   (`app/navigation.rs`).
@@ -664,7 +627,7 @@ Every row above is a method. The shell's own, in
 
 | Method | Does |
 |---|---|
-| `command.list`, `command.run` | Search the command bar and run a result by id |
+| `command.list`, `command.run` | Search the command pane and run a result by id |
 | `shell.panel`, `shell.menu` | Focus a panel or request a window menu item |
 | `shell.tabs`, `shell.open {asset}`, `shell.focus {doc}`, `shell.close {doc, discard?}` | the document tabs; `doc.*` takes the same ids |
 | `asset.list {root?, package?, kind?, map?, query?, limit?}` | the browser's rows with kind, origin badge and the packages that edit them |

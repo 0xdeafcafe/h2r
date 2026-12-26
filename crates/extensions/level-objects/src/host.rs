@@ -508,7 +508,8 @@ pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -
 /// The light an object standing on a level takes, with no game to sample
 /// it: `floor`'s, a colour and the way toward it as the lightmap under the
 /// object has them (`NativeLoad::level_light`), else `sun`'s, the sky's own
-/// sun. `None` with neither.
+/// sun. `None` with neither. A caller with the floor's stored texels takes
+/// the game's own rule ([`sampled_light`]).
 ///
 /// The key comes from the floor's way, at least 15 degrees up, or from
 /// above and to one side with none; a way from below is taken as one from
@@ -550,6 +551,52 @@ pub fn floor_light(floor: Option<([f32; 3], [f32; 3])>, sun: Option<([f32; 3], [
         secondary,
         secondary_direction: second.map(|c| -c),
     })
+}
+
+/// The light the game gives an object over a floor (`0x000d4080`, the arm
+/// of a level with no lighting tag of its own, which every retail level is):
+/// `page` and `base` are the lightmap's and the base map's texels under the
+/// object as they are stored, and `way` the floor's lighting vector, longer
+/// the more of the light comes from one way. A `unit` (a biped, a vehicle or
+/// a weapon) has more light around it on a bright floor.
+///
+/// It is the game's sum and not its registers' last bit
+/// (docs/engine/native-render/notes/2026-12-06-h1-object-lighting.md).
+pub fn sampled_light(page: [f32; 3], base: [f32; 3], way: [f32; 3], unit: bool) -> ObjectLight {
+    let length = way[0].hypot(way[1]).hypot(way[2]);
+    let toward = if length > 0.0 { way.map(|v| v / length) } else { [0.0, 0.0, 1.0] };
+    let toward = off_vertical(toward);
+    let base = base.map(|c| c.clamp(0.25, 0.75));
+    let brightness = 0.299 * page[0] + 0.587 * page[1] + 0.114 * page[2];
+    let lifted = if unit { 0.48 } else { 0.05 };
+    let around = (0.4 - 0.1 * length) * (0.7 + lifted * brightness);
+    let one_way = length * length;
+    let bounced = std::array::from_fn(|c| {
+        (1.0 - one_way) * page[c] + one_way * (2.0 * base[c] * page[c]).clamp(0.0, 1.0)
+    });
+    let lit = |colour: [f32; 3], share: f32| colour.map(|c| (c * share).clamp(0.0, 1.0));
+    // The light from the floor comes up at the other side, 5 degrees round.
+    let (sin, cos) = 5f32.to_radians().sin_cos();
+    ObjectLight {
+        ambient: lit(page, around),
+        primary: lit(page, 0.4 + 0.05 * length),
+        primary_direction: toward.map(|v| -v),
+        secondary: lit(bounced, 0.4 - 0.05 * length),
+        secondary_direction: [toward[0] * cos - toward[1] * sin, toward[0] * sin + toward[1] * cos, toward[2]],
+    }
+}
+
+/// `way`, a unit vector, no nearer to straight up or down than 15 degrees.
+fn off_vertical(way: [f32; 3]) -> [f32; 3] {
+    let limit = 15f32.to_radians().cos();
+    if way[2].abs() <= limit {
+        return way;
+    }
+    let flat = way[0].hypot(way[1]);
+    let (x, y) = if flat > 0.0 { (way[0] / flat, way[1] / flat) } else { (1.0, 0.0) };
+    let z = limit.copysign(way[2]);
+    let out = (1.0 - z * z).sqrt();
+    [x * out, y * out, z]
 }
 
 /// A placement as a root of the shadow list: at rest under its placement
@@ -690,6 +737,61 @@ pub fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
     let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let (Ok(count), Ok(block)) = (tag_word(o, definition, 0x64), tag_word(o, definition, 0x68)) else { return Vec::new() };
     (0..(count as i32).clamp(0, 0x100) as u32).filter_map(|i| word(block.wrapping_add(i * 0x20 + 8))).filter(|&n| n != 0).collect()
+}
+
+/// The values of `definition`'s own functions (`obje +0x64`) a new object of
+/// it has, by the name each exports. Only those that follow its variant are
+/// known with no simulation (`variant`, [`variant_value`]): one with another
+/// input, a gate, a scale or a time of its own is left out.
+pub fn exports_at_rest(o: &Opened, definition: TagId, variant: f32) -> Vec<(u32, f32)> {
+    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (Ok(count), Ok(block)) = (tag_word(o, definition, 0x64), tag_word(o, definition, 0x68)) else { return Vec::new() };
+    let read = |i: u32| -> Option<(u32, f32)> {
+        let at = block.wrapping_add(i * 0x20);
+        let [flags, input, name, gate, least, size, data, scale] = {
+            let mut words = [0; 8];
+            for (k, w) in words.iter_mut().enumerate() {
+                *w = word(at.wrapping_add(k as u32 * 4))?;
+            }
+            words
+        };
+        let input = tags::StringId(input).resolve(o.map.strings()).ok().flatten()?;
+        // Bit 3: it starts at a random time.
+        if input != "variant" || name == 0 || gate != 0 || scale != 0 || flags & 8 != 0 {
+            return None;
+        }
+        let function = tags::effects::function::Function::parse(o.ctx.meta.slice(data, u64::from(size)).ok()?).ok()?;
+        let periodic = function.kind == tags::effects::function::FunctionType::Periodic;
+        (!periodic).then(|| (name, export_value(flags, f32::from_bits(least), &function, variant)))
+    };
+    (0..(count as i32).clamp(0, 0x100) as u32).filter_map(read).collect()
+}
+
+/// One of an object's functions at `input` (`0x000bac20`): `flags` bit 0
+/// inverts the input, bit 1 lets a value of 0 stand, bit 2 keeps it on; it
+/// is 0 while off, and on only above `least`.
+fn export_value(flags: u32, least: f32, function: &tags::effects::function::Function, input: f32) -> f32 {
+    let x = if flags & 1 != 0 { 1.0 - input } else { input };
+    let raw = function.evaluate_with(x, 1.0, tags::effects::function::Tables::engine());
+    let value = if function.is_raw_output() {
+        raw
+    } else {
+        let [low, high] = function.range;
+        (high - low) * raw.clamp(0.0, 1.0) + low
+    };
+    let on = if flags & 2 == 0 { value > 0.0 } else { input > 0.0 };
+    let on = flags & 4 != 0 || on && (least <= 0.0 || value > least);
+    if on { value } else { 0.0 }
+}
+
+/// What the function name `variant` gives for an object whose model draws
+/// variant `index` of `count`: its place among them, the last at 1; 0 with
+/// no variant.
+fn variant_value(index: Option<usize>, count: usize) -> f32 {
+    match index {
+        Some(index) if count > 0 => ((index + 1) as f32 / count as f32).clamp(0.0, 1.0),
+        _ => 0.0,
+    }
 }
 
 /// `definition`'s change colours as a new object of it takes them: each of
@@ -1167,7 +1269,7 @@ pub struct ObjectsDraw {
     /// The game's objects stage for the opaque slot; `None` when no draw
     /// is ready.
     pub stage: Option<Box<dyn native_render::stage::Stage>>,
-    /// The sorted layer's stage for the `AfterLights` slot
+    /// The sorted layer's stage for the `Transparents` slot
     /// ([`HostObjects::stage_sorted`]); `None` from [`HostObjects::stage`],
     /// and while a sorted pipeline compiles.
     pub sorted: Option<Box<dyn native_render::stage::Stage>>,
@@ -1184,6 +1286,8 @@ pub struct ObjectsDraw {
 impl ObjectsDraw {
     /// The hosted view's operations in draw order. Layer 1 binds the
     /// accumulation target over scene depth before the opaque colour pass.
+    /// The sorted layer is last, over the sky and the screen fog, as the
+    /// game draws its sorted list.
     pub fn into_ops(self) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
         use frame_types::{Slot, SlotAt};
         use native_render::FrameOp;
@@ -1191,7 +1295,7 @@ impl ObjectsDraw {
         let mut ops: Vec<_> = self.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
         ops.extend(self.stage.map(|s| stage(Slot::Opaque, s)));
         ops.extend(self.after.into_iter().map(|op| (Slot::AfterLights, op)));
-        ops.extend(self.sorted.map(|s| stage(Slot::AfterLights, s)));
+        ops.extend(self.sorted.map(|s| stage(Slot::Transparents, s)));
         ops
     }
 }
@@ -1322,6 +1426,9 @@ pub struct HostObjects {
     /// properties read ([`shader_function_names`]) and the names it exports
     /// ([`export_names`]).
     pub names: HashMap<u32, (Vec<u32>, Vec<u32>)>,
+    /// Per definition datum, the values of the names it exports that are
+    /// known at rest ([`exports_at_rest`]).
+    pub exported: HashMap<u32, Vec<(u32, f32)>>,
     /// The scenario is not a solo one (`[scenario + 0x10]` non-zero), what
     /// the emblem callout tests.
     pub multiplayer: bool,
@@ -1357,8 +1464,13 @@ impl HostObjects {
         let mut shadow = HashMap::new();
         let mut drawless = HashSet::new();
         let mut colours = HashMap::new();
+        let mut exported = HashMap::new();
         for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
             let resolved = super::resolve_definition(&o, definition);
+            if let Ok(Some(found)) = &resolved {
+                let variant = variant_value(found.model.variant.index(), found.model.variant_count);
+                exported.insert(definition.0, exports_at_rest(&o, definition, variant));
+            }
             match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| None) {
                 Ok(Some((mode, _))) => {
                     index.insert(definition.0, mode);
@@ -1418,7 +1530,7 @@ impl HostObjects {
         };
         let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
         Ok(Self {
-            models: Arc::new(models), rest, shadow, colours, names, multiplayer, emblem: None, ranking: Mutex::default(), drawless, gaps,
+            models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, gaps,
         })
     }
 
@@ -1427,26 +1539,30 @@ impl HostObjects {
     /// then carries the values its shaders' animated properties read
     /// (`Lighting::functions`) that `bab40` answers at the base level's
     /// emblem callout (`HostEmblem::answer`) for a body holding a new
-    /// profile's emblem, and name 0's 0. A name the definition exports,
-    /// or another level answers, is left out, and its draw is refused by
-    /// name. The World viewport sets none.
+    /// profile's emblem, and name 0's 0. A name the definition exports
+    /// with no value at rest ([`exports_at_rest`]), or another level
+    /// answers, is left out, and its draw is refused by name. The World
+    /// viewport sets none.
     pub fn set_emblem(&mut self, emblem: Option<HostEmblem>) {
         self.emblem = emblem;
     }
 
-    /// The function values a placement of `definition` draws with
-    /// ([`Self::set_emblem`]); empty with no emblem.
+    /// The function values a placement of `definition` draws with: of the
+    /// names its shaders read, what the definition itself exports at rest,
+    /// and with an emblem ([`Self::set_emblem`]) what that answers and name
+    /// 0's 0.
     pub fn functions_of(&self, definition: u32) -> frame_scene::FunctionValues {
         let mut values = frame_scene::FunctionValues::default();
-        let (Some(emblem), Some((names, exports))) = (self.emblem, self.names.get(&definition)) else { return values };
+        let Some((names, exports)) = self.names.get(&definition) else { return values };
+        let own = self.exported.get(&definition).map_or(&[][..], Vec::as_slice);
         for &name in names {
             let answer = if name == 0 {
                 // No name: `bab40` answers false, the callback 0.
-                Some(0.0)
+                self.emblem.map(|_| 0.0)
             } else if exports.contains(&name) {
-                None
+                own.iter().find(|(exported, _)| *exported == name).map(|&(_, value)| value)
             } else {
-                emblem.answer(name, BodyEmblem::default(), self.multiplayer)
+                self.emblem.and_then(|emblem| emblem.answer(name, BodyEmblem::default(), self.multiplayer))
             };
             if let Some(value) = answer {
                 values.insert(name, value);
@@ -1460,6 +1576,22 @@ impl HostObjects {
     /// colours block or that did not load.
     pub fn change_colours(&self, definition: TagId) -> Option<[[f32; 3]; 4]> {
         self.colours.get(&definition.0).copied()
+    }
+
+    /// Where the game samples the level's light for `definition` at
+    /// `placement` (the middle of it), and whether it is one of the units
+    /// of [`sampled_light`]; `None` when it did not load.
+    pub fn light_point(&self, definition: TagId, placement: &frame_scene::NodeMatrix) -> Option<([f32; 3], bool)> {
+        let (_, rest) = self.rest.get(&definition.0)?;
+        let unit = self.shadow.get(&definition.0).is_some_and(|tags| tags.object_type <= 2);
+        Some((rest.placed_sphere(&matrix(placement)).0, unit))
+    }
+
+    /// The render model of `definition` and its nodes at rest in its own
+    /// space; `None` when it did not load.
+    pub fn skeleton_of(&self, definition: TagId) -> Option<(TagId, Vec<frame_scene::NodeMatrix>)> {
+        let (mode, rest) = self.rest.get(&definition.0)?;
+        Some((*mode, world_nodes(&rest.pose, &Matrix::IDENTITY)))
     }
 
     /// How many definitions loaded, each with a rest model to place.
@@ -1535,7 +1667,7 @@ mod tests {
 
     #[test]
     fn hosted_objects_keep_depth_before_colour_and_overlays_before_glass() {
-        use frame_types::Slot::{AfterLights, Opaque};
+        use frame_types::Slot::{AfterLights, Opaque, Transparents};
         use native_render::FrameOp;
         struct Pass(&'static str);
         impl native_render::Stage for Pass {
@@ -1563,7 +1695,7 @@ mod tests {
             }
             _ => panic!("unexpected frame operation"),
         }).collect();
-        assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (AfterLights, "overlay"), (AfterLights, "glass")]);
+        assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (AfterLights, "overlay"), (Transparents, "glass")]);
     }
 
     /// A model of a turned node and a palette: two nodes, the second
@@ -1679,6 +1811,54 @@ mod tests {
         let dark = floor_light(Some(([0.01; 3], [1.0, 0.0, 0.1])), None).unwrap();
         assert_eq!(dark.primary_direction, [0.0, 0.0, -1.0]);
         assert_eq!(floor_light(None, None), None);
+    }
+
+    /// The game's own light over a floor: its lights are the texel's colour
+    /// at every strength of it, and its two directions are never upright.
+    #[test]
+    fn a_floors_texels_light_an_object_as_the_game_has_them() {
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        // All of the light from one way, 45 degrees up.
+        let half = 0.5f32.sqrt();
+        let page = [0.5, 0.25, 0.125];
+        let bright = 0.299 * 0.5 + 0.587 * 0.25 + 0.114 * 0.125;
+        let lit = sampled_light(page, [0.1, 0.5, 1.0], [half, 0.0, half], true);
+        assert!(near(lit.ambient, page.map(|c| c * 0.3 * (0.7 + 0.48 * bright))), "{lit:?}");
+        assert!(near(lit.primary, page.map(|c| c * 0.45)), "{lit:?}");
+        assert!(near(lit.primary_direction, [-half, 0.0, -half]), "{lit:?}");
+        // The floor's own colour, held to its middle half, twice over.
+        assert!(near(lit.secondary, [0.25, 0.25, 0.1875].map(|c| c * 0.35)), "{lit:?}");
+        assert!(lit.secondary_direction[2] > 0.0 && lit.secondary_direction[1] > 0.0, "{lit:?}");
+
+        // Light from everywhere: no bounce, and a way 15 degrees off upright.
+        let flat = sampled_light(page, [0.5; 3], [0.0; 3], false);
+        assert!(near(flat.ambient, page.map(|c| c * 0.4 * (0.7 + 0.05 * bright))), "{flat:?}");
+        assert!(near(flat.primary, flat.secondary), "{flat:?}");
+        let tilt = 15f32.to_radians();
+        assert!(near(flat.primary_direction, [-tilt.sin(), 0.0, -tilt.cos()]), "{flat:?}");
+    }
+
+    /// A model's variants share out the function input `variant`, and an
+    /// object's function is off where its curve is 0 unless its flags keep
+    /// it on.
+    #[test]
+    fn an_objects_own_functions_follow_its_variant() {
+        use tags::effects::function::Function;
+        assert_eq!([0, 1, 2].map(|i| variant_value(Some(i), 3)), [1.0 / 3.0, 2.0 / 3.0, 1.0]);
+        assert_eq!((variant_value(None, 3), variant_value(Some(0), 0)), (0.0, 0.0));
+
+        // The identity, over the output range 0.2 to 0.6.
+        let mut bytes = [0u8; 0x14];
+        bytes[4..8].copy_from_slice(&0.2f32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&0.6f32.to_le_bytes());
+        let ramp = Function::parse(&bytes).unwrap();
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        assert!(near(export_value(0, 0.0, &ramp, 0.5), 0.4));
+        assert!(near(export_value(1, 0.0, &ramp, 0.25), 0.5), "bit 0 inverts the input");
+        assert_eq!(export_value(0, 0.5, &ramp, 0.5), 0.0, "below its least value it is off");
+        assert!(near(export_value(4, 0.5, &ramp, 0.5), 0.4), "bit 2 keeps it on");
+        assert_eq!(export_value(2, 0.0, &ramp, 0.0), 0.0, "with bit 1 the input turns it off");
+        assert!(near(export_value(0, 0.0, &ramp, 0.0), 0.2));
     }
 
     /// A placed scenery object above the ground casts: the shadow list

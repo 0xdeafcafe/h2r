@@ -75,7 +75,7 @@ fn first(now: &EventsNow, take: Take) -> Made<String> {
 }
 
 /// The kinds of trigger, in the menu's order.
-pub const TRIGGERS: [&str; 9] = [
+pub const TRIGGERS: [&str; 10] = [
     "Someone enters",
     "Someone leaves",
     "A squad is dead",
@@ -85,6 +85,7 @@ pub const TRIGGERS: [&str; 9] = [
     "Time passes",
     "An objective is set",
     "A round starts",
+    "Another event starts it",
 ];
 
 pub const fn trigger_kind(t: &Trigger) -> usize {
@@ -98,6 +99,7 @@ pub const fn trigger_kind(t: &Trigger) -> usize {
         Trigger::Timer { .. } => 6,
         Trigger::ObjectiveSet { .. } => 7,
         Trigger::RoundStart => 8,
+        Trigger::Started => 9,
     }
 }
 
@@ -123,9 +125,18 @@ pub fn trigger(kind: usize, from: &Trigger, now: &EventsNow) -> Made<Trigger> {
             let text = objectives(&now.list).into_iter().next();
             Trigger::ObjectiveSet { text: text.ok_or("No event sets an objective yet")? }
         }
-        _ => Trigger::RoundStart,
+        8 => Trigger::RoundStart,
+        _ => Trigger::Started,
     })
 }
+
+/// The events another one may start.
+pub fn startable(list: &EventList) -> Vec<String> {
+    list.events.iter().filter(|e| e.when == Trigger::Started).map(|e| e.name.clone()).collect()
+}
+
+/// Why there is none.
+pub const NONE_STARTS: &str = "No event waits to be started. In the one to start, set Happens to “Another event starts it”";
 
 /// The objectives some event sets, each once.
 pub fn objectives(list: &EventList) -> Vec<String> {
@@ -185,7 +196,7 @@ pub fn condition(kind: usize, event: usize, now: &EventsNow) -> Made<Condition> 
 }
 
 /// The kinds of action, in the menu's order, and the group each is in.
-pub const ACTIONS: [(&str, &str); 18] = [
+pub const ACTIONS: [(&str, &str); 20] = [
     ("Level", "Open or close a door"),
     ("Level", "Send a door or a lift"),
     ("Level", "Move an object"),
@@ -203,6 +214,8 @@ pub const ACTIONS: [(&str, &str); 18] = [
     ("Sound and picture", "Play a cinematic"),
     ("Sound and picture", "Set the time of day"),
     ("Sound and picture", "Put the level's light back"),
+    ("Then", "Start another event"),
+    ("Then", "Wait"),
     ("Script", "Script"),
 ];
 
@@ -225,7 +238,9 @@ pub const fn action_kind(a: &Action) -> usize {
         Action::Cinematic { .. } => 14,
         Action::TimeOfDay { .. } => 15,
         Action::ResetTimeOfDay => 16,
-        Action::Script { .. } => 17,
+        Action::Start { .. } => 17,
+        Action::Wait { .. } => 18,
+        Action::Script { .. } => 19,
     }
 }
 
@@ -254,6 +269,12 @@ pub fn action(kind: usize, event: usize, now: &EventsNow) -> Made<Action> {
         14 => Action::Cinematic { name: now.level.cinematics.first().cloned().ok_or("The level has no cinematic")? },
         15 => Action::TimeOfDay { hour: 18.0.into(), pace: 0.0.into() },
         16 => Action::ResetTimeOfDay,
+        17 => {
+            let own = name();
+            let other = startable(&now.list).into_iter().find(|n| *n != own);
+            Action::Start { event: other.ok_or(NONE_STARTS)?, after: Ticks(0) }
+        }
+        18 => Action::Wait { time: Ticks::seconds(3) },
         _ => Action::Script { lines: "for each players p { score(p, 1) }".into() },
     })
 }

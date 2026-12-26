@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 #[cfg(feature = "native")]
-use agent_proto_render::{PickRecord, WorldPick};
+use agent_proto_render::PickRecord;
 #[cfg(feature = "native")]
 use assets::ResourceFiles;
 use dear_imgui_rs::Ui;
@@ -106,9 +106,8 @@ pub(crate) trait Stage {
     /// Looks along the track at `pitch` degrees.
     fn camera_track_scrub(&mut self, _pitch: f32) {}
 
-    /// The panels that stand over the picture, drawn where the viewport
-    /// calls for them.
-    fn path_panel(&mut self, _ui: &Ui, _origin: [f32; 2], _size: [f32; 2]) {}
+    /// The Path tool's list of pieces, a dialog over the picture.
+    fn path_pieces(&mut self, _ui: &Ui) {}
     /// The menu of the camera track `asset`'s points, as the popup `id`.
     fn camera_track_menu(&mut self, _ui: &Ui, _asset: &str, _id: &str) {}
     /// The menu of a package cinematic's handles, as the popup `id`.
@@ -202,12 +201,17 @@ pub(crate) trait Live {
     /// Gives the game the gizmo to draw.
     fn show_gizmo(&mut self, mark: GizmoMark);
 
-    /// What the game drew under the picture point `uv`, but the sky.
+    /// What of the game's a press at the picture point `uv` takes, but the
+    /// sky.
     #[cfg(feature = "native")]
     fn seen_at(&self, uv: [f32; 2]) -> Option<&PickRecord>;
-    /// The game's whole answer for `uv`.
+    /// All that a press at `uv` can take, first to last. `None` before the
+    /// game has answered for it.
     #[cfg(feature = "native")]
-    fn answer_at(&self, uv: [f32; 2]) -> Option<&WorldPick>;
+    fn taken_at(&self, uv: [f32; 2]) -> Option<Vec<PickRecord>>;
+    /// Whether the game drew anything but the sky at `uv`.
+    #[cfg(feature = "native")]
+    fn covered_at(&self, uv: [f32; 2]) -> bool;
     /// Asks the game what it draws at `uv`; `None` stops asking.
     #[cfg(feature = "native")]
     fn hover(&mut self, uv: Option<[f32; 2]>);

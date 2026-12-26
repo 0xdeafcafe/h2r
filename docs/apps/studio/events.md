@@ -89,6 +89,10 @@ script finds it by its name. An object with none is refused.
 | **Events**, the last line | a name and Return add an event at the end |
 | **Script** | the open script's text, at the picked event. It is the script page's own text, cursor and undo |
 
+One event leads to another by **Start another event**, which takes the ones
+that happen when **Another event starts it**, and a time. **Wait** holds the
+rows under it that long. An event nothing starts says so in gold.
+
 A number that is dragged is one step until it is let go. A line of text is
 taken when it is left. Each value's row is made by `sheet.rs` from one
 function that finds the value in a trigger, a condition or an action, so a
@@ -123,16 +127,17 @@ that page's to undo.
 
 ### Try
 
-`EventAction::Try` sends the paired game the open script with one event
-alone and starts the match again. The script open in Studio does not
-change.
+`EventAction::Try` sends the paired game the open script with one event and
+those it starts alone, and starts the match again. The script open in Studio
+does not change.
 
 | Part of the event | In the try |
 |---|---|
 | Trigger | a second into the round. An event that speaks to the player who set it off keeps its own, and the answer says what to wait for |
 | Conditions, delay | none |
 | How often | once |
-| Actions | all |
+| Actions | all, with their waits |
+| The events it starts | as they are, with no conditions. None starts the tried one again |
 
 `EventAction::PutBack` sends the whole script again, and so does any reload
 of the script.

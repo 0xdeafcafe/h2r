@@ -30,6 +30,13 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![Box::new(browser_world::BrowserWorld::default()), Box::new(shortcuts::Shortcuts::default())]
 }
 
+/// The tools the World's strip has, in its order. `world.tool` offers the
+/// same ones.
+#[cfg(feature = "native")]
+pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
+    world::tools()
+}
+
 /// The panes several screens have, in the order of their tabs.
 #[cfg(feature = "native")]
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {

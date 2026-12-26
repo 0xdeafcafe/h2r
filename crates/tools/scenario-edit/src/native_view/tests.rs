@@ -69,6 +69,10 @@ fn placed_object_samples_the_nearest_floor_across_bsps() {
     for p in [[0.25, 0.25, 4.0], [0.75, 0.75, 1.0], [2.0, 2.0, 4.0]] {
         assert_eq!(kept.at(p), light(p), "at {p:?}");
     }
+    // What the game samples of the same floor, as its images store it.
+    let floor = kept.sample([0.25, 0.25, 4.0]).unwrap();
+    assert_eq!(floor, FloorSample { page: [0.0, 1.0, 0.0], base: [1.0; 3], way });
+    assert_eq!(kept.sample([2.0, 2.0, 4.0]), None);
 }
 
 #[test]

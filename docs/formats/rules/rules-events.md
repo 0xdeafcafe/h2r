@@ -29,7 +29,7 @@ change the list cannot show is refused.
 
 | Part | Choices |
 | --- | --- |
-| Trigger | enters or leaves an area (any player, a team, anything, one object); squad down; squad below n; switch pressed (by a team); object destroyed; timer; objective set; round start |
+| Trigger | enters or leaves an area (any player, a team, anything, one object); squad down; squad below n; switch pressed (by a team); object destroyed; timer; objective set; round start; another event starts it |
 | Conditions, all must hold | squad below or at least n; players in an area; object still standing; another event has or has not happened; a chance in a hundred; a test in the rules language |
 | Delay | a time; the trigger is not heard again while it runs |
 | How often | once, once a round, each time |
@@ -62,6 +62,8 @@ change the list cannot show is refused.
 | checkpoint | yes | yes: each player's own spawns, and nothing else is saved | `set_checkpoint` |
 | damage an object | yes | yes | `damage` |
 | cinematic | yes | yes, when the map has it and it changes only the picture | `play_cinematic` |
+| start another event, at once or later | yes | yes | a timer of the started event, `gate_opens_start = 5s` |
+| wait, between two actions | yes | yes | a timer of the event, and a handler that goes on |
 
 Everything a list can hold runs in a match:
 `crates/extensions/game-rules/src/rules/runtime/tests/events.rs` holds the
@@ -106,6 +108,23 @@ on timer(gate_opens_wait) {
 - Script lines that would read as something else stand between
   `// script` and `// script end`. Indentation inside them is the
   writer's; line breaks and comments are kept.
+
+### One thing after another
+
+| To have | Use | Written as |
+| --- | --- | --- |
+| the actions under a point come later | `Wait` | `gate_opens_then1 = 3s`, and the rest in `on timer(gate_opens_then1)` |
+| another event happen next, with its own conditions and how often | `Start`, to an event whose trigger is `Started` | `reward_start = 5s`, heard by `on timer(reward_start)`; `1t` for at once |
+
+- An event is not heard again between its start and the last of its actions.
+- A `Start` of an event that is about to start waits from the later time.
+- An event starts itself again only with a time to wait.
+- The player who set an event off is known after its waits, and the rest of
+  the event does not happen when that player has left. A started event has
+  no player.
+- A new round forgets what is waiting. A started event's timer is declared
+  and reset over every event, so one that starts it as the round starts does
+  so after the reset.
 
 ### Names of the level
 

@@ -3,7 +3,7 @@
 //! (`native_menu`), the bar's popovers and `shell.menu` reach them through
 //! the command catalogue (`app::commands::catalogue`); requests from the
 //! socket are serviced on the window thread.
-use super::{Studio, frame, hud, interact, palette, playlists, textures};
+use super::{Studio, frame, hud, interact, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
@@ -56,7 +56,7 @@ impl Studio {
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
-            NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Local | SnapGrid
+            NewMap | NewAsset | DeviceBuilds | CommandBar | Local | SnapGrid
             | SnapAngles | SlideGround | PauseEditing | GameAudio | GameInBackground | GameOnPlay | GameNever | Review | Chat | CheatSheet | Back | Forward => None,
         }
     }
@@ -109,8 +109,7 @@ impl Studio {
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
             LightLens => super::bsp_edit::open_light_lens(app),
-            CommandBar => self.palette.open(palette::Mode::All),
-            QuickOpen => self.palette.open(palette::Mode::Open),
+            CommandBar => self.palette.open(),
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
@@ -172,9 +171,14 @@ impl Studio {
         }
         let mut enabled = std::mem::take(&mut app.window_menus.enabled);
         let mut disabled = std::mem::take(&mut app.window_menus.disabled);
+        let mut checked = std::mem::take(&mut app.window_menus.checked);
         enabled.clear();
         disabled.clear();
+        checked.clear();
         for &item in WindowItem::ALL {
+            if self.item_checked(item, app) {
+                checked.push(item);
+            }
             if let Some(why) = self.item_off(item, app) {
                 disabled.push((item, why));
             } else {
@@ -183,6 +187,7 @@ impl Studio {
         }
         app.window_menus.disabled = disabled;
         app.window_menus.enabled = enabled;
+        app.window_menus.checked = checked;
     }
 }
 

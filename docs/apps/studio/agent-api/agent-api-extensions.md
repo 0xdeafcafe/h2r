@@ -936,6 +936,23 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 
 No level open is `NO_DOCUMENT`. A change that does not read or that the ground cannot take, and a place off the sheet, are `INVALID_PARAMS`. No sheet, a sheet already there, and something else under way are `REFUSED`.
 
+### Sky and water of a level
+
+The sky and the water the open level has of its own ([water-and-sky.md](../water-and-sky.md#in-the-editor)). Providers `api/level_sky.rs` and `api/level_water.rs` (state `app/environment/`); tests `api/tests/level_sky_tests.rs`, `api/tests/level_water_tests.rs`.
+
+| Method | Does |
+|---|---|
+| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`never`, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `dials` lists every number and colour by name |
+| `level_sky.start {preset?}` | gives the level a sky, from a preset or plain |
+| `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
+| `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
+| `level_sky.drop {}` | takes the sky away; its pictures stay |
+| `level_sky.undo {redo?}` | the last change of the sky, the water or the light |
+| `level_water.state {}` | `water`, the ground's `level`, the `bodies` as they lie with their size, depth and notes, `needs_ground` (lakes and rivers with no sheet to lie on), `looks`, `shows` |
+| `level_water.do {ops}` | 1 to 64 changes as one undo step. The height of the level is the ground's: `terrain.do` |
+
+No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.
+
 ### Palettes
 
 What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings what another map holds and waits with it (`place.waiting`, `place.settle`, `place.unbring`; [editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.

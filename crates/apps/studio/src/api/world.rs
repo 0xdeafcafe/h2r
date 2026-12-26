@@ -16,6 +16,7 @@ use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::{clouds, sky_tags};
 use crate::app::world::Source;
+use crate::app::world_tool::{self, WorldTool};
 use crate::play::engine::{Ask, CLOUDS_PREFIX, Engine, Lighting, PROJECTIONS, projection_of};
 use crate::play::look;
 use agent_proto::RpcError;
@@ -42,6 +43,14 @@ const MOVE: MethodDef = def(
     r#"{"address":"string (a place: address)","to":"[x, y, z]"}"#,
     r#"{"address":"string","list":"string","index":"integer","position":"[x, y, z]","scope":"{kind:level,map}"}"#,
     r#"{"address":"place:alpha/weapons/0","to":[12.4,-3.1,0.85]}"#,
+);
+
+const TOOL: MethodDef = def(
+    m::WORLD_TOOL,
+    "The World's tool in hand (docs/apps/studio/screens.md, \"The World's tools\"): with `tool` it is taken, as its button on the strip or its key does, with its options bar and its pane; the one in hand is put away first. `tool` is an id of the answer's `tools`; `turn`, `size`, `piece` and `spline` name rotate, scale, place and path. `piece` is what Place puts down at a press, `tag:<class>:<path>` as the Library names a tag, or `kind:<block>` for a new entry of a block; it takes Place when no `tool` is given. `structure` is what a press on the ground or a wall does: true picks that part of the structure, false (as a level opens) picks nothing. Without params it reads. A tool the picture draws is there from the next frame. REFUSED with the tool's own reason when it cannot be taken here (`tools` lists each with why it is `off`); INVALID_PARAMS for a tool there is none of",
+    r#"{"tool?":"string","piece?":"string","structure?":"boolean"}"#,
+    r#"{"tool":"string","piece":"string|null","structure":"boolean","tools":"[{id,key,off:string|null}]"}"#,
+    r#"{"tool":"move"}"#,
 );
 
 const ENGINE: MethodDef = def(
@@ -140,6 +149,7 @@ impl Provider for WorldApi {
             GET,
             SOURCE,
             MOVE,
+            TOOL,
             ENGINE,
             INSPECT_MODE,
             LIGHTING,
@@ -161,6 +171,7 @@ impl Provider for WorldApi {
             m::WORLD_GET => Some(Ok(app.world_json())),
             m::WORLD_SOURCE => Some(source(app, &p)),
             m::WORLD_MOVE => Some(place_move(app, &p)),
+            m::WORLD_TOOL => Some(tool(app, &p)),
             m::BENCH_ENGINE => Some(engine(app, &p)),
             m::INSPECT_MODE => Some(inspect_mode(app, &p)),
             m::WORLD_LIGHTING => Some(lighting(app, &p)),
@@ -469,6 +480,46 @@ fn save(
     let mut v = plan.json();
     v["written"] = json!(write);
     Ok(v)
+}
+
+/// `world.tool`: the tool in hand, taken as the strip takes it.
+fn tool(app: &mut App, p: &P) -> Reply {
+    let tools = crate::ui::world_tools();
+    let refused = |why: String| err(code::REFUSED, why);
+    let asked = p
+        .opt_str("tool")?
+        .map(|id| {
+            let named = match id {
+                "turn" => WorldTool::Rotate,
+                "size" => WorldTool::Scale,
+                "piece" => WorldTool::Place,
+                "spline" => WorldTool::Path,
+                _ => WorldTool::from_id(id).unwrap_or_default(),
+            };
+            let known = tools.contains(&named) && (named != WorldTool::Select || id == "select");
+            let ids = || tools.iter().map(|t| t.id()).collect::<Vec<_>>().join(", ");
+            known.then_some(named).ok_or_else(|| err(code::INVALID_PARAMS, format!("There is no tool {id:?}: tool is one of {}", ids())))
+        })
+        .transpose()?;
+    let piece = p.opt_str("piece")?.map(str::to_owned);
+    if let Some(piece) = &piece {
+        let known = world_tool::piece_block(piece).is_some() || piece.strip_prefix("tag:").is_some_and(|t| t.split_once(':').is_some_and(|(class, path)| !class.is_empty() && !path.is_empty()));
+        if !known {
+            return Err(err(code::INVALID_PARAMS, format!("piece is tag:<class>:<path> or kind:<block>, not {piece:?}")));
+        }
+    }
+    let structure = p.has("structure").then(|| p.bool("structure")).transpose()?;
+    if let Some(tool) = asked.or(piece.is_some().then_some(WorldTool::Place)) {
+        app.take_world_tool(tool).map_err(refused)?;
+    }
+    if piece.is_some() {
+        app.world.piece = piece;
+    }
+    if let Some(on) = structure {
+        app.work_on_structure(on).map_err(refused)?;
+    }
+    let tools: Vec<Value> = tools.into_iter().map(|t| json!({"id": t.id(), "key": t.key(), "off": app.world_tool_off(t)})).collect();
+    Ok(json!({"tool": app.world_tool().id(), "piece": app.world.piece, "structure": app.world.structure, "tools": tools}))
 }
 
 /// `world.lighting`: the session's lighting choice, applied by

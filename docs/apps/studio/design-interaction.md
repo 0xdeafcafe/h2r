@@ -310,7 +310,7 @@ step under the starters and in the **Build map** tooltip.
 |---|---|
 | A control or block (button, tool, tab, field) | `theme::off(ui, why)`, `theme::off_if(ui, cond, why)` |
 | A menu item | `theme::menu_item(ui, label, key, selected, why)` |
-| A catalogue row (bar menus, Content, command bar) | its `when` and `catalogue::off` |
+| A catalogue row (bar menus, Content, command pane) | its `when` and `catalogue::off` |
 | A system menu item (macOS) | `State::why`, set as the item's tooltip |
 
 Nothing calls `begin_disabled` or passes a bare `false` as a menu item's

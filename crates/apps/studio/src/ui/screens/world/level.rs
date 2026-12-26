@@ -1,5 +1,5 @@
 //! The Level pane: what the open level holds, as one tree
-//! (docs/apps/studio/design/world.md, "The Level pane"). It stands beside
+//! (docs/apps/studio/design/world.md, "Level pane"). It stands beside
 //! the World and the pages of the level's tags.
 
 use std::collections::BTreeSet;
@@ -8,9 +8,9 @@ use dear_imgui_rs::Ui;
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
-use scenario_edit::{BlockKind, LabelKind};
+use scenario_edit::{BlockKind, LabelKind, Scenario};
 
-use super::parts;
+use super::{parts, water};
 use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
 use crate::app::shell::Page;
@@ -55,6 +55,24 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
 ];
 
+/// What multiplayer item `i` puts down, as the kind that is placed by hand
+/// for it: its collection of vehicles, or by where its collection of items
+/// lies among the game's.
+fn holds(scenario: &Scenario, i: usize) -> Option<BlockKind> {
+    let held = scenario.object_tag(BlockKind::NetgameEquipment, i).filter(|r| !r.is_none())?;
+    held_kind(&held.group.0, scenario.tag_name(held.id).unwrap_or_default())
+}
+
+fn held_kind(class: &[u8; 4], path: &str) -> Option<BlockKind> {
+    match class {
+        b"vehc" | b"vehi" => Some(BlockKind::Vehicles),
+        b"weap" => Some(BlockKind::Weapons),
+        b"itmc" if path.contains("weapon") && !path.contains("ammo") => Some(BlockKind::Weapons),
+        b"itmc" | b"eqip" => Some(BlockKind::Equipment),
+        _ => None,
+    }
+}
+
 /// How a placement is carried: `place:<kind>:<index>`.
 fn address((kind, index): Entry) -> String {
     format!("place:{}:{index}", kind.name())
@@ -72,6 +90,8 @@ enum Did {
     /// Show these, or hide them.
     Show(Vec<LayerId>, bool),
     Kind(BlockKind, bool),
+    /// Work on the structure, or stop.
+    Structure(bool),
     Water(String),
     BuiltIn(String),
     Take(WorldTool),
@@ -113,6 +133,8 @@ struct Group<'a> {
     count: usize,
     /// How many fit the search.
     found: usize,
+    /// What stands in place of a count of nothing.
+    none: &'a str,
     /// Its things show in the picture.
     shown: Option<bool>,
 }
@@ -144,7 +166,7 @@ impl Tree<'_> {
         let some = g.found > 0;
         let open = some && (self.finding() || self.level.open.contains(g.key));
         let count = match (g.count, self.finding()) {
-            (0, _) => "none".to_owned(),
+            (0, _) => g.none.to_owned(),
             (n, false) => theme::thousands(n),
             (n, true) => format!("{} of {}", g.found, theme::thousands(n)),
         };
@@ -195,7 +217,21 @@ impl Tree<'_> {
         let found: Vec<usize> = if self.finding() { (0..count).filter(|i| outliner::placement_matches(self.find, scenario, kind, *i)).collect() } else { Vec::new() };
         let found_n = if self.finding() { found.len() } else { count };
         let shown = app.layers.placement(kind);
-        let Some((open, hit)) = self.group(&Group { key, icon, words, does, count, found: found_n, shown: Some(shown) }) else { return };
+        // A multiplayer level's vehicles and weapons are not placed by hand:
+        // its game types put them down.
+        let held = |of: BlockKind| (0..scenario.block(BlockKind::NetgameEquipment).len()).filter(|i| holds(scenario, *i) == Some(of)).count();
+        let does = match kind {
+            BlockKind::Vehicles | BlockKind::Weapons | BlockKind::Equipment => match held(kind) {
+                0 => does.to_owned(),
+                n => format!("{does}, placed by hand. {} more come from Multiplayer items", theme::thousands(n)),
+            },
+            BlockKind::NetgameEquipment if count > 0 => {
+                let [v, w, e] = [BlockKind::Vehicles, BlockKind::Weapons, BlockKind::Equipment].map(held);
+                format!("{does}: {v} of vehicles, {w} of weapons, {e} of grenades, ammunition and power-ups")
+            }
+            _ => does.to_owned(),
+        };
+        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, none: "none", shown: Some(shown) }) else { return };
         if hit.trail {
             self.did.push(Did::Kind(kind, !shown));
         }
@@ -209,13 +245,22 @@ impl Tree<'_> {
         let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none()).map(|r| r.id);
         // One of many with a name of its own keeps its row.
         let same = |i: usize| tag_of(i).filter(|_| self.level.folds && tag_api::placement_name(scenario, kind, i).is_none());
-        let folds = outliner::folds(&found, same);
+        let mut folds = outliner::folds(&found, same);
+        let icon_of = |i: usize| match holds(scenario, i).filter(|_| kind == BlockKind::NetgameEquipment) {
+            Some(BlockKind::Vehicles) => Icon::Vehicle,
+            Some(BlockKind::Equipment) => Icon::Crate,
+            _ => icon,
+        };
+        if kind == BlockKind::NetgameEquipment {
+            // Vehicles, then weapons, then the rest.
+            folds.sort_by_key(|(_, rows)| rows.first().and_then(|i| holds(scenario, *i)).map_or(KINDS.len(), |k| KINDS.iter().position(|row| row.0 == k).unwrap_or(KINDS.len())));
+        }
         let order: Vec<usize> = folds.iter().flat_map(|(_, rows)| rows.iter().copied()).collect();
         let row_count = folds.len();
         for (tag, rows) in self.few(key, &folds) {
             let (Some(tag), [_, _, ..]) = (tag, rows.as_slice()) else {
                 for &i in rows {
-                    self.placement(app, actions, (kind, i), icon, 2, &order);
+                    self.placement(app, actions, (kind, i), icon_of(i), 2, &order);
                 }
                 continue;
             };
@@ -227,7 +272,7 @@ impl Tree<'_> {
             let open = self.level.open.contains(&fold);
             let note = theme::thousands(rows.len());
             let does = format!("{path}. A click selects them all");
-            let hit = Row::new(&fold, name).icon(icon).note(&note).tree(2, Some(open)).selected(selected, self.focused).does(&does).show(ui);
+            let hit = Row::new(&fold, name).icon(icon_of(rows[0])).note(&note).tree(2, Some(open)).selected(selected, self.focused).does(&does).show(ui);
             if let Some(to) = hit.fold {
                 self.level.fold(&fold, to);
             }
@@ -239,7 +284,7 @@ impl Tree<'_> {
             }
             if open {
                 for &i in self.few(&fold, rows) {
-                    self.placement(app, actions, (kind, i), icon, 3, &order);
+                    self.placement(app, actions, (kind, i), icon_of(i), 3, &order);
                 }
                 self.rest(&fold, rows.len());
             }
@@ -336,6 +381,7 @@ impl Tree<'_> {
             does: "Boxes that know when something is inside them",
             count,
             found: found.len(),
+            none: "none",
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -366,23 +412,29 @@ impl Tree<'_> {
     fn waters(&mut self, app: &App) {
         let ui = self.ui;
         let sheets = app.water.shown();
-        let fits = |id: &str, look: &str| !self.finding() || outliner::matches(self.find, "Water", &format!("{id} {look}"), 0);
-        let placed: Vec<_> = sheets.iter().filter(|s| fits(&s.id, &s.look)).collect();
-        let own: Vec<_> = app.water.built_in.iter().filter(|s| fits(&s.id, &s.look)).collect();
+        let fits = |words: &str, look: &str| !self.finding() || outliner::matches(self.find, "Water", &format!("{words} {look}"), 0);
+        let placed: Vec<_> = sheets.iter().map(|s| (water::sheet_words(&s.id), s)).filter(|(words, s)| fits(words, &s.look)).collect();
+        let own: Vec<_> = app.water.built_in.iter().enumerate().map(|(n, s)| (water::own_words(n), s)).filter(|(words, s)| fits(words, &s.look)).collect();
+        let (count, short) = water::count(app);
+        let does = match short {
+            None => "The level's own water, and what the Water tool drew".to_owned(),
+            Some(why) => format!("What the Water tool drew. {why}"),
+        };
         let group = Group {
             key: "water",
             icon: Icon::Water,
             words: "Water",
-            does: "The level's own water, and what the Water tool drew",
-            count: sheets.len() + app.water.built_in.len(),
+            does: &does,
+            count,
             found: placed.len() + own.len(),
+            none: if short.is_some() { "not read yet" } else { "none" },
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
-        for sheet in placed {
+        for (words, sheet) in placed {
             let on = app.water.selected.as_deref() == Some(sheet.id.as_str());
             let note = format!("{:.2} high", sheet.height);
-            if Row::new(&format!("water-{}", sheet.id), &sheet.id)
+            if Row::new(&format!("water-{}", sheet.id), &words)
                 .icon(Icon::Water)
                 .note(&note)
                 .tree(2, None)
@@ -394,9 +446,8 @@ impl Tree<'_> {
                 self.did.push(Did::Water(sheet.id.clone()));
             }
         }
-        for (n, water) in own.iter().enumerate() {
+        for (words, water) in own {
             let on = app.water.builtin_selected.as_deref() == Some(water.id.as_str());
-            let words = format!("Water {}", n + 1);
             if Row::new(&water.id, &words).icon(Icon::Water).note("the level's own").tree(2, None).selected(on, self.focused).does(&water.look).show(ui).clicked {
                 self.did.push(Did::BuiltIn(water.id.clone()));
             }
@@ -409,7 +460,7 @@ impl Tree<'_> {
         let names: Vec<String> = state.now.squads.iter().map(|s| s.name()).collect();
         let found: Vec<usize> = (0..names.len()).filter(|i| !self.finding() || outliner::matches(self.find, "Squads", &names[*i], *i)).collect();
         let group =
-            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), shown: None };
+            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), none: "none", shown: None };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few("squads", &found) {
             let on = app.encounters.selected == Some(SquadTarget::Squad(i));
@@ -441,6 +492,7 @@ impl Tree<'_> {
             does: "The plain shapes the level is drawn with first",
             count: doc.brushes.len(),
             found: found.len(),
+            none: "none",
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -483,6 +535,7 @@ impl Tree<'_> {
             does: "Where bots walk, hold and attack in the game types with no carrier",
             count: labels.len() + 1,
             found: if self.finding() { found.len() } else { labels.len() + 1 },
+            none: "none",
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
@@ -657,15 +710,22 @@ impl Level {
         }
         let shown = app.layers.visible(LayerId::Structure);
         let faces = format!("{} faces", theme::thousands(app.session.world().0.len()));
-        let row =
-            Row::new("level-structure", "Structure").icon(Icon::Mesh).note(&faces).tree(1, None).dim(!shown).does("The ground, walls and roofs the level is made of");
+        let on = app.world.structure;
+        let does = match on {
+            true => "A press on the ground or a wall picks that part of it. Press again to stop",
+            false => "The ground, walls and roofs the level is made of. Press to pick parts of it in the picture",
+        };
+        let row = Row::new("level-structure", "Structure").icon(Icon::Mesh).note(&faces).tree(1, None).dim(!shown).selected(on, false).does(does);
         let row = if shown {
             row.trail_on_hover(Icon::Show, "Hide", "Leaves it out of the picture")
         } else {
             row.trail(Icon::Show, "Show again", "Puts it back in the picture")
         };
-        if row.show(ui).trail {
+        let hit = row.show(ui);
+        if hit.trail {
             did.push(Did::Show(vec![LayerId::Structure], !shown));
+        } else if hit.clicked {
+            did.push(Did::Structure(!on));
         }
     }
 
@@ -719,6 +779,11 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         }
         Did::Kind(kind, true) => app.layers.unhide(kind),
         Did::Kind(kind, false) => app.layers.set(LayerId::Placement(kind), false),
+        Did::Structure(on) => {
+            if let Err(why) = app.work_on_structure(on) {
+                app.info(why);
+            }
+        }
         Did::Water(id) => {
             if take(app, WorldTool::Water) {
                 app.water.select_placed(Some(id));
@@ -797,6 +862,19 @@ mod tests {
     fn every_kind_that_is_placed_has_its_group() {
         for block in scenario_edit::layout::BLOCKS {
             assert_eq!(KINDS.iter().filter(|k| k.0 == block.kind).count(), 1, "{}", block.kind.name());
+        }
+    }
+
+    #[test]
+    fn a_multiplayer_item_is_known_by_what_it_puts_down() {
+        for (class, path, kind) in [
+            (b"vehc", r"multiplayer\vehicles\warthog", Some(BlockKind::Vehicles)),
+            (b"itmc", r"multiplayer\single_weapons\sniper_rifle", Some(BlockKind::Weapons)),
+            (b"itmc", r"multiplayer\single_weapon_ammo\shotgun_ammo", Some(BlockKind::Equipment)),
+            (b"itmc", r"multiplayer\powerups\overshield", Some(BlockKind::Equipment)),
+            (b"scen", r"objects\rock", None),
+        ] {
+            assert_eq!(held_kind(class, path), kind, "{path}");
         }
     }
 

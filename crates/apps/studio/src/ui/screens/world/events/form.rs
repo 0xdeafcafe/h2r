@@ -150,7 +150,11 @@ fn refused(ui: &Ui, why: Option<&str>) {
 
 /// What is wrong with it, and what a match makes of it.
 fn in_a_match(ui: &Ui, now: &EventsNow, i: usize, event: &Event, open: &mut bool) {
-    let notes = words::in_a_match(event);
+    let mut notes = words::in_a_match(event);
+    let starts = |a: &Does| matches!(a, Does::Start { event: name, .. } if *name == event.name);
+    if event.when == Trigger::Started && !now.list.events.iter().flat_map(|e| &e.actions).any(starts) {
+        notes.push("No event starts it yet. Give another one Start another event under Do");
+    }
     let wrong: Vec<String> = now.problems(i).map(ToString::to_string).collect();
     if notes.is_empty() && wrong.is_empty() {
         return;
@@ -485,6 +489,8 @@ const fn action_icon(a: &Does) -> Icon {
         Does::Remove { .. } => Icon::Remove,
         Does::Cinematic { .. } => Icon::Film,
         Does::TimeOfDay { .. } | Does::ResetTimeOfDay => Icon::Sun,
+        Does::Start { .. } => Icon::Event,
+        Does::Wait { .. } => Icon::Clock,
         Does::Script { .. } => Icon::Script,
     }
 }
@@ -572,6 +578,24 @@ fn action_rows(s: &mut Sheet<'_>, at: &mut Does, was: Option<&Does>, player: boo
         Does::StopMusic => lines(s.ui, Icon::Info, t::DIM, "The music an event plays stops"),
         Does::Checkpoint => lines(s.ui, Icon::Info, t::DIM, "Players spawn near where they stand, until the next one"),
         Does::ResetTimeOfDay => lines(s.ui, Icon::Info, t::DIM, "The game type's hour again, or the level's own light"),
+        Does::Start { .. } => {
+            let others = make::startable(&s.now.list);
+            s.listed((&mut *at, was), ("do-start", "Event", "The event that happens next"), Icon::Event, &others, make::NONE_STARTS, |a| match a {
+                Does::Start { event, .. } => Some(event),
+                _ => None,
+            });
+            seconds(s, (at, was), ("do-start-after", "Waits", "How long from here until it happens. 0 is at once"), |a| match a {
+                Does::Start { after, .. } => Some(after),
+                _ => None,
+            });
+        }
+        Does::Wait { .. } => {
+            let time = Num { ends: [0.1, Num::SECONDS.ends[1]], ..Num::SECONDS };
+            s.number((at, was), ("do-wait", "Waits", "What is under it in Do happens this much later"), time, |v| words::seconds(*v), words::ticks, |a| match a {
+                Does::Wait { time } => Some(time),
+                _ => None,
+            });
+        }
     }
     false
 }

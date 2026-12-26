@@ -89,6 +89,8 @@ arrow shows only that one.
 | Drag a row | Into a group; onto the World, a copy there |
 | The house | Back out of a building or a group to the whole level |
 | A group of hundreds | The first few, then **Show all 61** |
+| Vehicles, Weapons, Equipment | The tooltip says how many more come from **Multiplayer items**, whose rows are grouped by what they hold |
+| Structure | Makes the ground, walls and built-in pieces what a press picks, until it is pressed again |
 
 ## The tools' panes
 
@@ -99,6 +101,12 @@ types have it, and its state in the running game with **Put it back**. Many
 picked at once show the values they share; the rest say "differ" and a typed
 value goes to all. **Every field** at the foot opens its whole entry as a tag
 form.
+
+A piece of the level itself is picked only while the **Structure** is what is
+worked on (its row in the Level pane): what it is, its material as a tag field,
+how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
+the level's own water is picked at any time. With nothing selected the pane is
+about the level.
 
 ### Place
 

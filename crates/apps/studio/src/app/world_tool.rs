@@ -144,6 +144,9 @@ pub struct WorldState {
     /// palettes name an entry, or `kind:<block>` for a new entry of a block
     /// that has no tag. None before one is picked.
     pub piece: Option<String>,
+    /// The structure is what is worked on: a press on the ground or a wall
+    /// picks that part of it. Else it picks nothing.
+    pub structure: bool,
 }
 
 /// The piece that is a new entry of `kind`, with no tag of its own.
@@ -221,6 +224,27 @@ impl App {
             _ => {}
         }
         self.world.hand = tool;
+        self.world.structure &= tool.arranges();
+        Ok(())
+    }
+
+    /// Work on the structure, or on the things in the level again. Neither
+    /// keeps what was selected of the other.
+    pub fn work_on_structure(&mut self, on: bool) -> Result<(), String> {
+        if on == self.world.structure {
+            return Ok(());
+        }
+        if on {
+            if !self.session.is_open() {
+                return Err("Open a level first".into());
+            }
+            if !self.world_tool().arranges() {
+                self.take_world_tool(WorldTool::Select)?;
+            }
+        }
+        self.drop_world_pick();
+        self.dispatch(Action::Select(None));
+        self.world.structure = on;
         Ok(())
     }
 
@@ -326,6 +350,23 @@ mod tests {
         app.take_world_tool(WorldTool::Path).unwrap();
         app.dispatch(Action::PathTool(false));
         assert_eq!(app.world_tool(), WorldTool::Select, "put away elsewhere, Select is in hand");
+    }
+
+    #[test]
+    fn the_structure_is_worked_on_until_escape_or_another_kind_of_tool() {
+        let t = Temp::new("world-structure");
+        let mut app = level_app(&t.0);
+        app.take_world_tool(WorldTool::Place).unwrap();
+        app.work_on_structure(true).unwrap();
+        assert_eq!((app.world_tool(), app.world.structure), (WorldTool::Select, true));
+        app.take_world_tool(WorldTool::Move).unwrap();
+        assert!(app.world.structure);
+        app.dispatch(Action::StepOut);
+        assert_eq!((app.world_tool(), app.world.structure), (WorldTool::Move, false), "Escape stops it first");
+        app.work_on_structure(true).unwrap();
+        app.take_world_tool(WorldTool::Light).unwrap();
+        assert!(!app.world.structure);
+        assert!(App::new().work_on_structure(true).is_err(), "there is no level");
     }
 
     #[test]

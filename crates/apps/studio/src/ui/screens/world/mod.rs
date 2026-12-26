@@ -15,9 +15,11 @@ mod paint;
 mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
+mod properties;
 mod squads;
 mod structures;
 mod view;
+mod water;
 
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
@@ -33,13 +35,21 @@ use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::{bar, feedback, keys};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
-use crate::ui::{Studio, inspector, interact};
+use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
 use hand::Hand;
+use properties::Properties;
 
 pub(super) use level::Level;
 
 const PROPERTIES: &str = "properties";
+
+/// The tools that are written, in the strip's order.
+pub(super) fn tools() -> Vec<WorldTool> {
+    let mut tools: Vec<_> = hand::all().iter().map(|h| h.tool()).collect();
+    tools.sort();
+    tools
+}
 
 /// Whether the World is this screen's: an open level of Halo 2, or none,
 /// with the level or a thing of it in front. A map of another game and the
@@ -60,13 +70,14 @@ pub(super) struct World {
     bring: Option<&'static str>,
     /// The old tool, or the block-out part, that was in front last frame.
     old: bool,
+    properties: Properties,
 }
 
 impl Default for World {
     fn default() -> Self {
         let mut hands = hand::all();
         hands.sort_by_key(|h| h.tool());
-        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false }
+        Self { hands, held: WorldTool::Select, op: GizmoOp::Translate, bring: None, old: false, properties: Properties::default() }
     }
 }
 
@@ -217,28 +228,6 @@ impl World {
             None => None,
         });
     }
-
-    fn properties(cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
-        interact::panel(ui, interact::Panel::TagData);
-        if !inspector::has_scene_pick(cx.app) {
-            let (words, hint) = if cx.app.session.is_open() {
-                ("Nothing is selected", "Click a thing in the picture or in the Level pane")
-            } else {
-                ("No level is open", "Open one to work on it")
-            };
-            feedback::empty(ui, "properties-none", Icon::Select, words, hint, None, room);
-            return;
-        }
-        parts::old(ui, "##world-properties", room, || {
-            if let Some(c) = cx.app.compare() {
-                crate::ui::compare_banner(ui, c);
-            }
-            let studio = &mut *cx.studio;
-            inspector::draw(ui, &studio.fonts, cx.app, &mut studio.inspector);
-            crate::ui::modeling::section(ui, cx.app, &mut studio.modeling, cx.gpu, &mut studio.map_list, cx.actions);
-        });
-    }
 }
 
 /// What the picture was armed with, over a change of tools.
@@ -326,7 +315,7 @@ impl Screen for World {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
-            PROPERTIES => Self::properties(cx),
+            PROPERTIES => self.properties.draw(cx),
             old::ID => old::draw(cx),
             _ => {
                 let n = self.at(cx.app.world_tool());
@@ -386,6 +375,10 @@ impl Screen for World {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
         let mut cells = hand.cells;
+        if app.world.structure {
+            let does = "A press on the ground or a wall picks that part of it. Press to stop";
+            cells.push(Cell { id: "world-structure", words: "Working on the structure".to_owned(), does, acts: true });
+        }
         let at = app.session.selected_transform().map(|t| t.position);
         if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
             let does = if at.is_some() { "Where what is selected is, in world units. Press to go to it" } else { "Where the pointer meets the level, in world units" };
@@ -400,6 +393,12 @@ impl Screen for World {
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         if id == "world-at" {
             cx.actions.push(Action::FocusSelected);
+            return;
+        }
+        if id == "world-structure" {
+            if let Err(why) = cx.app.work_on_structure(false) {
+                cx.app.info(why);
+            }
             return;
         }
         let n = self.at(cx.app.world_tool());

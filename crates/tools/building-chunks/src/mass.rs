@@ -115,6 +115,12 @@ impl Skin {
         cross(sub(b, a), sub(c, a))
     }
 
+    /// The height of its middle, and its area.
+    pub(crate) fn height(&self) -> (f32, f32) {
+        let [a, b, c] = self.points();
+        ((a[2] + b[2] + c[2]) / 3.0, 0.5 * length(self.normal()))
+    }
+
     fn moved(&self, at: &Transform) -> Skin {
         let corners = self.corners.map(|c| Corner {
             position: at.point(c.position),
@@ -184,7 +190,7 @@ pub(crate) fn half(corners: &[Corner; 3], k: usize, at: f32, side: Side) -> Vec<
 }
 
 impl Mass {
-    /// The box round all of it, or round what is above the ground.
+    /// The box round all of it.
     pub fn bounds(&self) -> [Vec3; 2] {
         let mut out = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
         for p in self.skins.iter().flat_map(Skin::points) {
@@ -198,6 +204,35 @@ impl Mass {
 
     pub fn area(&self) -> f32 {
         self.skins.iter().map(|s| 0.5 * length(s.normal())).sum()
+    }
+
+    /// The box round what stands above the ground, and the area of that.
+    /// `None` when nothing does.
+    pub fn standing(&self) -> Option<([Vec3; 2], f32)> {
+        let mut bounds = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+        let mut area = 0.0;
+        for s in &self.skins {
+            let p = s.points();
+            let part: Vec<Vec3> = if p.iter().all(|p| p[2] >= 0.0) {
+                p.to_vec()
+            } else if p.iter().all(|p| p[2] <= 0.0) {
+                continue;
+            } else {
+                let part = half(&s.corners, 2, 0.0, Side::High);
+                part.iter().map(|c| c.position).collect()
+            };
+            for i in 1..part.len().saturating_sub(1) {
+                let (a, b) = (sub(part[i], part[0]), sub(part[i + 1], part[0]));
+                area += 0.5 * length(cross(a, b));
+            }
+            for p in part {
+                for k in 0..3 {
+                    bounds[0][k] = bounds[0][k].min(p[k]);
+                    bounds[1][k] = bounds[1][k].max(p[k]);
+                }
+            }
+        }
+        (area > 0.0).then_some((bounds, area))
     }
 
     /// The placed objects a cut across `axis` leaves whole.
