@@ -37,6 +37,7 @@ pub const LIVE_VERSION: u8 = 9;
 /// The range-coded format without them: older recordings and films hold it.
 const V8: u8 = 8;
 mod v8;
+pub use v8::{RunWriter, read_runs};
 // Keep historical decoding tied to the wire version when the writer advances.
 const V7: u64 = 7;
 /// V4 was the last ordinary frame format without a cinematic bit.
@@ -2304,6 +2305,29 @@ pub struct Encoder {
     causal: Option<Box<v8::Writer>>,
 }
 
+/// What every version refuses before it writes anything.
+fn check_frame(frame: &Frame) -> Result<()> {
+    let positions = &frame.machine_positions;
+    if positions.len() > MAX_MACHINE_POSITIONS
+        || positions.last().is_some_and(|m| m.i > i16::MAX as u16)
+        || positions.windows(2).any(|w| w[0].i >= w[1].i)
+    {
+        return Err(PackError::Value("invalid machine positions"));
+    }
+    if frame.game_id.len() > MAX_STRING {
+        return Err(PackError::Value("game id too long"));
+    }
+    Ok(())
+}
+
+/// The range-coded versions keep ticks exact in a browser.
+fn check_ticks(frame: &Frame) -> Result<()> {
+    if frame.tick >= 1 << 44 || frame.cut.is_some_and(|v| v >= 1 << 44) {
+        return Err(PackError::Value("live tick out of range"));
+    }
+    Ok(())
+}
+
 impl Encoder {
     /// `sid` names the stream for decoders that follow several at once.
     pub fn new(sid: u64, keyframe_every: u64) -> Self {
@@ -2357,22 +2381,11 @@ impl Encoder {
         frame: &Frame,
         baseline: Option<&BTreeMap<u16, MachinePosition>>,
     ) -> Result<(Vec<u8>, bool)> {
-        let positions = &frame.machine_positions;
-        if positions.len() > MAX_MACHINE_POSITIONS
-            || positions.last().is_some_and(|m| m.i > i16::MAX as u16)
-            || positions.windows(2).any(|w| w[0].i >= w[1].i)
-        {
-            return Err(PackError::Value("invalid machine positions"));
-        }
-        if frame.game_id.len() > MAX_STRING {
-            return Err(PackError::Value("game id too long"));
-        }
+        check_frame(frame)?;
         if let Some(writer) = self.causal.as_mut() {
-            if self.next_seq == u64::MAX
-                || frame.tick >= 1 << 44
-                || frame.cut.is_some_and(|v| v >= 1 << 44)
-            {
-                return Err(PackError::Value("live tick or sequence out of range"));
+            check_ticks(frame)?;
+            if self.next_seq == u64::MAX {
+                return Err(PackError::Value("live sequence out of range"));
             }
             let result = writer.encode(
                 frame,

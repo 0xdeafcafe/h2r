@@ -1,6 +1,6 @@
 # Replay fidelity: the Viewer's track
 
-Status: Partly built. The game clock, the chunked recording, H2AR archives and the Viewer's interpolation are built. The spectator track carries velocity, fire ticks, body and shield, seats, animation projectiles and powerups, with players at 30 Hz. Codec 2 is design.
+Status: Partly built. The game clock, the chunked recording, H2AR archives and the Viewer's interpolation are built. The spectator track carries velocity, fire ticks, body and shield, seats, animation projectiles and powerups, with players at 30 Hz, and chunks are coded as codec 2. The campaign size target and the browser's decode target are open.
 
 The Viewer replays the spectator track in the browser: 3D and the 2D map, a scrubber, kill marks and a killcam. The track records what the game looked like at low fidelity, so it plays anywhere. Current recordings use game ticks and independent chunks of up to 150 samples; after archive publication the Viewer seeks into independently decodable H2AR segments. Older one-frame-per-second recordings still read, and the measurements below preserve the baseline that motivated the track. [Capture and packed formats](../live-telemetry/live-telemetry-packed.md#packed-frames)
 
@@ -68,9 +68,10 @@ in chunks. Shots, actions and hits carry timing offsets where available.
 Device travel is tracked separately from world poses. A delta omits quiet
 devices and a complete machine-aware key seeds their last known travel.
 
-The live wire uses packed version 9 when negotiated, and the recorder writes
-v9 records in H2CK chunks. The archive reader accepts sources with a mix of
-versions.
+The live wire uses packed version 9 when negotiated. The recorder writes
+H2CK chunks of [codec 2](../live-telemetry/live-telemetry-packed.md#runs),
+version 9 with one range stream a key. Chunks of codecs 0 and 1 still play,
+and the archive reader accepts sources with a mix of codecs and versions.
 
 The same decoded
 frames go into H2AR for finished games. A segment's index can seed device

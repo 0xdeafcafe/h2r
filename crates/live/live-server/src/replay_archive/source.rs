@@ -110,15 +110,15 @@ impl Batch {
         if start.offset >= meta.frames as usize {
             return Err(invalid("source cursor is outside the chunk"));
         }
-        let raw = chunk::container(&bytes).map_err(|e| invalid(e.to_string()))?;
-        let mut decoder = pack::Decoder::new();
+        let decoded = chunk::decoded(&bytes).map_err(|e| invalid(e.to_string()))?;
         let mut count = 0;
         let mut next = None;
-        for record in pack::records(&raw) {
-            let record = record.map_err(|e| invalid(e.to_string()))?;
-            let decoded = decoder.decode(record).map_err(|e| invalid(e.to_string()))?;
-            let baseline = decoded.machine_baseline;
-            let frame = decoded.frame;
+        for pack::Decoded {
+            machine_baseline: baseline,
+            frame,
+            ..
+        } in decoded
+        {
             if count == 0 && frame.tick != meta.from_tick
                 || count + 1 == meta.frames as usize && frame.tick != meta.to_tick
             {

@@ -11,10 +11,12 @@ mod extras;
 mod literals;
 mod projection;
 mod range;
+mod run;
 use columns::{History, META, Symbols};
 use extras::Extras;
 use literals::*;
-use range::{ByteReader, ByteWriter, Tables, Tape};
+use range::{ByteReader, ByteWriter, Coder, Tables, Tape};
+pub use run::{RunWriter, read_runs};
 
 #[derive(Default)]
 pub(super) struct Stream {
@@ -81,6 +83,43 @@ impl Writer {
         *self = Self::new(self.version);
     }
 
+    /// Whether `f` cannot be a delta on the frame before it.
+    fn starts_over(&self, f: &Frame) -> bool {
+        let h = &self.stream.history;
+        f.cut.is_some()
+            || f.tick < h.tick
+            || f.game_id != h.meta.0
+            || h.strings.len() >= MAX_STRINGS
+    }
+
+    /// Codes `f` as a delta on the frame before it, with its tick step on
+    /// the same stream when `step` says so.
+    fn delta<'a>(
+        &mut self,
+        engine: ByteWriter<'a>,
+        f: &Frame,
+        values: &Extras,
+        step: bool,
+    ) -> Result<ByteWriter<'a>> {
+        let (src, held, _) = self.projection.get(f)?;
+        let h = &mut self.stream.history;
+        let dt = f.tick - h.tick;
+        h.held_lists = held;
+        let mut r = Tape {
+            engine,
+            t: &mut self.stream.tables,
+        };
+        if step {
+            r.uint(extras::STEP, dt);
+        }
+        h.write_frame(&mut r, f, src, dt)?;
+        if let Some(state) = &mut self.stream.extras {
+            state.code(&mut r, &src.lists, dt, Some(values))?;
+        }
+        h.tick = f.tick;
+        Ok(r.engine)
+    }
+
     pub(super) fn encode(
         &mut self,
         f: &Frame,
@@ -89,13 +128,7 @@ impl Writer {
         force: bool,
         baseline: Option<&BTreeMap<u16, MachinePosition>>,
     ) -> Result<(Vec<u8>, bool)> {
-        let h = &self.stream.history;
-        let key = force
-            || seq == 0
-            || f.cut.is_some()
-            || f.tick < h.tick
-            || f.game_id != h.meta.0
-            || h.strings.len() >= MAX_STRINGS;
+        let key = force || seq == 0 || self.starts_over(f);
         let extras = Extras::of(f)?;
         let mut bytes = Vec::with_capacity(128);
         bytes.push(self.version | (u8::from(key) << 4) | ((sid.min(7) as u8) << 5));
@@ -123,22 +156,10 @@ impl Writer {
             }
             self.stream = stream;
         } else {
-            let dt = f.tick - h.tick;
-            put(&mut bytes, dt);
-            let (src, held, _) = self.projection.get(f)?;
-            let h = &mut self.stream.history;
-            h.held_lists = held;
-            let mut r = Tape {
-                engine: ByteWriter::new(&mut bytes),
-                t: &mut self.stream.tables,
-            };
-            h.write_frame(&mut r, f, src, dt)?;
-            if let Some(state) = &mut self.stream.extras {
-                state.code(&mut r, &src.lists, dt, Some(&extras))?;
-            }
-            r.engine.finish();
-            h.seq = seq + 1;
-            h.tick = f.tick;
+            put(&mut bytes, f.tick - self.stream.history.tick);
+            self.delta(ByteWriter::new(&mut bytes), f, &extras, false)?
+                .finish();
+            self.stream.history.seq = seq + 1;
         }
         Ok((bytes, key))
     }
@@ -186,7 +207,9 @@ pub(super) fn decode(decoder: &mut Decoder, mut data: &[u8]) -> Result<Decoded> 
                 engine: ByteReader::new(section)?,
                 t: &mut state.tables,
             };
-            extras.code(&mut r, &lists.lists, 0, None)?.put(&mut d.frame);
+            extras
+                .code(&mut r, &lists.lists, 0, None)?
+                .put(&mut d.frame);
             r.engine.finished()?;
         }
         (d.frame, state)

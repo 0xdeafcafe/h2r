@@ -4,7 +4,7 @@ import { K, LISTS, HIT, PackError, dir, dyaw, idText, materialize,
   type Counter, type Direction, type Entity, type Field, type Val, type Vec3 } from "./pack";
 import { oct, rotatedOct } from "./pack-math";
 import { RangeModels, RangeReader } from "./pack-range";
-import { EXTRA_CONTEXTS, ExtraStream } from "./pack-extras";
+import { EXTRA_CONTEXTS, ExtraStream, STEP } from "./pack-extras";
 import type { Frame } from "./types";
 
 const WIDTH = 128, LIST_WIDTH = 24 * WIDTH, META = 8 * LIST_WIDTH;
@@ -263,6 +263,20 @@ export class V8Stream {
 
   delta(bytes: Uint8Array, start: number, end: number, dt: number, seq: Counter): Frame {
     const r = new RangeReader(bytes, this.models, start, end);
+    const frame = this.next(r, dt);
+    r.finish();
+    this.seq = seq;
+    return frame;
+  }
+
+  /** A recorded run's deltas (pack-runs.ts): one stream, each with its tick step first. */
+  run(bytes: Uint8Array, start: number, end: number, deltas: number, visit: (frame: Frame) => void): void {
+    const r = new RangeReader(bytes, this.models, start, end);
+    for (let i = 0; i < deltas; i++) visit(this.next(r, r.uint(META + 256 + STEP)));
+    r.finish();
+  }
+
+  private next(r: RangeReader, dt: number): Frame {
     if (r.bit(META)) {
       const c = new ByteCursor(blob(r, META + 1, 279));
       const n = bounded(c.uint(), 255);
@@ -294,10 +308,8 @@ export class V8Stream {
       frame.machine_positions = updates;
     }
     const full = this.extras ? this.extras.read(r, frame, lists[0]!, dt, false) : frame;
-    r.finish();
     this.lists = lists;
     this.frame = frame;
-    this.seq = seq;
     return full;
   }
 }

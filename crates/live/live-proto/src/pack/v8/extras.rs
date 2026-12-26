@@ -11,8 +11,10 @@ use super::*;
 use crate::game::{FrameMid, MAX_FRAME_CAMO};
 
 /// The models this section uses, after the version 8 ones.
-pub(super) const CONTEXTS: usize = 256;
+pub(super) const CONTEXTS: usize = 288;
 const BASE: usize = META + 256;
+/// A delta's ticks since the frame before, in a recorded run (`run.rs`).
+pub(super) const STEP: usize = BASE + 256;
 /// Whether every row's camouflage is the last frame's.
 const CAMO_HELD: usize = BASE;
 /// Two binary contexts: whether the player's last frame had a sample.

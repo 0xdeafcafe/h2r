@@ -13,7 +13,8 @@ omit the version receive v7, which leaves out what v9 adds. Readers
 dispatch on each record's version nibble, including when a replay contains
 records from different versions.
 
-The H2CK writer and films use v9 records, and standalone frame pages v7.
+The H2CK writer codes v9 [runs](#runs), films use v9 records, and
+standalone frame pages v7.
 Films written with v8 records still read.
 [Discovery and stream API](../live-server/api/live-api-social.md#streams-websocket)
 
@@ -76,6 +77,33 @@ zeros.
 Camouflage (`camo`, 0 to 3) is one bit when every row has the value it had
 in the last frame, counting the players and then the actors by their place
 in the lists; a key counts from 0. Otherwise a zero bit and one value a row.
+
+### Runs
+
+A live record ends its range coder, because each frame travels alone. A
+recorded chunk is read whole, so codec 2 of the [frame
+chunks](../live-server/api/live-api-events.md#frame-chunks) codes all the
+deltas after a key on one range stream. That drops each delta's record
+length, head byte, sequence, tick increment and five byte ending. The models
+and predictions are version 9's. The writer is
+`crates/live/live-proto/src/pack/v8/run.rs`, the reader in the browser
+`web/src/api/pack-runs.ts`.
+
+A chunk's body is runs, one after another to its end:
+
+| field | bytes |
+|---|---|
+| key length | LEB128 |
+| key | a v9 key record of stream 0, sequence 0 |
+| deltas | LEB128, the frames after the key |
+| stream length | LEB128, 0 without deltas |
+| stream | one terminated range payload: for each delta its tick step, then what a v9 delta codes |
+
+A run ends where a live stream sends a key: at a cut, a reset of the machine
+travel, a tick that goes back, another game or a full string table. A frame
+that does not pack is left out and ends the run too. A reader checks each
+delta count against the chunk's frame count before it decodes, since a frame
+where nothing changes costs less than a byte.
 
 Frames travel bit-packed: game to server (`/v1/ingest`, binary messages),
 server to readers (`/v1/stream?frames=packed`), recorded frames at rest

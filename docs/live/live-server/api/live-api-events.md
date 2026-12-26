@@ -339,8 +339,8 @@ a frame at 1 Hz whose `shots`, `actions` and `hits` cover its whole second.
 
 The server records a game's frames in chunks of ten seconds of game time
 (`crates/live/live-proto/src/chunk.rs`): every frame sent in an aligned window
-of 300 ticks, packed as one stream (a keyframe, then deltas; [packed
-frames](../../live-telemetry/live-telemetry-packed.md#packed-frames)) and compressed with raw deflate.
+of 300 ticks, packed as one stream (a keyframe, then deltas) in the
+[runs](../../live-telemetry/live-telemetry-packed.md#runs) of codec 2.
 A chunk is stored when a frame lands in the next window, and when the game
 ends (its `GameEnded`, or the idle sweep ending it as `lost`); there is no
 timer. A server that stops mid-window loses at most that window.
@@ -356,7 +356,7 @@ With neither configured, the event store holds the bytes. A server-signed
 
 ```json
 { "from_tick": 9000, "to_tick": 9298, "frames": 150, "bytes": 38211,
-  "sha256": "…", "codec": "deflate", "raw_bytes": 41022, "versions": [4],
+  "sha256": "…", "codec": "runs", "raw_bytes": 38194, "versions": [9],
   "players": [0, 1, 2], "cuts": [9120], "hits": 37, "shots": 210 }
 ```
 
@@ -372,12 +372,15 @@ A chunk's bytes:
 |---|---|
 | magic | `H2CK` |
 | format | `u8`, 1 |
-| codec | `u8`: 0 stored, 1 raw deflate (RFC 1951) |
+| codec | `u8`: 0 stored, 1 raw deflate (RFC 1951), 2 runs |
 | raw length, frames, first tick, last tick | LEB128 each |
-| body | the codec's bytes of a container of packed frame records |
+| body | codecs 0 and 1: the codec's bytes of a container of packed frame records; codec 2: [runs](../../live-telemetry/live-telemetry-packed.md#runs) |
 
-A chunk carries packed records as they are, so a new packed frame version
-changes nothing here. A chunk inflates to at most 16 MiB. `GET
+The server writes codec 2 and reads all three, as does the website, so a
+recording made with codec 0 or 1 plays as it was stored. Those two carry
+packed records of any version. The raw length is the container's before the
+codec, or the runs' own. A chunk inflates to at most 16 MiB, and runs hold
+at most 65,536 frames. `GET
 /v1/games/{id}/chunks` lists a game's chunks and `GET
 /v1/games/{id}/chunks/{first tick}` returns one, with the same visibility
 check as the game. The binary response is the stored blob byte for byte.

@@ -30,7 +30,7 @@ class Counts {
 }
 
 export class RangeWriter {
-  private readonly out: number[] = [];
+  private out: number[] = [];
   private low = 0;
   private range = 0xffffffff;
   private cache = 0;
@@ -75,11 +75,21 @@ export class RangeWriter {
     if (v >= 8) this.uniform(k, v - (1 << k));
   }
 
+  literal(v: number): void { this.uniform(8, v); }
+
   signed(ctx: number, v: number): void { this.uint(ctx, v >= 0 ? 2 * v : -2 * v - 1); }
 
   finish(): Uint8Array {
     for (let i = 0; i < 5; i++) this.shift();
     return Uint8Array.from(this.out);
+  }
+
+  /** A new payload with the models as they are, as a key's deltas follow it. */
+  restart(): void {
+    this.out = [];
+    this.low = this.cache = 0;
+    this.range = 0xffffffff;
+    this.pending = 1;
   }
 }
 

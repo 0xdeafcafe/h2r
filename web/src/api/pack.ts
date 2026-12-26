@@ -709,6 +709,15 @@ export class FrameDecoder {
     return { sid: r.sid, seq: r.seq, keyframe: r.keyframe, frame };
   }
 
+  /** The deltas of a recorded run (pack-runs.ts) after its key, just
+   *  decoded: stream 0 then ends. */
+  run(bytes: Uint8Array, start: number, end: number, deltas: number, visit: (frame: Frame) => void): void {
+    const state = this.v8.get(0);
+    this.v8.delete(0);
+    if (!state?.isVersion(LIVE_VERSION)) throw new PackError("a run needs its key");
+    state.run(bytes, start, end, deltas, visit);
+  }
+
   /** Decode directly over a container, reusing the bit cursor for all
    *  records. Each read is bounded by its own length prefix. */
   forEachRecord(bytes: Uint8Array, visit: (frame: Frame, sid: Counter, seq: Counter, keyframe: boolean) => void, skipGaps = false): void {

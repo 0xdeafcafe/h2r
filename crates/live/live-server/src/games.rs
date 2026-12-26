@@ -1931,9 +1931,7 @@ mod tests {
         assert!(d.frame.machine_positions.is_empty());
 
         let chunk = clock.chunks.finish().unwrap();
-        let container = chunk::container(&chunk.bytes).unwrap();
-        let last = pack::records(&container).last().unwrap().unwrap();
-        let d = pack::Decoder::new().decode(last).unwrap();
+        let d = chunk::decoded(&chunk.bytes).unwrap().pop().unwrap();
         assert!(d.machine_baseline);
         assert!(d.frame.machine_positions.is_empty());
     }

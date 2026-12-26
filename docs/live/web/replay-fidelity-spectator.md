@@ -1,6 +1,6 @@
 # Replay fidelity: the spectator track
 
-Status: Partly built. The chunk container, recording, the index and the reads are built (codec 1); so are the denser fields, powerups and players at 30 Hz; codec 2 is design.
+Status: Partly built. The chunk container, recording, the index and the reads are built, with codec 2; so are the denser fields, powerups and players at 30 Hz. The campaign size target and the browser's decode target are open.
 
 The spectator track is the Viewer's record of a game: sampled state by game tick, in keyframe-and-delta chunks, small enough for a browser. It is the low-fidelity form of the film's state track that Theater plays ([theater-design.md](../theater-state/theater-design.md#the-state-track)); both use the game clock and seek by keyframe, then forward ([replay-fidelity.md](replay-fidelity.md#viewer-and-theater)).
 
@@ -206,41 +206,47 @@ work above. What differs from the plan:
   entry (window, frames, size, hash, packed versions, players present,
   cuts, hits and shots); `GET /v1/games/{id}/chunks` reads them in one
   store query. One keyframe heads each chunk, so no in-chunk index.
-- **Codec 1 is raw deflate over the packed records, opaque to the frame
-  version** (other lanes are changing the frame: version 5's fields, a
-  cinematic marker). The browser inflates it with `DecompressionStream`.
-  Steps 1 to 4 above need the codec to know the fields, so they are a
-  codec 2, written against the frame version once it settles. The header's
-  codec byte lets old and new chunks sit side by side.
+- **New chunks are codec 2**, [runs](../live-telemetry/live-telemetry-packed.md#runs)
+  of packed version 9: a key, then every delta on one range-coded stream.
+  The server and the website read codecs 0 and 1 too, records in a
+  container that is stored or deflated, so older recordings play. The
+  header's codec byte lets old and new chunks sit side by side.
 - **Each chunk starts with a key.** It repeats the latest known machine
   poses and travel so a reader can start there.
 - **`GameFrame` recording stopped** for new frames. The viewer reads
   chunks and uses the legacy `/frames` endpoint for games recorded before
   chunks. The endpoint still has a JSON view for those games.
 
-Measured and expected sizes:
+What codec 2 takes from the list above:
 
-| | multiplayer, 16 players | campaign, 60 actors | bench scene (100 actors, 64 vehicles, 200 objects) |
-|---|---|---|---|
-| packed, per frame (deltas; `pack_tests`) | about 300 B | about 900 B | 1690 B (measured) |
-| chunk raw, a minute at 15 Hz | about 260 KB | about 800 KB | 1.56 MB (measured) |
-| stored (deflate) | about 0.85–0.9× raw: 220–240 KB | 700–750 KB | 0.93× (measured) |
-| target | 100 KB | 120 KB | |
-| original `GameFrame` log events a minute (1 Hz) | about 190 KB | about 550 KB | |
+| step | in codec 2 |
+|---|---|
+| 1. prediction | version 9's: positions from velocity, aim and yaw from their last change, the tick between frames from the curve through both |
+| 2. quantisation | version 7's grids, finer than the plan's: positions at 1/1024 unit, aim at 14 bits |
+| 3. columns | each field has its own models; the values stay in frame order on one stream |
+| 4. entropy coder | an adaptive range coder, so no tables are stored; an unchanged list costs a fraction of a bit |
+| 5. dictionary for keys | not built; a chunk has one key, in version 7's bits |
+| 6. transport compression | none; a range-coded body does not deflate |
 
-The first two columns are estimates from `pack_tests`' per-frame sizes;
-`cargo test -p live-proto --release chunk::tests::chunk_sizes_per_minute
--- --nocapture` prints the real numbers, per deflate level. Deflate gains
-little on bit-packed records (0.93× on the bench scene), so chunks store
-about what the 1 Hz log did, at fifteen times the time resolution, and
-miss the targets by two to six times. Meeting them is codec 2.
+Sizes a minute, estimated from version 8's 81 bytes a player a second
+([measurement](../live-telemetry/notes/2026-11-19-telemetry-precision.md#match-and-measurement))
+and what a run leaves out:
 
-Decoding a ten second chunk in the browser (`bun run bench:telemetry`,
-`chunk` row, the bench scene): 39 ms median on a loaded machine, 150
-frames at the frame decoder's 70 us each plus about 1 ms to inflate.
-Against the 2 ms target, the frame decoder, not the inflate, is the cost.
-Codec 2's columns and prediction make the per-frame work a table lookup
-per value, which is what that target assumes.
+| | target | codec 2, estimate |
+|---|---|---|
+| 16 players, 30 Hz, smooth paths | 100 KB | about 84 KB |
+| 16 players, 30 Hz, odd ticks 2 cm off the curve | 100 KB | may pass 100 KB |
+| campaign, 60 actors at 15 Hz | 120 KB for 30 near actors | about 195 KB |
+
+`chunk::tests::chunk_sizes_per_minute` in live-proto measures these scenes
+from `live_proto::samples`, next to codec 1, and prints the bytes and the
+native encode and decode time a chunk (`--release -- --nocapture`). It fails
+when 16 players on smooth paths pass 100 KB or when runs are not smaller
+than codec 1. The campaign scene only prints. Recording actors far from every
+player at 5 Hz, as the rates above plan, is what is left to bring it down.
+
+`web/bench/replay-transfer.ts` times the browser's decode over the chunks
+`bench_match_wire` writes. The 2 ms target has no measurement on codec 2.
 
 Query latency, expected: the index is one store read by stream and type
 (DO SQLite on the Worker, SQLite natively; well under a millisecond plus

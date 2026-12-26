@@ -7,8 +7,10 @@ import { oct } from "./pack-math";
 import type { RangeReader } from "./pack-range";
 import type { Frame, FrameMid } from "./types";
 
-/** The models this section uses, after the version 8 ones. */
-export const EXTRA_CONTEXTS = 256;
+/** The models this section uses, after the version 8 ones, with a recorded
+ *  run's tick step (`STEP`, from the section's base) last. */
+export const EXTRA_CONTEXTS = 288;
+export const STEP = 256;
 const MAX_CAMO = 3;
 const MAX_DIR = 16382;
 const MAX_POS = 1e9 * 1024;
