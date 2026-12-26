@@ -827,6 +827,14 @@ pub mod method {
     pub const WATER_REMOVE: &str = "water.remove";
     pub const WATER_LOOKS: &str = "water.looks";
     pub const WATER_APPLY: &str = "water.apply";
+    // The Path tool (api/path.rs; docs/tools/path-array/studio-path-tool.md).
+    pub const PATH_TOOL: &str = "path.tool";
+    pub const PATH_LIST: &str = "path.list";
+    pub const PATH_PREVIEW: &str = "path.preview";
+    pub const PATH_ADD: &str = "path.add";
+    pub const PATH_SET: &str = "path.set";
+    pub const PATH_REMOVE: &str = "path.remove";
+    pub const PATH_BAKE: &str = "path.bake";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";

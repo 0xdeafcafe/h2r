@@ -319,6 +319,10 @@ impl App {
     pub fn water_set_tool(&mut self, on: bool) -> Result<(), String> {
         if on {
             self.water_follow()?;
+            // One tool has the pointer.
+            if self.path_tool.on {
+                self.path_set_tool(false)?;
+            }
             self.water.state_outbox = true;
         } else {
             self.water.drag = None;
