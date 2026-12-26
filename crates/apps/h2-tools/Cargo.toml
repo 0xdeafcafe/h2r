@@ -72,6 +72,10 @@ pathfind = { path = "../../formats/pathfind" }
 building-kit = { path = "../../tools/building-kit" }
 # `h2 structures` (docs/apps/studio/structure-pack.md).
 structure-pack = { path = "../../tools/structure-pack" }
+# `h2 palettes` (docs/apps/studio/level-palettes.md), with the Forge items
+# browser's names.
+level-palettes = { path = "../../tools/level-palettes" }
+forge.workspace = true
 font8x8 = { version = "0.3", default-features = false, features = ["unicode"] }
 png.workspace = true
 # `h2 playspace terrain`: the retail ground sampler the Director shares.
