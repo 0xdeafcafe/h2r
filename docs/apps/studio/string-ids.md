@@ -1,7 +1,7 @@
-# String IDs in the field panel
+# String IDs
 
 Status: Built. A map saved with new strings has not been loaded by the game yet.
-Code: `crates/apps/studio/src/fields/string_id.rs` (the box), `crates/apps/studio/src/app/tag_doc/strings.rs` (search and check), `TagDoc::{string_matches, check_new_string, set_string}`, `tag_api::string_choices`. Tests: those files, and `a_string_the_map_lacks_is_added_and_saved`, `string_ids_are_suggested_and_new_ones_checked` in `crates/apps/studio/src/app/tag_tests.rs`.
+Code: `crates/apps/studio/src/fields/string_id.rs` (the box), `crates/apps/studio/src/app/string_ids.rs` (every name and its uses, rename and merge), `crates/apps/studio/src/api/string_ids.rs`, `crates/apps/studio/src/app/tag_doc/strings.rs` (search and check), `TagDoc::{string_matches, check_new_string, set_string}`, `tag_api::string_choices`. Tests: those files, and `a_string_the_map_lacks_is_added_and_saved`, `string_ids_are_suggested_and_new_ones_checked` in `crates/apps/studio/src/app/tag_tests.rs`.
 Switch: none.
 
 A string ID field picks from the open map's string table and the strings
@@ -51,6 +51,49 @@ Each set is its own undo step. `tag.choices` on a string ID field returns
 the same list and check (`tag_api::string_choices`); `tag.set` with text
 the map lacks adds it after the same check.
 
+## Every name, and what uses it
+
+`app/string_ids.rs` lists the map's names and follows each to its uses. A
+name joins things: a seat finds the animations and markers called the
+same, so a name is changed everywhere or the match breaks.
+
+| Call | Does |
+|---|---|
+| `string_id.list` | every name, whether it is the game's or yours (added since the map was opened), and how many fields hold it; searched, paged, by name or most used first |
+| `string_id.uses` | a name's fields by tag and path, and the kinds of field it joins |
+| `string_id.new` | adds a name with nothing using it |
+| `string_id.rename` | gives every field that holds a name a new one; `tag` and `path` limit it to one tag's or one field's |
+| `string_id.merge` | gives every field that holds one of several names one the map has |
+
+The index of uses (`TagDoc::string_uses`) reads every string ID field of
+every tag with data in the map, nested lists included, and is kept until
+the next edit. Tags whose data is in a shared map are not read; `unread`
+counts them.
+
+A rename and a merge are one undo step each, all of it or none, with the
+name added in the same step. The step belongs to no single tag when it
+changes several, so it is undone from the map's own undo, not a tag tab's.
+A rename to a name the map has is refused: that is a merge, and it cannot
+be told apart again except by undo. `preview` answers with the same counts
+and warnings and changes nothing.
+
+| Warning | Means |
+|---|---|
+| `kept` | fields that keep the old name, because the rename was limited or their tag cannot be written here: they no longer match the ones renamed |
+| `clash` | two entries of one list end with the same name; the game takes the first |
+| `built` | longer names with this one as a word in them (`warthog_d_enter`), which stay as they are |
+| `code` | a marker the game's own code looks for by name (`h1_assets::models::mode::ENGINE_MARKERS`) |
+
+The game finds an animation graph's modes, weapon classes, types, actions,
+overlays and damage entries, and the damage groups and armour modifiers of
+the globals, by binary search over the string ID. A rename changes the
+value, so it puts those lists (`string_ids::SORTED`) back in ascending
+order in the same step, and the numbers that point at their entries follow
+([tag-form-actions.md](tag-form-actions.md)). `tag.set` on one such name
+does not: use `string_id.rename` with `tag` and `path`.
+
+Tests: `api/tests/string_id_tests.rs` and `app/string_ids.rs`.
+
 ## Saving new strings
 
 New strings are added after the map's own, with the value their
@@ -64,3 +107,6 @@ the source's entries first and unchanged, and points the header's
 so have not been loaded by the game yet. The string tables then follow
 the metadata, so a map saved with new strings cannot grow blocks until it
 is rebuilt.
+
+A name no field uses is kept in a saved map. A package keeps the names its
+field lines write, so an unused one is not in it.

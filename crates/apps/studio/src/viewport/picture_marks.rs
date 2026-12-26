@@ -37,7 +37,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, Projected, Target, pack_selection};
+use scenario_edit::gameplay_view::{Annotation, AreaDress, Projected, Target, pack_selection_dressed};
 use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{self, Camera, transform};
 use scenario_edit::layers::{LayerId, Layers};
@@ -252,6 +252,9 @@ impl PictureMarks {
             || matches!(a.layer(), LayerId::Volume(_))
             || a.members.iter().any(|m| self.focus.kinds.contains(&m.0) || selected.0.contains(m))
             || a.volume.is_some_and(|v| selected.1 == Some(v))
+            // The spawn zones go with the starting locations' row.
+            || (matches!(a.target, Target::SpawnZone(_))
+                && self.focus.kinds.contains(&BlockKind::StartingLocations))
     }
 
     /// The overlays' marks in world space (`viewport::world_marks::collect`)
@@ -318,6 +321,10 @@ impl PictureMarks {
         let hover = self.focus.hover.filter(|&h| {
             self.index.iter().any(|a| a.covers(h) && !self.asked_for(a, &app.layers, &selection))
         });
+        // ImGui's draw list does not bind the map's shader: there a
+        // boundary's strip is its plain glow. The game draws the strip.
+        let dress = AreaDress { style: app.layers.area_style, strips: false };
+        self.projected.dress = dress;
         let base_stale = rebuilt || palette_changed || selection_changed || self.drawn_hover != hover;
         if base_stale {
             self.drawn = self
@@ -328,7 +335,14 @@ impl PictureMarks {
                 .collect();
             self.drawn_ids = self.drawn.iter().map(|a| a.target).collect();
             self.drawn_hover = hover;
-            let batches = pack_selection(&self.drawn, &self.palette, None, &selection.0, selection.1, hover);
+            let batches = pack_selection_dressed(
+                &self.drawn,
+                &self.palette,
+                AreaDress { strips: true, ..dress },
+                &selection.0,
+                selection.1,
+                hover,
+            );
             self.base = placements::pack(&batches);
         }
         // The overlays' marks ride in the same entry: a new revision only

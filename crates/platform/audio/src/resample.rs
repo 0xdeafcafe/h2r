@@ -4,6 +4,7 @@
 //! for game audio where voices are pitch-shifted constantly anyway. It does
 //! not band-limit, so large downsamples alias. [`resample_sinc`] is the
 //! band-limited path, for clips converted once (Studio's `import.sound`).
+//! [`resample_sinc_part`] is the same a part at a time.
 
 /// Reads the frame at fractional position `pos` (in frames) from interleaved
 /// `src`, writing `channels` values to `out`. Positions past the end clamp to
@@ -62,15 +63,47 @@ pub fn resample_sinc(src: &[f32], channels: usize, from: u32, to: u32) -> Vec<f3
     if frames == 0 || from == to {
         return src.to_vec();
     }
-    let out_frames = (frames as u64 * u64::from(to) / u64::from(from)) as usize;
+    let mut out = vec![0.0; sinc_frames(frames, from, to) * channels];
+    sinc_part(src, channels, from, to, 0, &mut out);
+    out
+}
+
+/// The frames [`resample_sinc`] makes of `frames` of them.
+pub fn sinc_frames(frames: usize, from: u32, to: u32) -> usize {
+    if from == to {
+        return frames;
+    }
+    (frames as u64 * u64::from(to) / u64::from(from)) as usize
+}
+
+/// A part of what [`resample_sinc`] makes of all of `src`, the same to the
+/// bit: its frames from `first`, as many as `out` holds, for a caller that
+/// has not the time for all of it at once.
+pub fn resample_sinc_part(
+    src: &[f32],
+    channels: usize,
+    from: u32,
+    to: u32,
+    first: usize,
+    out: &mut [f32],
+) {
+    assert!(channels > 0 && from > 0 && to > 0);
+    if from == to {
+        out.copy_from_slice(&src[first * channels..][..out.len()]);
+    } else {
+        sinc_part(src, channels, from, to, first, out);
+    }
+}
+
+fn sinc_part(src: &[f32], channels: usize, from: u32, to: u32, first: usize, out: &mut [f32]) {
+    let frames = src.len() / channels;
     let step = f64::from(from) / f64::from(to);
     // Cutoff as a fraction of the input rate's Nyquist: below 1 when going
     // down, which also widens the kernel in input frames.
     let cutoff = (f64::from(to) / f64::from(from)).min(1.0);
     let wing = SINC_WINGS as f64 / cutoff;
-    let mut out = vec![0.0; out_frames * channels];
     for (n, frame) in out.chunks_exact_mut(channels).enumerate() {
-        let pos = n as f64 * step;
+        let pos = (first + n) as f64 * step;
         let lo = (pos - wing).ceil() as i64;
         let hi = (pos + wing).floor() as i64;
         let mut acc = [0.0f64; 2];
@@ -90,7 +123,6 @@ pub fn resample_sinc(src: &[f32], channels: usize, from: u32, to: u32) -> Vec<f3
             *v = (acc[c] / norm) as f32;
         }
     }
-    out
 }
 
 /// Streaming resampler: feed chunks, get converted chunks, with continuity
@@ -229,6 +261,90 @@ mod tests {
         for (n, &v) in down.iter().enumerate().skip(40).take(down.len() - 80) {
             let want = (n as f32 / 22_050.0 * 440.0 * std::f32::consts::TAU).sin();
             assert!((v - want).abs() < 0.02, "frame {n}: {v} vs {want}");
+        }
+    }
+
+    /// Noise that is the same every time.
+    fn noise(samples: usize) -> Vec<f32> {
+        let mut seed = 9u32;
+        (0..samples)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+            })
+            .collect()
+    }
+
+    /// [`resample_sinc`] written out in one piece, as it has always been.
+    fn sinc_in_one(src: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32> {
+        let frames = src.len() / channels;
+        let out_frames = (frames as u64 * u64::from(to) / u64::from(from)) as usize;
+        let step = f64::from(from) / f64::from(to);
+        let cutoff = (f64::from(to) / f64::from(from)).min(1.0);
+        let wing = 16.0 / cutoff;
+        let mut out = vec![0.0; out_frames * channels];
+        for (i, v) in out.iter_mut().enumerate() {
+            let pos = (i / channels) as f64 * step;
+            let (mut acc, mut norm) = (0.0, 0.0);
+            for k in (pos - wing).ceil() as i64..=(pos + wing).floor() as i64 {
+                let d = k as f64 - pos;
+                let hann = 0.5 + 0.5 * (std::f64::consts::PI * d / wing).cos();
+                let w = cutoff * sinc(d * cutoff) * hann;
+                norm += w;
+                if (0..frames as i64).contains(&k) {
+                    acc += w * f64::from(src[k as usize * channels + i % channels]);
+                }
+            }
+            *v = (acc / norm) as f32;
+        }
+        out
+    }
+
+    fn bits(samples: &[f32]) -> Vec<u32> {
+        samples.iter().map(|s| s.to_bits()).collect()
+    }
+
+    const RATES: [(u32, u32); 5] = [
+        (48_000, 22_050),
+        (22_050, 44_100),
+        (44_100, 48_000),
+        (105_946, 100_000),
+        (8_000, 8_000),
+    ];
+
+    #[test]
+    fn sinc_gives_what_it_did_to_the_bit() {
+        for channels in [1, 2] {
+            let src = noise(700 * channels);
+            for (from, to) in RATES {
+                let want = if from == to {
+                    src.clone()
+                } else {
+                    sinc_in_one(&src, channels, from, to)
+                };
+                let got = resample_sinc(&src, channels, from, to);
+                assert!(bits(&got) == bits(&want), "{channels} of {from} to {to} Hz");
+                assert_eq!(got.len(), sinc_frames(700, from, to) * channels);
+            }
+        }
+    }
+
+    #[test]
+    fn sinc_in_parts_is_the_whole_to_the_bit() {
+        for channels in [1, 2] {
+            let src = noise(700 * channels);
+            for (from, to) in RATES {
+                let whole = resample_sinc(&src, channels, from, to);
+                for part in [1, 13, 256, 10_000] {
+                    let mut out = vec![9.0; whole.len()];
+                    for (i, out) in out.chunks_mut(part * channels).enumerate() {
+                        resample_sinc_part(&src, channels, from, to, i * part, out);
+                    }
+                    assert!(bits(&out) == bits(&whole), "{from} to {to} Hz by {part}");
+                }
+            }
         }
     }
 

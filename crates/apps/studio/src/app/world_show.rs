@@ -1,15 +1,19 @@
 //! What the World's Show menu keeps drawn, remembered between runs
 //! (docs/apps/studio/game-view.md, "Studio's marks over the picture"): the
-//! kinds whose markers were asked for and the volumes that are shown, in
-//! `<data>/studio/world-show.json`. The rest of the layers are the run's.
+//! kinds whose markers were asked for, the volumes that are shown and
+//! whether the areas draw simple, in `<data>/studio/world-show.json`. The rest of the layers are the run's.
 use std::fs;
 use std::io;
 use std::path::PathBuf;
 
 use scenario_edit::layers::{LayerId, Layers};
+use scenario_edit::marker_view::game_markers::Style;
 
 /// The names of the kinds that are on ([`LayerId::id`]), in Show's order.
 type Shown = Vec<String>;
+
+/// The name kept with them while the areas draw simple (`Layers::area_style`).
+const SIMPLE_AREAS: &str = "simple_areas";
 
 pub(crate) struct WorldShow {
     file: Option<PathBuf>,
@@ -45,6 +49,8 @@ impl WorldShow {
                 layers.set_mark(id, on);
             }
         }
+        let simple = self.kept.iter().any(|name| name == SIMPLE_AREAS);
+        layers.area_style = if simple { Style::Simple } else { Style::InGame };
     }
 
     /// Keep what `layers` shows, when it differs from what is kept. A solo
@@ -53,7 +59,10 @@ impl WorldShow {
         if layers.solo().is_some() {
             return Ok(());
         }
-        let shown: Shown = Self::rows().filter(|&id| layers.marked(id)).map(|id| id.id().to_owned()).collect();
+        let mut shown: Shown = Self::rows().filter(|&id| layers.marked(id)).map(|id| id.id().to_owned()).collect();
+        if layers.area_style == Style::Simple {
+            shown.push(SIMPLE_AREAS.to_owned());
+        }
         if shown == self.kept {
             return Ok(());
         }
@@ -103,6 +112,24 @@ mod tests {
         let mut last = App::new();
         last.set_data_root(t.0.clone());
         assert!(on(&last).is_empty());
+    }
+
+    /// The areas' simple outlines are remembered as the marks are, and so
+    /// is the way back.
+    #[test]
+    fn how_areas_draw_survives_a_restart() {
+        let t = Temp::new("world-show-areas");
+        for style in [Style::Simple, Style::InGame] {
+            let mut app = App::new();
+            app.set_data_root(t.0.clone());
+            let mut layers = app.layers.clone();
+            layers.area_style = style;
+            app.dispatch(Action::SetLayers(layers));
+            let mut again = App::new();
+            again.set_data_root(t.0.clone());
+            assert_eq!(again.layers.area_style, style);
+            assert!(on(&again).is_empty(), "it marks no kind");
+        }
     }
 
     /// A solo is not remembered, nor is a file that does not read trusted.

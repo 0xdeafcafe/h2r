@@ -1,17 +1,15 @@
 //! Invented meshes for the tests. Nothing here is from a disc.
 
+use std::sync::LazyLock;
+
 use crate::Settings;
 use crate::geom::{Vec3, cross, normalize, sub};
 use crate::pieces::Library;
 use crate::structure::{Corner, Face, Material, Opening, Part, Structure};
 use crate::style::Style;
 
-pub const STYLE: Style = Style {
-    key: "invented",
-    name: "Invented",
-    levels: &["invented"],
-    without: &["panel"],
-};
+pub static STYLE: LazyLock<Style> =
+    LazyLock::new(|| Style::new("invented", "Invented", &["invented"], &["panel"]));
 
 /// Materials by their place in [`Sketch::new`]'s structure.
 pub const STONE: u16 = 0;

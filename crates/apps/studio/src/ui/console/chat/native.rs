@@ -222,7 +222,7 @@ impl Conversation {
         let mut picked = None;
         let mut bar = false;
         theme::panel_body(ui, "##agent-welcome", || {
-            ui.text_colored(theme::ACCENT, "Start a conversation");
+            ui.text_colored(theme::ACCENT_BRIGHT, "Start a conversation");
             ui.text_wrapped(
                 "Agents can inspect and edit this workspace. You approve reviews in ick.",
             );

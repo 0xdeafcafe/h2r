@@ -477,7 +477,7 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
     let insp_at = [at[0] + grid_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
     ui.set_cursor_screen_pos(insp_at);
-    theme::panel_rect(insp_at, insp_size, false);
+    theme::panel_rect(insp_at, insp_size);
     pane(ui, "##films-inspector", insp_at, insp_size, 16.0, true, || {
         let selected = app.films.selected.clone();
         let item = selected.as_deref().and_then(|p| items.iter().find(|i| i.path() == p));
@@ -639,7 +639,7 @@ fn card(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
         }
         (None, OwnedItem::Film(film)) => poster(ui, ta, tb, &film.map),
         (None, OwnedItem::Shot(_)) => {
-            ui.get_window_draw_list().add_rect(ta, tb, theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
+            ui.get_window_draw_list().add_rect(ta, tb, theme::WELL).rounding(theme::CONTAINER_R).filled(true).build();
         }
     }
     // Over the picture: the kind at the top left, the length or size at the
@@ -1149,7 +1149,7 @@ fn player(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
     // The inspector.
     let insp_at = [at[0] + stage_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
-    theme::panel_rect(insp_at, insp_size, false);
+    theme::panel_rect(insp_at, insp_size);
     pane(ui, "##films-player-inspector", insp_at, insp_size, 16.0, true, || {
         player_inspector(ui, app, gpu, st, pictures, fonts, &film);
     });
@@ -1672,7 +1672,7 @@ fn viewer(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
     }
     let insp_at = [at[0] + stage_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
-    theme::panel_rect(insp_at, insp_size, false);
+    theme::panel_rect(insp_at, insp_size);
     pane(ui, "##films-shot-inspector", insp_at, insp_size, 16.0, true, || {
         shot_inspector(ui, app, gpu, pictures, fonts, &shot, false);
     });

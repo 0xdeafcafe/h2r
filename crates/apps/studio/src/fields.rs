@@ -2454,7 +2454,13 @@ impl Cx<'_, '_> {
             ui.set_item_tooltip(format!("{text} · Click for the math tool"));
         } else {
             let degrees = hint == Hint::Angle;
-            let (speed, precision) = if degrees { (0.5, 2) } else { (0.01, 4) };
+            let precision = if degrees { 2 } else { 4 };
+            // A drag moves by the field's own step (app/field_units.rs).
+            let speed = self
+                .doc
+                .tag(self.tag)
+                .and_then(|t| crate::app::field_units::guide(t.group, &format!("{}{}", self.prefix, f.name), f))
+                .map_or(0.01, |g| g.step as f32);
             let start = ui.cursor_pos()[0];
             let (columns, each) = run_layout(v.len(), width);
             for (i, value) in v.iter_mut().enumerate() {
@@ -2465,7 +2471,11 @@ impl Cx<'_, '_> {
                 }
                 let axis = row::axis(f, i);
                 let mut shown = if degrees { value.to_degrees() } else { *value };
-                let changed = theme::number_f32_lettered(ui, &format!("##v-{i}"), &mut shown, each, speed, precision, axis);
+                let was = shown;
+                let changed = theme::number_f32_lettered(ui, &format!("##v-{i}"), &mut shown, each, speed, precision, axis)
+                    // Degrees typed back as the box shows them are the radians
+                    // stored, not their two places.
+                    && !(degrees && format!("{was:.precision$}") == format!("{shown:.precision$}"));
                 // A number outside the definition's range is refused, the
                 // value kept (`app::field_range`).
                 let stored = if degrees { shown.to_radians() } else { shown };

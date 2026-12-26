@@ -1,5 +1,5 @@
 //! The sheet: heights at the corners of a grid, a hole bit a cell and a lock
-//! bit a sample.
+//! bit a sample. The paint on it is in [`crate::paint`].
 //!
 //! The sizes are the game's live patch
 //! (docs/engine/sim-collision/terrain-patches.md), so a block goes to the
@@ -7,8 +7,10 @@
 //! from zero, in one array for the whole sheet: a sample on the edge between
 //! two blocks is one sample, read by both.
 
-use crate::edit::{Change, Edit, HeightEdit, Work};
+use crate::edit::{Change, Edit, Was, Work};
 use crate::join::{self, Join};
+use crate::paint::{Coat, Paint, Weights};
+use crate::rules::Stale;
 use crate::swath::steps;
 use crate::{Error, Result};
 
@@ -80,6 +82,11 @@ pub(crate) struct Draft {
     pub joins: Option<Vec<Join>>,
     /// The water level after the op, when it changes it.
     pub water: Option<Option<i32>>,
+    /// Cells' hand paint.
+    pub hand: Vec<(u32, Weights)>,
+    /// The materials and rules after the op, when it changes them. `hand` is
+    /// then in the new order, and goes on locked cells too.
+    pub paint: Option<Paint>,
     /// Samples and cells the op looked at to decide.
     pub visited: usize,
 }
@@ -100,6 +107,7 @@ pub struct Ground {
     covered: Bits,
     /// The water level, in height units.
     water: Option<i32>,
+    coat: Coat,
 }
 
 impl Ground {
@@ -132,6 +140,7 @@ impl Ground {
             joins: Vec::new(),
             covered: Bits::new((cols - 1) * (rows - 1)),
             water: None,
+            coat: Coat::new((cols - 1) * (rows - 1)),
         };
         for b in g.block_ids() {
             g.check_rise(b)?;
@@ -213,6 +222,14 @@ impl Ground {
         self.water.map(world)
     }
 
+    pub(crate) fn water_units(&self) -> Option<i32> {
+        self.water
+    }
+
+    pub(crate) fn coat(&self) -> &Coat {
+        &self.coat
+    }
+
     /// The joins to mesh pieces, in the order they were made.
     pub fn joins(&self) -> &[Join] {
         &self.joins
@@ -234,7 +251,8 @@ impl Ground {
         self.locked.get(self.sample_index(c, r))
     }
 
-    /// Whether any corner of cell `(c, r)` is locked, which locks its hole.
+    /// Whether any corner of cell `(c, r)` is locked, which locks its hole and
+    /// its hand paint.
     fn cell_locked(&self, c: usize, r: usize) -> bool {
         self.locked(c, r) || self.locked(c + 1, r) || self.locked(c, r + 1) || self.locked(c + 1, r + 1)
     }
@@ -315,8 +333,10 @@ impl Ground {
         draft.heights.sort_unstable_by_key(|h| h.0);
         draft.holes.sort_unstable_by_key(|h| h.0);
         draft.locks.sort_unstable_by_key(|h| h.0);
+        draft.hand.sort_unstable_by_key(|h| h.0);
         debug_assert!(draft.heights.windows(2).all(|w| w[0].0 != w[1].0), "a sample drafted twice");
         debug_assert!(draft.holes.windows(2).all(|w| w[0].0 != w[1].0), "a cell drafted twice");
+        debug_assert!(draft.hand.windows(2).all(|w| w[0].0 != w[1].0), "a cell painted twice");
         let wide = self.cells()[0];
         let mut edit = Edit::default();
         for (at, after) in draft.heights {
@@ -327,12 +347,19 @@ impl Ground {
             if after.abs() > MAX_HEIGHT {
                 return Err(crate::bad("height", format!("{} is past the limit of {}", world(after), world(MAX_HEIGHT))));
             }
-            edit.heights.push(HeightEdit { at, before, after });
+            edit.heights.push(Was { at, before, after });
         }
         for (at, open) in draft.holes {
             let i = at as usize;
             if self.holes.get(i) != open && !self.cell_locked(i % wide, i / wide) {
                 edit.holes.push((at, open));
+            }
+        }
+        for (at, after) in draft.hand {
+            let i = at as usize;
+            let before = self.coat.hand[i];
+            if before != after && (draft.paint.is_some() || !self.cell_locked(i % wide, i / wide)) {
+                edit.hand.push(Was { at, before, after });
             }
         }
         for (at, on) in draft.locks {
@@ -342,15 +369,15 @@ impl Ground {
         }
         edit.joins = draft.joins.filter(|after| *after != self.joins).map(|after| (self.joins.clone(), after));
         edit.water = draft.water.filter(|after| *after != self.water).map(|after| (self.water, after));
-        let blocks = self.write(&edit);
+        edit.paint = draft.paint.filter(|p| *p != self.coat.paint).map(|after| (self.coat.paint.clone(), after));
+        let (blocks, painted) = self.write(&edit);
         if !edit.heights.is_empty() {
             if let Some(refused) = blocks.iter().find_map(|&b| self.check_rise(b).err()) {
                 self.write(&edit.inverse());
                 return Err(refused);
             }
         }
-        let work = Work { visited: draft.visited, samples: edit.heights.len(), cells: edit.holes.len() };
-        Ok(Change { blocks, edit, work })
+        Ok(Change { blocks, work: work(draft.visited, &edit, painted), edit })
     }
 
     /// Repeats an edit, or undoes one given its [`Edit::inverse`]. Refused
@@ -361,17 +388,20 @@ impl Ground {
             && edit.holes.iter().all(|&(i, on)| (i as usize) < cells && self.holes.get(i as usize) != on)
             && edit.locks.iter().all(|&(i, on)| (i as usize) < samples && self.locked.get(i as usize) != on)
             && edit.joins.as_ref().is_none_or(|(before, _)| *before == self.joins)
-            && edit.water.is_none_or(|(before, _)| before == self.water);
+            && edit.water.is_none_or(|(before, _)| before == self.water)
+            && edit.hand.iter().all(|h| (h.at as usize) < cells && self.coat.hand[h.at as usize] == h.before)
+            && edit.paint.as_ref().is_none_or(|(before, _)| *before == self.coat.paint);
         if !fits {
             return Err(Error::Stale);
         }
-        let blocks = self.write(edit);
-        let work = Work { visited: 0, samples: edit.heights.len(), cells: edit.holes.len() };
-        Ok(Change { blocks, edit: edit.clone(), work })
+        let (blocks, painted) = self.write(edit);
+        Ok(Change { blocks, edit: edit.clone(), work: work(0, edit, painted) })
     }
 
-    /// Writes an edit and gives the blocks whose patch it changes, row by row.
-    fn write(&mut self, edit: &Edit) -> Vec<BlockId> {
+    /// Writes an edit. Gives the blocks whose patch it changes, row by row,
+    /// and how many cells it looked at to paint.
+    fn write(&mut self, edit: &Edit) -> (Vec<BlockId>, usize) {
+        let stale = Stale::before(self, edit);
         let [bw, bh] = self.blocks;
         let (cols, wide) = (self.columns(), self.cells()[0]);
         let mut touched = vec![false; bw * bh];
@@ -410,8 +440,25 @@ impl Ground {
         for &(at, on) in &edit.locks {
             self.locked.set(at as usize, on);
         }
-        self.block_ids().filter(|[i, j]| touched[j * bw + i]).collect()
+        for h in &edit.hand {
+            self.coat.hand[h.at as usize] = h.after;
+        }
+        if let Some((before, after)) = &edit.paint {
+            // Every patch names every material.
+            if !before.materials.iter().map(|m| &m.name).eq(after.materials.iter().map(|m| &m.name)) {
+                touched.fill(true);
+            }
+            self.coat.paint = after.clone();
+        }
+        let mut mix = std::mem::take(&mut self.coat.mix);
+        let painted = stale.repaint(self, &mut mix, &mut touched);
+        self.coat.mix = mix;
+        (self.block_ids().filter(|[i, j]| touched[j * bw + i]).collect(), painted)
     }
+}
+
+fn work(visited: usize, edit: &Edit, painted: usize) -> Work {
+    Work { visited, samples: edit.heights.len(), cells: edit.holes.len(), hand: edit.hand.len(), painted }
 }
 
 /// The points `origin + (c, r) * CELL` of a grid in a box, row by row.

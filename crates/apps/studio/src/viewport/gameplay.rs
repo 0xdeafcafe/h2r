@@ -6,6 +6,8 @@ use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::{self, Placed, game_markers::Palette};
 use scenario_edit::{BlockKind, Session, geometry};
 
+use crate::app::tag_doc::{TagDoc, TagEntry};
+
 type Row = (BlockKind, usize);
 
 /// Read authored fields and build grouped hills once. Layer changes and camera
@@ -21,7 +23,7 @@ impl Sources {
     pub(super) fn read(session: &Session) -> Self {
         let markers = session.markers();
         let mut teams = BTreeMap::new();
-        let placed = marker_view::placed_with(
+        let mut placed = marker_view::placed_with(
             markers,
             |m| {
                 let fields = geometry::Gameplay::of(session.scenario(), m);
@@ -37,6 +39,9 @@ impl Sources {
             session.volumes(),
             |m| session.marker_area(m),
         );
+        if let Some(scenario) = session.scenario() {
+            placed.extend(marker_view::placed_zones(&scenario.spawn_zones().zones));
+        }
         let bounds = markers.iter().filter_map(|m| Some((*m, session.placement_bounds(m)?))).collect();
         Self { placed, bounds, teams }
     }
@@ -201,27 +206,52 @@ const MATG_MULTIPLAYER_GLOBALS_DATUM: u32 = 0x16c;
 const MULG_UNIVERSAL: u32 = 0;
 const MULG_UNIVERSAL_TEAM_COLOURS: u32 = 0x10;
 const RGB_STRIDE: u32 = 12;
+/// The `mulg` runtime block, and in its first element the multiplayer
+/// constants (`0x002be670`).
+const MULG_RUNTIME: u32 = 8;
+const MULG_RUNTIME_CONSTANTS: u32 = 0x530;
 
 /// The open map's marker palette (docs/apps/studio/view-gameplay-objects.md,
 /// "Colour"): its multiplayer globals' team colours, the colours the game
 /// gives Forge's markers, over the shared stand-ins
 /// (`game_markers::look::TEAMS`) for a team the map has none for.
 /// `Palette::default()` with no map or no team colours.
-pub(crate) fn map_palette(tags: &crate::app::tag_doc::TagDoc) -> Palette {
+pub(crate) fn map_palette(tags: &TagDoc) -> Palette {
     palette_of(&map_team_colours(tags).unwrap_or_default())
+}
+
+/// The tag the datum at `address` in `tag`'s payload names.
+fn tag_at(tags: &TagDoc, tag: map::TagId, address: u32) -> Option<&TagEntry> {
+    let datum = tags.read(tag, address, 4)?;
+    tags.tag(map::TagId(u32::from_le_bytes(datum.try_into().ok()?)))
+}
+
+/// The multiplayer globals the map's globals name.
+fn multiplayer_globals(tags: &TagDoc) -> Option<&TagEntry> {
+    let matg = tags.tags().iter().find(|t| t.group == map::FourCC(*b"matg"))?;
+    tag_at(tags, matg.id, matg.address.checked_add(MATG_MULTIPLAYER_GLOBALS_DATUM)?)
+        .filter(|t| t.group == map::FourCC(*b"mulg"))
+}
+
+/// The shader the open map gives a hill's boundary and a goal's ring, by its
+/// tag path: the multiplayer globals' `hill_shader`, which both of Halo 2's
+/// strips read (`game_markers::boundary::SHADER_FIELD`). `None` for a map
+/// that names none, such as a campaign level.
+pub(crate) fn hill_shader(tags: &TagDoc) -> Option<&str> {
+    let mulg = multiplayer_globals(tags)?;
+    let first = |at: u32| tags.pair(mulg.id, at).filter(|&(count, _)| count > 0).map(|(_, at)| at);
+    let runtime = first(mulg.address.checked_add(MULG_RUNTIME)?)?;
+    let constants = first(runtime.checked_add(MULG_RUNTIME_CONSTANTS)?)?;
+    let datum = constants.checked_add(marker_view::game_markers::boundary::SHADER_FIELD + 4)?;
+    let shader = tag_at(tags, mulg.id, datum)?;
+    (shader.group == map::FourCC(*b"shad")).then_some(shader.name.as_str())
 }
 
 /// The bytes of the map's team colour block, or `None` where a link of
 /// the chain (globals, multiplayer globals, its universal element) is
 /// missing.
-fn map_team_colours(tags: &crate::app::tag_doc::TagDoc) -> Option<Vec<u8>> {
-    use map::{FourCC, TagId};
-    let matg = tags.tags().iter().find(|t| t.group == FourCC(*b"matg"))?;
-    let datum = tags.read(matg.id, matg.address.checked_add(MATG_MULTIPLAYER_GLOBALS_DATUM)?, 4)?;
-    let mulg = tags.tag(TagId(u32::from_le_bytes(datum.try_into().ok()?)))?;
-    if mulg.group != FourCC(*b"mulg") {
-        return None;
-    }
+fn map_team_colours(tags: &TagDoc) -> Option<Vec<u8>> {
+    let mulg = multiplayer_globals(tags)?;
     let (n, universal) = tags.pair(mulg.id, mulg.address.checked_add(MULG_UNIVERSAL)?)?;
     if n == 0 {
         return None;
