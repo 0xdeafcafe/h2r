@@ -1,0 +1,271 @@
+//! The keyboard over the whole window: steering (Tab gives a part the
+//! ring, and the arrows, Space and Return are the parts' until the mouse
+//! is used or Escape is pressed), the labels shown while Option is held,
+//! and typing a name in a list to jump to it.
+//!
+//! Dear ImGui's own keyboard navigation is off while nobody steers, so the
+//! arrows and Space stay the World's.
+
+use std::cell::RefCell;
+
+use dear_imgui_rs::{Key, MouseButton, Ui, sys};
+
+use super::tokens as t;
+use crate::theme;
+
+/// How long Option is held alone before the labels show, in seconds.
+const HOLD: f64 = 0.3;
+/// The pause that starts a new name in a list, in seconds.
+const TYPING: f64 = 0.8;
+
+struct Label {
+    chord: String,
+    min: [f32; 2],
+    max: [f32; 2],
+}
+
+#[derive(Default)]
+struct Keys {
+    steering: bool,
+    /// Since when Option has been held alone; `None` once anything else
+    /// was pressed, until it is let go.
+    held: Option<f64>,
+    spoiled: bool,
+    up: bool,
+    labels: Vec<Label>,
+    typed: (String, f64),
+    /// Tab was a form's last frame ([`hold_tab`]).
+    tab_held: bool,
+}
+
+thread_local! {
+    static KEYS: RefCell<Keys> = RefCell::default();
+}
+
+/// Whether the keyboard is steering: a part has the ring, and the bare
+/// arrows, Space, Return and Tab are its.
+pub(crate) fn steering() -> bool {
+    KEYS.with(|k| k.borrow().steering)
+}
+
+/// Whether the shortcut labels are up this frame.
+pub(super) fn labels() -> bool {
+    KEYS.with(|k| k.borrow().up)
+}
+
+pub(super) fn label(chord: String, min: [f32; 2], max: [f32; 2]) {
+    if !chord.is_empty() {
+        KEYS.with(|k| k.borrow_mut().labels.push(Label { chord, min, max }));
+    }
+}
+
+fn steer(on: bool) {
+    KEYS.with(|k| k.borrow_mut().steering = on);
+    let flag = sys::ImGuiConfigFlags_NavEnableKeyboard as sys::ImGuiConfigFlags;
+    // SAFETY: edits the current context's IO on the UI thread, inside a
+    // frame; Dear ImGui reads the flag as the next one begins.
+    unsafe {
+        let io = &mut *sys::igGetIO_Nil();
+        if on {
+            io.ConfigFlags |= flag;
+        } else {
+            io.ConfigFlags &= !flag;
+            sys::igSetNavCursorVisible(false);
+        }
+    }
+}
+
+/// Give the keyboard to the menu a page's own key is opening, so the
+/// arrows and Return are its rows'.
+pub(super) fn take() {
+    if !steering() {
+        steer(true);
+    }
+}
+
+/// A form with a row cursor of its own is being drawn: Tab moves that, and
+/// does not begin steering. Said each frame.
+pub(crate) fn hold_tab() {
+    KEYS.with(|k| k.borrow_mut().tab_held = true);
+}
+
+/// Take the keyboard's ring as the window begins, before its parts draw.
+pub(super) fn begin(ui: &Ui) {
+    let io = ui.io();
+    let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_clicked(b));
+    let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
+    let mods = io.key_ctrl() || io.key_super() || io.key_alt();
+    let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup;
+    if steering() {
+        if clicked || (ui.is_key_pressed(Key::Escape) && !popup && !io.want_text_input()) {
+            steer(false);
+        }
+    } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup, tab_held) {
+        steer(true);
+        // Dear ImGui read this press before it was steering: the press is
+        // sent again, so the first Tab already lands on a part.
+        // SAFETY: queues input for the next frame on the UI thread's IO.
+        unsafe {
+            let io = sys::igGetIO_Nil();
+            let key = Key::Tab as sys::ImGuiKey;
+            if ui.is_key_pressed(Key::Tab) {
+                sys::ImGuiIO_AddKeyEvent(io, key, false);
+                sys::ImGuiIO_AddKeyEvent(io, key, true);
+            }
+        }
+        crate::perf::keep_drawing("keys");
+    }
+    hold(ui, clicked);
+}
+
+/// The press that begins steering: Tab anywhere, an arrow in an open menu.
+fn start_key(ui: &Ui, popup: bool, tab_held: bool) -> bool {
+    (!tab_held && ui.is_key_pressed(Key::Tab)) || (popup && [Key::DownArrow, Key::UpArrow].into_iter().any(|k| ui.is_key_pressed(k)))
+}
+
+/// Option held alone.
+fn hold(ui: &Ui, clicked: bool) {
+    let now = ui.time();
+    let alt = ui.io().key_alt();
+    let other = alt && (clicked || ui.is_mouse_down(MouseButton::Left) || other_key());
+    KEYS.with(|k| {
+        let mut k = k.borrow_mut();
+        k.labels.clear();
+        if !alt {
+            (k.held, k.spoiled, k.up) = (None, false, false);
+            return;
+        }
+        k.spoiled |= other;
+        let since = *k.held.get_or_insert(now);
+        k.up = shows(since, now, k.spoiled);
+        if !k.spoiled && !k.up {
+            crate::perf::keep_drawing("shortcut labels");
+        }
+    });
+}
+
+fn shows(since: f64, now: f64, spoiled: bool) -> bool {
+    !spoiled && now - since >= HOLD
+}
+
+/// Whether a key other than Option is down.
+fn other_key() -> bool {
+    let option = [sys::ImGuiKey_LeftAlt as sys::ImGuiKey, sys::ImGuiKey_RightAlt as sys::ImGuiKey];
+    let keys = sys::ImGuiKey_Tab as sys::ImGuiKey..sys::ImGuiKey_GamepadStart as sys::ImGuiKey;
+    // SAFETY: reads named keys' state on the UI thread's context.
+    keys.into_iter().any(|key| !option.contains(&key) && unsafe { sys::igIsKeyDown_Nil(key) })
+}
+
+/// The labels over the parts drawn this frame. Called after the last
+/// window.
+pub(super) fn draw(ui: &Ui) {
+    let labels = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().labels));
+    if labels.is_empty() {
+        return;
+    }
+    let _bold = theme::push_bold(ui);
+    let screen = ui.io().display_size();
+    let dl = ui.get_foreground_draw_list();
+    let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
+    for l in labels {
+        let [w, h] = ui.calc_text_size(&l.chord);
+        let (a, b) = place(l.min, l.max, [w + 8.0, h + 2.0], screen, &placed);
+        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] + 1.0, b[1] + 2.0], [0.0, 0.0, 0.0, 0.5]).filled(true).build();
+        dl.add_rect(a, b, t::TEXT).filled(true).build();
+        dl.add_text([a[0] + 4.0, a[1] + 1.0], t::DOCUMENT, &l.chord);
+        placed.push((a, b));
+    }
+}
+
+/// Where a label `size` big goes over a part at `min`..`max`: across its
+/// foot, or at the right inside a wide one, in the window and clear of
+/// those already `placed`.
+fn place(min: [f32; 2], max: [f32; 2], size: [f32; 2], screen: [f32; 2], placed: &[([f32; 2], [f32; 2])]) -> ([f32; 2], [f32; 2]) {
+    const WIDE: f32 = 120.0;
+    let wide = max[0] - min[0] > WIDE;
+    let mut x = if wide { max[0] - size[0] - 24.0 } else { (min[0] + max[0] - size[0]) * 0.5 };
+    let y = if wide { (min[1] + max[1] - size[1]) * 0.5 } else { max[1] - 7.0 };
+    let y = y.clamp(0.0, (screen[1] - size[1]).max(0.0)).round();
+    x = x.max(0.0);
+    for (a, b) in placed {
+        if x < b[0] + 1.0 && x + size[0] > a[0] - 1.0 && y < b[1] && y + size[1] > a[1] {
+            x = b[0] + 2.0;
+        }
+    }
+    let x = x.min((screen[0] - size[0]).max(0.0)).round();
+    ([x, y], [x + size[0], y + size[1]])
+}
+
+/// The letters and digits a list is typed in.
+const LETTERS: [(Key, char); 36] = [
+    (Key::A, 'a'), (Key::B, 'b'), (Key::C, 'c'), (Key::D, 'd'), (Key::E, 'e'), (Key::F, 'f'), (Key::G, 'g'), (Key::H, 'h'),
+    (Key::I, 'i'), (Key::J, 'j'), (Key::K, 'k'), (Key::L, 'l'), (Key::M, 'm'), (Key::N, 'n'), (Key::O, 'o'), (Key::P, 'p'),
+    (Key::Q, 'q'), (Key::R, 'r'), (Key::S, 's'), (Key::T, 't'), (Key::U, 'u'), (Key::V, 'v'), (Key::W, 'w'), (Key::X, 'x'),
+    (Key::Y, 'y'), (Key::Z, 'z'), (Key::Key0, '0'), (Key::Key1, '1'), (Key::Key2, '2'), (Key::Key3, '3'), (Key::Key4, '4'),
+    (Key::Key5, '5'), (Key::Key6, '6'), (Key::Key7, '7'), (Key::Key8, '8'), (Key::Key9, '9'),
+];
+
+/// The letter pressed this frame, with no modifier.
+pub(super) fn letter(ui: &Ui) -> Option<char> {
+    let io = ui.io();
+    if io.key_ctrl() || io.key_super() || io.key_alt() || io.want_text_input() {
+        return None;
+    }
+    LETTERS.iter().find(|(k, _)| ui.is_key_pressed(*k)).map(|(_, c)| *c)
+}
+
+/// Which of `names` the letters typed so far go to, from `on`: for a list
+/// that has the keyboard.
+pub(crate) fn jump<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>, on: Option<usize>) -> Option<usize> {
+    let c = letter(ui)?;
+    let now = ui.time();
+    let typed = KEYS.with(|k| {
+        let mut k = k.borrow_mut();
+        if now - k.typed.1 > TYPING {
+            k.typed.0.clear();
+        }
+        k.typed.0.push(c);
+        k.typed.1 = now;
+        k.typed.0.clone()
+    });
+    found(&typed, names, on)
+}
+
+/// The first name that begins with `typed`, looking on from `on`: one
+/// letter goes to the next name, more stay on a name that still fits.
+fn found<'a>(typed: &str, names: impl Iterator<Item = &'a str>, on: Option<usize>) -> Option<usize> {
+    let names: Vec<bool> = names.map(|n| n.to_lowercase().starts_with(typed)).collect();
+    let from = on.map_or(0, |on| if typed.len() == 1 { on + 1 } else { on });
+    (0..names.len()).map(|n| (from + n) % names.len()).find(|n| names[*n])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing_goes_to_a_name() {
+        let names = || ["banshee", "ghost", "Gauss", "warthog"].into_iter();
+        assert_eq!(found("g", names(), None), Some(1));
+        assert_eq!(found("g", names(), Some(1)), Some(2), "one letter goes on to the next");
+        assert_eq!(found("ga", names(), Some(2)), Some(2), "more stay while they fit");
+        assert_eq!(found("z", names(), Some(1)), None);
+        assert_eq!(found("z", std::iter::empty(), None), None);
+    }
+
+    #[test]
+    fn labels_wait_for_option_alone() {
+        assert!(!shows(1.0, 1.2, false));
+        assert!(shows(1.0, 1.31, false));
+        assert!(!shows(1.0, 5.0, true));
+    }
+
+    #[test]
+    fn labels_stay_in_the_window_and_apart() {
+        let screen = [200.0, 100.0];
+        let first = place([0.0, 80.0], [22.0, 100.0], [30.0, 14.0], screen, &[]);
+        assert!(first.0[0] >= 0.0 && first.1[1] <= 100.0);
+        let next = place([22.0, 80.0], [44.0, 100.0], [30.0, 14.0], screen, &[first]);
+        assert!(next.0[0] >= first.1[0]);
+    }
+}

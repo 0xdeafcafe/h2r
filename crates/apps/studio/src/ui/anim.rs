@@ -369,7 +369,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
             return;
         };
         rig(ui, app, gpu, st, id, &info, doc);
-        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
         crate::theme::inset_pane(ui, "##anim-track-dock", [0.0, 0.0], || {
             // The rig resolved this model's rest pose above. Empty tracks
             // use the same unkeyed values as the pose inspector.
@@ -519,7 +519,7 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
     let layout = rig_layout(avail, ui.clone_style().item_spacing()[0], st.show_pose);
     let before = st.edit.node;
     if layout.tree > 0.0 {
-        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
         crate::theme::inset_pane(ui, "##anim-rig-skeleton", [layout.tree, layout.height], || {
             tree(ui, app, st, doc);
         });
@@ -544,7 +544,7 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
     };
     if layout.pose > 0.0 {
         ui.same_line();
-        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
+        let _back = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
         crate::theme::inset_pane(ui, "##anim-rig-pose", [layout.pose, layout.height], || {
             if let Some(kind) = st.inspector.draw(ui, clip, st.edit.node, &cx) {
                 st.edit.select_track(st.edit.node, kind);

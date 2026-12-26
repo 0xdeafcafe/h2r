@@ -129,7 +129,7 @@ enum Act {
 fn card(s: &Setup, min: [f32; 2], max: [f32; 2], now: Instant) {
     let dl = theme::paint();
     let tone = tone(&s.step);
-    dl.add_rect(min, max, theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
+    dl.add_rect(min, max, theme::WELL).rounding(theme::CONTAINER_R).filled(true).build();
     let wash = (max[1] - min[1]).min(72.0);
     let glow = match (&s.step, s.ended) {
         (Step::Ready, Some(at)) => 0.10 + 0.22 * (1.0 - settle(at, now, CELEBRATE)),
@@ -231,7 +231,7 @@ fn stepper(ui: &Ui, s: &Setup, w: f32, now: Instant) {
             Mark::Done => (theme::OK, theme::BG, icon::CHECK.to_owned()),
             Mark::Current => (theme::ACCENT, theme::BG, (i + 1).to_string()),
             Mark::Stopped => (theme::WARN, theme::BG, icon::ALERT.to_owned()),
-            Mark::Todo => (theme::INPUT, theme::FAINT, (i + 1).to_string()),
+            Mark::Todo => (theme::WELL, theme::FAINT, (i + 1).to_string()),
         };
         if *m == Mark::Current {
             dl.add_circle(c, r + 4.0, theme::faded(theme::ACCENT, 0.18)).build();

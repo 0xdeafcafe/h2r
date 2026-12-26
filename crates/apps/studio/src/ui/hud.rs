@@ -426,7 +426,7 @@ fn bit_strip(ui: &Ui, id: &str, v: &mut u16) -> bool {
             (true, true) => theme::ACCENT,
             (true, false) => theme::faded(theme::ACCENT, 0.7),
             (false, true) => theme::HOVER,
-            (false, false) => theme::INPUT,
+            (false, false) => theme::WELL,
         };
         let dl = theme::paint();
         dl.add_rect([x, y], [x + 11.0, y + 18.0], fill).rounding(theme::CONTROL_R).filled(true).build();
@@ -870,7 +870,7 @@ fn anchor_pick(ui: &Ui, id: &str, current: i64) -> Option<i64> {
     let [x0, y0] = ui.cursor_screen_pos();
     ui.dummy([W, H]);
     let dl = theme::paint();
-    dl.add_rect([x0, y0], [x0 + W, y0 + H], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+    dl.add_rect([x0, y0], [x0 + W, y0 + H], theme::WELL).rounding(theme::CONTROL_R).filled(true).build();
     dl.add_rect([x0 + 0.5, y0 + 0.5], [x0 + W - 0.5, y0 + H - 0.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
     let mut picked = None;
     for (i, (name, f)) in ANCHORS.iter().enumerate() {

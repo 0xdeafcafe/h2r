@@ -2284,7 +2284,7 @@ fn sequence_card(
 
 /// A sprite's tile: the image's square with the sprite's box in it.
 fn sprite_picture(dl: &Paint, a: [f32; 2], b: [f32; 2], bounds: [f32; 4]) {
-    dl.add_rect(a, b, theme::INPUT).filled(true).build();
+    dl.add_rect(a, b, theme::WELL).filled(true).build();
     let (w, h) = (b[0] - a[0] - 6.0, b[1] - a[1] - 6.0);
     let o = [a[0] + 3.0, a[1] + 3.0];
     let p = |fx: f32, fy: f32| [o[0] + w * fx.clamp(0.0, 1.0), o[1] + h * fy.clamp(0.0, 1.0)];

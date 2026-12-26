@@ -80,7 +80,7 @@ pub(super) fn overview(
     {
         let dl = ui.get_window_draw_list();
         dl.add_rect([at[0], top], [x0, bot], theme::RAISED).filled(true).build();
-        dl.add_rect([x0, top], [x0 + width, bot], theme::INPUT).filled(true).build();
+        dl.add_rect([x0, top], [x0 + width, bot], theme::WELL).filled(true).build();
         if let Some(camera) = tracks.iter().find(|t| t.kind == Kind::Camera) {
             for it in &camera.items {
                 let (a, z) = (px(it.start), px(it.end.max(it.start + 1)));
