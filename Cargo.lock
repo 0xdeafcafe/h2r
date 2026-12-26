@@ -3116,6 +3116,7 @@ dependencies = [
  "anyhow",
  "content",
  "content-hash",
+ "hostfs",
  "map",
  "serde",
  "serde_json",
