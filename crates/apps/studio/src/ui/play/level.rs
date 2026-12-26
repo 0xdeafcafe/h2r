@@ -153,8 +153,14 @@ impl PlayUi {
         let link = self.play.displayed_link(app);
         let line = line(app, &link, self.play.game_load().is_some());
         let buttons = line.as_ref().is_some_and(|l| l.way.is_some() || l.details);
-        // A row of buttons is taller than the line the pane keeps.
-        let below = if buttons { ui.frame_height_with_spacing() - ui.text_line_height_with_spacing() } else { 0.0 };
+        // The pane keeps a line, which a row of buttons is taller than; or it
+        // keeps none.
+        let kept = if crate::ui::game_view::keeps_line(app) { ui.text_line_height_with_spacing() } else { 0.0 };
+        let below = match (&line, buttons) {
+            (_, true) => ui.frame_height_with_spacing() - kept,
+            (Some(_), false) => ui.text_line_height_with_spacing() - kept,
+            (None, false) => 0.0,
+        };
         let [x, y] = ui.cursor_screen_pos();
         let Some([w, h]) = self.level_view.draw_level(ui, app, gpu, viewport, &self.play, below, cancel, actions) else {
             viewport.hide_surface();
