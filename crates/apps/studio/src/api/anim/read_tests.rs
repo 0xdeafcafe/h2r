@@ -152,6 +152,14 @@ pub(crate) fn read_map() -> Vec<u8> {
     set.build().unwrap().0
 }
 
+/// The graph of [`read_map`]. The map has another before it, the empty one
+/// of the fixture it is built on.
+pub(crate) fn read_map_graph(app: &crate::App) -> map::TagId {
+    let tags = app.shown_tags().tags();
+    let ours = tags.iter().find(|t| t.group.0 == *b"jmad" && t.name == r"invented\stickman");
+    ours.expect("the invented graph").id
+}
+
 fn open(t: &Temp) -> (crate::App, Api) {
     let (app, ..) = tag_tests::app_with_registry(&t.0, read_map(), tag_tests::registry());
     (app, Api::new())

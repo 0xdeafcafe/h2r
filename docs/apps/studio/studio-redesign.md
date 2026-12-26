@@ -1517,6 +1517,7 @@ checked on a running game.
 | `anim.read {tag, animation, tolerance?, keys?}` or `anim.read {doc, keys?}` | the source reduction and its document ID, or the document's current keys |
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
 | `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides, feet or joints, and the clips laid over it |
+| `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys`, `anim.mouth.clip` | a character's mouth shapes, a line's keys by shape, from its audio or by hand, and the clip they make |
 | `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |

@@ -1259,6 +1259,11 @@ pub mod method {
     // Time, loop, mirror, foot lock and layers of an open document.
     pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
     pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
+    // Mouth shapes, a line's keys and the clip they make.
+    pub const ANIM_MOUTH_SHAPES: &str = "anim.mouth.shapes";
+    pub const ANIM_MOUTH_AUTO: &str = "anim.mouth.auto";
+    pub const ANIM_MOUTH_KEYS: &str = "anim.mouth.keys";
+    pub const ANIM_MOUTH_CLIP: &str = "anim.mouth.clip";
     // A render model's bones, markers and weights (the same page).
     pub const RIG_READ: &str = "rig.read";
     pub const RIG_BIND: &str = "rig.bind";
@@ -1301,6 +1306,8 @@ pub mod method {
     pub const MODEL_SETUP_READ: &str = "model.setup.read";
     pub const MODEL_SETUP_SET: &str = "model.setup.set";
     pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
+    pub const MODEL_DAMAGE_SET: &str = "model.damage.set";
+    pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";

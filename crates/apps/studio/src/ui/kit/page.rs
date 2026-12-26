@@ -8,7 +8,7 @@ use dear_imgui_rs::{ItemFlags, TableColumnFlags, TableColumnWidth, TableFlags, T
 
 use super::bar::{self, Status};
 use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
-use super::card::Card;
+use super::card::{Card, SMALL};
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
 use super::field::{self, Change, Combo, Known, Number, Shown, Slider, TagField, TextField, Vector};
@@ -30,6 +30,7 @@ use crate::theme::{self, Fonts, Pose};
 use crate::ui::controls::popup_anchor;
 
 mod boards;
+pub(super) mod cells;
 
 /// The page's parts, in the order of its tabs.
 pub(crate) const PARTS: [&str; 9] = ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane"];
@@ -113,6 +114,7 @@ struct Sample {
     tab: usize,
     split: f32,
     boards: boards::Boards,
+    cells: cells::Table,
     command: CommandPane,
     said: String,
 }
@@ -143,6 +145,7 @@ impl Default for Sample {
             tab: 1,
             split: 200.0,
             boards: boards::Boards::default(),
+            cells: cells::Table::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -157,6 +160,12 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn show_part(n: usize) {
     SAMPLE.with(|s| s.borrow_mut().part = n);
+}
+
+/// What the page's grid holds, read or set.
+#[cfg(test)]
+pub(super) fn sample_cells<T>(on: impl FnOnce(&mut cells::Table) -> T) -> T {
+    SAMPLE.with(|s| on(&mut s.borrow_mut().cells))
 }
 
 /// The page's body.
@@ -630,6 +639,10 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let tip = Tip::new("warthog_gauss", "A model of 4 variants");
             Card { id: "card", tip, note: "vehicles\\warthog", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.show(ui);
         });
+        row("Small card", &mut |state| {
+            let tip = Tip::new("minor", "Puts it on the look");
+            Card { id: "small", tip, note: "minor damage", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.small(ui, SMALL[0], "");
+        });
     });
     heading(ui, "Document tabs");
     let [x, y] = ui.cursor_screen_pos();
@@ -676,6 +689,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
             row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
         }
     });
+    ui.dummy([1.0, space::EDGE]);
+    cells::draw(ui, &mut s.cells);
 }
 
 fn panes(ui: &Ui, s: &mut Sample) {

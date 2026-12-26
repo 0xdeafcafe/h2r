@@ -316,3 +316,41 @@ fn permutation_refusals() {
     assert_eq!(v["count"], 1);
     assert_eq!(v["permutations"][0]["weight"], 1.0);
 }
+
+/// `anim.mouth.*` on a package's sound: the keys go in its settings file.
+/// The ramp is 100 ms, 3 ticks.
+#[test]
+fn a_lines_mouth_is_kept_as_keys() {
+    let (t, mut app, mut api, _) = setup("sound-edit-mouth");
+    let mut line = |app: &mut App, method: &str, more: Value| {
+        let mut p = more;
+        p["package"] = json!("mine");
+        p["source"] = json!(SRC);
+        api.call(app, method, p)
+    };
+    let none = line(&mut app, m::ANIM_MOUTH_KEYS, json!({})).unwrap();
+    assert_eq!((&none["ticks"], &none["mouth"]), (&json!(3), &Value::Null));
+    let auto = line(&mut app, m::ANIM_MOUTH_AUTO, json!({})).unwrap();
+    assert_eq!(auto["ticks"], 3);
+    assert_eq!(auto["hz"], 30);
+
+    let mouth = json!({"closed": 1.0, "wide": {"keys": [{"at": 0.0, "value": 0.0}, {"at": 2.0, "value": 0.6}]}});
+    let set = json!({"mouth": mouth});
+    let wrote = line(&mut app, m::ANIM_MOUTH_KEYS, set.clone()).unwrap();
+    assert_eq!((&wrote["changed"], &wrote["keeps"]), (&json!(true), &json!("keys")));
+    assert_eq!(wrote["mouth"], mouth);
+    assert_eq!(line(&mut app, m::ANIM_MOUTH_KEYS, set).unwrap()["changed"], false);
+    let side = t.path("data/packages/mine/sounds/ramp.sound.yaml");
+    let side = std::fs::read_to_string(side).unwrap();
+    let doc = ::sound_edit::SoundDoc::from_yaml(&side).unwrap();
+    // Both add up to more than one, so each has its part of one.
+    assert_eq!(doc.mouth.bytes(3), [0, 18, 29]);
+
+    // An empty mouth is closed, and null is a line nobody says.
+    let shut = line(&mut app, m::ANIM_MOUTH_KEYS, json!({"mouth": {}})).unwrap();
+    assert_eq!(shut["mouth"], json!({}));
+    let gone = line(&mut app, m::ANIM_MOUTH_KEYS, json!({"mouth": null})).unwrap();
+    assert_eq!((&gone["changed"], &gone["mouth"]), (&json!(true), &Value::Null));
+    let e = line(&mut app, m::ANIM_MOUTH_KEYS, json!({"mouth": {"wide": 3}})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}

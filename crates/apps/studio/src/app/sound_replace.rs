@@ -182,7 +182,7 @@ impl App {
         let doc = SoundDoc {
             replace: true,
             edits: own_edits(0),
-            mouth: mouths[0].clone(),
+            mouth: mouths[0].clone().into(),
             permutations: (1..waves.len())
                 .map(|i| Permutation {
                     file: names[i].clone(),
@@ -190,7 +190,7 @@ impl App {
                     gain_db: f64::from(perms[i].gain_db),
                     skip_fraction: f64::from(perms[i].skip_fraction),
                     edits: own_edits(i),
-                    mouth: mouths[i].clone(),
+                    mouth: mouths[i].clone().into(),
                 })
                 .collect(),
             ..SoundDoc::default()

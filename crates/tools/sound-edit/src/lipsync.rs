@@ -10,6 +10,11 @@ use crate::Wave;
 /// Mouth ticks per second.
 pub const HZ: u32 = 30;
 
+/// The ticks a line of `frames` samples has: its length, rounded up.
+pub fn ticks(frames: usize, rate: u32) -> usize {
+    (frames as u64 * u64::from(HZ)).div_ceil(u64::from(rate.max(1))) as usize
+}
+
 /// Above this zero-crossing rate (crossings per sample) and high-band share
 /// a voiced tick is a fricative.
 const FRICATIVE_ZCR: f64 = 0.3;
