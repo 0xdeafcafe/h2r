@@ -86,6 +86,7 @@ impl Placements {
         hover: Option<Target>,
         models_changed: bool,
     ) -> bool {
+        let desk = app.desk();
         let session = &app.session;
         let size = size.map(|n| n.clamp(1, 8192));
         let layers = &app.layers;
@@ -163,14 +164,14 @@ impl Placements {
             upload_collision(vp, device, app);
         }
         if source_changed || markers_changed || mask_changed(&LayerId::NAVIGATION) {
-            nav::upload(vp, device, app);
+            nav::upload(vp, device, &desk);
         }
         if source_changed
             || markers_changed
             || mask_changed(&LayerId::PLAYTEST)
             || self.playtest_rev != Some(app.playtest.rev)
         {
-            playtest::upload(vp, device, app);
+            playtest::upload(vp, device, &desk);
             self.playtest_rev = Some(app.playtest.rev);
         }
         let labels_for = (mirror::edited_game_type(), app.map_text.rev);
@@ -182,7 +183,7 @@ impl Placements {
                     old.function != layers.function || old.all_labels != layers.all_labels
                 }));
         if labels_changed {
-            self.labels = mirror::label_sources(app, &self.index);
+            self.labels = mirror::label_sources(&desk, &self.index);
             self.labels_for = Some(labels_for);
         }
         // Include orientation, lens, orthographic span and actual target size:
@@ -197,7 +198,7 @@ impl Placements {
         let mut marks_changed = false;
         if index_changed || self.filter.as_deref() != Some(app.filter.as_str()) {
             let marks = Marks {
-                filtered: gameplay::filtered(app, &self.index),
+                filtered: gameplay::filtered(&desk, &self.index),
                 active: BTreeSet::new(),
             };
             let projected = self.projected.get_or_insert_with(Projected::default);

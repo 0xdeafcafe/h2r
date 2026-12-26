@@ -12,7 +12,7 @@ use scenario_edit::nav_view::{
 use scenario_edit::Session;
 use scenario_edit::render::{self, Viewport};
 
-use crate::app::App;
+use super::desk::Desk;
 use crate::theme;
 
 /// Pushes line segments of one colour.
@@ -195,10 +195,10 @@ pub(super) fn spot_lines(b: &BotNav, selected: Option<usize>) -> Vec<render::Ver
 }
 
 /// Upload the three Navigation overlays (empty when hidden or not there).
-pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
-    let session = &app.session;
+pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, desk: &Desk<'_>) {
+    let session = desk.session;
     let selected = session.selected_nav();
-    let shown = |id| app.layers.visible(id);
+    let shown = |id| desk.layers.visible(id);
     let (tris, lines) = match session
         .pathfinding()
         .filter(|_| shown(LayerId::Pathfinding))

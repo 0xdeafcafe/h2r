@@ -550,7 +550,7 @@ fn draw_framed(
     vp.set_lighting(app.lighting);
     vp.set_native(&gpu.device, &gpu.queue, native);
     vp.set_overlays(true);
-    crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
+    crate::viewport::follow_paint(&mut vp, &gpu.queue, &app.desk());
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
     let mut placements = crate::viewport::placements::Placements::default();

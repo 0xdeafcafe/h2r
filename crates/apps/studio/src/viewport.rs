@@ -1,5 +1,5 @@
 //! The 3D viewport: the scenario crate's offscreen wgpu renderer
-//! ([`scenariofocus.kinds.extend(self.placing_label.is_some().then_some(BlockKind::NetgameFlags));edit::render::Viewport`]: the sky, the textured structure
+//! ([`scenario_edit::render::Viewport`]: the sky, the textured structure
 //! BSP, the placed objects' models and a glyph per placement without one)
 //! registered with `dear-imgui-wgpu` as an external texture and drawn as
 //! an ImGui image, with picking (Ctrl/Cmd adds to the selection), the
@@ -13,6 +13,7 @@ pub(crate) mod camera_track;
 pub(crate) mod cinematics;
 pub(crate) mod daylight;
 mod decals;
+pub(crate) mod desk;
 pub(crate) mod encounters;
 mod game_setup;
 mod lighting;
@@ -68,8 +69,8 @@ use crate::play::select;
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
 /// live viewport does (`view.snapshot` builds its own): how many textures
 /// were written (docs/apps/studio/realtime-edits.md, R15).
-pub(crate) fn follow_paint(vp: &mut Viewport, queue: &wgpu::Queue, app: &App) -> usize {
-    paint::Painted::default().sync(vp, queue, app).written
+pub(crate) fn follow_paint(vp: &mut Viewport, queue: &wgpu::Queue, desk: &desk::Desk<'_>) -> usize {
+    paint::Painted::default().sync(vp, queue, desk).written
 }
 
 /// The gizmo's operation.
@@ -534,7 +535,7 @@ impl ViewportView {
     /// is drawn (`tool_input`'s `projected`).
     #[cfg(test)]
     pub(crate) fn project_marks_for_tests(&mut self, app: &App, camera: &geometry::Camera, size: [u32; 2]) {
-        self.picture_marks.refresh(app, camera, size);
+        self.picture_marks.refresh(&app.desk(), camera, size);
     }
 
     /// The open group row picked in the Outliner's tree `slot` on `frame`:
@@ -658,12 +659,13 @@ impl ViewportView {
             live.overlay(ui, &drawn_by, rect, by_game);
             cinematics::overlay(ui, app, &drawn_by, rect, by_game);
             camera_track::overlay(ui, app, &drawn_by, rect, by_game);
-            decals::overlay(ui, app, &drawn_by, rect, by_game);
-            readiness::overlay(ui, app, &drawn_by, rect, by_game);
-            spots_overlay::overlay(ui, app, &drawn_by, rect, by_game);
+            let desk = app.desk();
+            decals::overlay(ui, &desk, &drawn_by, rect, by_game);
+            readiness::overlay(ui, &desk, &drawn_by, rect, by_game);
+            spots_overlay::overlay(ui, &desk, &drawn_by, rect, by_game);
             encounters::overlay(ui, app, &drawn_by, rect, by_game);
             game_setup::overlay(ui, app, &drawn_by, rect, by_game);
-            self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
+            self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
         // A camera setup's frustum under the pointer: a click goes to its
         // shot (`cinematics::setup_pick`).
@@ -1101,7 +1103,7 @@ impl ViewportView {
     /// The Bot superbounce spots layer alone over the Spartan's view, where
     /// the World has no camera of its own to draw from.
     pub fn picture_spots(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
-        spots_overlay::overlay(ui, app, camera, [origin[0], origin[1], size[0], size[1]], false);
+        spots_overlay::overlay(ui, &app.desk(), camera, [origin[0], origin[1], size[0], size[1]], false);
     }
 
     /// The selection's gizmo (a shown volume's, and the placement's when

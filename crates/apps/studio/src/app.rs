@@ -68,6 +68,7 @@ mod editing;
 mod library;
 pub mod loading;
 mod navigation;
+mod desk;
 pub mod level_catalog;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;

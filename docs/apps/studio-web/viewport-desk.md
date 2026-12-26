@@ -25,18 +25,22 @@ flowchart LR
 
 | Type | What | Built by |
 |---|---|---|
-| `Desk<'a>` | a struct of `&'a mut` borrows, one for each field below, under the field's own name | `App::desk(&mut self)`, and the browser shell from its own fields |
+| `Desk<'a>` (built, `viewport/desk.rs`) | a `Copy` struct of shared borrows, one for each field below that is only read, under the field's own name | `App::desk(&self)` (`app/desk.rs`), and the browser shell from its own fields |
+| `DeskMut<'a>` | the same with `&'a mut` borrows, for the tools; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)`, and the browser shell |
 | `Stage` | what each build does its own way | `App`, `web::shell` |
 | `ToolStore` | where a tool keeps its document: the map's name, the package, the files beside it | the native packages and data folder; the browser has none |
 | `Sky` | the time of day, the sun and the clouds, which edit tags and the running game | the native environment; the browser has none |
 | `Live` | the running game's picture and picks | `play::pair::Bridge`; the browser has none |
 | `MapFiles` | other maps of the open source | the native source; the browser's sent files |
 
-`Desk` keeps separate borrows, which accessors on a trait cannot: `&mut desk.path_tool` and `&desk.session` hold at once, as `&mut app.path_tool` and `&app.session` do. The lines that read or write `app.water.drag` stay as they are; only the parameter's type changes. A whole field that is copied or assigned takes a `*` (`*desk.lighting`). `App`'s fields stay where they are, so the panels in `ui/` do not change.
+There are two because drawing starts from `&App` in many places (`world_marks::collect`, `PictureMarks::refresh`, `Placements::sync`, `draw_framed`), where a struct of `&mut` borrows cannot be made.
+
+`DeskMut` keeps separate borrows, which accessors on a trait cannot: `&mut desk.path_tool` and `&desk.session` hold at once, as `&mut app.path_tool` and `&app.session` do. The lines that read or write `app.water.drag` stay as they are; only the parameter's type changes. A whole field that is copied or assigned takes a `*` (`*desk.lighting`). `App`'s fields stay where they are, so the panels in `ui/` do not change.
 
 ```rust
 pub(crate) trait Stage {
-    fn desk(&mut self) -> Desk<'_>;
+    fn desk(&self) -> Desk<'_>;
+    fn desk_mut(&mut self) -> DeskMut<'_>;
     /// Runs at once: a drag shows in the frame that made it.
     fn dispatch(&mut self, action: StageAction);
     /// The same, answering why it did nothing.
@@ -60,11 +64,11 @@ A function takes the least it needs:
 | Takes | Which |
 |---|---|
 | `&Desk<'_>` | every `world`, `overlay`, `shown` and `sync` that only draws |
-| `&mut Desk<'_>` | the tools' `input` that changes state and does not dispatch: `path_tool`, `water_tool`, `place_tools`, `blockout`, `bsp_area` |
+| `&mut DeskMut<'_>` | the tools' `input` that changes state and does not dispatch: `path_tool`, `water_tool`, `place_tools`, `blockout`, `bsp_area` |
 | `&mut dyn Stage` | `ViewportView::draw`, the six files that dispatch (`viewport.rs`, `area.rs`, `bsp_whole.rs`, `cinematics.rs`, `encounters.rs`, `sculpt.rs`), `lighting.rs`, `camera_track.rs` and `world_pick.rs` |
 | `&mut dyn Sky` | `daylight.rs` |
 
-## Fields of `Desk`
+## Fields of the desk
 
 "Written" marks a field the viewport assigns or borrows mutably itself; the calls below write more of them.
 
@@ -95,15 +99,15 @@ A function takes the least it needs:
 | `filter`, `highlighted` | `gameplay`, `placements`, `viewport.rs` | no | nothing: std types |
 | `fly_speed` | `viewport.rs` | through its setter's clamp | nothing |
 | `frame` (`picture_aspect`, `gameplay`, the hill's facts) | `viewport.rs`, `placements` | `picture_aspect` | those apart from the native frame's state |
-| `shown` (new: `level_tab`, `loaded_map`, the shown tag, whether a tag browse is open) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values, filled when the desk is made |
+| `level_tab`, `browsing`, `nav` (read through `location()`), and `loaded_map` with step 5 | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | `level_tab` and `browsing` are values filled when the desk is made; `NavHistory` is std types |
 | `store` (new: `&dyn ToolStore`) | the calls of `water`, `path_tool` and `blockout` below | no | `None` in the browser: the document stays in memory |
 | `log` | everything that calls `info` or `error` | through both | nothing: `app::log::Log`, on the host clock; the desk's maker sets its `front` tab |
 
 "Host calls" are `std::fs`, `std::thread`, `std::time` and the like; [studio-crates.md](studio-crates.md) says what replaces each.
 
-## Calls that move to `impl Desk`
+## Calls that move to `impl DeskMut`
 
-Followed through the `App` methods they call, these reach only `Desk`'s fields. They move whole, with those helpers, and callers outside the viewport write `app.desk().water_set(..)`.
+Followed through the `App` methods they call, these reach only the desk's fields. They move whole, with those helpers: one that only reads goes to `impl Desk`, the rest to `impl DeskMut`. Callers outside the viewport write `app.desk_mut().water_set(..)`.
 
 | From (`app/`) | Calls |
 |---|---|
@@ -140,8 +144,8 @@ Free functions that take the whole `App` change their parameter the same way:
 | `app::game_setup::firefight::places` | `&Desk` |
 | `app::camera_keys::CameraKeys` (`drag`, `dragging`, `end`) | `&mut dyn Stage` |
 | `app::lighting::{find, edit}` | `Stage::light`, `Stage::move_light` |
-| `ui::forge_palette::{armed, armed_block, place_at_hit}` | `Desk` |
-| `ui::path_tool::{panel, pieces_dialog}`, `ui::camera_track::point_menu`, `ui::cinematics::authored::world_menu` | the interface lane's: `&mut Desk` or `&mut dyn Stage` |
+| `ui::forge_palette::{armed, armed_block, place_at_hit}` | `Desk`, and `DeskMut` for `place_at_hit` |
+| `ui::path_tool::{panel, pieces_dialog}`, `ui::camera_track::point_menu`, `ui::cinematics::authored::world_menu` | the interface lane's: `&mut DeskMut` or `&mut dyn Stage` |
 
 ## Calls each build answers itself
 
@@ -153,7 +157,7 @@ Free functions that take the whole `App` change their parameter the same way:
 | `world_drag_ended` | `ViewportView::draw`'s gizmo | `Stage::world_drag_ended` | nothing |
 | `camera_track_end_gesture` | `camera_track` | `Stage::camera_track_end_gesture`: it writes a package | nothing: no track is open |
 | `sync_map_text` | `ViewportView::draw` | called by the native frame before it draws | the shell has no saved map text |
-| `browsing`, `nav_location`, `level_tab` | `decals`, `placements`, and the tools that ask which tab is up | `Desk::shown` | the tag form's open tag |
+| `browsing`, `nav_location`, `level_tab` | `decals`, `placements`, and the tools that ask which tab is up | `Desk::browsing`, `Desk::location`, `Desk::level_tab` | the tag form's open tag |
 | `shown_map_name`, `open_shown_map`, `shown_raw_files` | `placements` (the hill's look) | `MapFiles` | the files the worker sent |
 | `source` | `blockout_textured` (the starter's texture maps) | `MapFiles` | none: the block-out draws plain |
 | `compare` | `upload_overlays` (a Halo 1 overlay) | an argument, the overlay's `MapSource`; `app::library_tris` and `library_markers` stay native | none |
@@ -194,14 +198,14 @@ pub(crate) trait MapFiles {
 | `placements.show`, `.drawn_by_game` | `viewport.rs` | `show_marks`, `marks_drawn_by_game` | Studio draws them |
 | `gizmo.show`, `.drawn_by_game` | `viewport.rs` | `show_gizmo`, `gizmo_drawn_by_game` | Studio draws it |
 | `world_pick.{seen_at, hover_at, point, pointer, click}` | `viewport.rs`, `world_pick` | the same five | nothing under the pointer |
-| `hover_source`, `select_world_pick`, `world_picked`, `drop_world_pick` | `world_pick` | the same four, given the `Desk` | nothing picked |
-| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk`. `placement_action` answers an `Action`, which `viewport.rs` turns into a `StageAction`; what `apply_loose` dispatches comes back the same way | the level's own picks only |
+| `hover_source`, `select_world_pick`, `world_picked`, `drop_world_pick` | `world_pick` | the same four, given the `DeskMut` | nothing picked |
+| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk` (`apply` and `apply_loose` the `DeskMut`). `placement_action` answers an `Action`, which `viewport.rs` turns into a `StageAction`; what `apply_loose` dispatches comes back the same way | the level's own picks only |
 | `shown`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene(&self) -> Option<LiveScene<'_>>` | an empty `Scene` |
 | `engine.lighting_shown()`, `engine.sun` | `app::environment::level_inputs` (the level's `Inputs`) | `lighting(&self) -> (Lighting, LiveSun)` | Dynamic, untouched |
 
 Plain data the viewport takes from `play` moves out with no trait: `presence::CameraMode`, `presence::gizmo::{Frame, GizmoMark, build}`, `presence::placements::Placed`, `display::same_records`, `sun::time_to_hours`. `crate::camera` names only `CameraMode`, so it follows.
 
-`Live`'s calls that change the desk take it as an argument, because `live()` and `desk()` both borrow the stage. `App` splits its fields once, in a helper that returns the desk and the bridge together.
+`Live`'s calls that change the desk take it as an argument, because `live()` and `desk_mut()` both borrow the stage. `App` splits its fields once, in a helper that returns the desk and the bridge together.
 
 ## The picture
 
@@ -251,8 +255,8 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 1 (built) | `viewport/level.rs` takes its `Inputs` and names no `App`; `app::environment::level_inputs` makes them; the host clock | `api/tests/env_tests.rs` |
 | 2 (built) | the outside callers above; `Log` as a struct | `app::log::tests` |
 | 3 (built) | `StageAction` with `From`, and the viewport's action lists on it | `viewport::action::tests`, the pick and picture tests |
-| 4 | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`) | their tests, with `app.desk()` |
-| 5 | one tool a commit: its calls to `impl Desk`, its file to `&mut Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
+| 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
+| 5 | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
 | 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not |
 | 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |
@@ -267,7 +271,7 @@ Steps 2 to 6 touch files the component kit changes, so they wait for it. Step 1 
 
 ## Not verified
 
-- The lists come from reading the source with test modules left out; no build has been made against `Desk` or `Stage`, so a helper may use a field not listed. The calls through `App`'s own methods are followed; those through free functions are followed one level.
+- The lists come from reading the source with test modules left out; no build has been made against `DeskMut` or `Stage`, so a helper may use a field not listed. The calls through `App`'s own methods are followed; those through free functions are followed one level.
 - `dear-imguizmo` has not been linked against Studio's provider build.
 
 ## Related
