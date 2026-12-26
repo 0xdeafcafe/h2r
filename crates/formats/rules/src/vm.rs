@@ -2845,7 +2845,9 @@ impl<'a> Run<'a> {
             return Ok(false);
         };
         let held = self.ext.gates.iter().position(|g| g.object == object);
-        if held.is_none() {
+        // An open barrier is no machine. It has no way to go part of either,
+        // which the game says as of any other object.
+        if held.is_none() || matches!(ask, Machine::Position(_)) {
             match game.work_machine(object, ask) {
                 Worked::NotOne => {}
                 Worked::Still => return Ok(false),
