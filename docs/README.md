@@ -284,6 +284,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [effects.md](formats/tags/effects.md): the effects family (`effe`, `prt3`, `pmov` and more; `h2 effect`)
 - [fonts.md](formats/font/fonts.md): packed bitmap fonts and the text rasteriser (`crates/formats/font`, `h2 font`)
 - [key-curves.md](formats/key-curves/key-curves.md): keys on a value over time and the curve between them (`crates/formats/key-curves`)
+- [shader-program.md](formats/shader-program/shader-program.md): a compiled shader of our own: bindings, entry points, pipeline states and what the game needs to draw one (`crates/formats/shader-program`)
 - [haloscript.md](formats/hs/haloscript.md): HaloScript syntax, builtins and decoding (`crates/formats/hs`, `h2 hs`)
 - [HaloScript builtins](formats/hs/hs-builtins.md) maps evaluators to their implementations and tests.
 - [lighting.md](formats/tags/lighting.md): level lighting, lightmaps and atmosphere

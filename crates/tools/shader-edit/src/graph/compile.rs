@@ -7,35 +7,20 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
+use shader_program::{
+    Cooked, Cover, FORMAT, MAX_FUNCTIONS, MAX_TEXTURES, MAX_VALUES, Picture, Program,
+    sampler_binding, texture_binding,
+};
 
 use super::kinds::{Combine, Kind, ObjectColour, Sum, Type, Unwired, Value, Wave};
-use super::{Cover, FORMAT, Graph, Look, Node, NodeId};
+use super::{Graph, Node, NodeId};
 use crate::{Result, refuse};
-
-/// Most inputs with a value of their own in a shader: the length of
-/// `GraphMaterial.values`.
-pub const MAX_VALUES: usize = 128;
-/// Most pictures a shader draws from.
-pub const MAX_TEXTURES: usize = 8;
-/// Most object functions a shader reads.
-pub const MAX_FUNCTIONS: usize = 8;
 
 /// The host a preview puts ahead of a program: one matrix in bind group 0,
 /// and no fog.
 pub const HOST_PREVIEW: &str = include_str!("host_preview.wgsl");
 
 const SHARED: &str = include_str!("graph.wgsl");
-
-/// The binding in group 1 of the picture at `index` of
-/// [`Program::pictures`].
-pub const fn texture_binding(index: usize) -> u32 {
-    1 + index as u32
-}
-
-/// The binding in group 1 of that picture's sampler.
-pub const fn sampler_binding(index: usize) -> u32 {
-    1 + (MAX_TEXTURES + index) as u32
-}
 
 /// Whose value a place in the material's buffer holds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,59 +29,17 @@ pub struct ValueSlot {
     pub input: String,
 }
 
-/// A picture a program draws from.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Picture {
-    /// The bitmap tag's path.
-    pub path: String,
-    /// Whether it repeats past its edges.
-    pub repeat: bool,
-}
-
-/// A compiled graph.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Program {
-    pub look: Look,
-    /// Everything but the host ([`Program::module`]).
-    pub wgsl: String,
-    /// `GraphMaterial.values`, a place an input.
-    pub values: Vec<ValueSlot>,
-    pub pictures: Vec<Picture>,
-    /// The object functions `GraphObject.functions` holds, in order.
-    pub functions: Vec<String>,
-}
-
-impl Program {
-    /// The whole module under `host`, which declares bind group 0 and
-    /// `graph_clip`, `graph_depth` and `graph_fog`.
-    pub fn module(&self, host: &str) -> String {
-        format!("{host}\n{}", self.wgsl)
-    }
-}
-
-/// A shader as a renderer takes it, with no graph to read.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Cooked {
-    pub format: u32,
-    pub name: String,
-    pub program: Program,
-    /// The numbers `GraphMaterial.values` starts with, [`MAX_VALUES`] long.
-    pub values: Vec<[f32; 4]>,
-    /// Whether `fs_glow` draws anything.
-    pub glows: bool,
-}
-
 impl Graph {
     /// The graph as WGSL, or what stops it.
     pub fn compile(&self) -> Result<Program> {
         if let Some(p) = self.problems().into_iter().next() {
             return refuse(p.why);
         }
-        let values = self.value_slots();
-        if values.len() > MAX_VALUES {
+        let slots = self.slots();
+        if slots.len() > MAX_VALUES {
             return refuse(format!(
                 "this shader's nodes have {} values between them, and a shader has at most {MAX_VALUES}",
-                values.len()
+                slots.len()
             ));
         }
         let Some(surface) = self.surface() else {
@@ -108,7 +51,7 @@ impl Graph {
         };
         let mut w = Writer {
             graph: self,
-            slots: values
+            slots: slots
                 .iter()
                 .enumerate()
                 .map(|(i, s)| ((s.node, s.input.as_str()), i))
@@ -122,12 +65,11 @@ impl Graph {
         }
         let Writer {
             graph: _,
-            slots,
+            slots: _,
             pictures,
             functions,
             body,
         } = w;
-        drop(slots);
         let mut wgsl = SHARED.to_owned();
         for i in 0..pictures.len() {
             let (texture, sampler) = (texture_binding(i), sampler_binding(i));
@@ -145,17 +87,16 @@ impl Graph {
         Ok(Program {
             look: self.look,
             wgsl,
-            values,
             pictures,
             functions,
         })
     }
 
-    /// The material's values, as [`Program::values`] of this graph places
-    /// them. A changed value changes these and nothing of the program.
+    /// The material's values, as [`Graph::slots`] places them. A changed
+    /// value changes these and nothing of the program.
     pub fn values(&self) -> Vec<[f32; 4]> {
         let mut out: Vec<[f32; 4]> = self
-            .value_slots()
+            .slots()
             .iter()
             .filter_map(|s| self.node(s.node)?.value(&s.input))
             .map(Value::lanes)
@@ -187,7 +128,7 @@ impl Graph {
 
     /// Every input that can hold a value, wired or not and reached or not:
     /// so a wire moves no value.
-    fn value_slots(&self) -> Vec<ValueSlot> {
+    pub fn slots(&self) -> Vec<ValueSlot> {
         self.nodes
             .iter()
             .flat_map(|n| {

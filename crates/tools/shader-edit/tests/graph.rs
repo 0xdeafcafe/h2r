@@ -347,8 +347,9 @@ fn a_value_changes_the_buffer_and_not_the_program() {
         .expect("a value");
     assert!(done.changed && !done.program);
     assert_eq!(d.graph().compile().expect("a program"), program);
-    let slot = program
-        .values
+    let slot = d
+        .graph()
+        .slots()
         .iter()
         .position(|s| s.node == pulse && s.input == "speed")
         .expect("a place");
@@ -379,12 +380,12 @@ fn a_wire_moves_no_value() {
     let mut d = document();
     let glow = add(&mut d, Kind::Glow);
     let time = add(&mut d, Kind::Time);
-    let before = d.graph().compile().expect("a program");
+    let before = d.graph().slots();
+    let text = d.graph().compile().expect("a program").wgsl;
     connect(&mut d, (time, "value"), (glow, "brightness"));
     connect(&mut d, (glow, "colour"), (SURFACE, "glow"));
-    let after = d.graph().compile().expect("a program");
-    assert_eq!(before.values, after.values);
-    assert_ne!(before.wgsl, after.wgsl);
+    assert_eq!(d.graph().slots(), before);
+    assert_ne!(d.graph().compile().expect("a program").wgsl, text);
 }
 
 #[test]

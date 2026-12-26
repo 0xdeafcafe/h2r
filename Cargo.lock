@@ -10067,10 +10067,19 @@ dependencies = [
  "naga",
  "serde",
  "serde_json",
+ "shader-program",
  "shaders",
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "shader-program"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
