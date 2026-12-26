@@ -211,6 +211,28 @@ fn a_slab_keeps_its_underside() {
 }
 
 #[test]
+fn a_floor_lies_square_however_its_triangles_run() {
+    let library = drawn(|s| {
+        s.floor([0.0, 4.0], [0.0, 4.0], 0.0, STONE);
+        // The same turned by 3-4-5's angle.
+        s.quad(
+            [
+                [20.0, 0.0, 0.0],
+                [23.2, 2.4, 0.0],
+                [20.8, 5.6, 0.0],
+                [17.6, 3.2, 0.0],
+            ],
+            STONE,
+        );
+    });
+    for m in &library.modules {
+        assert!(is_size(m, [4.0, 4.0, 0.0]), "{:?}", m.size());
+    }
+    assert!(same_angle(library.modules[1].placed.turn, [0.8, 0.6]));
+    assert_eq!(library.kinds.len(), 1);
+}
+
+#[test]
 fn a_flight_of_stairs_keeps_its_side() {
     for side in [STONE, OTHER_STONE] {
         let library = drawn(|s| {

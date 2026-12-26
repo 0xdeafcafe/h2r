@@ -283,8 +283,11 @@ fn a_join_nothing_fits_stays_a_gap_with_the_nearest_reason() {
     assert!(found.ranked.is_empty() && found.choices(&choice).is_empty());
     assert_eq!(found.refused, BTreeMap::from([("too long", 2)]));
     let (id, why) = found.nearest.unwrap();
-    assert_eq!(why, Refusal::Longer { by: 16.0 });
-    assert_eq!(choice.module(&id).unwrap().area, 25.0);
+    let Refusal::Longer { by } = why else {
+        panic!("{why}")
+    };
+    assert!((by - 16.0).abs() < 1e-3);
+    assert!((choice.module(&id).unwrap().area - 25.0).abs() < 1e-3);
 }
 
 #[test]

@@ -14,6 +14,8 @@ use serde::Serialize;
 
 use crate::cut::{Cut, Sets, Settings, Soup};
 use crate::geom::{self, EMPTY, Vec3, add, dot, length, normalize, scale, sub};
+use crate::modules;
+use crate::pieces;
 use crate::profile::Doorways;
 use crate::structure::{MaterialKind, Part, Structure};
 
@@ -593,25 +595,34 @@ fn looks(joiner: &Joiner, of: &[u32], tris: &[u32]) -> Option<Vec3> {
         .map(|(p, _)| joiner.patches[p as usize].looks)
 }
 
-/// The way a module's front looks, level: as `looks` has it, else along its
-/// longest edge.
+/// The way a module's front looks, level: as `looks` has it, else the way
+/// most of its rim runs, quarter turns apart being one way. The edge two
+/// triangles share says how the level was cut up, not how it lies.
 pub(crate) fn heading(soup: &Soup, tris: &[u32], looks: Option<Vec3>) -> Vec3 {
-    looks.unwrap_or_else(|| {
-        let longest = tris
-            .iter()
-            .flat_map(|&t| soup.tris[t as usize].edges)
-            .map(|e| {
-                let [a, b] = soup.edges[e as usize].ends;
-                let d = sub(soup.positions[b as usize], soup.positions[a as usize]);
-                [d[0], d[1], 0.0]
-            })
-            .fold([0.0; 3], |a, b| if length(b) > length(a) { b } else { a });
-        if length(longest) > 0.0 {
-            normalize(longest)
-        } else {
-            [1.0, 0.0, 0.0]
+    if let Some(looks) = looks {
+        return looks;
+    }
+    let mut sides: BTreeMap<u32, usize> = BTreeMap::new();
+    for e in tris.iter().flat_map(|&t| soup.tris[t as usize].edges) {
+        *sides.entry(e).or_insert(0) += 1;
+    }
+    let mut ways: Vec<([f32; 2], f32)> = Vec::new();
+    for (&e, _) in sides.iter().filter(|&(_, &n)| n == 1) {
+        let [a, b] = soup.edges[e as usize].ends;
+        let d = sub(soup.positions[b as usize], soup.positions[a as usize]);
+        let long = length([d[0], d[1], 0.0]);
+        if long < 1e-3 {
+            continue;
         }
-    })
+        let way = pieces::first_quarter([d[0] / long, d[1] / long]);
+        match ways.iter_mut().find(|w| modules::same_angle(w.0, way)) {
+            Some(w) => w.1 += long,
+            None => ways.push((way, long)),
+        }
+    }
+    ways.into_iter()
+        .reduce(|a, b| if b.1 > a.1 { b } else { a })
+        .map_or([1.0, 0.0, 0.0], |([x, y], _)| [x, y, 0.0])
 }
 
 /// Its depth and width along the way it looks, and its height.
