@@ -195,7 +195,6 @@ callback_families!(
     team_picker_methods,
     first_person_methods,
     list_display_methods,
-    usb_tree_methods => crate::ai_swarm_methods::usb_tree,
     voice_state_methods,
     behavior_transitions,
     havok_motion_methods => sim_bridge::havok_motion_methods,

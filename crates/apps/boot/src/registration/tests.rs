@@ -1903,7 +1903,6 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         (crate::team_picker_methods::FEATURE, 51, 4707),
         (crate::first_person_methods::FEATURE, 20, 4034),
         (crate::list_display_methods::FEATURE, 21, 1973),
-        (crate::usb_tree_methods::FEATURE, 5, 234),
         (crate::voice_state_methods::FEATURE, 57, 4451),
         (crate::behavior_transitions::FEATURE, 32, 7072),
         (crate::havok_motion_methods::FEATURE, 59, 9272),
@@ -2078,20 +2077,26 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         assert_eq!(xbe.bytes_at(0x4020d4, 12).unwrap(), &[0x8b, 0x83, 0xf4, 7, 0, 0, 0x89, 0x86, 0x80, 8, 0x40, 0]);
         assert_eq!(analysis.claim(target), Some(('I', Some(evaluator))));
         assert!(!graph.jump_targets.contains(&target));
-        assert!(after.kept.contains(&writer));
+        // Force the NV2A writer into both controls so this test isolates
+        // the immediate even when desktop has no GPU startup route.
+        assert!(!after.kept.contains(&writer));
+        let mut control = plan.clone();
+        control.calls.insert(writer);
+        let native = control.keep_graph(&xbe, &graph).keep;
+        assert!(native.kept.contains(&writer));
         assert!(!graph.functions[&writer].targets.contains(&target));
         // The instruction's owner enters the interior map when the
         // immediate is classified as a held reference.
         let prior = graph.interior.insert(target, evaluator);
         assert!(graph.functions.get_mut(&writer).unwrap().refs.insert(target));
-        let old = lifted(&plan.keep_graph(&xbe, &graph).keep);
+        let old = lifted(&control.keep_graph(&xbe, &graph).keep);
         assert!(graph.functions.get_mut(&writer).unwrap().refs.remove(&target));
         if prior.is_none() {
             graph.interior.remove(&target);
         } else {
             assert_eq!(prior, Some(evaluator));
         }
-        let new = lifted(&after);
+        let new = lifted(&native);
         assert!(new.is_subset(&old));
         assert_eq!(old.difference(&new).copied().collect::<Vec<_>>(), [evaluator]);
         assert_eq!(after.dropped[&evaluator].bytes, 989);
@@ -2802,10 +2807,18 @@ fn the_base_displacement_rule_drops_only_the_named_functions() {
         assert!(!after.kept.contains(entry), "{entry:#x} ({why}) is still kept");
     }
     assert!(after.kept.difference(&before.kept).next().is_none(), "the rule only removes");
-    // The D3D library is outside the rule (`OWN_CODE_SECTION`): 0x3ff240's
-    // `[ecx+0x401a88]` and `[ecx+0x40186c]` still hold 0x401690.
+    // The library displacement still resolves even with the retail GPU
+    // interrupt path retired. Replay it with the interrupt handler rooted.
+    assert!(graph.functions[&0x003f_f240].refs.contains(&0x0040_186c));
+    assert_eq!(graph.interior[&0x0040_186c], 0x0040_1690);
+    replaced.calls.insert(0x003f_f240);
+    for addr in [0x0040_1690, 0x003f_9f00] {
+        assert_eq!(replaced.entries.remove(&addr).unwrap().feature, "retired-xbox");
+    }
+    let replay = replaced.keep_graph(&x, &graph).keep;
     for f in [0x0040_1690, 0x0040_1230, 0x0040_11e0, 0x003f_9f00] {
-        assert!(after.kept.contains(&f), "{f:#x} left the kept set: the rule reached a library section");
+        assert!(!after.kept.contains(&f), "{f:#x} still reached on desktop");
+        assert!(replay.kept.contains(&f), "{f:#x} left the kept set: the rule reached a library section");
     }
 }
 
