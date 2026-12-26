@@ -46,6 +46,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod encounters_tests;
+mod names_tests;
 mod light_tools_tests;
 mod lighting_tests;
 mod pose_tests;
@@ -58,6 +59,9 @@ mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
 mod tag_range_tests;
+mod string_id_tests;
+mod tag_units_tests;
+mod level_values_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -593,6 +597,24 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
+        m::TAG_LEVEL_READ | m::TAG_LEVEL_CLEAR | m::TAG_LEVEL_MOVE => {
+            // The invented weapon with a speed of the level's own.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            call(api, app, m::TAG_SET, json!({"tag": "weap", "path": "speed", "value": 4.0}));
+        }
+        m::STRING_ID_USES | m::STRING_ID_RENAME | m::STRING_ID_MERGE => {
+            // A name the invented weapon uses twice, and another it could be.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::names_registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            for (path, name) in [("label", "other_name"), ("label", "brand_new"), ("marker", "brand_new")] {
+                call(api, app, m::TAG_SET, json!({"tag": "weap", "path": path, "value": name}));
+            }
+        }
         m::TAG_COPY_CHANGES => {
             // The invented weapon, and package `first` holding a saved
             // change of it for every map.
@@ -1100,7 +1122,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             game.write(&t.path("out/game.png")).unwrap();
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
-        m::MODEL_LIST | m::MODEL_READ | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
+        m::MODEL_LIST | m::MODEL_READ | m::MODEL_ATTACHMENTS | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
             super::models::tests::open_court(app, &t.path("court.map"), &content_kit::fixture::kitted().bytes);
         }
         // The grip's Draft draws the weapon's first-person model: the map
@@ -1168,7 +1190,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
-        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
             app.dispatch(Action::OpenSource(map));
@@ -2346,6 +2368,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
+                        // No game of a build to rebuild, and no build runs here
+                        // (play/rebuild/tests.rs builds with an invented one).
+                        | m::GAME_REBUILD
+                        | m::GAME_REBUILD_CANCEL
                         // No game session of Studio's own to stop.
                         | m::STUDIO_RESTART
                         // The chain starts at Here: nothing behind it or
@@ -3897,7 +3923,7 @@ fn methods_describe_their_params_results_and_examples() {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
-    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
+    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_ATTACHMENTS, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
 }
@@ -7770,6 +7796,23 @@ fn view_layers_marks_kinds_as_the_show_menu_does() {
     assert_eq!(row(&after, "flags"), (true, false));
     let quiet = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"marks": {"spawn_points": false}}));
     assert_eq!(row(&quiet, "spawn_points"), (true, false));
+}
+
+/// `view.layers` reads and sets how the areas draw; a name it does not know
+/// changes nothing.
+#[test]
+fn view_layers_draws_areas_as_in_the_game_or_simple() {
+    use scenario_edit::marker_view::game_markers::Style;
+    let t = Temp::new("view-layers-areas");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(call(&mut api, &mut app, m::VIEW_LAYERS, Value::Null)["areas"], "in_game");
+    let simple = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"areas": "simple", "preset": "everything"}));
+    assert_eq!(simple["areas"], "simple");
+    assert_eq!(app.layers.area_style, Style::Simple);
+    let refused = api.call(&mut app, m::VIEW_LAYERS, json!({"areas": "plain", "xray": true}));
+    assert_eq!(code_of(refused), code::INVALID_PARAMS);
+    assert!(!app.layers.xray && app.layers.area_style == Style::Simple);
 }
 
 /// Every kind's markers drawn, as Show turns them on.

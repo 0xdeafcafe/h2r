@@ -476,8 +476,39 @@ impl Encounters {
         Ok(field.read(raw))
     }
 
+    /// Every squad's and squad group's name: what an `ai` literal may spell.
+    pub fn ai_names(&self) -> impl Iterator<Item = String> + '_ {
+        self.squads
+            .iter()
+            .map(Squad::name)
+            .chain(self.groups.iter().map(|g| name32(g, 0)))
+    }
+
+    /// Whether a squad or a squad group other than `except` has the name
+    /// `text`, ignoring case as scripts do.
+    fn named(&self, text: &str, except: Option<Target>) -> bool {
+        let squads = (0..self.squads.len()).map(Target::Squad);
+        squads
+            .chain((0..self.groups.len()).map(Target::Group))
+            .filter(|&t| Some(t) != except)
+            .filter_map(|t| self.raw(t))
+            .any(|raw| name32(raw, 0).eq_ignore_ascii_case(text))
+    }
+
+    /// Refuses a squad or group name scripts could not spell, or could not
+    /// tell from another: both are names of one script type.
+    fn check_name(&self, text: &str, except: Option<Target>) -> Result<()> {
+        crate::scenario::names::check_spelling(text, 31)?;
+        if self.named(text, except) {
+            return Err(Error::Declined(format!("another squad or squad group is named {text}")));
+        }
+        Ok(())
+    }
+
     /// Set field `name` of `target`. Indices are checked against what
     /// they index (`limits`: the character and weapon palettes' sizes).
+    /// A squad's or squad group's name must be one scripts can use
+    /// ([`Self::check_name`]).
     /// A firing position that changes area moves into that area's run; one
     /// that moves gives its area a new mean and loses its pathfinding
     /// sector, which the game's sectors no longer vouch for.
@@ -487,6 +518,11 @@ impl Encounters {
             return Err(Error::ReadOnly(field.name));
         }
         self.check_index(target, field, &value, limits)?;
+        if let (Target::Squad(_) | Target::Group(_), "name", Val::Text(text)) = (target, name, &value)
+            && self.raw(target).is_some_and(|raw| name32(raw, 0) != *text)
+        {
+            self.check_name(text, Some(target))?;
+        }
         let was = self.raw(target).map(position_area);
         let raw = self.raw_mut(target).ok_or(Error::Value("target", "no such element"))?;
         field.write(raw, &value)?;
@@ -558,6 +594,7 @@ impl Encounters {
 
     /// Add a squad named `name`, with no spawns. Returns its index.
     pub fn add_squad(&mut self, name: &str) -> Result<usize> {
+        self.check_name(name, None)?;
         self.squads.push(Squad { raw: new_squad(name)?, starts: Vec::new() });
         Ok(self.squads.len() - 1)
     }
@@ -715,10 +752,15 @@ pub struct EncounterState {
     /// The scenario has compiled scripts, which may name squads' starting
     /// locations by their place.
     pub scripted: bool,
+    /// Squads the map's compiled scripts name, by index
+    /// ([`crate::Scenario::set_script_uses`]).
+    pub(crate) script_squads: Vec<usize>,
 }
 
 /// Why an edit to the source's own squads, zones or areas is refused.
 pub const KEEP_SOURCE: &str = "the map's own squads, zones and areas stay: scripts and orders name them by their place. Only ones added in Studio can be removed";
+/// Why a removal is refused that would take or move a squad a script names.
+pub const KEEP_SCRIPTED_SQUAD: &str = "a compiled script names a squad this would take off or move to another index";
 /// Why a source starting location of a scripted map is refused removal.
 pub const KEEP_SCRIPTED_START: &str = "the map's scripts may name this squad's starting locations by their place: only ones added in Studio can be removed";
 
@@ -790,6 +832,7 @@ impl EncounterState {
             names: HashMap::new(),
             error: None,
             scripted: false,
+            script_squads: Vec::new(),
         })
     }
 
@@ -821,8 +864,9 @@ impl EncounterState {
     }
 
     /// Whether `next` keeps what may not go: every source squad, zone and
-    /// area (by count; an edit never reorders them), and on a scripted map
-    /// every source starting location.
+    /// area (by count; an edit never reorders them), on a scripted map
+    /// every source starting location, and every squad a script names at
+    /// its index.
     pub fn check(&self, next: &Encounters) -> Result<()> {
         let src = &self.source;
         if !next.characters.starts_with(&self.now.characters) {
@@ -836,12 +880,25 @@ impl EncounterState {
         {
             return Err(Error::Refused(KEEP_SOURCE));
         }
+        let now = &self.now;
+        if next.squads.len() < now.squads.len()
+            && self.script_squads.iter().any(|&i| next.squads.get(i) != now.squads.get(i))
+        {
+            return Err(Error::Refused(KEEP_SCRIPTED_SQUAD));
+        }
         if self.scripted
             && next.squads.iter().zip(&src.squads).any(|(n, s)| n.starts.len() < s.starts.len())
         {
             return Err(Error::Refused(KEEP_SCRIPTED_START));
         }
         Ok(())
+    }
+
+    /// Whether going to `next`, a state before or after this one, takes a
+    /// squad a compiled script names or moves it to another index.
+    pub(crate) fn moves_script_squad(&self, next: &Encounters) -> bool {
+        next.squads.len() != self.now.squads.len()
+            && self.script_squads.iter().any(|&i| next.squads.get(i) != self.now.squads.get(i))
     }
 
     /// Whether writing `next` needs room the source blocks do not have.

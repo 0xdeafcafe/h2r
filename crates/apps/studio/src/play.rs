@@ -89,6 +89,7 @@ mod light_reload;
 mod water;
 mod rendered_bsp;
 mod physics_lab;
+mod rebuild;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -96,6 +97,8 @@ pub(crate) mod testing;
 mod reload_tests;
 #[cfg(all(test, unix))]
 mod warm_tests;
+#[cfg(all(test, unix))]
+mod stress_tests;
 #[cfg(all(test, unix))]
 mod grip_tests;
 #[cfg(all(test, unix))]
@@ -289,6 +292,9 @@ pub struct LinkView {
     pub can_play: bool,
     pub playtest_busy: bool,
     pub can_stop: bool,
+    /// No game runs and one is about to: the level's game is being prepared,
+    /// or its restart is due. `game.stop` calls that off.
+    pub start_due: bool,
     /// The game this editor started: its level, socket and mode.
     pub own: Option<OwnGame>,
     pub paired: bool,
@@ -414,8 +420,12 @@ pub struct Play {
     rest_copy: Option<warm_copy::Pending>,
     opening: Option<warm_copy::Opening>,
     opening_attempt: Option<u64>,
-    /// When the game at rest that exited is started again (`play::exit`).
+    /// When the game that exited is started again, at rest (`play::exit`).
     rest_due: Option<Instant>,
+    /// The document whose game last exited, until a later game shows its
+    /// picture: another document's first start does not wait for, count or
+    /// show that exit.
+    exited_on: Option<String>,
     /// The Spartan's eye while the World shows it (`play::fly_out`): the
     /// flight out of his head starts there.
     spartan: Option<camera::Pose>,
@@ -451,6 +461,14 @@ pub struct Play {
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
+    /// The directory the own game was given its level in, a document
+    /// launch's only, and whether another copy was loaded over it since
+    /// (`play::rebuild::moment`).
+    own_copy: Option<PathBuf>,
+    own_reloaded: bool,
+    /// The reload under way is for an edit made at rest: it ends at rest
+    /// (`finish_playtest`), where one asked for by Play releases the game.
+    reload_at_rest: bool,
     /// The game has the store's sandbox image and a different tag index.
     sandbox_preview: bool,
     pub log_path: Option<PathBuf>,
@@ -475,6 +493,8 @@ pub struct Play {
     spawn_deadline: Option<Instant>,
     pause_on_return: bool,
     launches: u32,
+    /// The engine edit loop's restart under way (`play::rebuild`).
+    restart: Option<rebuild::Restart>,
     /// The `h2` binary typed in the panel (empty: found as `launch::find_h2`).
     pub h2_path: String,
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
@@ -569,6 +589,9 @@ impl Play {
             package_preview: None,
             script_preview: None,
             launched_copy: None,
+            own_copy: None,
+            own_reloaded: false,
+            reload_at_rest: false,
             sandbox_preview: false,
             log_path: None,
             pending_spawn: None,
@@ -591,10 +614,12 @@ impl Play {
             opening: None,
             opening_attempt: None,
             rest_due: None,
+            exited_on: None,
             spartan: None,
             spawned_at: None,
             crash_look: None,
             guest_look: None,
+            restart: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -824,6 +849,8 @@ impl Play {
                 && !matches!(self.conn, Conn::Connecting | Conn::Reconnecting { .. }),
             playtest_busy: self.waiting != Waiting::Idle,
             can_stop: self.child.is_some() || self.own_game(),
+            start_due: self.rest_due.is_some() || self.rest_copy.is_some()
+                || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
             paired,
             over_lab: self.over_lab(),
@@ -1115,8 +1142,7 @@ impl Play {
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
         }
-        let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
-            .ok_or(launch::NO_H2)?;
+        let h2 = self.next_h2(app).ok_or(launch::NO_H2)?;
         let disc = app.play_disc()
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
         let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
@@ -1256,7 +1282,7 @@ impl Play {
         let spawn = if placed && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         let log = launch::new_log(&l.data, self.launches).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
-        if placed && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
+        if placed && !l.hold && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
                 "Play: no {} to spawn at; the level's spawn is used",
                 self.spawn_choice(app).label().to_lowercase()
@@ -1277,6 +1303,7 @@ impl Play {
                 let endpoint = Endpoint::Unix(l.socket.clone());
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
+                app.rebuild.launched_from(&l.h2);
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.sandbox_preview = document && l.map_dir.is_none();
                 if self.sandbox_preview {
@@ -1295,6 +1322,8 @@ impl Play {
                 self.own_forge = l.forge;
                 self.package_preview = package;
                 app.forge_variants.live = Default::default();
+                self.own_copy = l.map_dir.clone().filter(|_| document);
+                self.own_reloaded = false;
                 self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
                     // edits to the document. Later edits keep this identity.
@@ -1482,6 +1511,16 @@ impl Play {
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
     fn drive_rest(&mut self, app: &mut App, now: Instant) {
+        // The exit of a level that is no longer open is over.
+        if let (Some(on), Some(here)) = (&self.exited_on, app.session.map_name())
+            && !on.eq_ignore_ascii_case(here)
+        {
+            self.exited_on = None;
+            self.rest_due = None;
+            app.pairing.exited = None;
+            app.pairing.start_failure = None;
+            app.pairing.restarts = 0;
+        }
         // A new failure replaces the reason a retry kept.
         if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
             self.retrying = None;
@@ -1497,6 +1536,11 @@ impl Play {
         if self.rest_due.is_some_and(|due| now < due) || self.rest_tried.as_deref() == Some(map.as_str()) {
             return;
         }
+        // Another level is on its way in: this one's game would be ended
+        // before it showed anything.
+        if app.loads.opening_target().is_some_and(|(name, _)| !name.eq_ignore_ascii_case(&map)) {
+            return;
+        }
         // A start of its own, not the restart after an exit: the last
         // exit and its count are another game's.
         if self.rest_due.take().is_none() {
@@ -1509,9 +1553,9 @@ impl Play {
 
     /// The own game exited without Studio ending it: the Log and
     /// `session.log` say how (`play::exit`), the World shows Studio's own
-    /// frame with the reason, and a game at rest is started again
-    /// once, after [`exit::BACKOFF`]. A game that was playing, or a second
-    /// exit in a row, waits for **Restart**.
+    /// frame with the reason, and the open level's game is started again
+    /// once, at rest, after [`exit::BACKOFF`]. A second exit in a row, or a
+    /// start for Play that never reached its level, waits for **Restart**.
     fn child_exited(&mut self, app: &mut App, exited: exit::Exited, now: Instant) {
         let mut lines = exited.log_lines().into_iter();
         if let Some(head) = lines.next() {
@@ -1528,12 +1572,19 @@ impl Play {
             let line = format!("first failure of this start: {}", run.line());
             app.log_only(line);
         }
-        let at_rest = app.pairing.held && app.pairing.play_state != PlayState::Playing;
+        // A held start is the game at rest itself. One started to be played
+        // comes back at rest once it was up on the open level; the same
+        // start again would only die the same way.
+        let returns = app.pairing.held
+            || (self.own_document.is_some() && app.pairing.play_state != PlayState::Booting);
+        self.exited_on = self.own_document.clone().or_else(|| app.session.map_name().map(str::to_owned));
+        // What a reload was for says nothing of the start after an exit.
+        self.reload_why = None;
         if self.spawned_at.is_some_and(|t| now.saturating_duration_since(t) >= exit::STEADY) {
             app.pairing.restarts = 0;
         }
         let level = self.own_game.as_ref().map(|(level, _)| level.clone());
-        match exit::after(at_rest && app.pairing.live_world, app.pairing.restarts) {
+        match exit::after(returns && app.pairing.live_world, app.pairing.restarts) {
             exit::After::Restart(delay) => {
                 app.pairing.restarts += 1;
                 app.pairing.start_failure = None;
@@ -1629,8 +1680,10 @@ impl Play {
     /// Once a frame: while the World shows the Spartan's view (the game's
     /// picture on Player) his eye is kept; the frame it stops (Stop,
     /// Free or Editor picked) the editor camera is put in his
-    /// eye with his lens and flies out behind him (`play::fly_out`).
-    fn drive_fly_out(&mut self, app: &mut App) {
+    /// eye with his lens and flies out behind him (`play::fly_out`). The
+    /// flight goes on here, with a window or without one, until it lands or
+    /// something else moves the camera.
+    fn drive_fly_out(&mut self, app: &mut App, now: Instant) {
         let shows = self.is_paired()
             && app.frame.world.asked == crate::app::world::Source::Game
             && app.pairing.view.mode() == camera::Mode::Player;
@@ -1638,17 +1691,28 @@ impl Play {
             if let Some(eye) = spartan_eye(app) {
                 self.spartan = Some(eye);
             }
+            app.pairing.flight = None;
             return;
         }
-        let Some(from) = self.spartan.take() else { return };
+        let Some(from) = self.spartan.take() else {
+            // One that has landed stays for this frame's viewport, which
+            // would glide to a camera moved from outside.
+            let flight = app.pairing.flight.filter(|f| !f.arrived() && f.holds(app.session.camera()));
+            app.pairing.flight = flight.map(|mut flight| {
+                flight.step(now);
+                *app.session.camera_mut() = flight.camera();
+                flight
+            });
+            return;
+        };
         let fov = app.camera_fov();
         let to = fly_out::third_person(from.eye, from.yaw, fov, |ray| app.session.surface_hit(ray));
-        let flight = fly_out::Flight::new(from, to);
+        let flight = fly_out::Flight::new(from, to, now);
         *app.session.camera_mut() = flight.camera();
         app.pairing.flight = Some(flight);
     }
 
-    /// Whether the game at rest that exited is to be started again.
+    /// Whether the game that exited is to be started again.
     pub fn restarting(&self) -> bool {
         self.rest_due.is_some()
     }
@@ -2098,6 +2162,7 @@ impl Play {
                 }
             }
         }
+        self.drive_rebuild(app, now);
         // Revalidate queued controls against the newest map, session and local unit.
         self.prepare_opening(app);
         self.take_requests(app, now);
@@ -2117,7 +2182,7 @@ impl Play {
         if app.pairing.held && !app.pairing.input.captured() {
             app.pairing.view.editor_at_rest(app.pairing.play_state);
         }
-        self.drive_fly_out(app);
+        self.drive_fly_out(app, now);
         app.apply_camera_lens();
         self.drive_rest(app, now);
         self.drive_camera(app);
@@ -2173,6 +2238,9 @@ impl Play {
         if self.reload_why.is_some() && self.reload_copy.is_none() && self.picture_shown(app) {
             self.reload_why = None;
         }
+        if self.exited_on.is_some() && self.child.is_some() && self.picture_shown(app) {
+            self.exited_on = None;
+        }
         self.publish(app);
         self.update_presence(app, now);
     }
@@ -2201,8 +2269,12 @@ impl Play {
         if reqs.iter().any(|r| matches!(r, Request::SetupChanged(_))) {
             reqs.sort_by_key(|r| !matches!(r, Request::SetupChanged(_)));
         }
+        // A stop asked for beside the start it calls off is taken in either order.
+        let start_due = reqs.contains(&Request::StartAtRest);
         for r in reqs {
-            if let Some(why) = r.refusal(&self.link_view(app)) {
+            let mut link = self.link_view(app);
+            link.start_due |= start_due;
+            if let Some(why) = r.refusal(&link) {
                 // Stop gives the World back to the map even with no game of
                 // Studio's to stop (docs/apps/studio/game-view.md, "In the viewport").
                 if matches!(r, Request::Stop) {
@@ -2476,6 +2548,7 @@ impl Play {
             level: self.own_game.as_ref().map(|(level, _)| level.as_str()),
             exited: app.pairing.exited.as_ref(),
             restarts: app.pairing.restarts,
+            follows_exit: self.exited_on.is_some(),
             restart_in: self.rest_due.map(|due| due.saturating_duration_since(now)),
             start_failure: app.pairing.start_failure.as_deref(),
             link,
@@ -2848,6 +2921,7 @@ impl Play {
                 app.info(format!("game: {what}"));
             }
             (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
+            (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
@@ -3147,11 +3221,11 @@ impl Play {
             self.abandon_spawn(app, &format!("moving the local player needs {missing}"));
             return;
         }
-        let at_rest = app.pairing.held;
+        let at_rest = app.pairing.held || self.sim_paused;
         let Some(s) = &self.status else { return };
-        // A game at rest (the simulation unmounted) ticks no more: the tick
-        // gates would wait for a count that never comes. The move needs the
-        // local player, which the gates below check.
+        // A game at rest or paused in place (the simulation unmounted) ticks
+        // no more: the tick gates would wait for a count that never comes.
+        // The move needs the local player, which the gates below check.
         let ticked = at_rest || (s.at.map_ticks >= SPAWN_AFTER_TICKS && s.at.ticks >= self.spawn_after_tick);
         if s.at.phase != Phase::Gameplay
             || !ticked

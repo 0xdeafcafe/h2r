@@ -124,7 +124,7 @@ pub fn store_converted(
     let marker = marker_path(store, stem);
     let pending = marker.with_extension("converting");
     let owner = marked(store, stem).or_else(|| {
-        parse_marker(stem, &std::fs::read_to_string(&pending).ok()?)
+        parse_marker(stem, &hostfs::read_to_string(&pending).ok()?)
     });
     if let Some(owner) = &owner
         && owner.converter != converter
@@ -155,7 +155,7 @@ pub fn store_converted(
     // no completion marker, and the same converter can replace its extents.
     content::store::write_atomic(&pending, marker_text(converter, &file).as_bytes())
         .map_err(|e| err(stem, format!("writing {}: {e}", pending.display())))?;
-    match std::fs::remove_file(&marker) {
+    match hostfs::remove_file(&marker) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(err(stem, format!("{}: {e}", marker.display()))),
@@ -188,7 +188,7 @@ pub fn store_converted(
             .collect();
         let maps = store.join("maps");
         for ext in ["txt", "header"] {
-            let _ = std::fs::remove_file(maps.join(format!("{stem}.{ext}")));
+            let _ = hostfs::remove_file(maps.join(format!("{stem}.{ext}")));
         }
         return Err(err(
             stem,
@@ -207,7 +207,7 @@ pub fn store_converted(
     repo.settle().map_err(|e| err(stem, e))?;
     content::store::write_atomic(&marker, marker_text(converter, &file).as_bytes())
         .map_err(|e| err(stem, format!("writing {}: {e}", marker.display())))?;
-    let _ = std::fs::remove_file(&pending);
+    let _ = hostfs::remove_file(&pending);
     let skeleton = put.skeleton.clone();
     Ok(Converted {
         stem: stem.to_owned(),

@@ -11,6 +11,7 @@
 //! `tag.elements`, `doc.undo`).
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use dear_imgui_rs::{
     DockLayout, DockLayoutApply, DockSplit, Key, ListClipper, StyleColor, TableColumnFlags,
@@ -18,10 +19,11 @@ use dear_imgui_rs::{
 };
 use h2_web::api;
 use h2_web::doc::{Access, WebDoc};
-use h2_web::ranges::{self, Ranges};
-use map::TagId;
+use h2_web::ranges::{self, Ranges, SentMap};
+use map::{Map, TagId};
 use serde_json::Value;
 
+use super::files::Files;
 use super::gated::{self, GATED};
 use super::tree::{self, Folder, TagTree};
 use crate::theme::{self, icon};
@@ -128,6 +130,13 @@ pub fn edited_name(file: &str) -> String {
     format!("{stem}.edited.map")
 }
 
+/// The tag document of the map at `path` of the files in scope.
+fn open_doc(path: &Path) -> Result<WebDoc, String> {
+    let file = hostfs::portable::File::open(path).map_err(|e| e.to_string())?;
+    let mut map = Map::from_reader(file).map_err(|e| e.to_string())?;
+    WebDoc::load(&mut map, tags::registry::Registry::builtin()).map_err(|e| e.to_string())
+}
+
 /// How a log line reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
@@ -136,8 +145,9 @@ pub enum Tone {
     Bad,
 }
 
-/// One map open in the window. Its bytes stay on the disc: the document
-/// holds what its load read, and the save is written by the disc worker.
+/// One map open in the window. Its bytes stay on the disc: its file
+/// (`WebStudio::files`) holds what its load read, and the save is written
+/// by the disc worker.
 struct Opened {
     doc: WebDoc,
     file: String,
@@ -224,6 +234,8 @@ pub struct WebStudio {
     /// A map asked for while the open one has edits: opened on a second
     /// ask.
     switch_to: Option<String>,
+    /// The files a document opens: the open map, over what the tools wrote.
+    files: Files,
     open: Option<Opened>,
     /// The tag the Tag data panel shows, and the element in it.
     selected: Option<TagId>,
@@ -260,6 +272,7 @@ impl WebStudio {
             disc: None,
             remembered: None,
             switch_to: None,
+            files: Files::new(),
             open: None,
             selected: None,
             element: String::new(),
@@ -294,7 +307,7 @@ impl WebStudio {
                 self.reading = Some(name);
             }
             Incoming::Disc { name, maps } => self.open_disc(name, maps),
-            Incoming::Opened { file, ranges } => self.open_ranges(file, &ranges),
+            Incoming::Opened { file, ranges } => self.open_ranges(file, ranges),
             Incoming::Saved { name, bytes } => {
                 self.reading = None;
                 self.say(Tone::Good, format!("Saved {name}: {bytes} bytes. Your browser downloads it."));
@@ -318,15 +331,24 @@ impl WebStudio {
     }
 
     /// Open a map from the ranges the disc worker sent, in place of the
-    /// one open.
-    pub fn open_ranges(&mut self, file: String, bytes: &[u8]) {
+    /// one open: they become the map's file, and the document opens that.
+    pub fn open_ranges(&mut self, file: String, sent: Vec<u8>) {
         self.reading = None;
-        let loaded = Ranges::decode(bytes).and_then(|r| match too_big(&file, r.held()) {
+        let loaded = Ranges::decode(&sent).and_then(|r| match too_big(&file, r.held()) {
             Some(why) => Err(why),
-            None => ranges::replay(&r, tags::registry::Registry::builtin()),
+            None => SentMap::new(r),
+        });
+        // The decoded ranges are the copy that is kept.
+        drop(sent);
+        let loaded = loaded.and_then(|map| {
+            let (files, path) = self.files.with_map(&file, map).map_err(|e| e.to_string())?;
+            let doc = files.scoped(|| open_doc(&path))?;
+            Ok((files, doc))
         });
         match loaded {
-            Ok(doc) => {
+            Ok((files, doc)) => {
+                files.install();
+                self.files = files;
                 let tree = TagTree::build(doc.tags());
                 self.say(
                     Tone::Good,
@@ -363,6 +385,11 @@ impl WebStudio {
         self.open.as_ref().map(|o| o.file.as_str())
     }
 
+    /// The files a document opens, the open map's among them.
+    pub fn files(&self) -> &Files {
+        &self.files
+    }
+
     /// The window's title: the map, after `* ` while it has edits.
     pub fn title(&self) -> String {
         match &self.open {
@@ -392,6 +419,8 @@ impl WebStudio {
     fn close(&mut self) {
         self.switch_to = None;
         if let Some(o) = self.open.take() {
+            self.files = self.files.without_map();
+            self.files.install();
             self.say(Tone::Info, format!("Closed {}.", o.file));
         }
         self.select(None);

@@ -105,7 +105,7 @@ impl<S: Source + ?Sized> Source for &mut S {
 /// and inode, so a file replaced or written since has another. `None` when
 /// the file cannot be read.
 pub fn host_identity(path: &std::path::Path, offset: u64, len: u64) -> Option<String> {
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = hostfs::metadata(path).ok()?;
     let modified = meta
         .modified()
         .ok()?
@@ -142,18 +142,18 @@ impl Source for &[u8] {
 
 /// A host file as a [`Source`], its length fixed when opened.
 pub struct FileSource {
-    file: std::fs::File,
+    file: hostfs::File,
     len: u64,
 }
 impl FileSource {
     /// The opened file, including after an atomic replacement of its pathname.
-    pub fn file(&self) -> &std::fs::File { &self.file }
-    pub fn new(file: std::fs::File) -> io::Result<Self> {
+    pub fn file(&self) -> &hostfs::File { &self.file }
+    pub fn new(file: hostfs::File) -> io::Result<Self> {
         let len = file.metadata()?.len();
         Ok(Self { file, len })
     }
     pub fn open(path: &std::path::Path) -> io::Result<Self> {
-        Self::new(std::fs::File::open(path)?)
+        Self::new(hostfs::File::open(path)?)
     }
 }
 impl Source for FileSource {

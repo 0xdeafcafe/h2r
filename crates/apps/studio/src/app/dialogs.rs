@@ -39,6 +39,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "history", label: "History", about: "The History page: the project's commits, branches and restores", window: false },
     DialogInfo { id: "clouds", label: "Clouds", about: "The Clouds editor page", window: false },
     DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
+    DialogInfo { id: "kit", label: "Component kit", about: "The component kit page: every part of the window in every state", window: false },
     DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },

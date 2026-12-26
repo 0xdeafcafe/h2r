@@ -862,7 +862,7 @@ fn body(
     // The header column, the canvas, the cutscene's extent, the range and
     // the grid, all the way down.
     dl.add_rect([origin[0], top], [x0, bottom], theme::RAISED).filled(true).build();
-    dl.add_rect([x0, top], [x0 + width, bottom], theme::INPUT).filled(true).build();
+    dl.add_rect([x0, top], [x0 + width, bottom], theme::WELL).filled(true).build();
     {
         let _clip = dl.push_clip_rect([x0, top], [x0 + width, bottom], true);
         let (a, z) = (at(0.0).max(x0), at(ticks as f32).min(x0 + width));

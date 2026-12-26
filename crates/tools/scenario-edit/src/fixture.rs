@@ -219,6 +219,20 @@ pub fn fixture_with_string(key: u32, text: &str) -> Vec<u8> {
     b
 }
 
+/// [`fixture_at_end`] whose spare kit tag is a weapon no palette lists.
+pub fn fixture_with_spare_weapon() -> Vec<u8> {
+    fixture_with_spare(*b"weap")
+}
+
+/// [`fixture_at_end`] whose spare kit tag is a `class` no palette lists.
+pub fn fixture_with_spare(class: [u8; 4]) -> Vec<u8> {
+    let mut bytes = fixture();
+    let mut classes = CLASSES;
+    classes[3] = class;
+    tag_index(&mut bytes, &classes, &PAYLOADS);
+    at_end(bytes)
+}
+
 /// An available character outside the encounter palette. The spare kit
 /// tag stands in for a map-local character with the same path.
 pub fn fixture_with_spare_character() -> Vec<u8> {
@@ -376,6 +390,36 @@ pub fn fixture_with_volumes() -> Vec<u8> {
     b
 }
 
+/// [`fixture_with_spawn_zones`]'s spawn data element and its zones.
+pub const SPAWN_DATA_AT: usize = 0xa00;
+pub const SPAWN_ZONES_AT: usize = 0xa60;
+
+/// The fixture with a spawn data element: two respawn zones, the first of
+/// team 1 with its own heights and the second of teams 0 and 1 with the
+/// element's, and one initial spawn zone.
+pub fn fixture_with_spawn_zones() -> Vec<u8> {
+    let mut b = fixture();
+    block(&mut b, 0x318, 1, SPAWN_DATA_AT);
+    let data = sfile(SPAWN_DATA_AT);
+    putf(&mut b, data, -0.25);
+    putf(&mut b, data + 4, 0.75);
+    block(&mut b, SPAWN_DATA_AT + 0x50, 2, SPAWN_ZONES_AT);
+    block(&mut b, SPAWN_DATA_AT + 0x58, 1, SPAWN_ZONES_AT + 0x60);
+    let rows: [(u32, [f32; 3], [f32; 5]); 3] = [
+        (0b10, [102.0, 101.0, 0.5], [-1.0, 3.0, 2.0, 5.0, 10.0]),
+        (0b11, [110.0, 101.0, 0.5], [0.0, 0.0, 0.0, 4.0, 5.0]),
+        (0b01, [104.0, 108.0, 0.5], [0.5, 2.0, 1.0, 3.0, 20.0]),
+    ];
+    for (i, (teams, position, tail)) in rows.into_iter().enumerate() {
+        let e = sfile(SPAWN_ZONES_AT + i * 0x30);
+        put(&mut b, e + 4, teams);
+        for (k, v) in position.into_iter().chain(tail).enumerate() {
+            putf(&mut b, e + 0x10 + 4 * k, v);
+        }
+    }
+    b
+}
+
 /// The fixture with its metadata region ending the file, as in retail maps,
 /// so a block can grow.
 pub fn fixture_at_end() -> Vec<u8> {
@@ -386,6 +430,15 @@ pub fn fixture_at_end() -> Vec<u8> {
 /// volume blocks can grow.
 pub fn fixture_with_volumes_at_end() -> Vec<u8> {
     at_end(fixture_with_volumes())
+}
+
+/// [`fixture_with_volumes_at_end`] with a string table: volume 0 is named
+/// `yard`, and `cellar` names nothing.
+pub fn fixture_with_named_volumes() -> Vec<u8> {
+    let mut b = fixture_with_volumes();
+    string_ids(&mut b, &["", "yard", "cellar"]);
+    put(&mut b, sfile(VOLUMES_AT), (4 << 24) | 1);
+    at_end(b)
 }
 
 /// `b` with a copy of its tag index and metadata placed after everything

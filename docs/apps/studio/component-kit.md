@@ -1,8 +1,9 @@
 # Studio component kit
 
-Status: Planned. Every control in Studio comes from one kit, and this page is
-what each part does under the pointer, the keyboard and a drag.
-Code: `crates/apps/studio/src/ui/controls.rs`, `crates/apps/studio/src/theme.rs`.
+Status: In progress. Every control in Studio comes from one kit, and this page is
+what each part does under the pointer, the keyboard and a drag. The kit's own
+page is Tools > Component kit.
+Code: `crates/apps/studio/src/ui/kit/`, colours in `crates/apps/studio/src/theme.rs`.
 Switch: none.
 
 | Guide | Covers |
@@ -121,7 +122,7 @@ short shows its whole name.
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
-| Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is ten times, ⌥ a tenth | Up and Down step |
+| Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
@@ -236,8 +237,9 @@ puts the focus back where it was.
 
 A tag's preview is the running game on a small test ground, not a picture. It
 follows each edit as it is typed. Its light is the game's own, with
-**Lit** and **No light** beside each other. A tag with parts that come and go (a
-turret, a gauss gun, wheels) lists them with a tick each. The preview's tabs depend on the tag.
+**Lit** and **No light** beside each other. Parts that replace each
+other are one choice (**Turret**: chaingun, gauss, rockets, none); parts that only
+come and go (wheels, a windscreen) have a tick each. The preview's tabs depend on the tag.
 
 | Tag | Preview |
 |---|---|

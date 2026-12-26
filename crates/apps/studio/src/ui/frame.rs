@@ -134,7 +134,7 @@ pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window
 /// canvas and give keyboard focus to the same window as before.
 pub(crate) fn side_panel(ui: &Ui, window: Window<'_>, body: impl FnOnce()) {
     window.build(|| {
-        let _face = theme::panel_face(ui, false);
+        let _face = theme::panel_face(ui);
         body();
     });
 }

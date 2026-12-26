@@ -377,7 +377,7 @@ fn work_tip(ui: &Ui, work: &Work, imports: bool) {
             let cy = y + ui.text_line_height() * 0.5;
             drawer::bar(ui, [x, cy - BAR_H * 0.5], [bar_right, cy + BAR_H * 0.5], task.amount.share());
             if aw > 0.0 {
-                theme::paint().add_text([x + TIP_W - aw, y], theme::ACCENT, &amount);
+                theme::paint().add_text([x + TIP_W - aw, y], theme::ACCENT_BRIGHT, &amount);
             }
             ui.dummy([TIP_W, ui.text_line_height() + 4.0]);
         }

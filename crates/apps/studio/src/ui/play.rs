@@ -1037,16 +1037,20 @@ impl PlayUi {
         ui.set_item_tooltip("Where Play starts the player");
     }
 
-    fn advanced(&mut self, ui: &Ui, _app: &mut App) {
+    fn advanced(&mut self, ui: &Ui, app: &mut App) {
         let p = &mut self.play;
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
         ui.set_next_item_width(-1.0);
-        ui.input_text("##h2-binary", &mut p.h2_path)
+        let named = ui
+            .input_text("##h2-binary", &mut p.h2_path)
             .hint(found.map_or_else(
                 || "h2 binary".into(),
                 |path| format!("h2: {}", path.display()),
             ))
             .build();
+        if named {
+            app.rebuild.use_found();
+        }
         ui.set_item_tooltip(
             "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
         );
@@ -1216,6 +1220,7 @@ impl PlayUi {
             return false;
         };
         self.play.h2_path = path.display().to_string();
+        app.rebuild.use_found();
         true
     }
 
@@ -1332,7 +1337,7 @@ impl PlayUi {
             app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
             let waiting = app.pairing.pending.sorted().count();
             let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);

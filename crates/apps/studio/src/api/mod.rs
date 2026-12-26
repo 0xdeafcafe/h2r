@@ -44,6 +44,7 @@ mod blockout_edit;
 mod plan;
 mod concepts;
 mod look;
+mod level_values;
 mod light_bake;
 pub(crate) mod checks;
 mod problems;
@@ -119,7 +120,9 @@ mod world_pick;
 pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
+mod model_damage;
 pub(crate) mod models;
+mod names;
 mod nav;
 mod new_map;
 pub(crate) use new_map::holds_line as new_map_holds_line;
@@ -135,6 +138,7 @@ mod vr_bench;
 mod vr_editor;
 mod params;
 mod perf;
+mod rebuild;
 mod update;
 pub(crate) mod packages;
 pub(crate) mod preview;
@@ -159,6 +163,7 @@ pub mod server;
 pub(crate) mod sound;
 mod lsnd;
 mod lipsync;
+mod string_ids;
 mod strings;
 pub(crate) mod sweep;
 pub(crate) mod sound_edit;
@@ -169,6 +174,7 @@ mod tag_draft;
 mod tag_io;
 mod tag_names;
 mod tag_outline;
+mod tag_units;
 mod tag_search;
 mod tags;
 mod ui_check;
@@ -1046,6 +1052,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"kind":"kill","index":0}"#,
     ),
     def(
+        m::NAMES_LIST,
+        "What scripts call the open map's things: each object name with the placement it names (null: none any more), trigger volume, squad, squad group and device group, with its index and the data word a compiled script holds for it. query keeps the names that contain it, ignoring case",
+        r#"{"kind?":"object|volume|squad|squad_group|device_group","query?":"string"}"#,
+        r#"{"names":"[{kind,index,name,of:{block,index}|null,script_value}]"}"#,
+        r#"{"kind":"object"}"#,
+    ),
+    def(
+        m::NAMES_SET,
+        "Name a placement (block and index), a trigger volume, a squad, a squad group or a device group for scripts, or rename it, as one undo step; name null takes an object's, a volume's or a device group's name off. Scripts already compiled follow a renamed thing. A name another thing of its kind has is refused",
+        r#"{"kind":"object|volume|squad|squad_group|device_group","block?":"string (object)","index":"integer","name":"string|null"}"#,
+        r#"{"name":"{kind,index,name,of,script_value}|null"}"#,
+        r#"{"kind":"object","block":"weapons","index":0,"name":"front_door"}"#,
+    ),
+    def(
         m::COLLISION_SURFACES,
         "The open map's level collision surfaces (each structure BSP's collision BSP): plane, raw flags, material, ring, and class, collision_only when no drawn triangle lies on the surface's plane over it (the invisible walls). Filter by class or BSP; offset and limit (200) page the list",
         r#"{"class?":"drawn|collision_only","bsp?":"integer","offset?":"integer","limit?":"integer"}"#,
@@ -1244,9 +1264,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LAYERS,
-        "Read the viewport legend, or apply a preset, layer switches (set: false hides a kind from the picture and the pointer), marks (the Show menu: whose markers stay drawn over the clean picture; an unmarked kind is still hovered and picked, and `marked` on a row says which are), X-ray, All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds) and the outliner filter (the placements it matches draw in the filtered look) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
-        r#"{"set?":"{layer name: boolean}","marks?":"{marker or volume layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","filter?":"string","diff?":"boolean|run id|baseline"}"#,
-        r#"{"layers":"[{name,label,group,on,marked,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","filter":"string","diff":"{a,b,game_type}|null"}"#,
+        "Read the viewport legend, or apply a preset, layer switches (set: false hides a kind from the picture and the pointer), marks (the Show menu: whose markers stay drawn over the clean picture; an unmarked kind is still hovered and picked, and `marked` on a row says which are), X-ray, All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds), areas (in_game: hills, goals, territories and zones in the open map's own materials, the default; simple: plain outlines; remembered between runs) and the outliner filter (the placements it matches draw in the filtered look) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
+        r#"{"set?":"{layer name: boolean}","marks?":"{marker or volume layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","areas?":"in_game|simple","filter?":"string","diff?":"boolean|run id|baseline"}"#,
+        r#"{"layers":"[{name,label,group,on,marked,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","areas":"in_game|simple","filter":"string","diff":"{a,b,game_type}|null"}"#,
         r#"{"preset":"everything","set":{"fog":false},"xray":true}"#,
     ),
     def(
@@ -1604,6 +1624,7 @@ impl Api {
             "tag" => tags::call(app, method, &p),
             "scenario" => scenario::call(app, method, &p),
             "volume" => scenario::volume(app, method, &p),
+            "names" => names::call(app, method, &p),
             "collision" => collision::call(app, method, &p),
             "playlist" => playlists::call(app, method, &p),
             "ui" if matches!(method, m::UI_CONSISTENCY | m::UI_COMPONENTS) => {

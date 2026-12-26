@@ -197,6 +197,10 @@ pub const PLACEMENT_VERTICES_MAX: usize = 600_000;
 pub const PLACEMENT_SEGMENTS_MAX: usize = 300_000;
 /// The most wire groups a [`PlacementGeometry`] carries.
 pub const PLACEMENT_GROUPS_MAX: usize = 4096;
+/// The most strips a [`PlacementGeometry`] carries, and the most vertices in
+/// all of them together.
+pub const PLACEMENT_STRIPS_MAX: usize = 4096;
+pub const PLACEMENT_STRIP_VERTICES_MAX: usize = 200_000;
 
 /// One vertex of a placement triangle, as ten numbers: position (3), centre
 /// (3), colour (3) and straight alpha (1). A glyph grows with its distance
@@ -229,8 +233,23 @@ pub struct PlacementWires {
     pub segments: Vec<[[f32; 3]; 2]>,
 }
 
+/// The boundary of one game type area (a hill, a goal, a territory), which
+/// the game draws with the hill shader of the map it runs, or as a plain
+/// upright glow when that map has none. A triangle strip in one colour.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementStrip {
+    pub color: [f32; 3],
+    /// How bright the shader draws it.
+    pub alpha: f32,
+    /// Position (3) and texture coordinate (2). The second coordinate is 1
+    /// at the ground and 0 at the top; the game scrolls the first.
+    pub vertices: Vec<[f32; 5]>,
+}
+
 /// The gameplay view's three batches, drawn in this order: translucent
-/// fills, wires, then glyphs.
+/// fills, wires, then glyphs; and the areas' boundaries in the map's own
+/// material.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacementGeometry {
@@ -239,12 +258,17 @@ pub struct PlacementGeometry {
     pub wires: Vec<PlacementWires>,
     /// A triangle list.
     pub glyphs: Vec<PlacementVertex>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strips: Vec<PlacementStrip>,
 }
 
 impl PlacementGeometry {
     /// Whether it draws nothing.
     pub fn is_empty(&self) -> bool {
-        self.fills.is_empty() && self.glyphs.is_empty() && self.wires.iter().all(|g| g.segments.is_empty())
+        self.fills.is_empty()
+            && self.glyphs.is_empty()
+            && self.strips.is_empty()
+            && self.wires.iter().all(|g| g.segments.is_empty())
     }
 
     /// Checks the counts, that every number is finite, and that every
@@ -277,6 +301,20 @@ impl PlacementGeometry {
         };
         if !self.wires.iter().all(ok) {
             return Err("placement wires need finite points, a positive width and colours in 0..=1".into());
+        }
+        let vertices: usize = self.strips.iter().map(|s| s.vertices.len()).sum();
+        if self.strips.len() > PLACEMENT_STRIPS_MAX || vertices > PLACEMENT_STRIP_VERTICES_MAX {
+            return Err(format!(
+                "placement strips are limited to {PLACEMENT_STRIPS_MAX} strips and {PLACEMENT_STRIP_VERTICES_MAX} vertices"
+            ));
+        }
+        let ok = |s: &PlacementStrip| {
+            s.color.iter().chain([&s.alpha]).all(|n| (0.0..=1.0).contains(n))
+                && s.vertices.len() >= 3
+                && s.vertices.iter().flatten().all(|n| n.is_finite())
+        };
+        if !self.strips.iter().all(ok) {
+            return Err("placement strips need three finite vertices or more and colours in 0..=1".into());
         }
         Ok(())
     }
@@ -517,5 +555,34 @@ mod tests {
         assert!(wire(0.0).check().is_err());
         assert!(PlacementGeometry::default().is_empty());
         assert!(!wire(2.0).is_empty());
+    }
+
+    /// An area's strip travels in its own field, which a set without one
+    /// leaves out.
+    #[test]
+    fn a_placement_strip_round_trips_and_is_checked() {
+        let geometry = |strips: serde_json::Value| {
+            json!({"marks": [{
+                "placements": {"rev": 1, "geometry": {"fills": [], "wires": [], "glyphs": [], "strips": strips}},
+                "color": [1.0, 1.0, 1.0]
+            }]})
+        };
+        let vertices = [[0.0, 0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.5, 0.0, 0.0], [1.0, 0.0, 0.0, -2.0, 1.0]];
+        round_trip::<MarksParams>(geometry(json!([{"color": [0.5, 0.5, 0.5], "alpha": 1.0, "vertices": vertices}])));
+        let bare = serde_json::to_value(PlacementGeometry::default()).unwrap();
+        assert!(bare.get("strips").is_none(), "{bare}");
+
+        let strip = |alpha: f32, vertices: Vec<[f32; 5]>| PlacementGeometry {
+            strips: vec![PlacementStrip { color: [0.5; 3], alpha, vertices }],
+            ..Default::default()
+        };
+        let good = strip(1.0, vertices.map(|v| v.map(|n: f64| n as f32)).to_vec());
+        assert!(good.check().is_ok(), "a scrolled coordinate may leave 0..=1");
+        assert!(!good.is_empty());
+        assert!(strip(1.5, vec![[0.0; 5]; 3]).check().is_err());
+        assert!(strip(1.0, vec![[0.0; 5]; 2]).check().is_err());
+        assert!(strip(1.0, vec![[f32::NAN; 5]; 3]).check().is_err());
+        let many = PLACEMENT_STRIP_VERTICES_MAX + 1;
+        assert!(strip(1.0, vec![[0.0; 5]; many]).check().unwrap_err().contains("limited"));
     }
 }

@@ -9,6 +9,7 @@ mod bar;
 mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
+pub(crate) mod kit;
 mod chain_row;
 mod document_tabs;
 pub(crate) mod console;
@@ -34,6 +35,7 @@ mod imports_page;
 mod tool_pages;
 mod extract_page;
 mod light_dialog;
+mod rebuild;
 mod light_ab;
 mod light_inspect;
 mod lighting;
@@ -307,6 +309,8 @@ pub struct Studio {
     pub review: review::ReviewUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    /// Rebuild game's Compare (`ui::rebuild`).
+    rebuild: rebuild::RebuildUi,
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
@@ -499,6 +503,7 @@ impl Studio {
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
+            rebuild: Default::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
             new_asset_ui: Default::default(),
@@ -650,6 +655,9 @@ impl Studio {
         self.grip_view.service(app, api, gpu, paired);
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
+        // The kit's icons, once.
+        kit::icon::upload(gpu, &mut self.map_list);
+        kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
@@ -707,6 +715,7 @@ impl Studio {
             open_menu: self.want_menu.take(),
             picker: &mut self.level_picker,
             pictures: &mut self.map_list,
+            rebuild: &mut self.rebuild,
             gpu,
         };
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions, level);
@@ -751,6 +760,7 @@ impl Studio {
         asset_maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
+        rebuild::compare(ui, app, &mut self.rebuild, gpu);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         if scope_changed || !actions.is_empty()
             || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
@@ -770,6 +780,7 @@ impl Studio {
         self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
+        kit::end_frame(ui);
         // Finish the square edges of popups and tooltips.
         theme::float_edges();
         // The text field being typed in keeps one steady outline.
@@ -2041,7 +2052,7 @@ impl Studio {
     fn log_window(&mut self, ui: &Ui, app: &mut App) {
         let key = self.keys.panels(self.scope).log.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let mark = controls::drawer::mark(app, crate::app::frame::Drawer::Console);
             let show_debug = self.log_debug;
             let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
@@ -2103,7 +2114,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).problems.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
@@ -2123,7 +2134,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).review.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             review::draw(ui, app, &mut st, actions, gpu);
         });
         self.review = st;

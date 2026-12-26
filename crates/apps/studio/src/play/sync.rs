@@ -28,6 +28,8 @@ use scenario_edit::layout::{self, BLOCKS, FieldDef};
 use scenario_edit::scenario::PlacementId;
 use scenario_edit::{BlockKind, Scenario};
 
+use super::objects::drive::placements::live;
+
 /// The scenario's placement blocks as the game is taken to hold them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Baseline {
@@ -540,6 +542,14 @@ pub fn diff(base: &Baseline, now: &Scenario) -> Diff {
             out.reload.push(b.kind);
             continue;
         }
+        // The game reads these kinds once, as the level loads: a write to
+        // their records would change nothing it shows.
+        if live(b.kind).is_none() {
+            if (0..).zip(&old.entries).any(|(i, was)| block.entry(i).is_some_and(|cur| cur != was.as_slice())) {
+                out.reload.push(b.kind);
+            }
+            continue;
+        }
         for (i, was) in old.entries.iter().enumerate() {
             let Some(cur) = block.entry(i) else { continue };
             if cur == was.as_slice() {
@@ -671,6 +681,33 @@ mod tests {
         let d = diff(&base, s.scenario().unwrap());
         assert_eq!(d.reload, vec![kind]);
         assert!(d.writes.iter().all(|w| w.block != kind));
+    }
+
+    /// The game reads lights, decals and device groups as the level loads,
+    /// so a changed field waits for a reload and is no write.
+    #[test]
+    fn a_changed_field_of_a_kind_read_at_load_waits_for_a_reload() {
+        for kind in [
+            BlockKind::LightFixtures,
+            BlockKind::Decals,
+            BlockKind::DeviceGroups,
+        ] {
+            let (_t, mut s) = session("sync-read-at-load");
+            s.set_allow_growth(true);
+            s.add_entry(kind, None).unwrap();
+            let base = Baseline::of(s.scenario().unwrap());
+            assert_eq!(diff(&base, s.scenario().unwrap()), Diff::default());
+            let (field, value) = match kind {
+                BlockKind::DeviceGroups => ("initial value", scenario_edit::Value::Float(1.0)),
+                _ => ("position", scenario_edit::Value::Vec3([1.0, 2.0, 3.0])),
+            };
+            s.apply(Command::set(kind, 0, field, value)).unwrap();
+            let d = diff(&base, s.scenario().unwrap());
+            assert_eq!(d.reload, [kind]);
+            assert!(d.writes.is_empty(), "{d:?}");
+            s.undo();
+            assert_eq!(diff(&base, s.scenario().unwrap()), Diff::default());
+        }
     }
 
     #[test]

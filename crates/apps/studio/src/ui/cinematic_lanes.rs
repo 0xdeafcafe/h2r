@@ -160,7 +160,7 @@ pub(super) fn draw(
         dl.add_line([origin_x, ly + LANE_H], [x0 + width, ly + LANE_H], theme::faded(theme::RULE, 0.6)).build();
         let _clip = dl.push_clip_rect([x0, ly], [x0 + width, ly + LANE_H], true);
         if z > a {
-            dl.add_rect([a, ly], [z, ly + LANE_H], theme::INPUT).filled(true).build();
+            dl.add_rect([a, ly], [z, ly + LANE_H], theme::WELL).filled(true).build();
         }
         // The curve: one line a value, broken where the camera has none.
         let s = lanes::sample(lane, tl, &points, &samples);

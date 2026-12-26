@@ -32,6 +32,8 @@ movie = ["dep:infinitier_bik_decoder"]
 xiso = { path = "../../formats/xiso" }
 xbe = { path = "../../formats/xbe" }
 map = { path = "../../formats/map" }
+# A map sent to Studio as a file of its file system (src/ranges.rs).
+hostfs.workspace = true
 # The field registry the web editor's document reads tags through
 # (docs/apps/studio-web/web-editor.md).
 tags = { path = "../../formats/tags" }

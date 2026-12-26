@@ -33,6 +33,7 @@
 //! its own local file `<data>/workspace/edits/<name>.yaml` when there is
 //! one (what a save writes). A tree, a base map, an import layer or an edit
 //! file that is not there is a named error.
+use hostfs::PathExt;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -132,7 +133,7 @@ pub fn git_checkout(path: &Path) -> Option<PathBuf> {
         std::env::current_dir().ok()?.join(path)
     };
     abs.ancestors()
-        .find(|a| a.join(".git").exists())
+        .find(|a| a.join(".git").fs_exists())
         .map(Path::to_path_buf)
 }
 
@@ -170,12 +171,12 @@ pub struct PackageDir {
 }
 
 fn package_dirs(root: &Path, skip: Option<&str>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root)
+    let mut dirs: Vec<PathBuf> = hostfs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join(MANIFEST_FILE).is_file())
+        .filter(|p| p.join(MANIFEST_FILE).fs_is_file())
         .filter(|p| skip.is_none_or(|s| p.file_name().and_then(|n| n.to_str()) != Some(s)))
         .collect();
     dirs.sort();
@@ -312,7 +313,7 @@ pub struct ProjectFile {
 }
 
 fn same_dir(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
+    match (a.fs_canonicalize(), b.fs_canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
     }
@@ -386,7 +387,7 @@ fn dir_named(which: &str) -> Option<PathBuf> {
     let as_path = PathBuf::from(which);
     if as_path.file_name().is_some_and(|n| n == MANIFEST_FILE) {
         as_path.parent().map(Path::to_path_buf)
-    } else if as_path.join(MANIFEST_FILE).is_file() {
+    } else if as_path.join(MANIFEST_FILE).fs_is_file() {
         Some(as_path)
     } else {
         None
@@ -624,7 +625,7 @@ fn read_edit_files(
                 )
             }
         };
-        if !path.is_file() {
+        if !path.fs_is_file() {
             return Err(invalid(format!(
                 "edit file {e} is not at {}",
                 path.display()
@@ -637,7 +638,7 @@ fn read_edit_files(
     }
     if let Some(own) = own.filter(|_| !own_listed) {
         let path = edits::local_path(&workspace, own).map_err(invalid)?;
-        if path.is_file() {
+        if path.fs_is_file() {
             match EditFile::read(own, Origin::Local, &path) {
                 Ok(f) => out.push(f),
                 Err(p) => problems.extend(p),
@@ -705,7 +706,7 @@ pub struct BaseMap {
 /// the shared caches', the disc's maps first, then the Map Pack's, each by
 /// name.
 pub fn base_maps(roots: &Roots) -> Result<Vec<BaseMap>, ProjectError> {
-    if !roots.tree.join("repo.txt").is_file() {
+    if !roots.tree.join("repo.txt").fs_is_file() {
         return Err(ProjectError::NoTree(roots.tree.clone()));
     }
     let tree = TagRepo::open(&roots.tree)?;
@@ -730,7 +731,7 @@ pub fn base_maps(roots: &Roots) -> Result<Vec<BaseMap>, ProjectError> {
 
 /// The tree at `roots.tree`, which must hold `base`.
 pub fn open_tree(roots: &Roots, base: &str) -> Result<TagRepo, ProjectError> {
-    if !roots.tree.join("repo.txt").is_file() {
+    if !roots.tree.join("repo.txt").fs_is_file() {
         return Err(ProjectError::NoTree(roots.tree.clone()));
     }
     let top = TagRepo::open(&roots.tree)?;
@@ -778,7 +779,7 @@ pub fn open_stack(roots: &Roots, file: &ProjectFile, keep: bool) -> Result<Opene
     names.extend(shared_imports.filter(|n| !project.imports.contains(*n)));
     for name in names {
         let dir = imports.join(name);
-        if !dir.join("repo.txt").is_file() {
+        if !dir.join("repo.txt").fs_is_file() {
             return Err(invalid(format!(
                 "import layer {name} is not at {}: workspace.import stores it",
                 dir.display()

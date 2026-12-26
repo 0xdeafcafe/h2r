@@ -1,13 +1,13 @@
 # Pixels: the bitmap bench
 
 Status: built; the canvas, the 3D preview (Mapping and Shaded) and the paired-game reach are not run on a window or a game yet. The Bench of a `B` (Bitmap) node: a simple Photoshop for a bitmap tag, with the bitmap wrapped on an object that uses it beside the image, over the frame in [frame.md](frame.md).
-Code: `crates/tools/workspace/src/pixels.rs` (the document), `crates/apps/studio/src/app/pixels.rs` (the bench's state, send and save), `app/bitmap_preview.rs` (the 3D preview), `app/bitmap_preview/shading.rs` (Shaded), `ui/pixels.rs` (the bench), `api/pixels.rs` (`pixels.*`, `bitmap.preview`), `tags::model::material_shaders` (a render model's shaders).
+Code: `crates/tools/workspace/src/pixels.rs` (the document over `bitmap_edit::Document`), `crates/apps/studio/src/app/pixels.rs` (the bench's state, send and save), `app/bitmap_preview.rs` (the 3D preview), `app/bitmap_preview/shading.rs` (Shaded), `ui/pixels.rs` (the bench), `api/pixels.rs` (`pixels.*`, `bitmap.preview`), `tags::model::material_shaders` (a render model's shaders).
 Tests: `workspace::pixels::tests` (arithmetic of a stroke, fill, mips, history, the `raw` round trip), `app::bitmap_preview::tests` (the reference chain, the shapes and their normals, sampling, which faces take the bitmap, which user is shown), `app::bitmap_preview::shading::tests` (the slot, normal decoding and bending, each slot's shading), `api::tests::pixels_tests` (the same through the socket, the modes), `ui::pixels::tests`, `every_method_in_methods_has_a_test`.
 Switch: none.
 
 ## What the document is
 
-A `Doc` is layers of one size. Layer 0 is the image (the open map's image 0 of the tag, or an import); the layers above are paint. Colour is 8-bit with straight alpha, blended source-over on the bytes, so a stroke's texels are `pixels::over` and nothing else.
+A `Doc` is a `bitmap_edit::Document` kept to a flat stack: layers of pixels of one size, in tiles of 256 that undo steps share. Layer 0 is the image (the open map's image 0 of the tag, or an import); the layers above are paint. Colour is 8-bit with straight alpha, blended source-over on the encoded values (`pixels::over`), with no gamma.
 
 | Edit | Does | Step |
 |---|---|---|
@@ -16,9 +16,9 @@ A `Doc` is layers of one size. Layer 0 is the image (the open map's image 0 of t
 | picker | reads the composite at `at` into the brush colour | none |
 | layers | add, remove (not layer 0), show, hide | one each |
 | import | a PNG as the image (every layer resampled to it) or as a new layer (resampled to the document) | one |
-| resize, format | every layer resampled; the format is one of `argb8888 dxt1 dxt3 dxt5 a8 y8` | one each |
+| resize, format | every layer resampled (in linear light, a box going down and bilinear going up); the format is one of `argb8888 dxt1 dxt3 dxt5 a8 y8` | one each |
 
-Undo and redo swap the pixels of a stroke, or the whole state for a structural step. `mips()` is the chain of the composite, each level the mean of the 2 x 2 above it.
+Undo and redo swap the whole state, which holds only the tiles an edit wrote. `mips()` is the chain of the composite, each level the mean of the 2 x 2 above it.
 
 ## To the game
 

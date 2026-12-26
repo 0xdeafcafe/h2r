@@ -306,8 +306,8 @@ A number field is a text box (`theme::number_box`): one click puts the
 caret in with the value selected, ready to type: Enter, Tab or a click
 away commits, Escape puts the value back, and Up and Down step it by one,
 ten with Shift. A press dragged sideways past 3 pt (`theme::SCRUB_SLOP`)
-scrubs the value instead, the pointer an east-west arrow (Shift ten times
-faster, Alt a tenth); Escape during the drag puts back the value it
+scrubs the value instead, the pointer an east-west arrow (Shift a tenth
+as fast, Alt ten times); Escape during the drag puts back the value it
 started from. The wheel never changes it. A whole drag or one committed
 typing is one undo step (`theme::number_settled`).
 

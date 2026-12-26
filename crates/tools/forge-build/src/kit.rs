@@ -113,6 +113,13 @@ const EXTRA: &[Block] = &[
 fn blocks() -> Vec<Block> {
     let mut blocks: Vec<_> = layout::BLOCKS
         .iter()
+        // `EXTRA` reserves the first two; Forge places no light or decal.
+        .filter(|def| {
+            !matches!(
+                def.kind,
+                BlockKind::DeviceGroups | BlockKind::Controls | BlockKind::LightFixtures | BlockKind::Decals
+            )
+        })
         .map(|def| {
             let spare = match def.kind {
                 BlockKind::StartingLocations => Spare::Index(0x2c),

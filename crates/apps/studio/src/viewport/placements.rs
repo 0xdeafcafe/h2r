@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, Marks, Projected, Target};
+use scenario_edit::gameplay_view::{Annotation, AreaDress, Marks, Projected, Target};
 use scenario_edit::geometry::Camera;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::Palette;
@@ -35,32 +35,36 @@ pub(crate) struct Placements {
     hill_for: Option<(Option<String>, bool)>,
 }
 
+/// Reads the shown map's hill look, with its shader's name; an error says
+/// what the map lacks.
+pub(crate) fn read_hill_look(app: &App) -> Result<(native_render::markers_hill::HillLook, String), String> {
+    let mut map = app.open_shown_map()?;
+    let mut files = app.shown_raw_files()?;
+    let look = native_render::markers_hill::HillLook::read(&mut map, &mut files)?;
+    let name = map
+        .tags()
+        .iter()
+        .find(|t| t.id == look.shader)
+        .and_then(|t| t.name.clone())
+        .unwrap_or_else(|| look.shader.to_string());
+    Ok((look, name))
+}
+
 /// The shown map's hill look (`native_render::markers_hill`); none when
 /// no map is open, or the map has no hill shader or it does not read,
-/// when the hills keep their plain look. What the read gave is noted for
+/// when the areas' boundaries stand as a plain glow. What the read gave is noted for
 /// `view.stats` (`App::record_hill_look`) and a failure said on stderr
 /// once a map.
 fn hill_look(app: &App) -> Option<std::sync::Arc<native_render::markers_hill::HillLook>> {
-    let read = app.open_shown_map().and_then(|mut map| {
-        let mut files = app.shown_raw_files()?;
-        let look = native_render::markers_hill::HillLook::read(&mut map, &mut files)?;
-        let name = map
-            .tags()
-            .iter()
-            .find(|t| t.id == look.shader)
-            .and_then(|t| t.name.clone())
-            .unwrap_or_else(|| look.shader.to_string());
-        Ok((look, name))
-    });
     let map = app.shown_map_name().map(str::to_owned);
-    match read {
+    match read_hill_look(app) {
         Ok((look, name)) => {
             app.record_hill_look(map, Ok(name));
             Some(std::sync::Arc::new(look))
         }
         Err(e) => {
             if app.session.is_open() {
-                eprintln!("hill strip: {e}; hills draw in plain colour");
+                eprintln!("hill strip: {e}; the areas' boundaries draw as a plain glow");
             }
             app.record_hill_look(map, Err(e));
             None
@@ -201,10 +205,17 @@ impl Placements {
             projected.marks = marks;
             self.filter = Some(app.filter.clone());
         }
-        let projection_changed =
-            pointer_changed || palette_changed || marks_changed || self.view != Some(view);
+        let projected = self.projected.get_or_insert_with(Projected::default);
+        // Without the map's shader the boundaries stand as a plain glow.
+        let dress = AreaDress { style: layers.area_style, strips: vp.has_hill_look() };
+        let dress_changed = projected.dress != dress;
+        projected.dress = dress;
+        let projection_changed = pointer_changed
+            || palette_changed
+            || marks_changed
+            || dress_changed
+            || self.view != Some(view);
         if projection_changed {
-            let projected = self.projected.get_or_insert_with(Projected::default);
             projected.repack(
                 &self.index,
                 &self.palette,

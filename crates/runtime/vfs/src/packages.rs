@@ -97,21 +97,23 @@ struct Stamp(Vec<StampEntry>);
 
 /// One stamped path: its name, the directory's mtime, and the file's
 /// mtime and size.
-type StampEntry = (String, Option<SystemTime>, Option<(SystemTime, u64)>);
+type StampEntry = (String, Option<SystemTime>, Option<(Option<SystemTime>, u64)>);
 
-fn modified(path: &Path) -> Option<(SystemTime, u64)> {
-    let m = std::fs::metadata(path).ok()?;
-    Some((m.modified().ok()?, m.len()))
+/// No time where the file system keeps none (the browser's): the size alone
+/// then tells one file from the next.
+fn modified(path: &Path) -> Option<(Option<SystemTime>, u64)> {
+    let m = hostfs::metadata(path).ok()?;
+    Some((m.modified().ok(), m.len()))
 }
 
 impl Stamp {
     fn of(root: &Path) -> Self {
         let mut rows = vec![(
             String::new(),
-            modified(root).map(|m| m.0),
+            modified(root).and_then(|m| m.0),
             modified(&root.join(content::ACTIVE_FILE)),
         )];
-        if let Ok(entries) = std::fs::read_dir(root) {
+        if let Ok(entries) = hostfs::read_dir(root) {
             for e in entries.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
                 if name.starts_with('.') || name == content::CACHE_DIR {
@@ -120,7 +122,7 @@ impl Stamp {
                 let dir = e.path();
                 rows.push((
                     name,
-                    modified(&dir).map(|m| m.0),
+                    modified(&dir).and_then(|m| m.0),
                     modified(&dir.join(content::manifest::MANIFEST_FILE)),
                 ));
             }
@@ -601,7 +603,7 @@ impl<B: Backend> Backend for PackageBackend<B> {
         let Some(entry) = self.chosen(path) else { return self.inner.film_source(path) };
         let id = entry.id;
         match &entry.served {
-            Served::File { file, .. } => Ok(Some(crate::FilmMapSource::region(file.file().try_clone()?, 0))),
+            Served::File { file, .. } => crate::FilmMapSource::package_region(file.file(), 0, None),
             Served::Overlay { base, overlay } => {
                 let patch = overlay.clone();
                 let (base, len) = match base {
@@ -610,7 +612,10 @@ impl<B: Backend> Backend for PackageBackend<B> {
                         let Some(source) = self.inner.film_source(path)? else { return Ok(None) };
                         (source, len)
                     }
-                    Base::File(file, _) => (crate::FilmMapSource::region(file.file().try_clone()?, 0), file.size()),
+                    Base::File(file, _) => {
+                        let Some(source) = crate::FilmMapSource::package_region(file.file(), 0, None)? else { return Ok(None) };
+                        (source, file.size())
+                    }
                 };
                 Ok(Some(crate::FilmMapSource::overlay(base, len, patch, id)))
             }

@@ -181,6 +181,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::perf::Threads::default()));
     // studio.update and studio.restart: a newer Studio or game on disk.
     api.register(Box::new(super::update::Update));
+    // game.rebuild: the engine edit loop (app::rebuild, play::rebuild).
+    api.register(Box::new(super::rebuild::Rebuild));
     // ground.status and ground.build: the open map's AI ground
     // (app::ground).
     api.register(Box::new(super::ground::Ground));
@@ -219,6 +221,12 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::menu::Menu));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
+    // string_id.*: the map's names, what uses them, rename and merge.
+    api.register(Box::new(super::string_ids::StringIds));
+    // tag.level.*: values for the open level alone (app/level_values.rs).
+    api.register(Box::new(super::level_values::LevelValues));
+    // model.damage.read: what damage does to a model (app/model_damage.rs).
+    api.register(Box::new(super::model_damage::ModelDamage));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).

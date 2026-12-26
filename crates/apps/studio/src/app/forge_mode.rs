@@ -98,6 +98,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
     Some(match action {
         Action::SetField { .. }
         | Action::SetArea { .. }
+        | Action::NameObject { .. }
         | Action::ConvertHill(_)
         | Action::SnapToGround { .. }
         | Action::FacePoint(_)
@@ -115,6 +116,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::VolumeGesture(_)
         | Action::SetVolumeFrame { .. }
         | Action::AddVolume { .. }
+        | Action::NameVolume { .. }
         | Action::LinkBsp(_)
         | Action::RemoveVolume(..) => HIDDEN[6].1,
         Action::BuildGround | Action::Encounter(_) => HIDDEN[4].1,
@@ -145,7 +147,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
         "scenario.set", "scenario.add", "scenario.move", "scenario.delete", "scenario.duplicate",
         "scenario.group", "tool.nudge", "tool.drop", "tool.face", "tool.place", "place.scatter",
         "place.launcher", "place.slide", "path.add", "path.set", "path.remove", "path.bake",
-        "clipboard.cut", "clipboard.paste", "clipboard.duplicate",
+        "clipboard.cut", "clipboard.paste", "clipboard.duplicate", "names.set",
     ];
     const BSP_READS: &[&str] = &[".state", ".pick", ".select", ".sealed", ".materials", ".open", ".close"];
     const BLOCKOUT_READS: &[&str] =
@@ -168,7 +170,8 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "script.compile" | "script.undo") {
         return Some(HIDDEN[3].1);
     }
-    if matches!(method, "tag.set" | "tag.reset" | "tag.take" | "tag.import" | "tag.new_from")
+    if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
+        || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
     {
         return Some(HIDDEN[2].1);
