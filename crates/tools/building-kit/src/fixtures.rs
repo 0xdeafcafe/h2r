@@ -1,0 +1,205 @@
+//! Invented meshes for the tests. Nothing here is from a disc.
+
+use crate::Settings;
+use crate::geom::{Vec3, cross, normalize, sub};
+use crate::pieces::Library;
+use crate::structure::{Corner, Face, Material, Opening, Part, Structure};
+use crate::style::Style;
+
+pub const STYLE: Style = Style {
+    key: "invented",
+    name: "Invented",
+    levels: &["invented"],
+    without: &["panel"],
+};
+
+/// Materials by their place in [`Sketch::new`]'s structure.
+pub const STONE: u16 = 0;
+pub const OTHER_STONE: u16 = 1;
+pub const ROCK: u16 = 2;
+pub const LAMP: u16 = 3;
+pub const GLASS: u16 = 4;
+pub const PANEL: u16 = 5;
+
+/// A structure drawn a rectangle at a time. Textures lie flat on the
+/// world, a repeat every 4 units.
+pub struct Sketch {
+    pub structure: Structure,
+    /// What the next faces belong to.
+    pub part: Part,
+}
+
+impl Sketch {
+    pub fn new() -> Sketch {
+        let names = [
+            "plain_stone",
+            "other_stone",
+            "rough_rock",
+            "lamp",
+            "glass",
+            "panel",
+        ];
+        let materials = names.iter().map(|n| Material::new(n, false)).collect();
+        let structure = Structure {
+            level: "invented".into(),
+            materials,
+            ..Structure::default()
+        };
+        Sketch {
+            structure,
+            part: Part::Room(0),
+        }
+    }
+
+    /// Four corners, counter-clockwise from the side that shows.
+    pub fn quad(&mut self, p: [Vec3; 4], material: u16) {
+        let normal = normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+        let corner = |p: Vec3| {
+            let uv = if normal[2].abs() > 0.5 {
+                [p[0], p[1]]
+            } else if normal[1].abs() > 0.5 {
+                [p[0], p[2]]
+            } else {
+                [p[1], p[2]]
+            };
+            Corner {
+                position: p,
+                normal,
+                uv: uv.map(|x| 0.25 * x),
+            }
+        };
+        for t in [[0, 1, 2], [0, 2, 3]] {
+            self.structure.faces.push(Face {
+                corners: t.map(|i| corner(p[i])),
+                material,
+                part: self.part,
+            });
+        }
+    }
+
+    /// Faces up.
+    pub fn floor(&mut self, x: [f32; 2], y: [f32; 2], z: f32, material: u16) {
+        self.quad(
+            [
+                [x[0], y[0], z],
+                [x[1], y[0], z],
+                [x[1], y[1], z],
+                [x[0], y[1], z],
+            ],
+            material,
+        );
+    }
+
+    /// Faces down.
+    pub fn ceiling(&mut self, x: [f32; 2], y: [f32; 2], z: f32, material: u16) {
+        self.quad(
+            [
+                [x[0], y[0], z],
+                [x[0], y[1], z],
+                [x[1], y[1], z],
+                [x[1], y[0], z],
+            ],
+            material,
+        );
+    }
+
+    /// Stands across y and faces along it.
+    pub fn wall_y(&mut self, y: f32, x: [f32; 2], z: [f32; 2], forwards: bool, material: u16) {
+        let [a, b] = if forwards { [x[1], x[0]] } else { x };
+        self.quad(
+            [[a, y, z[0]], [b, y, z[0]], [b, y, z[1]], [a, y, z[1]]],
+            material,
+        );
+    }
+
+    /// Stands across x and faces along it.
+    pub fn wall_x(&mut self, x: f32, y: [f32; 2], z: [f32; 2], forwards: bool, material: u16) {
+        let [a, b] = if forwards { y } else { [y[1], y[0]] };
+        self.quad(
+            [[x, a, z[0]], [x, b, z[0]], [x, b, z[1]], [x, a, z[1]]],
+            material,
+        );
+    }
+
+    /// A closed room seen from inside.
+    pub fn room(&mut self, x: [f32; 2], y: [f32; 2], z: [f32; 2]) {
+        self.floor(x, y, z[0], STONE);
+        self.ceiling(x, y, z[1], STONE);
+        self.wall_y(y[0], x, z, true, STONE);
+        self.wall_y(y[1], x, z, false, STONE);
+        self.wall_x(x[0], y, z, true, STONE);
+        self.wall_x(x[1], y, z, false, STONE);
+    }
+
+    /// A block seen from outside, open below.
+    pub fn block(&mut self, x: [f32; 2], y: [f32; 2], z: [f32; 2], top: u16) {
+        self.floor(x, y, z[1], top);
+        self.wall_y(y[0], x, z, false, STONE);
+        self.wall_y(y[1], x, z, true, STONE);
+        self.wall_x(x[0], y, z, false, STONE);
+        self.wall_x(x[1], y, z, true, STONE);
+    }
+
+    /// `count` steps up along x from the origin, 3 wide.
+    pub fn steps(&mut self, count: usize) {
+        for i in 0..count {
+            let (x, z) = (0.5 * i as f32, 0.25 * i as f32);
+            self.wall_x(x, [0.0, 3.0], [z, z + 0.25], false, STONE);
+            self.floor([x, x + 0.5], [0.0, 3.0], z + 0.25, STONE);
+        }
+    }
+
+    /// A wall 8 by 3 facing +y with a doorway 1.5 by 2 through it, half a
+    /// unit deep, the room opening on its far side.
+    pub fn doorway(&mut self) {
+        let (left, door, right) = ([0.0, 3.0], [3.0, 4.5], [4.5, 8.0]);
+        for (x, z) in [
+            (left, [0.0, 2.0]),
+            (right, [0.0, 2.0]),
+            (left, [2.0, 3.0]),
+            (door, [2.0, 3.0]),
+            (right, [2.0, 3.0]),
+        ] {
+            self.wall_y(0.0, x, z, true, STONE);
+        }
+        let deep = [-0.5, 0.0];
+        self.wall_x(3.0, deep, [0.0, 2.0], true, STONE);
+        self.wall_x(4.5, deep, [0.0, 2.0], false, STONE);
+        self.ceiling(door, deep, 2.0, STONE);
+        let points = vec![
+            [3.0, -0.5, 0.0],
+            [4.5, -0.5, 0.0],
+            [4.5, -0.5, 2.0],
+            [3.0, -0.5, 2.0],
+        ];
+        self.structure.openings.push(Opening { points });
+    }
+
+    /// A wall facing +y whose top runs through `tops`, one every `step`
+    /// along x.
+    pub fn wall_to(&mut self, step: f32, tops: &[f32]) {
+        for (i, z) in tops.windows(2).enumerate() {
+            let (a, b) = (step * i as f32, step * (i + 1) as f32);
+            self.quad(
+                [[b, 0.0, 0.0], [a, 0.0, 0.0], [a, 0.0, z[0]], [b, 0.0, z[1]]],
+                STONE,
+            );
+        }
+    }
+
+    pub fn library(&self) -> Library {
+        Library::read(
+            &STYLE,
+            std::slice::from_ref(&self.structure),
+            &Settings::default(),
+        )
+        .unwrap()
+    }
+}
+
+/// The pieces of one drawing.
+pub fn drawn(draw: impl FnOnce(&mut Sketch)) -> Library {
+    let mut sketch = Sketch::new();
+    draw(&mut sketch);
+    sketch.library()
+}

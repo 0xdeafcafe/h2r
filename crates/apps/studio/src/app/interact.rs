@@ -18,7 +18,7 @@ use std::sync::Arc;
 use map::TagId;
 use scenario_edit::edit::Op;
 use scenario_edit::layers::LayerId;
-use scenario_edit::{BlockKind, Command, FieldType, Role};
+use scenario_edit::{BlockKind, Command, FieldType, PaletteSlot, Role};
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
 
@@ -570,8 +570,8 @@ fn element_order(list: &str, indices: &[u32], n: u32) -> Result<Vec<u32>, String
 
 /// How a tag is placed in the level.
 enum PlaceBy {
-    /// A block's palette lists it at this index.
-    Palette(i16),
+    /// A block's palette lists it, or takes it as a new entry.
+    Palette(PaletteSlot),
     /// The block's entry names it itself, in this field.
     Reference(u32),
 }
@@ -1366,27 +1366,19 @@ impl App {
 
     // --- Drops ---
 
-    /// The first placeable block whose palette lists tag `id`, and the
-    /// entry: what a drop on the viewport, `place.scatter {item: {tag}}`
-    /// and `tag.search`'s `palette` place by.
-    pub(crate) fn palette_slot(&self, id: TagId) -> Option<(BlockKind, usize)> {
-        let s = self.session.scenario()?;
-        s.blocks.iter().find_map(|b| {
-            if b.def.role(Role::PaletteIndex).is_none() || b.def.role(Role::Position).is_none() {
-                return None;
-            }
-            b.palette.iter().position(|r| r.id == id).map(|i| (b.def.kind, i))
-        })
+    /// The palette entry that places tag `id`, or the one placing it adds
+    /// ([`scenario_edit::Scenario::palette_slot`]): what a drop on the
+    /// viewport, `place.scatter {item: {tag}}` and `tag.search` place by.
+    pub(crate) fn palette_slot(&self, id: TagId) -> Option<PaletteSlot> {
+        self.session.scenario()?.palette_slot(id)
     }
 
-    /// The block and slot a tag is placed by: a palette that lists it,
-    /// else a block whose entries name an item themselves.
+    /// The block and slot a tag is placed by: the palette that lists it or
+    /// takes its kind, else a block whose entries name an item themselves.
     fn place_slot(&self, t: &TagEntry) -> Result<(BlockKind, PlaceBy), String> {
         let s = self.session.scenario().ok_or("no scenario is open")?;
-        if let Some((kind, i)) = self.palette_slot(t.id)
-            && let Ok(i) = i16::try_from(i)
-        {
-            return Ok((kind, PlaceBy::Palette(i)));
+        if let Some(slot) = s.palette_slot(t.id) {
+            return Ok((slot.kind, PlaceBy::Palette(slot)));
         }
         if scenario_edit::layout::ITEM_GROUPS.contains(&t.group.0) {
             for b in &s.blocks {
@@ -1399,9 +1391,9 @@ impl App {
             }
         }
         Err(format!(
-            "{} is in no palette of this level: the level places what its palettes list, and they \
-             are read from the map",
-            tag_tree::leaf(&t.name)
+            "{} is not an object a level places: no palette takes a {} tag",
+            tag_tree::leaf(&t.name),
+            tags::defs::fourcc_text(t.group)
         ))
     }
 
@@ -1588,8 +1580,12 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
-                let (kind, _) = self.place_slot(t)?;
-                if let Some(why) = self.session.add_refusal(kind) {
+                let (kind, by) = self.place_slot(t)?;
+                let refusal = match &by {
+                    PlaceBy::Palette(slot) => self.session.palette_slot_refusal(slot),
+                    PlaceBy::Reference(_) => self.session.add_refusal(kind),
+                };
+                if let Some(why) = refusal {
                     return Err(why.to_owned());
                 }
                 let does = format!(
@@ -1681,13 +1677,18 @@ impl App {
                 let (kind, by) = self.place_slot(t)?;
                 let s = self.session.scenario().ok_or("no scenario is open")?;
                 let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
+                let mut ops = Vec::new();
                 match by {
-                    PlaceBy::Palette(i) => {
+                    PlaceBy::Palette(slot) => {
+                        if let Some(why) = self.session.palette_slot_refusal(&slot) {
+                            return Err(why.to_owned());
+                        }
+                        ops.extend(slot.op());
                         let f = scenario_edit::layout::block(kind)
                             .role(Role::PaletteIndex)
                             .ok_or("the block has no palette")?;
                         let o = f.offset as usize;
-                        entry[o..o + 2].copy_from_slice(&i.to_le_bytes());
+                        entry[o..o + 2].copy_from_slice(&slot.index.to_le_bytes());
                     }
                     PlaceBy::Reference(offset) => {
                         let o = offset as usize;
@@ -1696,9 +1697,10 @@ impl App {
                     }
                 }
                 let index = s.block(kind).len();
-                let mut command = Command::add(kind, entry);
-                command.label = format!("place {name}");
-                self.session.apply(command).map_err(|e| e.to_string())?;
+                ops.push(Op::Add { block: kind, entry });
+                self.session
+                    .apply(Command { label: format!("place {name}"), ops, merge: None })
+                    .map_err(|e| e.to_string())?;
                 self.session.select(Some((kind, index)));
                 Ok(format!(
                     "placed {name} as {kind:?} {index} at {:.2}, {:.2}, {:.2}",

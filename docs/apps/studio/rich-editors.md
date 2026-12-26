@@ -619,7 +619,7 @@ code (`syntax.open`, `def.kind`, `call.arity`, `type.cast`,
 | Function names | the names the map's own calls spell, then `hs::Naming` (or the catalogue's). A builtin nothing names is called as `(#builtin:<index> ...)`; nothing guesses a name |
 | Game globals | names only as the map's scripts already use them |
 | Types and casts | a node takes its parent's type: a fixed builtin's parameter, a script's return type, a global's type. Arguments of a builtin that reads its own (flags bit 1) take the types this map's calls of it give that position, else their own. A value of another type needs `cast::castable` |
-| Literals | numbers, booleans, `none`, strings and `#real-bits:` by their form; a script by its index; other names (objects, volumes, AI, enums, tags) as this map's scripts already use them, then through the caller's `Options::resolve`; otherwise an error naming the type |
+| Literals | numbers, booleans, `none`, strings and `#real-bits:` by their form; a script by its index; other names (objects, volumes, AI, enums, tags) through the caller's `Options::resolve`, then as this map's scripts already use them; otherwise an error naming the type |
 | Slots | the replaced definitions' nodes are freed (those no kept definition reaches); new nodes take free slots first, then new slots, up to `hs::RETAIL_NODES` (or the scenario's own size); past it the compile is refused with both counts |
 | Strings | a token the string data holds keeps its offset; a new one is appended |
 | Check | the new tables pass `Scenario::validate` or nothing is returned |
@@ -682,16 +682,18 @@ globals `+0x1c0`, tag references `+0x1c8`):
   (`script_edit::Doc`) is the tables before each compile, and the writes
   are always the diff of the map's tables against the current ones, so
   undoing to the start clears them.
-- Names the map's scripts do not already use (an object, a trigger volume,
-  AI, an enum) do not resolve: the compile says `name.unresolved`.
-  `Options::resolve` is not given the scenario's blocks, because how a
-  scenario name's value is encoded in a node is not established (**E**);
-  nothing guesses it.
+- Objects, trigger volumes, squads and squad groups resolve by the names
+  they have in the open level (`Scenario::script_value`,
+  [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md),
+  "Names"), so one named since the map was opened compiles. An enum or a
+  squad's starting location resolves only as the map's scripts already
+  spell it; otherwise the compile says `name.unresolved`.
 - Removing a script or global is not a compile operation, so a removal
-  another script's call depends on cannot happen. A scripted map already
-  refuses the removal of a trigger volume
-  (`scenario_edit::scenario::is_scripted`); naming the scripts that use
-  it in that refusal is not built.
+  another script's call depends on cannot happen. A scripted map refuses
+  the removal of a trigger volume it came with
+  (`scenario_edit::scenario::is_scripted`), and a volume or squad added in
+  Studio stays while a compiled script names it
+  (`Session::set_script_uses`). The refusal does not say which script.
 
 ### Sounds and facial animation
 

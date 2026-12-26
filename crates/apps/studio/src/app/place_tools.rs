@@ -25,17 +25,19 @@ use crate::viewport::scatter::{self, Amount, Point, Region, Scatter, Spec};
 
 /// What a scatter places: a block and its palette entry, or a copy of an
 /// entry (`like`, which a block with no palette needs: netgame and
-/// starting equipment, starting locations).
+/// starting equipment, starting locations). With `tag`, a tag no palette
+/// lists yet: the scatter adds its entry, at `palette`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
     pub block: BlockKind,
     pub palette: Option<usize>,
     pub like: Option<usize>,
+    pub tag: Option<TagId>,
 }
 
 impl Default for Item {
     fn default() -> Self {
-        Self { block: BlockKind::Scenery, palette: Some(0), like: None }
+        Self { block: BlockKind::Scenery, palette: Some(0), like: None, tag: None }
     }
 }
 
@@ -303,6 +305,9 @@ impl App {
         if def.role(Role::Position).is_none() {
             return Some(format!("{} entries have no position", item.block.name()));
         }
+        if let Some(id) = item.tag {
+            return s.palette_slot(id).is_none().then(|| "the open level holds no such object".to_owned());
+        }
         match (item.like, item.palette, def.role(Role::PaletteIndex)) {
             (None, Some(p), Some(_)) if p >= block.palette.len() => {
                 Some(format!("{}'s palette has {} items; no item {p}", item.block.name(), block.palette.len()))
@@ -339,7 +344,13 @@ impl App {
             Op::Set(SetField { block: item.block, index, field, value })
         };
         let first = block.len();
-        let mut ops = Vec::new();
+        // A tag no palette lists yet gets its entry in the same step.
+        let slot = item.tag.and_then(|id| s.palette_slot(id));
+        if let Some(why) = slot.as_ref().and_then(|slot| self.session.palette_growth_refusal(slot)) {
+            return Err(why.into());
+        }
+        let palette = slot.map_or(item.palette, |slot| usize::try_from(slot.index).ok());
+        let mut ops: Vec<Op> = slot.and_then(|slot| slot.op()).into_iter().collect();
         for (k, p) in points.iter().enumerate() {
             let mut entry = s.new_entry(item.block, item.like, Some(p.at)).map_err(|e| e.to_string())?;
             // A copy is never named: two placements never share a name.
@@ -350,7 +361,7 @@ impl App {
             ops.push(Op::Add { block: item.block, entry });
             let index = first + k;
             if item.like.is_none()
-                && let (Some(palette), Some(f)) = (item.palette, def.role(Role::PaletteIndex))
+                && let (Some(palette), Some(f)) = (palette, def.role(Role::PaletteIndex))
             {
                 ops.push(set(index, f.name, Value::Int(palette as i64)));
             }

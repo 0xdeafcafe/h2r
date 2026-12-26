@@ -283,6 +283,8 @@ fn linux_build_checks_and_loads_the_selected_module() {
     assert_eq!(&elf[16..20], &[3, 0, 62, 0], "ET_DYN, EM_X86_64");
     let check = build().arg("--check").output().unwrap();
     assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    // h2 registers its entries and replaced list at start, and the stamp holds both.
+    boot::register_image_entries();
     assert!(boot::dylib_current_for(&xbe, &path, linux));
     assert!(!boot::dylib_current_for(&xbe, &path, Arch::X86_64));
     if Arch::host() == linux {
