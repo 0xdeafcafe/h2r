@@ -619,11 +619,11 @@ impl App {
     }
 
     /// The furthest-behind [`Self::modeling_in_game`] of the whole BSP's
-    /// own targets ([`Self::whole_targets`]): its strip's one line. Other
+    /// own targets (`Desk::whole_targets`): its strip's one line. Other
     /// open targets (a model section, a `coll` BSP, another structure) are
     /// not the whole BSP's.
     pub fn geometry_in_game(&self) -> Option<InGame> {
-        self.whole_targets()
+        self.desk().whole_targets()
             .into_iter()
             .filter_map(|t| self.modeling_in_game(t))
             .max_by_key(InGame::rank)
@@ -949,7 +949,7 @@ mod tests {
         app.pairing.pending.push(row("geometry", &t.id(), "now", "moved vertices show on the next frame"));
         assert_eq!(app.modeling_in_game(t), Some(InGame::Sending { grown: false }));
         // The whole BSP's line reads only the whole BSP's targets: none is open.
-        assert!(app.whole_targets().is_empty());
+        assert!(app.desk().whole_targets().is_empty());
         assert_eq!(app.geometry_in_game(), None, "an edited cluster outside the whole BSP is not its line");
         let _ = std::fs::remove_dir_all(dir);
     }

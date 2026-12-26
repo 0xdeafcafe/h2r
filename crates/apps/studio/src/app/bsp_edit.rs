@@ -215,7 +215,7 @@ impl App {
             if w.drag == Some(g.rev()) {
                 return Err("Finish the current drag before rebuilding collision");
             }
-            if w.instances && self.whole_targets().iter().any(|t| {
+            if w.instances && self.desk().whole_targets().iter().any(|t| {
                 t.kind == TargetKind::InstanceDef && g.collision_state(*t) == CollisionState::Stale
             }) {
                 return Err(INSTANCE);

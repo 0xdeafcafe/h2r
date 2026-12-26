@@ -1201,7 +1201,7 @@ impl ViewportView {
             let (mut over, mut using) = (false, false);
             let centre = match self.whole.gizmo {
                 Some((_, now)) => Some([now[12], now[13], now[14]]),
-                None => app.whole_frame().1,
+                None => app.desk().whole_frame().1,
             };
             if let Some(centre) = centre {
                 let before = self.whole.gizmo.map_or_else(|| crate::app::mesh_tool::gizmo_model(centre), |g| g.1);

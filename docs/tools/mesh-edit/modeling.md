@@ -740,7 +740,7 @@ what Play published (`edits_blocked`) and Pending's rows: the row whose
 path is the target's id, a cluster's `structure_collision` row, and for
 a cluster or instanced geometry the structure's `grown:<block>:<pair>`
 rows (by the row's `tag`). The strip shows the furthest-behind state of
-the whole BSP's own targets (`App::whole_targets`), not of other open
+the whole BSP's own targets (`Desk::whole_targets`), not of other open
 targets.
 
 Pending lists what the game has not acknowledged. An edit with nothing
