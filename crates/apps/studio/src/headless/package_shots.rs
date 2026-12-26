@@ -171,7 +171,7 @@ fn the_tag_package_chip_keeps_map_scope_when_the_package_is_long() {
 /// An app over the patch store's invented tree: Unsorted holds two
 /// patches of one tag and an item, `br` (Reach BR) one; Reach BR is the
 /// working package.
-fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
+pub(super) fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
     use crate::app::patch_store::tests::{guarded, names, tree};
     let mut app = App::new();
     app.set_data_root(t.path("data"));

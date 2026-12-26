@@ -73,6 +73,7 @@ pub mod draft_journal;
 pub mod string_drafts;
 pub mod pending_edits;
 pub mod changes;
+pub mod changes_disc;
 pub mod changes_rows;
 pub mod blockout;
 pub mod blockout_bench;

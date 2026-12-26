@@ -307,9 +307,9 @@ struct DiffRow {
     text: Option<Result<Vec<String>, String>>,
 }
 
-const MISSING: &str = "\u{2014}";
+pub(super) const MISSING: &str = "\u{2014}";
 
-fn field_value(value: Option<&serde_yaml_ng::Value>) -> String {
+pub(super) fn field_value(value: Option<&serde_yaml_ng::Value>) -> String {
     value.map_or_else(|| MISSING.into(), |v| {
         serde_json::to_value(v).map_or_else(
             |_| serde_yaml_ng::to_string(v).unwrap_or_default().trim_end().to_owned(),
