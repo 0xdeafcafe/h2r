@@ -321,6 +321,8 @@ pub mod method {
     pub const LIGHT_LIST: &str = "light.list";
     pub const LIGHT_EDIT: &str = "light.edit";
     pub const LIGHT_PLACE: &str = "light.place";
+    // What lights one spot (docs/apps/studio/level-lights.md).
+    pub const LIGHTING_AT: &str = "lighting.at";
     // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.

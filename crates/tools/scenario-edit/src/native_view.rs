@@ -53,6 +53,11 @@ impl ScenePalette {
         tags::lighting::scene_palette(|va, len| xbe.bytes_at(va, len).ok()).map(Self)
     }
 
+    /// The 256 ARGB words.
+    pub fn words(&self) -> &[u32; 256] {
+        &self.0
+    }
+
     fn decoder(palette: Option<&Self>) -> StageDecoder {
         StageDecoder::new(Self::stage_palettes(palette))
     }
@@ -323,6 +328,18 @@ pub struct NativeLoad {
     index: Option<usize>,
 }
 
+/// A texel of a retail lightmap page ([`NativeLoad::page_at`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageAt {
+    pub key: LightmapKey,
+    /// The page's coordinates there, 0 to 1.
+    pub uv: [f32; 2],
+    pub size: [usize; 2],
+    pub texel: [usize; 2],
+    /// The texel through its palette, as the game samples it: 0 to 1.
+    pub stored: [f32; 3],
+}
+
 impl NativeLoad {
     /// Load BSP `index` of the scenario with its base maps and pages.
     pub fn read<R: Read + Seek>(
@@ -494,6 +511,11 @@ impl NativeLoad {
         }
     }
 
+    /// The scenario's BSP index it was read from.
+    pub fn bsp_index(&self) -> Option<usize> {
+        self.index
+    }
+
     /// The bake the Game mode binds ([`Self::take_bake`]).
     pub fn bake(&self) -> Option<&native_render::level_world::Baked> {
         self.bake.as_ref()
@@ -587,6 +609,42 @@ impl NativeLoad {
                 Some(crate::geometry::Tri { p, n })
             })
             .collect()
+    }
+
+    /// The lightmap texel of the lightmapped surface at `p`: the nearest
+    /// within `touch` of it that faces `toward`. `None` where the world
+    /// draws no such surface, or its page did not decode.
+    pub fn page_at(&self, p: [f32; 3], toward: [f32; 3], touch: f32) -> Option<PageAt> {
+        let w = self.drawn();
+        let mut best: Option<(f32, PageAt)> = None;
+        for d in &w.draws {
+            let near = (0..3).all(|k| d.bounds.min[k] - touch <= p[k] && p[k] <= d.bounds.max[k] + touch);
+            let Some((key, page)) = d.lightmap.filter(|_| near).and_then(|k| Some((k, self.pages.get(&k)?))) else { continue };
+            let (pw, ph) = (page.width as usize, page.height as usize);
+            if pw == 0 || ph == 0 || page.rgba.len() < pw * ph * 4 {
+                continue;
+            }
+            let start = d.first_index as usize;
+            for t in w.indices.get(start..start + d.index_count as usize).unwrap_or(&[]).as_chunks::<3>().0 {
+                let [Some(a), Some(b), Some(c)] = t.map(|i| w.vertices.get(i as usize)) else { continue };
+                let Some((off, k, n)) = crate::geometry::on_triangle(&[a.position, b.position, c.position], p, touch) else { continue };
+                if crate::geometry::dot(n, toward) <= 0.0 || best.as_ref().is_some_and(|(least, _)| *least <= off) {
+                    continue;
+                }
+                let uv: [f32; 2] = std::array::from_fn(|i| k[0] * a.lightmap_uv[i] + k[1] * b.lightmap_uv[i] + k[2] * c.lightmap_uv[i]);
+                let at = |t: f32, n: usize| ((t.clamp(0.0, 1.0) * n as f32) as usize).min(n - 1);
+                let texel = [at(uv[0], pw), at(uv[1], ph)];
+                let i = (texel[1] * pw + texel[0]) * 4;
+                best = Some((off, PageAt {
+                    key,
+                    uv,
+                    size: [pw, ph],
+                    texel,
+                    stored: std::array::from_fn(|k| f32::from(page.rgba[i + k]) / 255.0),
+                }));
+            }
+        }
+        best.map(|(_, at)| at)
     }
 
     /// The light on the floor under `p`: the lightmap texel of the highest

@@ -337,17 +337,17 @@ impl Editor {
 
 // ---- reading -------------------------------------------------------------
 
-fn f32_of(v: &Value) -> Option<f32> {
+pub(super) fn f32_of(v: &Value) -> Option<f32> {
     v.as_f64().map(|x| x as f32)
 }
 
-fn vec3_of(v: &Value) -> Option<[f32; 3]> {
+pub(super) fn vec3_of(v: &Value) -> Option<[f32; 3]> {
     let a = v.as_array()?;
     Some([f32_of(a.first()?)?, f32_of(a.get(1)?)?, f32_of(a.get(2)?)?])
 }
 
 /// A field's JSON (`tag_api::value`), null when the path does not resolve.
-fn field(doc: &TagDoc, tag: TagId, path: &str) -> Value {
+pub(super) fn field(doc: &TagDoc, tag: TagId, path: &str) -> Value {
     match tag_api::resolve(doc, tag, path) {
         Ok((at, _, f)) => tag_api::value(doc, tag, at, &f),
         Err(_) => Value::Null,
@@ -355,13 +355,13 @@ fn field(doc: &TagDoc, tag: TagId, path: &str) -> Value {
 }
 
 /// The elements of the block at `path`.
-fn count(doc: &TagDoc, tag: TagId, path: &str) -> usize {
+pub(super) fn count(doc: &TagDoc, tag: TagId, path: &str) -> usize {
     let Ok((at, _, f)) = tag_api::resolve(doc, tag, path) else { return 0 };
     let FieldKind::Block(child) = &f.kind else { return 0 };
     doc.block(tag, at + f.offset, child).map_or(0, |(n, _)| n as usize)
 }
 
-fn tag_id_of(doc: &TagDoc, key: &str) -> Option<TagId> {
+pub(super) fn tag_id_of(doc: &TagDoc, key: &str) -> Option<TagId> {
     tag_api::find_tag(doc, key)
 }
 
@@ -472,7 +472,7 @@ pub fn in_view(camera: &scenario_edit::geometry::Camera, p: [f32; 3]) -> bool {
     len <= VIEW_REACH && along >= half.cos()
 }
 
-fn key_of(doc: &TagDoc, id: TagId) -> Option<String> {
+pub(super) fn key_of(doc: &TagDoc, id: TagId) -> Option<String> {
     let t = doc.tag(id)?;
     Some(::workspace::edits::key_text(&TagKey::new(t.group, &t.name)))
 }

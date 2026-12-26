@@ -1694,6 +1694,28 @@ pub fn decompose(m: &[f32; 16]) -> (Vec3, Vec3) {
     (position, [yaw, pitch, roll])
 }
 
+/// Where `p` lies on the triangle `tri`, when it is within `touch` of its
+/// face: how far off it is, the corners' weights there, and the winding
+/// normal. `None` beside it, and for a triangle with no area.
+pub fn on_triangle(tri: &[Vec3; 3], p: Vec3, touch: f32) -> Option<(f32, [f32; 3], Vec3)> {
+    let (e1, e2, d) = (sub(tri[1], tri[0]), sub(tri[2], tri[0]), sub(p, tri[0]));
+    let across = cross(e1, e2);
+    let area = dot(across, across);
+    if !(area > 0.0) {
+        return None;
+    }
+    let n = scale(across, 1.0 / area.sqrt());
+    let off = dot(d, n).abs();
+    if !(off <= touch) {
+        return None;
+    }
+    let (b, c) = (dot(cross(d, e2), across) / area, dot(cross(e1, d), across) / area);
+    // A point on an edge belongs to both sides.
+    const EDGE: f32 = -1e-3;
+    let w = [1.0 - b - c, b, c];
+    w.iter().all(|&w| w >= EDGE).then_some((off, w, n))
+}
+
 pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut out = [[0.0; 4]; 4];
     for (c, col) in out.iter_mut().enumerate() {

@@ -1,6 +1,7 @@
-//! `light.list`, `light.edit` and `light.place` (docs/apps/studio/lighting-editor.md):
-//! the Lighting tool as socket calls, the same functions its rows call
-//! (`app::lighting`). A look edit is a tag edit, live in the paired game; a
+//! `light.list`, `light.edit`, `light.place` (docs/apps/studio/lighting-editor.md)
+//! and `lighting.at` (docs/apps/studio/level-lights.md): the Lighting tool as
+//! socket calls, the same functions its rows call (`app::lighting`,
+//! `app::light_probe`). A look edit is a tag edit, live in the paired game; a
 //! placement's move, bake and own shape, and an add, duplicate or delete, are
 //! edits of the open level, one undo step each. Solo and mute go to the game
 //! at the next frames (`waiting` until the light's number is read).
@@ -37,11 +38,19 @@ const PLACE: MethodDef = def(
     r#"{"action":"duplicate","id":"placed:0"}"#,
 );
 
+const AT: MethodDef = def(
+    m::LIGHTING_AT,
+    "What lights one spot of the open level (docs/apps/studio/level-lights.md): the point `at` of a surface, or the surface under `uv` in the World's picture, facing its own way unless `normal` says. `lights`: each placed light of the BSP with its `state` (`lights`, `blocked` with `blocked_by {at, shader}` and `would_add`, `out_of_reach`, `outside_cone`, `facing_away`, `not_modelled`, `unread` with `why`), its `share` of its full strength and what it `adds`, the brightest first; `suns` the same for the skies' lights; `elsewhere` counts the lights of other BSPs. `adds` is linear light in lightmap units (a page's 255 is 1), as the light bake sums it; `direct` totals it for lights in the lightmaps (`baked`) and drawn live only. `page` is what the lightmaps hold there: `retail` its stored colour, `ours` our bake's light, with neither when the surface has no page (`why`). Rows and tags are as open, unsaved edits included; walls are the saved map's. Answers `state: reading` while the BSP is read: ask again, or `wait` for it and for the lightmaps. REFUSED with no level open, a point on no surface (without `normal`) and a point in no BSP",
+    r#"{"at?":"[x,y,z]","uv?":"[u,v] (0 to 1 over the World's picture)","normal?":"[x,y,z]","bsp?":"integer","wait?":"boolean"}"#,
+    r#"{"state":"ready|reading","bsp":"integer","point":"[x,y,z]","normal":"[x,y,z]","lights":"[{id,name,tag,state,share,adds,distance,metres,bake,intensity,brightness,blocked_by?,would_add?,why?,note?}]","suns":"[{id,name,tag,state,share,adds,direction,blocked_by?,would_add?}]","elsewhere":"integer","direct":"{baked,live_only}","page":"{page,palette,uv,retail,ours,bake,why?}","warnings":"[string]"}"#,
+    r#"{"at":[0,0,0],"wait":true}"#,
+);
+
 pub struct LightingApi;
 
 impl Provider for LightingApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, EDIT, PLACE]
+        vec![LIST, EDIT, PLACE, AT]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -50,6 +59,7 @@ impl Provider for LightingApi {
             m::LIGHT_LIST => Some(list(app, &p)),
             m::LIGHT_EDIT => Some(edit(app, &p)),
             m::LIGHT_PLACE => Some(place(app, &p)),
+            m::LIGHTING_AT => Some(at(app, &p)),
             _ => None,
         }
     }
@@ -175,6 +185,39 @@ fn placement(app: &mut App, p: &P) -> Result<usize, agent_proto::RpcError> {
         return Err(refused(format!("the level has {n} placed lights: no placed:{i}")));
     }
     Ok(i)
+}
+
+fn at(app: &mut App, p: &P) -> Reply {
+    super::scenario::open(app)?;
+    let normal = match p.opt_vec3("normal")? {
+        None => None,
+        Some(n) => {
+            let n = scenario_edit::geometry::normalize(n);
+            if n == [0.0; 3] {
+                return Err(err(code::INVALID_PARAMS, "normal has no direction"));
+            }
+            Some(n)
+        }
+    };
+    let bsp = p.opt_usize("bsp")?;
+    let (point, toward) = match (p.opt_vec3("at")?, p.get("uv")) {
+        (Some(at), None) => (at, None),
+        (None, Some(uv)) => {
+            let uv: Vec<f32> = uv.as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect()).unwrap_or_default();
+            let [u, v] = uv[..] else {
+                return Err(err(code::INVALID_PARAMS, "uv is [u, v], each 0 to 1 over the World's picture"));
+            };
+            if !((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)) {
+                return Err(err(code::INVALID_PARAMS, "uv is [u, v], each 0 to 1 over the World's picture"));
+            }
+            let ray = app.session.camera().ray(u, v, app.frame.picture_aspect.unwrap_or(16.0 / 9.0));
+            let hit = app.session.surface_hit(&ray).ok_or_else(|| refused("nothing of the level is under that place in the picture"))?;
+            (hit, Some(ray.dir.map(|d| -d)))
+        }
+        _ => return Err(err(code::INVALID_PARAMS, "give the spot as at or as uv")),
+    };
+    let ask = crate::app::light_probe::Ask { point, normal, toward, bsp };
+    crate::app::light_probe::at(app, &ask, p.bool("wait")?).map_err(refused)
 }
 
 fn place(app: &mut App, p: &P) -> Reply {

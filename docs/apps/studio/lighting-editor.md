@@ -123,6 +123,7 @@ that goes away takes them with it.
 | `light.list {kind?, in_view?}` | the rows, the group counts and the tool's state |
 | `light.edit {id, colour?, intensity?, radius?, falloff?, cone?, gel?, flicker?, bake?, position?, select?, frame?, switch?, rebake?}` | one light's edit and actions |
 | `light.place {action, id?, tag?, at?, to?}` | add, duplicate, delete, move |
+| `lighting.at {at? \| uv?, normal?, bsp?, wait?}` | what lights one spot ([level-lights.md](level-lights.md)) |
 
 The rows and refusals are in
 [agent-api-workspace.md](agent-api/agent-api-workspace.md).

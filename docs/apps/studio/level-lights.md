@@ -1,6 +1,6 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
-Status: Design.
+Status: Partly built. Built: what reaches a spot (`lighting.at`). Design: new lights, lit and not lit, partial bakes.
 Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`). Tests: beside each.
 Switch: none.
 
@@ -35,13 +35,29 @@ picked under a place in the World's picture. Each light has one state:
 | `not_modelled` | an orthogonal or a pyramid light, which the bake leaves out |
 | `unread` | its tag or shape does not read, and why |
 
-`adds` is in the bake's linear units, the ones the baked value has. A light
-that is drawn live only (`bake: dynamic`) has the same sum and is not in the
-total of what the bake holds. Lights on objects, glow, the open sky and
-bounced light are not listed: they are only in the baked value.
+- `share` is the part of the light's full strength that falls on the spot:
+  its falloff, times how squarely the surface faces it, times its gel.
+- `adds` is the light tag's colour times that share, in lightmap units: a
+  retail page's 255 is 1. It is what the bake adds there. The bake does not
+  read a tag's brightness or its flicker, so they are shown beside it
+  (`intensity`, `brightness`) and are not in the sum.
+- `direct` totals the lights and suns the lightmaps hold (`baked`) and the
+  lights drawn live only (`live_only`).
+- The skies' lights are listed apart (`suns`). Each is taken from its sky
+  tag, as the bake takes it, not from the time of day a view shows.
+- Lights of other BSPs are counted, not listed.
+- Lights on objects, glow, the open sky and bounced light are not listed.
+  They are in the baked value only, so it is normally above `direct`.
 
-The geometry is the saved map's. It is read once for a BSP on a thread, and
-the call answers `reading` until it is in.
+`page` is what the lightmaps hold there. `retail` is the retail page's texel
+as the game samples it, 0 to 1. `ours` is our bake's texel, as linear light
+and as its page stores it, when the BSP has a bake; `bake` says whether that
+bake is current or stale. A surface with no lightmap page has neither.
+
+The rows and the tags are the open level's, unsaved edits included. The walls
+are the saved map's, read once for a BSP on a thread: the call answers
+`reading` until they are in. A gel the saved level does not place lights
+flat, with a `note`.
 
 ### New lights
 

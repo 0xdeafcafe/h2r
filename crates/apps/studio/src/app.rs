@@ -103,6 +103,7 @@ pub mod level_file;
 mod level_patches;
 pub mod light_inspect;
 pub mod lighting;
+pub mod light_probe;
 pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
@@ -1041,6 +1042,8 @@ pub struct App {
     /// The bots' nav mesh and spots loading for the open map
     /// ([`bot_nav`]).
     bot_nav: bot_nav::BotNavLoad,
+    /// The BSP `lighting.at` asks the light bake's scene about.
+    light_probe: light_probe::LightProbe,
     /// The AI ground's build and what it made ([`ground`]).
     ground: ground::GroundBuild,
     /// The playlist editor.
@@ -1428,6 +1431,7 @@ impl App {
             pending: None,
             data_root: None,
             bot_nav: Default::default(),
+            light_probe: Default::default(),
             ground: Default::default(),
             hoppers: HopperSession::new(),
             playlist_table: Default::default(),
