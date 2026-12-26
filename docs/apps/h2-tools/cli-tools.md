@@ -58,6 +58,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `testmap` | `testmap_cmd.rs` |
 | `collision`, `superbounce scan`, `playspace`, `hud preview\|sheet` | `collision.rs`, `superbounce_cmd.rs`, `playspace_cmd.rs`, `hud_cmd.rs` |
 | `playspace terrain` | `playspace_terrain.rs` (over `pathfind::terrain` and the Director's `retail_disc` sampler; [retail-ground.md](../studio-director/retail-ground.md)) |
+| `playspace slopes` | `playspace_slopes.rs` (each level's outdoor ground by kind and slope, numbers only; [ground.md](../studio/ground.md), "Looks") |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |
 | `object`, `strings`, `effect`, `lights`, `shader`, `hs` | `object.rs`, `strings.rs`, `effects.rs`, `lights.rs`, `shader.rs`, `scripts.rs` |
 | `hs lsp` | `hs_lsp.rs` (over `hs::ide`), `studio_link.rs` (the editor commands' calls to Studio) |
