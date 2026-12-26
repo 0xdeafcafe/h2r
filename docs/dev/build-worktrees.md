@@ -534,7 +534,8 @@ On macOS the launcher requests nice 10 and utility QoS for agent work.
 owner is waiting on. The shell's own commands keep their normal priority.
 
 Every 250 ms the service reclaims exited commands and removes excess
-tokens when they return. It checks for gameplay each second during builds.
+tokens when they return. It checks for gameplay each second during builds; a game started by a queued
+command (a boot check) does not count as play.
 Existing workers finish their items. If the running commands alone exceed
 the new budget, new commands wait for an exit.
 

@@ -37,10 +37,11 @@ type load struct {
 // Older worktrees and the owner's builds can have independent workers.
 // Leave them untouched and subtract them from our available capacity.
 // Exclude descendants of registered launchers so we never count them twice.
+// A game one of them started is a check, not somebody playing.
 func measure(list string, roots map[int]bool) load {
 	var result load
 	parents := map[int]int{}
-	var workers []int
+	var workers, games []int
 	for _, line := range strings.Split(list, "\n") {
 		cols := strings.Fields(line)
 		if len(cols) < 3 {
@@ -53,15 +54,23 @@ func measure(list string, roots map[int]bool) load {
 			workers = append(workers, pid)
 		}
 		if strings.Contains(line, "h2") && game.MatchString(line[strings.Index(line, cols[2]):]) {
-			result.playing = true
+			games = append(games, pid)
 		}
 	}
-	for _, pid := range workers {
+	registered := func(pid int) bool {
 		for n := 0; n < len(parents) && pid > 1 && !roots[pid]; n++ {
 			pid = parents[pid]
 		}
-		if !roots[pid] {
+		return roots[pid]
+	}
+	for _, pid := range workers {
+		if !registered(pid) {
 			result.outside++
+		}
+	}
+	for _, pid := range games {
+		if !registered(pid) {
+			result.playing = true
 		}
 	}
 	return result

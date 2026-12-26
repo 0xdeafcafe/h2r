@@ -87,6 +87,13 @@ func TestExternalLoad(t *testing.T) {
 	if !got.playing || got.outside != 2 {
 		t.Fatal(got)
 	}
+	// A boot check inside the queue does not hold the budget down.
+	got = measure(`10 1 /bin/sh scripts/ci/xbe-boot.sh
+ 11 10 target/debug/h2 run disc
+ 12 11 /usr/bin/clang a.c`, map[int]bool{10: true})
+	if got.playing || got.outside != 0 {
+		t.Fatal(got)
+	}
 }
 
 func TestLimitsAndNestedCargo(t *testing.T) {
