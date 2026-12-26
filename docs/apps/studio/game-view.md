@@ -680,7 +680,7 @@ also waits for Play to receive edits.
 | Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest. The note is a solid card over the World (`controls::empty_card`), so the marks under it never show through its text |
 | The game cannot start | The empty World shows the reason and **Restart game** (`Play::retry_rest`) |
 | The level falls back to the game's menu | The game is alive: the World says `The level didn't load` with **Reload level** (`Play::reload_world`, which ends that game and its link and starts the level again) and **Stop** |
-| The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |
+| The game exits | started again once, at rest, after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
 | **Play** with no Spartan | the first row: Walk here at the camera's position |
 | **Edit** (P, the bar's Edit button, `game.mode {mode: "edit"}`) | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Play** (P again) mounts it from the same tick with the same Spartan; Shift+Alt+P or Shift+click is Spartan to camera, a Walk here that replaces him ([editor-play.md](editor-play.md), "Edit and Play") |
@@ -736,16 +736,18 @@ An own game that exits without Studio ending it (`Play::child_exited`,
 
 ```
 exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
-  at rest, not restarted yet ─> started again after 2 s (restarts = 1)
-  at rest, restarted already  ─> stop: the reason and Restart game
-  playing (simulation mounted) ─> stop: the reason and Restart game
+  at rest or played, not restarted yet ─> at rest again after 2 s (restarts = 1)
+  restarted already                    ─> stop: the reason and Restart game
+  a start for Play, its level not up   ─> stop: the reason and Restart game
 ```
 
 | Part | What |
 |---|---|
 | The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines. A crash report found later adds `the game's crash report: <path>` |
-| The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, then the crash with its log, its crash report and **Restart game** |
-| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count |
+| The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, `The last game stopped: <reason>` on the new start until its picture shows (`recovery.after`), then, when that one ends too, the crash with its log, its crash report and **Restart game** |
+| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count. A game that was played comes back at rest, not in Play. A film, a stage and a package preview are not started again |
+| Another level | an exit belongs to its level (`Play::exited_on`): while another level loads the old one's game is not started, and the next level's first start waits for nothing and owes its own restart |
+| A stop meanwhile | `game.stop` and the screen's **Stop** call off a restart that is due and a start still being prepared, with no process to end yet (`LinkView::start_due`) |
 | The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
 | The game's log | everything the game printed, in `<data>/logs/preview/<unix>-<pid>-<n>.log` (`launch::log_file`: when this Studio first started a game, its pid, and the launch's number), beside the `logs/play` of a windowed `h2 play`. It stays after Studio closes. The newest 20 are kept (`launch::LOGS_KEPT`, pruned at each start). The crash screen and `game.status` (`exited.log`, `recovery.log`, `world.run.log`) name the path |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |

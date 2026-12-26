@@ -466,25 +466,197 @@ fn an_exit_at_rest_keeps_the_draft_restarts_once_then_stops() {
     assert_eq!(app.pairing.requests, [Request::StartAtRest]);
 }
 
-/// A game that exits while it is played (simulation mounted) is not
-/// started again: the reason stays with **Restart**.
+/// An own game of `document`'s that ended with code 101, in `state`.
+fn exits(play: &mut Play, app: &mut App, document: &str, state: PlayState, held: bool, now: Instant) {
+    play.own_game = Some((document.into(), true));
+    play.own_document = Some(document.into());
+    app.pairing.play_state = state;
+    app.pairing.held = held;
+    play.child_exited(app, exit::Exited::new(Some(101), None, "", None), now);
+}
+
+/// A game that exits while it is played comes back once, at rest and not
+/// in Play, with why the last one ended on the World until the new one
+/// shows. A second exit in a row waits for **Restart game**.
 #[test]
-fn an_exit_while_playing_is_not_restarted() {
+fn an_exit_while_playing_comes_back_at_rest_once() {
     let t = super::testing::Temp::new("play-exit");
     let mut app = super::tests::editor(&t);
     let mut play = Play::default();
     app.pairing.live_world = true;
-    app.pairing.play_state = PlayState::Playing;
-    app.pairing.held = false;
-    play.own_game = Some(("example".into(), true));
-    play.child_exited(&mut app, exit::Exited::new(Some(101), None, "", None), Instant::now());
-    assert!(!play.restarting());
-    assert_eq!(app.pairing.restarts, 0);
+    app.pairing.requests.clear();
+    let now = Instant::now();
+    play.reload_why = Some(("placements".into(), now));
+    exits(&mut play, &mut app, "example", PlayState::Playing, false, now);
+    assert!(play.restarting() && app.pairing.start_failure.is_none());
+    assert_eq!(app.pairing.play_state, PlayState::Idle);
+    assert!(play.reload_why.is_none(), "the start after it is no reload");
+    play.publish(&mut app);
+    assert_eq!(app.pairing.recovery.name(), "restarting");
+    assert_eq!(app.pairing.recovery.reason().as_deref(), Some("The game exited with code 101"));
+    play.drive_rest(&mut app, now + exit::BACKOFF);
+    assert_eq!(app.pairing.requests, [Request::StartAtRest], "at rest, not Play");
+    app.pairing.requests.clear();
+
+    // On its way: the reason is still there.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.recovery.name(), "starting");
+    assert_eq!(app.pairing.recovery.json()["after"], "The game exited with code 101");
+    play.stop_game(&mut app);
+
+    exits(&mut play, &mut app, "example", PlayState::Playing, false, now + exit::BACKOFF * 2);
+    assert!(!play.restarting(), "a second exit stops");
     assert_eq!(
         app.pairing.start_failure.as_deref(),
         Some("The live view closed before it showed example. The game exited with code 101")
     );
     assert_eq!(app.pairing.exited.as_ref().and_then(|e| e.code), Some(101));
+    play.drive_rest(&mut app, now + exit::BACKOFF * 10);
+    assert!(app.pairing.requests.is_empty());
+}
+
+/// A game at rest whose level is up is `Playing` and held: it is at rest,
+/// and its exit is one of a game at rest.
+#[test]
+fn a_game_at_rest_that_was_up_restarts_too() {
+    let t = super::testing::Temp::new("rest-up-exit");
+    let mut app = super::tests::editor(&t);
+    let mut play = Play::default();
+    app.pairing.live_world = true;
+    exits(&mut play, &mut app, "example", PlayState::Playing, true, Instant::now());
+    assert!(play.restarting());
+    assert_eq!(app.pairing.restarts, 1);
+}
+
+/// A start for Play that dies before its level, and a game of no document
+/// (a film, a stage), start nothing on their own: the reason stays.
+#[test]
+fn a_start_for_play_that_dies_on_its_way_waits_for_restart() {
+    let t = super::testing::Temp::new("play-boot-exit");
+    let mut app = super::tests::editor(&t);
+    let mut play = Play::default();
+    app.pairing.live_world = true;
+    exits(&mut play, &mut app, "example", PlayState::Booting, false, Instant::now());
+    assert!(!play.restarting() && app.pairing.start_failure.is_some());
+
+    play.own_game = Some(("film".into(), true));
+    app.pairing.play_state = PlayState::Playing;
+    play.child_exited(&mut app, exit::Exited::new(Some(1), None, "", None), Instant::now());
+    assert!(!play.restarting());
+}
+
+/// An app over a folder of `maps`, the first one open, the next ones
+/// opening on the worker.
+fn folder(t: &super::testing::Temp, maps: &[&str]) -> App {
+    for map in maps {
+        t.map(map);
+    }
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.loads.background = true;
+    app.dispatch(crate::app::Action::OpenSource(t.0.clone()));
+    app.dispatch(crate::app::Action::SelectMap(maps[0].into()));
+    app.wait_loads();
+    assert_eq!(app.session.map_name(), Some(maps[0]));
+    app.pairing.live_world = true;
+    app.pairing.requests.clear();
+    app
+}
+
+/// The old level's game exits while another level loads, and a third one is
+/// opened before that landed: no game of an old level is started, and the
+/// last one's starts at once, with none of the exit's wait, count or reason.
+#[test]
+fn an_exit_during_a_map_switch_is_not_the_next_levels() {
+    let t = super::testing::Temp::new("switch-exit");
+    let mut app = folder(&t, &["alpha", "beta", "gamma"]);
+    let mut play = Play::default();
+    let now = Instant::now();
+    exits(&mut play, &mut app, "alpha", PlayState::Warm, true, now);
+    app.dispatch(crate::app::Action::SelectMap("beta".into()));
+    play.drive_rest(&mut app, now + exit::BACKOFF);
+    assert!(app.pairing.requests.is_empty(), "alpha's game would only be ended");
+    app.dispatch(crate::app::Action::SelectMap("gamma".into()));
+    play.drive_rest(&mut app, now + exit::BACKOFF);
+    assert!(app.pairing.requests.is_empty());
+
+    app.wait_loads();
+    assert_eq!(app.session.map_name(), Some("gamma"));
+    play.drive_rest(&mut app, now);
+    assert_eq!(app.pairing.requests, [Request::StartAtRest], "no backoff of alpha's");
+    assert_eq!(play.rest_tried.as_deref(), Some("gamma"));
+    assert!(app.pairing.exited.is_none() && app.pairing.start_failure.is_none());
+    assert_eq!(app.pairing.restarts, 0, "its own restart is still owed");
+}
+
+/// The level that was loading does not open: the exited game's restart,
+/// which waited for it, goes on.
+#[test]
+fn a_switch_that_is_cancelled_gives_the_old_level_its_restart() {
+    let t = super::testing::Temp::new("switch-cancel");
+    let mut app = folder(&t, &["alpha", "beta"]);
+    let mut play = Play::default();
+    let now = Instant::now();
+    exits(&mut play, &mut app, "alpha", PlayState::Warm, true, now);
+    app.dispatch(crate::app::Action::SelectMap("beta".into()));
+    app.cancel_load();
+    app.wait_loads();
+    assert_eq!(app.session.map_name(), Some("alpha"));
+    play.drive_rest(&mut app, now + exit::BACKOFF);
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+}
+
+/// A Stop taken in the same frame as the automatic start it is meant to
+/// stop wins, in either order.
+#[test]
+fn a_stop_beside_an_automatic_start_wins() {
+    for stop_first in [true, false] {
+        let t = super::testing::Temp::new(if stop_first { "stop-start" } else { "start-stop" });
+        let mut app = super::tests::editor(&t);
+        let mut play = Play::default();
+        app.pairing.live_world = true;
+        app.pairing.requests.clear();
+        play.drive_rest(&mut app, Instant::now());
+        assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+        app.pairing.requests.insert(usize::from(!stop_first), Request::EndGame);
+        play.take_requests(&mut app, Instant::now());
+        assert!(app.pairing.run.is_stopped(Some("example")));
+        assert!(play.rest_copy.is_none() && play.child.is_none(), "nothing is on its way");
+        play.drive_rest(&mut app, Instant::now());
+        assert!(app.pairing.requests.is_empty(), "stopped until Restart");
+    }
+}
+
+/// `game.stop` while the level's game is only being prepared, or waits to
+/// be started again after an exit: there is no process to end yet, and the
+/// start is called off.
+#[test]
+fn game_stop_calls_off_a_start_that_has_no_process_yet() {
+    for after_an_exit in [false, true] {
+        let t = super::testing::Temp::new(if after_an_exit { "stop-restart-due" } else { "stop-preparing" });
+        let mut app = super::tests::editor(&t);
+        let mut play = Play::default();
+        app.pairing.live_world = true;
+        app.pairing.requests.clear();
+        let now = Instant::now();
+        if after_an_exit {
+            exits(&mut play, &mut app, "example", PlayState::Playing, true, now);
+        } else {
+            play.drive_rest(&mut app, now);
+            play.take_requests(&mut app, now);
+            assert!(play.rest_copy.is_some(), "its play copy is being written");
+        }
+        play.publish(&mut app);
+        let answer = crate::api::Api::new().call(&mut app, studio_proto::method::GAME_STOP, json!({})).unwrap();
+        assert_eq!(answer["requested"], true);
+        play.take_requests(&mut app, now);
+        assert!(play.rest_copy.is_none() && !play.restarting() && play.child.is_none());
+        play.drive_rest(&mut app, now + exit::BACKOFF);
+        assert!(app.pairing.requests.is_empty(), "nothing starts after it");
+        play.publish(&mut app);
+        assert_eq!(app.pairing.recovery.name(), "stopped");
+    }
 }
 
 /// A level that fell back to the game's menu leaves the game alive and

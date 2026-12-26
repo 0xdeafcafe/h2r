@@ -276,15 +276,23 @@ impl Play {
         }
         if let Some(first) = restart.failed.clone() {
             let why = format!("{first} The game from before the build did not start either: {why}");
-            return self.end_restart(app, End::StartFailed, Some(why), Running::None, None);
+            return self.none_started(app, why);
         }
         restart.failed = Some(why.clone());
         if app.rebuild.go_back() {
             app.error(format!("Rebuild: the new game did not start: {why}"));
             self.start_again(app, now);
         } else {
-            self.end_restart(app, End::StartFailed, Some(why), Running::None, None);
+            self.none_started(app, why);
         }
+    }
+
+    /// Neither game starts: nothing is tried again until **Restart game**.
+    fn none_started(&mut self, app: &mut App, why: String) {
+        self.rest_due = None;
+        self.rest_tried = app.session.map_name().map(str::to_owned);
+        app.pairing.start_failure = Some(why.clone());
+        self.end_restart(app, End::StartFailed, Some(why), Running::None, None);
     }
 
     fn end_restart(&mut self, app: &mut App, end: End, why: Option<String>, game: Running, after: Option<PathBuf>) {

@@ -403,6 +403,9 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
         Recovery::None => {}
         Recovery::Starting(st) => {
             starting(ui, st, compact);
+            if let Some(after) = &st.after {
+                why(ui, &format!("The last game stopped: {after}"), compact, width);
+            }
             if let Some(line) = s.busy {
                 why(ui, line, compact, width);
             }
@@ -933,7 +936,7 @@ mod tests {
         assert_eq!(primary(&Recovery::Stopped, Phase::Stopped).map(|o| o.label), Some("Start live view"));
         let due = Recovery::Restarting { why: "x".into(), restarts: 1, max: 1, backoff: Default::default(), due_in: Default::default() };
         assert_eq!(primary(&due, Phase::RetryDue).map(|o| o.label), Some("Restart now"));
-        let start = Recovery::Starting(Starting { level: "a".into(), step: Step::Connect, elapsed: Default::default(), slow: None, load: None, reload: None });
+        let start = Recovery::Starting(Starting { level: "a".into(), step: Step::Connect, elapsed: Default::default(), slow: None, load: None, reload: None, after: None });
         assert_eq!(primary(&start, Phase::Starting), None);
         assert!(alternatives(Phase::Exited, true).is_empty());
     }
@@ -1201,7 +1204,7 @@ mod tests {
 
     #[test]
     fn a_reload_is_titled_by_what_it_is_for() {
-        let mut s = Starting { level: "ascension".into(), step: Step::Load, elapsed: Default::default(), slow: None, load: None, reload: None };
+        let mut s = Starting { level: "ascension".into(), step: Step::Load, elapsed: Default::default(), slow: None, load: None, reload: None, after: None };
         assert_eq!(starting_title(&s), "Starting the live view of ascension");
         s.reload = Some("sound scenery placements".into());
         assert_eq!(starting_title(&s), "Reloading because you changed sound scenery placements\u{2026}");
@@ -1225,6 +1228,7 @@ mod tests {
             slow: None,
             load: Some("loading 45%".into()),
             reload: Some("sound scenery placements".into()),
+            after: None,
         });
         let busy = rec::Busy {
             method: "map.reload".into(),
