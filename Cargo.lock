@@ -9638,6 +9638,7 @@ dependencies = [
  "frame-scene",
  "game-markers",
  "gfx",
+ "hostfs",
  "level-geo",
  "level-light",
  "map",
