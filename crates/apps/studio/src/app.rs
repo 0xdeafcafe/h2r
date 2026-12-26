@@ -169,6 +169,7 @@ pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub(crate) mod art_reads;
 pub mod material;
 pub mod shader_edit;
 pub mod shader_override;
@@ -1161,6 +1162,8 @@ pub struct App {
     pub(crate) effect_clip: Option<::effect_edit::Clip>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// Pictures and models the art screens are waiting for.
+    pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1483,6 +1486,7 @@ impl App {
             tag_run: None,
             effect_clip: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),

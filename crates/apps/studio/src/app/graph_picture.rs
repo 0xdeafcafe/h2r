@@ -21,6 +21,7 @@ use shader_edit::graph::{
 };
 use wgpu::util::DeviceExt;
 
+use super::tag_browse::AnyMap;
 use super::{App, tag_api};
 
 /// The game's textures are drawn as they are held, with no sRGB step.
@@ -991,8 +992,7 @@ impl App {
             let (map, files) = open.as_mut().map_err(|e| e.clone())?;
             let id = tag_api::find_tag(self.shown_tags(), &format!("bitm:{path}"))
                 .ok_or_else(|| format!("this map has no picture {path}"))?;
-            native_render::load::decode_first(map, files, id)
-                .ok_or_else(|| format!("{path} did not decode"))
+            read_image(map, files, id).ok_or_else(|| format!("{path} did not decode"))
         };
         paths.iter().map(|p| (p.clone(), read(p))).collect()
     }
@@ -1001,25 +1001,43 @@ impl App {
     pub(crate) fn graph_mesh(&self, object: TagId) -> Result<Mesh, String> {
         let mut map = self.open_shown_map_edited()?;
         let mut files = self.shown_raw_files()?;
-        let ctx = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
-        let piece = preview::object(&mut map, &ctx, &mut files, object, None)?;
-        let mut mesh = Mesh::of(&piece);
-        if mesh.indices.is_empty() {
-            return Err("its model has no triangles".into());
-        }
-        let rows = preview::parts(&mut map, &mut files, piece.mode).unwrap_or_default();
-        for m in mesh.parts.iter().map(|p| p.material) {
-            if mesh.shaders.iter().all(|(known, _)| *known != m) {
-                let shader = rows
-                    .iter()
-                    .find(|r| r.material == m)
-                    .and_then(|r| r.shader_name.clone());
-                mesh.shaders.push((m, shader));
-            }
-        }
-        mesh.shaders.sort_by_key(|(m, _)| *m);
-        Ok(mesh)
+        read_mesh(&mut map, &mut files, object)
     }
+}
+
+/// The first image of bitmap `id`, as the game decodes it.
+pub(crate) fn read_image(
+    map: &mut AnyMap,
+    files: &mut assets::ResourceFiles,
+    id: TagId,
+) -> Option<Image> {
+    native_render::load::decode_first(map, files, id)
+}
+
+/// The model of `object` as a shape, with the shaders it has now.
+pub(crate) fn read_mesh(
+    map: &mut AnyMap,
+    files: &mut assets::ResourceFiles,
+    object: TagId,
+) -> Result<Mesh, String> {
+    let ctx = tags::object::Context::read(map).map_err(|e| e.to_string())?;
+    let piece = preview::object(map, &ctx, files, object, None)?;
+    let mut mesh = Mesh::of(&piece);
+    if mesh.indices.is_empty() {
+        return Err("its model has no triangles".into());
+    }
+    let rows = preview::parts(map, files, piece.mode).unwrap_or_default();
+    for m in mesh.parts.iter().map(|p| p.material) {
+        if mesh.shaders.iter().all(|(known, _)| *known != m) {
+            let shader = rows
+                .iter()
+                .find(|r| r.material == m)
+                .and_then(|r| r.shader_name.clone());
+            mesh.shaders.push((m, shader));
+        }
+    }
+    mesh.shaders.sort_by_key(|(m, _)| *m);
+    Ok(mesh)
 }
 
 #[cfg(test)]
