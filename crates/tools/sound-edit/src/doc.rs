@@ -158,6 +158,14 @@ pub struct SoundDoc {
     /// adding a new one; the build refuses a `tag` the map lacks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replace: bool,
+    /// At its loudest up to the first, silent past the second, world units;
+    /// what the sound or its class has when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<[f64; 2]>,
+    /// How much lower and higher it may play each time, cents; what the
+    /// sound has when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch_cents: Option<[i16; 2]>,
     /// The source WAV's mouth, as a permutation's `mouth`.
     #[serde(default, skip_serializing_if = "Mouth::is_none")]
     pub mouth: Mouth,
@@ -180,6 +188,8 @@ impl SoundDoc {
 
     /// Every permutation's settings, and no file twice.
     pub fn check(&self) -> Result<(), String> {
+        self.distance.map_or(Ok(()), crate::target::check_distance)?;
+        self.pitch_cents.map_or(Ok(()), crate::target::check_pitch)?;
         for (i, p) in self.permutations.iter().enumerate() {
             p.check().map_err(|e| format!("permutation {i}: {e}"))?;
             if self.permutations[..i].iter().any(|q| q.file == p.file) {

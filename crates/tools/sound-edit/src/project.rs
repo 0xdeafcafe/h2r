@@ -4,6 +4,7 @@
 //! are a [`Pool`](crate::pool::Pool)'s.
 //!
 //! Times are whole frames at the project's rate, from its start.
+mod change;
 mod history;
 mod ops;
 mod snap;
@@ -17,7 +18,9 @@ use crate::edit::MAX_GAIN_DB;
 use crate::envelope::{Envelope, Fade};
 use crate::fx::Chain;
 use crate::pool::Pool;
+use crate::target::Target;
 
+pub use change::{Change, On};
 pub use history::History;
 pub use ops::{Clipboard, Edge, Ripple, Selection};
 pub use snap::{Grid, Snap};
@@ -261,6 +264,9 @@ pub struct Project {
     pub gain_db: f64,
     #[serde(default, skip_serializing_if = "Envelope::is_empty")]
     pub volume: Envelope,
+    /// The game's sound it is made for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Target>,
     /// The next id a track, clip or mark gets.
     next_id: u64,
 }
@@ -277,6 +283,7 @@ impl Project {
             effects: Chain::default(),
             gain_db: 0.0,
             volume: Envelope::default(),
+            target: None,
             next_id: 1,
         }
     }
@@ -362,6 +369,7 @@ impl Project {
         level(self.gain_db, 0.0)?;
         self.volume.check()?;
         self.effects.check().map_err(|e| format!("the mix: {e}"))?;
+        self.target.as_ref().map_or(Ok(()), Target::check)?;
         for range in self.noise_samples() {
             let frames = self.sources.get(&range.source).map(|s| s.frames);
             let end = range.from.checked_add(range.len);

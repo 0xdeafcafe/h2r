@@ -89,8 +89,11 @@ of a waveform or one column of a spectrogram.
 | Follow a drag or a knob | `History::amend(name, \|p\| ...)`: part of the last step of that name |
 | Undo, redo | `History::undo`, `History::redo` |
 | Cut, copy, paste, delete | `Project::cut`, `copy`, `paste`, `delete` with a `Selection` and a `Ripple` |
+| Change a stretch or some clips | `Project::change(&on, change)`: volume, fades, level, pitch, length, reverse. `On::Range` cuts the clips at the stretch's edges first |
+| Take out, copy what is picked | `Project::take_out(&on, ripple)`, `copy_on(&on)` |
+| Say where the finished sound goes | `project.target`: the sound, the take, its class, distances and pitch |
 | Split, trim, move | `split`, `split_tracks`, `trim`, `trim_to`, `move_clips` |
-| Crossfade | `crossfade(left, right, frames, shape)` |
+| Crossfade | `crossfade(left, right, frames, shape)`, or `fade_across(&on, frames, shape)` for every pair that meets there |
 | Snap a drag | `Snap::at` for a point, `Snap::clip` for a clip |
 | Avoid a click at a cut | `Audio::zero_crossing` |
 | Gain, pan, mute, solo, fades | the fields of `clip_mut(id)` and `track_mut(id)` |

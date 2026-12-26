@@ -832,9 +832,12 @@ package
   `start_ms` and `end_ms` in the sidecar. FLAC decodes with
   `sound_edit::flac` (ours, RFC 9639: 16-bit or narrower, one or two
   channels).
-- The other permutations are the map's audio, decoded as for play, with
+- The other permutations stay as an earlier replacement in the package left
+  them. Without one they are the map's audio, decoded as for play, with
   their gain and skip fraction. A codec stream needs the source's
   executable.
+- Another sound of the same leaf name in the package gets the folder
+  `<leaf>-2`, so neither writes over the other.
 - A voiced permutation keeps its mouth curve. A replaced voiced one gets
   a new curve at its new length from `sound_edit::lipsync::auto`.
 - The `sound` builder (`workspace::sound`, `replace: true`) writes every
@@ -842,7 +845,8 @@ package
   It encodes them as Xbox ADPCM at one rate and channel count (the rate
   the highest part's rate converts to, stereo when any part is), which the
   engine's own path decodes. It keeps the tag's datum, flags, class, playback row and
-  scale. A sound another package already overrides, or a path the map
+  scale, except what the sidecar's `class:`, `distance:` and `pitch_cents:`
+  say. A sound another package already overrides, or a path the map
   does not have, is refused by name.
 - A sound with more than one pitch range is refused: the builder writes
   one range.
