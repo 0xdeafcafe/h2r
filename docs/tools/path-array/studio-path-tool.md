@@ -64,7 +64,7 @@ A placed path is a set of entries in the scenario's own placement blocks (scener
 
 ### Where the recipes are kept
 
-The recipes are JSON, written when the map that holds their pieces is written.
+The recipes are JSON, written when the map that holds their pieces is written. They are the ones the level had when the save began (`App::paths_now`), as the map is, so a path changed during the write is unsaved in both.
 
 | Map | File |
 |---|---|

@@ -3207,13 +3207,14 @@ impl App {
     #[cfg(test)]
     pub(crate) fn save_map_package(&mut self, form: &scenario_edit::PackageForm) {
         self.push_bitmap_changes();
+        let paths = self.paths_now();
         let r = self.session.save_package(form);
         if self.session_result(r).is_some() {
-            self.package_saved();
+            self.package_saved(&paths);
         }
     }
 
-    fn package_saved(&mut self) {
+    fn package_saved(&mut self, paths: &path_tool::Recipes) {
         self.saved_path = None;
         self.refresh_packages();
         let dir = self
@@ -3226,7 +3227,7 @@ impl App {
             .any(|e| e.key() == dir)
             .then(|| dir.to_owned());
         let file = self.paths_file_in(&self.session.maps_dir().join(dir));
-        self.paths_saved(&file);
+        self.paths_saved(&file, paths);
     }
 
     fn map_output_refusal(path: &Path) -> Option<String> {

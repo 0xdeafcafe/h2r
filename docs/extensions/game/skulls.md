@@ -175,9 +175,11 @@ opens and as a campaign starts.
 - **Co-op.** The host's set decides the skulls for everyone, through the
   host's advertised list. The dials go with it over Live, in the
   session's `campaign.skull_strengths` (thousandths, left out when they are
-  the constants), and every console plays them as the session says them:
-  the host too, so a set picked after the lobby was advertised waits for
-  the next one and the log says so (`coop_live::Lobby::start_strengths`).
+  the constants), and every console plays them as the session says them,
+  the host too (`coop_live::Lobby::start_strengths`). A set or a skull
+  picked with the lobby open is advertised again within 2 seconds
+  (`coop_live::Lobby::sync_retail`). A start sooner than that plays the
+  strengths already said, and the log says so.
   System Link offers no co-op campaign; the developer's probe there
   (`H2_COOP_PROBE`) plays the constants and the log says that.
 

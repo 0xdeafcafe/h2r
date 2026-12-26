@@ -125,6 +125,36 @@ fn a_save_that_fails_leaves_the_edits_and_the_held_action_asks() {
 }
 
 #[test]
+fn a_save_writes_the_recipes_of_the_paths_it_wrote() {
+    let t = Temp::new("paths");
+    let out = t.0.join("out.map");
+    let mut app = app(&t);
+    // Two pieces in the room the two placed weapons leave: nothing grows.
+    app.dispatch(Action::DeleteEntry(BlockKind::Weapons, 0));
+    app.dispatch(Action::DeleteEntry(BlockKind::Weapons, 0));
+    let (piece, spec) = app.path_piece(BlockKind::Weapons, 0).unwrap();
+    let recipe = path_array::PathRecipe {
+        points: [[0.0; 3], [3.0, 0.0, 0.0]].map(path_array::ControlPoint::corner).into(),
+        pieces: vec![spec],
+        spacing: path_array::Spacing::Count { count: 2 },
+        ..Default::default()
+    };
+    app.path_add(Some("fence"), path_tool::PathDoc { recipe, pieces: vec![piece] }).unwrap();
+    app.dispatch(Action::SaveMapAs(out.clone()));
+    assert!(app.saves.busy());
+    app.path_remove("fence").unwrap();
+    app.wait_loads();
+    assert!(app.session.is_dirty(), "removing it is not saved");
+
+    let mut again = App::new();
+    again.set_data_root(t.0.join("data"));
+    again.dispatch(Action::OpenSource(out));
+    again.paths_follow();
+    let placed: Vec<_> = again.path_tool.placed().iter().map(|p| (p.id.as_str(), p.entries.len())).collect();
+    assert_eq!(placed, [("fence", 2)]);
+}
+
+#[test]
 fn an_export_is_a_copy_and_an_inline_caller_has_its_file_at_once() {
     let t = Temp::new("inline");
     let (own, copy) = (t.0.join("own.map"), t.0.join("copy.map"));

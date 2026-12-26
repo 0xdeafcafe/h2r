@@ -640,10 +640,9 @@ struct Inner {
     session: Option<coop_probe::Session>,
     #[serde(skip)]
     live_network: bool,
-    /// How strong the host last advertised its skulls; `Some(None)` as
-    /// usual, `None` before it advertised.
+    /// The skulls the host last advertised; `None` before it advertised.
     #[serde(skip)]
-    strengths: Option<Option<SkullStrengths>>,
+    said: Option<Said>,
     /// Friends invited from the screen, by gamertag, oldest first.
     invited: Vec<String>,
     /// The friends screen's rows, as of its opening.
@@ -666,6 +665,15 @@ struct Inner {
     /// saying why: its host's level is of a campaign not installed here.
     #[serde(skip)]
     refused: Option<(String, String)>,
+}
+
+/// The host's skulls as an advertisement carries them.
+#[derive(Clone, Debug, PartialEq)]
+struct Said {
+    /// Engine indices, then ours.
+    skulls: Vec<u8>,
+    /// How strong ours are; `None` as usual.
+    strengths: Option<SkullStrengths>,
 }
 
 /// What the HLE does for the lobby; a trait so tests run without one.
@@ -820,18 +828,24 @@ impl Lobby {
         let i = self.lock();
         match &i.role {
             Role::Guest(g) => Some(g.campaign.skull_strengths),
-            Role::Host if i.live_network => i.strengths,
+            Role::Host if i.live_network => i.said.as_ref().map(|s| s.strengths),
             Role::Host | Role::Idle => None,
         }
     }
-    /// Advertises the co-op campaign with the host's skulls, and keeps the
-    /// strengths it said for the start.
-    fn advertise(&self, live: &dyn Live) {
+    /// The host's skulls as its profiles have them now.
+    fn skulls_now(&self) -> Said {
         let profiles = self.lock().profiles.clone();
         let skulls = (self.host_skulls)(&profiles);
-        let campaign = self.campaign();
-        self.lock().strengths = campaign.as_ref().map(|c| c.skull_strengths);
-        live.set_coop(campaign, (!skulls.is_empty()).then_some(skulls));
+        let strengths = self.host_strengths.lock().unwrap_or_else(|e| e.into_inner());
+        Said { skulls, strengths: strengths.as_ref().and_then(|f| f(&profiles)) }
+    }
+    /// Advertises the co-op campaign with the host's skulls, and keeps what
+    /// it said of them for the start.
+    fn advertise(&self, live: &dyn Live) {
+        let said = self.skulls_now();
+        let campaign = self.campaign().map(|c| Campaign { skull_strengths: said.strengths, ..c });
+        self.lock().said = campaign.is_some().then(|| said.clone());
+        live.set_coop(campaign, (!said.skulls.is_empty()).then_some(said.skulls));
     }
     /// The fingerprint of an imported level on this console: the store's
     /// build identity of its content, so the same level built from the same
@@ -1477,9 +1491,9 @@ impl Lobby {
     }
     /// The retail lobby as the host's session holds it (the pinger, no
     /// guest memory held): the level and difficulty the lobby's own screens
-    /// chose, advertised to Live when they change. The level is the one
-    /// whose campaign and map ids the session holds; None while the lobby
-    /// is not a campaign.
+    /// chose, advertised to Live when they change, or when the host's skulls
+    /// do. The level is the one whose campaign and map ids the session
+    /// holds; None while the lobby is not a campaign.
     pub fn sync_retail(&self) {
         if list_ui() {
             return;
@@ -1504,6 +1518,15 @@ impl Lobby {
         };
         let key = (s.campaign, s.map, s.difficulty);
         if self.lock().advertised == Some(key) {
+            // The guests play the skulls the session says, so a skull or a
+            // skull set picked since is said too.
+            let said = self.lock().said.clone();
+            if let (Some(live), Some(said)) = (&self.live, said)
+                && said != self.skulls_now()
+            {
+                logging::info!(target: "coop_live", "the host's skulls changed; advertised again");
+                self.advertise(live.as_ref());
+            }
             return;
         }
         let found = self

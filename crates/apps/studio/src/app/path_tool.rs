@@ -487,7 +487,10 @@ impl App {
             Some(id) => {
                 let p = t.placed.iter().find(|p| p.id == id).ok_or_else(|| format!("no path {id:?} on this level"))?;
                 let doc = t.revisions[p.revision].doc.clone();
-                if t.id.is_none() && !t.doc.recipe.points.is_empty() {
+                // An undone path's curve comes back with Redo: it does not
+                // take the place of a drawing already set aside.
+                let undone = t.was.is_some() && t.draft.is_some();
+                if t.id.is_none() && !t.doc.recipe.points.is_empty() && !undone {
                     t.draft = Some(std::mem::take(&mut t.doc));
                 }
                 doc
@@ -924,16 +927,10 @@ impl App {
         dir.join("sources").join(self.session.map_name().unwrap_or("map")).join(FILE)
     }
 
-    /// Write the recipes to `file`, once the placements they made are
-    /// saved. With no path and no file there is nothing to write.
-    pub fn paths_saved(&mut self, file: &Path) {
+    /// The recipes of the paths the level has now. A save takes them with
+    /// the map it writes: both are of the same moment.
+    pub fn paths_now(&mut self) -> Recipes {
         self.paths_follow();
-        if self.path_tool.placed.is_empty() && !file.exists() {
-            return;
-        }
-        if self.path_tool.unread.as_deref() == Some(file) {
-            return self.error(format!("the paths are not saved: {} did not read, so it is left as it is", file.display()));
-        }
         let paths = self
             .path_tool
             .placed
@@ -943,7 +940,19 @@ impl App {
                 Stored { id: p.id.clone(), recipe: doc.recipe.clone(), pieces: doc.pieces.iter().map(|p| self.path_stored(p)).collect() }
             })
             .collect();
-        let written = serde_json::to_string_pretty(&StoredPaths { paths }).map_err(|e| e.to_string()).and_then(|text| {
+        Recipes { stored: StoredPaths { paths }, unread: self.path_tool.unread.clone() }
+    }
+
+    /// Write `recipes` to `file`, once the placements they made are saved.
+    /// With no path and no file there is nothing to write.
+    pub fn paths_saved(&mut self, file: &Path, recipes: &Recipes) {
+        if recipes.stored.paths.is_empty() && !file.exists() {
+            return;
+        }
+        if recipes.unread.as_deref() == Some(file) {
+            return self.error(format!("the paths are not saved: {} did not read, so it is left as it is", file.display()));
+        }
+        let written = serde_json::to_string_pretty(&recipes.stored).map_err(|e| e.to_string()).and_then(|text| {
             if let Some(dir) = file.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
@@ -1039,6 +1048,14 @@ impl App {
 /// The recipe file beside the map file `map`: `<name>.paths.json`.
 pub fn paths_file_beside(map: &Path) -> PathBuf {
     map.with_extension(FILE)
+}
+
+/// A level's recipes, taken when its save began ([`App::paths_now`]).
+#[derive(Clone, Debug)]
+pub struct Recipes {
+    stored: StoredPaths,
+    /// The recipe file that did not read when the level opened.
+    unread: Option<PathBuf>,
 }
 
 /// The recipe file: what a saved map's paths were made from.
