@@ -8,7 +8,11 @@ The Textures tool's canvas in `h2studio`: an RGBA8 image in shared tiles, a brus
 
 ## Layout
 
-- `src/canvas.rs`: `Canvas`, tiles of 256 pixels as `Arc`s, rectangle read and write, `changed_tiles` by pointer.
+- `src/tiles.rs`: the tiles of 256 pixels as `Arc`s, rectangle read and write, changed tiles by pointer.
+- `src/canvas.rs`: `Canvas`, RGBA8 in those tiles.
+- `src/document.rs`: `Document`, the picture made of layers (`Node`: pixels, a group or an adjustment), its composite, its layer edits and its undo steps, which share every tile an edit did not write.
+- `src/blend.rs`: `BlendMode`, the 25 layer modes of Photoshop CS4, and the composite of a pixel.
+- `src/adjustment.rs`: `Adjustment`, the adjustment layers (levels, curves, hue and saturation, brightness and contrast, colour balance, invert), and `Curve`.
 - `src/bitmap.rs`: `Bitmap` (layers per image face or slice, undo, stroke in progress, dirty log), `BitmapOp`, `Applied`, `LayerId`.
 - `src/brush.rs`: `Brush`, `stamp`, `stamp_with` (a stamp whose colour comes from a sampler: the clone stamp), `Stroke` (spacing carried across calls), `paint`.
 - `src/fill.rs`: `fill_rect` and `flood` by tolerance, limited to a selection.
@@ -20,7 +24,7 @@ The Textures tool's canvas in `h2studio`: an RGBA8 image in shared tiles, a brus
 
 ## Tests
 
-`cargo xtask test -p bitmap-edit`. All synthetic: stamp, line, clone, fill, channel copy and turn pixels; an undo snapshot sharing the tiles a stroke did not touch; the dirty log; resampling and PNG round trips; ops through JSON.
+`cargo xtask test -p bitmap-edit`. All synthetic: stamp, line, clone, fill, channel copy and turn pixels; an undo snapshot sharing the tiles a stroke did not touch; the dirty log; resampling and PNG round trips; every blend mode against its formula, groups, adjustment layers and the tiles an undo step holds; ops through JSON.
 
 ## Docs
 

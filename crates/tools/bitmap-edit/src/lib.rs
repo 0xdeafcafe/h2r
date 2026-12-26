@@ -1,6 +1,7 @@
-//! The Textures tool's canvas of h2studio (docs/tools/mesh-edit/modeling.md,
-//! "Texture editing"). It knows nothing of Halo formats: `studio`
-//! decodes a bitmap's images into [`Canvas`]es, performs [`BitmapOp`]s on
+//! The picture document and the canvas of h2studio
+//! (docs/tools/mesh-edit/modeling.md, "Texture editing").
+//! It knows nothing of Halo formats: `studio` decodes a bitmap's images into
+//! [`Canvas`]es, performs [`BitmapOp`]s on
 //! a [`Bitmap`] and (a later slice) encodes the changed tiles back.
 //!
 //! # The model
@@ -35,28 +36,46 @@
 //!   as [`Applied`] with the tiles they overlap. The live preview uploads
 //!   those rectangles, and the encoder (a later slice) re-encodes only
 //!   those tiles' blocks and their mips.
+//! - The **document** ([`Document`]) is a picture made of layers: pixels,
+//!   groups and adjustments with an opacity and a [`BlendMode`], over the
+//!   same shared tiles. A layer of it is a [`Node`], known by its
+//!   [`NodeId`]; a [`Layer`] is an image of a bitmap tag.
 //! - **Colour** is sRGB bytes with straight alpha; brush blends and
-//!   resampling are done in linear light.
+//!   resampling are done in linear light. A document blends its layers in
+//!   the encoded values, as Photoshop CS4 does.
+//!
+//! No files, no threads, no clock and no native library: the crate builds
+//! for `wasm32-unknown-unknown`, and the same edits make the same pixels in
+//! every run.
 
 mod adjust;
+mod adjustment;
 mod bitmap;
+mod blend;
 mod brush;
 mod canvas;
 mod color;
+mod document;
 mod error;
 mod fill;
 mod png_io;
 mod rect;
 mod resample;
 mod select;
+mod tiles;
 mod transform;
 mod view;
 
 pub use adjust::{Adjust, MAX_RADIUS, apply as apply_adjust, box_blur};
+pub use adjustment::{Adjustment, Curve, Level, MAX_CURVE_POINTS, Prepared, Spline};
 pub use bitmap::{Applied, Bitmap, BitmapOp, Dirty, Layer, LayerId, UNDO_LIMIT, paint_canvas};
+pub use blend::{BlendMode, composite as composite_pixel};
 pub use brush::{Brush, Stroke, paint, stamp, stamp_with};
 pub use canvas::{Canvas, MAX_SIZE, TILE, check_size};
 pub use color::{Channels, blend, replace, to_linear, to_srgb};
+pub use document::{
+    Change, Content, Document, Group, HISTORY_LIMIT, Node, NodeId, Place, StepKind,
+};
 pub use error::Error;
 pub use fill::{fill_rect, flood};
 pub use png_io::{decode_png, encode_png};
