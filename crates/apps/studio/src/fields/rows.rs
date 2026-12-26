@@ -8,8 +8,9 @@ use dear_imgui_rs::{Key, MouseButton, WindowHoveredFlags};
 use tags::registry::{Field, Kind, Layout};
 
 use super::cursor::Place;
-use super::{Compare, Cx, EMPTY_FOLD, Element, Row, RowAt, Selected, empty_list, form, picker, row, view_as};
+use super::{Compare, Cx, EMPTY_FOLD, Element, Row, RowAt, Selected, empty_list, form, level, picker, row, view_as};
 use crate::app::interact::{ClipAction, PasteTo, Source};
+use crate::app::level_values::Reach;
 use crate::app::{Action, TagAction, tag_api};
 use crate::play::LinkTone;
 use crate::play::tag_sync::Effect;
@@ -335,13 +336,13 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// How the row's value stands: a tag kept for one level changes only
-    /// there.
+    /// How the row's value stands: the open level's own, changed
+    /// everywhere, or the game's.
     pub(super) fn change(&self, r: &Row) -> Change {
-        match (r.edited || r.saved_edited, self.st.level_only) {
-            (false, _) => Change::None,
-            (true, true) => Change::Level,
-            (true, false) => Change::Everywhere,
+        match (self.st.level.own(&r.path), r.edited || r.saved_edited) {
+            (Some(_), _) => Change::Level,
+            (None, true) => Change::Everywhere,
+            (None, false) => Change::None,
         }
     }
 
@@ -445,16 +446,23 @@ impl Cx<'_, '_> {
         }
         let change = self.change(r);
         let disc = self.beside_disc(r);
-        let was = match change {
-            Change::None => String::new(),
+        let own = self.st.level.own(&r.path).cloned();
+        let was = match (change, &own) {
+            (Change::None, _) => String::new(),
+            (_, Some(own)) => own.everywhere.clone(),
             _ => row::baseline(self.doc, self.tag, r.address - r.field.offset, r.field, disc).unwrap_or_else(|| "none".into()),
         };
         let mut hit = RowHit::default();
-        let fixed = r.read_only.or((!plain(r)).then_some("Its entries are put back one at a time"));
+        let fixed = r
+            .read_only
+            .or(own.as_ref().and_then(|o| o.why.as_deref()))
+            .or((!plain(r)).then_some("Its entries are put back one at a time"));
         let words = Property { id: &r.path, tip: Tip::new(&r.label, ""), change, was: &was, note: &numbers_note(r.field), value: "", selected: false, off: fixed };
         ui.set_cursor_screen_pos([x, row.control_y]);
         words.trail(ui, (right - x).max(0.0), &mut hit);
-        if hit.reset {
+        if hit.reset && own.is_some() {
+            self.st.level.ask(self.tag, &r.path, level::Ask::Clear);
+        } else if hit.reset {
             self.reset_row(r, disc);
         }
         crate::ui::kit::touch::end_at(ui, [row.x, end[1].max(row.control_y + size::FORM_ROW)]);
@@ -633,6 +641,9 @@ impl Cx<'_, '_> {
                 self.reset_row(r, disc);
             }
         }
+        if self.form && plain(r) {
+            self.reach_rows(r);
+        }
         // A run of numbers' other views, and its math popover.
         if let Kind::Float { count, .. } = f.kind
             && view_as::eligible(count as usize)
@@ -650,6 +661,30 @@ impl Cx<'_, '_> {
         if MenuRow::new("show-bytes", "Show in Bytes").does("Shows the field in the Bytes tab").icon(Icon::Console).show(ui) {
             self.select(at, layout, r);
             self.st.open_bytes.set(true);
+        }
+    }
+
+    /// Whose the value is, everywhere's or the open level's, to move it
+    /// from one to the other.
+    fn reach_rows(&mut self, r: &Row) {
+        let ui = self.ui;
+        let Some(name) = self.st.level.name.clone() else { return };
+        let own = self.st.level.own(&r.path).cloned();
+        let changed = self.change(r) != Change::None;
+        let why = r
+            .read_only
+            .or(own.as_ref().and_then(|o| o.why.as_deref()))
+            .or((!changed).then_some("It has the game's own value: change it first"));
+        menu::rule(ui);
+        menu::group(ui, "The value is for");
+        for (id, words, does, to) in [
+            ("value-everywhere", "Everywhere".to_owned(), "Every level that has the tag gets this value", Reach::Everywhere),
+            ("value-level", format!("Only {name}"), "The other levels keep the value they have", Reach::Level),
+        ] {
+            let on = changed && own.is_some() == (to == Reach::Level);
+            if MenuRow::new(id, &words).does(does).radio(on).off(why).show(ui) && !on {
+                self.st.level.ask(self.tag, &r.path, level::Ask::Move(to));
+            }
         }
     }
 
