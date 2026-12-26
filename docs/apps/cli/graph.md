@@ -396,3 +396,18 @@ The `storage` and `capacity` columns describe existing storage. Unknown
 values stay blank. A field's `pointee` identifies the referenced record
 while the field retains its original byte width. The tables make no
 changes to game memory, allocation or object identity.
+
+Run `scripts/port-plan/tables/blockers.sh PRIVATE_DIRECTORY` from a clean
+checkout to inventory the migration. `sites.tsv` records category, path,
+line and evidence. `totals.tsv` and `crates.tsv` give matches and distinct
+files. The all count includes every tracked Rust line under crates naming
+`GuestMemory`. Outside excludes runtime and recompiler. Production further
+restricts to source paths and skips common test modules and comments.
+
+Read and write counts cover direct same-line method calls on the first
+explicit guest-memory parameter. Candidates are scalar calls at a literal,
+constant or base plus fixed offset. The five layout categories flag files
+in known subsystems with guest type or mapping references. This lexical
+screen can miss aliases, wrappers and multiline calls or count shadowed
+names. Each candidate still needs a matching owner, all its readers and
+writers migrated together, and replay evidence for identity and order.
