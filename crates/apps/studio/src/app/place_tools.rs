@@ -25,6 +25,7 @@ use super::place_bring::Thing;
 use super::tag_api;
 use super::tag_doc::{TagAction, TagWrite};
 use crate::viewport::brush::{self, Brush, Keep, Pool};
+use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::launch::{self, Axis, Clearance, Launch};
 use crate::viewport::scatter::{self, Amount, Point, Region, Scatter, Spec};
 
@@ -118,6 +119,12 @@ impl ScatterTool {
     pub fn spec(&self) -> Spec {
         let amount = if self.by_density { Amount::Density(self.density) } else { Amount::Count(self.count) };
         Spec { amount, ..self.spec }
+    }
+
+    /// The preview as last made, without making it ([`DeskMut::scatter_preview`]
+    /// does): what the world marks read.
+    pub fn preview_made(&self) -> Option<&Scatter> {
+        self.preview.as_ref().map(|(_, s)| s)
     }
 }
 
@@ -239,19 +246,42 @@ pub struct LauncherWritten {
     pub warning: Option<String>,
 }
 
-impl App {
+impl Desk<'_> {
     /// The other placements' positions, which a scatter keeps clear of.
     fn placement_points(&self) -> Vec<Vec3> {
         self.session.markers().iter().map(|m| m.position).collect()
     }
 
     /// The points a scatter makes over `region` on the open level.
-    pub fn scatter_points(&self, spec: &Spec, region: &Region) -> Scatter {
+    pub(crate) fn scatter_points(&self, spec: &Spec, region: &Region) -> Scatter {
         scatter::scatter(spec, region, self.session.world().0, &self.placement_points())
     }
 
+    /// Solve a launch from a launcher at `position` facing `yaw` to
+    /// `target` (apex over the higher end, `None` the default) and check
+    /// the arc against the level.
+    pub(crate) fn launcher_plan(
+        &self,
+        position: Vec3,
+        yaw: f32,
+        target: Vec3,
+        apex: Option<f32>,
+        axis: Axis,
+        gravity: f32,
+    ) -> Result<LauncherPlan, String> {
+        let world = self.session.world().0;
+        let from = launch::launch_point(world, position);
+        let launch = launch::solve(from, target, apex, gravity)?;
+        let path = launch::path(&launch);
+        let clearance = launch::clearance(&path, world, target);
+        let ypr = launch::aim(launch.dir, axis, yaw);
+        Ok(LauncherPlan { launch, path, clearance, axis, ypr })
+    }
+}
+
+impl DeskMut<'_> {
     /// The Scatter section's preview, made again when its inputs change.
-    pub fn scatter_preview(&mut self) -> Option<&Scatter> {
+    pub(crate) fn scatter_preview(&mut self) -> Option<&Scatter> {
         let tool = &self.place_tools.scatter;
         let region = tool.region.clone()?;
         let key = PreviewKey {
@@ -261,18 +291,14 @@ impl App {
             placements: self.session.placement_rev(),
         };
         if self.place_tools.scatter.preview.as_ref().is_none_or(|(k, _)| *k != key) {
-            let points = self.scatter_points(&key.spec, &key.region);
+            let points = self.read().scatter_points(&key.spec, &key.region);
             self.place_tools.scatter.preview = Some((key, points));
         }
         self.place_tools.scatter.preview.as_ref().map(|(_, s)| s)
     }
+}
 
-    /// The preview as last made, without making it ([`Self::scatter_preview`]
-    /// does): what the world marks read.
-    pub fn scatter_preview_made(&self) -> Option<&Scatter> {
-        self.place_tools.scatter.preview.as_ref().map(|(_, s)| s)
-    }
-
+impl App {
     /// Trigger volume `index`'s box as a scatter area.
     pub fn scatter_volume(&self, index: usize) -> Result<Region, String> {
         let volumes = self.session.volumes().ok_or("the map's trigger volumes did not read")?;
@@ -579,27 +605,6 @@ impl App {
             phantoms,
             shared,
         })
-    }
-
-    /// Solve a launch from a launcher at `position` facing `yaw` to
-    /// `target` (apex over the higher end, `None` the default) and check
-    /// the arc against the level.
-    pub fn launcher_plan(
-        &self,
-        position: Vec3,
-        yaw: f32,
-        target: Vec3,
-        apex: Option<f32>,
-        axis: Axis,
-        gravity: f32,
-    ) -> Result<LauncherPlan, String> {
-        let world = self.session.world().0;
-        let from = launch::launch_point(world, position);
-        let launch = launch::solve(from, target, apex, gravity)?;
-        let path = launch::path(&launch);
-        let clearance = launch::clearance(&path, world, target);
-        let ypr = launch::aim(launch.dir, axis, yaw);
-        Ok(LauncherPlan { launch, path, clearance, axis, ypr })
     }
 
     /// Write `plan` into the launcher: its turn (one scenario undo step)

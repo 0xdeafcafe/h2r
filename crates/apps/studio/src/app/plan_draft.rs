@@ -35,6 +35,7 @@ use sha2::{Digest, Sha256};
 use studio_proto::code;
 
 use super::App;
+use super::blockout_plan::Plans;
 use super::review::Target;
 use crate::api::err;
 
@@ -411,6 +412,67 @@ fn invalid(e: impl Into<String>) -> RpcError {
     err(code::INVALID_PARAMS, e)
 }
 
+impl Plans {
+    /// The draft of `map`, the package the block-out follows: `id` when
+    /// given (it must be this package's), else the package's own, made when
+    /// it has none.
+    pub fn draft_index(&mut self, map: Option<&str>, id: Option<u64>) -> Result<usize, RpcError> {
+        let map = map.ok_or_else(|| err(code::NO_DOCUMENT, "no block-out document is open"))?;
+        if let Some(id) = id {
+            let i = self
+                .drafts
+                .iter()
+                .position(|d| d.id == id)
+                .ok_or_else(|| invalid(format!("no draft {id} (plan.draft makes one)")))?;
+            if self.drafts[i].map != map {
+                return Err(refused(format!("draft {id} is {}'s; the block-out open is {map}", self.drafts[i].map)));
+            }
+            return Ok(i);
+        }
+        if let Some(i) = self.drafts.iter().position(|d| d.map == map) {
+            return Ok(i);
+        }
+        self.next_draft += 1;
+        let d = Draft::new(self.next_draft, map);
+        self.drafts.push(d);
+        Ok(self.drafts.len() - 1)
+    }
+
+    /// Draft `id`, whatever its package.
+    pub fn draft(&self, id: u64) -> Option<&Draft> {
+        self.drafts.iter().find(|d| d.id == id)
+    }
+
+    /// The draft of `map`, if it has one.
+    pub fn draft_of(&self, map: &str) -> Option<&Draft> {
+        self.drafts.iter().find(|d| d.map == map)
+    }
+
+    /// Stages `plan` as draft `index`'s marks. An edit by `by`. The plan
+    /// must be for the draft's package.
+    pub fn draft_set(&mut self, index: usize, plan: Plan, by: Lineage) -> Result<(), RpcError> {
+        let d = &mut self.drafts[index];
+        if plan.map != d.map {
+            return Err(invalid(format!("plan: its map is {:?}; the draft is {}'s", plan.map, d.map)));
+        }
+        d.stage(plan);
+        d.edited(by);
+        self.show = true;
+        Ok(())
+    }
+
+    /// One step of draft `index`'s marks back (`undo`) or forward: an edit
+    /// by `by`. Whether there was one.
+    pub fn draft_step(&mut self, index: usize, undo: bool, by: Lineage) -> bool {
+        let d = &mut self.drafts[index];
+        if !d.step(undo) {
+            return false;
+        }
+        d.edited(by);
+        true
+    }
+}
+
 // The App's side.
 
 impl App {
@@ -419,39 +481,9 @@ impl App {
         self.data_root().join("workspace").join("plan").join(map)
     }
 
-    /// The followed package's draft: `id` when given (it must be this
-    /// package's), else the package's own, made when it has none.
+    /// [`Plans::draft_index`] of the package the open block-out is.
     pub fn plan_draft_index(&mut self, id: Option<u64>) -> Result<usize, RpcError> {
-        let map = self.blockout.map().ok_or_else(|| err(code::NO_DOCUMENT, "no block-out document is open"))?.to_owned();
-        if let Some(id) = id {
-            let i = self
-                .plan
-                .drafts
-                .iter()
-                .position(|d| d.id == id)
-                .ok_or_else(|| invalid(format!("no draft {id} (plan.draft makes one)")))?;
-            if self.plan.drafts[i].map != map {
-                return Err(refused(format!("draft {id} is {}'s; the block-out open is {map}", self.plan.drafts[i].map)));
-            }
-            return Ok(i);
-        }
-        if let Some(i) = self.plan.drafts.iter().position(|d| d.map == map) {
-            return Ok(i);
-        }
-        self.plan.next_draft += 1;
-        let d = Draft::new(self.plan.next_draft, &map);
-        self.plan.drafts.push(d);
-        Ok(self.plan.drafts.len() - 1)
-    }
-
-    /// Draft `id`, whatever its package.
-    pub fn plan_draft(&self, id: u64) -> Option<&Draft> {
-        self.plan.drafts.iter().find(|d| d.id == id)
-    }
-
-    /// The draft of `map`, if it has one.
-    pub fn plan_draft_of(&self, map: &str) -> Option<&Draft> {
-        self.plan.drafts.iter().find(|d| d.map == map)
+        self.plan.draft_index(self.blockout.map(), id)
     }
 
     /// Sets draft `index`'s underlay: the picture at `image` (or, without
@@ -500,30 +532,6 @@ impl App {
         Ok(())
     }
 
-    /// Stages `plan` as draft `index`'s marks. An edit by `by`. The plan
-    /// must be for the draft's package.
-    pub fn plan_draft_set(&mut self, index: usize, plan: Plan, by: Lineage) -> Result<(), RpcError> {
-        let d = &mut self.plan.drafts[index];
-        if plan.map != d.map {
-            return Err(invalid(format!("plan: its map is {:?}; the draft is {}'s", plan.map, d.map)));
-        }
-        d.stage(plan);
-        d.edited(by);
-        self.plan.show = true;
-        Ok(())
-    }
-
-    /// One step of draft `index`'s marks back (`undo`) or forward: an edit
-    /// by `by`. Whether there was one.
-    pub fn plan_draft_step(&mut self, index: usize, undo: bool, by: Lineage) -> bool {
-        let d = &mut self.plan.drafts[index];
-        if !d.step(undo) {
-            return false;
-        }
-        d.edited(by);
-        true
-    }
-
     /// Draws draft `index`'s gridded sheet every `grid` world units and
     /// stages it: what an agent reads.
     pub fn plan_sheet(&mut self, index: usize, grid: f64) -> Result<Value, RpcError> {
@@ -557,7 +565,7 @@ impl App {
     pub fn plan_read_target(&self, target: Option<&Value>) -> Result<Target, String> {
         let t = target.ok_or("target is required: {draft, digest?}")?;
         let id = t.get("draft").and_then(Value::as_u64).ok_or("target: draft is the draft's id (plan.draft answers it)")?;
-        let d = self.plan_draft(id).ok_or_else(|| format!("target: no draft {id}"))?;
+        let d = self.plan.draft(id).ok_or_else(|| format!("target: no draft {id}"))?;
         let digest = d.digest();
         if let Some(given) = t.get("digest").and_then(Value::as_str)
             && given != digest

@@ -16,7 +16,7 @@ use crate::viewport::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView};
 fn key(app: &mut App, view: &mut ViewportView, command: ToolKey) {
     let target = app.modeling.session.active.expect("a target in edit mode");
     let mut actions = Vec::new();
-    view.mesh_command(app, target, command, &mut actions);
+    view.mesh_command(&app.desk(), target, command, &mut actions);
     for action in actions {
         app.stage_dispatch(action);
     }

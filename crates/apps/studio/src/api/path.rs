@@ -89,7 +89,7 @@ impl Provider for PathApi {
             _ => return None,
         };
         Some(super::scenario::open(app).map(|_| ()).and_then(|()| {
-            app.paths_follow();
+            app.desk_mut().paths_follow();
             // The palettes a piece's `tag` is looked up in.
             app.sync_tags();
             run(app, &p)
@@ -107,7 +107,7 @@ fn refused(why: impl Into<String>) -> Failed {
 
 /// Forge mode refuses a write before what it asks for is read.
 fn writes(app: &App) -> Result<(), Failed> {
-    app.path_off().map_or(Ok(()), |why| Err(refused(why)))
+    app.desk().path_off().map_or(Ok(()), |why| Err(refused(why)))
 }
 
 // What a call gives.
@@ -186,7 +186,7 @@ fn doc_over(app: &App, p: &P, mut base: PathDoc) -> Result<PathDoc, Failed> {
             if item.like.is_some() {
                 return Err(invalid(format!("{name}.like: a path repeats palette items, not copies of an entry")));
             }
-            let (piece, mut spec) = app.path_piece(item.block, item.palette.unwrap_or(0)).map_err(|why| invalid(format!("{name}: {why}")))?;
+            let (piece, mut spec) = app.desk().path_piece(item.block, item.palette.unwrap_or(0)).map_err(|why| invalid(format!("{name}: {why}")))?;
             if let Some(length) = v.get("length") {
                 spec.length = length.as_f64().ok_or_else(|| invalid(format!("{name}.length: expected a number, not {length}")))?;
             }
@@ -210,7 +210,7 @@ fn placed<'a>(app: &'a App, id: &str) -> Result<&'a Placed, Failed> {
 
 fn pieces_json(app: &App, doc: &PathDoc) -> Value {
     let one = |(piece, spec): (&Piece, &path_array::PieceSpec)| {
-        let tag = app.path_piece_tag(piece).and_then(|id| app.session.scenario()?.tags.get(&id)?.name.clone());
+        let tag = app.desk().path_piece_tag(piece).and_then(|id| app.session.scenario()?.tags.get(&id)?.name.clone());
         json!({"block": super::params::block_name(piece.block), "palette": piece.palette, "tag": tag, "length": spec.length})
     };
     doc.pieces.iter().zip(&doc.recipe.pieces).map(one).collect()
@@ -234,7 +234,8 @@ fn paths_json(app: &App) -> Value {
 }
 
 fn state(app: &mut App) -> Value {
-    let preview = app.path_preview();
+    app.desk_mut().path_preview();
+    let preview = app.path_tool.preview_made();
     let layout = preview.and_then(|p| p.layout.as_ref().ok());
     let (count, length) = (layout.map(|l| l.placements.len()), layout.map(|l| l.length));
     let off = preview.and_then(Preview::off).map(str::to_owned);
@@ -258,23 +259,23 @@ fn state(app: &mut App) -> Value {
 fn tool(app: &mut App, p: &P) -> Reply {
     if p.has("on") {
         let on = p.bool("on")?;
-        app.path_set_tool(on).map_err(refused)?;
+        app.desk_mut().path_set_tool(on).map_err(refused)?;
     }
     if let Some(id) = p.opt_str("select")? {
         if !id.is_empty() {
             placed(app, id)?;
         }
-        app.path_select((!id.is_empty()).then_some(id)).map_err(refused)?;
+        app.desk_mut().path_select((!id.is_empty()).then_some(id)).map_err(refused)?;
     }
     if p.has("through") || p.has("recipe") || p.has("pieces") {
         writes(app)?;
         let doc = doc_over(app, p, app.path_tool.doc.clone())?;
         if let Some(id) = app.path_tool.id.clone() {
             doc.layout().map_err(invalid)?;
-            app.path_set(&id, doc).map_err(refused)?;
+            app.desk_mut().path_set(&id, doc).map_err(refused)?;
         } else {
             app.path_tool.doc = doc;
-            app.path_touch();
+            app.path_tool.touch();
         }
         let n = app.path_tool.doc.recipe.points.len();
         app.path_tool.point = app.path_tool.point.filter(|i| *i < n);
@@ -304,7 +305,7 @@ fn preview(app: &mut App, p: &P) -> Reply {
         }
         None => Default::default(),
     };
-    let shown = app.path_preview_of(doc_over(app, p, base)?, &old);
+    let shown = app.desk().path_preview_of(doc_over(app, p, base)?, &old);
     let off = shown.off().map(str::to_owned);
     let layout = shown.layout.as_ref().map_err(|why| invalid(why.clone()))?;
     let placements: Vec<Value> = shown
@@ -343,7 +344,7 @@ fn add(app: &mut App, p: &P) -> Reply {
     }
     let doc = doc_over(app, p, PathDoc::default())?;
     doc.layout().map_err(invalid)?;
-    let id = app.path_add(id, doc).map_err(refused)?;
+    let id = app.desk_mut().path_add(id, doc).map_err(refused)?;
     Ok(path_json(app, placed(app, &id)?))
 }
 
@@ -353,7 +354,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     let base = app.path_tool.doc_of(placed(app, id)?).clone();
     let doc = doc_over(app, p, base)?;
     doc.layout().map_err(invalid)?;
-    app.path_set(id, doc).map_err(refused)?;
+    app.desk_mut().path_set(id, doc).map_err(refused)?;
     Ok(path_json(app, placed(app, id)?))
 }
 
@@ -361,7 +362,7 @@ fn remove(app: &mut App, p: &P) -> Reply {
     writes(app)?;
     let id = p.str("id")?;
     placed(app, id)?;
-    Ok(json!({"removed": app.path_remove(id).map_err(refused)?}))
+    Ok(json!({"removed": app.desk_mut().path_remove(id).map_err(refused)?}))
 }
 
 fn bake(app: &mut App, p: &P) -> Reply {

@@ -236,7 +236,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     app.place_tools.scatter = tool;
     let item = app.place_tools.scatter.item;
     let refusal = app.scatter_item_refusal(&item);
-    let (points, short) = match app.scatter_preview() {
+    let (points, short) = match app.desk_mut().scatter_preview() {
         Some(s) => (s.points.clone(), s.short()),
         None => (Vec::new(), None),
     };
@@ -365,7 +365,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
         ui.text_disabled("No target yet");
         return;
     };
-    let plan = app.launcher_plan(info.position, info.ypr[0], target, tool.apex, tool.axis, launch::GRAVITY);
+    let plan = app.desk().launcher_plan(info.position, info.ypr[0], target, tool.apex, tool.axis, launch::GRAVITY);
     match &plan {
         Ok(plan) => {
             let l = &plan.launch;

@@ -582,6 +582,7 @@ fn launcher_call(app: &mut App, p: &P) -> Reply {
     }
     let info = app.launcher_info(block, index).map_err(refused)?;
     let plan = app
+        .desk()
         .launcher_plan(info.position, info.ypr[0], target, apex, axis, gravity)
         .map_err(refused)?;
     let mut out = launch_json(&info, &plan);
