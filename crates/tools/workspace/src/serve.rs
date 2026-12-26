@@ -4,6 +4,7 @@
 //! [`crate::map_variants`] to the game, then calls [`rewrite`] with its
 //! kit inputs. Only native boot has a data root for installed packages,
 //! the map cache and store levels.
+use hostfs::PathExt;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -26,10 +27,10 @@ pub fn strict(set: &GameSet) -> BTreeSet<String> {
 const PREVIEW_MAP: &str = "studio-package-map";
 
 pub fn mark_preview_map(dir: &Path, stem: &str) -> std::io::Result<()> {
-    if !valid_preview_stem(stem) || !dir.join(format!("{stem}.map")).is_file() {
+    if !valid_preview_stem(stem) || !dir.join(format!("{stem}.map")).fs_is_file() {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected a built preview map"));
     }
-    std::fs::write(dir.join(PREVIEW_MAP), stem)
+    hostfs::write(dir.join(PREVIEW_MAP), stem)
 }
 
 fn valid_preview_stem(stem: &str) -> bool {
@@ -61,12 +62,12 @@ impl StorePreview {
     pub fn write(&self, dir: &Path) -> std::io::Result<()> {
         self.validate()?;
         use std::io::Write;
-        let mut file = std::fs::File::create_new(dir.join(Self::FILE))?;
+        let mut file = hostfs::File::create_new(dir.join(Self::FILE))?;
         file.write_all(&serde_json::to_vec(self)?)
     }
 
     pub fn read(dir: &Path) -> std::io::Result<Option<Self>> {
-        let bytes = match std::fs::read(dir.join(Self::FILE)) {
+        let bytes = match hostfs::read(dir.join(Self::FILE)) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             other => other?,
         };
@@ -81,11 +82,11 @@ pub(crate) fn preview_map(dir: &Path) -> Option<String> {
         return Some(preview.stem.to_ascii_lowercase());
     }
     let path = dir.join(PREVIEW_MAP);
-    if std::fs::metadata(&path).ok()?.len() >= 256 {
+    if hostfs::metadata(&path).ok()?.len() >= 256 {
         return None;
     }
-    let stem = std::fs::read_to_string(path).ok()?;
-    (valid_preview_stem(&stem) && dir.join(format!("{stem}.map")).is_file())
+    let stem = hostfs::read_to_string(path).ok()?;
+    (valid_preview_stem(&stem) && dir.join(format!("{stem}.map")).fs_is_file())
         .then(|| stem.to_ascii_lowercase())
 }
 

@@ -34,7 +34,7 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// replaces them. None with nothing beside it.
 pub fn unread_map_variants(path: &Path) -> Option<String> {
     // With no file they are for one that is gone.
-    let bytes = std::fs::read(path).unwrap_or_default();
+    let bytes = hostfs::read(path).unwrap_or_default();
     let table = match read_beside(path, &bytes) {
         Ok(table) => table,
         Err(why) => return Some(why),
@@ -310,7 +310,7 @@ impl HopperSession {
     /// returns the form it was in, and why those map variants were left out
     /// when they do not go with the file.
     pub fn open_path(&mut self, path: &Path) -> Result<(Format, Option<String>)> {
-        let bytes = std::fs::read(path)?;
+        let bytes = hostfs::read(path)?;
         self.open_bytes(&bytes, Some(path.to_owned()))?;
         let left_out = read_beside(path, &bytes)
             .and_then(|table| self.adopt_map_variants(&table))
@@ -452,7 +452,7 @@ impl HopperSession {
     pub fn save_to(&mut self, path: &Path) -> Result<usize> {
         let file = self.build()?;
         let bytes = write_file(&file, self.format().expect("built"))?;
-        std::fs::write(path, &bytes)?;
+        hostfs::write(path, &bytes)?;
         self.save_map_variants(path, &bytes)?;
         self.mark_saved(path, file);
         Ok(bytes.len())

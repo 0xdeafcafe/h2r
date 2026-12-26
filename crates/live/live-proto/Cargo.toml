@@ -13,6 +13,8 @@ live-floor-bench = []
 # MapId and the map package manifest (docs/formats/content/maps.md §5).
 content-hash.workspace = true
 content.workspace = true
+# The hopper file's map variants, kept beside it: std::fs, or the page's files.
+hostfs.workspace = true
 # The start gate's census (docs/formats/rules/rules-start-gate.md): a map's labelled
 # placements and tags, which `MapCensusSet` carries.
 rules.workspace = true

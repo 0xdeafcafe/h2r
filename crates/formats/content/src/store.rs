@@ -8,8 +8,8 @@
 //! files first, then its manifest by rename, which is the commit point,
 //! then loses the files the old manifest named and the new one does not.
 //! `active.toml` is rewritten by rename, keeping its other entries.
+use hostfs::{File, PathExt};
 use std::{
-    fs::File,
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -132,10 +132,10 @@ pub fn write_package(
             ))));
         }
     }
-    std::fs::create_dir_all(maps)?;
+    hostfs::create_dir_all(maps)?;
     let target = maps.join(dir);
     let text = manifest.to_toml();
-    if target.exists() {
+    if target.fs_exists() {
         if !replace {
             return Err(StoreError::Exists(target));
         }
@@ -144,26 +144,26 @@ pub fn write_package(
     static NEXT_PACKAGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT_PACKAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = maps.join(format!(".{dir}.{}.{n}.new", timeline::process_id()));
-    std::fs::create_dir(&tmp)?;
+    hostfs::create_dir(&tmp)?;
     let result = (|| {
         for (name, bytes) in files {
             write_synced(&tmp.join(name), bytes)?;
         }
         write_synced(&tmp.join(MANIFEST_FILE), text.as_bytes())?;
         manifest.validate_in(&tmp)?;
-        std::fs::rename(&tmp, &target)?;
+        hostfs::rename(&tmp, &target)?;
         Ok(target.clone())
     })();
     match result {
         Ok(dir) => Ok(dir),
         Err(e) => {
-            let _ = std::fs::remove_dir_all(&tmp);
+            let _ = hostfs::remove_dir_all(&tmp);
             // Another writer renamed its package into `target` between the
             // check above and our rename (a rename onto a directory that
             // holds files is ENOTEMPTY). What is there now is the package
             // of that writer: updated in place when replacing, refused
             // otherwise, as if it had been there at the check.
-            if target.exists() {
+            if target.fs_exists() {
                 if !replace {
                     return Err(StoreError::Exists(target));
                 }
@@ -175,7 +175,7 @@ pub fn write_package(
 }
 
 fn replace_in(target: &Path, text: &str, files: &[(&str, &[u8])]) -> Result<PathBuf, StoreError> {
-    let old: Option<Manifest> = std::fs::read_to_string(target.join(MANIFEST_FILE))
+    let old: Option<Manifest> = hostfs::read_to_string(target.join(MANIFEST_FILE))
         .ok()
         .and_then(|t| Manifest::from_toml(&t).ok());
     for (name, bytes) in files {
@@ -191,7 +191,7 @@ fn replace_in(target: &Path, text: &str, files: &[(&str, &[u8])]) -> Result<Path
             if !keep.contains(&f.as_str())
                 && let Ok(rel) = relative(f)
             {
-                let _ = std::fs::remove_file(target.join(rel));
+                let _ = hostfs::remove_file(target.join(rel));
             }
         }
     }
@@ -200,7 +200,7 @@ fn replace_in(target: &Path, text: &str, files: &[(&str, &[u8])]) -> Result<Path
 
 fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        hostfs::create_dir_all(parent)?;
     }
     let mut f = File::create(path)?;
     f.write_all(bytes)?;
@@ -231,7 +231,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn read_active(maps: &Path) -> io::Result<toml::Table> {
-    match std::fs::read_to_string(maps.join(ACTIVE_FILE)) {
+    match hostfs::read_to_string(maps.join(ACTIVE_FILE)) {
         Ok(t) => toml::from_str(&t).map_err(io::Error::other),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(toml::Table::new()),
         Err(e) => Err(e),
@@ -270,7 +270,7 @@ pub fn set_active(maps: &Path, map: &str, dir: Option<&str>) -> Result<(), Store
     if let Some(d) = dir {
         table.insert(map.to_ascii_lowercase(), toml::Value::String(d.to_owned()));
     }
-    std::fs::create_dir_all(maps)?;
+    hostfs::create_dir_all(maps)?;
     let text = toml::to_string(&table).map_err(io::Error::other)?;
     write_atomic(&maps.join(ACTIVE_FILE), text.as_bytes())?;
     Ok(())

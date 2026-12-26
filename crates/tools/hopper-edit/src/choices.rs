@@ -195,7 +195,7 @@ impl Choices {
     /// Reads a `.h2variant` file and adds it to [`Choices::files`]
     /// (replacing an earlier load of the same path); returns it.
     pub fn load_file(&mut self, path: &Path) -> Result<&Choice, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = hostfs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (v, _) = portable::import(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let choice = Choice::new(Origin::File(path.to_owned()), v);
         let at = match self.files.iter().position(|c| c.origin == choice.origin) {
