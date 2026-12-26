@@ -14,7 +14,8 @@
 //!  the frame's AfterLights slot, as the game's ViewSlot::Late
 //! ```
 use super::*;
-use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagPose};
+use scene_extract::layout::sky_rows::{self, Matrix, TagPose};
+pub use scene_extract::layout::sky_rows::SkyConstants;
 pub use map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
 pub use engine::sim_objects::functions::library::{BodyEmblem, HostEmblem};
@@ -502,6 +503,53 @@ pub fn shadow_sample(light: Option<&engine::render::level_light::ObjectLight>) -
     let len = dir[0].hypot(dir[1]).hypot(dir[2]);
     let strength = word(0x1c)?;
     (len.is_finite() && len > 0.0 && strength.is_finite()).then(|| (dir.map(|x| -x / len), strength))
+}
+
+/// The light an object standing on a level takes, with no game to sample
+/// it: `floor`'s, a colour and the way toward it as the lightmap under the
+/// object has them (`NativeLoad::level_light`), else `sun`'s, the sky's own
+/// sun. `None` with neither.
+///
+/// The key comes from the floor's way, at least 15 degrees up, or from
+/// above and to one side with none; a way from below is taken as one from
+/// above. The rest is the colour from everywhere, a little more from above.
+/// The strengths go as the square root of the light: the floor's texel is
+/// what reaches the ground, darker than what reaches a standing object by a
+/// wall or under an overhang.
+pub fn floor_light(floor: Option<([f32; 3], [f32; 3])>, sun: Option<([f32; 3], [f32; 3])>) -> Option<ObjectLight> {
+    const UP: [f32; 3] = [0.0, 0.0, 1.0];
+    let (light, mut way) = floor.or(sun)?;
+    if way.iter().all(|v| v.abs() < 1e-3)
+        && let Some((_, toward)) = sun
+    {
+        way = toward;
+    }
+    let peak = light.iter().copied().fold(0.0f32, f32::max).max(1e-3);
+    let colour = light.map(|c| (c / peak).clamp(0.0, 1.0));
+    let root = peak.sqrt();
+    let length = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt();
+    let (yaw, pitch) = if length > 1e-3 {
+        let d = way.map(|v| v / length * if way[2] < 0.0 { -1.0 } else { 1.0 });
+        ((-d[0]).atan2(d[1]), d[2].clamp(-1.0, 1.0).asin().max(15f32.to_radians()))
+    } else {
+        (300f32.to_radians(), 55f32.to_radians())
+    };
+    let toward = [-yaw.sin() * pitch.cos(), yaw.cos() * pitch.cos(), pitch.sin()];
+    // In the record's units: a light alone draws the base map whole at 0.5.
+    let key = colour.map(|c| c * (root * 0.6).clamp(0.0, 2.0) * 0.25);
+    let around = (root * 0.7).clamp(0.2, 2.0) * 0.5;
+    let above = colour.map(|c| c * around * 0.2);
+    let brightness = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    // The record's first light is the brighter one.
+    let ((primary, from), (secondary, second)) =
+        if brightness(above) > brightness(key) { ((above, UP), (key, toward)) } else { ((key, toward), (above, UP)) };
+    Some(ObjectLight {
+        ambient: colour.map(|c| c * around * 0.8),
+        primary,
+        primary_direction: from.map(|c| -c),
+        secondary,
+        secondary_direction: second.map(|c| -c),
+    })
 }
 
 /// A placement as a root of the shadow list: at rest under its placement
@@ -1610,6 +1658,27 @@ mod tests {
         assert_eq!(v(0x48), [0.125; 3]);
         assert_eq!([0x28, 0x2c].map(|o| f32::from_bits(l.word(o))), [1.0, 1.0]);
         assert_eq!(l.colour_count(), 0);
+    }
+
+    /// An object is lit from the way its floor is, else by the sky's sun,
+    /// and by nothing with neither.
+    #[test]
+    fn an_object_takes_its_floors_light_or_the_suns() {
+        let sun = ([0.8, 0.5, 0.2], [0.6, 0.0, 0.8]);
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        let lit = floor_light(None, Some(sun)).unwrap();
+        assert!(near(lit.primary_direction, [-0.6, 0.0, -0.8]), "{:?}", lit.primary_direction);
+        assert!(lit.ambient[0] > lit.ambient[2] && lit.ambient[2] > 0.0);
+        // The floor's colour, and the sun's way where the floor has none.
+        let floor = floor_light(Some(([0.1, 0.4, 0.1], [0.0; 3])), Some(sun)).unwrap();
+        assert!(floor.ambient[1] > floor.ambient[0] && near(floor.primary_direction, lit.primary_direction));
+        // A way from below is one from above; a dark floor's first light is
+        // the one from overhead.
+        let below = floor_light(Some(([1.0; 3], [0.0, 1.0, -1.0])), None).unwrap();
+        assert!(near(below.primary_direction, [0.0, 0.5f32.sqrt(), -(0.5f32.sqrt())]), "{:?}", below.primary_direction);
+        let dark = floor_light(Some(([0.01; 3], [1.0, 0.0, 0.1])), None).unwrap();
+        assert_eq!(dark.primary_direction, [0.0, 0.0, -1.0]);
+        assert_eq!(floor_light(None, None), None);
     }
 
     /// A placed scenery object above the ground casts: the shadow list

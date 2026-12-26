@@ -64,6 +64,11 @@ fn placed_object_samples_the_nearest_floor_across_bsps() {
     assert!(below[0] > below[1]);
     assert_eq!(light([2.0, 2.0, 4.0]), None);
     assert_eq!(light([0.25, 0.25, 100.0]), None);
+
+    let kept = LevelLights::of(&loads);
+    for p in [[0.25, 0.25, 4.0], [0.75, 0.75, 1.0], [2.0, 2.0, 4.0]] {
+        assert_eq!(kept.at(p), light(p), "at {p:?}");
+    }
 }
 
 #[test]

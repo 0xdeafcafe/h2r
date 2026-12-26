@@ -72,6 +72,7 @@ impl Inputs {
             transparent: layers.transparent_geometry,
             objects: layers.visible(LayerId::Objects),
             fog: layers.visible(LayerId::Fog),
+            sky: layers.visible(LayerId::Sky),
         }
     }
 }
@@ -172,21 +173,15 @@ impl ObjectsLayer {
     }
 }
 
-/// World space is the stage frame at zero facing. Pose's level rig stays
-/// fixed when the camera turns. A map with no vector uses its own sun,
-/// which also lights placements outside the lightmapped floor.
+/// The light of the floor under `position`, or of the sky's own sun
+/// (`host::floor_light`, which `level-view` lights its objects by too).
 fn placement_light(
     loads: &[scenario_edit::native_view::NativeLoad],
     position: [f32; 3],
     sun: Option<scenario_edit::scene::Sun>,
 ) -> Option<game_render::native_objects_glue::host::ObjectLight> {
-    let (colour, mut way) = scenario_edit::native_view::NativeLoad::level_light(loads, position)
-        .or_else(|| sun.map(|s| (s.color.map(|c| c * s.power), s.direction)))?;
-    if way.iter().all(|v| v.abs() < 1e-3) && let Some(s) = sun {
-        way = s.direction;
-    }
-    let rig = crate::app::stage_light::Rig::level(colour, way);
-    Some(rig.object_light(&scenario_edit::geometry::Camera::default()))
+    let floor = scenario_edit::native_view::NativeLoad::level_light(loads, position);
+    game_render::native_objects_glue::host::floor_light(floor, sun.map(|s| s.light()))
 }
 
 impl SceneLayer for ObjectsLayer {
@@ -525,7 +520,7 @@ impl LevelView {
 
         // The sky model, by the game's sky stage, behind the level.
         let mut sky = None;
-        if layers.visible(LayerId::Sky) {
+        if look.sky {
             let key = session.source().map(sky_key).unwrap_or_default();
             if self.sky.as_ref().is_none_or(|(k, _)| *k != key) {
                 let load = sky_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
@@ -608,6 +603,27 @@ mod tests {
         assert!(light.ambient[0] > light.ambient[2] && light.ambient[2] > 0.0);
         assert!(light.primary_direction[0] < -0.5 && light.primary_direction[2] < -0.7);
         assert_eq!(placement_light(&[], [0.0; 3], None), None);
+    }
+
+    /// An object of the World and the Pose stage's character on the same
+    /// floor are lit alike.
+    #[test]
+    fn a_placed_object_is_lit_as_the_pose_stages_level_rig_lights_one() {
+        use crate::app::stage_light::Rig;
+        use game_render::native_objects_glue::host::floor_light;
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
+        for (light, way) in [
+            ([1.3, 1.1, 0.8], [0.3, -0.6, 0.7]),
+            ([0.2, 0.25, 0.1], [0.0; 3]),
+            ([0.4, 0.4, 0.5], [0.9, 0.1, -0.05]),
+            ([0.01, 0.01, 0.012], [0.0, 1.0, 1.0]),
+        ] {
+            let rig = Rig::level(light, way).object_light(&scenario_edit::geometry::Camera::default());
+            let own = floor_light(Some((light, way)), None).unwrap();
+            assert!(near(rig.ambient, own.ambient), "{rig:?} {own:?}");
+            assert!(near(rig.primary, own.primary) && near(rig.primary_direction, own.primary_direction), "{rig:?} {own:?}");
+            assert!(near(rig.secondary, own.secondary) && near(rig.secondary_direction, own.secondary_direction), "{rig:?} {own:?}");
+        }
     }
 
     /// A BSP the game's world cannot draw is a gap in the Game look only
