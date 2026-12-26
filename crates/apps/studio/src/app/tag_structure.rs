@@ -847,7 +847,7 @@ pub fn apply(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
     }
 }
 
-fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
+pub(crate) fn run(doc: &mut TagDoc, cmd: &Command) -> Result<Outcome, String> {
     let tag = cmd.tag;
     let list = list(doc, tag, &cmd.path)?;
     if let Some(why) = refusal(doc, tag, &list, &cmd.op) {

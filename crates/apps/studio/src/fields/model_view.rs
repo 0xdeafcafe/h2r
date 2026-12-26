@@ -389,9 +389,9 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(if edited {
-                "Write the picks into this variant (one undo step)"
+                "Write the picks into this variant (one undo step). Regions you did not pick keep their choices"
             } else {
-                "Write the picks into this variant: nothing is changed yet"
+                "Nothing is picked over this variant"
             });
         }
         ui.same_line();
@@ -406,7 +406,7 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
             ui.tooltip_text("Drop the picks: the variant's permutations again");
         }
         ui.same_line();
-        if let Some(_m) = controls::menu(ui, "More", "model-variant-more", "New and Rename") {
+        if let Some(_m) = controls::menu(ui, "More", "model-variant-more", "New, Copy and Rename") {
             ui.text_disabled("New variant with these picks");
             ui.set_next_item_width(200.0);
             ui.input_text("##model-new-name", &mut st.new_name).hint("name").build();
@@ -414,6 +414,14 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
             if controls::action(ui, "New", "model-variant-new") {
                 let name = std::mem::take(&mut st.new_name);
                 edit(app, tag, st, SetupEdit::New { name });
+            }
+            ui.same_line();
+            if controls::action(ui, "Copy", "model-variant-copy") {
+                let name = std::mem::take(&mut st.new_name);
+                edit(app, tag, st, SetupEdit::Copy { index: shown, name });
+            }
+            if ui.is_item_hovered() {
+                ui.tooltip_text("Copy this variant with every choice, chance and damage state");
             }
             ui.separator();
             ui.text_disabled("Rename this variant");

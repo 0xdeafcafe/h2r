@@ -120,6 +120,7 @@ pub mod path_tool;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
+pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;

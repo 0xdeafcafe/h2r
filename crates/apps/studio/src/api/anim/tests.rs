@@ -137,6 +137,11 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
 /// where `base` has four), and the `hlmt` a variant `default` that draws
 /// `one` as `base`.
 pub(crate) fn anim_map_with(link: bool, setup: bool) -> Vec<u8> {
+    anim_map_shaped(link, setup, &|_| ())
+}
+
+/// [`anim_map_with`], and with `setup` the `hlmt` as `shape` leaves it.
+pub(crate) fn anim_map_shaped(link: bool, setup: bool, shape: &dyn Fn(&mut defs::Record)) -> Vec<u8> {
     use h1_assets::models::{jmad, mode};
 
     // A fresh multiplayer set (not a decomposed map, whose pinned index
@@ -308,7 +313,7 @@ pub(crate) fn anim_map_with(link: bool, setup: bool) -> Vec<u8> {
         }],
     })
     .unwrap();
-    let hlmt = if setup { with_variant(hlmt) } else { hlmt };
+    let hlmt = if setup { with_variant(hlmt, shape) } else { hlmt };
     let hlmt = set
         .add_tag(
             FourCC(*b"hlmt"),
@@ -334,8 +339,8 @@ pub(crate) fn anim_map_with(link: bool, setup: bool) -> Vec<u8> {
 }
 
 /// `hlmt` with one variant, `default`: region `one` (the `hlmt`'s first)
-/// as `base` at probability 1.
-fn with_variant(hlmt: map::build::Block) -> map::build::Block {
+/// as `base` at probability 1, then what `shape` makes of it.
+fn with_variant(hlmt: map::build::Block, shape: &dyn Fn(&mut defs::Record)) -> map::build::Block {
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
     let mut r = defs::from_built(d, &hlmt).unwrap();
     let mut perm = defs::default_record(d.child("variants.regions.permutations").unwrap());
@@ -352,6 +357,7 @@ fn with_variant(hlmt: map::build::Block) -> map::build::Block {
     variant.set("region_map", Val::List(region_map)).unwrap();
     variant.set("regions", Val::Block(vec![region])).unwrap();
     r.set("variants", Val::Block(vec![variant])).unwrap();
+    shape(&mut r);
     defs::to_built(d, &r, &mut |_| None).unwrap()
 }
 

@@ -426,7 +426,8 @@ Code: `api/anim/player.rs`.
 | Method | Params | Reply |
 |---|---|---|
 | `model.setup.read` | `{tag}` | `{tag, hlmt, mode, graph, variant, default_variant, variants, regions, nodes}` |
-| `model.setup.set` | `{tag}` and one of `variant`, `pick`, `show`, `reset`, `save`, `new`, `delete`, `rename` | `{said, setup}` |
+| `model.setup.set` | `{tag}` and one of `variant`, `pick`, `show`, `reset`, `save`, `new`, `copy`, `chance`, `delete`, `rename` | `{said, setup}` |
+| `model.damage.read` | `{tag, variant?}` | `{tag, hlmt, health, shields, sections, variant, words, notes}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
 | `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, camera?, root_motion?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, png, width, height, covered, notes}` |
 | `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes}` |
@@ -443,14 +444,31 @@ Code: `api/anim/player.rs`.
   a variant and drops the picks. `pick {region, permutation}` draws a
   permutation (`null` hides the region); `show {region, visible}` hides
   or shows it; `reset` drops the picks. These change the picture only.
-  `save` (an index) writes each region's pick into that variant as its
-  one permutation at probability 1, adding the variant region and its
-  `region_map` entry when it lacks one. `new` (a name) adds a variant
-  and writes the picks into it; `delete` (an index) removes one;
+  `save` (an index) writes the picked regions into that variant: the pick
+  at probability 1, the region's other choices kept at 0 with their
+  damage states. A region that is not picked is untouched, and with
+  nothing picked nothing is written. `new` (a name) adds a variant that
+  draws exactly the picture. `copy {index, name}` copies a variant with
+  every choice, chance, damage state and child object, or is `REFUSED`
+  with nothing changed. `chance {index, region, permutation,
+  probability}` sets one choice's probability (0 to 1) beside the others,
+  listing it when it is not; `permutation: null` is the choice that draws
+  nothing. `delete` (an index) removes a variant;
   `rename {index, name}` renames one. Each write is one undo step of the
   Tags tool (`doc.undo {doc: "tags"}`). Two changes in one call, or none,
   are `INVALID_PARAMS`; a browsed map, a taken name and a full block
   are `REFUSED`.
+- `model.damage.read`: `sections` are the damage sections in order, each
+  `{index, name, path, share, vitality, flags, stun_time, recharge_time,
+  materials, responses}`. A response is `{index, path, left, damage,
+  needs, region, state, does, delay, skip, words}`: it runs when `left`
+  of the section is left (1 to 0), which takes `damage` points; `needs`
+  names the single hit it asks for, if any. `variant` is the one shown,
+  or `variant`'s: each region's `choices` as `{permutation, path,
+  probability, share, states}`, `share` its percentage of the draws and
+  `states` the permutation of each damage state. `words` is the health,
+  the shields and one line a response. Every `path` is `tag.set`'s on the
+  `hlmt`.
 - `anim.play`: the list is the model's graph's animations, then those of
   the graphs it inherits (`parent` and `inheritance`, nearest first, a
   name once), then the graph's session documents. `animation` is a

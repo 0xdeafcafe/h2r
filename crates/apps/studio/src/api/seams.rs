@@ -225,6 +225,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::string_ids::StringIds));
     // tag.level.*: values for the open level alone (app/level_values.rs).
     api.register(Box::new(super::level_values::LevelValues));
+    // model.damage.read: what damage does to a model (app/model_damage.rs).
+    api.register(Box::new(super::model_damage::ModelDamage));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).
