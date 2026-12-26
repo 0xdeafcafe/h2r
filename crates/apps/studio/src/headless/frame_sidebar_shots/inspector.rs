@@ -89,7 +89,7 @@ fn problems_leaves_six_rows_below_the_properties_heading() {
         snap(h, &mut app, found, "outliner-problems");
         // The scenario's own form shares the pane far below the selection.
         // In a pane this narrow its long labels are cut, as they were before
-        // the drawer gave room: not what this test is about.
+        // the pane at the foot gave room: not what this test is about.
         below_the_fold(found, h, "pane-world-properties");
         let min = crate::theme::PANE_HEAD_H + 1.0 + crate::ui::tags::grid::GAP
             + 6.0 * crate::theme::ROW_H_COMPACT + 5.0 * crate::theme::TIGHT;

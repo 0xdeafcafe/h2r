@@ -114,7 +114,7 @@ footer drawer or a second library.
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
-| Work waiting or running | the edge tabs: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the window's foot |
+| Work waiting or running | the panes at the foot: **Output**, **Changes**, **Problems**, **Console** | the window's foot |
 
 **One editor per tag.** A tag opens the same editor from either home, in
 a document tab. No editor lives only under the scenario: the Scenario home's
@@ -790,6 +790,7 @@ maps = "multiplayer"
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
 | `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | the map's `scnr`: camera points, cutscene flags, actors and scripts ([cinematics.md](cinematics.md#in-a-built-map)); Studio compiles it to the cutscene script it times and plays | sim |
 | `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
+| `plants` | the plants laid in one map, `levels/<map>.plants.toml` (`content::plants_doc::PlantsDoc`); `maps` names its map ([plants-document.md](../../tools/scenario-edit/plants-document.md)) | the map's decorator caches with those plants, after every other item (built: `workspace::plants_item`); one for a map | client |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record; or, with no source, `preset = "<game type>/<preset name>"`, a preset of a game type the set holds ([rules-presets.md](../../formats/rules/rules-presets.md#preset-references)) | the boot list reads script-based and preset entries in manifest order | sim |
@@ -1517,6 +1518,7 @@ checked on a running game.
 | `anim.read {tag, animation, tolerance?, keys?}` or `anim.read {doc, keys?}` | the source reduction and its document ID, or the document's current keys |
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
 | `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides, feet or joints, and the clips laid over it |
+| `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys`, `anim.mouth.clip` | a character's mouth shapes, a line's keys by shape, from its audio or by hand, and the clip they make |
 | `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` | a render model's bones and markers, and how much of a section follows each bone |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |

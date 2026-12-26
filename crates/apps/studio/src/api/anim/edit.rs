@@ -51,7 +51,7 @@ fn invalid(message: impl Into<String>) -> agent_proto::RpcError {
     err(code::INVALID_PARAMS, message)
 }
 
-fn doc_summary(app: &App, id: u64) -> Reply {
+pub(super) fn doc_summary(app: &App, id: u64) -> Reply {
     let doc = app.anim_doc(id).map_err(failed)?;
     Ok(json!({
         "doc": id,

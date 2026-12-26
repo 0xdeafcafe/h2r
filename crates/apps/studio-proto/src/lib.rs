@@ -892,6 +892,9 @@ pub mod method {
     pub const PLACE_BRUSH: &str = "place.brush";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
+    // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
+    pub const PLACE_PLANTS: &str = "place.plants";
+    pub const PLACE_UNPLANT: &str = "place.unplant";
     // Strokes of another map's things (app/place_bring.rs).
     pub const PLACE_WAITING: &str = "place.waiting";
     pub const PLACE_SETTLE: &str = "place.settle";
@@ -1169,6 +1172,11 @@ pub mod method {
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
     pub const ENCOUNTERS_CHECK: &str = "encounters.check";
     pub const ENCOUNTERS_LIVE: &str = "encounters.live";
+    // The Event tool (docs/apps/studio/events.md).
+    pub const EVENTS_LIST: &str = "events.list";
+    pub const EVENTS_SELECT: &str = "events.select";
+    pub const EVENTS_EDIT: &str = "events.edit";
+    pub const EVENTS_TRY: &str = "events.try";
     // Set pieces: a cutscene as shots, actors, lines and calls
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
@@ -1263,6 +1271,11 @@ pub mod method {
     // Time, loop, mirror, foot lock and layers of an open document.
     pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
     pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
+    // Mouth shapes, a line's keys and the clip they make.
+    pub const ANIM_MOUTH_SHAPES: &str = "anim.mouth.shapes";
+    pub const ANIM_MOUTH_AUTO: &str = "anim.mouth.auto";
+    pub const ANIM_MOUTH_KEYS: &str = "anim.mouth.keys";
+    pub const ANIM_MOUTH_CLIP: &str = "anim.mouth.clip";
     // A render model's bones, markers and weights (the same page).
     pub const RIG_READ: &str = "rig.read";
     pub const RIG_BIND: &str = "rig.bind";
@@ -1305,6 +1318,8 @@ pub mod method {
     pub const MODEL_SETUP_READ: &str = "model.setup.read";
     pub const MODEL_SETUP_SET: &str = "model.setup.set";
     pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
+    pub const MODEL_DAMAGE_SET: &str = "model.damage.set";
+    pub const MODEL_DAMAGE_HIT: &str = "model.damage.hit";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";

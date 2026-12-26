@@ -506,7 +506,7 @@ impl App {
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
         if self.level_goes_to_package() {
-            beyond.retain(|kind| *kind != "placements");
+            beyond.retain(|kind| !matches!(*kind, "placements" | "plants"));
         } else {
             beyond.extend(self.paths_unsaved().then_some("paths"));
         }

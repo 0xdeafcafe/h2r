@@ -255,6 +255,7 @@ pub fn read_map_offering(
         scenario,
         history: History::default(),
         saved: Changes::default(),
+        saved_plants: Default::default(),
         world,
         world_failed,
         water,

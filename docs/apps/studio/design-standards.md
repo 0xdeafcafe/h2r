@@ -304,7 +304,7 @@ Extract and the tool pages) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
 The page, sidebar, inspector, outline and
-drawer use the same 56 pt head and 12 pt left inset. Centre their first
+panes at the foot use the same 56 pt head and 12 pt left inset. Centre their first
 row 28 pt below the top edge. A document with wrapped commands adds a
 row below the first.
 
@@ -338,9 +338,9 @@ same height on each page.
 
 ## Drawer panels
 
-Console, Problems, Jobs, Game sync and Review use `ui/controls/drawer.rs`.
-A hairline separates the drawer from the page above it and from the edge tabs
-below. Each pane has the [pane bevel](#colour) and the pane in front
+Console, Problems, Output, Changes and Review use `ui/controls/drawer.rs`
+under the title the [frame](frame.md#docking) gives every pane.
+Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
 
 Start each title 12 pt in and centre it in a 56 pt head. Align the rules
@@ -358,7 +358,7 @@ page and [Level pane](frame.md#the-level-pane) share these rows.
 
 | Part | Call | Rule |
 |---|---|---|
-| Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The footer tab and the head both read it, so they never disagree |
+| Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The tab and the head both read it, so they never disagree |
 | Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, its count in a pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
 | Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
 | Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
@@ -387,8 +387,8 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
 | A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
 
-An open panel's edge tab is lit, and its name ends in the head's count. Code:
-`ui/shell/foot.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
+A panel's tab and its word at the window's edge end in the head's count. Code:
+`ui/shell/window_panes.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
 `ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
 `ui/play.rs` (`patches_window`), `ui/imports_page.rs`, `ui.rs`
 (`log_window`).
@@ -414,7 +414,7 @@ face and keep the bevel neutral.
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Game sync and Review |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The window's own panes stand at the foot |
 | Hierarchy | Align Name, Type and Team in the expanded tree. Give each kind a glyph and count, and each unnamed placement a dim type or palette name with its index. Scroll the tree as one list and reveal a selection made elsewhere once. Keep Properties in a separate scrolling pane below it |
 | Identity | The title and its detail line (kind, block and index: `Netgame flags #0`) wrap; the tools move under a title too long to share their row. Other surfaces name a placement with the same title (`app::props::title`) |
 | Scenario tags | One scroll region of drawer kit rows: no list inside it scrolls on its own. With nothing narrowing it, lead with **Recent**, **Edited** and **This level**, then fold every other type under **All types**. A group header carries its chevron, type glyph, name, faint count and total size; its rows are in by one glyph column, names bright, sizes faint in the total's column, one mark in its tone. Keep filter chips on one line with a searchable **+N** picker. A picked tag is edited under the list, beside the World, never on another page. Narrow columns keep scope on the hover card so the name stays readable |

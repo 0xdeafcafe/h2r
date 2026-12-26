@@ -1671,6 +1671,12 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
+                if &t.group.0 == b"char" {
+                    if let Some(why) = self.squad_growth_off() {
+                        return Err(why);
+                    }
+                    return Ok(self.with_sharing(format!("place a squad of {}", tag_tree::leaf(&t.name)), asset));
+                }
                 let (kind, by) = self.place_slot(t)?;
                 let refusal = match &by {
                     PlaceBy::Palette(slot) => self.session.palette_slot_refusal(slot),
@@ -1765,6 +1771,15 @@ impl App {
                 let t = asset_tag(&self.tags, asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
+                if &group.0 == b"char" {
+                    let character = Some(t.name.clone());
+                    // It faces the camera.
+                    let yaw = super::encounters::yaw_from(self.session.camera().eye(), *at) + std::f32::consts::PI;
+                    let place = super::EncounterAction::PlaceSquad { name: None, character, at: *at, yaw };
+                    self.encounter_apply(place).map_err(|r| r.message().to_owned())?;
+                    let _ = self.take_world_tool(super::world_tool::WorldTool::Squad);
+                    return Ok(format!("placed a squad of {name}"));
+                }
                 let (kind, by) = self.place_slot(t)?;
                 let s = self.session.scenario().ok_or("no scenario is open")?;
                 let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
@@ -1909,6 +1924,9 @@ impl App {
         }
         if let Some(target) = self.modeling.session.active {
             return self.run(Action::Model(super::modeling::ModelAction::Close(target)));
+        }
+        if self.desk().encounter_in_hand().is_some() {
+            return self.run_encounter(super::EncounterAction::Select(None));
         }
         if self.session.selected().is_some() || !self.session.selection().is_empty() {
             return self.run(Action::Select(None));

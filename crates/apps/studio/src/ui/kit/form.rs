@@ -156,9 +156,9 @@ impl Property<'_> {
         let side = size::MARKER + 6.0;
         ui.set_cursor_screen_pos([x + room - side, mid(y, size::PROPERTY, side)]);
         let changed = self.change != Change::None;
-        let as_was = format!("It is {} as shipped", self.was);
+        let as_was = format!("It was {}", self.was);
         let tip = match self.change {
-            Change::None => Tip::new("Not changed", "Its value is the one the game shipped"),
+            Change::None => Tip::new("Not changed", "Marks a value that is not as it was"),
             _ => Tip::new("Changed", "Press to put it back, or drag it to another row to copy the value")
                 .note(if self.was.is_empty() { "" } else { &as_was }),
         };
@@ -220,6 +220,27 @@ pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) 
     text(ui, &dl, on.max[0] - nw - space::EDGE, on.min[1], size::BAND, nw + 1.0, t::DIM, note);
     on.ring(ui, &dl, false);
     folded(ui, &on, open)
+}
+
+/// A category with its `note` after its name and tools at its right, drawn
+/// by `tools` in the last `tools_w` points of the band.
+pub(crate) fn band_with(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool, tools_w: f32, tools: impl FnOnce()) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let dl = theme::paint();
+    wash(&dl, [x, y], [x + w, y + size::BAND], t::BAND);
+    let tip = Tip::new(words, "Folds and opens the category").key(Bound::Own("Space"));
+    let on = tight(ui, || touch(ui, &label(words, id), [(w - tools_w).max(1.0), size::BAND], &tip));
+    fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, theme::faded(t::BUTTON_HOVER, 0.5), t::BUTTON_PRESS));
+    fill(&dl, [x, y], [x + w, y + 1.0], t::BAND_EDGE);
+    let after = fold_head(ui, &dl, on.min, on.max[0], size::BAND, words, *open) + space::ICON;
+    text(ui, &dl, after, y, size::BAND, (on.max[0] - after).max(0.0), t::DIM, note);
+    on.ring(ui, &dl, false);
+    let flipped = folded(ui, &on, open);
+    ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BAND, size::TOOL)]);
+    tools();
+    end_at(ui, [x, y + size::BAND]);
+    flipped
 }
 
 /// Its arrow and its name. Answers where the name ends.
@@ -466,9 +487,10 @@ pub(crate) fn section(ui: &Ui, id: &str, words: &str, note: &str, open: &mut boo
     Head { id, words, note, ..Head::default() }.show(ui, open, |_| (), || (), body);
 }
 
-/// How wide a section `deep` levels in is, in the form being drawn.
-pub(super) fn section_width(ui: &Ui, deep: usize) -> f32 {
-    (size::SECTION_W - deep as f32 * RAIL).min(ui.content_region_avail()[0]).max(120.0)
+/// How wide a section is in the form being drawn: up to the form's right
+/// edge, however deep in it.
+pub(super) fn section_width(ui: &Ui) -> f32 {
+    ui.content_region_avail()[0].max(120.0)
 }
 
 /// A section's header.
@@ -509,7 +531,7 @@ fn section_with(
 ) {
     let [x, y] = ui.cursor_screen_pos();
     let deep = depth();
-    let w = section_width(ui, deep);
+    let w = section_width(ui);
     let outer = || FORMS.with(|f| f.borrow().sections.iter().rev().find(|s| s.depth < deep).map(|s| s.ink));
     let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();

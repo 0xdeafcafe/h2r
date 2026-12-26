@@ -75,6 +75,11 @@ pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];
 pub(crate) const NOTHING_OPEN: [f32; 4] = [0.431, 0.14, 0.46, 1.0];
 /// Play while the game runs.
 pub(crate) const PLAY_ON: [f32; 4] = [0.353, 0.204, 0.063, 1.0];
+/// The cells of a grid that say what the picture shows.
+pub(crate) const ON_NOW: [f32; 4] = PLAY_ON;
+/// Over a picture: a model's bones, and the points things go on.
+pub(crate) const BONE: [f32; 4] = [0.941, 0.894, 0.259, 1.0];
+pub(crate) const POINT: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
 /// Under the pointer, and pressed, on a bar of any colour.
 pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
 pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
@@ -141,8 +146,6 @@ pub(crate) mod size {
     pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
     pub(crate) const FORM_LABEL_W: f32 = 208.0;
     pub(crate) const FORM_W: f32 = 440.0;
-    /// A form's section, and the room after its fields for what they were.
-    pub(crate) const SECTION_W: f32 = 792.0;
     /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];

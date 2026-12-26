@@ -14,6 +14,8 @@
 //!    has its brushes as that structure BSP in place of the bay's floor
 //!    (`content_kit::stage::brushed`); the bay still gives the lights and
 //!    the sky, and the document is saved as `sources/<map>/blockout.yaml`.
+//!    A map with a sky document of its own ([`sky`]) has it on the dome, and
+//!    its light in place of the bay's.
 //!    A campaign map first empties the base's AI, script and object-name
 //!    blocks the template lists, and gets one squad, one zone of firing
 //!    positions and an order ([`ai`]).
@@ -49,6 +51,7 @@ pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
 pub mod placed;
+pub mod sky;
 pub mod template;
 
 pub use build::{
@@ -83,6 +86,9 @@ pub enum Error {
     /// base.
     #[error("new map base: {0}")]
     Base(String),
+    /// The map's sky document, or what it was to be drawn from.
+    #[error("new map sky: {0}")]
+    Sky(String),
     /// The block-out pieces did not install.
     #[error("new map pieces: {0}")]
     Pieces(String),

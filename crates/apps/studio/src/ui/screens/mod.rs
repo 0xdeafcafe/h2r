@@ -5,6 +5,10 @@
 mod browser_world;
 #[cfg(feature = "native")]
 mod library;
+#[cfg(feature = "native")]
+mod material;
+#[cfg(feature = "native")]
+mod pick;
 mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
@@ -17,7 +21,7 @@ use super::shell::{Screen, SharedPane};
 
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default()), Box::new(tag::Tag::default())]
+    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default()), Box::new(material::Material::default()), Box::new(tag::Tag::default())]
 }
 
 /// The browser's, which has a level screen of its own.

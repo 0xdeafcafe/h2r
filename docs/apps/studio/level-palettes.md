@@ -158,7 +158,9 @@ id. An id the disc's catalogue lacks is named, not dropped.
 | `here` | The level holds the tag |
 | `bring` | Another map holds it: it comes in with everything it reaches |
 | `structure` | A level's own geometry: the structure pack builds its recipe |
-| `no` | A decorator set, which the game paints over the ground, a decal, which has to face out of its surface, or a piece of a level's ground |
+| `no` | A decal, which has to face out of its surface, or a piece of a level's ground |
+
+A decorator set is laid as [plants](editor-scenario.md#plants).
 
 ## In the editor
 

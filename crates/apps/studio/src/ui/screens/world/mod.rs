@@ -4,6 +4,7 @@
 //! the tool in hand ([`hand::Hand`]).
 
 mod arrange;
+mod events;
 mod ground;
 mod hand;
 mod land;
@@ -15,6 +16,7 @@ mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
+mod squads;
 mod view;
 mod water;
 
@@ -140,8 +142,8 @@ impl World {
             armed.put_back(cx);
             let now = self.at(tool);
             self.hands[now].taken(cx);
-            // The Sky's and the Light's lists go with their tool. One of the
-            // old panel's tools stays in front.
+            // The Sky's, the Light's and the Squad's tabs go with their tool.
+            // One of the old panel's tools stays in front.
             let (left, tab) = (nature::tab_of(was), nature::tab_of(tool));
             if tab != left && (tab != LevelTab::Outliner || cx.app.level_tab() == Some(left)) {
                 cx.app.choose_level_tab(tab);
@@ -166,12 +168,13 @@ impl World {
     }
 
     /// The panel's tab says a tool of the old panel is in front, or the
-    /// Sky's and the Light's lists: bring the pane that has it.
+    /// Sky's, the Light's or the Squad's: bring the pane that has it.
     fn follow_tab(&mut self, cx: &mut Cx<'_, '_>) {
         Studio::world_lens(cx.app);
         let tool = match cx.app.level_tab() {
             Some(LevelTab::Environment) => Some(WorldTool::Sky),
             Some(LevelTab::Lighting) => Some(WorldTool::Light),
+            Some(LevelTab::Encounters) => Some(WorldTool::Squad),
             _ => None,
         };
         if let Some(tool) = tool.filter(|tool| *tool != self.held)

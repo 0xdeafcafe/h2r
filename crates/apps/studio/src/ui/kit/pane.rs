@@ -33,8 +33,10 @@ pub(crate) struct Title<'a> {
     pub focused: bool,
     pub pinned: bool,
     pub closes: bool,
-    /// It can be dragged to another place and fill the window.
+    /// It can be dragged to another place.
     pub moves: bool,
+    /// A double click fills the window with it, and puts it back.
+    pub fills: bool,
     /// The keys that go to it (Option and its number).
     pub key: Bound,
 }
@@ -47,7 +49,12 @@ impl Title<'_> {
         wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
         let count = if self.closes { 3.0 } else { 2.0 };
         let tools = count * size::FIELD + 2.0;
-        let does = if self.moves { "Goes to the pane. Double click fills the window, dragging docks it elsewhere" } else { "Goes to the pane" };
+        let does = match (self.fills, self.moves) {
+            (true, true) => "Goes to the pane. Double click fills the window, dragging docks it elsewhere",
+            (true, false) => "Goes to the pane. Double click fills the window",
+            (false, true) => "Goes to the pane. Dragging docks it elsewhere",
+            (false, false) => "Goes to the pane",
+        };
         let tip = Tip::new(self.words, does).key(self.key);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::PANE_TITLE], &tip));
         let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
@@ -58,10 +65,10 @@ impl Title<'_> {
         grip(&dl, [end + space::EDGE, top], [b[0] - tools - space::EDGE, top + DOTS], dots);
         on.ring(ui, &dl, self.focused);
         let mut hit = on.clicked.then_some(PaneHit::Focus);
+        if self.fills && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+            hit = Some(PaneHit::Fill);
+        }
         if self.moves {
-            if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-                hit = Some(PaneHit::Fill);
-            }
             drag::carry(ui, &on, || Carried {
                 what: Cargo::Entry { of: "dock".into(), key: self.id.to_owned() },
                 name: self.words.to_owned(),
@@ -202,12 +209,14 @@ fn side_of(at: [f32; 2], size: [f32; 2]) -> Side {
     if d > 0.25 { Side::Middle } else { side }
 }
 
-/// While a pane or a tab is carried over `a`..`b`, show where it would go.
-/// Where it was let go, and its id.
-pub(crate) fn dock_guide(ui: &Ui, a: [f32; 2], b: [f32; 2], of: &str) -> Option<(Side, String)> {
+/// While a pane or a tab is carried over `a`..`b`, show where it would go,
+/// of the sides that are `takes`n: the nearest one, else the middle. Where
+/// it was let go, and its id.
+pub(crate) fn dock_guide(ui: &Ui, a: [f32; 2], b: [f32; 2], of: &str, takes: impl Fn(Side) -> bool) -> Option<(Side, String)> {
     let mouse = ui.io().mouse_pos();
     let area = [b[0] - a[0], b[1] - a[1]];
-    let side = side_of([mouse[0] - a[0], mouse[1] - a[1]], area);
+    let near = side_of([mouse[0] - a[0], mouse[1] - a[1]], area);
+    let side = [near, Side::Middle].into_iter().find(|side| takes(*side))?;
     let dropped = drag::land(ui, a, b, |c| match &c.what {
         Cargo::Entry { of: from, .. } if from == of => Some(Ok(match side {
             Side::Left => "Dock at the left",

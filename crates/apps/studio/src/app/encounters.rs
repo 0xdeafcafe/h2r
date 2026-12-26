@@ -7,7 +7,7 @@
 //! [`scenario_edit::Session::edit_encounters`], so it is one step of the
 //! map's own undo, and a drag (the gizmo, a scrubbed number) is one step
 //! until [`EncounterAction::EndGesture`].
-use scenario_edit::encounters::{AreaSet, Target, Val};
+use scenario_edit::encounters::{AreaSet, EncounterState, Encounters, Limits, Target, Val, position_at};
 use scenario_edit::geometry::Vec3;
 
 use super::App;
@@ -17,6 +17,8 @@ use crate::viewport::scatter::{self, Amount, Region, Spec, Yaw};
 /// What a click on the level adds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Placing {
+    /// A squad, with its first starting location.
+    Squad,
     /// A starting location of the selected squad.
     Start,
     /// A firing position in the selected area.
@@ -35,6 +37,28 @@ pub enum FillSource {
     Sectors,
     /// On the level's ground (Scatter's points).
     Ground,
+}
+
+impl Placing {
+    pub fn name(self) -> &'static str {
+        match self {
+            Placing::Squad => "squad",
+            Placing::Start => "start",
+            Placing::Position => "position",
+        }
+    }
+
+    /// What a click adds once `to` is selected: what is picked says what
+    /// goes with it.
+    fn after(self, to: Option<Target>) -> Placing {
+        match (self, to) {
+            (_, Some(Target::Squad(_) | Target::Start(..))) => Placing::Start,
+            (_, Some(Target::Area(..) | Target::Position(..))) => Placing::Position,
+            // There is no squad for it to go to.
+            (Placing::Start, _) => Placing::Squad,
+            (as_it_was, _) => as_it_was,
+        }
+    }
 }
 
 impl FillSource {
@@ -79,23 +103,12 @@ pub struct CheckCache {
 #[derive(Default)]
 pub struct EncountersTool {
     pub selected: Option<Target>,
-    /// The outliner's filter: every word must be in a row's name, its
-    /// character's or its weapon's.
+    /// The Squads pane's filter.
     pub search: String,
     pub placing: Option<Placing>,
     pub fill: Fill,
-    /// The viewport leaves the encounters out.
-    pub hide: bool,
-    /// The value menus' search text.
-    pub menu_search: String,
-    /// The outliner's open rows (`group:1`, `squad:4`, `zone:0`, `area:0:2`).
-    pub open: std::collections::HashSet<String>,
-    /// A name being typed in the inspector, for the element it names.
-    pub name_edit: Option<(Target, String)>,
     /// The last check ([`App::encounter_findings`]).
     pub check: CheckCache,
-    /// Show the findings in the viewport.
-    pub show_findings: bool,
     /// The paired game's actors, drawn while on (`app::encounters_live`).
     pub live: crate::app::encounters_live::Live,
     /// The merge key of the drag in progress.
@@ -113,6 +126,10 @@ pub enum EncounterAction {
     /// One frame of a drag: merged with the rest of it into one step.
     Gesture { target: Target, fields: Vec<(String, Val)> },
     EndGesture,
+    /// A squad with one starting location at `at`, facing `yaw`. With a
+    /// `character` (a tag of the map) it is of that, else it is like the
+    /// selected squad.
+    PlaceSquad { name: Option<String>, character: Option<String>, at: Vec3, yaw: f32 },
     /// A starting location for squad `squad` at `at`, facing `yaw`.
     AddStart { squad: usize, at: Vec3, yaw: f32 },
     /// A firing position in area `area` of zone `zone`.
@@ -136,7 +153,6 @@ pub enum EncounterAction {
     /// Rest a spawn or firing position on the level below it.
     Ground(Target),
     Arm(Option<Placing>),
-    Show(bool),
     /// Start or stop reading the paired game's actors.
     Live(bool),
 }
@@ -180,6 +196,39 @@ pub fn fresh_name(prefix: &str, taken: impl Iterator<Item = String>) -> String {
         .expect("a free name")
 }
 
+/// Why `target` can't be taken out.
+pub fn removal_off(state: &EncounterState, target: Target) -> Option<&'static str> {
+    match target {
+        Target::Position(..) => None,
+        Target::Squad(s) => (s < state.source.squads.len()).then_some("The map's own squads stay: scripts name them by their place"),
+        Target::Start(s, i) => {
+            let own = state.source.squads.get(s).is_some_and(|q| i < q.starts.len());
+            (state.scripted && own).then_some("The map's scripts may name this squad's members by their place")
+        }
+        _ => Some("Only squads, their members and firing points are taken out here"),
+    }
+}
+
+/// The zone with the firing position nearest `at`.
+fn nearest_zone(e: &Encounters, at: Vec3) -> Option<usize> {
+    let far = |p: Vec3| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f32>();
+    let all = e.zones.iter().enumerate().flat_map(|(z, zone)| zone.positions.iter().map(move |p| (z, far(position_at(p)))));
+    all.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(z, _)| z)
+}
+
+/// A squad says how many of its members come out at each difficulty. One
+/// that used all `before` of them uses all it has.
+fn all_used(e: &mut Encounters, squad: usize, before: usize, limits: &Limits) -> scenario_edit::Result<()> {
+    let target = Target::Squad(squad);
+    let count = e.squad(squad)?.starts.len();
+    for field in ["normal_count", "legendary_count"] {
+        if e.get(target, field)? == Val::Int(before as i64) {
+            e.set(target, field, Val::Int(count as i64), limits)?;
+        }
+    }
+    Ok(())
+}
+
 /// The yaw of a spawn placed at `at` from a camera at `eye`: facing away
 /// from the camera, across the level's plane.
 pub fn yaw_from(eye: Vec3, at: Vec3) -> f32 {
@@ -216,6 +265,12 @@ impl<'a> Desk<'a> {
     /// Whether the Encounters tab is the level's editor.
     pub(crate) fn encounters_open(&self) -> bool {
         self.level_tab == Some(super::level_tab::LevelTab::Encounters)
+    }
+
+    /// What is selected while the squads are what is worked on: the keys
+    /// that go to, drop and take out the selection go by it.
+    pub(crate) fn encounter_in_hand(&self) -> Option<Target> {
+        self.encounter_selected().filter(|_| self.encounters_open())
     }
 
     /// The selection, if it still names an element of the open map.
@@ -260,7 +315,7 @@ impl App {
                     return Err(Refusal::Params(format!("no {} there", t.kind())));
                 }
                 self.encounter_end_gesture();
-                self.encounters.selected = target;
+                self.encounter_pick(target);
                 return Ok(target);
             }
             EncounterAction::Set { target, fields } => {
@@ -284,8 +339,16 @@ impl App {
                 self.encounter_end_gesture();
                 return Ok(None);
             }
+            EncounterAction::PlaceSquad { name, character, at, yaw } => {
+                self.encounter_end_gesture();
+                Target::Start(self.encounter_place_squad(name, character.as_deref(), at, yaw)?, 0)
+            }
             EncounterAction::AddStart { squad, at, yaw } => {
-                let i = self.session.edit_encounters("add spawn", None, |e, _| e.add_start(squad, at, yaw))?;
+                let i = self.session.edit_encounters("add spawn", None, |e, limits| {
+                    let i = e.add_start(squad, at, yaw)?;
+                    all_used(e, squad, i, &limits)?;
+                    Ok(i)
+                })?;
                 Target::Start(squad, i)
             }
             EncounterAction::AddPosition { zone, area, at } => {
@@ -331,7 +394,12 @@ impl App {
             }
             EncounterAction::Remove(target) => {
                 self.encounter_remove(target)?;
-                self.encounters.selected = None;
+                // A squad stays picked as its members go.
+                let left = match target {
+                    Target::Start(squad, _) => Some(Target::Squad(squad)),
+                    _ => None,
+                };
+                self.encounter_pick(left);
                 return Ok(None);
             }
             EncounterAction::AddSquad { name } => {
@@ -367,10 +435,6 @@ impl App {
                 self.encounters.placing = placing;
                 return Ok(None);
             }
-            EncounterAction::Show(on) => {
-                self.encounters.hide = !on;
-                return Ok(None);
-            }
             EncounterAction::Live(on) => {
                 if on {
                     let endpoint = crate::app::encounters_live::paired_endpoint(self.pairing.published.as_ref())
@@ -382,8 +446,63 @@ impl App {
                 return Ok(None);
             }
         };
-        self.encounters.selected = Some(made);
+        self.encounter_pick(Some(made));
         Ok(Some(made))
+    }
+
+    /// Why the level takes no more squads.
+    pub(crate) fn squad_growth_off(&self) -> Option<String> {
+        let Some(state) = self.session.encounters() else { return Some("open a level first".into()) };
+        if let Some(why) = &state.error {
+            return Some(format!("the level's squads could not be read: {why}"));
+        }
+        (!self.session.allow_growth() && !state.grows(&state.now)).then(|| scenario_edit::GROWTH_OFF.to_owned())
+    }
+
+    /// Select, and what a click adds follows what is selected.
+    fn encounter_pick(&mut self, target: Option<Target>) {
+        self.encounters.selected = target;
+        self.encounters.placing = self.encounters.placing.map(|p| p.after(target));
+    }
+
+    /// A squad of one at `at`, as one undo step. It takes its character,
+    /// weapons, team, group and order from the selected squad, or is
+    /// `character`, and it starts in the zone nearest to it.
+    fn encounter_place_squad(&mut self, name: Option<String>, character: Option<&str>, at: Vec3, yaw: f32) -> Result<usize, Refusal> {
+        const LIKE: [&str; 6] = ["character", "initial_weapon", "initial_secondary_weapon", "team", "squad_group", "initial_order"];
+        let like = match self.desk().encounter_selected() {
+            Some(Target::Squad(s) | Target::Start(s, _)) if character.is_none() => Some(s),
+            _ => None,
+        };
+        // A character the map's palette lacks goes in with the squad.
+        let key = self.session.new_key();
+        let own = character.map(|tag| self.session.add_encounter_character(tag, Some(key))).transpose()?;
+        let made = self.session.edit_encounters("add squad", Some(key), |e, limits| {
+            let name = name.unwrap_or_else(|| fresh_name("squad", e.ai_names()));
+            let zone = nearest_zone(e, at);
+            let made = e.add_squad(&name)?;
+            let squad = Target::Squad(made);
+            match like {
+                Some(like) => {
+                    for field in LIKE {
+                        let value = e.get(Target::Squad(like), field)?;
+                        e.set(squad, field, value, &limits)?;
+                    }
+                }
+                // With no character it would not come out at all.
+                None if own.is_some() || limits.characters > 0 => {
+                    e.set(squad, "character", Val::Int(own.unwrap_or(0) as i64), &limits)?;
+                }
+                None => {}
+            }
+            if let Some(zone) = zone {
+                e.set(squad, "initial_zone", Val::Int(zone as i64), &limits)?;
+            }
+            e.add_start(made, at, yaw)?;
+            Ok(made)
+        });
+        self.session.seal();
+        Ok(made?)
     }
 
     /// Where an element is: a spawn's or a position's place, an area's
@@ -468,8 +587,12 @@ impl App {
 
     fn encounter_remove(&mut self, target: Target) -> Result<(), Refusal> {
         let label = format!("remove {}", target.kind());
-        self.session.edit_encounters(&label, None, |e, _| match target {
-            Target::Start(s, i) => e.remove_start(s, i),
+        self.session.edit_encounters(&label, None, |e, limits| match target {
+            Target::Start(s, i) => {
+                let count = e.squad(s)?.starts.len();
+                e.remove_start(s, i)?;
+                all_used(e, s, count, &limits)
+            }
             Target::Position(z, p) => e.remove_position(z, p),
             Target::Squad(i) => e.remove_squad(i),
             _ => Err(scenario_edit::Error::Refused(

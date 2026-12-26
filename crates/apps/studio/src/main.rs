@@ -730,6 +730,7 @@ struct Startup {
 
 impl Startup {
     fn run(self, app: &mut App) {
+        app.frame.panes.fresh = true;
         for src in self.sources {
             app.dispatch(Action::OpenSource(src));
         }

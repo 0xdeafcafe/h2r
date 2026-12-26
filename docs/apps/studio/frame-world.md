@@ -112,7 +112,7 @@ naming its window, and a headless frame fails on one
 `headless::frame_shots::a_recoverable_imgui_error_fails_the_frame_naming_the_window`).
 
 **Beside the picture** the [Level pane](frame.md#the-level-pane) shares its
-height with Properties. With a selection in view, dragging the drawer
+height with Properties. With a selection in view, dragging the foot
 up leaves room for the filter, three tree rows and six rows below the
 Properties heading when the window allows it (`ui/frame/docking.rs`).
 
@@ -151,7 +151,7 @@ move it: after Stop the World is where the camera was before Play.
 | Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
 | Bake, Lightmaps..., Lighting (Retail, Evolve) and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
-| Start mode, the game's own overlays, session, bots, player, VR bench | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
+| Start mode, the game's own overlays, session, bots, player, VR bench | the Changes pane's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
 
 The Lighting looks are the game renderer's own views, applied to whichever

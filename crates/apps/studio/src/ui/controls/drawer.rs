@@ -1,5 +1,5 @@
 //! The drawer panels' one shape (docs/apps/studio/design-standards.md,
-//! "Drawer panels"): Console, Problems, Jobs, Game sync and Review
+//! "Drawer panels"): Console, Problems, Output, Changes and Review
 //! each draw a [`head`] bar, a body of [`Row`]s under [`section`]
 //! heads, and one [`empty`] state. The footer's tab for a panel and the
 //! panel's head show the same [`Mark`]: its glyph, accent when open, and
@@ -885,7 +885,7 @@ pub fn empty(ui: &Ui, glyph: &str, title: &str, hint: &str, action: Option<(&str
 /// A progress bar from `min` to `max`: the rule-grey track, the accent
 /// fill to `share`, or with `None` an accent segment sweeping the track
 /// for work of unknown length (a [`Row`]'s foot sweeps alike). The
-/// footer's activity element, its hover list and the Jobs drawer's
+/// footer's activity element, its hover list and the Output pane's
 /// running tasks all draw it.
 pub fn bar(ui: &Ui, min: [f32; 2], max: [f32; 2], share: Option<f32>) {
     let dl = theme::paint();

@@ -147,7 +147,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     const PLACEMENTS_M: &[&str] = &[
         "scenario.set", "scenario.add", "scenario.move", "scenario.delete", "scenario.duplicate",
         "scenario.group", "scenario.fix_flags", "tool.nudge", "tool.drop", "tool.face", "tool.place", "place.scatter",
-        "place.brush", "place.launcher", "place.slide", "place.settle", "place.unbring", "path.add", "path.set", "path.remove", "path.bake",
+        "place.brush", "place.launcher", "place.slide", "place.settle", "place.unbring", "place.unplant", "path.add", "path.set", "path.remove", "path.bake",
         "clipboard.cut", "clipboard.paste", "clipboard.duplicate", "names.set",
     ];
     const BSP_READS: &[&str] = &[".state", ".pick", ".select", ".sealed", ".materials", ".open", ".close"];
@@ -174,7 +174,7 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
         || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
-        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.markers" | "shader.edit")
+        || matches!(method, "anim.graph.edit" | "effect.edit" | "effect.paste" | "effect.start" | "rig.markers" | "model.damage.set" | "shader.edit")
     {
         return Some(HIDDEN[2].1);
     }

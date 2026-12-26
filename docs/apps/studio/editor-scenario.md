@@ -79,7 +79,7 @@ The Outliner opens on the level as a card a few lines high, so the
 placement filter under it stays in reach (`ui/outliner.rs`, counts and
 words in `app/map_facts.rs`). The facts are the first row of the tree
 under the filter ([frame.md](frame.md#the-level-pane)). When a selection
-and an open drawer leave too little height, the card moves into
+and an open pane at the foot leave too little height, the card moves into
 **Level details** so the filter and Properties stay in reach.
 
 ```
@@ -850,11 +850,38 @@ above: off walls, out of water, clear of spawns and paths.
 | Setting | Where | What it does |
 |---|---|---|
 | Brush | Bar, 0.25 to 25 wu | Its radius |
-| Per 100 wu² | Bar | How dense it lays. A brush has no count, and is no denser where a stroke crosses itself. One stroke lays 500 at most |
+| Per 100 wu² | Bar | How dense it lays. A brush has no count, and is no denser where a stroke crosses itself. One stroke lays 500 at most, or 4,000 plants |
 | What it lays | The section's item, or the things put in it by `place.brush` | Several things come by weight, each at its size. **One thing** goes back to the section's item |
 
 A stroke leaves nothing selected, so no gizmo stands in the next one's way.
 What it laid joins the palettes' last placed.
+
+### Plants
+
+A decorator set (`DECR`) is a brush's thing too: grass, ferns, small stones.
+The game draws its plants from a cache baked into the level's geometry, so a
+plant is no placement (`app/plants.rs`).
+
+```text
+ stroke ─► plants on the open level ─► Save ─► levels/<map>.plants.toml ─► build ─► the game draws them
+              │                                 in the package
+              └─ shown as dots while the brush or the eraser is in hand
+```
+
+| | How |
+|---|---|
+| Lay | A stroke, mixed with other things or alone. Alone it starts at 150 per 100 wu², 0.3 wu apart |
+| Take off | The **Eraser** beside Paint's brush, or `place.unplant`. It marks what it goes over in red and takes it when the button comes up |
+| Undo | One step a stroke, of the brush or of the eraser |
+| Keep | Save writes the [plants document](../../tools/scenario-edit/plants-document.md) in the package that has it, else in the edit target. Opening the level lays it again |
+| Which size and tint | From where the plant stands, over all its set gives. The brush's size makes it bigger or smaller |
+
+- The editor's picture does not draw them: the dots say where they are.
+- The plants the level shipped with are not listed, and no eraser takes them.
+- A map saved as a file of its own has no place for them, and Export map
+  leaves them out. The brush refuses there, and says so.
+- A document that does not open (a newer version, another scenario) is named,
+  Save leaves it alone, and none are laid over it.
 
 ### From another map
 
@@ -937,6 +964,8 @@ surface it meets before the landing. A flight past 10 s is refused.
 |---|---|
 | `place.scatter` `{item\|items, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, slope, height, walls, water, keep_clear, seed, bring, preview}` | The points (and with `preview` nothing else), or adds them as one undo step. `item` is `{block, palette?, like?}`, or `{tag}` (`tag:<group>:<path>` of the open level): the palette entry that lists it, or a new one added in the same undo step, as a tag dropped on the viewport is placed; REFUSED when no palette takes the tag's kind |
 | `place.brush` `{item\|items, radius, density, slope, height, on}` | Puts a brush in the person's hand for [Painting](#painting), or away. It places nothing |
+| `place.plants` | How many [plants](#plants) of each decorator set are laid, the package that has them, and why none can be laid, if none can |
+| `place.unplant` `{area, tag?}` | Takes the laid plants off a box, a circle or a stroke, as one undo step |
 | `place.waiting` | The strokes of other maps' things that wait for the open level, and whether it holds their tags (`ready`) |
 | `place.settle` `{id?}` | Places the ones that are ready, each as one undo step; the others say what they lack |
 | `place.unbring` `{id}` | Forgets a stroke and takes its tags back out of the package |
@@ -952,6 +981,9 @@ clearance, aim) and `api::tests::place_tests` (the calls, one undo step,
 a painted stroke that is what was shown, Escape,
 the speed in the phantom of `fixture::fixture_with_launcher`) and
 `api::tests::place_bring_tests` (one change, waiting, settling, taking back).
+Plants: `app::plants::tests` (undo steps, saved and opened again, a document
+that does not open) and two of `place_tests` (counted and taken off, painted
+and erased).
 
 ### What the viewport shows, and what it does not yet
 

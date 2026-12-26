@@ -1,5 +1,5 @@
 //! The Level pane: what the open level holds, as one tree
-//! (docs/apps/studio/design/world.md, "The Level pane"). It stands beside
+//! (docs/apps/studio/design/world.md, "Level pane"). It stands beside
 //! the World and the pages of the level's tags.
 
 use std::collections::BTreeSet;
@@ -13,7 +13,6 @@ use scenario_edit::{BlockKind, LabelKind, Scenario};
 use super::{parts, water};
 use crate::app::ground::GroundState;
 use crate::app::interact::{Payload, Target};
-use crate::app::level_tab::LevelTab;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
@@ -801,8 +800,9 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
             take(app, tool);
         }
         Did::Squad(i) => {
-            app.choose_level_tab(LevelTab::Encounters);
-            cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));
+            if take(app, WorldTool::Squad) {
+                cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));
+            }
         }
         Did::Brush(id) => app.blockout_pick(&id),
         // The World takes Place for a copy that is armed (`World::settle`).

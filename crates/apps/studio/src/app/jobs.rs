@@ -89,7 +89,7 @@ pub struct Jobs {
     /// A Problems row opened by the user: bring this console line into view.
     pub reveal: Option<(u64, u64)>,
     /// A running task picked in the footer (`app::activity::Task::key`):
-    /// the Jobs drawer shows it (its job, or its row under Running).
+    /// the Output pane shows it (its job, or its row under Running).
     pub focus: Option<String>,
     refresh_findings: bool,
     #[cfg(test)]

@@ -277,46 +277,19 @@ are always present).
 
 ### Shaders
 
-**What the user does.** Opening a `shad` tag shows a **Shader** tab
-(`fields::shader`, a view of `fields::rich::TAG_VIEWS`): the header, the
-preview, then the parameters in four folding sections.
+**What the user does.** A `shad` opens on the Material screen
+([material.md](design/material.md); `ui::screens::material`), the `shader`
+view of `fields::rich::TAG_VIEWS`. Its form has the pictures, colours and
+numbers of the tag, what moves each, its settings and the objects that have
+it. Each row is one edit of the shader document
+([shader-documents.md](../../tools/shader-edit/shader-documents.md)), and a
+row's tooltip says which layer, pass, stage, combiner constant or vertex
+constant reads the slot (`app::shader`).
 
-- **Bitmaps**: one row per slot with a thumbnail, the bitmap's name,
-  **Open** and **Change...**. **Change...** opens a bitmap picker dialog:
-  a search, **No bitmap**, then the map's `bitm` tags, each with its
-  thumbnail (decoded a few a frame as rows scroll into view). A pick is
-  `tag.set`'s write at the slot's path, one undo step.
-- **Colours**: the pixel constants, each an `argb8` colour row
-  (`shad.txt` names the view); the swatch opens the colour dialog of
-  "Colours".
-- **Vectors**: the vertex constants, each four numbers, with **Edit in
-  Tag data**, which shows the field in the Tag data tab. The tab does not edit
-  them itself.
-- **Animation** has one row per animated
-  property with its input (an object function or game time and its
-  period), its curve as a small plot with the clock's place marked and
-  **Edit curve...** (the curve dialog of "Curves", writing the property's
-  `function` data), its value at the clock, and what it drives. A
-  property driven by an object function, or with a period that is not
-  positive, says why it has no value. A periodic wave that needs an engine
-  lookup table names the wave (`native_view::animate`). A property
-  that animates a bitmap frame, render state or stage state names the
-  refusal. Texture-slot transform properties can feed vertex constants.
-
-A header names the template (`stem`) with **Open**, the level of detail
-shown (0, the one a near object draws), why the tag is read-only when it
-is, and what did not read: a binding to a slot the shader lacks is named
-(`the template binds colour 0, which the shader does not have`). Each
-parameter row has a `Used by` line from the template's binding
-(`app::shader`): which pass, which implementation, and which texture
-stage, combiner constant (`final combiner c0`, `combiner stage 3 c1`),
-vertex default (`vN`) or vertex constant (`c[18+N]`) reads it. A slot no
-binding reads at that level of detail says so.
-
-The tab and the API read the shown map with the document's edits laid
+The screen and the API read the shown map with the document's edits laid
 over it (`App::open_shown_map_edited`, `tag_browse::Patched`), so an edit
-shows in the read and the preview at once. A block the document has
-grown is not in that overlay; the read shows the map's own.
+shows in the read and the preview at once. The read runs on a worker
+(`app::art_reads`).
 
 **The data.** `crates/formats/tags/src/shader.rs`, decode only:
 `ShaderInstance` and `ShaderPostprocess` (`bitmaps`, `colors`, `vectors`,
@@ -331,9 +304,8 @@ slots carry `applies=frame`. Gaps:
   The template's properties and categories blocks (`stem` root `+0x10`,
   `+0x18`, per Assembly's plugin) are not read, and a retail cache may keep
   no names in them ([shader-instances.md](../../formats/tags/shader-instances.md),
-  "Parameter names"). Until slice S3 reads them, a slot is labelled by its
-  kind, index and `Used by` line (`Bitmap 2 · stage 1 of pass 3`), and
-  the tab says once `This template's parameter names are not read yet.`
+  "Parameter names"). A slot is labelled by its kind and number, and its
+  tooltip says what reads it.
 - **`pixl`, `slit`.** No code parses either. The light response
   reference shows as a plain reference row.
 - **`vrtx`.** A definition only (`defs/vrtx.txt`); no typed struct.
@@ -345,11 +317,10 @@ one section whose material is the shader, with no lightmap, and draws it
 through `NativeWorld` as the viewport's Game mode does. Layer 1 writes
 the accumulation target. Layer 3 and the later layers draw the visible material.
 
-**In use.** Under the preview's shape, the tab counts the objects of the
-shown map whose model draws the shader (`fields::shader::in_use`: the
-render models with a material that is the shader, then the objects that
-draw them, the open scenario's first) with **Show on** the first. The
-shape picker lists them all with their material indices. On an object the
+**In use.** The form lists the objects of the shown map whose model draws the
+shader (`app::shader_users`: the render models with a material that is the
+shader, then the objects that draw them, the open scenario's first), and the
+preview starts on the first. On an object the
 preview draws only the triangles of the render model's materials whose
 shader reference is the shader, from the default variant's opaque and
 transparent draws (`native_view::preview::object_section`); the rest of
@@ -357,22 +328,20 @@ the model is not drawn, and the camera frames the kept surfaces.
 
 Only the vertices those triangles name are kept, so a surface of a model
 past 65,536 vertices still draws. An object with no such material is a
-test shape that the shader covers whole. The tab shows the preview's
+test shape that the shader covers whole. `shader.preview` answers the
 `coverage` (`native_view::preview::Coverage`, the materials and the
-triangles painted of the total) under **In use**. The surface is lit as
+triangles painted of the total). The surface is lit as
 the sphere is, not by the scenario's lighting.
 
 A particle's shader is its `prt3`: the Particle tab's **In use** draws it
 in the effects that emit it ("Effects, particles, decals and sky").
 
-The picker under the preview offers a sphere (the default), a flat square,
-or an object tag's model in its rest pose. An edit re-plans the material
+The list in the preview's bar offers a ball, a flat sheet, or an object tag's
+model in its rest pose. An edit re-plans the material
 for the next frame and the Scene viewport shows the change on the map.
 
-**Play**, **Pause** and the slider above the preview
-set the clock in seconds. It loops over the longest period. Playing or
-scrubbing updates the drawn layer passes' pixel and vertex constants
-from the same clock that drives the curve readout. The tab keeps the
+**Play** in the preview's bar runs its clock. Playing updates the drawn layer
+passes' pixel and vertex constants. The screen keeps the
 geometry, programs and textures on the GPU between samples.
 
 `preview::material_at` and `shader.preview` take a time for a single
@@ -393,19 +362,19 @@ needs the native view ([editor.md](editor.md), "Lighting").
 |---|---|---|
 | A bitmap, a colour, a vector | fixed-length, in place | the tag is read-only (its reason, `TagDoc::refusal`) |
 | A curve of an animated property | as "Curves" | as "Curves" |
-| Animate a parameter that is not animated, or stop animating one | not written | always, until the postprocess block is rebuilt whole: `Adding an animation changes the shader's compiled tables, which the editor does not rebuild.` |
-| Change the template | the reference, in place | the new template's bitmap, colour and vector counts or its bindings differ from the old one's (`TemplatePostprocess` compared), with the differing counts in the message |
+| Animate a parameter that is not animated, or stop animating one | `shader-edit` lays the animation tables out again (`shader.edit`) | the tag is read-only |
+| Change the template | `ShaderTag::set_template` | the shader is animated, or lacks a slot the new template reads |
 | A new shader | **Duplicate tag** is not a tag-level operation the map writer has | always; named |
 
 Most retail shaders, templates and passes have their data in a shared
 cache, which the editor shows and does not save ([editor.md](editor.md),
-"Browsing other maps and where tags live"). The tab says so in its header
-and stays a viewer with a working preview.
+"Browsing other maps and where tags live"). The rows are grey with the reason,
+and the preview works.
 
 **Shader code.** Three levels, in order of cost:
 
-1. **Read it** (built, slice S4; `native_view::code`). A **Code** section
-   per pass (read only, implementation 0 of the pass; `shader.code` takes
+1. **Read it** (built, slice S4; `native_view::code`). A **Code** pane
+   (`fields::shader::code`), folded per pass (read only, implementation 0 of the pass; `shader.code` takes
    any) shows the vertex program's disassembly (`vsh::disassemble`), the combiner listing
    (`psh::disassemble`), the translated WGSL (`vsh::wgsl::translate`,
    `psh::wgsl::translate`) and the translator's warnings.

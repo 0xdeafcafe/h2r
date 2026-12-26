@@ -344,6 +344,13 @@ impl Default for RulesEditor {
     }
 }
 
+/// [`BLANK`] by another name, without what a script's string cannot hold.
+fn blank_named(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control() && !matches!(c, '"' | '\\')).collect();
+    let name = name.trim();
+    if name.is_empty() { BLANK.to_owned() } else { BLANK.replacen("New game type", name, 1) }
+}
+
 /// The scripts to start from: every built-in, the listed variants, then
 /// the examples, as `(label, source)`.
 pub fn starters() -> Vec<(String, &'static str)> {
@@ -505,6 +512,8 @@ pub fn game_variant_of(ir: &rules::Ir, source: Option<&str>) -> Result<(String, 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Replacement {
     Blank,
+    /// A blank script that has this name.
+    Named(String),
     /// A starter by its label or name ([`find_starter`]).
     Starter(String),
     /// A `.rules` file.
@@ -516,6 +525,7 @@ impl Replacement {
     pub fn label(&self) -> String {
         match self {
             Self::Blank => "a blank script".to_owned(),
+            Self::Named(name) => format!("a blank script named {name}"),
             Self::Starter(name) => name.clone(),
             Self::Path(path) => path.display().to_string(),
         }
@@ -592,6 +602,11 @@ impl RulesEditor {
         self.text != self.saved
     }
 
+    /// The text as last opened or saved.
+    pub(super) fn saved_text(&self) -> &str {
+        &self.saved
+    }
+
     /// Unsaved edits, or a disk change waiting on a choice: a replacement
     /// must ask first ([`crate::app::App::rules_replace`]).
     pub fn busy(&self) -> bool {
@@ -604,6 +619,10 @@ impl RulesEditor {
         match next {
             Replacement::Blank => {
                 self.new_blank();
+                Ok(())
+            }
+            Replacement::Named(name) => {
+                self.replace(blank_named(name), None, "Untitled".into());
                 Ok(())
             }
             Replacement::Starter(name) => self.open_starter(name),
@@ -1042,7 +1061,8 @@ impl RulesEditor {
         true
     }
 
-    fn go(&mut self, at: usize) {
+    /// Put the cursor at byte `at` and bring its line into view.
+    pub(super) fn go(&mut self, at: usize) {
         self.want_cursor = Some(at);
         self.cursor = at;
         self.menu = None;
@@ -1074,7 +1094,13 @@ impl RulesEditor {
     /// Queues a reload of the text for the game link: compiled and
     /// verified here first. A refusal here is kept as the reload state.
     pub fn queue_reload(&mut self) -> Result<String, String> {
-        match reload_params(&self.text, self.mode) {
+        self.queue_text(None, self.mode)
+    }
+
+    /// Queues a reload of `text`, or of the script as it is, as `mode`. The
+    /// script open here is not changed.
+    pub fn queue_text(&mut self, text: Option<&str>, mode: ReloadMode) -> Result<String, String> {
+        match reload_params(text.unwrap_or(&self.text), mode) {
             Ok((params, hash)) => {
                 self.outbox = Some(params);
                 self.reload = ReloadState::Sending(hash.clone());

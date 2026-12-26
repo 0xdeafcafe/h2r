@@ -23,6 +23,7 @@ pub mod relight;
 pub mod texture_pack;
 pub mod water_authored;
 pub mod water_pack;
+pub mod water_sheets;
 
 #[cfg(test)]
 pub(crate) mod testutil {

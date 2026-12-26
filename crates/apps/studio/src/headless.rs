@@ -409,6 +409,13 @@ impl Headless {
         self.button(dear_imgui_rs::MouseButton::Left, down);
     }
 
+    /// Hold a key, or let it go, for the frames after: a modifier over a
+    /// [`Step::Key`].
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self, key: dear_imgui_rs::Key, down: bool) {
+        self.ctx.io_mut().add_key_event(key, down);
+    }
+
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {
@@ -1158,10 +1165,10 @@ mod tests {
         h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
-    /// An item opened for review shows the Review tab of the drawer, under
-    /// the World: it never floats over the page's columns.
+    /// An item opened for review docks the Review pane under the World: it
+    /// never floats over the page's columns.
     #[test]
-    fn a_review_opens_in_the_drawer_under_the_world() {
+    fn a_review_docks_under_the_world() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("review-drawer");
         let path = source.0.join("invented.map");
@@ -1191,8 +1198,8 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
-        let tabs = ["page-home", "document-Map", "document-scripts", "document-cinematics"]
-            .map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        let tabs = ["page-home", "document-Map"].map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        assert!(h.scene.find("##document-tabs>###document-scripts").is_err(), "the level's scripts are a tab once opened");
         assert!(tabs.windows(2).all(|pair| pair[0][2] <= pair[1][0]), "{tabs:?}");
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
@@ -1536,6 +1543,10 @@ mod tests {
             "##library-results-here",
             "##map-tags-form",
             "##tag-form",
+            "##tag-kind",
+            "##tag-vr",
+            "##tag-bytes",
+            "##tag-live",
             "##tag-aside",
             "##instances",
             // The script editor's text scrolls on its own, as an editor does.
@@ -1916,7 +1927,7 @@ mod tests {
     }
 
     #[test]
-    fn run_job_opens_the_jobs_drawer_even_with_no_previous_jobs() {
+    fn run_job_docks_the_output_pane_even_with_no_previous_jobs() {
         use crate::app::frame::Drawer;
         use dear_imgui_rs::Key;
 
@@ -3415,7 +3426,6 @@ mod tests {
         use crate::api::checks::Severity;
         use crate::app::problems::{Problem, Problems, SOURCES};
         use crate::script::{Button, Step};
-        // Tall enough for the drawer under the bar's three rows to show a row.
         let Some((_turn, mut h)) = headless_sized([1280.0, 1100.0]) else { return };
         let t = crate::app::map_cards_tests::Temp::new("problems-panel");
         let data = t.0.join("data");
@@ -3451,6 +3461,8 @@ mod tests {
             &SOURCES,
         );
         app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
+        // Tall enough to show a row.
+        app.frame.widths.drawer = Some(360.0);
         h.studio.problems.focus = 4;
         h.frames(&mut app, 6).unwrap();
         assert_eq!(h.studio.problems.shown, [0, 1]);
