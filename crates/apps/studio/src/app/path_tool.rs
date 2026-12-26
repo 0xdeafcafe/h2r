@@ -1074,6 +1074,11 @@ impl DeskMut<'_> {
 
 }
 
+/// The recipe file of `session`'s map in the map package at `dir`.
+fn paths_file_in(session: &scenario_edit::Session, dir: &Path) -> PathBuf {
+    dir.join("sources").join(session.map_name().unwrap_or("map")).join(FILE)
+}
+
 /// The recipe file beside the map file `map`: `<name>.paths.json`.
 pub fn paths_file_beside(map: &Path) -> PathBuf {
     map.with_extension(FILE)
