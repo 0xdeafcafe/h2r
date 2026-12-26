@@ -3,4 +3,10 @@
 
 #![allow(dead_code)]
 
+#[cfg(feature = "native")]
+mod ground;
 mod hand;
+#[cfg(feature = "native")]
+mod land;
+#[cfg(feature = "native")]
+mod paint;

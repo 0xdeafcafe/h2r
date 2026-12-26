@@ -84,6 +84,13 @@ pub(crate) trait Hand {
 }
 
 /// Every tool there is. The strip orders them by `WorldTool::ALL`.
+#[cfg(feature = "native")]
+pub(super) fn all() -> Vec<Box<dyn Hand>> {
+    vec![Box::new(super::ground::Ground::default()), Box::new(super::paint::Paint::default())]
+}
+
+/// The browser's: neither has a home there yet.
+#[cfg(not(feature = "native"))]
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
     Vec::new()
 }

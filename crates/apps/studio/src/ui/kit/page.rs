@@ -20,6 +20,7 @@ use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
 use super::tabs::{self, DocTab};
+use super::tile::{Layer, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, scroll, text};
@@ -303,6 +304,10 @@ fn buttons(ui: &Ui, s: &mut Sample) {
                     }
                 });
             }
+        });
+        row("Tile of a grid", &mut |state| {
+            let tip = Tip::new("Raise", "Raises the ground under the pointer");
+            Tile { id: "tile", icon: Icon::Raise, tip, on: state.on(), off: state.off() }.show(ui, 64.0);
         });
         row("Split button", &mut |state| {
             button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.on(), state.off());
@@ -608,6 +613,11 @@ fn rows(ui: &Ui, s: &mut Sample) {
         });
         row("An eye on hover", &mut |state| {
             Row::new("eye-waits", "Crates").icon(Icon::Crate).note("61").list().does("A group of the level").trail_on_hover(Icon::Show, "Hide", "Hides them in the 3D view").selected(state.on(), true).off(state.off()).show(ui);
+        });
+        row("Layer", &mut |state| {
+            let tip = Tip::new("Dirt", "The layer a stroke paints");
+            let shown = Some(state != State::Changed);
+            Layer { id: "layer", tip, note: "Painted by hand", share: "18%", picture: None, icon: Icon::Material, selected: state.on(), focused: true, shown }.show(ui);
         });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");
