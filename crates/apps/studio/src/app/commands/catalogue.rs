@@ -28,6 +28,8 @@ pub(crate) enum Menu {
     View,
     Go,
     Game,
+    /// What ick is made of and made with.
+    Tools,
     Window,
     Help,
     /// The bar's levels: scenarios, Forge and lightmaps.
@@ -45,13 +47,14 @@ pub(crate) enum Menu {
 }
 
 impl Menu {
-    pub const ALL: [Menu; 14] = [
+    pub const ALL: [Menu; 15] = [
         Menu::Studio,
         Menu::File,
         Menu::Edit,
         Menu::View,
         Menu::Go,
         Menu::Game,
+        Menu::Tools,
         Menu::Window,
         Menu::Help,
         Menu::Maps,
@@ -70,6 +73,7 @@ impl Menu {
             Menu::View => "View",
             Menu::Go => "Go",
             Menu::Game => "Game",
+            Menu::Tools => "Tools",
             Menu::Window => "Window",
             Menu::Help => "Help",
             Menu::Maps => "Maps",
@@ -85,7 +89,7 @@ impl Menu {
     pub const fn native(self) -> bool {
         matches!(
             self,
-            Menu::Studio | Menu::File | Menu::Edit | Menu::View | Menu::Go | Menu::Game | Menu::Window | Menu::Help
+            Menu::Studio | Menu::File | Menu::Edit | Menu::View | Menu::Go | Menu::Game | Menu::Tools | Menu::Window | Menu::Help
         )
     }
 
@@ -449,6 +453,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-rendering", M::Game, "Inspect", i::GAUGE, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
     def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
     def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
+    // Tools.
+    def("kit", M::Tools, "", i::PALETTE, "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window.
     def("minimize", M::Window, "", i::MAXIMIZE, "Minimize", "Put the window in the Dock", R::System(System::Minimize)),
     def("zoom", M::Window, "", i::MAXIMIZE, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),

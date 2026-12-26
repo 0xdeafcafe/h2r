@@ -1,0 +1,84 @@
+//! The text styles: every line of words on a page is one of these.
+
+use dear_imgui_rs::Ui;
+
+use super::tokens as t;
+use crate::theme;
+
+/// What a line of words is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Words {
+    /// The product's name on the splash and the Start Page.
+    Hero,
+    /// A page's or a dialog's heading.
+    Title,
+    /// A part's heading.
+    Strong,
+    Body,
+    /// A field's label.
+    Label,
+    /// Beside something else: a unit, a count, what it was.
+    Dim,
+    /// Small print.
+    Caption,
+    Good,
+    Warn,
+    Bad,
+    /// A path, a number in hex, a script.
+    Code,
+}
+
+impl Words {
+    pub(crate) const ALL: [Words; 11] = [
+        Words::Hero,
+        Words::Title,
+        Words::Strong,
+        Words::Body,
+        Words::Label,
+        Words::Dim,
+        Words::Caption,
+        Words::Good,
+        Words::Warn,
+        Words::Bad,
+        Words::Code,
+    ];
+
+    pub(crate) fn colour(self) -> [f32; 4] {
+        match self {
+            Words::Hero | Words::Title | Words::Strong | Words::Body | Words::Code => t::TEXT,
+            Words::Label => t::LABEL,
+            Words::Dim | Words::Caption => t::DIM,
+            Words::Good => t::OK,
+            Words::Warn => t::WARN,
+            Words::Bad => t::ERROR,
+        }
+    }
+
+    /// `text` in this style, at the cursor, on one line.
+    pub(crate) fn show(self, ui: &Ui, fonts: &theme::Fonts, text: &str) {
+        let line = || ui.text_colored(self.colour(), text);
+        match self {
+            Words::Hero => theme::hero(ui, fonts, text),
+            Words::Title => theme::title(ui, fonts, text),
+            Words::Strong => {
+                let _bold = theme::push_bold(ui);
+                line();
+            }
+            Words::Caption => {
+                let _small = theme::push_caption(ui);
+                line();
+            }
+            Words::Code => {
+                let _mono = theme::push_code(ui);
+                line();
+            }
+            _ => line(),
+        }
+    }
+}
+
+/// `text` in the body style, wrapped to `width`.
+pub(crate) fn paragraph(ui: &Ui, text: &str, colour: [f32; 4], width: f32) {
+    let _wrap = ui.push_text_wrap_pos_with_pos(ui.cursor_pos()[0] + width);
+    ui.text_colored(colour, text);
+}

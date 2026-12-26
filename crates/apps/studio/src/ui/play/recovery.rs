@@ -305,7 +305,7 @@ fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     );
     let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
     crate::theme::scroll_region(ui, CARD_ID, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), flags, "the recovery card", || {
-        let _face = theme::panel_face(ui, true);
+        let _face = theme::panel_face(ui);
         act = card(ui, s, compact, (width - 2.0 * pad[0]).max(1.0));
         // The height the card asks for, measured this frame as AUTO_RESIZE_Y
         // will size it next frame: its rows and the inset below them. The
