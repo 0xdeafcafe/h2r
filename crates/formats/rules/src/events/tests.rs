@@ -125,6 +125,7 @@ fn every_trigger() -> Vec<Trigger> {
         Trigger::Timer { after: Ticks::seconds(30) },
         Trigger::ObjectiveSet { text: "Take the base".into() },
         Trigger::RoundStart,
+        Trigger::Started,
     ]
 }
 
@@ -169,6 +170,7 @@ fn every_action() -> Vec<Action> {
         Action::Damage { object: "Core".into(), percent: 50 },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(-1.0) },
         Action::ResetTimeOfDay,
+        Action::Wait { time: Ticks::seconds(2) },
         Action::Script { lines: "// mind the gap".into() },
         Action::Script { lines: "for each players one { score(one, 1) }".into() },
         Action::Script { lines: "if count(players) > 1 {\nmusic_stop()\n} else {\nreset_time_of_day()\n}".into() },
@@ -412,6 +414,79 @@ fn a_delay_waits_and_still_knows_the_player() {
     steps(&mut vm, &mut g, 30, 90);
     assert_eq!(said(&g), ["You"]);
     assert_eq!(g.messages[0].audience, crate::show::player(1));
+}
+
+/// What is under a wait comes that much later, to the player who set the
+/// event off, and the event is not heard again before the last of it.
+#[test]
+fn what_is_under_a_wait_comes_later() {
+    let you = |text: &str| Action::Message { to: Audience::Player, text: text.into() };
+    let pause = |n: u32| Action::Wait { time: Ticks(n) };
+    let actions = vec![you("One"), pause(10), message("Two"), pause(5), you("Three")];
+    for repeat in [Repeat::Always, Repeat::OnceARound, Repeat::Once] {
+        for delay in [Ticks(0), Ticks(20)] {
+            let mut e = Event::new("Steps", enters("Yard", Who::Players), actions.clone());
+            (e.repeat, e.delay) = (repeat, delay);
+            let events = list(vec![e]);
+            round_trips(&events);
+            compiles(&events);
+        }
+    }
+    let (mut vm, mut g) = game(&list(vec![Event::new("Steps", enters("Yard", Who::Players), actions)]));
+    let enter = Input::Enter { zone: YARD, object: BODY };
+    vm.fire(&mut g, enter.clone());
+    steps(&mut vm, &mut g, 1, 9);
+    assert_eq!(said(&g), ["One"]);
+    vm.fire(&mut g, enter.clone());
+    steps(&mut vm, &mut g, 10, 12);
+    vm.fire(&mut g, enter.clone());
+    assert_eq!(said(&g), ["One", "Two"]);
+    steps(&mut vm, &mut g, 13, 40);
+    assert_eq!(said(&g), ["One", "Two", "Three"]);
+    assert_eq!(g.messages[2].audience, crate::show::player(1));
+    vm.fire(&mut g, enter);
+    assert_eq!(said(&g).len(), 4);
+}
+
+#[test]
+fn an_event_starts_another_at_once_or_later() {
+    let start = |event: &str, after: u32| Action::Start { event: event.into(), after: Ticks(after) };
+    let waits = |name: &str, actions: Vec<Action>| Event::new(name, Trigger::Started, actions);
+    let mut last = waits("Last", vec![message("Last")]);
+    last.conditions = vec![Condition::Happened { event: "Next".into() }];
+    let events = list(vec![
+        Event::new("First", Trigger::RoundStart, vec![start("Next", 0), start("Last", 20)]),
+        waits("Next", vec![message("Next"), start("Next", 50)]),
+        last,
+    ]);
+    let src = round_trips(&events);
+    assert!(src.contains("next_start = 1t\n") && src.contains("on timer(next_start) {"), "{src}");
+    let forgets = src.find("on round_start { next_start = 0s }").unwrap();
+    assert!(forgets < src.find("// event first").unwrap(), "{src}");
+    compiles(&events);
+    let (mut vm, mut g) = game(&events);
+    assert!(g.messages.is_empty());
+    steps(&mut vm, &mut g, 1, 19);
+    assert_eq!(said(&g), ["Next"]);
+    steps(&mut vm, &mut g, 20, 49);
+    assert_eq!(said(&g), ["Next", "Last"]);
+    steps(&mut vm, &mut g, 50, 60);
+    assert_eq!(said(&g), ["Next", "Last", "Next"]);
+}
+
+#[test]
+fn only_an_event_that_waits_for_it_is_started() {
+    let one = |event: &str, after: u32| {
+        let start = Action::Start { event: event.into(), after: Ticks(after) };
+        let own = Event::new("Again", Trigger::Started, vec![start]);
+        shown(&errors(BASE, &list(vec![own, Event::new("Round", Trigger::RoundStart, vec![message("Go")])])))
+    };
+    assert_eq!(one("Again", 30), "");
+    assert!(one("Again", 0).contains("needs a time to wait"));
+    assert!(one("Round", 0).contains("\"Round\" does not wait for another event to start it"));
+    assert!(one("Nobody", 0).starts_with("event \"Again\", action 1: "));
+    let never = Event::new("Never", Trigger::RoundStart, vec![Action::Wait { time: Ticks(0) }]);
+    assert_eq!(errors(BASE, &list(vec![never])).len(), 1);
 }
 
 #[test]

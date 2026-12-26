@@ -139,6 +139,38 @@ fn a_new_name_is_taken_by_the_events_that_ask_about_it() {
 }
 
 #[test]
+fn an_event_starts_another_and_is_tried_with_it() {
+    let t = Temp::new("events-start");
+    let mut app = started(&t);
+    let now = app.events_now();
+    assert_eq!(make::action(17, 0, &now), Err(make::NONE_STARTS.to_owned()));
+    let mut first = enters("ambush");
+    add(&mut app, first.clone());
+    let told = vec![Does::Message { to: Audience::All, text: "Well done".into() }];
+    let asks = vec![Condition::Chance { percent: 1 }];
+    add(&mut app, Event { conditions: asks, ..Event::new("reward", Trigger::Started, told) });
+    let start = make::action(17, 0, &app.events_now()).unwrap();
+    assert_eq!(start, Does::Start { event: "reward".into(), after: Ticks(0) });
+    first.actions.extend([make::action(18, 0, &app.events_now()).unwrap(), start]);
+    app.event_apply(EventAction::Set { event: 0, to: Box::new(first) }).unwrap();
+    assert!(app.events_now().findings.is_empty(), "{:?}", app.events_now().findings);
+
+    // The one it starts goes with it, whatever its conditions, and what the
+    // open script has stays.
+    let (source, by_itself) = alone(&app.events_now(), 0).unwrap();
+    let list = read(&source).unwrap().list;
+    let tried: Vec<(&str, usize)> = list.events.iter().map(|e| (e.name.as_str(), e.conditions.len())).collect();
+    assert_eq!((tried, by_itself), (vec![("ambush", 0), ("reward", 0)], None));
+    // A new name is taken by the one that starts it, and one that is
+    // started stays.
+    let to = Box::new(Event { name: "prize".into(), ..app.events_now().list.events[1].clone() });
+    app.event_apply(EventAction::Set { event: 1, to }).unwrap();
+    let starts = Does::Start { event: "prize".into(), after: Ticks(0) };
+    assert_eq!(app.events_now().list.events[0].actions.last(), Some(&starts));
+    assert!(app.event_apply(EventAction::Remove(1)).unwrap_err().message().contains("ambush"));
+}
+
+#[test]
 fn a_drag_is_one_step_and_the_map_undoes_events_in_the_order_made() {
     let t = Temp::new("events-undo");
     let mut app = started(&t);

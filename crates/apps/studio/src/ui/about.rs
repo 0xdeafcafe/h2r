@@ -13,7 +13,7 @@
 //! |           After H2EK -----------------------------    |  240x480  |  |
 //! |           the homage, wrapped to the column           |           |  |
 //! |           Where things are -----------------------    |           |  |
-//! |           [Cmd+K] Command bar  [Cmd+P] Quick open     +-----------+  |
+//! |           [Cmd+K] Command pane  [Cmd+/] Shortcuts     +-----------+  |
 //! |           Credits, the source link                    |  caption  |  |
 //! |                                                       +-----------+  |
 //! | [Copy version info]                                           [ OK ] |
@@ -362,8 +362,7 @@ fn words(ui: &Ui, fonts: &Fonts) {
 /// (`app::shortcuts`), two to a row where the column has room for two.
 fn key_hints(ui: &Ui) {
     let hints = [
-        (shortcuts::text(Command::CommandBar), "Command bar"),
-        (shortcuts::text(Command::Palette), "Quick open"),
+        (shortcuts::text(Command::CommandBar), "Command pane"),
         (shortcuts::text(Command::CheatSheet), "All shortcuts"),
         (shortcuts::panel_text("Play"), "Play"),
     ];

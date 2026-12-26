@@ -913,6 +913,16 @@ pub mod method {
     pub const WATER_REMOVE: &str = "water.remove";
     pub const WATER_LOOKS: &str = "water.looks";
     pub const WATER_APPLY: &str = "water.apply";
+    // The level's own sky and water (api/level_sky.rs, api/level_water.rs;
+    // docs/apps/studio/water-and-sky.md).
+    pub const LEVEL_SKY_STATE: &str = "level_sky.state";
+    pub const LEVEL_SKY_START: &str = "level_sky.start";
+    pub const LEVEL_SKY_DO: &str = "level_sky.do";
+    pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
+    pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
+    pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    pub const LEVEL_WATER_STATE: &str = "level_water.state";
+    pub const LEVEL_WATER_DO: &str = "level_water.do";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";

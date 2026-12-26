@@ -173,9 +173,11 @@ workspace_library(
         "//crates/tools/reference-kit:reference-kit",
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/shader-edit:shader-edit",
+        "//crates/tools/sky-edit:sky-edit",
         "//crates/tools/sound-edit:sound-edit",
         "//crates/tools/starter-map:starter-map",
         "//crates/tools/structure-import:structure-import",
+        "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
     ] + select({
         "config//os:linux": [
@@ -334,9 +336,11 @@ workspace_test(
         "//crates/tools/reference-kit:reference-kit",
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/shader-edit:shader-edit",
+        "//crates/tools/sky-edit:sky-edit",
         "//crates/tools/sound-edit:sound-edit",
         "//crates/tools/starter-map:starter-map",
         "//crates/tools/structure-import:structure-import",
+        "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
     ] + select({
         "config//os:linux": [
@@ -491,9 +495,11 @@ workspace_binary(
         "//crates/tools/reference-kit:reference-kit",
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/shader-edit:shader-edit",
+        "//crates/tools/sky-edit:sky-edit",
         "//crates/tools/sound-edit:sound-edit",
         "//crates/tools/starter-map:starter-map",
         "//crates/tools/structure-import:structure-import",
+        "//crates/tools/water-edit:water-edit",
         "//crates/tools/workspace:workspace",
         ":studio",
     ] + select({

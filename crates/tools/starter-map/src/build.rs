@@ -971,6 +971,27 @@ pub fn restructure(
     rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, disc)
 }
 
+/// What package `name` in `dir` was made from, by its `report`: the template,
+/// with the brushes the package keeps.
+fn own_template(dir: &Path, name: &str, report: &serde_json::Value) -> Result<(Kind, Template)> {
+    let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
+    let template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
+    let blockout_at = dir.join("sources").join(name).join(BLOCKOUT_FILE);
+    let Ok(text) = hostfs::read_to_string(&blockout_at) else { return Ok((kind, template)) };
+    let doc = blockout_build::Document::parse(&text)
+        .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
+    Ok((kind, template.with_structure(doc)))
+}
+
+/// Where a build of package `name` in `dir` takes its sky's fog
+/// ([`Template::eye`]); `None` when the package is no map [`write`] made, so
+/// no build puts it under a sky of its own.
+pub fn own_eye(dir: &Path, name: &str) -> Option<[f32; 3]> {
+    let report = serde_json::from_slice(&hostfs::read(dir.join("report.json")).ok()?).ok()?;
+    let (kind, template) = own_template(dir, name, &report).ok()?;
+    Some(template.eye(kind))
+}
+
 fn rebuild(
     data_root: &Path,
     name: &str,
@@ -1011,14 +1032,7 @@ fn rebuild(
                 package.dir.display()
             ))
         })?;
-    let kind = Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))?;
-    let mut template = Template::named(report["template"].as_str().unwrap_or("courtyard"))?;
-    let blockout_at = package.dir.join("sources").join(name).join(BLOCKOUT_FILE);
-    if let Ok(text) = hostfs::read_to_string(&blockout_at) {
-        let doc = blockout_build::Document::parse(&text)
-            .map_err(|e| Error::Package(format!("{}: {e}", blockout_at.display())))?;
-        template = template.with_structure(doc);
-    }
+    let (kind, template) = own_template(&package.dir, name, &report)?;
     let eye = template.eye(kind);
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
     let template = template.with_sky(worn);

@@ -14,18 +14,23 @@
 //! - [`wing`]: a cut through one wing or tower, the rest left as it is.
 //! - [`step`]: what is done to a building, and whether its seams closed.
 //! - [`chunk`]: the bays, storeys and stretches a building has.
+//! - [`body`]: whether it is one body, or parts of it hang in the air.
+//! - [`glow`]: glowing strips, built unlit.
 //! - [`stairs`](mod): its flights, their rhythm and where they lead.
 //! - [`judge`]: a building in numbers, the same for the game's and ours.
 //! - [`grow`]: many buildings tried from a style's structures, the best kept.
 //! - [`form`]: a building's own file: names and numbers, no geometry.
+//! - [`stock`]: a style's structures as bytes, for a caller's cache.
 //!
 //! No face is ever made up: each is a face of the level, or part of one,
 //! moved. The same input gives the same output on every machine: nothing
 //! that decides uses trigonometry, a hash map's order or a clock.
 #![forbid(unsafe_code)]
 
+pub mod body;
 pub mod chunk;
 pub mod form;
+pub mod glow;
 pub mod grow;
 pub mod judge;
 mod luck;
@@ -34,11 +39,13 @@ pub mod section;
 pub mod source;
 pub mod stairs;
 pub mod step;
+pub mod stock;
 pub mod wing;
 
 #[cfg(test)]
 mod fixtures;
 
+pub use body::{Bodies, bodies};
 pub use chunk::{Chunk, chunks};
 pub use form::Form;
 pub use grow::{Made, Study, Styled, Wish};
@@ -48,6 +55,7 @@ pub use section::{Section, sections};
 pub use source::Source;
 pub use stairs::{Stairs, stairs};
 pub use step::{Seam, Step, apply};
+pub use stock::Stock;
 pub use wing::{Cuts, Place, Wing};
 
 /// What can go wrong building from a file.

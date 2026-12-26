@@ -197,7 +197,7 @@ short shows its whole name.
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
-| Find box | Opens the command pane; the typing happens there | | ⌘K |
+| Find box | Opens the command pane, and is lit while it is open; the typing happens there | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
@@ -222,6 +222,7 @@ short shows its whole name.
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
+| Curve value: its line and its number | On the line opens the curve under it | On the number scales the whole curve; Shift finer | Return opens, Up and Down scale |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
@@ -240,7 +241,7 @@ changes nothing.
 |---|---|
 | Answer | One for the whole box: the page stores it on every cell of `Cells::picked` in one undo step |
 | Cell | Words, a dim note at its right, a mark at its edge. It takes words, one of a list, or nothing |
-| List | Opens under the cell with a search; Return picks the first that fits |
+| List | Opens under the cell with a search; Return picks the first that fits. In a cell with a number, or that takes one, a number typed there is stored |
 | Number | Dragged, from end to end in 200 points, Shift ten times finer; answered once, when let go |
 | `ON_NOW` | The fill of a cell that says what the picture shows |
 | Gold edge | Something is wrong with the cell; its tooltip says what |
@@ -415,17 +416,33 @@ belong to that level alone.
 
 | Start with | Finds |
 |---|---|
-| nothing | everything, grouped, with recent places last |
+| nothing | everything, a few of each kind with a row for the rest, and recent places last |
 | `#` | tags |
 | `@` | objects in this level |
 | `:` | fields of the open tag |
 | `>` | commands, with their keys |
 | `/` | settings |
-| `?` | help |
+| `?` | help: every key |
+| `=` | fields of the open tag, by their value alone |
 
-Return opens, ⌘Return opens beside, ⌥Return shows it in its tree, Tab
-searches inside it. The right side shows its picture and facts. Closing it
-puts the focus back where it was.
+`find::CommandPane` draws it from a list of `Found`, the best first: the group
+of the best comes first. What the keys do with the picked one is at its right,
+under its picture and facts, and only what it takes is there:
+
+| Key | Does |
+|---|---|
+| Return | opens it, or runs it |
+| ⌘Return | opens it beside what is in front |
+| ⌥Return | shows it in its tree |
+| Tab | searches inside it. Escape, or Backspace with nothing typed, goes back |
+| ⇧⌘C | copies its path |
+| ⌘Y | plays it, or stops it |
+| Up and Down, Page Up and Page Down | the next result, the next group |
+
+A press picks a result and a press on the picked one opens it. One that is off
+can be picked, and says why. Closing the pane puts the focus back where it
+was. `find::window` is its window and `find::title` the bar over a page it
+turns to.
 
 ## Live previews
 

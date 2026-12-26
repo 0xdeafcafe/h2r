@@ -1012,7 +1012,7 @@ pub struct App {
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
     chat_outbox: Vec<String>,
     /// Where the Chat stands and how the last message to it went, as the
-    /// command bar shows them (`app::chat_session::ChatLink`, `ChatSend`).
+    /// command pane shows them (`app::chat_session::ChatLink`, `ChatSend`).
     pub(crate) chat_link: chat_session::ChatLink,
     pub(crate) chat_sent: Option<chat_session::ChatSend>,
     /// The Agent requests sent to the Chat, which bound its edits (`app::agent_edit`).

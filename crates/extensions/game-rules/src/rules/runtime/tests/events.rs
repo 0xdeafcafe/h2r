@@ -47,6 +47,7 @@ fn every_trigger_and_condition_of_an_event_runs_here() {
         Trigger::Timer { after: Ticks::seconds(5) },
         Trigger::ObjectiveSet { text: "Go".into() },
         Trigger::RoundStart,
+        Trigger::Started,
     ] {
         assert_eq!(refusal(Event::new("one", when.clone(), hello())), None, "{when:?}");
     }
@@ -85,6 +86,7 @@ fn every_action_of_an_event_runs_here() {
         Action::Remove { what: "wardens".into() },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(1.0) },
         Action::ResetTimeOfDay,
+        Action::Wait { time: Ticks::seconds(2) },
         Action::Title { text: "Onwards".into() },
         Action::Checkpoint,
         Action::Damage { object: gate(), percent: 50 },
@@ -92,4 +94,6 @@ fn every_action_of_an_event_runs_here() {
     ] {
         assert_eq!(refusal(Event::new("one", Trigger::RoundStart, vec![a.clone()])), None, "{a:?}");
     }
+    let again = Action::Start { event: "one".into(), after: Ticks::seconds(2) };
+    assert_eq!(refusal(Event::new("one", Trigger::Started, vec![again])), None);
 }

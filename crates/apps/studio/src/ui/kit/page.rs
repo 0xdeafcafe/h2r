@@ -295,7 +295,7 @@ fn buttons(ui: &Ui, s: &mut Sample) {
             });
         }
         row("With an icon", &mut |state| {
-            Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::Palette)).off(state.off()).show(ui);
+            Button::new("icon", "Open", "Opens a level or a tag").icon(Icon::FolderOpen).key(Bound::Shell(Command::OpenSource)).off(state.off()).show(ui);
         });
         row("Tool", &mut |state| {
             Tool::new("tool", Icon::Move, "Move", "Moves what is selected").on(state.on()).off(state.off()).show(ui);
@@ -796,22 +796,13 @@ fn panes(ui: &Ui, s: &mut Sample) {
 }
 
 fn found() -> Vec<Found> {
-    let f = |kind, icon, words: &str, note: &str| Found {
-        kind,
-        icon,
-        words: words.into(),
-        note: note.into(),
-        keys: Bound::None,
-        facts: Vec::new(),
-        picture: None,
-        tree: "",
-        inside: false,
-        off: None,
-    };
+    let f = |kind, icon, words: &str, note: &str| Found::new(kind, icon, words, note);
     let tag = |icon, words, note| Found {
         facts: vec!["Changed in coagulation: 1 field".into(), "Placed twice in this level".into(), "Used by 14 tags".into()],
-        tree: "Tag Explorer",
+        beside: true,
+        tree: "the Library",
         inside: true,
+        copies: true,
         ..f(Kind::Tag, icon, words, note)
     };
     vec![
@@ -823,7 +814,7 @@ fn found() -> Vec<Found> {
         f(Kind::Placed, Icon::Vehicle, "Warthog, Red base", "coagulation"),
         f(Kind::Field, Icon::Label, "Seats \u{203a} warthog_d \u{203a} Label", "warthog_d"),
         f(Kind::Field, Icon::Settings, "Maximum forward speed", "7.5 units a second"),
-        Found { keys: Bound::Own("Shift+Cmd+D"), ..f(Kind::Command, Icon::Play, "Drive the Warthog", "in the preview") },
+        Found { keys: "Shift+Cmd+D".into(), ..f(Kind::Command, Icon::Play, "Drive the Warthog", "in the preview") },
         Found { off: Some("No level is open".into()), ..f(Kind::Command, Icon::Add, "Place a Warthog", "in coagulation") },
         f(Kind::Setting, Icon::Settings, "Interface size", "How big Studio draws its text and tools"),
         f(Kind::Recent, Icon::Level, "coagulation", "2 minutes ago"),
@@ -846,7 +837,7 @@ fn floats(ui: &Ui) {
         });
     });
     ui.dummy([1.0, space::EDGE]);
-    bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0);
+    bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
     ui.dummy([1.0, space::EDGE]);
     {
         let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));
@@ -908,7 +899,7 @@ fn command(ui: &Ui, s: &mut Sample) {
         .into_iter()
         .filter(|f| kind.is_none_or(|k| k == f.kind) && (words == "wart" || find::fits(&f.words, words).is_some()))
         .collect();
-    if let Some((n, go)) = s.command.show(ui, &shown) {
+    if let Some((n, go)) = s.command.show(ui, find::SIZE, &shown, &mut |_, _, _| false) {
         s.said = format!("{go:?}: {}", shown[n].words);
     }
     if !s.said.is_empty() {

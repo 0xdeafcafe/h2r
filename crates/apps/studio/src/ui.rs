@@ -81,7 +81,6 @@ pub(crate) mod outliner;
 mod sidebar_tags;
 mod tag_explorer;
 mod palette;
-mod palette_pane;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
@@ -820,7 +819,7 @@ impl Studio {
         self.busy = self.moving(app, own);
     }
 
-    /// A `shell.panel` destination (or a command bar's): the drawer tab, the
+    /// A `shell.panel` destination (or a command pane's): the drawer tab, the
     /// bench or the floating window that holds it.
     fn command_panel(&mut self, app: &mut App) {
         use crate::app::frame::Drawer;
@@ -1090,8 +1089,8 @@ impl Studio {
             {
                 continue;
             }
-            // A text field has the keys but Cmd+P.
-            if typing && !matches!(command, C::Palette | C::CommandBar) {
+            // A text field has the keys but the command pane's.
+            if typing && command != C::CommandBar {
                 continue;
             }
             // The right button is held: W, A, S, D, Q and E fly the camera.
@@ -1103,8 +1102,7 @@ impl Studio {
             // (Esc closes the dialog, not the selection).
             let everywhere = matches!(
                 command,
-                C::Palette
-                    | C::CommandBar
+                C::CommandBar
                     | C::CheatSheet
                     | C::OpenSource
                     | C::Save
@@ -1122,16 +1120,12 @@ impl Studio {
                 continue;
             }
             match command {
-                C::Palette | C::CommandBar => {
+                C::CommandBar => {
                     if app.pending().is_none()
                         && app.edits.picker.is_none()
                         && !ui.is_popup_open(OPEN_PACKAGE)
                     {
-                        self.palette.open(if command == C::Palette {
-                            palette::Mode::Open
-                        } else {
-                            palette::Mode::All
-                        });
+                        self.palette.open();
                         return;
                     }
                 }
@@ -2211,7 +2205,7 @@ impl Studio {
     }
 
     /// Open the Chat in the Console drawer, as View > Chat does when it is
-    /// closed (`shell.capture`'s `chat`, the command bar's Chat panel).
+    /// closed (`shell.capture`'s `chat`, the command pane's Chat panel).
     pub fn open_chat(&mut self) {
         self.console.open_chat();
         self.show_drawer = Some(crate::app::frame::Drawer::Console);

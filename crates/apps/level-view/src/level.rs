@@ -25,6 +25,7 @@ use scenario_edit::geometry::{Camera, Marker};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
+use crate::fog::Fog;
 use crate::picture::Frame;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
 use crate::scene::{self, Lit, Part, Sky};
@@ -51,6 +52,8 @@ struct Loaded {
     lit: Option<Part<Lit>>,
     /// The last frame wore a sky of the map's own ([`Wanted::dressing`]).
     own_sky: bool,
+    /// The screen fog, which comes with the game's own worlds.
+    fog: Option<Part<Fog>>,
     /// What the read could not bring.
     gaps: Vec<String>,
     /// The images drawn into the worlds' textures, and how many took each.
@@ -107,6 +110,9 @@ impl Loaded {
             Some(lit) => gaps.extend(scene::gaps(lit, "objects", Lit::gaps)),
             None => gaps.push(NO_OBJECTS_GAP.to_owned()),
         }
+        if let Some(fog) = &self.fog {
+            gaps.extend(scene::gaps(fog, "screen fog", Fog::gaps));
+        }
         gaps.extend(GAPS.iter().map(|gap| (*gap).to_owned()));
         gaps
     }
@@ -126,6 +132,12 @@ impl Loaded {
         (look.sky && !worn).then_some(sky)
     }
 
+    /// The screen fog, when `look` draws it: a debug view has none.
+    fn fog_in(&self, look: &LevelLook) -> Option<&Arc<Mutex<Fog>>> {
+        let fog = self.fog.as_ref()?.as_ref().ok()?;
+        (look.fog && look.view == Lighting::Game).then_some(fog)
+    }
+
     /// The layers of the frame's scene in `look`, and whether the lit
     /// objects are among them with nothing of them missing.
     fn layers(&self, look: &LevelLook) -> (Vec<SharedScene>, bool) {
@@ -137,6 +149,10 @@ impl Loaded {
         }
         if let Some(sky) = self.sky_in(look) {
             layers.push(Arc::clone(sky) as SharedScene);
+        }
+        // Over the sky, as the game draws it.
+        if let Some(fog) = self.fog_in(look) {
+            layers.push(Arc::clone(fog) as SharedScene);
         }
         (layers, whole)
     }
@@ -436,8 +452,9 @@ impl Level {
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
             Step::Sketch(worlds) => self.coming.put(worlds, false),
-            Step::World { worlds, gaps } => {
+            Step::World { worlds, fog, gaps } => {
                 self.coming.put(worlds, true);
+                self.coming.fog = Some(fog);
                 self.coming.gaps = gaps;
                 self.whole = true;
                 let whole = std::mem::take(&mut self.coming);

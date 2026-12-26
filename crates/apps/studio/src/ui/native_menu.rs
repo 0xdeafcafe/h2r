@@ -5,7 +5,7 @@
 //! its one label and key, in its group (a submenu or a section between
 //! rules). `appkit` builds them as an NSMenu, and a pick comes back as
 //! the index of its [`Entry`], run by the code the window's rows, the
-//! command bar and `shell.menu` run. The model is plain data, so it is
+//! command pane and `shell.menu` run. The model is plain data, so it is
 //! tested on every host.
 
 use dear_imgui_rs::Ui;
@@ -223,9 +223,10 @@ pub(super) fn bound(d: &Def) -> Bound {
     }
 }
 
-/// A command's picture in its menu: only where a toolbar or a page shows
-/// the same one, so a menu's icons teach the tools.
-fn picture(id: &str) -> Option<Icon> {
+/// A command's picture in its menu and in the command pane: only where a
+/// toolbar or a page shows the same one, so a menu's icons teach the
+/// tools.
+pub(super) fn picture(id: &str) -> Option<Icon> {
     Some(match id {
         "new-map" => Icon::New,
         "open-source" => Icon::Disc,
@@ -325,13 +326,7 @@ fn state_of(app: &App, entry: Entry, window: impl Fn(WindowItem) -> (Option<&'st
                 (why.map(str::to_owned), checked)
             }
             Run::Command(c) => {
-                let checked = match c {
-                    MenuCommand::AllowGrowth => app.session.allow_growth(),
-                    MenuCommand::AllowUnverifiedGeometry => app.modeling.allow_unverified,
-                    MenuCommand::Overlay => app.overlay_shown(),
-                    _ => false,
-                };
-                (c.item(app).off.map(str::to_owned), checked)
+                (c.item(app).off.map(str::to_owned), catalogue::on(app, d).unwrap_or(false))
             }
             Run::Clip(_) | Run::System(_) => (None, false),
             _ => (catalogue::off(app, d), catalogue::current(app, d)),
