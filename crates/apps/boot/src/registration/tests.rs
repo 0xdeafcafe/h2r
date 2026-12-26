@@ -2457,7 +2457,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
             expected_bytes += 28;
         }
         let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
-        if removed != expected || !new.difference(removed != expected || !new.is_subset(&old) || bytes != expected_bytesold).copied().eq(added.iter().copied()) || bytes != expected_bytes {
+        if removed != expected || !new.difference(&old).copied().eq(added.iter().copied()) || bytes != expected_bytes {
             let missing = expected.difference(&removed).collect::<Vec<_>>();
             let extra = removed.difference(&expected).collect::<Vec<_>>();
             let added = new.difference(&old).collect::<Vec<_>>();
