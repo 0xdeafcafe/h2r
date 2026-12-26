@@ -15,7 +15,7 @@ doc = ["apps/h2-web/web-play.md", "apps/h2-web/web-intro.md", "apps/studio-web/w
 crate-type = ["cdylib", "rlib"]
 
 [features]
-default = ["module", "boot", "movie"]
+default = ["module", "boot", "movie", "scenario"]
 # The page module's imports (`h2w.read_at`, `h2w.file_size`) and the
 # `h2w_*` exports that use them. Studio's web build (crates/apps/studio,
 # feature `web`) takes the document and its methods without them, so its
@@ -27,11 +27,16 @@ boot = ["dep:assets", "dep:font", "dep:level-geo"]
 # The intro movie (src/movie.rs, docs/apps/h2-web/web-play.md "The intro movie"):
 # the disc's Bink file decoded a frame at a time for the room's TV.
 movie = ["dep:infinitier_bik_decoder"]
+# A level's scenario document for Studio (src/scenario.rs,
+# docs/apps/studio-web/studio-crates.md "Opening a map in a document").
+scenario = ["dep:scenario-edit"]
 
 [dependencies]
 xiso = { path = "../../formats/xiso" }
 xbe = { path = "../../formats/xbe" }
 map = { path = "../../formats/map" }
+# A map sent to Studio as a file of its file system (src/ranges.rs).
+hostfs.workspace = true
 # The field registry the web editor's document reads tags through
 # (docs/apps/studio-web/web-editor.md).
 tags = { path = "../../formats/tags" }
@@ -48,6 +53,8 @@ level-geo = { path = "../../engine/level-geo", optional = true }
 # the owner has accepted it for the site's module. The same version as
 # crates/platform/bink-hle's.
 infinitier_bik_decoder = { version = "0.1.0", optional = true }
+# The scenario document the worker reads for Studio, without its viewport.
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false, optional = true }
 
 [dev-dependencies]
 # The web editor's method names are Studio's: a test checks them against

@@ -370,6 +370,7 @@ impl Request {
             Self::PreviewRules { .. } if link.own.is_none() && !link.can_play => {
                 Self::StartOwn.refusal(link)
             }
+            Self::EndGame if link.start_due => None,
             Self::Stop | Self::EndGame if !link.can_stop => Some("the editor has no game of its own to stop"),
             Self::Vr(super::vr::VrOp::CheckQuest) => link.over_lab.then_some(
                 "Quest app checks use local USB. Disconnect the lab session first",
@@ -484,7 +485,7 @@ pub struct Bridge {
     /// own after an exit.
     pub restarts: u32,
     /// The editor camera's flight out of the Spartan's head
-    /// (`play::fly_out`), stepped by the World's camera input.
+    /// (`play::fly_out`), stepped by `Play::drive_fly_out`.
     pub flight: Option<super::fly_out::Flight>,
     pub pending: super::issues::Pending,
     pub journal: Vec<Value>,

@@ -1,0 +1,32 @@
+//! Ready-made structures cut from a level
+//! (docs/apps/studio/structure-pack.md): a base, a tower or a bridge as one
+//! thing a level maker places.
+//!
+//! - [`recipe`]: the committed file that names each structure and says
+//!   which volume of which level it is.
+//! - [`level`]: a level as this crate is handed it. Nothing here reads a
+//!   file; the caller decodes the owner's disc.
+//! - [`find`]: proposals for recipes, for a person to judge and name.
+//! - [`take`]: a recipe's faces out of the level.
+//!
+//! No face is ever made up: a structure is faces of the level, some of them
+//! split where the volume ends.
+#![forbid(unsafe_code)]
+
+pub mod find;
+pub mod level;
+pub mod matter;
+mod plan;
+pub mod recipe;
+pub mod take;
+pub mod volume;
+
+#[cfg(test)]
+mod fixtures;
+
+pub use find::{Found, Proposal, Settings, choose, find, number};
+pub use level::{Cluster, Level};
+pub use matter::{Matter, Words, matter};
+pub use recipe::{Kind, Recipe, Recipes, State, Style, Volume};
+pub use take::{CutEdge, Taken, TakenFace, take};
+pub use volume::{Convex, Side};

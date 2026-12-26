@@ -3411,6 +3411,7 @@ dependencies = [
  "firefight",
  "h1-campaign",
  "h1-convert",
+ "hostfs",
  "hs",
  "libm",
  "map",
@@ -3567,6 +3568,7 @@ dependencies = [
  "forge-doc",
  "forge-shapes",
  "game-markers",
+ "hostfs",
  "map",
  "scenario-edit",
  "tag-defs-data",
@@ -4884,6 +4886,7 @@ dependencies = [
  "anyhow",
  "asf",
  "audio",
+ "building-kit",
  "campaign-evolved-game",
  "cli-common",
  "cli-help",
@@ -4892,19 +4895,24 @@ dependencies = [
  "content-kit",
  "editor-core",
  "firefight-kit",
+ "font8x8",
+ "forge",
  "forge-build",
  "forge-doc",
  "game-registry",
+ "ground-edit",
  "h1-game",
  "h2-game",
  "h3-game",
  "hs",
  "hud-kit",
  "level-geo",
+ "level-palettes",
  "lsp-server",
  "lsp-types",
  "map",
  "pathfind",
+ "png 0.18.1",
  "rules",
  "scenario-edit",
  "serde_json",
@@ -4913,6 +4921,7 @@ dependencies = [
  "shaders",
  "sim-collision-bridge",
  "sound-clips",
+ "structure-pack",
  "studio-director",
  "studio-proto",
  "superbounce",
@@ -4937,9 +4946,11 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "font",
+ "hostfs",
  "infinitier_bik_decoder",
  "level-geo",
  "map",
+ "scenario-edit",
  "serde",
  "serde_json",
  "studio-proto",
@@ -6144,6 +6155,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "key-curves"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6274,6 +6293,15 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
  "zstd-any",
+]
+
+[[package]]
+name = "level-palettes"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "serde",
+ "structure-pack",
 ]
 
 [[package]]
@@ -10044,6 +10072,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "shader-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "map",
+ "naga",
+ "serde",
+ "serde_json",
+ "shaders",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "shaders"
 version = "0.1.0"
 dependencies = [
@@ -10834,6 +10877,7 @@ dependencies = [
  "forge-doc",
  "forge-shapes",
  "h1-convert",
+ "hostfs",
  "map",
  "pathfind",
  "scenario-edit",
@@ -10847,6 +10891,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "timeline",
  "xiso",
 ]
 
@@ -10995,6 +11040,7 @@ dependencies = [
  "collision-build",
  "content",
  "content-kit",
+ "hostfs",
  "level-geo",
  "map",
  "mesh-edit",
@@ -11005,6 +11051,19 @@ dependencies = [
  "serde_yaml_ng",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
+]
+
+[[package]]
+name = "structure-pack"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "game-markers",
+ "mesh-edit",
+ "pathfind",
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -11092,6 +11151,7 @@ dependencies = [
  "h3-tags",
  "hopper-edit",
  "host-dirs",
+ "hostfs",
  "hot-render",
  "hs",
  "hud-edit",
@@ -11148,6 +11208,7 @@ dependencies = [
  "tempfile",
  "term-core",
  "term-keys",
+ "timeline",
  "ureq",
  "variants",
  "vfs",

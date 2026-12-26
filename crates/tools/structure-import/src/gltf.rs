@@ -172,7 +172,7 @@ fn load_uri(uri: &str, dir: Option<&Path>, what: &str) -> Result<Vec<u8>> {
     }
     let dir = dir.ok_or_else(|| read_err(format!("{what}: {uri:?} has no folder to read from")))?;
     let path = dir.join(relative);
-    std::fs::read(&path).map_err(|e| read_err(format!("{what}: {}: {e}", path.display())))
+    hostfs::read(&path).map_err(|e| read_err(format!("{what}: {}: {e}", path.display())))
 }
 
 fn percent_decode(text: &str) -> String {

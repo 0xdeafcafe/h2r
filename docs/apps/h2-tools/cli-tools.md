@@ -58,6 +58,10 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `testmap` | `testmap_cmd.rs` |
 | `collision`, `superbounce scan`, `playspace`, `hud preview\|sheet` | `collision.rs`, `superbounce_cmd.rs`, `playspace_cmd.rs`, `hud_cmd.rs` |
 | `playspace terrain` | `playspace_terrain.rs` (over `pathfind::terrain` and the Director's `retail_disc` sampler; [retail-ground.md](../studio-director/retail-ground.md)) |
+| `building report` | `building_cmd.rs`, `building_read.rs`, `building_sheet.rs` (over `building-kit`; [building-tool.md](../studio/building-tool.md), "The disc report") |
+| `structures find\|show` | `structures_cmd.rs`, `structures_sheet.rs` (over `structure-pack`; [structure-pack.md](../studio/structure-pack.md), "Finding structures") |
+| `playspace slopes` | `playspace_slopes.rs` (each level's outdoor ground by kind and slope, numbers only; [ground.md](../studio/ground.md), "Looks") |
+| `palettes list` | `palettes_cmd.rs`, `palettes_read.rs` (over `level-palettes`, with `building_read.rs` for the levels' own geometry; [level-palettes.md](../studio/level-palettes.md), "The command") |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |
 | `object`, `strings`, `effect`, `lights`, `shader`, `hs` | `object.rs`, `strings.rs`, `effects.rs`, `lights.rs`, `shader.rs`, `scripts.rs` |
 | `hs lsp` | `hs_lsp.rs` (over `hs::ide`), `studio_link.rs` (the editor commands' calls to Studio) |

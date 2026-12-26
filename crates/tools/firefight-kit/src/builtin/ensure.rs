@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use content::MapId;
+use hostfs::PathExt as _;
 
 use crate::ship::HoverSurvey;
 use crate::{Classes, Config, EliteRows, Fit, KIT_VERSION, Mode, PodReport, ShipReport};
@@ -161,8 +162,8 @@ fn stamp(t: &Target<'_>) -> String {
 }
 
 fn current(t: &Target<'_>, maps_dir: &Path) -> bool {
-    maps_dir.join(package_dir(t.map)).join("manifest.toml").is_file()
-        && std::fs::read_to_string(stamp_path(maps_dir, t.map)).is_ok_and(|s| s == stamp(t))
+    maps_dir.join(package_dir(t.map)).join("manifest.toml").fs_is_file()
+        && hostfs::read_to_string(stamp_path(maps_dir, t.map)).is_ok_and(|s| s == stamp(t))
 }
 
 /// The built-in kits' targets, from their layouts (`builtin::for_map`). A
@@ -210,10 +211,10 @@ pub fn why_pending(maps_dir: &Path, map: &str) -> Option<String> {
     if current(&t, maps_dir) {
         return None;
     }
-    if !maps_dir.join(package_dir(t.map)).join("manifest.toml").is_file() {
+    if !maps_dir.join(package_dir(t.map)).join("manifest.toml").fs_is_file() {
         return Some("no package".into());
     }
-    Some(match std::fs::read_to_string(stamp_path(maps_dir, t.map)) {
+    Some(match hostfs::read_to_string(stamp_path(maps_dir, t.map)) {
         Err(_) => "no stamp".into(),
         Ok(s) => format!("stamped {:?}, wants {:?}", s.trim(), stamp(&t).trim()),
     })
@@ -344,7 +345,7 @@ fn build_one(
     }
     // A stale package of this name is replaced; the stamp is written last,
     // so a build that stopped part way is stale next time.
-    let _ = std::fs::remove_file(stamp_path(maps_dir, t.map));
+    let _ = hostfs::remove_file(stamp_path(maps_dir, t.map));
     // The build `h2 firefight kit` makes: the dropship and the pod come
     // from the donors that are extracted, and no classes are added.
     let classes = ships.map(|s| Classes {

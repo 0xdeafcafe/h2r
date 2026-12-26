@@ -1,0 +1,514 @@
+//! `h2 structures find|show [LEVEL...] --out DIR`: proposes whole
+//! structures to cut from the disc's levels, and draws them, or the recipe
+//! file's own, for a person to judge (docs/apps/studio/structure-pack.md).
+//! The pictures are the game's own geometry, so the folder must be outside
+//! the Git checkout.
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use anyhow::{Context, Result, anyhow, bail};
+use cli_help::Help;
+use editor_core::MapSource;
+use structure_pack::recipe::{FORMAT, LevelRow};
+use structure_pack::{
+    Cluster, Found, Level, Proposal, Recipes, Settings, choose, find, number, take,
+};
+
+use super::building_read::{self, Placements};
+use super::structures_sheet;
+
+/// Proposals a level unless `--most` says otherwise.
+const MOST: usize = 24;
+/// Levels read at once: each holds a whole level in memory.
+const AT_ONCE: usize = 6;
+/// Materials listed a structure BSP.
+const MATERIALS: usize = 40;
+
+pub(crate) static HELP: Help = Help {
+    name: "h2 structures",
+    usage: &[
+        "h2 structures find [LEVEL...] --out <DIR> [--most <N>] [--recipes <FILE>] [--disc <ISO>]",
+        "h2 structures show [LEVEL...] --out <DIR> [--recipes <FILE>] [--disc <ISO>]",
+    ],
+    summary: "Propose whole structures to cut from the disc's levels, and draw them to judge.",
+    commands: &[
+        (
+            "find [LEVEL...]",
+            "propose bases, towers, bridges and rooms as recipe rows, with a picture sheet (default: every level)",
+        ),
+        (
+            "show [LEVEL...]",
+            "draw the recipe file's own rows the same way",
+        ),
+    ],
+    options: &[
+        (
+            "--out <DIR>",
+            "where the files go; not inside the Git checkout",
+        ),
+        (
+            "--most <N>",
+            "find: proposals a level, the largest first (default 24)",
+        ),
+        (
+            "--recipes <FILE>",
+            "the recipe file to read (default: the committed one)",
+        ),
+        (
+            "--disc <ISO>",
+            "the disc to read (default: $H2_DISC, else disc/*.iso)",
+        ),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 structures find --out ~/structures",
+        "h2 structures find zanzibar lockout --most 40 --out ~/structures",
+    ],
+    see: &["docs/apps/studio/structure-pack.md"],
+};
+
+#[derive(Debug, PartialEq)]
+struct Opts {
+    find: bool,
+    levels: Vec<String>,
+    out: PathBuf,
+    most: usize,
+    recipes: Option<PathBuf>,
+    disc: Option<PathBuf>,
+}
+
+fn parse(args: Vec<String>) -> Result<Opts> {
+    let mut args = args.into_iter();
+    let find = match args.next().as_deref() {
+        Some("find") => true,
+        Some("show") => false,
+        Some("-h" | "--help") => HELP.exit(),
+        Some(other) => return Err(HELP.error(format!("no command `{other}`"))),
+        None => return Err(HELP.error("say what to do: find or show")),
+    };
+    let (mut levels, mut out, mut most, mut recipes, mut disc) =
+        (Vec::new(), None, MOST, None, None);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-h" | "--help" => HELP.exit(),
+            "--out" => out = Some(PathBuf::from(args.next().context("--out needs DIR")?)),
+            "--recipes" => {
+                recipes = Some(PathBuf::from(args.next().context("--recipes needs FILE")?))
+            }
+            "--disc" => disc = Some(PathBuf::from(args.next().context("--disc needs ISO")?)),
+            "--most" => {
+                most = args
+                    .next()
+                    .context("--most needs N")?
+                    .parse()
+                    .context("--most needs a whole number")?
+            }
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
+            _ => levels.push(a.to_ascii_lowercase()),
+        }
+    }
+    let out = out.ok_or_else(|| HELP.error("it needs --out DIR"))?;
+    Ok(Opts {
+        find,
+        levels,
+        out,
+        most,
+        recipes,
+        disc,
+    })
+}
+
+pub(super) fn run(args: Vec<String>) -> Result<()> {
+    let o = parse(args)?;
+    hud_kit::preview::guard(&o.out)?;
+    let recipes = match &o.recipes {
+        Some(file) => {
+            let text = std::fs::read_to_string(file)
+                .with_context(|| format!("read {}", file.display()))?;
+            Recipes::parse(&text).map_err(|e| anyhow!("{}: {e}", file.display()))?
+        }
+        None => Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))?,
+    };
+    let rows = rows(&recipes, &o)?;
+    if rows.is_empty() {
+        bail!("the recipe file has no structures to show; `h2 structures find` proposes some");
+    }
+    let disc = o.disc.clone().map(Ok).unwrap_or_else(super::default_disc)?;
+    let source = MapSource::open(&disc)?;
+    std::fs::create_dir_all(o.out.join("each"))
+        .with_context(|| format!("create {}", o.out.display()))?;
+
+    let start = Instant::now();
+    let done = side_by_side(rows.len(), |i| one(&source, rows[i], &recipes, &o));
+    let (mut structures, mut report, mut materials, mut failed) =
+        (Vec::new(), String::new(), String::new(), Vec::new());
+    for (row, level) in rows.iter().zip(done) {
+        match level {
+            Ok(level) => {
+                structures.extend(level.proposals.into_iter().map(|p| p.recipe));
+                report += &level.report;
+                materials += &level.materials;
+            }
+            Err(e) => {
+                eprintln!("{}: {e:#}", row.name);
+                failed.push(row.name.as_str());
+            }
+        }
+    }
+    print!("{report}");
+    std::fs::write(o.out.join("report.txt"), &report)?;
+    if o.find {
+        std::fs::write(o.out.join("materials.txt"), &materials)?;
+        let count = structures.len();
+        let levels = rows.iter().map(|r| (*r).clone()).collect();
+        let file = Recipes {
+            format: FORMAT,
+            levels,
+            structures,
+        };
+        std::fs::write(o.out.join("proposed.toml"), file.to_toml())?;
+        println!(
+            "{count} proposals in {}",
+            o.out.join("proposed.toml").display()
+        );
+    }
+    println!("Written to {}", o.out.display());
+    eprintln!("{:.1} s", start.elapsed().as_secs_f32());
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow!("could not read {}", failed.join(", ")))
+    }
+}
+
+/// The levels asked for, in the file's order.
+fn rows<'a>(recipes: &'a Recipes, o: &Opts) -> Result<Vec<&'a LevelRow>> {
+    if let Some(missing) = o.levels.iter().find(|l| recipes.level(l).is_none()) {
+        bail!("the recipe file has no level {missing}");
+    }
+    let wanted = |row: &&LevelRow| {
+        (o.levels.is_empty() || o.levels.contains(&row.name))
+            && (o.find || recipes.structures.iter().any(|s| s.level == row.name))
+    };
+    Ok(recipes.levels.iter().filter(wanted).collect())
+}
+
+/// `job` for each of `0..count`, a few at once, in order.
+pub(super) fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let next = AtomicUsize::new(0);
+    let done: Vec<Mutex<Option<T>>> = (0..count).map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..cores.min(AT_ONCE).min(count) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(place) = done.get(i) else { break };
+                    let result = job(i);
+                    *place.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+                }
+            });
+        }
+    });
+    done.into_iter()
+        .filter_map(|d| d.into_inner().unwrap_or_else(|e| e.into_inner()))
+        .collect()
+}
+
+/// What one level gave.
+struct Done {
+    proposals: Vec<Proposal>,
+    report: String,
+    materials: String,
+}
+
+fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Result<Done> {
+    let start = Instant::now();
+    let read = building_read::level(source, &row.name, Placements::Every)?;
+    let levels: Vec<Level> = read
+        .structures
+        .into_iter()
+        .zip(read.rooms)
+        .map(|(structure, rooms)| Level {
+            structure,
+            clusters: rooms
+                .clusters
+                .iter()
+                .map(|c| Cluster {
+                    bounds: c.bounds,
+                    sky: c.sky,
+                })
+                .collect(),
+            portals: rooms.portals,
+            lightmap: Vec::new(),
+        })
+        .collect();
+    let read_in = start.elapsed().as_secs_f32();
+    let words = row.words();
+
+    let mut report = format!("{} ({})", row.title, row.name);
+    let mut materials = String::new();
+    let mut proposals = Vec::new();
+    if o.find {
+        let found: Vec<Found> = levels
+            .iter()
+            .map(|l| find(l, row, &Settings::default()))
+            .collect();
+        for (level, f) in levels.iter().zip(&found) {
+            listed(&mut materials, level, f);
+        }
+        let (small, wide) = (
+            found.iter().map(|f| f.small).sum::<usize>(),
+            found.iter().flat_map(|f| f.wide.clone()),
+        );
+        let wide: Vec<String> = wide
+            .map(|(w, [x, y])| format!("{w:.0} units wide at {x:.0} {y:.0}"))
+            .collect();
+        proposals = found.into_iter().flat_map(|f| f.proposals).collect();
+        let left = choose(&mut proposals, o.most);
+        number(&mut proposals, row);
+        let _ = write!(
+            report,
+            ": {} proposals, {left} more left out, {small} too small",
+            proposals.len()
+        );
+        if !wide.is_empty() {
+            let _ = write!(report, ", {} too wide ({})", wide.len(), wide.join("; "));
+        }
+    } else {
+        for recipe in recipes.structures.iter().filter(|s| s.level == row.name) {
+            let level = levels.get(recipe.bsp as usize);
+            let level = level
+                .with_context(|| format!("{}: no structure BSP {}", recipe.key, recipe.bsp))?;
+            let taken = take(level, recipe, &words);
+            if taken.faces.is_empty() {
+                bail!("{}: nothing of the level is inside its volume", recipe.key);
+            }
+            proposals.push(Proposal {
+                recipe: recipe.clone(),
+                taken,
+                twins: Vec::new(),
+            });
+        }
+        let _ = write!(report, ": {} structures", proposals.len());
+    }
+    if read.failed > 0 {
+        let _ = write!(report, ", {} sections did not decode", read.failed);
+    }
+    let _ = writeln!(
+        report,
+        "; read in {read_in:.1} s, all in {:.1} s",
+        start.elapsed().as_secs_f32()
+    );
+
+    for level in &levels {
+        let bsp = level.structure.bsp;
+        let here: Vec<&Proposal> = proposals.iter().filter(|p| p.recipe.bsp == bsp).collect();
+        if here.is_empty() {
+            continue;
+        }
+        let title = format!(
+            "{} ({}), structure BSP {bsp}: {} structures",
+            row.title,
+            row.name,
+            here.len()
+        );
+        structures_sheet::sheet(level, &words, &title, &here)
+            .write(&sheet_file(&o.out, &row.name, bsp))?;
+        for p in here {
+            let picture = structures_sheet::single(level, &words, p);
+            picture.write(&o.out.join("each").join(format!("{}.png", p.recipe.key)))?;
+            let [name, size, note] = structures_sheet::about(p);
+            let _ = writeln!(report, "  {bsp}: {name}; {size}; {note}");
+            if !p.taken.straddling.is_empty() {
+                let _ = writeln!(
+                    report,
+                    "     left behind, partly inside: objects {:?}",
+                    p.taken.straddling
+                );
+            }
+        }
+    }
+    Ok(Done {
+        proposals,
+        report,
+        materials,
+    })
+}
+
+fn sheet_file(out: &Path, level: &str, bsp: u32) -> PathBuf {
+    out.join(format!("{level}-{bsp}.png"))
+}
+
+/// What each material was taken for, by area.
+fn listed(out: &mut String, level: &Level, found: &Found) {
+    let _ = writeln!(out, "{} {}", level.structure.level, level.structure.bsp);
+    for (name, matter, area) in found.materials.iter().take(MATERIALS) {
+        let _ = writeln!(out, "  {area:>9.0}  {:<7} {name}", matter.name());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(w: &[&str]) -> Vec<String> {
+        w.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn help_names_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
+    #[test]
+    fn it_says_what_to_do_and_where_to_write() {
+        assert!(parse(words(&[])).is_err());
+        assert!(parse(words(&["find", "lockout"])).is_err());
+        assert!(parse(words(&["cut", "--out", "x"])).is_err());
+        let o = parse(words(&["find", "Lockout", "--out", "x", "--most", "7"])).unwrap();
+        assert_eq!((o.find, o.levels, o.most), (true, words(&["lockout"]), 7));
+    }
+
+    #[test]
+    fn levels_come_in_the_files_order_and_show_wants_structures() {
+        let recipes = Recipes::built_in().unwrap();
+        let names = |o: Opts| {
+            rows(&recipes, &o).map(|r| r.iter().map(|r| r.name.clone()).collect::<Vec<_>>())
+        };
+        let o = |args: &[&str]| parse(words(args)).unwrap();
+        assert_eq!(
+            names(o(&["find", "--out", "x"])).unwrap().len(),
+            recipes.levels.len()
+        );
+        assert_eq!(
+            names(o(&["find", "zanzibar", "lockout", "--out", "x"])).unwrap(),
+            ["lockout", "zanzibar"]
+        );
+        assert!(names(o(&["find", "nowhere", "--out", "x"])).is_err());
+        let shown = names(o(&["show", "--out", "x"])).unwrap();
+        assert!(
+            shown
+                .iter()
+                .all(|l| recipes.structures.iter().any(|s| s.level == *l))
+        );
+    }
+
+    #[test]
+    fn jobs_come_back_in_order() {
+        assert_eq!(
+            side_by_side(50, |i| i * 3),
+            (0..50).map(|i| i * 3).collect::<Vec<_>>()
+        );
+        assert!(side_by_side(0, |i| i).is_empty());
+    }
+
+    /// Two towers on open ground, as the sheet is handed them.
+    #[test]
+    fn a_sheet_has_the_level_and_a_picture_of_each() {
+        use building_kit::{Corner, Face, Material, Part, Structure};
+        let mut faces = Vec::new();
+        let mut quad = |p: [[f32; 3]; 4], normal: [f32; 3], material: u16| {
+            for t in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]] {
+                let corners = t.map(|position| Corner {
+                    position,
+                    normal,
+                    uv: [0.0; 2],
+                });
+                faces.push(Face {
+                    corners,
+                    material,
+                    part: Part::Room(0),
+                });
+            }
+        };
+        quad(
+            [
+                [-30.0, -30.0, 0.0],
+                [30.0, -30.0, 0.0],
+                [30.0, 30.0, 0.0],
+                [-30.0, 30.0, 0.0],
+            ],
+            [0.0, 0.0, 1.0],
+            1,
+        );
+        for (x, h) in [(-15.0, 6.0), (10.0, 9.0)] {
+            let (u, d) = (x + 5.0, 5.0);
+            quad(
+                [[x, 0.0, 0.0], [u, 0.0, 0.0], [u, 0.0, h], [x, 0.0, h]],
+                [0.0, -1.0, 0.0],
+                0,
+            );
+            quad(
+                [[u, d, 0.0], [x, d, 0.0], [x, d, h], [u, d, h]],
+                [0.0, 1.0, 0.0],
+                0,
+            );
+            quad(
+                [[x, d, 0.0], [x, 0.0, 0.0], [x, 0.0, h], [x, d, h]],
+                [-1.0, 0.0, 0.0],
+                0,
+            );
+            quad(
+                [[u, 0.0, 0.0], [u, d, 0.0], [u, d, h], [u, 0.0, h]],
+                [1.0, 0.0, 0.0],
+                0,
+            );
+            quad(
+                [[x, 0.0, h], [u, 0.0, h], [u, d, h], [x, d, h]],
+                [0.0, 0.0, 1.0],
+                0,
+            );
+        }
+        let level = Level {
+            structure: Structure {
+                level: "invented".into(),
+                materials: vec![
+                    Material::new("stone_wall", false),
+                    Material::new("rough_ground", false),
+                ],
+                faces,
+                ..Structure::default()
+            },
+            ..Level::default()
+        };
+        let row = LevelRow {
+            name: "invented".into(),
+            title: "Invented".into(),
+            ..Recipes::built_in().unwrap().levels[0].clone()
+        };
+        let mut proposals = find(&level, &row, &Settings::default()).proposals;
+        assert_eq!(proposals.len(), 2);
+        number(&mut proposals, &row);
+        let shown: Vec<&Proposal> = proposals.iter().collect();
+        let dir = tempfile_dir();
+        let file = sheet_file(&dir, "invented", 0);
+        structures_sheet::sheet(&level, &row.words(), "Invented", &shown)
+            .write(&file)
+            .unwrap();
+        structures_sheet::single(&level, &row.words(), &proposals[0])
+            .write(&dir.join("one.png"))
+            .unwrap();
+        let size = |f: &Path| {
+            let reader =
+                png::Decoder::new(std::io::BufReader::new(std::fs::File::open(f).unwrap()))
+                    .read_info()
+                    .unwrap();
+            [reader.info().width, reader.info().height]
+        };
+        let (sheet, single) = (size(&file), size(&dir.join("one.png")));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // The towers stand in a long row, so the level takes the least height.
+        assert_eq!((sheet[0], single), (1920, [1200, 950]));
+        assert!(sheet[1] > 600 + 410);
+    }
+
+    fn tempfile_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("h2-structures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+}

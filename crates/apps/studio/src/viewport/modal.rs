@@ -5,16 +5,16 @@
 //! click keeps it, Esc or a right click puts it back.
 //!
 //! It adds no edit path of its own: every frame it pushes the gizmo's
-//! [`Action::GestureSet`] and [`Action::GestureScale`], so the whole run
-//! is one undo step ([`Action::EndGesture`]) and the paired game's sync
+//! [`StageAction::GestureSet`] and [`StageAction::GestureScale`], so the whole run
+//! is one undo step ([`StageAction::EndGesture`]) and the paired game's sync
 //! carries it live. A cancel ends the gesture and undoes it.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::geometry::{self, Ray, Vec3};
 
 use super::tools::Pointer;
-use super::ViewportView;
-use crate::app::{Action, App};
+use super::{StageAction, ViewportView};
+use crate::app::App;
 
 /// What the modal does to the selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,14 +224,14 @@ impl ViewportView {
     /// One frame of a run, over the picture `pointer` reads: keys, then
     /// the gizmo's actions for where the mouse is. Whether it ran (the
     /// frame's other pointer work stands down).
-    pub(super) fn modal_input(&mut self, ui: &Ui, app: &mut App, pointer: &Pointer, actions: &mut Vec<Action>) -> bool {
+    pub(super) fn modal_input(&mut self, ui: &Ui, app: &mut App, pointer: &Pointer, actions: &mut Vec<StageAction>) -> bool {
         let Some(mut run) = self.modal.take() else {
             return false;
         };
         let io = ui.io();
         if app.session.selected_transform().is_none() {
             // The selection went away under it (an undo, a deleted entry).
-            actions.push(Action::EndGesture);
+            actions.push(StageAction::EndGesture);
             return true;
         }
         let start_ray = *run.start_ray.get_or_insert(pointer.ray);
@@ -271,12 +271,12 @@ impl ViewportView {
                 || app.session.selected_scale() != start.scale
         };
         if cancel {
-            actions.push(Action::EndGesture);
+            actions.push(StageAction::EndGesture);
             if moved(app) {
-                actions.push(Action::Undo);
+                actions.push(StageAction::Undo);
             }
             if run.duplicated {
-                actions.push(Action::Undo);
+                actions.push(StageAction::Undo);
             }
             return true;
         }
@@ -289,21 +289,21 @@ impl ViewportView {
                 let to = pointer.ray.plane(point, normal);
                 let step = self.snap.grid.then_some(self.snap.grid_step);
                 let position = grab_position(start.position, run.axis, &run.typed, from, to, step);
-                actions.push(Action::GestureSet { position, ypr: start.ypr });
+                actions.push(StageAction::GestureSet { position, ypr: start.ypr });
             }
             Kind::Rotate => {
                 let step = self.snap.angle.then_some(self.snap.angle_step);
                 let ypr = rotate_to(start.ypr, run.axis, &run.typed, dx, step);
-                actions.push(Action::GestureSet { position: start.position, ypr });
+                actions.push(StageAction::GestureSet { position: start.position, ypr });
             }
             Kind::Scale => {
                 if let Some(from) = start.scale {
-                    actions.push(Action::GestureScale(scale_to(from, &run.typed, dx)));
+                    actions.push(StageAction::GestureScale(scale_to(from, &run.typed, dx)));
                 }
             }
         }
         if keep {
-            actions.push(Action::EndGesture);
+            actions.push(StageAction::EndGesture);
             return true;
         }
         self.modal = Some(run);

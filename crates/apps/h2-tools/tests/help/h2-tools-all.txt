@@ -44,6 +44,9 @@ MORE
                                  starts
   superbounce scan MAP           bounce strips and forced-crouch spots in a map
   playspace MAP...               play-space histograms of maps' collision
+  building report                cut levels into building pieces and count them
+  structures find|show           whole structures in levels, with picture sheets
+  palettes list                  everything the maps place, sorted into palettes
   sandbox explain                the role ladder's facet fills for a sandbox or
                                  mix
   games list|explain             the games this build hosts and their capability

@@ -180,7 +180,7 @@ impl<B: Backend> Backend for PackageFiles<B> {
     }
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
         if let Some(p) = self.package(path) {
-            return p.served(path)?.film_source().map(Some);
+            return p.served(path)?.film_source();
         }
         if let Some(pack) = self.server_pack(path) {
             return Ok(Some(crate::FilmMapSource::immutable_region(

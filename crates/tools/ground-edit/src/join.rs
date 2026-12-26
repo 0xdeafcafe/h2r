@@ -6,6 +6,11 @@
 //! gap between the sheet's edge and the rim, using the rim's own corners and
 //! the sheet's own samples, so there is no crack on either side. The strip
 //! is worked out when it is asked for, so it follows later strokes.
+//!
+//! A structure from a library is placed the same way: the placer moves the
+//! rim it measured to where the piece stands, applies one
+//! [`crate::Op::Join`] a rim, and draws and collides with
+//! [`Ground::strips`] beside the piece's own triangles.
 
 use std::collections::BTreeMap;
 
@@ -16,10 +21,12 @@ use crate::outline::{Outline, area, cross, meet, sub};
 use crate::sheet::{Bits, CELL, Draft, Ground, Z_UNITS};
 use crate::{Result, bad, within};
 
-/// The ground's edge at a mesh piece.
+/// The ground's edge at a mesh piece: one closed rim. A piece that meets the
+/// ground along several has a join for each.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Join {
-    /// Joining again under the same name moves the join.
+    /// Joining again under the same name moves the join. Ground the first one
+    /// eased stays as it was left.
     pub id: String,
     /// The piece's open rim, corner by corner, either way round.
     pub outline: Vec<[f32; 3]>,
@@ -54,6 +61,14 @@ impl Join {
             within("join height", p[2], -4_096.0, 4_096.0)?;
         }
         Ok(o)
+    }
+
+    /// Whether ops that remake whole areas leave the ground at `p` alone: what
+    /// the join took, eased to its rim, and a little round it for the strip.
+    fn keeps(&self, rim: &Outline, p: [f64; 2]) -> bool {
+        let round = f64::from(self.blend) + 2.0 * CELL;
+        let (lo, hi) = rim.bounds();
+        (0..2).all(|a| p[a] >= lo[a] - round && p[a] <= hi[a] + round) && rim.depth(p) >= -round
     }
 
     /// The ground with this join on it.
@@ -114,6 +129,12 @@ pub(crate) fn covered(ground: &Ground, joins: &[Join]) -> Bits {
         }
     }
     out
+}
+
+/// Whether some join keeps the ground at a place as it is.
+pub(crate) fn keeper(ground: &Ground) -> impl Fn([f64; 2]) -> bool + '_ {
+    let rims: Vec<_> = ground.joins().iter().filter_map(|j| Some((j, j.rim().ok()?))).collect();
+    move |p| rims.iter().any(|(j, rim)| j.keeps(rim, p))
 }
 
 impl Ground {

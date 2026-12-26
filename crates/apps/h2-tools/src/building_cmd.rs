@@ -1,0 +1,355 @@
+//! `h2 building report [MAP...] --out DIR`: cuts the disc's levels into
+//! building pieces and says how well that went, a text file, a JSON file
+//! and a picture sheet a style (docs/apps/studio/building-tool.md, "The
+//! disc report"). The sheets are the game's own geometry, so the folder
+//! must be outside the Git checkout.
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use anyhow::{Context, Result, anyhow, bail};
+use building_kit::report::{self, Pick};
+use building_kit::{Library, Report, Role, Settings, Style, Tries};
+use cli_help::Help;
+use editor_core::MapSource;
+
+use super::{building_read, building_sheet};
+
+/// Disc maps with no level of their own.
+const NOT_LEVELS: [&str; 3] = ["mainmenu", "shared", "single_player_shared"];
+/// Edges tried in each style unless `--edges` says otherwise.
+const EDGES: usize = 100;
+/// Edges tried in one go.
+const BATCH: usize = 4;
+/// Pieces on a sheet.
+const SHOWN: usize = 40;
+
+pub(crate) static HELP: Help = Help {
+    name: "h2 building",
+    usage: &[
+        "h2 building report [MAP...] --out <DIR> [--style <KEY>] [--edges <N>] [--no-pictures] [--disc <ISO>]",
+    ],
+    summary: "Cut the disc's levels into building pieces and report how well that went.",
+    commands: &[(
+        "report [MAP...]",
+        "each style's pieces, sizes, open edges and guesses as text and JSON, and a sheet of about 40 pieces (default: every level)",
+    )],
+    options: &[
+        (
+            "--out <DIR>",
+            "where the files go; not inside the Git checkout",
+        ),
+        (
+            "--style <KEY>",
+            "only this style, such as delta-stone; a level with no named style is a style of its own name",
+        ),
+        (
+            "--edges <N>",
+            "how many edges a style to look for the level's own neighbour at (default 100)",
+        ),
+        ("--no-pictures", "leave the sheets out"),
+        (
+            "--disc <ISO>",
+            "the disc to read (default: $H2_DISC, else disc/*.iso)",
+        ),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 building report --out ~/building",
+        "h2 building report --style delta-stone --edges 1000 --out ~/building",
+    ],
+    see: &["docs/apps/studio/building-tool.md"],
+};
+
+struct Opts {
+    maps: Vec<String>,
+    style: Option<String>,
+    out: PathBuf,
+    disc: Option<PathBuf>,
+    edges: usize,
+    pictures: bool,
+}
+
+fn parse(args: Vec<String>) -> Result<Opts> {
+    let (mut maps, mut style, mut out, mut disc) = (Vec::new(), None, None, None);
+    let (mut edges, mut pictures) = (EDGES, true);
+    let mut args = args.into_iter();
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-h" | "--help" => HELP.exit(),
+            "--out" => out = Some(PathBuf::from(args.next().context("--out needs DIR")?)),
+            "--disc" => disc = Some(PathBuf::from(args.next().context("--disc needs ISO")?)),
+            "--style" => style = Some(args.next().context("--style needs KEY")?),
+            "--edges" => {
+                edges = args
+                    .next()
+                    .context("--edges needs N")?
+                    .parse()
+                    .context("--edges needs a whole number")?
+            }
+            "--no-pictures" => pictures = false,
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
+            _ => maps.push(a.to_ascii_lowercase()),
+        }
+    }
+    if style.is_some() && !maps.is_empty() {
+        return Err(HELP.error("name maps or a --style, not both"));
+    }
+    Ok(Opts {
+        maps,
+        style,
+        out: out.ok_or_else(|| HELP.error("report needs --out DIR"))?,
+        disc,
+        edges,
+        pictures,
+    })
+}
+
+pub(super) fn run(mut args: Vec<String>) -> Result<()> {
+    match args.first().map(String::as_str) {
+        Some("report") => {
+            args.remove(0);
+            make_report(parse(args)?)
+        }
+        Some("-h" | "--help") => HELP.exit(),
+        Some(other) => Err(HELP.error(format!("no command `{other}`"))),
+        None => Err(HELP.error("say what to do: report")),
+    }
+}
+
+/// The styles asked for, by the levels on the disc: `maps`' styles, `style`
+/// alone, or every level's.
+fn styles(on_disc: &[String], maps: &[String], style: Option<&str>) -> Result<Vec<Style>> {
+    let has = |level: &str| on_disc.iter().any(|m| m == level);
+    if let Some(key) = style {
+        let named = Style::named(key).or_else(|| has(key).then(|| Style::of_level(key)));
+        return Ok(vec![named.with_context(|| {
+            format!("no style {key}: a named one or a level of the disc")
+        })?]);
+    }
+    if let Some(missing) = maps.iter().find(|m| !has(m)) {
+        bail!("no level {missing} on the disc");
+    }
+    let mut out: Vec<Style> = Vec::new();
+    for level in if maps.is_empty() { on_disc } else { maps } {
+        let style = Style::of_level(level);
+        if !out.contains(&style) {
+            out.push(style);
+        }
+    }
+    Ok(out)
+}
+
+/// `job` for each of `0..count`, on every core, in order.
+fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, T)>> = Mutex::new(Vec::with_capacity(count));
+    std::thread::scope(|scope| {
+        for _ in 0..cores.min(count) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= count {
+                        break;
+                    }
+                    let result = job(i);
+                    done.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push((i, result));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    done.sort_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
+}
+
+fn library(source: &MapSource, style: &Style) -> Result<Library> {
+    let mut structures = Vec::new();
+    for level in &style.levels {
+        let read =
+            building_read::level(source, level, building_read::Placements::First)
+                .with_context(|| format!("reading {level}"))?;
+        if read.failed > 0 {
+            eprintln!("{level}: {} sections did not decode", read.failed);
+        }
+        structures.extend(read.structures);
+    }
+    Ok(Library::read(style, &structures, &Settings::default())?)
+}
+
+fn make_report(o: Opts) -> Result<()> {
+    hud_kit::preview::guard(&o.out)?;
+    let disc = o.disc.map(Ok).unwrap_or_else(super::default_disc)?;
+    let source = MapSource::open(&disc)?;
+    let on_disc: Vec<String> = source
+        .map_names()
+        .iter()
+        .map(|n| n.to_ascii_lowercase())
+        .filter(|n| !NOT_LEVELS.contains(&n.as_str()))
+        .collect();
+    let styles = styles(&on_disc, &o.maps, o.style.as_deref())?;
+    std::fs::create_dir_all(&o.out).with_context(|| format!("create {}", o.out.display()))?;
+
+    let start = Instant::now();
+    let read = side_by_side(styles.len(), |i| library(&source, &styles[i]));
+    let (mut libraries, mut failed) = (Vec::new(), Vec::new());
+    for (style, library) in styles.iter().zip(read) {
+        match library {
+            Ok(library) => libraries.push(library),
+            Err(e) => {
+                eprintln!("{}: {e:#}", style.key);
+                failed.push(style.key.as_str());
+            }
+        }
+    }
+    let cut = start.elapsed();
+
+    let picks: Vec<Vec<Pick>> = libraries
+        .iter()
+        .map(|l| report::picks(l, o.edges))
+        .collect();
+    let batches: Vec<(usize, &[Pick])> = picks
+        .iter()
+        .enumerate()
+        .flat_map(|(i, picks)| picks.chunks(BATCH).map(move |b| (i, b)))
+        .collect();
+    let parts = side_by_side(batches.len(), |b| {
+        let (i, picks) = batches[b];
+        report::try_edges(&libraries[i], picks)
+    });
+    let mut tries = vec![Tries::default(); libraries.len()];
+    for (&(i, _), part) in batches.iter().zip(&parts) {
+        tries[i].add(part);
+    }
+    let fitted = start.elapsed();
+
+    let written = side_by_side(libraries.len(), |i| {
+        write(&o.out, &libraries[i], &tries[i], o.pictures)
+    });
+    let mut reports = Vec::new();
+    for (library, report) in libraries.iter().zip(written) {
+        reports.push(report.with_context(|| format!("writing {}", library.style.key))?);
+    }
+    print!("{}", table(&reports));
+    println!("\nWritten to {}", o.out.display());
+    eprintln!(
+        "read and cut {:.1} s, fits {:.1} s, files {:.1} s",
+        cut.as_secs_f32(),
+        (fitted - cut).as_secs_f32(),
+        (start.elapsed() - fitted).as_secs_f32()
+    );
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow!("could not read {}", failed.join(", ")))
+    }
+}
+
+/// Writes one style's files.
+fn write(out: &Path, library: &Library, tries: &Tries, pictures: bool) -> Result<Report> {
+    let report = Report::new(library, tries.clone());
+    let file = |kind: &str| out.join(format!("{}.{kind}", library.style.key));
+    std::fs::write(file("txt"), report.to_string())?;
+    std::fs::write(file("json"), serde_json::to_vec_pretty(&report)?)?;
+    if pictures {
+        let shown = report::typical(library, SHOWN);
+        building_sheet::draw(library, &shown).write(&file("png"))?;
+    }
+    Ok(report)
+}
+
+/// A line a style: what to look at first.
+fn table(reports: &[Report]) -> String {
+    let mut out = format!(
+        "{:<24}{:>7}{:>7}  {:<20}{:>7}{:>7}{:>7}{:>9}{:>7}\n",
+        "style", "pieces", "walls", "middle wall", "known", "first", "top 5", "refused", "T cuts"
+    );
+    for r in reports {
+        let wall = r.roles.iter().find(|row| row.role == Role::Wall);
+        let [w, d, h] = wall.map_or([0.0; 3], |row| row.middle);
+        let e = &r.edges;
+        let of = |part: usize, whole: usize| {
+            format!("{:.0}%", 100.0 * part as f32 / whole.max(1) as f32)
+        };
+        let t = &r.tries;
+        out += &format!(
+            "{:<24}{:>7}{:>7}  {:<20}{:>7}{:>7}{:>7}{:>9}{:>7}\n",
+            r.style,
+            r.pieces,
+            wall.map_or(0, |row| row.count),
+            format!("{w:.1} x {d:.1} x {h:.1}"),
+            of(e.known, e.known + e.left_out + e.open),
+            of(t.first, t.asked),
+            of(t.first + t.top_five, t.asked),
+            of(t.refused.values().sum(), t.asked),
+            r.tees.cuts,
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_names_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
+    #[test]
+    fn styles_come_from_the_levels_asked_for() {
+        let disc = ["05a_deltaapproach", "lockout"].map(String::from);
+        let keys = |maps: &[&str], style: Option<&str>| {
+            let maps: Vec<String> = maps.iter().map(|m| m.to_string()).collect();
+            styles(&disc, &maps, style)
+                .map(|s| s.into_iter().map(|s| s.key).collect::<Vec<_>>())
+                .map_err(|e| e.to_string())
+        };
+        let every = vec!["delta-stone".to_string(), "lockout".to_string()];
+        assert_eq!(keys(&[], None), Ok(every));
+        assert_eq!(
+            keys(&["lockout", "lockout"], None),
+            Ok(vec!["lockout".into()])
+        );
+        assert_eq!(
+            keys(&[], Some("delta-stone")),
+            Ok(vec!["delta-stone".into()])
+        );
+        assert_eq!(keys(&[], Some("lockout")), Ok(vec!["lockout".into()]));
+        assert!(keys(&["midship"], None).is_err() && keys(&[], Some("boxes")).is_err());
+    }
+
+    #[test]
+    fn jobs_come_back_in_order() {
+        assert_eq!(
+            side_by_side(100, |i| i * 2),
+            (0..100).map(|i| i * 2).collect::<Vec<_>>()
+        );
+        assert!(side_by_side(0, |i| i).is_empty());
+    }
+
+    #[test]
+    fn report_needs_somewhere_to_write() {
+        let words = |w: &[&str]| w.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert!(parse(words(&["lockout"])).is_err());
+        let o = parse(words(&[
+            "Lockout",
+            "--out",
+            "x",
+            "--edges",
+            "7",
+            "--no-pictures",
+        ]))
+        .unwrap();
+        assert_eq!(
+            (o.maps, o.edges, o.pictures),
+            (words(&["lockout"]), 7, false)
+        );
+        assert!(parse(words(&["lockout", "--style", "lockout", "--out", "x"])).is_err());
+    }
+}

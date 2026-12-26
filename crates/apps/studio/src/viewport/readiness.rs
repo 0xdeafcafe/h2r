@@ -6,7 +6,7 @@
 use dear_imgui_rs::Ui;
 use scenario_edit::geometry::Camera;
 
-use crate::app::App;
+use super::desk::Desk;
 use crate::app::level_tab::LevelTab;
 use crate::app::playtest_static::Kind;
 use crate::theme;
@@ -27,18 +27,18 @@ pub fn colour(kind: Kind) -> [f32; 4] {
 }
 
 /// Whether the viewport marks the check now.
-pub fn shown(app: &App) -> bool {
-    app.level_tab() == Some(LevelTab::Playtest) && !app.playtest.is_shown()
+pub fn shown(desk: &Desk<'_>) -> bool {
+    desk.level_tab == Some(LevelTab::Playtest) && !desk.playtest.is_shown()
 }
 
 /// The findings in world space, for the game to draw
 /// (`super::world_marks`): a dot each, and the picked one larger and
 /// ringed ([`overlay`]'s captions stay Studio's).
-pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    if !shown(app) {
+pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if !shown(desk) {
         return;
     }
-    let Some(Ok(report)) = &app.readiness.report else {
+    let Some(Ok(report)) = &desk.readiness.report else {
         return;
     };
     for p in &report.info {
@@ -46,7 +46,7 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
             marks.dot(at, WORLD_DOT * 0.8, theme::faded(theme::INFO, 0.35));
         }
     }
-    let focus = app.readiness.focus;
+    let focus = desk.readiness.focus;
     for (i, p) in report.problems.iter().enumerate() {
         let Some(at) = p.at else { continue };
         let c = colour(p.kind);
@@ -64,11 +64,11 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
 const WORLD_DOT: f32 = 0.12;
 
 /// Draw the findings over the viewport image at `rect` (origin and size).
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    if !shown(app) {
+pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    if !shown(desk) {
         return;
     }
-    let Some(Ok(report)) = &app.readiness.report else {
+    let Some(Ok(report)) = &desk.readiness.report else {
         return;
     };
     let aspect = rect[2] / rect[3].max(1.0);
@@ -85,7 +85,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
             dl.add_circle(at, DOT - 1.0, theme::faded(theme::INFO, 0.35)).filled(true).build();
         }
     }
-    let focus = app.readiness.focus;
+    let focus = desk.readiness.focus;
     // The picked one last, so it draws over the rest.
     let order = report
         .problems

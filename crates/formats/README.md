@@ -21,6 +21,7 @@ crate needs another it depends on it directly (`tags` on `map`, `asf` on
 | [host-log](host-log/) | Canonical hash-chained host commands for Forge and Firefight |
 | [hs](hs/) | Compiled HaloScript: decode, check, cast, and the script VM |
 | [jma](jma/) | JMA animation source text, and a camera's frames as `trak` control points |
+| [key-curves](key-curves/) | Keys on a value over time and the curve between them, for anything with a timeline |
 | [level-packs](level-packs/) | The per-level files our bakes write: lightmap bundle, texture and water packs, relight pages |
 | [map](map/) | Cache v8 `.map` reader and writer |
 | [mopp](mopp/) | Havok MOPP code for structure BSPs: query model, validator, compiler |

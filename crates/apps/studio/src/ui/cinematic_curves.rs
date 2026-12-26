@@ -360,7 +360,7 @@ fn lane(
     dl.add_line([g.origin_x, ly + LANE], [g.x0 + g.width, ly + LANE], theme::RULE).build();
     let (a, z) = (g.at(0.0).max(g.x0), g.at(ticks as f32).min(g.x0 + g.width));
     if z > a {
-        dl.add_rect([a, ly], [z, ly + LANE], theme::INPUT).filled(true).build();
+        dl.add_rect([a, ly], [z, ly + LANE], theme::WELL).filled(true).build();
     }
     if is_flag {
         // The blocks and their edges register first and the lane under
@@ -562,7 +562,7 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
     let top = at[1] + 4.0;
     let (x0, w) = (g.x0, g.width);
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x0, top], [x0 + w, top + EDITOR], theme::INPUT).filled(true).build();
+    dl.add_rect([x0, top], [x0 + w, top + EDITOR], theme::WELL).filled(true).build();
     let (lo, hi) = edit::range(&name, &now.keys);
     let vy = |v: f32| top + EDITOR - (v - lo) / (hi - lo).max(1e-6) * EDITOR;
     let value_at = |y: f32| lo + (top + EDITOR - y) / EDITOR * (hi - lo);

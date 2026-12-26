@@ -33,6 +33,10 @@ tags.workspace = true
 pathfind = { path = "../../formats/pathfind" }
 tag-repo-build.workspace = true
 content.workspace = true
+# Packages, reports and mesh files, on the page's file system too.
+hostfs.workspace = true
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 
 [dev-dependencies]
 tag-defs-data.workspace = true

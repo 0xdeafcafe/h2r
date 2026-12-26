@@ -70,10 +70,13 @@ under them read and write through it too, `map::Map::open` and
 
 ## Not converted yet
 
-The native package resolver (`content::Library`, with the `vfs` code that
-serves its files) and the native disc compiler in `tag-repo-build::compile` use
-the host file system. The page assembles imported levels directly from
-the store.
+The native disc compiler in `tag-repo-build::compile` uses the host file
+system; the page assembles imported levels directly from the store. In
+`vfs`, the disc, the host partitions, a map override and a film's pinned map
+(`film_map`) are host files: they need a mapping or positional reads. Map
+packages (`content::Library`, `vfs::content_maps`, `vfs::packages`) go
+through `hostfs`, and a film over one reads through the backend in the
+browser.
 
 ## The pack
 

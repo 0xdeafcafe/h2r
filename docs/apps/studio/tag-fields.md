@@ -1,7 +1,7 @@
 # Studio tag fields
 
 Status: Design. The field model, search, editing and save controls share one set of tag definitions.
-Code: `crates/apps/studio/src/fields.rs`, `crates/apps/studio/src/ui/tags.rs`.
+Code: `crates/apps/studio/src/fields.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/app/field_units.rs`.
 Switch: none.
 
 [Tag editing](tag-editing.md) covers the sheet layout and the editor API.
@@ -218,6 +218,42 @@ The definitions give a range only where it is certain
 ([tag-definitions.md](../../formats/tags/tag-definitions.md), "Editor
 attributes"); the panel's sliders and inline errors read the same
 `range`.
+
+## Units, sliders and drags
+
+`field_units::guide` (`app/field_units.rs`) says how a number field is
+shown and dragged. It takes the field's definition, its group and its place
+(`barrels.fire_recovery_time`) and asks these in turn:
+
+| Asked | Gives |
+|---|---|
+| the definition | `unit=`, `min=`, `max=`, `step=`; the ends hold for the slider too |
+| `field_units::TABLE` | the fields people change most: a unit the definition leaves out, a sensible range and a step |
+| the field's name | seconds for a time, a duration or a delay, world units for a radius or a distance, percent for a chance, a probability or a fraction. A guess, marked `name`; a speed tells nothing, for it may be a turn or a move |
+| the unit | a span to start a drag from, marked `unit`: the field is not known to have it, so `fills` is false |
+
+A row of the table is read from what the field does. It is not evidence, so
+its unit stays out of the definitions, and its range refuses nothing: a
+value past it moves the slider's end out (`Guide::span_over`). Only the
+range above limits a value.
+
+| Unit | `word` |
+|---|---|
+| `degrees`, `degrees_per_second` | `°`, `° a second` |
+| `world_units`, `world_units_per_second` | `world units`, `units a second` |
+| `seconds` | `seconds` |
+| `fraction`, `percent` | `percent`; a fraction is shown times 100 (`scale`) |
+
+`tag.data` gives a row's guide as `drag`, and `tag.units {group, query?}`
+lists a whole kind's with no map open. A drag in the form moves by the
+guide's step.
+
+An angle is stored in radians and shown in degrees to four places in the
+API and two in the form. Setting it to the degrees shown keeps the stored
+single bit for bit, each number of a pair by itself
+(`row::radians_keeping`).
+
+Tests: `app/field_units.rs` and `api/tests/tag_units_tests.rs`.
 
 ## Unnamed fields
 

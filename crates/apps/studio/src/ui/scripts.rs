@@ -1189,7 +1189,7 @@ fn problems(ui: &Ui, app: &App, code: &mut Code, l: &Loaded, key: &DraftKey, d: 
     if d.caret.typing
         && let Some(signature) = language.source(ahead, &d.text).signature(d.caret.at)
     {
-        ui.text_colored(theme::ACCENT, signature);
+        ui.text_colored(theme::ACCENT_BRIGHT, signature);
     }
     let current = d.asked.is_some_and(|a| a.revision == d.revision);
     let mut rows: Vec<(String, &str, usize, usize)> = Vec::new();

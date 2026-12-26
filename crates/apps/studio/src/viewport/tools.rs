@@ -17,8 +17,8 @@ use std::collections::BTreeSet;
 use scenario_edit::volumes::Frame;
 use scenario_edit::{BlockKind, geometry};
 
-use super::{GizmoSurface, ViewportView, pick_click, snap_to_grid};
-use crate::app::{Action, App};
+use super::{GizmoSurface, StageAction, ViewportView, pick_click, snap_to_grid};
+use crate::app::App;
 
 /// Where a picture's cursor points: the camera the picture was drawn
 /// from (its yaw faces a new ground label) and the ray under the cursor.
@@ -190,7 +190,7 @@ impl ViewportView {
     /// decide where it rests and how it is turned
     /// ([`super::placing::resolve`]). The armed placing tool and the add
     /// menu both place through this; the entry is selected by the add.
-    pub(crate) fn place_at_hit(&self, app: &mut App, kind: BlockKind, like: Option<usize>, hit: super::placing::Hit) -> Vec<Action> {
+    pub(crate) fn place_at_hit(&self, app: &mut App, kind: BlockKind, like: Option<usize>, hit: super::placing::Hit) -> Vec<StageAction> {
         let jitter = app.tool_options.jitter();
         let placed = super::placing::resolve(&app.tool_options, app.session.world().0, app.session.markers(), hit, jitter);
         super::placing::place_actions(kind, like, placed)
@@ -207,7 +207,7 @@ impl ViewportView {
         pointer: &Pointer,
         press: Press,
         linked: &BTreeSet<(BlockKind, usize)>,
-        actions: &mut Vec<Action>,
+        actions: &mut Vec<StageAction>,
     ) {
         if press.cancel && crate::ui::forge_palette::armed(app) {
             app.forge_variants.armed = None;
@@ -222,7 +222,7 @@ impl ViewportView {
                 self.disarm();
             } else if press.pressed {
                 if let Some(at) = self.level_at(app, pointer) {
-                    actions.push(Action::PlaceMapTextAt(at));
+                    actions.push(StageAction::PlaceMapTextAt(at));
                     self.disarm();
                 } else {
                     app.error("Click a visible surface to place map text");
@@ -244,7 +244,7 @@ impl ViewportView {
         // Edit mode: the pointer selects the open mesh's elements, not
         // placements.
         if !self.tool_armed()
-            && let Some(target) = super::mesh_tool::mesh_target(app)
+            && let Some(target) = super::mesh_tool::mesh_target(&app.modeling)
         {
             self.mesh_input(app, target, surface, pointer, press, actions);
             return;
@@ -272,7 +272,7 @@ impl ViewportView {
                         .session
                         .scenario()
                         .map_or((0, 0), |s| crate::app::ground::next_team_phase(s, kind));
-                    actions.push(Action::PlaceLabelAt {
+                    actions.push(StageAction::PlaceLabelAt {
                         kind,
                         at,
                         facing: pointer.camera.yaw,
@@ -306,11 +306,11 @@ impl ViewportView {
         pick_click(app, &pointer.ray, press.extend, skip, linked, projected, actions);
         if press.double
             && !press.extend
-            && matches!(&actions[before..], [Action::Select(None)])
+            && matches!(&actions[before..], [StageAction::Select(None)])
             && let Some((target, _)) = app.hover_area(pointer.ray.origin, pointer.ray.dir)
         {
             actions.truncate(before);
-            actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
+            actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
         }
         // Nothing of Studio's own under a plain click: what the game drew
         // there, the paired game's `world.pick` (viewport/world_pick.rs).
@@ -324,7 +324,7 @@ impl ViewportView {
         // go of a sky pick (docs/apps/studio/light-lens.md, "Sky, clouds
         // and sun in the viewport").
         if surface == GizmoSurface::Viewport && !press.extend {
-            let sky = matches!(&actions[before..], [Action::Select(None)])
+            let sky = matches!(&actions[before..], [StageAction::Select(None)])
                 && app.session.surface_hit_visible(&pointer.ray, &app.layers).is_none();
             // Quietly: no tool, tab or editor changes with it. The
             // Clouds editor opens from Environment > Clouds or a
@@ -344,7 +344,7 @@ impl ViewportView {
         surface: GizmoSurface,
         pointer: &Pointer,
         press: Press,
-        actions: &mut Vec<Action>,
+        actions: &mut Vec<StageAction>,
     ) {
         let hit = self.level_at(app, pointer);
         if press.pressed {
@@ -360,7 +360,7 @@ impl ViewportView {
             self.volume_from = None;
             match drawn_volume(from, hit.unwrap_or(from)) {
                 Some(frame) => {
-                    actions.push(Action::AddVolume {
+                    actions.push(StageAction::AddVolume {
                         frame: Some(frame),
                         kill: false,
                     });

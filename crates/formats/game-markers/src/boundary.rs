@@ -94,6 +94,9 @@ pub struct Boundary {
     /// A second, fainter edge inside: a spawn zone's inner radius.
     pub inner: Option<f32>,
     pub source: Source,
+    /// The colour Halo 2 draws this boundary in, where it draws one itself.
+    /// Otherwise the strip takes the marker's.
+    pub own: Option<[f32; 3]>,
     /// Whose boundary it is, in words an author reads.
     pub note: &'static str,
 }
@@ -108,8 +111,9 @@ const fn at(state: AreaState) -> usize {
     }
 }
 
-/// How bright a strip draws in `state`: its vertices' alpha, which the
-/// retail shader scales its colour by. Active is the retail strip.
+/// How bright a borrowed strip draws in `state`: its vertices' alpha, which
+/// the retail shader scales its colour by. Halo 2's own strips draw at 1 in
+/// every state, as the game does ([`Boundary::brightness`]).
 pub const fn intensity(state: AreaState) -> f32 {
     look::BOUNDARY_STRIP[at(state)]
 }
@@ -125,14 +129,14 @@ impl Kind {
                 hill_strip::HEIGHT,
                 None,
                 Game,
-                "Halo 2's own hill boundary.",
+                "Halo 2's own hill boundary, in the grey of a hill nobody holds.",
             ),
             Kind::BombGoal(area) => (
                 area.clone(),
                 GOAL_HEIGHT,
                 None,
                 Game,
-                "Halo 2's own goal ring. The game draws it white; here it takes the team's colour.",
+                "Halo 2's own goal ring, white as the game draws it. The line on the ground is the team's.",
             ),
             Kind::FlagReturn(area) => (
                 area.clone(),
@@ -190,7 +194,12 @@ impl Kind {
             Shape::Sphere(r) => Area { below: 0.0, above: height, shape: Shape::Radius(r) },
             _ => area,
         };
-        Some(Boundary { area, height, inner, source, note })
+        let own = match self {
+            Kind::Hill(_) => Some(look::HILL_UNHELD),
+            Kind::BombGoal(_) => Some(look::GOAL_RING),
+            _ => None,
+        };
+        Some(Boundary { area, height, inner, source, own, note })
     }
 }
 
@@ -200,16 +209,29 @@ impl Boundary {
         self.area.outline().iter().map(|p| p[0].hypot(p[1])).fold(0.0, f32::max)
     }
 
+    /// The colour of the strip and the light it throws, for a marker drawn
+    /// in `colour`: Halo 2's own where it has one, else `colour`. The edge
+    /// on the ground is an editor's line and always takes `colour`.
+    pub fn paint(&self, colour: [f32; 3]) -> [f32; 3] {
+        self.own.unwrap_or(colour)
+    }
+
+    /// The strip's vertex alpha in `state`.
+    pub fn brightness(&self, state: AreaState) -> f32 {
+        if self.own.is_some() { 1.0 } else { intensity(state) }
+    }
+
     /// Halo 2's strip round the boundary at `place`, as a triangle list in
-    /// `colour` at the state's [`intensity`], every column whole. Empty for
-    /// an outline that makes no ring.
+    /// the [`Boundary::paint`] of `colour` at the state's
+    /// [`Boundary::brightness`], every column whole. Empty for an outline that
+    /// makes no ring.
     pub fn strip(&self, place: &Place, colour: [f32; 3], state: AreaState) -> Vec<StripVertex> {
         Ring::of(&self.area, place).map_or_else(Vec::new, |ring| {
             hill_strip::triangles(&hill_strip::strip_of(
                 &ring,
                 None,
-                colour,
-                intensity(state),
+                self.paint(colour),
+                self.brightness(state),
                 self.height,
             ))
         })
@@ -219,6 +241,7 @@ impl Boundary {
     /// outline and a narrower one outside, both brightest at the outline and
     /// gone at their far edge. For an outline of k points, 4k faces.
     pub fn glow(&self, colour: [f32; 3], state: AreaState) -> Mesh {
+        let colour = self.paint(colour);
         let mut mesh = Mesh::default();
         let outline = self.area.outline();
         let [width, alpha] = look::BOUNDARY_GLOW[at(state)];
@@ -281,6 +304,7 @@ impl Boundary {
     /// the strip's height, brightest at the ground. For an outline of k
     /// points, 2k faces.
     pub fn wall(&self, colour: [f32; 3], state: AreaState) -> Mesh {
+        let colour = self.paint(colour);
         let mut mesh = Mesh::default();
         let outline = self.area.outline();
         if outline.len() >= 3 {

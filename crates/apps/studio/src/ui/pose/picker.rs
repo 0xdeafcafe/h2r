@@ -141,7 +141,7 @@ fn paint_row(ui: &Ui, texture: Option<dear_imgui_rs::TextureId>, glyph: theme::t
             dear_imgui_rs::DrawFlags::ROUND_ALL,
         ),
         None => {
-            theme::paint().add_rect(a, b, theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
+            theme::paint().add_rect(a, b, theme::WELL).rounding(theme::CONTAINER_R).filled(true).build();
             let (mark, colour) = glyph;
             let _icon = theme::icon_size(ui, GLYPH);
             let size = ui.calc_text_size(mark);
