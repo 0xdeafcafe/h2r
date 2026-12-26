@@ -13,6 +13,8 @@
 //! - [`package`]: Studio's packages: manifest, lock, id and the load order
 //!   (docs/apps/studio/studio-redesign.md).
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
+//! - [`level_doc`]: a level's changed placements, what a `level` item holds
+//!   (docs/tools/scenario-edit/level-document.md).
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,
@@ -25,6 +27,7 @@ pub mod campaign_list;
 mod canonical;
 pub mod forge;
 mod id;
+pub mod level_doc;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;

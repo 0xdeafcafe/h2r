@@ -17,6 +17,9 @@ pub mod devices;
 #[cfg(test)]
 mod devices_tests;
 pub mod ground;
+pub mod level;
+#[cfg(test)]
+mod level_tests;
 pub mod names;
 #[cfg(test)]
 mod names_tests;
@@ -548,6 +551,10 @@ pub struct Scenario {
     /// The ground label of each netgame flag that has one, by placement
     /// ([`ground`]).
     labels: std::collections::BTreeMap<PlacementId, ground::FlagLabel>,
+    /// The number a level document gives each added placement, by the
+    /// revision its [`PlacementId`] holds, and the next one ([`level`]).
+    level_ids: std::collections::BTreeMap<u64, u32>,
+    level_next: u32,
     /// The campaign encounter blocks ([`crate::encounters`]).
     encounters: crate::encounters::EncounterState,
 }
@@ -788,6 +795,8 @@ impl Scenario {
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
             labels: std::collections::BTreeMap::new(),
+            level_ids: std::collections::BTreeMap::new(),
+            level_next: 1,
             encounters,
         })
     }
@@ -1090,19 +1099,16 @@ impl Scenario {
 
     /// Whether any element differs from the source.
     pub fn is_modified(&self) -> bool {
-        self.blocks.iter().any(|b| b.entries != b.original || b.palette_modified())
-            || self.names.entries != self.names.original
-            || self.volume_blocks.iter().any(VolumeBlock::is_modified)
-            || self.data_modified()
-            || self.encounters.is_modified()
+        self.level_modified() || self.data_modified() || self.encounters.is_modified()
     }
 
-    /// The kinds of edit the map holds that an edit target cannot store, by
-    /// name. A local package holds the tag editor's changes as edit lines
-    /// and the Modeling tool's geometry as a map patch; the rest (this
-    /// tool's placements, the areas, and the recordings, scripts,
-    /// cinematics, bitmaps and sounds written into the map) saves only with
-    /// the whole map: Export map, or a map package.
+    /// The kinds of edit the map holds that no edit line says, by name. A
+    /// local package holds the tag editor's changes as edit lines and the
+    /// Modeling tool's geometry as a map patch. It holds "placements" as a
+    /// level document ([`level`]). The rest (the encounters, the resized
+    /// data, the areas, and the recordings, scripts, cinematics, bitmaps
+    /// and sounds written into the map) saves only with the whole map:
+    /// Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {
             !(g.patches.is_empty()
@@ -1113,8 +1119,14 @@ impl Scenario {
                 && g.moved.is_empty())
         };
         let mut out = Vec::new();
-        if self.is_modified() {
+        if self.level_modified() {
             out.push("placements");
+        }
+        if self.encounters.is_modified() {
+            out.push("encounters");
+        }
+        if self.data_modified() {
+            out.push("resized data");
         }
         if self.area_record().unwrap_or_default() != self.areas_loaded {
             out.push("areas");

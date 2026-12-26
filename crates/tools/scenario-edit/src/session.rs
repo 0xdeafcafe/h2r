@@ -22,6 +22,7 @@ use std::sync::atomic::AtomicU64;
 mod area;
 mod collision;
 mod ground;
+mod level;
 mod multi;
 mod names;
 mod nav;

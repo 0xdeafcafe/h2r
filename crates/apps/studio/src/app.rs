@@ -98,6 +98,7 @@ pub mod bsp_surgery;
 pub mod concepts;
 pub mod look;
 pub mod inspect;
+pub mod level_file;
 pub mod light_inspect;
 pub mod lighting;
 pub mod physics_lab;
@@ -1123,6 +1124,8 @@ pub struct App {
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
+    /// The package that keeps the open level ([`level_file`]).
+    pub level_file: level_file::LevelFile,
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
@@ -1460,6 +1463,7 @@ impl App {
             place_tools: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
+            level_file: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
             highlighted: BTreeSet::new(),
@@ -3176,10 +3180,11 @@ impl App {
     }
 
     /// File > Save for a map with no home of its own: the tags' draft is
-    /// filed as patches in package `id` (`App::save_tags`), and the level
+    /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
-    /// "Saving"). The other edits ([`App::edits_beyond_lines`]:
-    /// placements first) are neither, so Save names them as not saved and
+    /// "Saving") and the placements as its level document
+    /// (`App::save_level`). The other edits ([`App::edits_beyond_lines`])
+    /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
     /// package's build receipt applies on the map, not the lines asked for;
@@ -3223,11 +3228,20 @@ impl App {
             }
             self.push_geometry_changes();
         }
+        let level = if self.level_goes_to_package() {
+            self.save_level(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
         }
+        said.extend(level);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();
@@ -3240,8 +3254,9 @@ impl App {
         let mut not = missed;
         if !beyond.is_empty() {
             not.push(format!(
-                "{map}'s {}: {id} holds tag edits and level geometry only, so Export map... writes them with the whole map",
-                beyond.join(", ")
+                "{map}'s {}: {id} holds {}, so Export map... writes them with the whole map",
+                beyond.join(", "),
+                self.package_holds()
             ));
             self.offer_export();
         }

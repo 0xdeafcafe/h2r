@@ -912,11 +912,15 @@ impl App {
 
     // The recipes on disk.
 
-    /// The recipe file of the open map: its package's, else the one beside
-    /// its map file. `None` for a level of the game's own.
+    /// The recipe file of the open map: its map package's, else the one
+    /// beside its level document, else the one beside its map file. `None`
+    /// for a level of the game's own nobody saved.
     fn paths_file(&self) -> Option<PathBuf> {
         if let Some(dir) = self.session.package_dir() {
             return Some(self.paths_file_in(&self.session.maps_dir().join(dir)));
+        }
+        if let Some(file) = self.level_paths_file() {
+            return Some(file);
         }
         let source = self.session.source()?;
         (source.region.is_none() && !source.is_store()).then(|| paths_file_beside(&source.path))
@@ -952,10 +956,15 @@ impl App {
 
     /// What of the open map only a save of the whole map keeps: the
     /// scenario's own ([`scenario_edit::Session::edits_beyond_lines`]) and
-    /// its paths' recipes.
+    /// its paths' recipes, less what the level document holds
+    /// ([`super::level_file`]).
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let mut beyond = self.session.edits_beyond_lines();
-        beyond.extend(self.paths_unsaved().then_some("paths"));
+        if self.level_goes_to_package() {
+            beyond.retain(|kind| *kind != "placements");
+        } else {
+            beyond.extend(self.paths_unsaved().then_some("paths"));
+        }
         beyond
     }
 

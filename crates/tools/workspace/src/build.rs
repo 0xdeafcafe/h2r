@@ -250,6 +250,9 @@ pub(crate) struct State {
     /// The map's locale tables as `strings` items leave them
     /// ([`crate::strings`]).
     pub(crate) strings: Option<crate::strings::Held>,
+    /// The package whose level document each scenario has
+    /// ([`crate::level_item`]).
+    pub(crate) levels: BTreeMap<TagKey, String>,
 }
 
 impl State {

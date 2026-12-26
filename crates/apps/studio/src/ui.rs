@@ -2246,8 +2246,9 @@ impl Studio {
             };
             if let Some((id, kinds)) = &beyond {
                 ui.text_disabled(format!(
-                    "Its {} cannot be saved in {id}, which holds tag edits and level geometry only. Export map... writes the whole map with them.",
-                    kinds.join(", ")
+                    "Its {} cannot be saved in {id}, which holds {}. Export map... writes the whole map with them.",
+                    kinds.join(", "),
+                    app.package_holds()
                 ));
             }
             drop(wrap);

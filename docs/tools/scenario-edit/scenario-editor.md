@@ -422,12 +422,13 @@ A nudge or a placement with an option that turns it is one undo step.
 
 ### In the edit target (the default)
 
-Every change to a base map is an edit line in the edit target, a local
+Every tag change to a base map is an edit line in the edit target, a local
 package under `<data>/packages/` (`app::edit_target`,
 [studio-redesign.md](../../apps/studio/studio-redesign.md), "Editing a disc asset"), where
 `<data>` is the runtime's data root (`h2studio --data`, default
 `~/Library/Application Support/h2recomp/data`, as `h2 play`). **Save**
-writes the package's files. With no package chosen it goes to Unsorted
+writes the package's files, the placements as a level document
+([level-document.md](level-document.md)). With no package chosen it goes to Unsorted
 (`scratch`); nothing asks, and there is no package form. A map package ([maps.md](../../formats/content/maps.md) §1,
 §8) that **Open package...** lists, and that
 `scenario_edit::package` writes, contains
