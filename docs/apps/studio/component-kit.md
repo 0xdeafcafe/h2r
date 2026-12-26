@@ -236,8 +236,9 @@ puts the focus back where it was.
 
 A tag's preview is the running game on a small test ground, not a picture. It
 follows each edit as it is typed. Its light is the game's own, with
-**Lit** and **No light** beside each other. A tag with parts that come and go (a
-turret, a gauss gun, wheels) lists them with a tick each. The preview's tabs depend on the tag.
+**Lit** and **No light** beside each other. Parts that replace each
+other are one choice (**Turret**: chaingun, gauss, rockets, none); parts that only
+come and go (wheels, a windscreen) have a tick each. The preview's tabs depend on the tag.
 
 | Tag | Preview |
 |---|---|
