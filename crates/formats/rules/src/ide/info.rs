@@ -361,6 +361,34 @@ fn entry_note(entry: u16) -> Option<&'static str> {
             "Plays a looping sound of the map to every machine until `music_stop()`, other music or the round's end. \
              The music already playing plays on. A machine that joins starts it from its beginning."
         }
+        caps::id::TIME_OF_DAY => {
+            "The clock hour the match is at, 0.0 up to 24.0: the script's own, else the game type's `time_of_day`. \
+             -1.0 when neither sets one and the map keeps its light."
+        }
+        caps::id::SET_TIME_OF_DAY => {
+            "Puts the sun at a clock hour (0.0 to 24.0) on every machine, then moves it by the second number, \
+             in clock hours a minute of play: 0.0 stands still, 1.0 is a day in 24 minutes, at most 60.0. \
+             It holds until `reset_time_of_day()` or the round's end. An hour outside the day changes nothing. \
+             It shows with Lighting set to Dynamic; Retail lighting keeps the light baked into the level."
+        }
+        caps::id::RESET_TIME_OF_DAY => {
+            "Gives the game type's own time of day back, or the map's light when it sets none."
+        }
+        caps::id::TITLE => {
+            "Shows a line across the middle of every player's screen for three seconds, at most 62 characters. \
+             A later title takes its place."
+        }
+        caps::id::SET_CHECKPOINT => {
+            "From here on each player spawns at one of the starting locations nearest where they stand now. \
+             One who is down, or joins later, spawns near a team-mate's place. Everyone reads `Checkpoint`. \
+             The match is not saved and nothing is put back: scores, squads and doors stay as they are. \
+             It holds until the next one, a `spawn_areas` or `spawn_near` for the team, or the round's end."
+        }
+        caps::id::DAMAGE => {
+            "Takes a part of a full body from the object's health: 0.5 is half of it, 1.0 all of it. \
+             A shield does not stop it. At nothing left the object is killed or destroyed, with nobody to credit. \
+             An object that cannot be hurt is a refused call."
+        }
         _ => return None,
     })
 }

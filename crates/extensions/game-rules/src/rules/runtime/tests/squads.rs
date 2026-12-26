@@ -1,0 +1,275 @@
+//! A script's squads on the host (`crate::rules::world::squads`): placed,
+//! counted, told dead, removed with their round and with their script, over
+//! invented guest memory with a Firefight kit of two slots and one class.
+
+use guest_layout::actor::Actor;
+use guest_layout::view::Datums;
+use guest_layout::view::objects::Header;
+use guest_layout::{Datum, Object, Unit};
+
+use super::level::{MACHINE, put_names, put_object};
+use super::world::{OBJECTS, SCNR, global, world};
+use super::*;
+use crate::rules::world::squads as host;
+
+const AI: u32 = 0x100a_0000;
+const SQUADS: u32 = 0x100a_1000;
+const STARTS: u32 = 0x100a_2000;
+const PALETTE: u32 = 0x100a_3000;
+const GROUND: u32 = 0x100a_4000;
+const ACTORS: u32 = 0x100b_0000;
+const AI_BODIES: u32 = 0x100c_0000;
+/// A squad no actor of the script's is in.
+const NOBODY: u32 = 0xffff;
+
+const WAVE: &str = r#"
+rules "Wave" 1
+type slayer
+requires ai.squads
+label door: objects at least 1 = "west_door"
+global var alive: int = 0
+global var dead: int = 0
+global var who: int = 0
+on round_start { place_squad(squad(1), "elite", 2, door) }
+on squad_dead(s) {
+    dead = dead + 1
+    if s == squad(1) { who = 1 }
+}
+on kill(v, k) { erase_squad(squad(1)) }
+on tick { alive = squad_alive(squad(1)) }
+"#;
+
+fn pair(m: &mut FakeGuest, at: u32, count: u32, address: u32) {
+    m.put_u32(at, count).put_u32(at + 4, address);
+}
+
+/// The scenario's kit: `ff_slot_00`, `ff_slot_01` and the Elite's class
+/// record, on the Covenant's team.
+fn put_kit(m: &mut FakeGuest) {
+    pair(m, SCNR + 0x160, 3, SQUADS);
+    m.map(SQUADS, 3 * 0x74);
+    for (i, name) in ["ff_slot_00", "ff_slot_01", "ff_class_elite"].into_iter().enumerate() {
+        let at = SQUADS + i as u32 * 0x74;
+        m.put(at, name.as_bytes()).put_u16(at + 0x24, 3).put_u16(at + 0x36, 0);
+    }
+    pair(m, SQUADS + 0x74 + 0x48, 2, STARTS);
+    m.map(STARTS, 2 * 0x64);
+    pair(m, SCNR + 0x178, 1, PALETTE);
+    crate::firefight::guest::fake_characters(m, PALETTE, 1);
+    m.put_u32(points::AI_GLOBALS.base, AI).put_u8(AI, 0).put_u8(AI + 1, 1);
+    m.map(GROUND, host::SCRATCH_SIZE);
+    host::set_scratch(GROUND);
+}
+
+/// Two AI units in no squad: the ones a placement "makes".
+fn put_actors(m: &mut FakeGuest) -> [Actor; 2] {
+    let pool = fake::datums::<Actor>(m, ACTORS, 8);
+    m.put_u32(guest_layout::global::ACTORS.base, pool.array.addr)
+        .put_u32(guest_layout::global::OBJECTS.base, OBJECTS);
+    [0, 1].map(|i| {
+        let (id, actor) = fake::push(m, &pool);
+        let (unit, header) = fake::push(m, &Datums::<Header>::at(OBJECTS));
+        let body = Object::at(AI_BODIES + i * 0x1000);
+        m.map(body.addr, Unit::SIZE);
+        header.set_body(m, body.addr).unwrap();
+        actor.set_unit(m, Some(unit)).unwrap();
+        actor.set_squad(m, NOBODY).unwrap();
+        body.as_unit().set(m, Unit::ACTOR, Datum(id.raw())).unwrap();
+        body.as_unit().set(m, Unit::PLAYER, Datum::NONE).unwrap();
+        body.set(m, Object::ENTITY, u32::MAX).unwrap();
+        body.set(m, Object::PARENT, Datum::NONE).unwrap();
+        body.set(m, Object::POSITION, [0.0; 3]).unwrap();
+        actor
+    })
+}
+
+/// The kit map with the script's door at (12, 0, 0), and the script started.
+fn started(src: &str) -> (FakeGuest, Arc<Shared>, [Actor; 2]) {
+    let ir = ::rules::compile(src).unwrap();
+    assert_eq!(host_refusal(&ir), None);
+    let (mut m, s, _) = world(&ir, &[], [[50.0, 0.0, 0.0], [60.0, 0.0, 0.0]]);
+    put_names(&mut m, &[("West_Door", MACHINE, 4)]);
+    put_object(&mut m, 0, MACHINE, 4, [12.0, 0.0, 0.0]);
+    put_kit(&mut m);
+    let actors = put_actors(&mut m);
+    let line = s.lock().start(&m, false);
+    assert!(s.lock().state().running, "{line}");
+    (m, s, actors)
+}
+
+/// One whole tick `n`: the boundary's calls over an engine whose placement
+/// puts the actors in the squad, whose erase takes them out and whose ground
+/// is at 0, then the tick's end. Returns the calls it made.
+fn whole_tick(s: &Arc<Shared>, m: &mut FakeGuest, actors: [Actor; 2], n: u32) -> Vec<GuestCall> {
+    m.put_u32(GAME_TIME + 8, TICK + n - 1);
+    let work = s.lock().pre_tick(m);
+    let mut calls = Vec::new();
+    if let Some(work) = work {
+        let shared = Arc::clone(s);
+        let entry =
+            move |cx: Cx| -> EntryFuture { Box::pin(run_work(cx, Arc::clone(&shared), work.clone(), 0)) };
+        let guest = std::mem::replace(m, FakeGuest::new());
+        let run = testing::run(&entry, guest, Regs::default(), |c, m| {
+            let mut eax = u32::from(c.target == points::GAME_ENGINE_AUTHORITATIVE.base);
+            if c.target == points::AI_SQUAD_PLACE.base {
+                for a in actors.iter().take(c.eax.unwrap_or(0) as usize) {
+                    a.set_squad(&mut *m, c.args[0]).unwrap();
+                }
+            } else if c.target == points::AI_ERASE.base {
+                for a in actors {
+                    if a.squad(&*m).unwrap() == c.args[0] {
+                        a.set_squad(&mut *m, NOBODY).unwrap();
+                    }
+                }
+            } else if c.target == points::SIM_COLLISION_QUERY.base {
+                let (start, record) = (c.args[1], c.args[5]);
+                let [x, y, _] = m.vec3(start).unwrap();
+                for (k, v) in [x, y, 0.0].into_iter().enumerate() {
+                    m.set_f32(record + 8 + 4 * k as u32, v).unwrap();
+                }
+                eax = 1;
+            }
+            Regs { eax, ..Default::default() }
+        });
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        calls = run.calls;
+        *m = run.guest;
+    }
+    m.put_u32(GAME_TIME + 8, TICK + n);
+    s.lock().post_tick(m, &[]);
+    calls
+}
+
+fn made(calls: &[GuestCall], target: u32) -> Vec<GuestCall> {
+    calls.iter().filter(|c| c.target == target).cloned().collect()
+}
+
+#[test]
+fn a_scripts_squad_is_placed_at_its_door_counted_and_told_dead_once() {
+    let (mut m, s, actors) = started(WAVE);
+    let calls = whole_tick(&s, &mut m, actors, 1);
+    assert!(s.lock().state().errors.is_empty(), "{:?}", s.lock().state().errors);
+    // Slot 1 is the scenario's squad 1; two actors, on the kit's team.
+    assert_eq!(made(&calls, points::AI_SQUAD_PLACE.base), [
+        GuestCall::new(points::AI_SQUAD_PLACE.base).eax(2).args([1, u32::MAX, 0, 1]),
+    ]);
+    assert_eq!(made(&calls, points::AI_SET_TEAM.base), [
+        GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(3),
+    ]);
+    assert_eq!(m.u8(AI).unwrap(), 1, "the first squad switches the match's AI on");
+    assert_eq!(m.vec3(STARTS + 4).unwrap(), [12.0, 0.0, 0.0], "the first start is the door's place");
+    assert_eq!((global(&s, "alive"), global(&s, "dead")), (2, 0));
+
+    // One dies: counted, and nothing is told.
+    actors[0].set_squad(&mut m, NOBODY).unwrap();
+    whole_tick(&s, &mut m, actors, 2);
+    assert_eq!((global(&s, "alive"), global(&s, "dead")), (1, 0));
+    // The last dies: told once, with its slot.
+    actors[1].set_squad(&mut m, NOBODY).unwrap();
+    whole_tick(&s, &mut m, actors, 3);
+    whole_tick(&s, &mut m, actors, 4);
+    assert_eq!((global(&s, "alive"), global(&s, "dead"), global(&s, "who")), (0, 1, 1));
+}
+
+#[test]
+fn a_squad_the_script_removes_is_not_told_dead() {
+    let (mut m, s, actors) = started(WAVE);
+    whole_tick(&s, &mut m, actors, 1);
+    s.lock().kill(&m, 1, Some(0));
+    let calls = whole_tick(&s, &mut m, actors, 2);
+    assert_eq!(made(&calls, points::AI_ERASE.base), [GuestCall::new(points::AI_ERASE.base).args([1])]);
+    whole_tick(&s, &mut m, actors, 3);
+    assert_eq!((global(&s, "alive"), global(&s, "dead")), (0, 0));
+}
+
+/// A new round starts with none of the last round's squads, and the round's
+/// own come after they are gone.
+#[test]
+fn a_rounds_squads_go_before_the_next_rounds_come() {
+    let (mut m, s, actors) = started(WAVE);
+    whole_tick(&s, &mut m, actors, 1);
+    s.lock().round_start(&m);
+    let calls = whole_tick(&s, &mut m, actors, 2);
+    let order: Vec<u32> = calls
+        .iter()
+        .map(|c| c.target)
+        .filter(|t| [points::AI_ERASE.base, points::AI_SQUAD_PLACE.base].contains(t))
+        .collect();
+    assert_eq!(order, [points::AI_ERASE.base, points::AI_SQUAD_PLACE.base]);
+    assert_eq!((global(&s, "alive"), global(&s, "dead")), (2, 0));
+}
+
+/// A reload keeps the squads for a script that still has squads, and
+/// removes them for one that does not.
+#[test]
+fn a_reload_keeps_the_squads_a_script_still_knows() {
+    let (mut m, s, actors) = started(WAVE);
+    whole_tick(&s, &mut m, actors, 1);
+    let louder = WAVE.replace("dead = dead + 1", "dead = dead + 10");
+    s.lock().swap(::rules::compile(&louder).unwrap()).unwrap();
+    assert!(s.lock().running().unwrap().pending().is_empty());
+    for a in actors {
+        a.set_squad(&mut m, NOBODY).unwrap();
+    }
+    whole_tick(&s, &mut m, actors, 2);
+    assert_eq!(global(&s, "dead"), 10, "the squad's death reaches the new program");
+
+    let (mut m, s, actors) = started(WAVE);
+    whole_tick(&s, &mut m, actors, 1);
+    let none = WAVE
+        .replace("on round_start { place_squad(squad(1), \"elite\", 2, door) }\n", "")
+        .replace("on kill(v, k) { erase_squad(squad(1)) }\n", "")
+        .replace("on squad_dead(s) {\n    dead = dead + 1\n    if s == squad(1) { who = 1 }\n}\n", "")
+        .replace("alive = squad_alive(squad(1))", "alive = alive + 0");
+    s.lock().swap(::rules::compile(&none).unwrap()).unwrap();
+    assert_eq!(s.lock().running().unwrap().pending(), [Call::EraseSquad(1)]);
+    // A script that places what the map's kit lacks is refused, and the one
+    // that runs goes on.
+    let whales = WAVE.replace("\"elite\"", "\"whale\"");
+    let why = s.lock().swap(::rules::compile(&whales).unwrap()).unwrap_err();
+    assert!(why.contains("whale") && why.contains("elite"), "{why}");
+}
+
+/// A script that stops in the middle of a game takes its squads with it.
+#[test]
+fn a_stopped_scripts_squads_are_removed_at_the_next_boundary() {
+    let (mut m, s, actors) = started(WAVE);
+    whole_tick(&s, &mut m, actors, 1);
+    s.lock().store.remove();
+    whole_tick(&s, &mut m, actors, 2);
+    assert!(s.lock().running().is_none());
+    let calls = whole_tick(&s, &mut m, actors, 3);
+    assert_eq!(made(&calls, points::AI_ERASE.base), [GuestCall::new(points::AI_ERASE.base).args([1])]);
+    assert!(whole_tick(&s, &mut m, actors, 4).is_empty(), "once");
+}
+
+#[test]
+fn a_map_with_no_kit_or_not_the_class_blocks_the_script_by_name() {
+    let ir = ::rules::compile(WAVE).unwrap();
+    let door = |m: &mut FakeGuest| put_names(m, &[("West_Door", MACHINE, 4)]);
+    let (mut m, s, _) = world(&ir, &[], [[0.0; 3]; 2]);
+    door(&mut m);
+    s.lock().start(&m, false);
+    assert_eq!(s.lock().blocked().unwrap(), [host::NO_KIT]);
+
+    let ir = ::rules::compile(&WAVE.replace("\"elite\"", "\"whale\"")).unwrap();
+    let (mut m, s, _) = world(&ir, &[], [[0.0; 3]; 2]);
+    door(&mut m);
+    put_kit(&mut m);
+    s.lock().start(&m, false);
+    let problems = s.lock().blocked().unwrap().join("; ");
+    assert!(problems.contains("elite") && problems.contains("whale"), "{problems}");
+}
+
+/// The host sends its players at most 32 actors, so a squad past that is
+/// refused where it is placed, not sent to some of them.
+#[test]
+fn a_squad_past_what_a_match_can_send_is_refused() {
+    let (mut m, s, actors) = started(&WAVE.replace("\"elite\", 2", "\"elite\", 33"));
+    let calls = whole_tick(&s, &mut m, actors, 1);
+    assert!(made(&calls, points::AI_SQUAD_PLACE.base).is_empty());
+    let errors = s.lock().state().errors;
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].call, "place_squad");
+    assert!(errors[0].error.contains("over the 32"), "{}", errors[0].error);
+}

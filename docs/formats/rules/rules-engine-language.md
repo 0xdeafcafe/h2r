@@ -78,8 +78,8 @@ setting a script reads as `variant.<name>` keeps that name), a label, a
 kind, where it is stored (a record `SettingId`, the carrier's own score
 setting for `score_limit`, CTF's and Assault's paired settings for the
 `ctf_` names, or a field of the `hx` block for `gravity`, `damage`,
-`shield`, `health`, `speed` and `unlimited_grenades`) and the carriers it applies
-to. Rows are appended, never reordered, since a blob names a setting by
+`shield`, `health`, `speed`, `unlimited_grenades`, `day_night`,
+`time_of_day` and `day_length`) and the carriers it applies to. Rows are appended, never reordered, since a blob names a setting by
 its index. The kinds:
 
 | Kind | Written as | Example |
@@ -306,7 +306,9 @@ fields the ports read (`caps::VARIANT_FIELDS`, which names each one's
 `record::SettingId` and offset): `oddball_ball_count`,
 `king_moving_hill`, `ctf_flag_type`, `ctf_reset_time`,
 `ctf_touch_return`, `ctf_flag_at_home`, `assault_arm_time`,
-`territories_count`, `territories_contest_time`. The meanings of
+`territories_count`, `territories_contest_time`. Three are fields of the
+`hx` block: `time_of_day` (the hour, 0 the map's own), `day_night` and
+`day_length`. The meanings of
 `oddball_ball_count`, `ctf_reset_time`, `ctf_touch_return`,
 `ctf_flag_at_home` and `territories_contest_time` are inferred from the
 editor's page labels, not from a reader.

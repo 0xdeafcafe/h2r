@@ -113,6 +113,14 @@ The Firefight director lives in `content/modes/rules/firefight.rules`.
 The script uses `firefight.director` entries, `place_squad_at`, zone reads,
 `now`, `random` and `on actor_assist`.
 
+## Events
+
+`events` holds "when this, do that" as a list an editor shows
+(`EventList`) and as one block of a script's source: `write` and `read` go
+between the two, and `check` puts each compiler error at its event. Names
+of the level come from a `Resolver`
+([Events](../../../docs/formats/rules/rules-events.md)).
+
 ## Language intelligence
 
 `ide` is the editor tooling over source text, in LSP positions (0-based

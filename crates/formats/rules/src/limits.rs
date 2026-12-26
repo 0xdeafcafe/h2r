@@ -40,12 +40,14 @@ pub enum Write {
     /// `set_open`, when it changes the barrier.
     Gate,
     Push,
+    /// `damage` of an object.
+    Damage,
     /// `hunt`, one per squad a tick.
     Squad,
     /// `seat`, `eject`, `unload` and `place_squad_in`.
     Seat,
-    /// A message, a sound, a spoken line, an announcement or a change of the
-    /// music.
+    /// A message, a sound, a spoken line, an announcement, or a change of the
+    /// music or the time of day.
     Cue,
     /// A sound, which is a cue as well.
     Sound,
@@ -53,7 +55,7 @@ pub enum Write {
     Hud,
     /// An order to one bot.
     Bot,
-    /// A walls, markers, music or picker cue on a client: the host sends each
+    /// A walls, markers, music, clock, objective or picker cue on a client: the host sends each
     /// again while it stands, so no script call is one.
     Standing,
 }
@@ -70,11 +72,12 @@ pub struct Cap {
 }
 
 impl Write {
-    pub const ALL: [Write; 11] = [
+    pub const ALL: [Write; 12] = [
         Write::Teleport,
         Write::Move,
         Write::Gate,
         Write::Push,
+        Write::Damage,
         Write::Squad,
         Write::Seat,
         Write::Cue,
@@ -90,6 +93,7 @@ impl Write {
             Write::Move => ("object moves", 8, 32, None),
             Write::Gate => ("barrier changes", 32, 64, None),
             Write::Push => ("pushes", 16, 120, None),
+            Write::Damage => ("damage calls", 32, 240, None),
             Write::Squad => ("squad orders", 16, 64, None),
             Write::Seat => ("seat changes", 8, 16, None),
             Write::Cue => ("messages and sounds", 32, 120, Some(32)),

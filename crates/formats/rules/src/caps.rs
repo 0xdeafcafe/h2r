@@ -58,6 +58,7 @@ pub const CAPABILITIES: &[Capability] = &[
     cap("objects.create", "makes objects", false),
     cap("objects.delete", "removes objects", false),
     cap("objects.move", "moves objects", false),
+    cap("objects.damage", "hurts players, vehicles and objects", false),
     cap("ai.squads", "places and commands AI", false),
     cap("vehicles.drive", "flies and loads vehicles", false),
     cap("bots.orders", "gives bots orders", false),
@@ -72,6 +73,7 @@ pub const CAPABILITIES: &[Capability] = &[
         false,
     ),
     cap("game.rounds", "plays the game in rounds", false),
+    cap("sky.time", "changes the time of day", false),
     cap("firefight.director", "runs Firefight rounds, waves, lives and scores", false),
     cap("forge.move", "lets players move objects during the match", true),
     cap("forge.delete", "lets players remove objects during the match", true),
@@ -382,6 +384,12 @@ pub mod id {
     pub const SHOW_MARKER: u16 = 154;
     pub const HIDE_MARKER: u16 = 155;
     pub const PUSH: u16 = 156;
+    pub const TIME_OF_DAY: u16 = 157;
+    pub const SET_TIME_OF_DAY: u16 = 158;
+    pub const RESET_TIME_OF_DAY: u16 = 159;
+    pub const TITLE: u16 = 160;
+    pub const SET_CHECKPOINT: u16 = 161;
+    pub const DAMAGE: u16 = 162;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -788,6 +796,28 @@ pub const ENTRIES: &[Entry] = &[
     // (`0xb77d0`) gives the object and its physics body the velocity and
     // wakes it. A push past [`PUSH_SPEED`] is a refused call ([`pushed`]).
     act(id::PUSH, "push", &[Object, Fixed, Fixed, Fixed], Some("objects.move"), Queued, Named),
+    // The match's clock (`crate::sun`): the script's, else the game type's
+    // settings'. The VM keeps a script's in its state (`vm::RulesExt::sun`)
+    // and answers the read from it; the host puts the sun there on every
+    // machine (`game_core::match_sun`). Seen with Dynamic lighting; Retail
+    // lighting keeps the light baked into the level.
+    vm(id::TIME_OF_DAY, "time_of_day", &[], Fixed),
+    act(id::SET_TIME_OF_DAY, "set_time_of_day", &[Fixed, Fixed], Some("sky.time"), Now, Named),
+    act(id::RESET_TIME_OF_DAY, "reset_time_of_day", &[], Some("sky.time"), Now, Named),
+    // `title(text)`: the game's timed centred line, for everyone, three
+    // seconds (`game_core::hud_kit::title`). A show cue, as `message` is.
+    act(id::TITLE, "title", &[Text], Some("hud.message"), Now, Named),
+    // `set_checkpoint()`: where each living player stands is kept in the
+    // VM's state (`vm::RulesExt::checkpoint`), and the spawn chooser's hooks
+    // keep their spawns to the starting locations nearest it. The match
+    // plays on: the engine's own save is of the whole world, which a
+    // networked match cannot put back.
+    act(id::SET_CHECKPOINT, "set_checkpoint", &[], Some("player.spawn"), Now, Named),
+    // `damage(o, part)`: `part` of a full body taken from the object's
+    // health, shields or not, queued to the tick boundary
+    // (`game::rules::world::damage`). At nothing left the object goes the
+    // way the engine kills one.
+    act(id::DAMAGE, "damage", &[Object, Fixed], Some("objects.damage"), Queued, Named),
 ];
 
 /// The fastest a `push` is and leaves an object, in world units a second.
@@ -810,6 +840,12 @@ pub fn pushed(now: [i32; 3], by: [i32; 3]) -> Result<[i32; 3], String> {
         return Ok(sum);
     }
     Ok(sum.map(|v| (i64::from(v) * i64::from(limit) / i64::from(speed)) as i32))
+}
+
+/// An object's health after a `damage` of `part`, both 16.16 of a full
+/// body: never above what it was, and none below zero.
+pub fn hurt(health: i32, part: i32) -> i32 {
+    health.max(0).saturating_sub(part.clamp(0, fixed::ONE)).max(0)
 }
 
 /// The word `message(to, text)` takes for everyone.
@@ -1082,6 +1118,12 @@ pub const VARIANT_FIELDS: &[(&str, Ty)] = &[
     // Territories: setting 98, i16 `+0xf2`, seconds (inferred: the
     // contest time).
     ("territories_contest_time", Ty::Int),
+    // The match's light, from the `hx` block (`settings::ExtField`): the
+    // hour set (0 the map's own), whether the sun moves, and the minutes a
+    // day takes (0 the usual pace).
+    ("time_of_day", Ty::Int),
+    ("day_night", Ty::Bool),
+    ("day_length", Ty::Int),
 ];
 
 /// The retail engines by name and index (`variants::record::GameType`):
@@ -1320,6 +1362,43 @@ mod tests {
             crate::policy::eligible(&[c.name.to_string()], API_VERSION),
             ["custom", "hopper", "ranked"]
         );
+    }
+
+    #[test]
+    fn the_time_of_day_is_gated_by_sky_time_and_reading_it_is_not() {
+        let read = entry(id::TIME_OF_DAY, API_VERSION).unwrap();
+        assert_eq!((read.name, read.kind, read.result, read.cap), ("time_of_day", Kind::VmOnly, Some(Fixed), None));
+        for (name, args) in [("set_time_of_day", &[Fixed, Fixed][..]), ("reset_time_of_day", &[])] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.order, e.args, e.cap), (Order::Now, args, Some("sky.time")), "{name}");
+            assert!(e.status.hostable() && e.hosts.is_none(), "{name}");
+        }
+        let c = capability("sky.time", API_VERSION).unwrap();
+        assert!(!c.grantable);
+        assert_eq!(
+            crate::policy::eligible(&[c.name.to_string()], API_VERSION),
+            ["custom", "hopper", "ranked"]
+        );
+        for field in ["time_of_day", "day_night", "day_length"] {
+            assert!(VARIANT_FIELDS.iter().any(|(n, _)| *n == field), "{field}");
+        }
+    }
+
+    #[test]
+    fn the_title_the_checkpoint_and_the_damage_are_gated_and_named() {
+        for (name, id, args, cap, order) in [
+            ("title", id::TITLE, &[Text][..], "hud.message", Order::Now),
+            ("set_checkpoint", id::SET_CHECKPOINT, &[], "player.spawn", Order::Now),
+            ("damage", id::DAMAGE, &[Object, Fixed], "objects.damage", Order::Queued),
+        ] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.id, e.args, e.cap, e.order), (id, args, Some(cap), order), "{name}");
+            assert!(e.status.hostable() && e.hosts.is_none(), "{name}");
+            assert!(!capability(cap, API_VERSION).unwrap().grantable, "{name}");
+        }
+        const HALF: i32 = fixed::ONE / 2;
+        assert_eq!((hurt(fixed::ONE, HALF), hurt(HALF, fixed::ONE)), (HALF, 0));
+        assert_eq!((hurt(HALF, -HALF), hurt(HALF, 0), hurt(-1, HALF)), (HALF, HALF, 0), "it does not heal");
     }
 
     #[test]

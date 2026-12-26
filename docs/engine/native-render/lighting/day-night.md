@@ -29,7 +29,10 @@ The saved file is local to the map in the player's data folder.
 A host can choose **Game Setup → Quick Options → Day-night cycle → On**.
 A [game type](../../../formats/variants/rules-variants.md#quick-options-in-the-lobby)
 can set `day_night = true` in its `settings` block. **Map default**
-clears the match override. Neither choice writes the map or changes a
+clears the match override. A host or a game type can also name the hour
+itself, still or moving, and a script can change it as the match runs
+([match-time-of-day.md](../../../extensions/game/match-time-of-day.md));
+that stands over every row below until the match ends. Neither choice writes the map or changes a
 player's graphics settings.
 
 | Map environment | Map default | On |

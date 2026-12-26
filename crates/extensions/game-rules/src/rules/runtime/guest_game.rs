@@ -2,7 +2,9 @@
 //! (docs/formats/rules/rules-engine.md, "The host runtime"): reads are made at
 //! once, actions are kept as [`Call`]s for the next tick boundary.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
+use std::collections::BTreeMap;
 
 use ::rules::caps::id;
 use ::rules::types::Type;
@@ -39,6 +41,10 @@ pub struct GuestGame<'a> {
     pub zones: Option<&'a Zones>,
     /// The map's tag paths, for `tag_int` and `tag_fixed`; none reads 0.
     pub tags: Option<&'a TagIndex>,
+    /// The match's squads, for `squad_alive`; none reads 0.
+    squads: Option<&'a crate::rules::world::squads::Squads>,
+    /// The living actors by squad slot, counted once.
+    actors: OnceCell<[u16; ::firefight::director::SQUAD_SLOTS]>,
     /// The players' bodies at the last superbounce chain step, for
     /// `airborne`, `crouching` and `primed` (`crate::rules::world::physics`); none reads false.
     pub bodies: &'a [crate::bounce_model::Body],
@@ -46,6 +52,9 @@ pub struct GuestGame<'a> {
     roster: OnceCell<Vec<(u8, bool, u8)>>,
     /// The objectives' datums, read once.
     objectives: OnceCell<Vec<u32>>,
+    /// The live object of each placement a call named, by its handle: a
+    /// script that asks after a gate every tick walks the object list once.
+    live: std::cell::RefCell<BTreeMap<u32, Option<u32>>>,
 }
 
 impl<'a> GuestGame<'a> {
@@ -59,15 +68,46 @@ impl<'a> GuestGame<'a> {
             film: false,
             zones: None,
             tags: None,
+            squads: None,
+            actors: OnceCell::new(),
             bodies: &[],
             roster: OnceCell::new(),
             objectives: OnceCell::new(),
+            live: Default::default(),
         }
+    }
+
+    /// `call` with the live object in place of each labelled object it
+    /// names (`crate::rules::world::objects::live`). A placement with no
+    /// object in the world keeps its handle, which every read answers as an
+    /// object that is gone and every call refuses.
+    fn on_objects<'c>(&self, call: &'c VmCall) -> Cow<'c, VmCall> {
+        use crate::rules::world::objects;
+        let handle = |a: &Arg| matches!(a, Arg::Object(Some(o)) if objects::placement(*o).is_some());
+        if !call.args.iter().any(handle) {
+            return Cow::Borrowed(call);
+        }
+        let mut call = call.clone();
+        for a in &mut call.args {
+            if let Arg::Object(Some(o)) = a
+                && objects::placement(*o).is_some()
+                && let Some(datum) = *self.live.borrow_mut().entry(*o).or_insert_with(|| objects::live(self.m, *o))
+            {
+                *o = datum;
+            }
+        }
+        Cow::Owned(call)
     }
 
     /// The same game whose players' bodies are `bodies`.
     pub fn with_bodies(mut self, bodies: &'a [crate::bounce_model::Body]) -> Self {
         self.bodies = bodies;
+        self
+    }
+
+    /// The same game whose squads are `squads`.
+    pub fn with_squads(mut self, squads: &'a crate::rules::world::squads::Squads) -> Self {
+        self.squads = Some(squads);
         self
     }
 
@@ -178,6 +218,11 @@ impl Game for GuestGame<'_> {
     fn read(&mut self, call: &VmCall) -> i32 {
         let m = self.m;
         let p = player(call, 0);
+        // The label reads are of the thing the script names; the rest are of
+        // the object it is.
+        let thing = call;
+        let found = self.on_objects(call);
+        let call = &*found;
         let on_player = |f: fn(&dyn GuestMemory, u8) -> Result<i32, guest_layout::MemFault>| {
             p.map_or(0, |p| f(m, p).unwrap_or(0))
         };
@@ -186,6 +231,16 @@ impl Game for GuestGame<'_> {
             id::KILLS => on_player(guest::kills),
             id::DEATHS => on_player(guest::deaths),
             id::LIVES => on_player(guest::lives),
+            // A flag is no object: its place is the map's.
+            id::OBJECT_POS if self.thing(thing).is_some_and(|t| t.block == forge_doc::BlockKind::NetgameFlags) => {
+                match (thing.args.first(), thing.args.get(1)) {
+                    (Some(Arg::Object(Some(o))), Some(Arg::Int(axis @ 0..=2))) => {
+                        crate::rules::world::objects::position(m, self.table, *o)
+                            .map_or(0, |at| crate::rules::world::objects::to_fixed(at[*axis as usize]))
+                    }
+                    _ => 0,
+                }
+            }
             id::OBJECT_POS | id::OBJECT_VEL => crate::rules::world::objects::read(m, call),
             id::TEAM_SCORE => match call.args.first() {
                 Some(Arg::Team(Some(t))) => guest::team_score(m, *t).unwrap_or(0),
@@ -221,14 +276,14 @@ impl Game for GuestGame<'_> {
                 _ => ::rules::ty::NONE,
             },
             // An unnumbered thing, or one that is not labelled, reads 0.
-            id::LABEL_NUMBER => self.thing(call).and_then(|t| t.number).unwrap_or(0),
+            id::LABEL_NUMBER => self.thing(thing).and_then(|t| t.number).unwrap_or(0),
             // A label the script does not declare is no label of its.
             id::LABEL_OF => self
-                .thing(call)
+                .thing(thing)
                 .and_then(|t| t.label)
                 .map_or(::rules::ty::NONE, i32::from),
-            id::ZONE_ID => self.thing(call).map_or(0, |t| t.id() as i32),
-            id::OBJECT_TEAM => match call.args.first() {
+            id::ZONE_ID => self.thing(thing).map_or(0, |t| t.id() as i32),
+            id::OBJECT_TEAM => match thing.args.first() {
                 Some(Arg::Object(Some(o))) => {
                     let engine = guest::engine_index(m).ok().flatten();
                     census::object_team(m, self.table, engine, *o)
@@ -285,6 +340,14 @@ impl Game for GuestGame<'_> {
                 }
                 _ => ::rules::ty::NONE,
             },
+            id::SQUAD_ALIVE => match (call.args.first(), self.squads) {
+                (Some(Arg::Squad(slot)), Some(squads)) => self
+                    .actors
+                    .get_or_init(|| squads.alive(m))
+                    .get(usize::from(*slot))
+                    .map_or(0, |n| i32::from(*n)),
+                _ => 0,
+            },
             id::UNIT_OF => p
                 .and_then(|p| zones::unit_of(m, p))
                 .map_or(::rules::ty::NONE, ::rules::ty::object_value),
@@ -295,6 +358,7 @@ impl Game for GuestGame<'_> {
     /// A call through `none` does nothing, as a write through `none` does.
     fn act(&mut self, call: &VmCall) {
         let p = player(call, 0);
+        let found = self.on_objects(call).into_owned();
         let int = |n: usize| match call.args.get(n) {
             Some(Arg::Int(v)) => Some(*v),
             _ => None,
@@ -311,7 +375,10 @@ impl Game for GuestGame<'_> {
             // queries from it): no engine call.
             id::ROLE_TRAITS => None,
             id::HOVER | id::UNLOAD => crate::rules::world::vehicles::plan(self.m, self.table, call),
-            id::RESET_OBJECTIVE => match call.args.first() {
+            id::PLACE_SQUAD | id::HUNT | id::ERASE_SQUAD => {
+                crate::rules::world::squads::plan(self.m, self.table, call)
+            }
+            id::RESET_OBJECTIVE => match found.args.first() {
                 Some(Arg::Object(Some(o))) => Some(Call::ResetObjective(*o)),
                 _ => None,
             },
@@ -327,7 +394,7 @@ impl Game for GuestGame<'_> {
                 }
                 _ => None,
             },
-            id::DELETE => match call.args.first() {
+            id::DELETE => match found.args.first() {
                 Some(Arg::Object(Some(o))) => Some(Call::Delete(*o)),
                 _ => None,
             },
@@ -336,6 +403,10 @@ impl Game for GuestGame<'_> {
             id::MESSAGE | id::MESSAGE_TEAM | id::MESSAGE_ALL => {
                 crate::rules::world::show::outgoing(call).map(Call::Message)
             }
+            // Shown and sent as show cues at the boundary too
+            // (`crate::rules::world::show::publish_lines`). Where each player
+            // stood at a checkpoint is the VM's, read by the spawn filter.
+            id::TITLE | id::SET_CHECKPOINT => crate::rules::world::show::line(call).map(Call::Line),
             // Played and sent as a sound cue at the boundary
             // (`crate::rules::world::audio::publish`).
             id::SOUND_TO | id::SOUND_TO_TEAM | id::SOUND_TO_ALL => {
@@ -348,7 +419,7 @@ impl Game for GuestGame<'_> {
                 }
                 _ => None,
             },
-            id::SAY => match call.args.as_slice() {
+            id::SAY => match found.args.as_slice() {
                 [Arg::Object(Some(unit)), Arg::Text(line)] => Some(Call::Say { unit: *unit, line: line.clone() }),
                 _ => None,
             },
@@ -371,6 +442,9 @@ impl Game for GuestGame<'_> {
             // The VM keeps the music in its state; the boundary plays it
             // (`Runtime::pre_tick`).
             id::MUSIC | id::MUSIC_STOP => None,
+            // The VM keeps the clock in its state; the sun goes by it
+            // (`Runtime::publish_sun`).
+            id::SET_TIME_OF_DAY | id::RESET_TIME_OF_DAY => None,
             // The VM keeps the shown areas and markers in its state; both
             // are drawn from it (`crate::rules::world::walls`).
             id::SHOW_AREA | id::HIDE_AREA | id::SHOW_MARKER | id::HIDE_MARKER => None,
@@ -396,8 +470,9 @@ impl Game for GuestGame<'_> {
             // The VM keeps the objective HUD's state; the HUD is drawn from it
             // (`crate::objective_hud`).
             id::OBJECTIVE | id::OBJECTIVE_MARK | id::METER | id::COUNTDOWN => None,
-            id::TELEPORT => crate::rules::world::objects::plan(call).map(Call::Put),
-            id::PUSH => crate::rules::world::objects::plan_push(call).map(Call::Push),
+            id::TELEPORT => crate::rules::world::objects::plan(&found).map(Call::Put),
+            id::PUSH => crate::rules::world::objects::plan_push(&found).map(Call::Push),
+            id::DAMAGE => crate::rules::world::damage::plan(&found).map(Call::Damage),
             id::SET_LOADOUT => {
                 let tag = |n: usize| match call.args.get(n) {
                     Some(Arg::Tag(t)) => t.clone(),

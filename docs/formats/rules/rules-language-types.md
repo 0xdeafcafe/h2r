@@ -104,6 +104,8 @@ types. A test asserts each front-end signature erases to its entry's
 | `side_of(p)`, `slot_of(p)` | `player -> int`: the player's team index in a game with teams and 16 and its roster slot in one without; the roster slot |
 | `teleport(o, at)`, `push(o, v)`, `move_to(o, at, t)`, `object_pos`, `object_vel` | `object, vec`; `object, vec`; `object, vec, time`; `object, int -> fixed` (a `vec` is three `fixed` registers in the IR, `Type::width`; `at` may also be an object, and `teleport(o, at, offset)` an object and a `vec`) |
 | `set_open(o, open)` | `object, bool` |
+| `damage(o, part)` | `object, fixed` (0 to 1, a part of a full body) |
+| `title(text)`, `set_checkpoint()` | `text`, one written in the call or a constant; nothing |
 | `offer_pick(n, title)`, `pick_row(n, label)`, `picked(p, n)` | `int, text`; `int, text`; `player, int -> int` |
 | `offer(p, picker, count)`, `choice(p)` | `player, int, int`; `player -> int` |
 | `objective(to, text)`, `objective_mark(to, zone, kind)`, `meter(to, value, of)`, `countdown(to, ticks)` | `team, text`; `team, zone, int` (kind 1 attack, 2 defend, 0 lifts the mark); `team, int, int` (an `of` of 0 or less lifts it; use `ticks(t)` for a time); `team, time` (0 or less lifts it) |
@@ -206,11 +208,11 @@ it.
 
 **Handlers by label.** `on enter`, `on leave` and `on bounce` may name a
 zone label in the zone's place, and `on pickup`, `on drop`, `on press`
-and `on edit` an object label in the object's place. A script may have
-one handler per label and one without a label. The compiler merges them
-into the event's one IR handler, in source order, each body under
-`label_of(arg) == <index>`, so the IR's rule of one handler per event
-stands. A handler may leave trailing arguments unnamed: `on enter(goal)`.
+and `on edit` an object label in the object's place. A script may answer
+one event as often as it likes, by label or without one, and one timer
+too. The compiler merges the handlers into the event's one IR handler, in
+source order, a label's body under `label_of(arg) == <index>`, so the
+IR's rule of one handler per event stands. A handler may leave trailing arguments unnamed: `on enter(goal)`.
 
 **A fn takes a set** when its parameter's type is `objects`, `zones` or
 `spawns`; the argument is a label's name. (A `path` parameter is not
