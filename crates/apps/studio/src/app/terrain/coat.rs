@@ -43,6 +43,13 @@ impl Picked {
     }
 }
 
+/// How many a brush lays in every [`DENSITY_FLOOR`](crate::viewport::scatter::DENSITY_FLOOR)
+/// of ground and how far apart they stand, until it is told: plants are
+/// thick.
+pub const fn usual_room(plants: bool) -> (f32, f32) {
+    if plants { (150.0, 0.3) } else { (2.0, 1.0) }
+}
+
 /// What a material is called on a page: the end of its path, in words.
 pub fn material_words(name: &str) -> String {
     let leaf = name.rsplit(['/', '\\', ':']).next().unwrap_or(name).replace('_', " ");
@@ -218,8 +225,7 @@ impl App {
 
     fn paint_piece(&self, id: &str) -> Result<(Item, Piece), String> {
         let tag = asset_tag(&self.tags, id)?;
-        let slot = self.palette_slot(tag.id).ok_or("no level places this")?;
-        let item = Item { block: slot.kind, palette: usize::try_from(slot.index).ok(), like: None, tag: slot.add.map(|_| tag.id) };
+        let item = self.brush_item(tag.id)?;
         let radius = self.desk().brush_radius(&item);
         Ok((item, Piece { radius, ..Piece::default() }))
     }
@@ -240,9 +246,45 @@ impl App {
         self.terrain.picked = picked;
         // With nothing picked a drag lays nothing: without this the brush
         // would lay the Scatter section's own item.
-        self.place_tools.scatter.armed = !pieces.is_empty() && self.paints_things();
+        let erase = self.place_tools.scatter.brush.erase;
+        self.place_tools.scatter.armed = (erase || !pieces.is_empty()) && self.paints_things();
         let brush: &mut BrushTool = &mut self.place_tools.scatter.brush;
         brush.pieces = pieces;
+        let plants = self.paints_plants();
+        self.usual_room_for(plants);
+    }
+
+    /// Whether the brush lays nothing but plants.
+    pub fn paints_plants(&self) -> bool {
+        let pieces = &self.place_tools.scatter.brush.pieces;
+        !pieces.is_empty() && pieces.iter().all(|(item, _)| self.desk().plant_set(item).is_some())
+    }
+
+    /// The usual room for plants or for the rest, unless the person changed
+    /// it from the usual.
+    fn usual_room_for(&mut self, plants: bool) {
+        let scatter = &mut self.place_tools.scatter;
+        if (scatter.density, scatter.spec.spacing) == usual_room(!plants) {
+            (scatter.density, scatter.spec.spacing) = usual_room(plants);
+        }
+    }
+
+    /// Takes the eraser of plants up, or the brush again.
+    pub fn paint_eraser(&mut self, on: bool) {
+        let brush = &mut self.place_tools.scatter.brush;
+        brush.put_away();
+        brush.erase = on;
+        self.terrain.picked.stale();
+        self.paint_pieces();
+    }
+
+    /// The brush of things goes back to the Scatter section as it was.
+    pub(super) fn paint_things_away(&mut self) {
+        let scatter = &mut self.place_tools.scatter;
+        scatter.armed = false;
+        scatter.brush.put_away();
+        scatter.brush.erase = false;
+        self.usual_room_for(false);
     }
 }
 

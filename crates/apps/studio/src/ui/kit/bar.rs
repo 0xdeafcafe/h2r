@@ -140,13 +140,14 @@ pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Statu
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     wash(&dl, [x, y], [x + width, y + size::STATUS], mode.colour());
-    // The last words end where a pane's would.
-    let mut end = x + width + CELL - space::EDGE;
+    // The last words end where a pane's would, and its cell with the window.
+    let mut end = x + width;
     let mut hit = None;
     for (n, part) in right.iter().enumerate().rev() {
+        let after = if n + 1 == right.len() { space::EDGE } else { CELL };
         let icon_w = if part.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
         let work_w = if part.work.is_some() { WORK_W + space::WORD } else { 0.0 };
-        let w = (ui.calc_text_size(part.words)[0] + icon_w + work_w + 2.0 * CELL).ceil();
+        let w = (ui.calc_text_size(part.words)[0] + icon_w + work_w + CELL + after).ceil();
         if end - w < x + 120.0 {
             continue;
         }

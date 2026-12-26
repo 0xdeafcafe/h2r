@@ -72,9 +72,16 @@ on show:
 
 - Textures, materials and models are read on every core but two, at most
   eight (`sketch::Readers`: the map open once a thread).
-- Picture 6 is drawn out of sight until nothing of it has waited to compile
-  for 200 ms, or for 20 s (`Level::warm`). The sketch stays until then, so
-  no frame has holes.
+- The draw loop follows the camera with the last sketch while the reader
+  makes picture 6. That includes compiling every program of the game's world
+  (`NativeWorld::compile`, "the world's programs" in the log): a first draw
+  would wait for each of them in turn with the picture standing still.
+- Picture 6 is then drawn out of sight until nothing of it has waited to
+  compile for 200 ms, or for 20 s (`Level::warm`). The sketch stays until
+  then, so no frame has holes. Its first frame there holds the draw loop
+  once, for what only a draw makes, such as the sun's shadow maps.
+- The level is drawn again while a program of its sky or its objects still
+  compiles, and counts as settled after that.
 - The light volume is traced only for Evolve's frames, which take it when it
   is done. No picture waits for it. The engine starts the trace for every
   level when the game's world is read, after the sketches; the draw loop and

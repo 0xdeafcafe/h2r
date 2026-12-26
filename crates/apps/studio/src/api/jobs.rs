@@ -35,7 +35,7 @@ impl Provider for JobApi {
             ),
             def(
                 m::JOB_LIST,
-                "The Run job forms, the jobs in this ick session (oldest first), and everything running now as the footer's activity element and the Jobs drawer show it (docs/apps/studio/activity.md): a level opening, the disc read, the tag library build, running jobs with their bake or install progress, imports, a device build, a window capture, AI jobs",
+                "The Run job forms, the jobs in this ick session (oldest first), and everything running now as the footer's activity element and the Output pane show it (docs/apps/studio/activity.md): a level opening, the disc read, the tag library build, running jobs with their bake or install progress, imports, a device build, a window capture, AI jobs",
                 "{}",
                 r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)","activity":"[{key,name,step,share,done,total,text,job}] (share 0..1 or null: no fraction, an indeterminate bar; done/total for counted or stepped work; text the footer's 42% or 3 of 41 maps; job the jobs id or null)"}"#,
                 "{}",

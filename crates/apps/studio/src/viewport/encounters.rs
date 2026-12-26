@@ -1,11 +1,11 @@
-//! The Encounters editor in the viewport (docs/apps/studio/encounters.md,
-//! "In the viewport"): each starting location as the character glyph
+//! The Squad tool on the picture (docs/apps/studio/encounters.md,
+//! "On the picture"): each starting location as the character glyph
 //! with a line the way it faces, each firing position as a small disc in
 //! its area's colour, each area's hull round its positions, and the
 //! selected squad's order as lines to the areas it sends the squad to.
-//! A click picks a spawn or a position, or with a place tool armed adds
-//! one where the pointer meets the level; the gizmo moves and turns the
-//! selected one (`Viewport::encounter_gizmo`).
+//! A press picks a spawn or a position and a drag moves it over the level;
+//! a press on neither puts there what the Squad tool has armed. The gizmo
+//! moves and turns the selected one (`ViewportView::encounter_gizmo`).
 use dear_imgui_rs::Ui;
 use scenario_edit::encounters::{self as enc, EncounterState, Target};
 use scenario_edit::geometry::{self, Camera, Vec3};
@@ -147,53 +147,116 @@ pub fn pick(state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2]
         .map(|(t, _)| t)
 }
 
-/// The pointer while the Encounters tab is open: a place tool's click
-/// adds where it meets the level; otherwise a click on a spawn or a
-/// position selects it. Answers whether it took the pointer.
-pub(crate) fn input(stage: &mut dyn Stage, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
-    if !stage.desk().encounters_open() || stage.desk().encounters.hide {
-        return false;
+/// How far a press moves, in points, before it drags what it picked.
+const SLOP: f32 = 4.0;
+
+/// A spawn or a position under a press that is still down.
+#[derive(Clone, Copy)]
+struct Held {
+    target: Target,
+    /// Where on the picture it was pressed, in points.
+    from: [f32; 2],
+    /// Where it stood.
+    was: Vec3,
+    moved: bool,
+}
+
+/// What the Squad tool keeps between frames.
+#[derive(Default)]
+pub(crate) struct SquadInput {
+    press: Option<Held>,
+    /// The gizmo has the drag under way.
+    pub(super) handles: bool,
+}
+
+impl SquadInput {
+    /// Put away, with the press it had.
+    pub(crate) fn put_away(&mut self) {
+        self.press = None;
     }
-    if press.cancel && stage.desk().encounters.placing.is_some() {
-        stage.dispatch(StageAction::Encounter(EncounterAction::Arm(None)));
+
+    pub(super) fn dragging(&self) -> bool {
+        self.press.is_some_and(|p| p.moved)
+    }
+}
+
+/// `at` as the place of `target`, for a drag.
+fn put(target: Target, at: Vec3) -> StageAction {
+    StageAction::Encounter(EncounterAction::Gesture { target, fields: vec![("position".into(), enc::Val::Vec3(at))] })
+}
+
+/// Its frame, while it is in hand. `free` is a pointer on the picture and
+/// off every handle. Answers whether it took the pointer.
+pub(crate) fn input(tool: &mut SquadInput, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
+    if press.cancel && let Some(held) = tool.press.take() {
+        if held.moved {
+            stage.dispatch(put(held.target, held.was));
+            stage.dispatch(StageAction::Encounter(EncounterAction::EndGesture));
+        }
         return true;
     }
-    let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
-    if !press.pressed || !inside {
-        return false;
+    let pixel: [f32; 2] = std::array::from_fn(|i| pointer.uv[i] * size[i]);
+    let inside = free && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
+    if press.pressed && inside {
+        let desk = stage.desk();
+        let Some(state) = desk.session.encounters() else { return false };
+        let Some(target) = pick(state, &pointer.camera, pointer.aspect, size, pixel) else {
+            return place(stage, pointer, press.double);
+        };
+        let was = match target {
+            Target::Position(..) => state.now.raw(target).map(enc::position_at),
+            _ => state.now.raw(target).map(enc::start_position),
+        };
+        tool.press = was.map(|was| Held { target, from: pixel, was, moved: false });
+        stage.dispatch(StageAction::Encounter(EncounterAction::Select(Some(target))));
     }
-    let Some(state) = stage.desk().session.encounters() else { return false };
-    let selected = stage.desk().encounter_selected();
-    if let Some(placing) = stage.desk().encounters.placing {
-        let Some(at) = stage.desk().session.surface_hit_visible(&pointer.ray, stage.desk().layers) else {
-            stage.desk_mut().error("Encounters: the pointer is off the level: click a surface");
+    let Some(mut held) = tool.press.take() else { return false };
+    held.moved |= (pixel[0] - held.from[0]).hypot(pixel[1] - held.from[1]) > SLOP;
+    // Off the level it stays where it was last.
+    if held.moved && let Some(at) = on_level(stage, pointer) {
+        stage.dispatch(put(held.target, at));
+    }
+    if !press.released {
+        tool.press = Some(held);
+        crate::perf::keep_drawing("squad drag");
+    } else if held.moved {
+        stage.dispatch(StageAction::Encounter(EncounterAction::EndGesture));
+    }
+    true
+}
+
+fn on_level(stage: &dyn Stage, pointer: &Pointer) -> Option<Vec3> {
+    stage.desk().session.surface_hit_visible(&pointer.ray, stage.desk().layers)
+}
+
+/// A press on no spawn and no position puts there what is armed. With
+/// nothing armed the press is the picture's.
+fn place(stage: &mut dyn Stage, pointer: &Pointer, double: bool) -> bool {
+    let desk = stage.desk();
+    let Some(placing) = desk.encounters.placing else { return false };
+    // The second press of a double click would put another in the same place.
+    if double {
+        return true;
+    }
+    let Some(at) = on_level(stage, pointer) else {
+        stage.desk_mut().info("Press on the level: there is nothing to stand on there");
+        return true;
+    };
+    let desk = stage.desk();
+    let selected = desk.encounter_selected();
+    let area = desk.session.encounters().and_then(|state| area_of(state, selected));
+    let yaw = yaw_from(pointer.camera.eye(), at);
+    let action = match (placing, squad_of(selected), area) {
+        (Placing::Start, Some(squad), _) => EncounterAction::AddStart { squad, at, yaw },
+        (Placing::Position, _, Some((zone, area))) => EncounterAction::AddPosition { zone, area, at },
+        (Placing::Position, _, None) => {
+            stage.desk_mut().info("Pick an area first: a firing point is part of one");
             return true;
-        };
-        let action = match placing {
-            Placing::Start => squad_of(selected).map(|squad| EncounterAction::AddStart {
-                squad,
-                at,
-                yaw: yaw_from(pointer.camera.eye(), at),
-            }),
-            Placing::Position => area_of(state, selected).map(|(zone, area)| EncounterAction::AddPosition { zone, area, at }),
-        };
-        match action {
-            Some(a) => stage.dispatch(StageAction::Encounter(a)),
-            None => stage.desk_mut().error(match placing {
-                Placing::Start => "Encounters: select a squad to add a spawn to",
-                Placing::Position => "Encounters: select an area to add a firing position to",
-            }),
         }
-        return true;
-    }
-    let px = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
-    match pick(state, &pointer.camera, pointer.aspect, size, px) {
-        Some(t) => {
-            stage.dispatch(StageAction::Encounter(EncounterAction::Select(Some(t))));
-            true
-        }
-        None => false,
-    }
+        (Placing::Squad | Placing::Start, ..) => EncounterAction::PlaceSquad { name: None, character: None, at, yaw },
+    };
+    stage.dispatch(StageAction::Encounter(action));
+    true
 }
 
 /// The encounters in world space, for the game to draw
@@ -202,7 +265,7 @@ pub(crate) fn input(stage: &mut dyn Stage, pointer: &Pointer, press: Press, hove
 /// along, the checks' rings and the paired game's actors. The captions
 /// (the squad's name, each actor's behaviour) stay Studio's.
 pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
-    if !desk.encounters_open() || desk.encounters.hide {
+    if !desk.encounters_open() {
         return;
     }
     let Some(state) = desk.session.encounters() else { return };
@@ -292,7 +355,7 @@ const SPAWN_DOT: f32 = 0.16;
 
 /// Draw the encounters over the viewport image at `rect` (origin and size).
 pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    if !desk.encounters_open() || desk.encounters.hide {
+    if !desk.encounters_open() {
         return;
     }
     let Some(state) = desk.session.encounters() else { return };
@@ -408,7 +471,12 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
 
 #[cfg(test)]
 mod tests {
+    use scenario_edit::geometry::{Ray, Tri};
+
     use super::*;
+    use crate::app::level_tab::LevelTab;
+    use crate::app::shell_tests::Temp;
+    use crate::app::{Action, App};
 
     #[test]
     fn the_hull_goes_round_the_outside_points() {
@@ -416,6 +484,94 @@ mod tests {
         let h = hull(&[p(0.0, 0.0), p(2.0, 0.0), p(1.0, 1.0), p(2.0, 2.0), p(0.0, 2.0), p(1.0, 0.0)]);
         assert_eq!(h, [p(0.0, 0.0), p(2.0, 0.0), p(2.0, 2.0), p(0.0, 2.0)]);
         assert_eq!(hull(&[p(0.0, 0.0), p(0.0, 0.0), p(3.0, 0.0)]), [p(0.0, 0.0), p(3.0, 0.0)]);
+    }
+
+    const SIZE: [f32; 2] = [1600.0, 900.0];
+
+    /// The invented level's squads over a floor, with the tool in hand.
+    fn level(t: &Temp) -> App {
+        let map = t.0.join("arena.map");
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_encounters_at_end()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.session.build_scenes = false;
+        app.dispatch(Action::OpenSource(map));
+        app.dispatch(Action::SetAllowGrowth(true));
+        let c = |x: f32, y: f32| [x, y, 0.0];
+        let n = [0.0, 0.0, 1.0];
+        app.session.set_world_for_tests(vec![
+            Tri { p: [c(-1e3, -1e3), c(1e3, -1e3), c(1e3, 1e3)], n },
+            Tri { p: [c(-1e3, -1e3), c(1e3, 1e3), c(-1e3, 1e3)], n },
+        ]);
+        app.choose_level_tab(LevelTab::Encounters);
+        app
+    }
+
+    /// The pointer over `at` on the picture.
+    fn over(at: Vec3) -> Pointer {
+        let camera = Camera { target: [12.0, 2.0, 0.0], distance: 30.0, ..Camera::default() };
+        let aspect = SIZE[0] / SIZE[1];
+        let uv = camera.project(at, aspect).expect("in the picture");
+        let ray = Ray { origin: geometry::add(at, [0.0, 0.0, 50.0]), dir: [0.0, 0.0, -1.0] };
+        Pointer { camera, ray, uv, aspect }
+    }
+
+    fn at_of(app: &App, target: Target) -> Vec3 {
+        app.session.encounters().unwrap().now.raw(target).map(enc::start_position).unwrap()
+    }
+
+    #[test]
+    fn a_drag_moves_what_was_pressed_as_one_step_and_escape_puts_it_back() {
+        let t = Temp::new("squad-tool-drag");
+        let mut app = level(&t);
+        let mut tool = SquadInput::default();
+        let member = Target::Start(0, 0);
+        let down = Press { pressed: true, ..Press::default() };
+        assert!(input(&mut tool, &mut app, &over([10.0, 0.0, 0.0]), down, true, SIZE));
+        assert_eq!(app.encounters.selected, Some(member));
+        for x in [12.0, 14.0] {
+            input(&mut tool, &mut app, &over([x, 4.0, 0.0]), Press::default(), true, SIZE);
+        }
+        assert!(tool.dragging());
+        input(&mut tool, &mut app, &over([14.0, 4.0, 0.0]), Press { released: true, ..Press::default() }, true, SIZE);
+        assert_eq!(at_of(&app, member), [14.0, 4.0, 0.0]);
+        assert!(!tool.dragging() && !app.encounters.in_gesture());
+        app.dispatch(Action::Undo);
+        assert_eq!(at_of(&app, member), [10.0, 0.0, 0.0], "one step");
+
+        input(&mut tool, &mut app, &over([10.0, 0.0, 0.0]), down, true, SIZE);
+        input(&mut tool, &mut app, &over([14.0, 4.0, 0.0]), Press::default(), true, SIZE);
+        input(&mut tool, &mut app, &over([14.0, 4.0, 0.0]), Press { cancel: true, ..Press::default() }, true, SIZE);
+        assert_eq!(at_of(&app, member), [10.0, 0.0, 0.0]);
+        assert!(!tool.dragging());
+    }
+
+    #[test]
+    fn a_press_on_the_ground_puts_down_what_is_armed() {
+        let t = Temp::new("squad-tool-place");
+        let mut app = level(&t);
+        let mut tool = SquadInput::default();
+        let click = Press::click(false);
+        // With nothing armed the press is the picture's.
+        assert!(!input(&mut tool, &mut app, &over([14.0, 4.0, 0.0]), click, true, SIZE));
+        app.encounter_apply(EncounterAction::Arm(Some(Placing::Squad))).unwrap();
+        assert!(input(&mut tool, &mut app, &over([14.0, 4.0, 0.0]), click, true, SIZE));
+        assert_eq!(app.encounters.selected, Some(Target::Start(2, 0)));
+        // The next one goes into the squad it made, and a double click's
+        // second press does not.
+        assert_eq!(app.encounters.placing, Some(Placing::Start));
+        assert!(input(&mut tool, &mut app, &over([15.0, 1.0, 0.0]), click, true, SIZE));
+        assert!(input(&mut tool, &mut app, &over([16.0, -2.0, 0.0]), Press { double: true, ..click }, true, SIZE));
+        assert_eq!(app.session.encounters().unwrap().now.squads[2].starts.len(), 2);
+        assert_eq!(at_of(&app, Target::Start(2, 1)), [15.0, 1.0, 0.0]);
+        // A firing point needs its area.
+        app.encounter_apply(EncounterAction::Arm(Some(Placing::Position))).unwrap();
+        let points = |app: &App| app.session.encounters().unwrap().now.zones[0].positions.len();
+        input(&mut tool, &mut app, &over([16.0, -2.0, 0.0]), click, true, SIZE);
+        assert_eq!(points(&app), 3);
+        app.encounter_apply(EncounterAction::Select(Some(Target::Area(0, 1)))).unwrap();
+        input(&mut tool, &mut app, &over([16.0, -2.0, 0.0]), click, true, SIZE);
+        assert_eq!(points(&app), 4);
     }
 
     #[test]

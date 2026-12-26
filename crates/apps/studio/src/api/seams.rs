@@ -61,6 +61,9 @@
 //! - **Encounters** (a campaign level's squads and zones):
 //!   `encounters.list`, `select` and `edit`, through `Action::Encounter`'s
 //!   commands ([`super::encounters`]).
+//! - **Events** (what happens in a match, in the open game type script):
+//!   `events.list`, `select`, `edit` and `try`, through `Action::Event`'s
+//!   commands ([`super::events`]).
 //! - **Cinematics** (the open map's cutscenes): `cinematic.list`, `read`,
 //!   `play`, `stop`, `scrub`, `point.set` and `undo` through
 //!   `Action::Cinematic`'s commands ([`super::cinematics`]).
@@ -228,6 +231,9 @@ pub fn register(api: &mut Api) {
     // The Encounters editor: a campaign level's squads, spawns, zones,
     // areas, firing positions and orders (docs/apps/studio/encounters.md).
     api.register(Box::new(super::encounters::Encounters));
+    // The Event tool: the level's events, in the open game type script
+    // (docs/apps/studio/events.md).
+    api.register(Box::new(super::events::Events));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
     // Films & Screenshots: the owner's films and screenshots, and the film

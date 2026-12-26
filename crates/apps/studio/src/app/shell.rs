@@ -47,7 +47,7 @@ mod tool_pages;
 mod view;
 pub use page::Doc;
 pub use tool_pages::TOOL_PAGES;
-pub use view::{Body, Dest, LinkPage, Mismatch, Page};
+pub use view::{Body, Dest, LinkPage, Mismatch, Page, level_page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -431,6 +431,9 @@ pub struct Tabs {
     /// The link pages open in the strip, in the order they opened, each
     /// with the link it was last on ([`App::sync_pages`]).
     links: Vec<(LinkPage, super::frame::Link)>,
+    /// The levels' Scripts and Cinematics open in the strip, each with its
+    /// level's key ([`App::sync_pages`]).
+    level: Vec<(String, Page)>,
     /// Each tool page's switch and tab as last synced
     /// ([`App::sync_tool_pages`]).
     tools: tool_pages::Seen,
@@ -1762,9 +1765,9 @@ impl App {
         if let Doc::Tag(id) = doc {
             v["editor"] = json!(self.tag_editor(id).id());
             // The tab it opens on: Tag data when it was opened as Tag data,
-            // else its kind tab (`frame::default_tab`).
-            let kind = self.tags.tag(id).and_then(|t| super::frame::kind_tab(t.group));
-            v["tab"] = json!(if self.as_fields(id) { "data" } else { kind.map_or("data", |k| k.id) });
+            // else the one its kind opens on (`frame::default_tab`).
+            let opens = self.tag_address(id).map_or("data", |a| super::frame::default_tab(&a));
+            v["tab"] = json!(if self.as_fields(id) { "data" } else { opens });
             v["id"] = json!(format!("{:#010x}", id.0));
             v["map"] = json!(tab.map);
             v["preview"] = json!(tab.preview);

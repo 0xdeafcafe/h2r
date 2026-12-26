@@ -41,6 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/key-curves:key-curves",
         "//crates/platform/audio:audio",
     ],
 )
@@ -58,6 +59,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/key-curves:key-curves",
         "//crates/platform/audio:audio",
     ],
 )

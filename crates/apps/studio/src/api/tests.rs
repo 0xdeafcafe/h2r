@@ -46,6 +46,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod encounters_tests;
+mod events_tests;
 mod names_tests;
 mod light_tools_tests;
 mod lighting_tests;
@@ -576,7 +577,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
             app.audition.headless = true;
         }
-        m::LIPSYNC_READ | m::LIPSYNC_SET | m::LIPSYNC_AUTO => {
+        m::LIPSYNC_READ | m::LIPSYNC_SET | m::LIPSYNC_AUTO | m::ANIM_MOUTH_AUTO | m::ANIM_MOUTH_KEYS => {
             // The voiced sound: permutation 0 has a mouth curve.
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
@@ -895,6 +896,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("encounters.map");
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
+            // A script of the level's own, with an event.
+            c(m::EVENTS_EDIT, json!({"op": "start"}));
+            c(m::EVENTS_EDIT, json!({"op": "add"}));
         }
         m::SCRIPT_LIST
         | m::SCRIPT_SOURCE
@@ -1246,10 +1252,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
-        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::MODEL_DAMAGE_SET | m::MODEL_DAMAGE_HIT
+        | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
             app.dispatch(Action::OpenSource(map));
+            // The fixture's model has no damage: its first list grows.
+            if name == m::MODEL_DAMAGE_SET {
+                app.session.set_allow_growth(true);
+                app.tags.allow_growth = true;
+            }
         }
         // The invented two-bone model and graph, with a document to
         // retarget or a glTF file to import.
@@ -1280,6 +1292,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::RIG_MARKERS {
                 call(api, app, m::MESH_OPEN, json!({"tag": "stickman"}));
             }
+        }
+        // The same character, its open mouth posed on a draft.
+        m::ANIM_MOUTH_SHAPES | m::ANIM_MOUTH_CLIP => {
+            let map = t.path("mouth.map");
+            std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            super::anim::mouth_tests::open_shape(api, app);
         }
         // The invented two-bone graph for the animation editor.
         m::ANIM_READ
@@ -1817,14 +1836,14 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     // Open alone, as the panel's button does.
     let alone = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "path": "parts[1]"}));
     assert_eq!(alone["path"], "parts[1]");
-    // A weapon's page has its kind tab, then Tag data, Bytes, Live and
-    // Changes (docs/apps/studio/tag-editing.md, "Tabs"), and opens on the
-    // kind tab; another tab or view is refused by name.
+    // A weapon's page opens on Tag data, then has its kind tab, Bytes, Live
+    // and Changes (docs/apps/studio/tag-editing.md, "Tabs"); another tab or
+    // view is refused by name.
     let ids: Vec<&str> = alone["tabs"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["weapon", "data", "bytes", "live", "changes"]);
-    assert_eq!(alone["tabs"][0]["label"], "Weapon");
+    assert_eq!(ids, ["data", "weapon", "bytes", "live", "changes"]);
+    assert_eq!(alone["tabs"][1]["label"], "Weapon");
     assert!(alone["tabs"].as_array().unwrap().iter().all(|t| t["mark"].is_null()), "a clean tag, no game: no marks");
-    assert_eq!(alone["default_tab"], "weapon");
+    assert_eq!(alone["default_tab"], "data");
     assert_eq!(alone["state"], "ready");
     assert!(alone["scope"]["reach"].is_string(), "{}", alone["scope"]);
     let weapon = call(&mut api, &mut app, m::TAG_VIEW, json!({"tab": "weapon"}));
@@ -1835,7 +1854,7 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     assert_eq!(app.tag_fields.tab, "data");
     let refused = api.call(&mut app, m::TAG_VIEW, json!({"tab": "sound"})).unwrap_err();
     assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("weapon, data, bytes, live, changes"), "{}", refused.message);
+    assert!(refused.message.contains("data, weapon, bytes, live, changes"), "{}", refused.message);
     assert_eq!(
         code_of(api.call(&mut app, m::TAG_VIEW, json!({"view": "nope"}))),
         code::REFUSED
@@ -2418,6 +2437,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::BENCH_STAGE
                         // No game, so no picture to save.
                         | m::GAME_SNAPSHOT
+                        // An event is tried in a game.
+                        | m::EVENTS_TRY
                         | m::GAME_POGO
                         | m::GAME_START
                         // The mission's level is open, and its start goes

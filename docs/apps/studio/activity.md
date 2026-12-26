@@ -6,7 +6,7 @@ Code: `crates/apps/studio/src/app/activity.rs` (`App::activity`), `crates/apps/s
 Switch: none.
 
 Everything Studio does in the background is one list of tasks,
-`App::activity`. The status bar's work cell, the Jobs drawer and
+`App::activity`. The status bar's work cell, the Output pane and
 `job.list`'s `activity` all read that list, so the three always agree.
 A task has a name, a step, an amount, and its Jobs entry when it is one.
 
@@ -43,7 +43,7 @@ sweeping the track (`drawer::bar`).
 
 1. The work: the lead task (the opening first, then the list's order),
    `name · step`, its share or count and `and n more`, over a bar. A press
-   opens Jobs at the lead task (`Jobs::focus`), or the
+   opens Output at the lead task (`Jobs::focus`), or the
    [Imports page](imports.md) when the lead is a conversion: a content
    install or a Campaign Evolved import (`App::imports_task`), or the
    [Extract page](extract.md) when the lead is an Extract run. The tooltip
@@ -56,7 +56,7 @@ sweeping the track (`drawer::bar`).
 A quiet line, a recent message (`App::status_bar`) or the pointer's hint, is
 the bar's hint at the left and never takes the work's or the error's place.
 
-### The Jobs drawer
+### The Output pane
 
 The head counts every task running. Tasks with no Jobs entry are rows
 under **Running in ick** above the jobs (`jobs::task_row`), each with
@@ -95,4 +95,4 @@ The look in a window (the bar, the sweep) needs a windowed run.
 
 - [Console and Jobs](studio-console.md)
 - [Design standards](design-standards.md#drawer-panels)
-- [Studio content and workspace controls](frame-content.md#drawer)
+- [Studio content and workspace controls](frame-content.md#the-panes-at-the-foot)

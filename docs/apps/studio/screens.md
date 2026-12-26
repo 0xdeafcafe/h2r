@@ -1,7 +1,7 @@
 # Studio screens
 
-Status: Partly built. The trait, its panes and the screens of the World, a tag and
-Keyboard shortcuts are in; pages without a screen still draw their old panels.
+Status: Partly built. The trait, its panes and the screens in `all()` are in;
+pages without a screen still draw their old panels.
 Code: `crates/apps/studio/src/ui/shell/` (`Screen`, `Studio::screen`), screens in
 `crates/apps/studio/src/ui/screens/`.
 Switch: none.
@@ -70,8 +70,13 @@ which keeps its own scroll and search from one document to the next.
 | `draw` | its content, under its title |
 
 They come before the screen's own panes of the same place. A page with a
-screen has neither the old dock nor the old tag library beside it; the old
-drawer (Console, Problems, Jobs) still opens under it.
+screen has neither the old dock nor the old tag library beside it. The
+window's own panes (Problems, Output, Changes, Review, Console, Chat) come
+last at the foot of every page ([Docking](frame.md#docking)).
+
+A pane's `place` and size are where it starts. The user can move, size, close
+or put it away, and the shell keeps that for each screen's `id`: `cx.show_pane`
+brings one back wherever it is.
 
 ## Adding a screen
 

@@ -539,3 +539,76 @@ fn a_brush_put_away_leaves_the_pointer_alone() {
         assert_eq!(code_of(api.call(&mut app, m::PLACE_BRUSH, bad)), code::INVALID_PARAMS);
     }
 }
+
+/// The invented map with a decorator set, its edits kept in a package.
+fn meadow(t: &Temp) -> (Api, App) {
+    let (mut api, mut app) = level(t, Vec::new());
+    app.edits_to_target();
+    let map = t.path("meadow.map");
+    std::fs::write(&map, fixture::fixture_with_spare(*b"DECR")).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    app.session.set_world_for_tests(flat(0.0));
+    (api, app)
+}
+
+const REEDS: &str = "tag:DECR:objects\\test\\kit";
+
+#[test]
+fn plants_are_scattered_counted_and_taken_off_an_area() {
+    let t = Temp::new("place-plants");
+    let (mut api, mut app) = meadow(&t);
+    let area = json!({"circle": {"center": [0, 0, 0], "radius": 20}});
+    let ask = json!({"items": [{"tag": REEDS, "size": [0.5, 1.5]}], "area": area, "count": 900, "spacing": 0.3, "keep_clear": 0});
+    let mut dry = ask.clone();
+    dry["preview"] = json!(true);
+    let v = call(&mut api, &mut app, m::PLACE_SCATTER, dry);
+    assert_eq!((&v["block"], &v["plants"], &v["wanted"]), (&json!("plants"), &json!(900), &json!(900)), "{}", v["short"]);
+    assert_eq!(call(&mut api, &mut app, m::PLACE_PLANTS, json!({}))["count"], 0);
+    let v = call(&mut api, &mut app, m::PLACE_SCATTER, ask);
+    assert_eq!(v["placed"], json!([]), "they are entries of no block");
+
+    let v = call(&mut api, &mut app, m::PLACE_PLANTS, json!({}));
+    assert_eq!(v["sets"], json!([{"tag": &REEDS[4..], "count": 900}]));
+    assert_eq!((&v["package"], &v["refusal"]), (&Value::Null, &Value::Null), "nothing is saved yet");
+    let v = call(&mut api, &mut app, m::PLACE_UNPLANT, json!({"area": {"box": {"min": [0, -30, -1], "max": [30, 30, 1]}}, "tag": REEDS}));
+    let (taken, left) = (v["taken"].as_u64().unwrap(), v["left"].as_u64().unwrap());
+    assert!(taken > 0 && left > 0 && taken + left == 900, "{v}");
+
+    for bad in [json!({"tag": REEDS, "block": "scenery"}), json!({"tag": "tag:DECR:no\\such"})] {
+        let e = api.call(&mut app, m::PLACE_SCATTER, scatter(json!({"item": bad}))).unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{e}");
+    }
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_UNPLANT, json!({}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_drag_paints_plants_and_the_eraser_takes_them_off() {
+    let t = Temp::new("place-plants-drag");
+    let (mut api, mut app) = meadow(&t);
+    let count = |app: &App| app.session.plants().unwrap().count();
+    let r = call(&mut api, &mut app, m::PLACE_BRUSH, json!({"items": [{"tag": REEDS}], "radius": 3, "density": 100}));
+    assert_eq!((&r["problem"], &r["lays"][0]["block"]), (&Value::Null, &json!("plants")));
+    assert!(point(&mut app, Some(LINE[0]), PRESSED, true));
+    for at in &LINE[1..] {
+        point(&mut app, Some(*at), HELD, true);
+    }
+    let shown = app.place_tools.scatter.brush.shown().unwrap().laid().points.len();
+    assert_eq!(count(&app), 0);
+    point(&mut app, LINE.last().copied(), LET_GO, false);
+    assert_eq!(count(&app), shown);
+
+    let rub = |app: &mut App, at, press, down| place_tools::rub_input(&mut app.desk_mut(), at, press, true, down);
+    app.place_tools.scatter.brush.erase = true;
+    app.place_tools.scatter.brush.radius = 5.0;
+    // Escape leaves them.
+    assert!(rub(&mut app, Some(LINE[0]), PRESSED, true));
+    assert!(rub(&mut app, Some(LINE[0]), Press { cancel: true, ..HELD }, true));
+    assert_eq!(count(&app), shown);
+    assert!(rub(&mut app, Some(LINE[0]), PRESSED, true));
+    assert!(app.desk().plants_marked().iter().any(|(_, goes)| *goes));
+    assert_eq!(count(&app), shown, "nothing goes until the button is up");
+    assert!(rub(&mut app, Some(LINE[4]), LET_GO, false));
+    assert_eq!(count(&app), 0);
+    app.dispatch(Action::Undo);
+    assert_eq!(count(&app), shown);
+}

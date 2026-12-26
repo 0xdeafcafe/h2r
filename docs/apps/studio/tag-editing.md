@@ -189,7 +189,9 @@ fold `⟩` is on the aside's head; the rail's `⟨` and its tabs open it again.
 A tag's page has one kind tab, then **Tag data**, **Bytes**, **Live** and
 **Changes**, in that order (`app::frame::tag_tabs`, `kind_tab`). The kind
 tab draws the kind its own way and is the tab the tag opens on; a kind
-with none opens on Tag data. Alt-open (an Alt-click or Alt+Enter in a
+with none opens on Tag data. A vehicle, a biped and a weapon open on Tag
+data too, and have it before their kind tab: the model is a view of the tag
+(`KindTab::lens` is `model`). Alt-open (an Alt-click or Alt+Enter in a
 tag list) opens Tag data.
 
 | Kind | Kind tab | Views inside it |
@@ -211,8 +213,12 @@ tag list) opens Tag data.
 
 A tab's id is its word in lower case (`wave`, `data`, `bytes`, `live`,
 `changes`); a view's is its words with `_` (`vr_poses`). The chain link
-keeps `primary` for the kind tab and a view's own lens (`vr`) for a view
-(`frame::tab_of`, `frame::lens_of`). A kind tab drawn by the field panel's
+keeps `primary` for the tab the tag opens on, `model` for the kind tab of a
+vehicle, a biped or a weapon, and a view's own lens (`vr`) for a view
+(`frame::tab_of`, `frame::lens_of`). The Tag screen draws these views under
+its own bar (`screens/tag/views.rs`); a sound, a picture, a level, an
+animation, a string table, a HUD and a screen have pages of their own.
+A kind tab drawn by the field panel's
 tag view (`fields::rich`: a shader's Program, a model) and Tag data are
 kept in step with it both ways (`frame::sync_sheet_tab`).
 
@@ -246,7 +252,7 @@ column of it: its own folds are the tree.
 
 | Rule | Detail |
 |---|---|
-| Order | The type's own section first (Weapon before Item before Object), **Its own fields first** in the bar's menu, per tab and on by default; off lists them as the tag stores them |
+| Order | As the tag stores them: what the type is built on first and folded (Object, Unit), its own last and open (Vehicle). **Its own fields first** in the bar's menu turns them round, per tab |
 | Counts | Fields on a section, elements on a block |
 | Marks | Unsaved changes inside |
 | Unnamed | One **Unnamed (n)** node per section |
@@ -275,7 +281,7 @@ At its right:
 | **Edits apply to** | **Every level**, or **Only** the open one, which turns the combo gold. It is the last choice made for the level, on every tag of it (`App::set_reach`), and is for the edits that follow (`TagsUi::set_scope` keeps the link in step); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
 | **Find a field** | [Finding a field](tag-fields.md#finding-a-field) |
 | What the form shows | Its menu: changed fields only, fields with no name, what values are set beside, the tag's own fields first, open or fold every list, copy the field's path (`tag.set`'s), jump to a section or field, every key |
-| The view | The kind's own editor where it has one, **Form** and **Bytes** (Shift+Cmd+B goes between the two) |
+| The view | **Form**, the kind's own editor where it has one, a weapon's **VR poses** and **Bytes** (Shift+Cmd+B goes between Form and Bytes), the one the tag opens on first |
 | `…` | **Tag actions** ([The tag sheet](#the-tag-sheet)) |
 
 Under 520 the view is one list, and the search and the level choice shrink to

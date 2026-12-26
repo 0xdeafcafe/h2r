@@ -248,3 +248,40 @@ fn portrait_reuses_the_gpu_surface_across_ticks_only_for_its_actor() {
     let plain = crate::headless::read_texture(&gpu.device, &gpu.queue, r.texture()).unwrap();
     assert!(plain != last && scenario_edit::native_view::preview::covered(&plain, BACKGROUND) > 0);
 }
+
+/// `anim.mouth.*` on a sound of the map: it keeps the jaw alone.
+#[test]
+fn mouth_shapes_are_written_as_the_jaw() {
+    let t = Temp::new("shapes");
+    let (mut app, mut api) = open(&t);
+    let r = call(&mut api, &mut app, m::ANIM_MOUTH_KEYS, json!({"tag": SND}));
+    assert_eq!((&r["ticks"], &r["keeps"]), (&json!(TICKS), &json!("jaw")));
+    assert_eq!(r["mouth"]["open"]["keys"].as_array().unwrap().len(), 2);
+    // Round opens the jaw by 0.4: 102 of 255 all the way.
+    let r = call(&mut api, &mut app, m::ANIM_MOUTH_KEYS, json!({"tag": SND, "mouth": {"round": 1}}));
+    assert_eq!(r["changed"], true);
+    for key in r["mouth"]["open"]["keys"].as_array().unwrap() {
+        assert!((key["value"].as_f64().unwrap() - 0.4).abs() < 1e-9, "{key}");
+    }
+    // One step of the sound.
+    assert!(app.sound_mouth_undo().is_some());
+    let r = call(&mut api, &mut app, m::LIPSYNC_READ, json!({"tag": SND}));
+    assert_eq!(r["keys"].as_array().unwrap().len(), 2);
+
+    let r = call(&mut api, &mut app, m::ANIM_MOUTH_AUTO, json!({"tag": SND}));
+    assert_eq!(r["ticks"], TICKS);
+    let classes = r["classes"].as_object().unwrap().values();
+    assert_eq!(classes.map(|n| n.as_u64().unwrap()).sum::<u64>(), TICKS as u64);
+
+    let refused = [
+        (json!({"tag": SND, "permutation": 1, "mouth": {}}), code::REFUSED),
+        (json!({"tag": SND, "mouth": null}), code::REFUSED),
+        (json!({"tag": SND, "mouth": {"opne": 1}}), code::INVALID_PARAMS),
+        (json!({"tag": SND, "file": "a.wav"}), code::INVALID_PARAMS),
+        (json!({}), code::INVALID_PARAMS),
+    ];
+    for (params, want) in refused {
+        let e = api.call(&mut app, m::ANIM_MOUTH_KEYS, params).unwrap_err();
+        assert_eq!(e.code, want, "{}", e.message);
+    }
+}

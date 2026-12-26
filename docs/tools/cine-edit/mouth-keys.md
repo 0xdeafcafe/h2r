@@ -1,7 +1,8 @@
 # Mouth keys
 
-Status: Design. The one way to write what a mouth does, for lip sync and for cinematics. Nothing reads or writes it yet.
-Code: to be `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`). Beside it are `crates/tools/sound-edit/src/lipsync.rs` (`auto`, `curve_from_keys`) and `crates/tools/cine-edit/src/timeline.rs` (`Face::mouth`).
+Status: Partly built. The one way to write what a mouth does, for lip sync and for cinematics. Built: the type, a line's keys, the keys from audio and the face clip. Design: a cinematic's Face clip (`Face::mouth` holds one number).
+Code: `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`), `crates/tools/sound-edit/src/doc.rs` (`Mouth`) and `mouth.rs` (`hear`), `crates/tools/anim-edit/src/mouth.rs` (`Face`). Beside them are `crates/tools/sound-edit/src/lipsync.rs` (`auto`, `curve_from_keys`) and `crates/tools/cine-edit/src/timeline.rs` (`Face::mouth`).
+Tests: `crates/formats/key-curves/src/mouth_tests.rs`, `crates/tools/sound-edit/src/mouth_tests.rs`.
 Switch: none.
 
 A mouth is a weight over time for each of a few named shapes. The shapes
@@ -48,7 +49,9 @@ mouth:
 | `teeth` | lower lip under the upper teeth, as in "f" and "v" |
 
 These five are the whole list. A name that isn't one is refused, so a
-mistyped one is found. A character without a pose for a shape goes without it.
+mistyped one is found. On a character without a pose for a shape, it shows as
+`open`, by as much as it opens the jaw, so a face with a jaw alone moves as
+the game's does.
 
 ## Reading it
 
@@ -58,7 +61,7 @@ divided by their sum. Then:
 | For | Value |
 |---|---|
 | A face | the face at rest, plus each shape's difference from it by its weight, by the rule the game adds an overlay with (`Pose::add_overlay`) |
-| The jaw | the sum of each weight by how far that shape opens the jaw, 0 to 1: `open` 1, `wide` 0.3, `round` 0.4, `closed` 0, `teeth` 0.1. These are defaults of a parameter: where the character has a pose for a shape, the amount is how far that pose opens the jaw |
+| The jaw | the sum of each weight by how far that shape opens the jaw, 0 to 1: `open` 1, `wide` 0.3, `round` 0.4, `closed` 0, `teeth` 0.1. These are defaults of a parameter (`Amounts::JAW`): where the character has a pose for a shape, the amount is how far that pose opens the jaw. A build knows no character, so a line's bytes are by the defaults |
 | The game's curve | the jaw at each whole tick by 255, rounded (`lipsync`'s bytes) |
 
 A retail curve, or one `lipsync::auto` draws, is `open` alone
@@ -81,7 +84,8 @@ for as long as it shows.
 | Part | Where |
 |---|---|
 | The type, its checks, `weights_at(tick)`, `jaw_at(tick)` and `bytes(ticks)` | `key-curves`, `mouth.rs`: both editors use that crate already, and it has no files, devices or clocks |
-| Keys from audio, a character's shapes, the face at a tick, and a face clip of `MouthKeys` for a length | `anim-edit`, slice 4 ([animation-documents.md](../anim-edit/animation-documents.md)), over `sound_edit::lipsync` |
+| Keys from audio | `sound-edit`, `mouth.rs`, over its `lipsync` ([animation-documents.md](../anim-edit/animation-documents.md#a-lines-shapes)) |
+| A character's shapes, the face at a tick (`Face::at`), and a face clip of `MouthKeys` for a length (`Face::clip`) | `anim-edit`, `mouth.rs` ([animation-documents.md](../anim-edit/animation-documents.md#the-characters-shapes)) |
 | Keys on a timeline, and the face clip laid over what the actor does | `cine-edit` and `workspace::cinematic`, which bakes an actor's poses already ([cinematics.md](../../apps/studio/cinematics.md#an-actor-on-its-way)) |
 
 ## Open

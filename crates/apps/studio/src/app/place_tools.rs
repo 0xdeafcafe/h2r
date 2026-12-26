@@ -35,7 +35,8 @@ use crate::viewport::scatter::{self, Amount, Point, Region, Scatter, Spec};
 /// What a scatter places: a block and its palette entry, or a copy of an
 /// entry (`like`, which a block with no palette needs: netgame and
 /// starting equipment, starting locations). With `tag`, a tag no palette
-/// lists yet: the scatter adds its entry, at `palette`.
+/// lists yet: the scatter adds its entry, at `palette`. The `tag` of a
+/// decorator set lays plants, which go in no block (`super::plants`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Item {
     pub block: BlockKind,
@@ -300,6 +301,9 @@ impl Desk<'_> {
     /// Why `item` cannot be scattered, if it cannot.
     pub(crate) fn scatter_item_refusal(&self, item: &Item) -> Option<String> {
         let s = self.session.scenario()?;
+        if self.plant_set(item).is_some() {
+            return None;
+        }
         let block = s.block(item.block);
         if let Some(i) = item.like
             && i >= block.len()
@@ -380,7 +384,8 @@ impl DeskMut<'_> {
     /// Add one entry at each point as one undo step, each turned and (for a
     /// block with a scale) scaled as its point says, and select them. `which`
     /// says for each point which of `items` stands there
-    /// ([`Scatter::pieces`]). Returns each point's new entry.
+    /// ([`Scatter::pieces`]). Returns each point's new entry, less the
+    /// plants, which have none.
     pub(crate) fn brush_commit(
         &mut self,
         items: &[Item],
@@ -398,6 +403,10 @@ impl DeskMut<'_> {
             .filter(|laid: &Vec<_>| laid.len() == points.len())
             .ok_or("each point needs one of the items")?;
         let s = self.session.scenario().ok_or("no scenario is open")?;
+        let sets: Vec<Option<String>> = items.iter().map(|item| self.read().plant_set(item)).collect();
+        let (plants, laid): (Vec<_>, Vec<_>) = laid.into_iter().partition(|(i, ..)| sets[*i].is_some());
+        let plants: Vec<(String, Point)> =
+            plants.into_iter().filter_map(|(i, _, p)| Some((sets[i].clone()?, *p))).collect();
         let mut used: BTreeMap<usize, Item> = BTreeMap::new();
         let mut more: BTreeMap<BlockKind, usize> = BTreeMap::new();
         for (i, item, _) in &laid {
@@ -484,22 +493,33 @@ impl DeskMut<'_> {
             }
             placed.push((item.block, at));
         }
+        if !plants.is_empty() {
+            ops.push(Op::Plants(self.plants_with(&plants)?));
+        }
         let n = placed.len();
         let what = match (placed.first(), more.len()) {
             (Some((block, _)), 1) => block.name(),
             _ => "placements",
         };
+        let both = match (n, plants.len()) {
+            (n, 0) => format!("{n} {what}"),
+            (0, p) => format!("{p} plants"),
+            (n, p) => format!("{n} {what} and {p} plants"),
+        };
         self.session
-            .apply(Command { label: format!("scatter {n} {what}"), ops, merge: None })
+            .apply(Command { label: format!("scatter {both}"), ops, merge: None })
             .map_err(|e| e.to_string())?;
         self.session.select_many(placed.clone());
         self.info(match placed.as_slice() {
-            [(_, first), .., (_, last)] if more.len() == 1 => format!("scattered {n} {what} ({first} to {last})"),
-            _ => format!("scattered {n} {what}"),
+            [(_, first), .., (_, last)] if more.len() == 1 && plants.is_empty() => {
+                format!("scattered {both} ({first} to {last})")
+            }
+            _ => format!("scattered {both}"),
         });
         // A copy of an entry goes by no tag: it is not one of the palettes'.
-        let tags: Vec<String> =
+        let mut tags: Vec<String> =
             used.values().filter(|item| item.like.is_none()).filter_map(|item| self.read().item_tag(item)).collect();
+        tags.extend(sets.into_iter().enumerate().filter(|(i, _)| which.contains(i)).filter_map(|(_, set)| set));
         self.place_tools.laid.extend(tags);
         Ok(placed)
     }

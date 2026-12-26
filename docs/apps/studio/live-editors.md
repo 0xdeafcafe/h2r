@@ -171,7 +171,7 @@ preview is a query and not a guess.
 | Objects (`hlmt`, `weap`, `vehi`, `bipd`, `scen`, `eqip`, `proj`) | the field panel; `model.*` reads and renders | `model.render` | one object editor: model, variants, markers, attachments, the tuning sheet with units | LE5 |
 | UV layouts (in `mode` and `sbsp` sections) | Modeling inspector, UV layout | `mesh.uv.*` | selected corners over the bound bitmap, island selection, move, rotate, scale, pin and project | LE4 |
 | Bitmaps (`bitm`) | `bitmap-edit`'s canvas (paint, PNG in and out) and the sprite editor (sequences, sprites) | thumbnails | none | modeling, "Texture editing"; LE3 |
-| Shaders (`shad`, `stem`, `spas`) | the field panel | none | the Shader tab and its preview, animation, code | rich-editors S1 to S6 |
+| Shaders (`shad`, `stem`, `spas`) | the field panel | none | the Material screen: a form or nodes, the preview, curves, code | rich-editors S1 to S6 |
 | Colours and gradients (colour fields, colour functions, colour tables) | the field panel | none | the picker, gradient strips, a table editor | rich-editors C1 to C3; LE6 |
 | Curves (function data) | the field panel | none | the curve editor | rich-editors F1, F2 |
 | Effects, particles, contrails, lights, lens flares, decals (`effe`, `prt3`, `ligh`, `lens`, `deca` and their kin) | the field panel | none | grouped editors on the curves and colours; the game view as preview | LE7 |

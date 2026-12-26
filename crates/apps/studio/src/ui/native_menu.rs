@@ -199,7 +199,7 @@ fn keeps_key_in_window(entry: Entry) -> bool {
                         | MenuCommand::Delete
                         | MenuCommand::SnapToGround
                 )
-        ) || d.id == "preview-in-game",
+        ) || matches!(d.id, "preview-in-game" | "rebuild-game"),
     }
 }
 
@@ -244,17 +244,28 @@ fn picture(id: &str) -> Option<Icon> {
         "forward" => Icon::Forward,
         "home" => Icon::Home,
         "world" | "maps" => Icon::Level,
+        "scripts" => Icon::Script,
+        "cinematics" => Icon::Film,
+        "forge" => Icon::Rules,
+        "select-tool" => Icon::Select,
         "move-gizmo" => Icon::Move,
         "rotate-gizmo" => Icon::Rotate,
         "scale-gizmo" => Icon::Scale,
-        "light-lens" => Icon::Sky,
-        "lightmaps" => Icon::Light,
-        "place-water" => Icon::Water,
+        "local-axes" => Icon::Axes,
+        "place-tool" => Icon::Crate,
         "path-tool" => Icon::Path,
+        "volume-tool" => Icon::Volume,
+        "ground-tool" => Icon::Ground,
+        "paint-tool" => Icon::Paint,
+        "place-water" => Icon::Water,
+        "light-lens" | "sky-tool" => Icon::Sky,
+        "light-tool" => Icon::Light,
+        "lightmaps" => Icon::Sun,
         "text" => Icon::Text,
         "play" => Icon::Play,
         "pause" => Icon::Pause,
         "stop" => Icon::Stop,
+        "rebuild-game" => Icon::Refresh,
         "pose" => Icon::Players,
         "new-cinematic" => Icon::Film,
         "device-builds" => Icon::Device,
@@ -286,8 +297,7 @@ fn shown_title(app: &App, entry: Entry) -> String {
 /// A View > Panels row's mark. The
 /// side panel has one visibility check (the Inspector's row, **Side
 /// panel**); a level tool is marked only while it is the tool the side
-/// panel shows, one mark among them, and is off with no level open. A
-/// drawer panel is checked while the drawer shows it.
+/// panel shows, one mark among them, and is off with no level open.
 fn panel_checked(app: &App, panel: Panel) -> bool {
     match panel.tool() {
         Some(tab) => app.panel_open(panel) && app.level_tab() == Some(tab),
@@ -407,12 +417,17 @@ fn rows(menu: Place) -> Vec<Row> {
         }
     }
     if menu == Place::View {
-        // The panels that can hide (`Panel::closable`); the main region's
-        // page is always there.
-        let panels = Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| item(Entry::Panel(p))).collect();
+        let panels = Panel::ALL.into_iter().filter(|p| in_view(*p)).map(|p| item(Entry::Panel(p))).collect();
         add(&mut rows, true, vec![Row::Submenu("Panels", panels)]);
     }
     rows
+}
+
+/// The panels View > Panels has: those that can hide (`Panel::closable`),
+/// but for the window's own, which the Window menu lists with the page's
+/// other panes.
+fn in_view(panel: Panel) -> bool {
+    panel.closable() && panel.drawer().is_none()
 }
 
 /// The menus of the window's own row. The product's menu is the system's:
@@ -588,6 +603,10 @@ impl Studio {
         kit::menu::bar(ui, "menus", &heads, ask, |ui, n| {
             let rows = window_rows(app, places[n]);
             self.draw_rows(ui, app, &rows, actions);
+            if places[n] == Place::Window {
+                kit::menu::rule(ui);
+                self.shell.pane_rows(ui, app);
+            }
         });
     }
 
@@ -647,7 +666,7 @@ impl Studio {
                 Run::Methods(_) if d.id == ACCOUNT => app.live_account.open_menu = true,
                 // The system runs its own; the rest are not menu items.
                 Run::System(_) | Run::Methods(_) => {}
-                Run::Command(_) | Run::Page(_) | Run::Row(_) | Run::Act(_) => {
+                Run::Command(_) | Run::Page(_) | Run::Row(_) | Run::Act(_) | Run::Tool(_) => {
                     actions.extend(catalogue::action(app, d));
                 }
             },
@@ -795,7 +814,7 @@ mod tests {
         let system = all.iter().filter(|(m, i)| *m == "Window" && matches!(i.entry.run(), Some(Run::System(_)))).count();
         assert_eq!(system, 3);
         let panels = all.iter().filter(|(m, i)| *m == "View" && matches!(i.entry, Entry::Panel(_))).count();
-        assert_eq!(panels, Panel::ALL.iter().filter(|p| p.closable()).count());
+        assert_eq!(panels, Panel::ALL.iter().filter(|p| in_view(**p)).count());
         // The submenus of File and View.
         let file = menus.iter().find(|m| m.title == "File").unwrap();
         let subs: Vec<&str> = file

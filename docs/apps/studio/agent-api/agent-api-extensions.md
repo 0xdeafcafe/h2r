@@ -162,10 +162,15 @@ the window and the API stay one path.
   `encounters.list`, `select`, `edit`, `check` and `live`, over
   `app/encounters.rs` and `app/encounters_live.rs`
   ([encounters.md](../encounters.md), "Interfaces"). Every edit is
-  `Action::Encounter` through the same commands as the panel, the
-  viewport's clicks and its gizmo, and one undo step of the map.
+  `Action::Encounter` through the same commands as the Squad tool's
+  panes, presses and handles, and one undo step of the map.
   `check` reads the cached findings of `App::encounter_findings`;
   `live` reads the paired game on its own thread, never the window's.
+- **Events.** `api/events.rs` registers `Events` for `events.list`,
+  `select`, `edit` and `try`, over `app/events.rs`
+  ([events.md](../events.md), "Interfaces"). The events are a block of the
+  script `rules.get` answers with, so an edit shows in both. Every edit is
+  one undo step of the map; `try` is `REFUSED` without a paired game.
 - **Cinematics.** `api/cinematics.rs` registers `Cinematics` for
   `cinematic.list`, `read`, `play`, `stop`, `scrub`, `point.set` and
   `undo`, over `app/cinematics.rs`
@@ -236,7 +241,7 @@ the window and the API stay one path.
   `shader.read`, `shader.set`, `shader.preview`, `shader.code`,
   `shader.override`, `shader.push` and `shader.revert` (S5; the link sends
   the queued push in `play::send_shader_overrides`), over
-  `app/shader.rs` (the Shader tab's read, on the shown map with the
+  `app/shader.rs` (the Material screen's read, on the shown map with the
   document's edits), `native_view::preview::material_at` (the preview clock),
   `native_view::animate` (the properties' values at a time) and
   `native_view::code::pass_code` (S4); `shader.set` is `tag.set` at the

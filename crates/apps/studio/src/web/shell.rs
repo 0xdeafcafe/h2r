@@ -795,6 +795,12 @@ impl WebStudio {
             gated_item(ui, "Play", "Play and pair");
             gated_item(ui, "Console", "Console");
         }
+        let level = self.open.as_mut().and_then(|o| o.level.as_mut()).filter(|_| self.level_front);
+        if let Some(level) = level
+            && let Some(_m) = ui.begin_menu("Window")
+        {
+            self.screens.window_menu(ui, level);
+        }
         if let Some(_m) = ui.begin_menu("Help") {
             let no_level = self.level().is_none().then_some("Open a level first: Tools > Scenario");
             if theme::menu_item(ui, "Keyboard shortcuts", None, false, no_level)

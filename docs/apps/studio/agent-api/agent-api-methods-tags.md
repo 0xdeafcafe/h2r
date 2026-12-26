@@ -170,8 +170,9 @@ Notes on some:
   ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
 - **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
   level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
-  the sections, the type's own first while `own_first` (the tab's
-  switch by default); with `at`, a node's `key` (`s:item`, `b:parts`,
+  the sections, what the type is built on first, or the type's own first
+  while `own_first` (the tab's switch by default, which starts off);
+  with `at`, a node's `key` (`s:item`, `b:parts`,
   `el:parts`), its children: a section's blocks and its folded
   `Empty lists` and `Unnamed` nodes, a block's shown element, an
   element's own blocks. The result is `{tag, own_first, at, nodes}`,
@@ -350,6 +351,8 @@ Notes on some:
   | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |
   | `tag.checkpoint.restore` | `{tag, name}` | `{changed}`: the draft put back to the checkpoint, one undo step |
 
+  A field with a saved value for the open level and one for every map has
+  a row of each in `tag.changes`, told apart by `for`.
   A value of a payload in `tag.changes` is `{length, sha256}`; a list
   element's is `{element: "added"|"removed"}` or `{index}` for a move.
   States: `unsaved` (the draft differs from Saved), `saved`, `skipped`

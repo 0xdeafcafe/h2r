@@ -1,6 +1,6 @@
 # Studio content and workspace controls
 
-Status: Built. The bar's ribbons, drawer, chain, commands and package stack share the open workspace.
+Status: Built. The bar's ribbons, panes at the foot, chain, commands and package stack share the open workspace.
 Code: `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: [Switches](../../runtime/switches.md).
 
@@ -18,7 +18,7 @@ A violet selection fill distinguishes the active tool from hover. [Studio design
 The frame follows the [four surfaces](design-standards.md#colour) in
 `theme.rs`. The menu bar, global bar, document strip and footer use
 `CHROME`. The page uses `CANVAS`, with `PANE` for the columns, inspector
-and drawer and `RAISED` for controls.
+and the panes at the foot and `RAISED` for controls.
 
 | Detail | Treatment |
 |---|---|
@@ -34,7 +34,7 @@ and drawer and `RAISED` for controls.
 |---|---|
 | Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
-| Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`) and the footer 36 (`DRAWER_ROW`). Bar ends have 12 pt of padding |
+| Controls and rows | Heights are 26 comfortable, 24 on Tag data and 22 compact (`theme::control_h`, `theme::row_h`). With a gap the pitches are 30, 28 and 26 respectively. Flush lists use the row height. The global bar is 32 high (`BAR`), the viewport strip and bench head rows 34 (`STRIP_H`). Bar ends have 12 pt of padding |
 | Radius | Use the [corner roles](#corner-roles) in `theme.rs` |
 | Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
 | Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 8 pt padding |
@@ -91,7 +91,7 @@ Every surface takes its radius from one role constant in `theme.rs`, in points:
 | Role | Constant | Radius | Examples |
 |---|---|---:|---|
 | Control | `CONTROL_R`, `FRAME_R`, `FORM_R`, `CHECK_R`, `CHILD_R`, `GRAB_R` | 3 | Buttons, tabs, checks, native and Tag data wells, child wells, slider grabs |
-| Full-width row | `ROW_R` | 3 | Tree, list and drawer rows |
+| Full-width row | `ROW_R` | 3 | Tree, list and pane rows |
 | Container | `CONTAINER_R`, `CARD_R`, `POPUP_R`, `PANE_R` | 4 | Cards, pictures, Home tiles, menus, popups, dialogs, toasts, panes |
 | Tooltip | `TOOLTIP_R` | 4 | Native and painted tooltips |
 | Pill | `BADGE_R`, `SCROLLBAR_R`, `pill_r` | Half height | Chips, badges, meters, progress bars, scrollbars |
@@ -102,12 +102,14 @@ allowing for the inset of the picture. Keep the 1 pt bevel around the pane and p
 
 ## Content
 
-### Drawer
+### The panes at the foot
 
-The edge tabs at the window's foot (`ui/shell/foot.rs`) open the drawer's
-panels, each with its count after its name. A press on the open one puts it
-away. **Chat** opens the Console on its Chat view. Running work, errors and
-messages are the [status bar](frame.md#the-status-bar)'s.
+Six panes are the window's own (`ui/shell/window_panes.rs`): they dock under
+the document of every page, one in front and the rest its tabs, each with its
+count after its name. Put away, their names are words at the window's edge,
+and a press slides one out over the page ([Docking](frame.md#docking)).
+**Chat** is the Console on its Chat view. Running work, errors and messages
+are the [status bar](frame.md#the-status-bar)'s.
 
 Every panel has the same head, rows and empty state
 ([Drawer panels](design-standards.md#drawer-panels)); its tab and its head
@@ -117,8 +119,8 @@ show the same count.
 |---|---|---|
 | Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
 | Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
-| Jobs | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
-| Game sync | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
+| Output | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
+| Changes | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
 | Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
 | Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
 
@@ -488,7 +490,7 @@ every map that has the tag; one made from a level, to that level, marked with a 
 The Patches list (`ui/patches.rs`) lists the write
 target's patches with an on box, the op, the effect, the count over the
 maps, a maps picker that shows the counts of each scope before one is
-chosen, and Revert. It is the Patches drawer, the `changes` tab of a
+chosen, and Revert. It is in the Changes pane, the `changes` tab of a
 package or place, and, folded, the foot of a tag's **Changes** lens: a
 tag's `changes` tab is its Changes account, where a patch is a column of
 a change ([tag-editing.md](tag-editing.md#changes)). The patch model is in

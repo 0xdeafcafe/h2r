@@ -43,6 +43,7 @@ mod flags;
 pub mod form;
 pub mod fx;
 mod level;
+mod marks;
 pub mod model_view;
 mod paste;
 pub mod picker;
@@ -69,6 +70,7 @@ pub use row::{Drawn, Link, Row, rows};
 
 use crate::App;
 use crate::app::field_range;
+use crate::app::field_units;
 use crate::app::shell::Dest;
 use crate::app::tag_api::FieldFocus;
 use crate::app::tag_doc::ListChange;
@@ -1113,6 +1115,12 @@ impl Cx<'_, '_> {
         }
     }
 
+    /// What the number `f` of the element being drawn is measured in, and
+    /// how it is dragged.
+    fn guide(&self, f: &Field) -> Option<field_units::Guide> {
+        field_units::guide(self.doc.tag(self.tag)?.group, &format!("{}{}", self.prefix, f.name), f)
+    }
+
     /// Resolve the definition of the current list element, then the
     /// embedded struct. The registry records a range but not default=.
     fn numeric_default(&self, f: &Field) -> Option<f64> {
@@ -1158,7 +1166,8 @@ impl Cx<'_, '_> {
         }
         self.field_key(r);
         let default = self.numeric_default(f);
-        let numbers = theme::sheet_numbers(row::suffix(f), default);
+        let unit = self.guide(f).and_then(|g| g.unit).and_then(|(u, _)| row::suffix(u));
+        let numbers = theme::sheet_numbers(unit, default);
         // A reference's Open works on a read-only tag, and the kit's other
         // parts say why they are off themselves.
         let typed = matches!(
@@ -1376,19 +1385,18 @@ impl Cx<'_, '_> {
         } else {
             let degrees = hint == Hint::Angle;
             let precision = if degrees { 2 } else { 4 };
-            // A drag moves by the field's own step (app/field_units.rs).
-            let speed = self
-                .doc
-                .tag(self.tag)
-                .and_then(|t| crate::app::field_units::guide(t.group, &format!("{}{}", self.prefix, f.name), f))
-                .map_or(0.01, |g| g.step as f32);
+            // A drag moves by the field's own step (app/field_units.rs), and
+            // the box fills over the range it is known to have.
+            let guide = self.guide(f);
+            let speed = guide.map_or(0.01, |g| g.step as f32);
+            let over = guide.filter(|g| count == 1 && g.fills()).and_then(|g| g.span);
             let start = ui.cursor_screen_pos();
             let (columns, each) = run_layout(v.len(), width);
             for (i, value) in v.iter_mut().enumerate() {
                 ui.set_cursor_screen_pos(run_at(start, i, columns, each));
                 let mut shown = if degrees { value.to_degrees() } else { *value };
                 let was = shown;
-                let along = if count == 1 { along(f, f64::from(shown)) } else { None };
+                let along = over.map(|(lo, hi, _)| theme::bar_fraction(shown, lo as f32, hi as f32));
                 let changed = self.boxed(r, row::axis(f, i), each, along, |w| {
                     theme::number_f32(ui, &format!("##v-{i}"), &mut shown, w, speed, precision)
                 })

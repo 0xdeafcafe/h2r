@@ -722,7 +722,7 @@ impl Rebuild {
             .ok_or_else(|| "no h2 and no program of ick's own to build the renderer beside".to_owned())
     }
 
-    /// Start a build: `game.rebuild` and the bar's **Rebuild game**. What
+    /// Start a build: `game.rebuild` and the bar's **Rebuild the game**. What
     /// runs is left alone until it has worked.
     pub fn start(&mut self, part: Part, profile: Option<&str>, check: bool, from_window: bool) -> Result<(), String> {
         match self.phase {

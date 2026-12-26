@@ -65,7 +65,8 @@ pub fn shapes(curve: &[u8]) -> Vec<Shape> {
     curve.iter().map(|&b| lipsync::shape_of(f32::from(b) / 255.0)).collect()
 }
 
-fn read_wave(path: &Path) -> Result<Wave, SoundError> {
+/// A WAV or FLAC file as a wave.
+pub(crate) fn read_wave(path: &Path) -> Result<Wave, SoundError> {
     let bytes = std::fs::read(path).map_err(|e| SoundError::Failed(format!("{}: {e}", path.display())))?;
     Wave::from_audio(&bytes).map_err(|e| SoundError::Refused(format!("{}: {e}", path.display())))
 }
