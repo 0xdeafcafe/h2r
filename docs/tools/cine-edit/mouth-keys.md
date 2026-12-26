@@ -1,6 +1,6 @@
 # Mouth keys
 
-Status: Design. A proposal for one way to write what a mouth does, for lip sync and for cinematics. Nothing reads or writes it yet.
+Status: Design. The one way to write what a mouth does, for lip sync and for cinematics. Nothing reads or writes it yet.
 Code: to be `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`). Beside it are `crates/tools/sound-edit/src/lipsync.rs` (`auto`, `curve_from_keys`) and `crates/tools/cine-edit/src/timeline.rs` (`Face::mouth`).
 Switch: none.
 
@@ -58,7 +58,7 @@ divided by their sum. Then:
 | For | Value |
 |---|---|
 | A face | the face at rest, plus each shape's difference from it by its weight, by the rule the game adds an overlay with (`Pose::add_overlay`) |
-| The jaw | the sum of each weight by how far that shape opens the jaw, 0 to 1: `open` 1, `wide` 0.3, `round` 0.4, `closed` 0, `teeth` 0.1, unless the character says otherwise |
+| The jaw | the sum of each weight by how far that shape opens the jaw, 0 to 1: `open` 1, `wide` 0.3, `round` 0.4, `closed` 0, `teeth` 0.1. These are defaults of a parameter: where the character has a pose for a shape, the amount is how far that pose opens the jaw |
 | The game's curve | the jaw at each whole tick by 255, rounded (`lipsync`'s bytes) |
 
 A retail curve, or one `lipsync::auto` draws, is `open` alone
@@ -89,5 +89,5 @@ for as long as it shows.
 | Question | Proposed |
 |---|---|
 | Are five shapes enough? | start with five. Another is a new row here and a new name in the enum |
-| The jaw each shape opens | the numbers above are a first guess, to be set by looking at a face |
+| The jaw each shape opens, without a pose to read it from | the defaults above are a first guess, to be set by looking at a face |
 | A line that already has bytes and gets a Face clip in a cutscene | the game plays both. The build has to write the line again with no curve, under a path of its own, or the jaw opens twice |
