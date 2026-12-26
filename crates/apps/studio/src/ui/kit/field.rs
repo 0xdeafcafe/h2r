@@ -662,6 +662,8 @@ pub(crate) struct TagField<'a> {
     pub icon: Icon,
     /// Its path; "" for none.
     pub path: &'a str,
+    /// Its class, which says where a drag of it may go.
+    pub class: &'a str,
     /// The level has no such tag: `path` says what it asks for.
     pub missing: bool,
     /// The classes it takes, as a drop is judged by.
@@ -689,7 +691,7 @@ impl TagField<'_> {
             left += 14.0 + space::ICON;
             let name = self.path.rsplit('\\').next().unwrap_or(self.path);
             drag::carry(ui, &on, || Carried {
-                what: Cargo::Tag { path: self.path.to_owned(), class: self.takes.first().copied().unwrap_or("").to_owned() },
+                what: Cargo::Tag { path: self.path.to_owned(), class: self.class.to_owned() },
                 name: name.to_owned(),
                 icon: self.icon,
                 picture: self.tip.picture,
@@ -923,6 +925,7 @@ mod tests {
             tip: Tip::new("Model", ""),
             icon: Icon::Crate,
             path: "",
+            class: "",
             missing: false,
             takes: &["hlmt"],
             width: 200.0,

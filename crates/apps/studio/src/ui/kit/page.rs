@@ -389,6 +389,7 @@ fn fields(ui: &Ui, s: &mut Sample) {
                 tip: Tip::new("Model", "warthog, a model. Used by 3 tags").note("objects\\vehicles\\warthog\\warthog"),
                 icon: Icon::Crate,
                 path: if state.on() { "" } else { "objects\\vehicles\\warthog\\warthog" },
+                class: "hlmt",
                 missing: false,
                 takes: &["hlmt"],
                 width: W,
@@ -449,7 +450,7 @@ fn sections(ui: &Ui, s: &mut Sample) {
         ] {
             let tip = Tip::new(name, "A tag this one uses").note(path);
             Property { id, tip, value: path, ..Property::default() }.form(ui, |w, _| {
-                TagField { id, tip, icon, path, missing: false, takes: &[takes], width: w, change: Change::None, off: None }.show(ui);
+                TagField { id, tip, icon, path, class: takes, missing: false, takes: &[takes], width: w, change: Change::None, off: None }.show(ui);
             });
         }
     });
