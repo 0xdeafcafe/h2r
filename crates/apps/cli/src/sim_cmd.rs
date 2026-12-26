@@ -126,6 +126,14 @@ static HELP: Help = Help {
                 ("--no-arena", "do not require the arena hash in every row"),
             ],
         ),
+        (
+            "GOLDEN PIN OPTIONS",
+            &[
+                ("--fixture <NAME>", "the name of the match the golden is of"),
+                ("--pin <K=V>", "record what the report was made with, such as image=<commit> (repeatable)"),
+                ("--no-components", "leave out the per-component hashes"),
+            ],
+        ),
     ],
     examples: &[
         "h2 sim run matches/slayer.toml --report /tmp/slayer.json",

@@ -2011,14 +2011,18 @@ mod tests {
     #[test]
     fn help_documents_every_flag() {
         // The Live flags are read by `LiveOpts::take` (play_live.rs);
-        // --follow-status is passed by `--follow`, not typed.
+        // --prepare-only and --kit-data by `starter_serve::native`, before
+        // this parser. --follow-status is passed by `--follow` and
+        // --incursion-lobby by a Split Screen Incursion's restart
+        // (`incursion_menu::Replay::args`), not typed.
         cli_help::assert_help_documented!(
             super::HELP,
             &[
                 "--live", "--join", "--live-local", "--offline", "--no-live", "--live-server",
                 "--live-listen", "--live-tunnel", "--tunnel", "--live-tunnel-name", "--tunnel-name",
                 "--live-tunnel-url", "--hostname", "--no-tunnel-setup", "--invite",
-                "--signin-terminal", "--gamertag", "--follow-status",
+                "--signin-terminal", "--gamertag", "--follow-status", "--prepare-only",
+                "--kit-data", "--incursion-lobby",
             ]
         );
     }
