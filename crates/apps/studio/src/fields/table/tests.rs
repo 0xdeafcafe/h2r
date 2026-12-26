@@ -408,6 +408,7 @@ group weap 0x10
   0x6 enum16 mode values=off|on|auto
   0x8 block parts 0xc align 4
     0x0 i16 next -- E index into parts
+    0x2 unknown 0x2
     0x4 f32 weight
     0x8 u32 value
 ",

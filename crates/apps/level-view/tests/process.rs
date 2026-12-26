@@ -55,7 +55,11 @@ fn start(name: &str) -> Option<(Process, Client)> {
         .join(format!("h2lv-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let socket = dir.join("s");
-    let child = Command::new(env!("CARGO_BIN_EXE_level-view"))
+    // GitHub builds the tests on one machine and runs them on another, where
+    // the runner says the program is.
+    let program = std::env::var_os("NEXTEST_BIN_EXE_level-view")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_level-view").into());
+    let child = Command::new(program)
         .arg("--socket")
         .arg(&socket)
         .env_remove(agent_proto::editor::PARENT_ENV)
