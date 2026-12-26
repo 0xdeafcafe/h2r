@@ -7,7 +7,7 @@
 //! tools").
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{MouseButton, Ui};
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, Operation};
 use scenario_edit::{BlockKind, geometry};
 
@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, camera_track,
-    cinematics, daylight, decals, encounters, game_setup, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
+    cinematics, daylight, decals, encounters, event_tool, game_setup, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
     picture_marks, place_tools, readiness, sculpt, spots_overlay, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -55,6 +55,8 @@ pub(crate) struct ToolView {
     /// stage, where the script lights the scene and the picture sits on the
     /// transport (docs/apps/studio/cinematics.md, "The document").
     pub(crate) no_daylight: bool,
+    /// The Event tool's press ([`event_tool`]).
+    pub(crate) event: event_tool::EventInput,
 }
 
 impl ToolView {
@@ -68,6 +70,11 @@ impl ToolView {
         self.whole.ate_wheel() || camera_track::ate_wheel()
     }
 
+    /// The tool in hand works on the trigger volumes: none is left out.
+    pub(super) fn on_volumes(&self) -> bool {
+        self.event.on
+    }
+
     /// Every tool's marks in world space.
     pub(super) fn world(&self, desk: &Desk<'_>, frame: usize, marks: &mut Marks) {
         cinematics::world(desk, marks);
@@ -76,6 +83,7 @@ impl ToolView {
         readiness::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
+        self.event.world(marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
         water_tool::world(desk, marks);
@@ -310,7 +318,7 @@ impl ViewportView {
 
     /// The tool in hand takes the pointer. `free` is a pointer on the
     /// picture and off every handle.
-    pub(super) fn tool_takes(&self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
+    pub(super) fn tool_takes(&mut self, ui: &Ui, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
         // The Path tool, except from a tool armed for one click
         // (viewport/path_tool.rs).
         if !self.tool_armed() && path_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
@@ -327,6 +335,11 @@ impl ViewportView {
         // Block-out's tools place, pick and resize brushes
         // (viewport/blockout.rs).
         if blockout::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/event_tool.rs)
+        let double = ui.is_mouse_double_clicked(MouseButton::Left);
+        if self.event_input(stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
         // The Encounters tab's picks and place tools

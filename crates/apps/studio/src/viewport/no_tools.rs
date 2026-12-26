@@ -27,6 +27,10 @@ impl ToolView {
         false
     }
 
+    pub(super) fn on_volumes(&self) -> bool {
+        false
+    }
+
     pub(super) fn world(&self, _desk: &Desk<'_>, _frame: usize, _marks: &mut Marks) {}
 }
 
@@ -85,7 +89,7 @@ impl ViewportView {
 
     pub(super) fn hover_marks(&self, _ui: &Ui, _stage: &mut dyn Stage, _over: &Over<'_>, _uv: [f32; 2], _live: bool) {}
 
-    pub(super) fn tool_takes(&self, _ui: &Ui, _stage: &mut dyn Stage, _pointer: &Pointer, _press: Press, _free: bool, _size: [f32; 2]) -> bool {
+    pub(super) fn tool_takes(&mut self, _ui: &Ui, _stage: &mut dyn Stage, _pointer: &Pointer, _press: Press, _free: bool, _size: [f32; 2]) -> bool {
         false
     }
 

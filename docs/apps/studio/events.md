@@ -1,7 +1,7 @@
 # A level's events
 
 Status: Partly built. The events, their undo, the try in a paired game and the socket's calls are built. The World's Event tool and Events pane are not, and no event has been tried in a running game.
-Code: `crates/apps/studio/src/app/events.rs` (`App::events_now`, `App::event_apply`), `app/events/make.rs` (a new row of each kind), `app/events/words.rs` (an event in words), `app/map_undo.rs`, `api/events.rs`; the document is `rules::events` ([rules-events.md](../../formats/rules/rules-events.md)). Tests: `app/events/tests.rs`, `api/tests/events_tests.rs`.
+Code: `crates/apps/studio/src/app/events.rs` (`App::events_now`, `App::event_apply`), `app/events/make.rs` (a new row of each kind), `app/events/words.rs` (an event in words), `app/map_undo.rs`, `viewport/event_tool.rs`, `api/events.rs`; the document is `rules::events` ([rules-events.md](../../formats/rules/rules-events.md)). Tests: `app/events/tests.rs`, `viewport/event_tool.rs`, `api/tests/events_tests.rs`.
 Switch: none.
 
 An event is "when this, do that" in a match on the open level. Studio
@@ -61,6 +61,22 @@ or into a new one. `EventAction::Aim` says as what (`make::Put`):
 
 A trigger volume with no name gets one from the event (`ambush_area`), for a
 script finds it by its name. An object with none is refused.
+
+### On the picture
+
+With the Event tool in hand (`viewport/event_tool.rs`) every area shows, and
+what is pressed goes into the event as what the options bar says:
+
+| Press | Does |
+|---|---|
+| A press on an area or a thing | picks it and puts it in |
+| A drag, from 4 points on | draws an area from the ground up and puts it in. Off the level it stays as it was last |
+| A press on nothing | clears the selection. The event stays as it is |
+| ⌘ and a press | adds to the selection, as in every tool |
+| Escape during a drag | nothing is added |
+
+With **Door** in the options bar a drag draws nothing. With **Area** a press
+takes the area under the pointer, whatever stands in it.
 
 ### Undo
 
