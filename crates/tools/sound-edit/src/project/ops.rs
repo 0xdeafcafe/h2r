@@ -71,7 +71,7 @@ fn closed(at: u64, from: u64, to: u64) -> u64 {
 
 impl Project {
     /// The rows of `sel`, from the top.
-    fn rows_of(&self, sel: &Selection) -> Result<Vec<usize>, String> {
+    pub(super) fn rows_of(&self, sel: &Selection) -> Result<Vec<usize>, String> {
         if sel.from >= sel.to {
             return Err("the selection is empty".into());
         }
@@ -127,7 +127,7 @@ impl Project {
     }
 
     /// The time from `from` up to `to` is gone: what is later moves up.
-    fn close(&mut self, edited: &[usize], from: u64, to: u64, ripple: Ripple) {
+    pub(super) fn close(&mut self, edited: &[usize], from: u64, to: u64, ripple: Ripple) {
         for (row, track) in self.tracks.iter_mut().enumerate() {
             if Self::moves(ripple, edited, row) {
                 for clip in track.clips.iter_mut().filter(|c| c.at >= to) {
@@ -152,7 +152,7 @@ impl Project {
 
     /// `len` frames of new time at `at`: what starts there or later moves
     /// down.
-    fn open(&mut self, edited: &[usize], at: u64, len: u64, ripple: Ripple) {
+    pub(super) fn open(&mut self, edited: &[usize], at: u64, len: u64, ripple: Ripple) {
         for (row, track) in self.tracks.iter_mut().enumerate() {
             if Self::moves(ripple, edited, row) {
                 for clip in track.clips.iter_mut().filter(|c| c.at >= at) {

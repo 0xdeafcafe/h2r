@@ -7,7 +7,7 @@
 
 use building_kit::Material;
 use serde::{Deserialize, Serialize};
-use structure_pack::{Matter, Words, matter};
+use structure_pack::{Matter, Words, is_street, matter};
 
 use crate::evidence::{Evidence, Kind, Team};
 use crate::maker::{Look, lower, maker, says};
@@ -17,6 +17,9 @@ use crate::maker::{Look, lower, maker, says};
 pub enum Palette {
     Rocks,
     Plants,
+    /// What the game strews over the ground as sprites: grass, pebbles,
+    /// litter. Nothing of it can be stood on or picked up.
+    Cover,
     Animals,
     Human,
     Covenant,
@@ -34,9 +37,10 @@ pub enum Palette {
 }
 
 impl Palette {
-    pub const ALL: [Palette; 13] = [
+    pub const ALL: [Palette; 14] = [
         Palette::Rocks,
         Palette::Plants,
+        Palette::Cover,
         Palette::Animals,
         Palette::Human,
         Palette::Covenant,
@@ -55,6 +59,7 @@ impl Palette {
         match self {
             Palette::Rocks => "rocks",
             Palette::Plants => "plants",
+            Palette::Cover => "cover",
             Palette::Animals => "animals",
             Palette::Human => "human",
             Palette::Covenant => "covenant",
@@ -73,6 +78,7 @@ impl Palette {
         match self {
             Palette::Rocks => "Rocks",
             Palette::Plants => "Trees and plants",
+            Palette::Cover => "Grass and ground cover",
             Palette::Animals => "Animals",
             Palette::Human => "Human",
             Palette::Covenant => "Covenant",
@@ -196,6 +202,8 @@ fn read(material: &str) -> Says {
     }
     match matter(&Material::new(&path, false), &Words::default()) {
         Matter::Plant => Says::Plant,
+        // A thing is no piece of road: it has "road" in its name.
+        Matter::Ground if is_street(name) => Says::Made(look.unwrap_or(Look::Human)),
         Matter::Ground => Says::Rock,
         Matter::Glow if lit(name) => Says::Lamp(look),
         // A screen, a power cell: lit, and not there to light a room.
@@ -358,6 +366,21 @@ pub fn sort(e: &Evidence) -> Sorted {
                 &format!("it paints marks ({})", names.join(", ")),
             );
         }
+        // Sprites, whatever they are a picture of: a set of stones is no rock
+        // to stand on.
+        Kind::Decorator => {
+            let look = match count.most(read_path(&e.path)) {
+                Some(Says::Rock | Says::Plant) => Some(Look::Nature),
+                Some(Says::Made(look)) => Some(look),
+                _ => look,
+            };
+            let names: Vec<&str> = e.materials.iter().take(3).map(|m| last(m)).collect();
+            return palette(
+                Palette::Cover,
+                look,
+                &format!("the game strews it over the ground ({})", names.join(", ")),
+            );
+        }
         // A vehicle's or a weapon's name says who made it better than the
         // metal it is drawn with.
         Kind::Vehicle => return palette(Palette::Vehicles, made.or(look), "it is a vehicle"),
@@ -392,16 +415,11 @@ pub fn sort(e: &Evidence) -> Sorted {
                 ),
             };
         }
-        Kind::Scenery
-        | Kind::Crate
-        | Kind::Machine
-        | Kind::Control
-        | Kind::Decorator
-        | Kind::Geometry => {}
+        Kind::Scenery | Kind::Crate | Kind::Machine | Kind::Control | Kind::Geometry => {}
     }
 
     let drawn = read.iter().any(|(_, s)| *s != Says::Hidden);
-    if !drawn && e.kind != Kind::Decorator {
+    if !drawn {
         return match shows(e) {
             Some(what) => palette(
                 Palette::Lights,
@@ -421,8 +439,7 @@ pub fn sort(e: &Evidence) -> Sorted {
     if is_game(&e.path) {
         return palette(Palette::Game, look, game);
     }
-    // Litter painted over the ground stays with who left it.
-    if e.kind != Kind::Decorator && is_wreck(&e.path) {
+    if is_wreck(&e.path) {
         return palette(Palette::Wreckage, look, "its name is a wreck's");
     }
 
@@ -827,29 +844,39 @@ mod tests {
     }
 
     #[test]
-    fn a_decorator_set_is_read_past_its_folder() {
+    fn a_decorator_set_is_ground_cover_whatever_it_is_a_picture_of() {
         let set = |path: &str, shader: &str| Evidence {
             materials: vec![shader.into()],
             ..Evidence::new(Kind::Decorator, "DECR", path, "one")
         };
-        for (path, shader, want) in [
+        for (path, shader, look) in [
             (
                 r"scenarios\decorators\stones\stones",
                 r"scenarios\decorators\stones\model_rock",
-                Place::Palette(Palette::Rocks),
+                Some(Look::Nature),
             ),
             (
                 r"scenarios\decorators\meadow\meadow",
                 r"scenarios\decorators\meadow\shaders\grass_tall",
-                Place::Palette(Palette::Plants),
+                Some(Look::Nature),
             ),
             (
                 r"scenarios\decorators\litter\litter",
                 r"scenarios\decorators\litter\chunks",
-                Place::Unsorted,
+                None,
             ),
         ] {
-            assert_eq!(place(&set(path, shader)), want, "{path}");
+            let sorted = sort(&set(path, shader));
+            assert_eq!(sorted.place, Place::Palette(Palette::Cover), "{path}");
+            assert_eq!(sorted.look, look, "{path}");
         }
+    }
+
+    #[test]
+    fn a_road_cone_is_no_rock() {
+        let cone = |path: &str| scenery(path, &[r"a\road_cone\shaders\road_cone"]);
+        let sorted = sort(&cone(r"a\road_cone\road_cone"));
+        assert_eq!(sorted.place, Place::Palette(Palette::Human));
+        assert_eq!(sorted.look, Some(Look::Human));
     }
 }

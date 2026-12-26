@@ -4,12 +4,13 @@
 //!
 //! What the tags give: the multiplayer biped's standing and crouching
 //! heights, radius, jump velocity, slope limit and top speed
-//! (`tag-defs-data/defs/unit.txt`), and each vehicle's bounding radius. What
-//! they do not: gravity, the step limit, a vehicle's width, height and
-//! turn circle. Those are **measured** in a running game (a recorded jump,
-//! a Warthog between two walls) and given to [`Gauges::measured`]; until
-//! they are, each gauge that needs one says so ([`Gauge::needs`]) and no
-//! verdict is invented from it.
+//! (`tag-defs-data/defs/unit.txt`), each vehicle's bounding radius, and for
+//! one on wheels or tracks the slope its grip is gone at. What they do not:
+//! gravity, the step limit, a vehicle's width, height and turn circle, and
+//! what one that hovers climbs. Those are **measured** in a running game (a
+//! recorded jump, a Warthog between two walls) and given to
+//! [`Gauges::measured`]; until they are, each gauge that needs one says so
+//! ([`Gauge::needs`]) and no verdict is invented from it.
 //!
 //! Every length here is in block-out units, a hundredth of a world unit,
 //! as the document's sizes are; [`Gauge::metres`] is the same in metres.
@@ -31,8 +32,17 @@ const JUMP_VELOCITY: usize = 0x1f8;
 const HEIGHT_STANDING: usize = 0x268;
 const HEIGHT_CROUCHING: usize = 0x26c;
 const RADIUS: usize = 0x270;
-const SLOPE_DEGREES: usize = 0x29c;
+/// The steepest slope a biped stands on, in radians.
+const SLOPE_RADIANS: usize = 0x29c;
+/// The cosine of the same, which the game compares a surface's normal with.
+const SLOPE_COSINE: usize = 0x2b8;
 const MAXIMUM_VELOCITY: usize = 0x2dc;
+/// `vehi` offsets: how level a surface's normal is (its z) where a wheel
+/// starts to lose its grip and where it has none, and how many points touch
+/// the ground (`sim-objects`, `vehicle_physics/forces/friction.rs`).
+const GRIP_WHOLE: usize = 0x2c0;
+const GRIP_NONE: usize = 0x2c4;
+const FRICTION_POINTS: usize = 0x2f0;
 /// `obje +0x4`: the bounding sphere's radius (`tag-defs-data/defs/obje.txt`).
 const BOUNDING_RADIUS: usize = 0x4;
 
@@ -88,6 +98,9 @@ pub struct Vehicle {
     /// World units: the bounding sphere's radius, an upper bound of any
     /// half-extent.
     pub bound_radius: f32,
+    /// Degrees: the slope its wheels or tracks have no grip on, which it
+    /// cannot climb however strong its engine is. `None` for one that hovers.
+    pub grip_degrees: Option<f32>,
     pub measure: VehicleMeasure,
 }
 
@@ -165,6 +178,25 @@ fn field(root: &[u8], at: usize, what: &str, key: &TagKey, positive: bool) -> Re
     Ok(v)
 }
 
+/// The steepest slope a biped stands on, in degrees. The game goes by the
+/// cosine, so that is taken; the angle where a tag leaves it out.
+fn stands_on(root: &[u8], key: &TagKey) -> Result<f32> {
+    let cosine = f32_at(root, SLOPE_COSINE).filter(|c| *c > 0.0 && *c < 1.0);
+    match cosine {
+        Some(c) => Ok(c.acos().to_degrees()),
+        None => Ok(field(root, SLOPE_RADIANS, "maximum slope angle", key, true)?.to_degrees()),
+    }
+}
+
+/// The slope, in degrees, on which nothing of a vehicle grips. `None` when
+/// it touches the ground at no point, or its tag does not say.
+fn grips_to(root: &[u8]) -> Option<f32> {
+    let points = root.get(FRICTION_POINTS..FRICTION_POINTS + 4)?;
+    let points = i32::from_le_bytes(points.try_into().ok()?);
+    let (whole, none) = (f32_at(root, GRIP_WHOLE)?, f32_at(root, GRIP_NONE)?);
+    (points > 0 && none > 0.0 && none < whole && whole <= 1.0).then(|| none.acos().to_degrees())
+}
+
 impl Gauges {
     /// Reads the gauges from `src`: the biped at `biped`, and each of
     /// `vehicles` (name, tag path) the base holds. A vehicle the base does
@@ -180,7 +212,7 @@ impl Gauges {
         let crouch = field(&b, HEIGHT_CROUCHING, "crouching height", &key, true)?;
         let radius = field(&b, RADIUS, "radius", &key, true)?;
         let jump_velocity = field(&b, JUMP_VELOCITY, "jump velocity", &key, false)?;
-        let slope_degrees = field(&b, SLOPE_DEGREES, "maximum slope angle", &key, true)?;
+        let slope_degrees = stands_on(&b, &key)?;
         let run_speed = field(&b, MAXIMUM_VELOCITY, "maximum velocity", &key, false)?;
         let mut found = Vec::new();
         for (name, path) in vehicles {
@@ -197,6 +229,7 @@ impl Gauges {
                 name: (*name).to_owned(),
                 tag: (*path).to_owned(),
                 bound_radius: field(&v, BOUNDING_RADIUS, "bounding radius", &key, true)?,
+                grip_degrees: grips_to(&v),
                 measure: VehicleMeasure::default(),
             });
         }
@@ -239,8 +272,9 @@ impl Gauges {
 
     /// The player, then each vehicle, as the ground's brush judges them
     /// (`ground_edit::Ground::climb`). A vehicle's width is its bounding
-    /// sphere's until it is measured, which is never too narrow; its slope is
-    /// left out until then, and the brush says so.
+    /// sphere's until it is measured, which is never too narrow. Its slope is
+    /// the one it was seen to climb, or else the one its grip is gone at; one
+    /// that hovers has none until it is measured, and the brush says so.
     pub fn climbers(&self) -> Vec<ground_edit::Climber> {
         let player = ground_edit::Climber {
             name: "player".into(),
@@ -251,7 +285,7 @@ impl Gauges {
         let vehicles = self.vehicles.iter().map(|v| ground_edit::Climber {
             name: v.name.clone(),
             width: v.measure.width.unwrap_or(v.bound_radius * 2.0),
-            slope: self.measured.climb.get(&v.name).copied(),
+            slope: self.measured.climb.get(&v.name).copied().or(v.grip_degrees),
             step: None,
         });
         std::iter::once(player).chain(vehicles).collect()
@@ -312,6 +346,19 @@ impl Gauges {
                 "measured: the circle the vehicle turns in at full lock",
                 "a measured turn circle",
             ));
+            let climbed = self.measured.climb.get(&v.name).copied();
+            out.push(Gauge {
+                name: format!("{} climb", v.name),
+                value: climbed.or(v.grip_degrees),
+                unit: "degrees",
+                metres: None,
+                source: match (climbed, v.grip_degrees) {
+                    (None, Some(_)) => format!("{tag}, the slope its grip is gone at (an upper bound)"),
+                    _ => "measured: the steepest slope it drove up from standing".into(),
+                },
+                needs: (climbed.or(v.grip_degrees).is_none())
+                    .then(|| "a measured climb; it hovers, and its tag has no slope for that".into()),
+            });
             out.push(length(
                 &format!("{} bound", v.name),
                 Some(v.bound_radius * 2.0),

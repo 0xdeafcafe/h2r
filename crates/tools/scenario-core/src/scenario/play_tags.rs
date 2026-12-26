@@ -3,6 +3,7 @@
 //! (docs/tools/scenario-edit/scenario-editor.md, "Palettes").
 use super::*;
 use crate::MapSource;
+use content::level_doc::LevelDoc;
 use map::build::{Block, new_tag_id};
 
 /// Builds [`PlayTags::tags`] on the source a copy is written from, in order.
@@ -70,6 +71,43 @@ impl Scenario {
         let built = self.play_ids().unwrap_or_default();
         let left = |&(kind, i): &(BlockKind, usize)| self.object_tag(kind, i).is_none_or(|t| !built.contains_key(&t.id));
         self.expected_rows().into_iter().filter(left).collect()
+    }
+
+    /// The level document that puts placements the copy was written without
+    /// back into it, each in its own place in its block, for a build over
+    /// the copy that adds their tags. `copy` is the scenario as the copy
+    /// has it, and `built` names the tags to come that build adds; a
+    /// placement of any other stays out. `None` when there is none to put
+    /// back.
+    pub fn left_out_doc(&self, copy: &mut Self, map: &str, built: &dyn Fn(TagId) -> bool) -> Result<Option<LevelDoc>> {
+        let mut without = self.clone();
+        let mut gone = Vec::new();
+        // As [`Self::playable`] took them out: from the last.
+        for (kind, i) in self.left_out_of_play().into_iter().rev() {
+            gone.push((self.object_tag(kind, i), without.remove(kind, i)?));
+        }
+        let mut back = false;
+        for (tag, mut row) in gone.into_iter().rev() {
+            let Some(tag) = tag.filter(|t| built(t.id)) else { continue };
+            let name = self.tags.get(&tag.id).and_then(|t| t.name.as_deref()).ok_or(Error::Value("tag", "a tag to come has a path"))?;
+            let id = copy.expect_tag(tag.group, name);
+            let listed = copy.block(row.kind).palette.iter().position(|t| t.id == id);
+            let index = match listed {
+                Some(index) => index,
+                None => copy.add_palette(row.kind, TagRef { group: tag.group, id })?,
+            };
+            let index = i16::try_from(index).map_err(|_| Error::Value("tag", "the palette is full"))?;
+            let at = layout::block(row.kind)
+                .role(Role::PaletteIndex)
+                .map(|f| f.offset as usize)
+                .ok_or(Error::Value("tag", "the block has no palette"))?;
+            row.entry[at..at + 2].copy_from_slice(&index.to_le_bytes());
+            row.id = PlacementId::Added(next_layout_rev());
+            row.index = row.index.min(copy.block(row.kind).len());
+            copy.unremove(&row)?;
+            back = true;
+        }
+        if back { copy.level_doc(map) } else { Ok(None) }
     }
 
     /// The scenario a play copy is written from: each tag to come that

@@ -1,33 +1,41 @@
 //! Placing something another map holds (docs/apps/studio/editor-scenario.md,
-//! "From another map"). The open level cannot gain a tag while it is open:
-//! a tag comes in as a take in the write target, and the level holds it once
-//! it is opened again with that package. So a stroke of foreign things does
-//! two things: every take it needs, as one change of the package
-//! ([`App::takes_write`]), and the points, kept until the level holds the tags
-//! ([`Waiting`]). [`App::settle`] places them as one undo step.
+//! "From another map"). The open level names the tag as one to come
+//! (`Scenario::expect_tag`) and places it at once, like any of its own:
+//! undo, the palettes and the level document all take it by its path.
 //!
-//! [`App::unbring`] takes the takes back out of the package and forgets the
-//! points. Takes another waiting stroke needs stay until that one goes.
+//! What makes the tag real is a take in the package the level is saved in.
+//! **Save** writes one for every tag the level places and no package takes
+//! yet, with the level, and takes out its own ones nothing places any more
+//! ([`App::save_brought`]). A level opened with a package names what the
+//! package takes, so it is placed and seen again
+//! ([`App::expect_package_takes`]). A play copy has the tags built into it
+//! ([`play`]).
+use std::collections::BTreeMap;
 
+use ::content::package::Maps;
+use ::tags::defs::parse_fourcc;
 use ::tags::repo::TagKey;
 use ::workspace::edits::key_text;
 use ::workspace::journal::Note;
 use ::workspace::patches::{self, Patch};
-use map::FourCC;
+use map::{FourCC, TagId};
 use scenario_edit::BlockKind;
 use scenario_edit::geometry::Vec3;
-use serde::{Deserialize, Serialize};
 
 use super::App;
 use super::interact::asset_tag;
-use super::kept::Kept;
-use super::package_journal::ChangeRef;
 use super::patch_store::bring::Preview;
 use super::place_tools::Item;
-use crate::viewport::scatter::{Point, Scatter};
+use super::tag_tree::leaf;
+use crate::viewport::scatter::Point;
 
-/// The file under `<data>/studio`.
-const FILE: &str = "waiting-strokes.json";
+pub(super) mod play;
+
+/// The label of the takes Save writes. It takes those out again, and no
+/// other.
+const LABEL: &str = "Placed on the level";
+
+const DECR: FourCC = FourCC(*b"DECR");
 
 /// A thing of a stroke: of the open level, or of another map.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,68 +44,30 @@ pub enum Thing {
     Foreign(TagKey),
 }
 
-/// A stroke whose things the level does not hold yet.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Waiting {
-    /// `stroke-1`, one a level at a time.
-    pub id: String,
-    pub map: String,
-    /// The package its takes are in.
-    pub package: String,
-    /// The changes of that package that wrote them.
-    pub changes: Vec<String>,
-    /// What it lays, `<group>:<path>`.
-    pub tags: Vec<String>,
-    /// Which of `tags` came from another map.
-    pub brought: Vec<String>,
-    pub points: Vec<Stood>,
+/// A tag the level places and the open map does not hold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Coming {
+    pub key: TagKey,
+    /// The map it is taken from.
+    pub from: String,
 }
 
-/// A point of a waiting stroke.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Stood {
-    /// Which of [`Waiting::tags`].
-    pub tag: usize,
-    pub at: Vec3,
-    pub ypr: Vec3,
-    pub scale: f32,
-    pub normal: Vec3,
-}
-
-/// The strokes that wait, of every level.
+/// The open level's tags from other maps, by the id the level has them
+/// under.
+#[derive(Debug, Default)]
 pub(crate) struct PlaceBring {
-    waiting: Kept<Vec<Waiting>>,
+    coming: BTreeMap<TagId, Coming>,
 }
 
-impl Default for PlaceBring {
-    fn default() -> Self {
-        Self { waiting: Kept::named(FILE) }
-    }
+/// The tag `asset` names, `tag:<group>:<path>` with or without the `tag:`.
+fn key_of(asset: &str) -> Option<TagKey> {
+    let (group, path) = asset.strip_prefix("tag:").unwrap_or(asset).split_once(':')?;
+    Some(TagKey::new(parse_fourcc(group)?, path.replace('/', "\\")))
 }
 
-impl PlaceBring {
-    /// A stroke that waits and brought nothing, for tests of the calls.
-    #[cfg(test)]
-    pub(crate) fn wait_for_test(&mut self, id: &str, map: &str) {
-        let stroke = Waiting {
-            id: id.to_owned(),
-            map: map.to_owned(),
-            package: "scratch".to_owned(),
-            changes: Vec::new(),
-            tags: Vec::new(),
-            brought: Vec::new(),
-            points: Vec::new(),
-        };
-        self.waiting.change(|list| list.push(stroke)).expect("the strokes are kept");
-    }
-
-    pub(super) fn at(root: &std::path::Path) -> Self {
-        Self { waiting: Kept::at(root, FILE) }
-    }
+fn same(a: &TagKey, b: &TagKey) -> bool {
+    a.group == b.group && a.path.eq_ignore_ascii_case(&b.path)
 }
-
-/// A waiting stroke that was placed: its entries, or why it still waits.
-pub type Settled = (String, Result<Vec<(BlockKind, usize)>, String>);
 
 impl App {
     /// The block a tag of `group` is placed in, by the palettes' own groups.
@@ -109,13 +79,68 @@ impl App {
         blocks.iter().find(takes).map(|b| b.def.kind)
     }
 
+    /// Whether a level can place a tag of `group`, as an object or as
+    /// plants.
+    pub(super) fn places_group(&self, group: FourCC) -> bool {
+        group == DECR || self.placing_block(group).is_some()
+    }
+
+    /// Whether the level is saved in a package: neither a map file of its
+    /// own nor a map package's.
+    pub(crate) fn kept_in_package(&self) -> bool {
+        self.level_goes_to_package() && self.saved_path().is_none() && self.session.package_dir().is_none()
+    }
+
+    /// Why nothing of another map can be placed on the open level.
+    pub fn bring_refusal(&self) -> Option<String> {
+        if !self.kept_in_package() {
+            return Some("another map's things come in through a package, and this map is saved as a file of its own".into());
+        }
+        let why = self.level_file.unread.as_ref()?;
+        Some(format!("the level saved in its package did not open ({why}), so what comes in could not be saved with it"))
+    }
+
+    /// The tag `asset` names, of the open map or one to come.
+    pub(crate) fn placing_tag(&self, asset: &str) -> Result<TagId, String> {
+        asset_tag(&self.tags, asset).map(|t| t.id).or_else(|why| self.coming_tag(asset).ok_or(why))
+    }
+
+    /// The tag to come that `asset` names.
+    pub(crate) fn coming_tag(&self, asset: &str) -> Option<TagId> {
+        let key = key_of(asset)?;
+        self.place_bring.coming.iter().find(|(_, c)| same(&c.key, &key)).map(|(id, _)| *id)
+    }
+
+    /// The tags the level has from other maps.
+    pub fn brought(&self) -> impl Iterator<Item = &Coming> {
+        self.place_bring.coming.values()
+    }
+
+    /// How much floor `item` takes. The model of a tag to come is not read
+    /// before it is in a map: the disc's catalogue knows its size, where
+    /// there is one.
+    pub(crate) fn thing_radius(&self, item: &Item) -> f32 {
+        let listed = || Some(self.session.scenario()?.block(item.block).palette.get(item.palette?)?.id);
+        let coming = item.tag.or_else(listed).and_then(|id| self.place_bring.coming.get(&id));
+        coming.map_or_else(|| self.desk().brush_radius(item), |c| self.catalogue_radius(&c.key))
+    }
+
+    /// How much floor `key` takes by the catalogue, 0 when it does not say.
+    pub(crate) fn catalogue_radius(&self, key: &TagKey) -> f32 {
+        let entry = self.palettes.known().and_then(|c| c.get(&format!("tag:{}", key_text(key))));
+        entry.map_or(0.0, level_palettes::Entry::footprint)
+    }
+
     /// A take of each of `keys` into the open level, counted. Nothing is
     /// written.
     pub fn takes_preview(&mut self, keys: &[TagKey]) -> Result<Vec<Preview>, String> {
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        let pkg = self.patch_package(None);
+        if let Some(why) = self.bring_refusal() {
+            return Err(why);
+        }
+        let pkg = self.level_file.package.clone().unwrap_or_else(|| self.patch_package(None));
         let maps = self.bring_default_maps()?;
         keys.iter()
             .map(|key| {
@@ -125,12 +150,17 @@ impl App {
             .collect()
     }
 
-    /// Write every one of `previews` as one change of their package, or none.
-    /// A take the package has already is not written twice. `None` when it
-    /// had them all.
-    pub fn takes_write(&mut self, previews: &[Preview], name: &str) -> Result<Option<ChangeRef>, String> {
-        let pkg = previews.first().ok_or("nothing to bring")?.package.clone();
+    /// Name each of `previews` on the open level, to place at once: its ids,
+    /// in order. All of them, or none when one cannot come.
+    pub fn bring_in(&mut self, previews: &[Preview]) -> Result<Vec<TagId>, String> {
+        if previews.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let Some(why) = self.bring_refusal() {
+            return Err(why);
+        }
         let root = self.tags_root();
+        let mut take = Vec::new();
         for p in previews {
             let problems = p.problems();
             if !problems.is_empty() {
@@ -139,161 +169,132 @@ impl App {
             if let Some(why) = p.donor.as_ref().and_then(|d| d.stale(&root)) {
                 return Err(why);
             }
+            let from = p.patch.take.as_ref().ok_or("a bring is a take")?.from.clone();
+            take.push(Coming { key: p.patch.key()?, from });
         }
-        let mut list = self.patches_read(&pkg)?;
-        let had = list.len();
-        for p in previews {
-            let same = |h: &Patch| h.on && h.take.is_some() && h.tag == p.patch.tag && h.maps == p.patch.maps;
-            if !list.iter().any(same) {
-                let id = patches::next_id(&list);
-                list.push(Patch { id, ..p.patch.clone() });
+        take.into_iter().map(|c| self.expect(c)).collect()
+    }
+
+    /// The thing `asset` names, brought in from the map that has it.
+    pub(crate) fn bring_named(&mut self, asset: &str) -> Result<TagId, String> {
+        let why = match self.placing_tag(asset) {
+            Ok(id) => return Ok(id),
+            Err(why) => why,
+        };
+        let (key, _) = self.foreign_tag(asset).ok_or(why)?;
+        if !self.places_group(key.group) {
+            return Err(format!("{} is not something a level places", leaf(&key.path)));
+        }
+        let previews = self.takes_preview(&[key])?;
+        self.bring_in(&previews)?.first().copied().ok_or_else(|| format!("{asset} did not come in"))
+    }
+
+    /// Whether a drop of `asset` on the viewport places it from another map.
+    pub(super) fn brings_placed(&self, asset: &str) -> bool {
+        self.bring_refusal().is_none()
+            && self.foreign_tag(asset).is_some_and(|(key, _)| self.placing_block(key.group).is_some())
+    }
+
+    /// Put the thing `asset` names, which another map holds, on the open
+    /// level at `at`, as one undo step. What it did, for the status bar.
+    pub(super) fn drop_brought(&mut self, asset: &str, at: Vec3) -> Result<String, String> {
+        let id = self.bring_named(asset)?;
+        let item = self.brush_item(id)?;
+        let point = Point { at, ypr: [0.0; 3], scale: 1.0, normal: [0.0, 0.0, 1.0] };
+        self.brush_commit(&[item], &[point], &[0])?;
+        let from = self.place_bring.coming.get(&id).map(|c| format!(" from {}", c.from)).unwrap_or_default();
+        let name = asset.rsplit(['\\', '/']).next().unwrap_or(asset);
+        Ok(format!("placed {name}{from}: Save puts it in the level's package"))
+    }
+
+    fn expect(&mut self, coming: Coming) -> Result<TagId, String> {
+        let id = self.session.expect_tag(coming.key.group, &coming.key.path).map_err(|e| e.to_string())?;
+        if self.session.scenario().is_some_and(|s| s.is_expected(id)) {
+            self.place_bring.coming.insert(id, coming);
+        }
+        Ok(id)
+    }
+
+    /// Name the tags the enabled packages take for `map`, which is open and
+    /// does not hold them, so its level can place them.
+    pub(super) fn expect_package_takes(&mut self, map: &str) {
+        for package in self.stack_packages() {
+            // A list that does not read is named by the packages list.
+            for p in self.patches_read(&package).unwrap_or_default() {
+                let Some(take) = p.take.as_ref().filter(|_| p.on && p.maps.takes(map)) else { continue };
+                let Some(key) = p.key().ok().filter(|k| self.places_group(k.group)) else { continue };
+                if self.expect(Coming { key, from: take.from.clone() }).is_err() {
+                    return;
+                }
             }
         }
-        if list.len() == had {
+    }
+
+    /// The level opened: none of the last one's tags are this one's.
+    pub(super) fn forget_brought(&mut self) {
+        self.place_bring = PlaceBring::default();
+    }
+
+    /// The tags to come the level names: in a palette, or as plants.
+    fn brought_used(&self) -> Vec<&Coming> {
+        let Some(s) = self.session.scenario() else { return Vec::new() };
+        let plants = self.session.plants();
+        let used = |(id, c): &(&TagId, &Coming)| {
+            let set = key_text(&c.key);
+            s.blocks.iter().any(|b| b.palette.iter().any(|t| t.id == **id))
+                || plants.is_some_and(|p| p.0.iter().any(|r| r.set.eq_ignore_ascii_case(&set) && !r.plants.is_empty()))
+        };
+        self.place_bring.coming.iter().filter(used).map(|(_, c)| c).collect()
+    }
+
+    /// Save the takes of what the level places from other maps in its
+    /// package, else in `target`, as one change: before the level, which
+    /// names them. What it did, or nothing.
+    pub(super) fn save_brought(&mut self, target: &str) -> Result<Option<String>, String> {
+        if self.level_file.unread.is_some() {
+            // The level in the package may place what this one does not show.
             return Ok(None);
         }
-        let note = Note { name: Some(name.to_owned()), ..Note::default() };
-        self.patches_write_recorded(&pkg, &list, note, Vec::new()).map(|(_, change)| change)
-    }
-
-    /// The strokes that wait for the open level.
-    pub fn waiting(&self) -> Vec<&Waiting> {
-        let map = self.loaded_map();
-        self.place_bring.waiting.now().iter().filter(|w| Some(w.map.as_str()) == map).collect()
-    }
-
-    /// The tag a thing of the open level places, `<group>:<path>`.
-    pub(super) fn thing_tag(&self, thing: &Thing) -> Result<String, String> {
-        let item = match thing {
-            Thing::Foreign(key) => return Ok(key_text(key)),
-            Thing::Here(item) if item.like.is_some() => {
-                return Err("a copy of an entry cannot wait for the level to be opened again: place it by itself".into());
-            }
-            Thing::Here(item) => item,
+        let map = self.session.map_name().ok_or("no map is open")?.to_owned();
+        let used: Vec<Coming> = self.brought_used().into_iter().cloned().collect();
+        let pkg = self.level_file.package.clone().unwrap_or_else(|| target.to_owned());
+        let list = self.patches_read(&pkg)?;
+        let gives = |p: &Patch, key: &TagKey| {
+            p.on && p.take.is_some() && p.maps.takes(&map) && p.key().is_ok_and(|k| same(&k, key))
         };
-        self.desk()
-            .item_tag(item)
-            .ok_or_else(|| format!("{}'s palette item names no tag of the open level", item.block.name()))
-    }
-
-    /// Bring what `made` needs from other maps as one change (`previews`),
-    /// and keep its points until the level holds the tags.
-    pub fn stroke_wait(&mut self, things: &[Thing], made: &Scatter, previews: &[Preview]) -> Result<Waiting, String> {
-        if made.points.is_empty() {
-            return Err("no points to place: draw or pick an area with ground in it".into());
-        }
-        let map = self.loaded_map().ok_or("no level is open")?.to_owned();
-        let tags = things.iter().map(|t| self.thing_tag(t)).collect::<Result<Vec<_>, _>>()?;
-        let brought: Vec<String> = things
-            .iter()
-            .filter_map(|t| match t {
-                Thing::Foreign(key) => Some(key_text(key)),
-                Thing::Here(_) => None,
-            })
+        let elsewhere: Vec<Patch> = self
+            .stack_packages()
+            .into_iter()
+            .filter(|other| *other != pkg)
+            .flat_map(|other| self.patches_read(&other).unwrap_or_default())
             .collect();
-        let points = made
-            .points
-            .iter()
-            .zip(&made.pieces)
-            .map(|(p, tag)| Stood { tag: *tag, at: p.at, ypr: p.ypr, scale: p.scale, normal: p.normal })
-            .collect();
-        let package = previews.first().ok_or("nothing to bring")?.package.clone();
-        let change = self.takes_write(previews, &format!("Brought {} for a stroke in {map}", brought.join(", ")))?;
-        let changes = change.map(|c| c.id).into_iter().collect();
-        let mut stroke = Waiting { id: String::new(), map, package, changes, tags, brought, points };
-        let kept = self.place_bring.waiting.change(|list| {
-            stroke.id = (1..)
-                .map(|n| format!("stroke-{n}"))
-                .find(|id| list.iter().all(|w| w.map != stroke.map || w.id != *id))
-                .unwrap_or_default();
-            list.push(stroke.clone());
-        });
-        if let Err(e) = kept {
-            // Nothing is half done: the takes go back out.
-            let back = stroke.changes.iter().try_for_each(|c| self.change_revert(&stroke.package, c).map(drop));
-            let left = back.err().map(|why| format!("; its tags stay in {}: {why}", stroke.package)).unwrap_or_default();
-            return Err(format!("the stroke was not kept: {e}{left}"));
-        }
-        self.palette_placed(&stroke.tags);
-        Ok(stroke)
-    }
-
-    /// Place the strokes that wait for the open level (only `id`, when one is
-    /// named), each as one undo step. One whose tags the level still lacks
-    /// waits on, and says which.
-    pub fn settle(&mut self, id: Option<&str>) -> Result<Vec<Settled>, String> {
-        self.sync_tags();
-        let strokes: Vec<Waiting> =
-            self.waiting().into_iter().filter(|w| id.is_none_or(|id| w.id == id)).cloned().collect();
-        if let (Some(id), true) = (id, strokes.is_empty()) {
-            return Err(format!("no stroke {id} waits for the open level"));
-        }
-        let mut out = Vec::new();
-        for w in strokes {
-            let placed = self.settle_one(&w);
-            if placed.is_ok() {
-                self.place_bring
-                    .waiting
-                    .change(|list| list.retain(|x| (&x.map, &x.id) != (&w.map, &w.id)))
-                    .map_err(|e| format!("{} is placed, but is still listed as waiting: {e}", w.id))?;
+        // Its own takes of things that are gone go.
+        let ours = |p: &Patch| {
+            p.label.as_deref() == Some(LABEL) && p.take.is_some() && matches!(&p.maps, Maps::Names(n) if *n == [map.clone()])
+        };
+        let mut next: Vec<Patch> =
+            list.iter().filter(|p| !ours(p) || used.iter().any(|c| gives(p, &c.key))).cloned().collect();
+        let gone = list.len() - next.len();
+        let mut came = Vec::new();
+        for c in &used {
+            if next.iter().chain(&elsewhere).any(|p| gives(p, &c.key)) {
+                continue;
             }
-            out.push((w.id, placed));
+            let id = patches::next_id(&next);
+            let take = Patch::take(&id, &key_text(&c.key), &c.from, None, Maps::Names(vec![map.clone()]))?;
+            next.push(Patch { label: Some(LABEL.to_owned()), ..take });
+            came.push(leaf(&c.key.path).to_owned());
         }
-        Ok(out)
-    }
-
-    fn settle_one(&mut self, w: &Waiting) -> Result<Vec<(BlockKind, usize)>, String> {
-        let mut items = Vec::new();
-        let mut lacks = Vec::new();
-        for tag in &w.tags {
-            match asset_tag(&self.tags, tag).map(|t| t.id) {
-                Ok(id) => items.push(self.brush_item(id)?),
-                Err(_) => lacks.push(tag.as_str()),
-            }
+        if came.is_empty() && gone == 0 {
+            return Ok(None);
         }
-        if !lacks.is_empty() {
-            return Err(format!(
-                "the level does not hold {} yet: open it again with {} on",
-                lacks.join(", "),
-                w.package
-            ));
-        }
-        let points: Vec<Point> =
-            w.points.iter().map(|p| Point { at: p.at, ypr: p.ypr, scale: p.scale, normal: p.normal }).collect();
-        let which: Vec<usize> = w.points.iter().map(|p| p.tag).collect();
-        self.brush_commit(&items, &points, &which)
-    }
-
-    /// Forget stroke `id` of the open level and take what it brought back
-    /// out of the package. What another waiting stroke needs stays, and goes
-    /// with that one.
-    pub fn unbring(&mut self, id: &str) -> Result<Waiting, String> {
-        let strokes = self.waiting();
-        let gone = strokes
-            .iter()
-            .find(|w| w.id == id)
-            .map(|w| (*w).clone())
-            .ok_or_else(|| format!("no stroke {id} waits for the open level"))?;
-        let heir = strokes
-            .iter()
-            .find(|w| w.id != id && w.package == gone.package && w.brought.iter().any(|t| gone.brought.contains(t)))
-            .map(|w| w.id.clone());
-        if heir.is_none() {
-            // The newest first: a revert is refused over a later change.
-            for change in gone.changes.iter().rev() {
-                self.change_revert(&gone.package, change)?;
-            }
-        }
-        self.place_bring
-            .waiting
-            .change(|list| {
-                list.retain(|x| (&x.map, x.id.as_str()) != (&gone.map, id));
-                let next = list.iter_mut().find(|w| w.map == gone.map && Some(&w.id) == heir.as_ref());
-                if let Some(next) = next {
-                    next.changes.splice(0..0, gone.changes.iter().cloned());
-                }
-            })
-            .map_err(|e| format!("the strokes that wait were not written: {e}"))?;
-        Ok(gone)
+        let said = match (came.len(), gone) {
+            (0, n) => format!("took {n} of other maps' things out of {pkg}: {map} places them no more"),
+            (_, 0) => format!("{map} takes {} into {pkg}", came.join(", ")),
+            (_, n) => format!("{map} takes {} into {pkg}, and {n} it places no more are out", came.join(", ")),
+        };
+        let note = Note { name: Some(said.clone()), ..Note::default() };
+        self.patches_write_recorded(&pkg, &next, note, Vec::new())?;
+        Ok(Some(said))
     }
 }

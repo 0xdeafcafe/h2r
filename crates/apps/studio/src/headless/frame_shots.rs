@@ -74,7 +74,6 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     assert!(rect(h, "status-row").is_some(), "{name}: no status bar");
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
-    found.extend(crate::ui::controls::check_chips(&h.chips));
     // No text of the World's overlay over another, or off its picture, and
     // no empty kind listed while Show empty kinds is off.
     found.extend(crate::ui::controls::check_overlay(&h.overlay, world(h)));
@@ -417,14 +416,11 @@ fn the_frame_screens_render_with_one_shape() {
     // An Engine page draws its own page, not the bench (9cb94ebf53).
     assert!(rect(&h, "page-body-session").is_some());
 
-    // The Changes pane, at Here on the level: the edits waiting for the
-    // game take it whole; the generation pane stands beside them only
-    // while an image is picked.
+    // The Changes pane, at Here on the level.
     app.frame.chain.restore(None);
     app.frame.drawer = Some(Drawer::Patches);
-    assert!(app.image_panel.slot.is_none());
     shot(&mut h, &mut app, &dir, "9-jobs-drawer");
-    assert!(rect(&h, "drawer-generate").is_none());
+    assert!(rect(&h, "pane-window-patches").is_some());
 
     // The Face lens (inspect.md, "A face"): a pick's face explained from an
     // invented level, its seam finding, the other hit as a rail row, and the
@@ -476,29 +472,29 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     // the ids are the panel's own, so any window will do.
     let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.contains(id));
     let kinds: [(BlockKind, &str, &[&str]); 5] = [
-        (NetgameFlags, "flag", &["position-0", "facing-dial", "flag-type", "###team", "identifier-int", "props-group", "props-next-free"]),
-        (StartingLocations, "spawn", &["position-0", "facing-dial", "###team"]),
-        (Weapons, "weapon", &["position-0", "rotation-0", "palette index-palette", "scale-scale"]),
-        (Scenery, "scenery", &["position-0", "rotation-0", "palette index-palette"]),
-        (NetgameEquipment, "item", &["position-0", "orientation-0", "item-tag"]),
+        (NetgameFlags, "flag", &["placed-position-0", "placed-facing", "placed-type", "placed-team", "placed-identifier", "placed-group", "placed-free"]),
+        (StartingLocations, "spawn", &["placed-position-0", "placed-facing", "placed-team"]),
+        (Weapons, "weapon", &["placed-position-0", "placed-rotation-0", "placed-palette-index", "placed-scale"]),
+        (Scenery, "scenery", &["placed-position-0", "placed-rotation-0", "placed-palette-index"]),
+        (NetgameEquipment, "item", &["placed-position-0", "placed-orientation-0", "placed-item"]),
     ];
     for (kind, name, rows) in kinds {
         app.dispatch(Action::Select(Some((kind, 0))));
         shot(&mut h, &mut app, &dir, &format!("11-properties-{name}"));
-        for id in ["props-frame", "props-copy", "props-previous"] {
+        for id in ["placed-go", "placed-delete", "placed-previous"] {
             assert!(has(&h, id), "{name}: the header draws {id}");
         }
-        for id in rows.iter().copied().chain(["props-ground", "props-face"]) {
+        for id in rows.iter().copied().chain(["placed-drop", "placed-face"]) {
             assert!(has(&h, id), "{name}: no {id} among {:?}", h.scene.items.iter().map(|i| &i.label).collect::<Vec<_>>());
         }
     }
 
-    // Two weapons: the fields they share, Mixed where they differ, and no
+    // Two weapons: the fields they share, "differ" where they do, and no
     // previous or next of one kind.
     app.dispatch(Action::SelectMany(vec![(Weapons, 0), (Weapons, 1)]));
     shot(&mut h, &mut app, &dir, "11-properties-two-weapons");
-    assert!(has(&h, "position-0") && has(&h, "props-copy"));
-    assert!(!has(&h, "props-previous"), "a multi-selection has no previous");
+    assert!(has(&h, "placed-position-0") && has(&h, "placed-go"));
+    assert!(!has(&h, "placed-previous"), "a multi-selection has no previous");
 
     // A moved flag: its reset mark puts the map's value back, one click.
     app.dispatch(Action::Select(Some((NetgameFlags, 0))));
@@ -507,7 +503,7 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     app.dispatch(Action::MovePlacement { block: NetgameFlags, index: 0, position: [9.0, 9.0, 9.0], ypr: None });
     shot(&mut h, &mut app, &dir, "11-properties-flag-moved");
     assert_ne!(position(&app), shipped);
-    h.step(&mut app, &Step::Click("##position-reset".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##placed-position-mark".into(), Button::Left)).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert_eq!(position(&app), shipped, "the reset mark puts the shipped position back");
     drop(turn);
@@ -1661,7 +1657,7 @@ mod fake_rush {
 
 /// The one bar (docs/apps/studio/studio-chat.md, "One bar"): the command
 /// bar with a command that matches, with a sentence nothing matches (the
-/// Ask row first), while it sends, and the Agent panel with the reply and
+/// Ask row first), while it sends, and the Chat with the reply and
 /// the bar as its input; at 1440 by 900, 900 and 720 wide; signed out, a
 /// failed send and a long message. Rush is a fake: nothing reaches a real
 /// session. The PNGs go to `<temp>/studio-one-bar-shots/`.
@@ -1719,7 +1715,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
     let has = |h: &Headless, label: &str| h.scene.items.iter().any(|i| i.label.contains(label));
     let state = |app: &App| app.chat_sent.as_ref().map(|s| s.state.clone());
 
-    // No session yet: the Agent panel's start, with the bar as its input.
+    // No session yet: the Chat's start, with the bar as its input.
     h.studio.open_chat();
     settle(&mut h, &mut app);
     shot(&mut h, &mut app, &dir, "00-no-session-panel-1440");
@@ -1744,7 +1740,7 @@ fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
         h.frames(&mut app, 3).unwrap();
         shot(&mut h, &mut app, &dir, &format!("03-sending-{tag}"));
         assert!(bar_open(&h), "the bar stays while it sends");
-        // Rush takes it: the bar closes on the Agent panel and its reply.
+        // Rush takes it: the bar closes on the Chat and its reply.
         fake.send.store(OK, Ordering::SeqCst);
         until(&mut h, &mut app, "the send ends", &|a| state(a) == Some(SendState::Sent));
         settle(&mut h, &mut app);

@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use agent::hot::patches::{self, Patch};
+use blockout_build::ground::{PREFIX, TILE};
 use native_render::bodies::{Body, BodyModel, InstanceGroup, SectionVisibility, Set};
 use native_render::level_world::sky_view::Occluders;
 use native_render::model_gpu::Lighting;
@@ -26,6 +27,15 @@ mod shore;
 /// World units a material's base map repeats over: the structure's and the
 /// live instances' tile, so a patch's ground lines up with them.
 pub const UNITS_PER_REPEAT: f32 = instance_models::UNITS_PER_REPEAT;
+
+/// The world units every material of `all` repeats over. One number serves
+/// all of a set's materials. As soon as one is a level's own ground it is that
+/// ground's square ([`TILE`]), in which each picture has the size it has on
+/// its level; any other material is repeated to fill one ([`Meshes::sized`]).
+fn units_per_repeat(all: &[Patch]) -> f32 {
+    let ground = all.iter().flat_map(|p| &p.materials).any(|m| m.starts_with(PREFIX));
+    if ground { TILE } else { UNITS_PER_REPEAT }
+}
 
 /// A patch at `reveal` 0 is lowered by its own height range plus this, in
 /// world units.
@@ -65,17 +75,17 @@ fn normal(g: &Grid, adjacent: &[Option<&Grid>; 4], c: usize, r: usize) -> [f32; 
 #[cfg(test)]
 pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
     mesh_with_edges(p, &p.grid.section(), &[None; 4], &blend::weights(p, &HashMap::new()),
-        material_of(p.materials.first().map_or("dev", String::as_str)))
+        material_of(p.materials.first().map_or("dev", String::as_str)), UNITS_PER_REPEAT)
 }
 
-fn mesh_with_edges(p: &Patch, source: &Section, adjacent: &[Option<&Grid>; 4], paint: &[[u8; 4]], material: u16) -> ModelInput {
+fn mesh_with_edges(p: &Patch, source: &Section, adjacent: &[Option<&Grid>; 4], paint: &[[u8; 4]], material: u16, repeat: f32) -> ModelInput {
     let g = &p.grid;
     let mut section = ModelSectionInput::default();
     for r in 0..SAMPLES {
         for c in 0..SAMPLES {
             let at = source.positions()[r * SAMPLES + c];
             section.positions.push(at);
-            section.uvs.push([at[0] / UNITS_PER_REPEAT, -at[1] / UNITS_PER_REPEAT]);
+            section.uvs.push([at[0] / repeat, -at[1] / repeat]);
             section.normals.push(normal(g, adjacent, c, r));
         }
     }
@@ -218,15 +228,44 @@ pub struct Meshes {
     at: Option<(u64, u64)>,
     materials: Vec<String>,
     entries: Vec<Entry>,
+    /// [`units_per_repeat`] of the patches, 0 before there are any.
+    repeat: f32,
+    /// Materials repeated to fill a tile, with the picture each was made of.
+    filled: HashMap<String, (Image, Image)>,
 }
 
 impl Meshes {
+    /// `name`'s picture for a set that repeats every [`TILE`] units.
+    fn sized(&mut self, name: &str, picture: Image) -> Image {
+        if name.starts_with(PREFIX) {
+            return picture;
+        }
+        if let Some((of, filled)) = self.filled.get(name)
+            && std::ptr::eq(&**of, &*picture)
+        {
+            return filled.clone();
+        }
+        let Some(filled) = crate::ground_tile::filled(&picture, instance_draw::repeat_of(name)) else { return picture };
+        self.filled.insert(name.to_owned(), (picture, filled.clone()));
+        filled
+    }
+
     /// Compare each patch once per committed generation or texture change.
     /// Draw order is independent of the order in which sections reached the device.
     pub fn refresh(&mut self, mesh_rev: u64, loads: u64, all: &[Patch], image_of: &dyn Fn(&str) -> Option<Image>) -> bool {
         if self.at == Some((mesh_rev, loads)) { return false; }
         let materials = palette(std::mem::take(&mut self.materials), all);
-        let images: Vec<_> = materials.iter().map(|m| if m.is_empty() { None } else { image_of(m) }).collect();
+        let repeat = units_per_repeat(all);
+        let mut images: Vec<_> = materials.iter().map(|m| if m.is_empty() { None } else { image_of(m) }).collect();
+        if repeat == TILE {
+            for (name, image) in materials.iter().zip(&mut images) {
+                *image = image.take().map(|i| self.sized(name, i));
+            }
+        }
+        // Every mesh holds its texture coordinates at the set's repeat.
+        if repeat != std::mem::replace(&mut self.repeat, repeat) {
+            self.entries.clear();
+        }
         let mut old: HashMap<_, _> = self.entries.drain(..).map(|e| (e.patch.id.clone(), e)).collect();
         let mut entries = Vec::new();
         let by_at: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p)).collect();
@@ -275,8 +314,8 @@ impl Meshes {
                     .chain(p.materials.is_empty().then_some("dev")).map(|name| {
                     materials.iter().position(|m| m == name).expect("patch palette") as u16
                 }).collect();
-                let mut input = mesh_with_edges(p, &source, &adjacent, &paint, terrain_layers[0]);
-                let (skirt, occluders) = shore::append(p, exposed, &mut input.sections[0]);
+                let mut input = mesh_with_edges(p, &source, &adjacent, &paint, terrain_layers[0], repeat);
+                let (skirt, occluders) = shore::append(p, exposed, &mut input.sections[0], repeat);
                 let mut model = Model::build(&input);
                 let mut bounds = Aabb { min, max };
                 if !skirt.is_empty() {
@@ -334,7 +373,7 @@ impl Meshes {
             sections,
             set,
             lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
-            terrain_frequency: Some(1.0 / UNITS_PER_REPEAT),
+            terrain_frequency: Some(1.0 / if self.repeat > 0.0 { self.repeat } else { UNITS_PER_REPEAT }),
             built: None,
             lights: Vec::new(),
             lamp: None,
@@ -632,6 +671,29 @@ mod tests {
         assert_eq!(loaded.bases.len(), 1);
         assert!(m.refresh(2, 3, &all, &picture));
         assert!(Arc::ptr_eq(&loaded, &m.entries[0].model));
+    }
+
+    #[test]
+    fn a_level_s_ground_is_laid_a_tile_at_a_time_and_the_rest_fills_one() {
+        let mut p = flat();
+        p.materials = vec!["ground/coagulation_grass".into(), "starter/forerunner_floor".into()];
+        let image = Image::solid([0x42; 4]);
+        let mut m = Meshes::default();
+        m.refresh(1, 0, std::slice::from_ref(&p), &|_| Some(image.clone()));
+        let uv = |m: &Meshes| m.entries[0].model.model.vertices[usize::from(vertex(1, 0))].uv;
+        assert_eq!(uv(&m)[0], CELL / TILE);
+        assert_eq!(m.group(1, std::slice::from_ref(&p), [0., 0., 1.], 0).0.terrain_frequency, Some(1.0 / TILE));
+        let bases = |m: &Meshes| m.entries[0].model.bases.clone();
+        assert!(std::ptr::eq(&*bases(&m)[0].1, &*image), "it is a tile already");
+        assert!(!std::ptr::eq(&*bases(&m)[1].1, &*image));
+        // The same pictures again are the same model, and ground of no level
+        // goes back to the structure's own repeat.
+        let first = m.entries[0].model.clone();
+        m.refresh(2, 1, std::slice::from_ref(&p), &|_| Some(image.clone()));
+        assert!(Arc::ptr_eq(&first, &m.entries[0].model));
+        p.materials.remove(0);
+        m.refresh(3, 1, std::slice::from_ref(&p), &|_| Some(image.clone()));
+        assert_eq!(uv(&m)[0], CELL / UNITS_PER_REPEAT);
     }
 
     #[test]

@@ -97,7 +97,7 @@ fn problems_leaves_six_rows_below_the_properties_heading() {
         if !matches!(pane, Ok((r, _)) if r[3] - r[1] >= min) {
             found.0.push(format!("Properties needs at least {min} pt"));
         }
-        for target in ["win:pane-world-level", "##find-in-level", "props-copy"] {
+        for target in ["win:pane-world-level", "##find-in-level", "placed-go"] {
             if h.scene.find(target).is_err() {
                 found.0.push(format!("missing {target}"));
             }
@@ -137,19 +137,19 @@ fn transform_keeps_each_axis_clear_of_its_number() {
             }
         }
         snap(h, &mut app, found, "transform-axes");
-        for (field, order) in [("position", [0, 1, 2]), ("rotation", [2, 1, 0])] {
+        for (field, order) in [("position", [0, 1, 2]), ("rotation", [0, 1, 2])] {
             let mut last: Option<[f32; 4]> = None;
             for k in order {
-                let id = format!("##{field}-{k}");
+                let id = format!("##placed-{field}-{k}");
                 let Ok((r, _)) = h.scene.find(&id) else {
                     found.0.push(format!("missing {id}"));
                     continue;
                 };
                 let r = [r[0], r[1], r[2], r[3]];
                 if let Some([_, top, end, _]) = last
-                    && top == r[1] && r[0] - end < 18.0
+                    && top == r[1] && r[0] - end < crate::ui::kit::tokens::space::ICON
                 {
-                    found.0.push(format!("{id} has no axis gutter"));
+                    found.0.push(format!("{id} stands against the one before it"));
                 }
                 last = Some(r);
             }

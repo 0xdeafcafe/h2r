@@ -339,11 +339,6 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
-        // A stroke that waits, to take back (api/tests/place_bring_tests.rs).
-        m::PLACE_UNBRING => {
-            app.set_loaded_map("example");
-            app.place_bring.wait_for_test("stroke-1", "example");
-        }
         // A folder with every map in it, as far as its names go.
         m::PALETTES_READ => palettes_tests::disc(t),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
@@ -2426,6 +2421,9 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_PREVIEW
                         | m::GAME_AUDIO
                         | m::GAME_RESULT
+                        // A tag is tried in a game (play/try_it/tests.rs has one).
+                        | m::PREVIEW_TRY
+                        | m::PREVIEW_DO
                         // Live tag edits go to a paired game (api/tune/tests.rs pairs one).
                         | m::TUNE_PLAN
                         | m::TUNE_APPLY

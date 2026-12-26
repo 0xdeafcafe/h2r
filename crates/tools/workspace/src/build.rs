@@ -314,6 +314,33 @@ impl Cx<'_> {
         Ok(id)
     }
 
+    /// Add `key` as the map `from` holds it, and what it names that the map
+    /// lacks (`crate::take`). A tag an earlier take brought is there
+    /// already. One this machine cannot read, or the map cannot take, is a
+    /// refusal.
+    pub(crate) fn take(&mut self, key: &TagKey, from: &str) -> Result<(), String> {
+        if self.find(key).is_some() {
+            return Ok(());
+        }
+        let map = self.map;
+        let taken = match self.assets.as_deref_mut() {
+            Some(assets) => assets.take(self.set, key, from, map),
+            None => Err(crate::take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
+        };
+        match taken {
+            Ok(keys) => {
+                for k in keys {
+                    if let Some(id) = self.find(&k) {
+                        self.note_added(&k, id);
+                    }
+                }
+                Ok(())
+            }
+            Err(crate::take::Why::Refused(why)) => Err(self.refuse(why)),
+            Err(crate::take::Why::Broke(why)) => Err(why),
+        }
+    }
+
     /// Note a tag this item added by other means (a bitmap's writer).
     pub fn note_added(&mut self, key: &TagKey, id: TagId) {
         let who = self.who();

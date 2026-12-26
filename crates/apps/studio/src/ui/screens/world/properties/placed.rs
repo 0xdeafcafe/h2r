@@ -1,0 +1,767 @@
+//! The rows of the placements that are selected: the fields they share,
+//! edited together. One that is not as the map came says what it was and
+//! goes back; several that do not agree say so, and a value typed goes to
+//! them all.
+
+use dear_imgui_rs::Ui;
+use forge_doc::games::{self, GameSet};
+use map::TagId;
+use scenario_edit::layout::{FieldDef, FieldType, ITEM_GROUPS, Role};
+use scenario_edit::session::FieldEdit;
+use scenario_edit::{BlockKind, Scenario, TagRef, Value};
+
+use super::{Steps, area, shown};
+use crate::app::props as said;
+use crate::app::{Action, App, Doc, tag_api};
+use crate::play::Apply;
+use crate::play::issues::Kind;
+use crate::play::live_object;
+use crate::play::pair::Request;
+use crate::theme;
+use crate::ui::inspector::{self, axis_component, degrees, merge_key};
+use crate::ui::kit::button::{self, Button, Flag, Tone, Tool};
+use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown};
+use crate::ui::kit::form::{self, Property};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::fill;
+use crate::ui::screens::world::{land, parts};
+use crate::ui::shell::Cx;
+use crate::ui::tags::class;
+
+/// The fields of the four slots that name a thing's game types.
+const SLOTS: [&str; 4] = ["game type 1", "game type 2", "game type 3", "game type 4"];
+
+/// Which band a field is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    What,
+    Place,
+    Back,
+    More,
+}
+
+fn part(kind: BlockKind, f: &FieldDef) -> Part {
+    match (f.role, f.name) {
+        (Role::Position | Role::Rotation | Role::Facing | Role::Scale, _) => Part::Place,
+        (Role::PaletteIndex, _) | (_, "name index" | "team" | "item") => Part::What,
+        (_, "type" | "identifier" | "flags") if kind == BlockKind::NetgameFlags => Part::What,
+        (_, "respawn time" | "abandon limit" | "respawn mode") => Part::Back,
+        _ if f.ty == FieldType::TagRef => Part::What,
+        _ => Part::More,
+    }
+}
+
+/// What a field is called here, where that is not what its block calls it.
+fn name(kind: BlockKind, f: &FieldDef, flag: Option<i64>) -> String {
+    let own = match (f.role, f.name) {
+        (Role::Rotation, _) => "Turn",
+        (Role::Facing, _) => "Faces",
+        (Role::Scale, _) => "Size",
+        (_, "respawn time") => "Comes back in",
+        (_, "abandon limit") => "Left alone for",
+        (_, "power group") => "Power",
+        (_, "position group") => "Opens with",
+        (_, "volume type") => "Heard in",
+        (_, "light type") => "Shape",
+        (_, "lightmap type") => "Lights",
+        _ => return said::label(kind, f, flag),
+    };
+    own.to_owned()
+}
+
+/// What a field does, for its tooltip.
+fn does(kind: BlockKind, f: &FieldDef, flag: Option<i64>) -> String {
+    let own = match (f.role, f.name) {
+        (Role::Position, _) => "Where it stands, in world units",
+        (Role::Rotation, _) => "How far it rolls, pitches and turns, in degrees",
+        (Role::Facing, _) => "Which way it faces: degrees from X towards Y",
+        (Role::Scale, _) => "How big it is, against how it was made",
+        (_, "respawn time") => "How long after it is taken it comes back. 0 is what its collection says",
+        (_, "abandon limit") => "How long it lies away from its place before it goes back",
+        (_, "power group" | "position group") => "The machine group that works it: one switch can work several things",
+        (_, "name index") => "What the level's scripts call it",
+        (_, "device flags" | "control flags" | "machine flags") => "How it starts, and what can work it",
+        (_, "lightmap type") => "What it lights: what moves, the level's baked light, or both",
+        _ => {
+            // Its last line is where the field is in the file.
+            let help = said::help(kind, f, flag);
+            return help.split_once('\n').map(|(does, _)| does.to_owned()).unwrap_or_else(|| "A setting of this kind of thing, as the level file has it".to_owned());
+        }
+    };
+    own.to_owned()
+}
+
+fn unit(f: &FieldDef) -> &'static str {
+    match said::unit(f) {
+        "s" => "seconds",
+        "wu" => "units",
+        _ if f.name.ends_with("distance") => "units",
+        _ if is_angle(f) => "\u{b0}",
+        other => other,
+    }
+}
+
+/// An angle in radians that no role says is one.
+fn is_angle(f: &FieldDef) -> bool {
+    f.ty == FieldType::F32 && (f.name.ends_with("cone angle") || f.name == "field of view")
+}
+
+fn bits(f: &FieldDef) -> bool {
+    inspector::is_flags(f) || f.name == "light flags"
+}
+
+const fn flag(bit: u32, name: &'static str, does: &'static str) -> Flag<'static> {
+    Flag { bit, name, does }
+}
+
+fn named_bits(f: &FieldDef) -> &'static [Flag<'static>] {
+    const DEVICE: &[Flag<'static>] = &[
+        flag(0, "Starts open", "It is open when the level starts"),
+        flag(1, "Starts off", "It has no power when the level starts"),
+        flag(2, "Changes once", "It opens or shuts one time and stays"),
+        flag(3, "Runs backwards", "Its open and its shut are the other way round"),
+        flag(4, "Not by hand", "Nobody can work it from any side"),
+    ];
+    const CONTROL: &[Flag<'static>] = &[flag(0, "From both sides", "It can be pressed from behind too")];
+    const LIGHT: &[Flag<'static>] =
+        &[flag(0, "Its own shape", "The shape below, not the one its tag has"), flag(2, "Cinematics only", "It is lit only while a scene plays")];
+    match f.name {
+        "device flags" => DEVICE,
+        "control flags" => CONTROL,
+        "light flags" => LIGHT,
+        _ => &[],
+    }
+}
+
+/// What a row asks for once the frame is drawn.
+#[derive(Default)]
+struct Asked {
+    /// A field, its new value and whose undo step it is part of.
+    edits: Vec<(&'static str, FieldEdit, &'static str)>,
+    actions: Vec<Action>,
+    fix: Option<Apply>,
+    say: Option<String>,
+}
+
+struct Sheet<'a> {
+    ui: &'a Ui,
+    app: &'a App,
+    scenario: &'a Scenario,
+    all: &'a [(BlockKind, usize)],
+    kind: BlockKind,
+    index: usize,
+    asked: Asked,
+}
+
+/// The values a field picks from, each with its words.
+type Choices = Vec<(i64, String)>;
+
+impl Sheet<'_> {
+    /// What the map came with, in words, when one of them is not that now.
+    fn was(&self, f: &FieldDef, values: &[Value]) -> Option<String> {
+        let mut first = None;
+        let mut changed = false;
+        for (&(k, i), now) in self.all.iter().zip(values) {
+            let Some(was) = self.scenario.shipped(k, i, f.name) else { continue };
+            changed |= was != *now;
+            first.get_or_insert(was);
+        }
+        let was = first.filter(|_| changed)?;
+        Some(if self.all.len() > 1 { "each its own".to_owned() } else { self.words(f, was) })
+    }
+
+    /// A value as the row says it, and as the mark carries it to another.
+    fn words(&self, f: &FieldDef, v: Value) -> String {
+        match (f.role, v) {
+            (Role::Rotation, Value::Vec3(r)) => {
+                let shown: [f32; 3] = std::array::from_fn(|axis| {
+                    let (k, sign) = axis_component(true, axis);
+                    degrees(sign * r[k])
+                });
+                said::vector_text(shown)
+            }
+            (_, Value::Vec3(p)) => said::vector_text(p),
+            (Role::Facing, Value::Float(x)) => format!("{:.1}", degrees(x)),
+            (Role::Scale, Value::Float(x)) => format!("{}", if x == 0.0 { 1.0 } else { x }),
+            (_, Value::Float(x)) if is_angle(f) => format!("{:.1}", x.to_degrees()),
+            (_, Value::Float(x)) => format!("{x}"),
+            (_, Value::Tag(r)) => self.tag_words(r),
+            (_, Value::Int(x)) if said::is_half_turn(f) => format!("{:.1}", said::half_turn_degrees(x)),
+            (_, Value::Int(x)) => match self.choices(f).into_iter().find(|(v, _)| *v == x) {
+                Some((_, words)) => words,
+                None => x.to_string(),
+            },
+        }
+    }
+
+    /// Words of another row's mark, or typed ones, as a value of `f`.
+    fn read(&self, f: &FieldDef, words: &str) -> Option<Value> {
+        let number = || words.trim().parse::<f32>().ok().filter(|x| x.is_finite());
+        match (f.role, f.ty) {
+            (Role::Rotation, _) => {
+                let shown = said::parse_vector(words)?;
+                let mut v = [0.0; 3];
+                for (axis, x) in shown.into_iter().enumerate() {
+                    let (k, sign) = axis_component(true, axis);
+                    v[k] = sign * x.to_radians();
+                }
+                Some(Value::Vec3(v))
+            }
+            (_, FieldType::Vec3) => said::parse_vector(words).map(Value::Vec3),
+            (Role::Facing, _) => number().map(|x| Value::Float(x.to_radians())),
+            (_, FieldType::F32) if is_angle(f) => number().map(|x| Value::Float(x.to_radians())),
+            (_, FieldType::F32) => number().map(Value::Float),
+            (_, FieldType::TagRef) => self.tags().into_iter().find(|(_, w)| w == words).map(|(r, _)| Value::Tag(r)),
+            _ if said::is_half_turn(f) => number().map(|x| Value::Int(said::half_turn_byte(x))),
+            _ => {
+                let choices = self.choices(f);
+                match choices.iter().find(|(_, w)| w == words) {
+                    Some((v, _)) => Some(Value::Int(*v)),
+                    None if choices.is_empty() => words.trim().parse().ok().map(Value::Int),
+                    None => None,
+                }
+            }
+        }
+    }
+
+    fn tag_words(&self, r: TagRef) -> String {
+        if r.is_none() { "None".to_owned() } else { tag_api::path_name(self.scenario.tag_name(r.id).unwrap_or(""), r.group) }
+    }
+
+    /// What an item can be: every tag of the level that can be put down.
+    /// Two of one name say their class too.
+    fn tags(&self) -> Vec<(TagRef, String)> {
+        let tags = self.scenario.tags.iter().filter(|(_, tag)| ITEM_GROUPS.contains(&tag.group.0));
+        let mut list: Vec<(TagRef, String)> = tags
+            .map(|(&id, tag)| {
+                let r = TagRef { group: tag.group, id };
+                (r, self.tag_words(r))
+            })
+            .collect();
+        list.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.id.0.cmp(&b.0.id.0)));
+        let names: Vec<String> = list.iter().map(|(_, words)| words.clone()).collect();
+        for (n, (r, words)) in list.iter_mut().enumerate() {
+            let twin = |at: Option<usize>| at.and_then(|at| names.get(at)).is_some_and(|other| *other == names[n]);
+            if twin(n.checked_sub(1)) || twin(Some(n + 1)) {
+                words.push_str(&format!(" ({})", crate::app::kinds::group_id(r.group)));
+            }
+        }
+        list
+    }
+
+    /// The names a number of the file stands for. None for a plain one.
+    fn choices(&self, f: &FieldDef) -> Choices {
+        let named = |list: &[&str]| list.iter().enumerate().map(|(n, words)| (n as i64, (*words).to_owned())).collect();
+        let flags = self.kind == BlockKind::NetgameFlags;
+        match f.name {
+            _ if f.role == Role::PaletteIndex => {
+                let palette = &self.scenario.block(self.kind).palette;
+                let none = std::iter::once((-1, "None".to_owned()));
+                none.chain(palette.iter().enumerate().map(|(i, r)| (i as i64, self.tag_words(*r)))).collect()
+            }
+            "team" => said::team_choices(self.kind).into_iter().map(|team| (team, said::team_name(team))).collect(),
+            "type" if flags => said::FLAG_TYPES.map(|ty| (ty, said::flag_type_label(ty))).collect(),
+            "flags" if flags => said::FLAG_RULES.map(|v| (v, said::flag_rules_label(v))).collect(),
+            "power group" | "position group" => {
+                let groups = self.scenario.block(BlockKind::DeviceGroups).len();
+                let none = std::iter::once((-1, "None".to_owned()));
+                none.chain((0..groups).map(|i| (i as i64, parts::called(self.app, BlockKind::DeviceGroups, i).0))).collect()
+            }
+            "volume type" => named(&["A ball", "A cylinder"]),
+            "light type" => named(&["Ball", "Straight beam", "Projected", "Pyramid"]),
+            "lightmap type" => named(&["What its tag says", "Only what moves", "What moves and the level", "Only the level"]),
+            _ => Vec::new(),
+        }
+    }
+
+    fn set(&mut self, f: &'static FieldDef, v: Value) {
+        self.asked.edits.push((f.name, FieldEdit::Set(v), f.name));
+    }
+
+    fn open(&mut self, tag: TagId) {
+        self.asked.actions.push(Action::OpenDoc(Doc::Tag(tag)));
+    }
+
+    fn row(&mut self, f: &'static FieldDef) {
+        let ui = self.ui;
+        let values = self.app.session.selection_values(f.name);
+        let Some(&first) = values.first() else { return };
+        let differ = values.iter().any(|v| *v != first);
+        let flag = (self.kind == BlockKind::NetgameFlags).then(|| self.scenario.get(self.kind, self.index, "type").ok().and_then(Value::as_int)).flatten();
+        let id = format!("placed-{}", f.name.replace(' ', "-"));
+        let (name, help) = (name(self.kind, f, flag), does(self.kind, f, flag));
+        let tip = Tip::new(&name, &help);
+        if f.name == "name index" {
+            let called = |(k, i)| tag_api::placement_name(self.scenario, k, i);
+            let own = called((self.kind, self.index));
+            let words = if self.all.iter().any(|e| called(*e) != own) { DIFFER } else { own.unwrap_or("None") };
+            shown(ui, &id, tip, words);
+            return;
+        }
+        let was = self.was(f, &values);
+        let change = if was.is_some() { Change::Everywhere } else { Change::None };
+        let words = if differ { DIFFER.to_owned() } else { self.words(f, first) };
+        let off = (!f.editable).then_some("Nothing in the game reads a change of it");
+        let note = if differ && bits(f) { DIFFER } else { "" };
+        let row = Property { id: &id, tip, change, was: was.as_deref().unwrap_or_default(), note, value: &words, off, ..Property::default() };
+        let hit = row.show(ui, |w, _| {
+            let _off = theme::off(ui, off);
+            self.field(f, first, &values, &Look { id: &id, tip, words: &words, differ, change, w });
+        });
+        if hit.reset {
+            let key = merge_key(self.all, &format!("reset-{}", f.name));
+            for &(block, index) in self.all {
+                if let Some(value) = self.scenario.shipped(block, index, f.name) {
+                    self.asked.actions.push(Action::SetField { block, index, field: f.name.to_owned(), value, merge: Some(key) });
+                }
+            }
+        } else if let Some(value) = hit.copied.filter(|_| f.editable).and_then(|words| self.read(f, &words)) {
+            self.set(f, value);
+        }
+        self.problems(f);
+    }
+
+    /// What the running game says is wrong with the field.
+    fn problems(&mut self, f: &FieldDef) {
+        let ui = self.ui;
+        for &(k, i) in self.all {
+            for issue in inspector::issues(self.app).placement_field(k, i, f.name) {
+                if !matches!(issue.kind, Kind::Refused | Kind::Mismatch) {
+                    continue;
+                }
+                parts::lines(ui, Icon::Warning, t::WARN, &issue.text);
+                let Some(at) = issue.at.filter(|_| issue.kind == Kind::Mismatch) else { continue };
+                land::acts(ui, |w| {
+                    let half = halves(w, 2);
+                    if Button::new(&format!("take-{at:x}"), "Take the game's", "Keeps the value the game has now").width(half).show(ui) {
+                        self.asked.fix = Some(Apply::Take(at));
+                    }
+                    ui.same_line_with_spacing(0.0, space::WORD);
+                    if Button::new(&format!("overwrite-{at:x}"), "Send it again", "Writes this value over the game's").width(half).show(ui) {
+                        self.asked.fix = Some(Apply::Overwrite(at));
+                    }
+                });
+            }
+        }
+    }
+
+    fn field(&mut self, f: &'static FieldDef, first: Value, values: &[Value], look: &Look<'_>) {
+        let ui = self.ui;
+        let number = |step: f32, decimals: usize| Number::new(look.id, look.tip, look.w).step(step, decimals).unit(unit(f)).change(look.change).differs(look.differ);
+        match (f.role, first) {
+            (_, Value::Vec3(v)) => self.axes(f, v, values, look),
+            (_, Value::Tag(r)) => {
+                let tags = self.tags();
+                let words: Vec<&str> = std::iter::once("None").chain(tags.iter().map(|(_, words)| words.as_str())).collect();
+                let on = if r.is_none() { Some(0) } else { tags.iter().position(|(o, _)| *o == r).map(|n| n + 1) };
+                if let Some(n) = self.reference(look, class::icon(r.group), &words, on, Some(r)) {
+                    let to = n.checked_sub(1).map_or(TagRef::NONE, |n| tags[n].0);
+                    self.set(f, Value::Tag(to));
+                }
+            }
+            (Role::PaletteIndex, Value::Int(x)) => {
+                let choices = self.choices(f);
+                let words: Vec<&str> = choices.iter().map(|(_, words)| words.as_str()).collect();
+                let on = choices.iter().position(|(v, _)| *v == x);
+                let palette = &self.scenario.block(self.kind).palette;
+                let tag = usize::try_from(x).ok().and_then(|i| palette.get(i)).copied();
+                let icon = tag.or(palette.first().copied()).map_or(Icon::Crate, |r| class::icon(r.group));
+                if let Some(n) = self.reference(look, icon, &words, on, tag) {
+                    self.set(f, Value::Int(choices[n].0));
+                }
+            }
+            (Role::Facing, Value::Float(x)) => {
+                let mut to = degrees(x);
+                if number(0.5, 1).show(ui, &mut to) {
+                    self.set(f, Value::Float(to.to_radians()));
+                }
+            }
+            (Role::Scale, Value::Float(x)) => {
+                let mut to = if x == 0.0 { 1.0 } else { x };
+                if number(0.01, 2).show(ui, &mut to) {
+                    self.set(f, Value::Float(to.clamp(0.01, 100.0)));
+                }
+            }
+            (_, Value::Float(x)) if is_angle(f) => {
+                let mut to = x.to_degrees();
+                if number(0.5, 1).show(ui, &mut to) {
+                    self.set(f, Value::Float(to.to_radians()));
+                }
+            }
+            (_, Value::Float(x)) => {
+                let mut to = x;
+                if number(0.05, 2).show(ui, &mut to) {
+                    self.set(f, Value::Float(to));
+                }
+            }
+            (_, Value::Int(x)) if bits(f) => {
+                let mut now = x as u32;
+                let was = (self.all.len() == 1).then(|| self.scenario.shipped(self.kind, self.index, f.name)).flatten().and_then(Value::as_int);
+                if button::flags(ui, look.id, &mut now, was.map(|x| x as u32), named_bits(f), look.w, None, None) {
+                    let turned = now ^ x as u32;
+                    let edits = (0..32).filter(|bit| turned & 1 << bit != 0).map(|bit| (f.name, FieldEdit::Bit(bit, now & 1 << bit != 0), f.name));
+                    self.asked.edits.extend(edits);
+                }
+            }
+            (_, Value::Int(x)) if said::is_half_turn(f) => {
+                let mut to = said::half_turn_degrees(x);
+                if number(1.0, 1).show(ui, &mut to) {
+                    self.set(f, Value::Int(said::half_turn_byte(to)));
+                }
+            }
+            (_, Value::Int(x)) => {
+                let choices = self.choices(f);
+                if choices.is_empty() {
+                    let mut to = x as f32;
+                    if number(0.05, 0).show(ui, &mut to) {
+                        let (least, most) = match f.ty {
+                            FieldType::U8 => (0.0, 255.0),
+                            FieldType::I16 => (-32768.0, 32767.0),
+                            _ => (0.0, 65535.0),
+                        };
+                        self.set(f, Value::Int(to.round().clamp(least, most) as i64));
+                    }
+                    return;
+                }
+                let on = choices.iter().position(|(v, _)| *v == x).filter(|_| !look.differ);
+                let words: Vec<&str> = choices.iter().map(|(_, words)| words.as_str()).collect();
+                if let Some(n) = Combo::new(look.id, look.tip, look.words, look.w).change(look.change).choose(ui, &words, on.unwrap_or(usize::MAX)) {
+                    self.set(f, Value::Int(choices[n].0));
+                }
+            }
+        }
+    }
+
+    /// A list of tags, and the way to the one it says.
+    fn reference(&mut self, look: &Look<'_>, icon: Icon, words: &[&str], on: Option<usize>, tag: Option<TagRef>) -> Option<usize> {
+        let ui = self.ui;
+        let mut combo = Combo::new(look.id, look.tip, look.words, (look.w - size::FIELD).max(1.0)).icon(icon).change(look.change);
+        // The level names one it does not have.
+        if on.is_none() && !look.differ {
+            combo = combo.ink(t::ERROR);
+        }
+        let picked = combo.choose(ui, words, on.filter(|_| !look.differ).unwrap_or(usize::MAX));
+        ui.same_line_with_spacing(0.0, 0.0);
+        let target = tag.filter(|r| !look.differ && !r.is_none() && self.scenario.tags.contains_key(&r.id));
+        let off = target.is_none().then_some(if look.differ { "They do not have the same one" } else { "It names no tag of this level" });
+        if Tool::new(&format!("{}-open", look.id), Icon::FolderOpen, "Open", "Opens the tag in a tab").side(size::FIELD).off(off).show(ui)
+            && let Some(r) = target
+        {
+            self.open(r.id);
+        }
+        picked
+    }
+
+    /// A place, or a turn in degrees, a number to an axis. Each axis goes to
+    /// all of them by itself.
+    fn axes(&mut self, f: &'static FieldDef, v: [f32; 3], values: &[Value], look: &Look<'_>) {
+        let ui = self.ui;
+        let turn = f.role == Role::Rotation;
+        let axes = if turn { ["roll", "pitch", "yaw"] } else { ["X", "Y", "Z"] };
+        let each = ((look.w - 2.0 * space::ICON) / 3.0).max(1.0);
+        for (axis, letter) in axes.into_iter().enumerate() {
+            if axis > 0 {
+                ui.same_line_with_spacing(0.0, space::ICON);
+            }
+            let (k, sign) = axis_component(turn, axis);
+            let differs = values.iter().any(|o| o.as_vec3().is_some_and(|o| o[k] != v[k]));
+            let name = format!("{} {letter}", look.tip.name);
+            let mut to = if turn { degrees(sign * v[k]) } else { v[k] };
+            let at = ui.cursor_screen_pos();
+            let (step, decimals) = if turn { (0.5, 1) } else { (0.05, 2) };
+            let number = Number::new(&format!("{}-{axis}", look.id), Tip { name: &name, ..look.tip }, each)
+                .step(step, decimals)
+                .change(look.change)
+                .differs(differs)
+                .show(ui, &mut to);
+            if number {
+                let to = if turn { sign * to.to_radians() } else { to };
+                self.asked.edits.push((f.name, FieldEdit::Component(k, to), f.name));
+            }
+            fill(&theme::paint(), at, [at[0] + theme::AXIS_EDGE, at[1] + size::FIELD], theme::AXES[axis]);
+        }
+    }
+
+    /// The game types it is in a match of, as a tick each. False when its
+    /// slots say something that is not one: they are then numbers.
+    fn games(&mut self) -> bool {
+        let ui = self.ui;
+        let slots = |(k, i): (BlockKind, usize)| -> Option<GameSet> {
+            let slots: Option<Vec<i16>> = SLOTS.iter().map(|name| self.scenario.get(k, i, name).ok()?.as_int()?.try_into().ok()).collect();
+            games::decode(&slots?)
+        };
+        let Some(sets) = self.all.iter().map(|e| slots(*e)).collect::<Option<Vec<_>>>() else { return false };
+        let Some(&first) = sets.first() else { return false };
+        let differ = sets.iter().any(|s| *s != first);
+        let list: Vec<Flag<'_>> = games::ENGINES.iter().map(|(bit, name)| flag(*bit as u32, *name, "It is there in this game type")).collect();
+        let tip = Tip::new("Game types", "The game types it is there in. Capture the Flag and Assault go together");
+        let note = if differ { DIFFER } else { "" };
+        let mut to = None;
+        Property { id: "placed-games", tip, note, ..Property::default() }.show(ui, |w, _| {
+            let before = first.engines().into_iter().fold(0u32, |bits, e| bits | 1 << e);
+            let mut now = before;
+            if button::flags(ui, "placed-games", &mut now, None, &list, w, None, None) {
+                // One of the pair takes the other with it.
+                const PAIR: u32 = 1 << 1 | 1 << 9;
+                if (now ^ before) & PAIR != 0 {
+                    now = if now & !before & PAIR != 0 { now | PAIR } else { now & !PAIR };
+                }
+                let on: Vec<i32> = games::ENGINES.iter().map(|(e, _)| *e).filter(|e| now & 1 << e != 0).collect();
+                to = Some(games::encode(GameSet::of(&on)));
+            }
+        });
+        match to {
+            Some(Ok(slots)) => {
+                let edits = SLOTS.into_iter().zip(slots).map(|(name, slot)| (name, FieldEdit::Set(Value::Int(slot.into())), "game types"));
+                self.asked.edits.extend(edits);
+            }
+            Some(Err(why)) => self.asked.say = Some(why.to_string()),
+            None => {}
+        }
+        true
+    }
+
+    /// The flags that go with this one, and a number none has.
+    fn flag_group(&mut self) {
+        let ui = self.ui;
+        let int = |field| self.scenario.get(self.kind, self.index, field).ok().and_then(Value::as_int);
+        let group = self.scenario.flag_group(self.index);
+        let next = self.scenario.next_free_identifier(int("type").unwrap_or(-1));
+        land::acts(ui, |w| {
+            let half = halves(w, 2);
+            let words = format!("Select all {}", group.len());
+            let off = (group.len() < 2).then_some("It is the only one of its number and type");
+            if Button::new("placed-group", &words, "Selects every flag with this number and type").width(half).off(off).show(ui) {
+                self.asked.actions.push(Action::SelectMany(group.iter().map(|&i| (self.kind, i)).collect()));
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let off = (int("identifier") == Some(next)).then_some("It has the first number that is free");
+            if Button::new("placed-free", &format!("Take number {next}"), "Gives it the first number no flag of its type has").width(half).off(off).show(ui) {
+                self.asked.edits.push(("identifier", FieldEdit::Set(Value::Int(next)), "identifier"));
+            }
+        });
+    }
+
+    /// The ways to the ones of its kind before and after it.
+    fn beside(&mut self, kind: BlockKind, index: usize) {
+        let ui = self.ui;
+        let around = said::neighbours(self.scenario.block(kind).len(), index);
+        let off = around.is_none().then_some("It is the only one of its kind");
+        let back = Tool::new("placed-previous", Icon::Back, "The one before", "Selects the one of its kind before it, and goes there").off(off).show(ui);
+        ui.same_line_with_spacing(0.0, 0.0);
+        let on = Tool::new("placed-next", Icon::Forward, "The next one", "Selects the next one of its kind, and goes there").off(off).show(ui);
+        if let Some((before, after)) = around.filter(|_| back || on) {
+            let to = if back { before } else { after };
+            self.asked.actions.extend([Action::Select(Some((kind, to))), Action::FocusSelected]);
+        }
+    }
+
+    fn place_acts(&mut self) {
+        let ui = self.ui;
+        land::acts(ui, |w| {
+            let half = halves(w, 2);
+            let drop = Button::new("placed-drop", "Drop", "Lowers it onto the ground under it").key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround));
+            if drop.width(half).show(ui) {
+                self.asked.actions.push(crate::ui::snap_to_ground_action(self.app));
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
+            if Button::new("placed-face", "Face me", "Turns it towards where you look from").width(half).show(ui) {
+                self.asked.actions.push(Action::FacePoint(None));
+            }
+        });
+    }
+
+    fn acts(&mut self) {
+        let ui = self.ui;
+        let off = self.app.session.remove_selection_refusal();
+        land::acts(ui, |w| {
+            let half = halves(w, 2);
+            if Button::new("placed-go", "Go to it", "Brings it to the middle of the picture")
+                .key(Bound::Shell(crate::app::shortcuts::Command::Frame))
+                .width(half)
+                .show(ui)
+            {
+                self.asked.actions.push(Action::FocusSelected);
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let delete = Button::new("placed-delete", "Delete", "Takes it out of the level").key(Bound::Shell(crate::app::shortcuts::Command::Delete));
+            if delete.tone(Tone::Danger).width(half).off(off).show(ui) {
+                self.asked.actions.push(Action::Delete);
+            }
+        });
+    }
+}
+
+/// How a field is drawn, whatever it holds.
+struct Look<'a> {
+    id: &'a str,
+    tip: Tip<'a>,
+    words: &'a str,
+    differ: bool,
+    change: Change,
+    w: f32,
+}
+
+/// The width of one of `n` buttons side by side in `w`.
+pub(super) fn halves(w: f32, n: usize) -> f32 {
+    let n = n.max(1) as f32;
+    ((w - (n - 1.0) * space::WORD) / n).floor().max(1.0)
+}
+
+/// What the pane is called for the selection, and what it is.
+fn head(scenario: &Scenario, all: &[(BlockKind, usize)]) -> (String, String) {
+    if let &[(kind, index)] = all {
+        let label = scenario.block(kind).def.label;
+        return (said::title(scenario, kind, index).name, format!("{label} {index}"));
+    }
+    let mut kinds: Vec<BlockKind> = all.iter().map(|e| e.0).collect();
+    kinds.sort();
+    kinds.dedup();
+    let what = if let [kind] = kinds.as_slice() { scenario.block(*kind).def.label.to_owned() } else { format!("{} kinds", kinds.len()) };
+    (format!("{} things", all.len()), what)
+}
+
+pub(super) struct Placed {
+    open: [bool; 6],
+    steps: Steps,
+}
+
+impl Default for Placed {
+    fn default() -> Self {
+        Self { open: [true; 6], steps: Steps::default() }
+    }
+}
+
+impl Placed {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let all = cx.app.session.selection();
+        let Some(&(kind, index)) = all.first() else { return };
+        let asked = {
+            let app = &*cx.app;
+            let Some(scenario) = app.session.scenario() else { return };
+            let mut sheet = Sheet { ui, app, scenario, all: &all, kind, index, asked: Asked::default() };
+            self.sheet(&mut sheet);
+            sheet.asked
+        };
+        let mut edited = !asked.edits.is_empty() || !asked.actions.is_empty();
+        if let [(BlockKind::NetgameFlags, index)] = all.as_slice() {
+            edited |= area::draw(cx, *index, &mut self.open[4]);
+        }
+        self.in_the_game(cx);
+        if let Some(why) = asked.say {
+            cx.app.info(why);
+        }
+        if let Some(fix) = asked.fix {
+            cx.app.pairing.requests.push(Request::Apply(fix));
+        }
+        for (field, edit, step) in asked.edits {
+            cx.actions.push(Action::EditSelection { field: field.to_owned(), edit, merge: merge_key(&all, step) });
+        }
+        cx.actions.extend(asked.actions);
+        self.steps.settle(cx, edited);
+    }
+
+    fn sheet(&mut self, sheet: &mut Sheet<'_>) {
+        let ui = sheet.ui;
+        let fields = sheet.app.session.shared_fields();
+        let kind = sheet.kind;
+        let of = |which: Part| fields.iter().copied().filter(move |f| part(kind, f) == which).collect::<Vec<_>>();
+        let (what, place, back, more) = (of(Part::What), of(Part::Place), of(Part::Back), of(Part::More));
+        let (name, note) = head(sheet.scenario, sheet.all);
+        if let &[(kind, index)] = sheet.all {
+            form::band_with(ui, "placed", &name, &note, &mut self.open[0], 2.0 * size::TOOL + space::ICON, || sheet.beside(kind, index));
+        } else {
+            form::band(ui, "placed", &name, &note, &mut self.open[0]);
+        }
+        if self.open[0] {
+            what.into_iter().for_each(|f| sheet.row(f));
+            if sheet.kind == BlockKind::NetgameFlags && sheet.all.len() == 1 {
+                sheet.flag_group();
+            }
+            sheet.acts();
+        }
+        if !place.is_empty() {
+            form::band(ui, "placed-place", "Place", "", &mut self.open[1]);
+            if self.open[1] {
+                let stands = place.iter().any(|f| f.role == Role::Position);
+                place.into_iter().for_each(|f| sheet.row(f));
+                if stands {
+                    sheet.place_acts();
+                }
+            }
+        }
+        let slots = more.iter().any(|f| f.name == SLOTS[0]);
+        if !back.is_empty() || slots {
+            form::band(ui, "placed-back", "In a match", "", &mut self.open[2]);
+            if self.open[2] {
+                back.into_iter().for_each(|f| sheet.row(f));
+                if slots && !sheet.games() {
+                    more.iter().filter(|f| SLOTS.contains(&f.name)).for_each(|f| sheet.row(f));
+                }
+            }
+        }
+        let rest: Vec<_> = more.into_iter().filter(|f| !SLOTS.contains(&f.name)).collect();
+        if !rest.is_empty() {
+            form::band(ui, "placed-more", "Settings", "", &mut self.open[3]);
+            if self.open[3] {
+                rest.into_iter().for_each(|f| sheet.row(f));
+            }
+        }
+    }
+
+    /// What it is doing in the running game.
+    fn in_the_game(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(object) = live_object::selected(cx.app) else { return };
+        form::band(ui, "placed-live", "In the game", if object.stale { "stopped" } else { "running" }, &mut self.open[5]);
+        if !self.open[5] {
+            return;
+        }
+        for (name, unit, value) in object.rows() {
+            let unit = match unit {
+                "wu" => " units",
+                "wu/s" => " units a second",
+                other => other,
+            };
+            let id = format!("placed-live-{name}");
+            let tip = Tip::new(name, "What the running game says. Change the thing above, and the game follows");
+            land::property(ui, &id, tip, None, |w| {
+                Shown::new(&id, tip, &format!("{value}{unit}"), w).show(ui);
+            });
+        }
+        if object.stale {
+            parts::lines(ui, Icon::Warning, t::WARN, "The game has stopped sending. This is the last that came");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scenario_edit::layout::block;
+
+    #[test]
+    fn every_field_of_every_kind_has_a_band_a_name_and_says_what_it_does() {
+        for kind in [BlockKind::Scenery, BlockKind::SoundScenery, BlockKind::NetgameFlags, BlockKind::NetgameEquipment, BlockKind::StartingLocations, BlockKind::Decals] {
+            for f in block(kind).fields {
+                assert!(!name(kind, f, None).is_empty());
+                let does = does(kind, f, None);
+                assert!(!does.contains("0x"), "{}: a tooltip is not where the file's bytes are said: {does}", f.name);
+            }
+        }
+        let f = |kind, field| block(kind).field(field).unwrap();
+        assert_eq!(part(BlockKind::NetgameFlags, f(BlockKind::NetgameFlags, "type")), Part::What);
+        assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "type")), Part::More);
+        assert_eq!(part(BlockKind::NetgameEquipment, f(BlockKind::NetgameEquipment, "respawn time")), Part::Back);
+        assert_eq!(part(BlockKind::Scenery, f(BlockKind::Scenery, "rotation")), Part::Place);
+    }
+
+    #[test]
+    fn buttons_side_by_side_fill_the_column() {
+        assert_eq!(halves(100.0 + space::WORD, 2), 50.0);
+        assert_eq!(halves(0.0, 2), 1.0);
+    }
+}

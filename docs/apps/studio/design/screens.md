@@ -12,6 +12,7 @@ Switch: none.
 | [Tags](tags.md) | The form, its search and its bytes |
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
+| [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -154,7 +155,7 @@ and the file of the same name.
 | Level: squads, events | built: `screens/world/squads/*`, `screens/world/events/*` |
 | Level: playing | `game_view/*`, `game_window.rs`, `play.rs`, `play/level.rs`, `play/loading.rs`, `play/possession.rs`, `play/recovery.rs`, `play/toasts.rs` |
 | Play set-up, Pair | `play_setup.rs`, `play/launch_options.rs`, `play/lab.rs` |
-| Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `bytes_view.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |
+| Tag | `tags/*`, `frame/tag_header.rs`, `frame/tag_tabs.rs`, `frame/tag_actions.rs`, `source_view.rs`, `bring.rs`, `disc.rs` |
 | Library | `library/*`, `sidebar_tags/*`, `tag_explorer.rs`, `tag_tree.rs`, `frame/sidebar.rs`, `tag_preview.rs` |
 | Model | `model_edit.rs`, `level_assets.rs`, `modeling/*`, `uv.rs` |
 | Picture | `textures.rs`, `pixels.rs`, `image_gen/*`, `new_asset/*`, `asset_maker.rs` |

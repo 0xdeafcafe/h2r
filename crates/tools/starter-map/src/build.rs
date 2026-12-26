@@ -905,6 +905,9 @@ struct Change<'a> {
     mesh: Option<&'a Mesh>,
     /// The structures of the pack that stand in it from here on.
     placed: Option<&'a Placements>,
+    /// Asked once all is built and nothing is written: no leaves the package
+    /// as it was.
+    go: Option<&'a dyn Fn() -> bool>,
 }
 
 /// Stands exactly the structures of `placed` in package `name`, a map
@@ -920,6 +923,19 @@ pub fn place_structures(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
     rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, disc)
+}
+
+/// [`place_structures`], which asks `go` once the map is built and before
+/// anything of the package is written. On no it is [`Error::Stopped`] and the
+/// package is as it was, for an editor whose user has changed the map since.
+pub fn place_structures_if(
+    data_root: &Path,
+    name: &str,
+    placed: &Placements,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    go: &dyn Fn() -> bool,
+) -> Result<Written> {
+    rebuild(data_root, name, Change { placed: Some(placed), go: Some(go), ..Change::default() }, disc)
 }
 
 /// [`write`] over the package `built` was built from, with the structures that
@@ -1163,6 +1179,9 @@ fn rebuild(
     // A map just made anew has no such report, and nothing they brought.
     let before = if report["placed_structures"].is_null() { Placements::default() } else { had };
     placed::bring(&mut s, &before, &mut standing, &structures, &mut stands)?;
+    if change.go.is_some_and(|go| !go()) {
+        return Err(Error::Stopped);
+    }
     let saved = s
         .rewrite_package()
         .map_err(|e| Error::Package(e.to_string()))?;

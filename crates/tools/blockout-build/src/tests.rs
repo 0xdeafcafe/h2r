@@ -344,13 +344,18 @@ fn fake() -> Fake {
         (0x268, 0.7),
         (0x26c, 0.5),
         (0x270, 0.1),
-        (0x29c, 45.0),
+        // As the tags have it: the angle in radians, and its cosine.
+        (0x29c, 45f32.to_radians()),
+        (0x2b8, 45f32.to_radians().cos()),
         (0x2dc, 2.0),
     ] {
         put(&mut biped, at, v);
     }
     let mut hog = vec![0u8; 0x300];
     put(&mut hog, 0x4, 1.5);
+    put(&mut hog, 0x2c0, 40f32.to_radians().cos());
+    put(&mut hog, 0x2c4, 50f32.to_radians().cos());
+    hog[0x2f0] = 4;
     Fake(BTreeMap::from([
         (TagKey::new(FourCC(*b"bipd"), "objects\\biped"), biped),
         (TagKey::new(FourCC(*b"vehi"), "objects\\hog"), hog),
@@ -371,7 +376,8 @@ fn the_gauges_are_read_from_the_tags_in_units_and_what_is_not_there_says_so() {
     assert_eq!(row("crouch").value, Some(50.0));
     assert_eq!(row("width").value, Some(20.0));
     assert!((row("stand").metres.unwrap() - 0.7 * 3.048).abs() < 1e-4);
-    assert_eq!(row("slope").value, Some(45.0));
+    assert!((row("slope").value.unwrap() - 45.0).abs() < 1e-3);
+    assert!((row("warthog climb").value.unwrap() - 50.0).abs() < 1e-3);
     for n in ["step", "jump up", "jump across", "warthog width", "warthog turn"] {
         assert_eq!(row(n).value, None, "{n}");
         assert!(row(n).needs.is_some(), "{n}");
@@ -390,8 +396,11 @@ fn the_gauges_are_read_from_the_tags_in_units_and_what_is_not_there_says_so() {
 fn the_ground_brush_judges_by_the_gauges() {
     let g = gauges();
     let [player, hog] = &g.climbers()[..] else { panic!("the player and the Warthog") };
-    assert_eq!((player.name.as_str(), player.width, player.slope, player.step), ("player", 0.2, Some(45.0), None));
-    assert_eq!((hog.name.as_str(), hog.width, hog.slope), ("warthog", 3.0, None));
+    let near = |slope: Option<f32>, degrees: f32| (slope.unwrap() - degrees).abs() < 1e-3;
+    assert_eq!((player.name.as_str(), player.width, player.step), ("player", 0.2, None));
+    assert!(near(player.slope, 45.0));
+    assert_eq!((hog.name.as_str(), hog.width), ("warthog", 3.0));
+    assert!(near(hog.slope, 50.0), "until it is measured, where its grip ends");
     let g = g.measured(Measured {
         step: Some(0.2),
         climb: BTreeMap::from([("warthog".into(), 32.0)]),
@@ -399,6 +408,21 @@ fn the_ground_brush_judges_by_the_gauges() {
     });
     assert_eq!(g.climbers()[0].step, Some(0.2));
     assert_eq!(g.climbers()[1].slope, Some(32.0));
+}
+
+#[test]
+fn a_slope_is_in_radians_and_what_hovers_has_none() {
+    let mut src = fake();
+    let biped = TagKey::new(FourCC(*b"bipd"), "objects\\biped");
+    let hog = TagKey::new(FourCC(*b"vehi"), "objects\\hog");
+    put(src.0.get_mut(&biped).unwrap(), 0x2b8, 0.0);
+    src.0.get_mut(&hog).unwrap()[0x2f0] = 0;
+    let g = Gauges::read(&mut src, "objects\\biped", &[("warthog", "objects\\hog")]).unwrap();
+    assert!((g.slope_degrees - 45.0).abs() < 1e-3, "the angle, where there is no cosine");
+    assert_eq!(g.climbers()[1].slope, None);
+    let rows = g.rows();
+    let climb = rows.iter().find(|r| r.name == "warthog climb").unwrap();
+    assert!(climb.value.is_none() && climb.needs.is_some());
 }
 
 #[test]

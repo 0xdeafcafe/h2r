@@ -18,7 +18,6 @@
 4 ui/anim/pose.rs
 1 ui/asset_maker.rs
 2 ui/bsp_edit.rs
-45 ui/bytes_view.rs
 22 ui/camera_track.rs
 1 ui/campaign_evolved_scan.rs
 1 ui/chain_row.rs
@@ -34,11 +33,7 @@
 30 ui/cinematics.rs
 18 ui/clouds_editor.rs
 1 ui/console/ask.rs
-1 ui/console/chat/native.rs
-3 ui/console/director.rs
-2 ui/console/form.rs
-1 ui/console/jobs.rs
-9 ui/console/log.rs
+1 ui/console/director.rs
 4 ui/console/terminal.rs
 10 ui/console/terminal/paint.rs
 2 ui/engine_objects.rs
@@ -93,7 +88,7 @@
 1 ui/path_tool.rs
 1 ui/pending_edits.rs
 23 ui/pixels.rs
-7 ui/play.rs
+5 ui/play.rs
 3 ui/play/lab.rs
 1 ui/play/loading.rs
 4 ui/play/recovery.rs

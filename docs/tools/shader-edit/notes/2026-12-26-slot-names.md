@@ -5,9 +5,10 @@
 
 ## The template says no names
 
-In every `stem` of Coagulation, Delta Halo's approach and High Charity, the
-root's lists before the compiled part (`properties`, `categories`,
-`light_response`, `lods`) are empty, so no parameter name is left to read.
+In all 130 `stem` tags of Coagulation, `05a_deltaapproach` and
+`07a_highcharity`, the root's `properties`, `categories` and `lods` count 0
+elements and `+0x20` is a null `slit` reference. The compiled part at `+0x58`
+is the root's only block, so no parameter name is left to read.
 
 ## What was read instead
 

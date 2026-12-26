@@ -12,9 +12,10 @@
 //! forms.
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use content_hash::Sha256;
+use map::build::TagSet;
 use map::{FourCC, Map};
 use tags::repo::TagSource;
 use tag_repo_build::extract::{MapSource, SharedFiles};
@@ -23,6 +24,7 @@ use tag_repo_build::{catalogue, normal};
 use tags::schema::Schema;
 
 use crate::base::{Base, BaseReader};
+use crate::take;
 
 /// The asset hashes of a base level.
 pub trait Assets {
@@ -32,6 +34,29 @@ pub trait Assets {
     /// The asset hash of `tag`, a loose form of what a package wrote, read
     /// for the base level.
     fn hash_of(&mut self, tag: &LooseTag) -> Result<Sha256, String>;
+    /// Add `key` to `set`, the map `map`, as the map `from` holds it, with
+    /// what it names that the map lacks: a `take` item. The tags added.
+    fn take(&mut self, _set: &mut TagSet, key: &TagKey, from: &str, _map: &str) -> Result<Vec<TagKey>, take::Why> {
+        Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from")))
+    }
+}
+
+/// A tag tree to take other maps' tags from, for a build with no asset
+/// hashes: a tag's own hash stands for its asset's, as with no [`Assets`].
+pub struct Takes(pub PathBuf);
+
+impl Assets for Takes {
+    fn hash(&mut self, _key: &TagKey) -> Result<Option<Sha256>, String> {
+        Ok(None)
+    }
+
+    fn hash_of(&mut self, _tag: &LooseTag) -> Result<Sha256, String> {
+        Err("the build was given no asset hashes".into())
+    }
+
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, map: &str) -> Result<Vec<TagKey>, take::Why> {
+        take::add(&self.0, set, key, from, map)
+    }
 }
 
 /// The assets of one map: its catalogue when its store has one, and its
@@ -39,6 +64,8 @@ pub trait Assets {
 pub struct OfMap<'a> {
     catalogue: Option<(catalogue::Catalogue, String)>,
     base: Base<'a>,
+    /// The tag tree a `take` reads other maps' tags from.
+    tree: Option<PathBuf>,
     /// What was asked and answered.
     known: BTreeMap<TagKey, Sha256>,
 }
@@ -51,7 +78,12 @@ impl<'a> OfMap<'a> {
             .ok()
             .flatten()
             .map(|c| (c, map.to_owned()));
-        Self::new(catalogue, base.into())
+        Self::new(catalogue, base.into()).with_tree(Some(store))
+    }
+
+    /// The same, with other maps' tags read from the tag tree at `tree`.
+    pub fn with_tree(self, tree: Option<&Path>) -> Self {
+        Self { tree: tree.map(Path::to_owned), ..self }
     }
 
     /// The assets of the map whose bytes are `base`, with no catalogue.
@@ -64,6 +96,7 @@ impl<'a> OfMap<'a> {
         Self {
             catalogue,
             base,
+            tree: None,
             known: BTreeMap::new(),
         }
     }
@@ -138,6 +171,13 @@ impl Assets for OfMap<'_> {
 
     fn hash_of(&mut self, tag: &LooseTag) -> Result<Sha256, String> {
         self.read(|source| form_hash(source, tag))
+    }
+
+    fn take(&mut self, set: &mut TagSet, key: &TagKey, from: &str, map: &str) -> Result<Vec<TagKey>, take::Why> {
+        match &self.tree {
+            Some(tree) => take::add(tree, set, key, from, map),
+            None => Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from"))),
+        }
     }
 }
 
