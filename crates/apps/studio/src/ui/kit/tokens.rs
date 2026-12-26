@@ -39,6 +39,32 @@ pub(crate) const BAND_EDGE: [f32; 4] = [0.29, 0.29, 0.31, 1.0];
 pub(crate) const TRACK_SUB: [f32; 4] = [0.125, 0.125, 0.133, 1.0];
 /// A keyframe.
 pub(crate) const KEYFRAME: [f32; 4] = [0.91, 0.757, 0.353, 1.0];
+/// The rails at a form's left, in turn: two that touch never match.
+pub(crate) const RAILS: [[f32; 4]; 4] = [[0.247, 0.498, 0.71, 1.0], [0.361, 0.604, 0.314, 1.0], [0.725, 0.541, 0.227, 1.0], [0.541, 0.435, 0.753, 1.0]];
+
+/// What a timeline's bar is, by its colour.
+pub(crate) mod ink {
+    pub(crate) const PARTICLE: [f32; 4] = [0.627, 0.365, 0.227, 1.0];
+    pub(crate) const SOUND: [f32; 4] = [0.18, 0.478, 0.42, 1.0];
+    pub(crate) const LIGHT: [f32; 4] = [0.627, 0.522, 0.227, 1.0];
+    pub(crate) const PICTURE: [f32; 4] = [0.243, 0.42, 0.604, 1.0];
+    pub(crate) const THING: [f32; 4] = [0.42, 0.361, 0.604, 1.0];
+    pub(crate) const EVENT: [f32; 4] = [0.518, 0.318, 0.216, 1.0];
+}
+
+/// What a node's line carries, by the colour of its dots.
+pub(crate) mod wire {
+    pub(crate) const COLOUR: [f32; 4] = [0.851, 0.604, 0.306, 1.0];
+    pub(crate) const NUMBER: [f32; 4] = [0.561, 0.714, 0.851, 1.0];
+}
+
+/// A shadow on the page, a stripe on a bar, and what is under a label
+/// that floats over everything.
+pub(crate) const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.25];
+pub(crate) const STRIPE: [f32; 4] = [0.0, 0.0, 0.0, 0.35];
+pub(crate) const LABEL_SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.5];
+/// The Kit page's stand-in for the 3D picture, top and foot.
+pub(crate) const SAMPLE_VIEW: [[f32; 4]; 2] = [[0.24, 0.42, 0.58, 1.0], [0.42, 0.42, 0.29, 1.0]];
 
 /// The status bar while the game has the controls, and with nothing open.
 pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];

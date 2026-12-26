@@ -11,6 +11,7 @@ fn row() -> LevelRow {
         style: Style::Forerunner,
         ground: Vec::new(),
         built: Vec::new(),
+        rock: Vec::new(),
     }
 }
 
@@ -365,4 +366,121 @@ fn a_part_is_numbered_under_its_whole() {
         structures: proposals.into_iter().map(|p| p.recipe).collect(),
     };
     assert_eq!(crate::Recipes::parse(&file.to_toml()), Ok(file));
+}
+
+#[test]
+fn a_rock_that_stands_is_a_structure_of_its_own() {
+    let mut s = Sketch::new();
+    s.ground([-40.0, -40.0], [60.0, 40.0], 0.0);
+    s.cuboid([0.0, 0.0, 0.0], [8.0, 6.0, 5.0], STONE);
+    // Against the building, and taller.
+    s.cuboid([8.0, 0.0, 0.0], [16.0, 5.0, 9.0], GLASS);
+    let row = LevelRow {
+        rock: vec!["window_glass".into()],
+        ..row()
+    };
+    let found = find(&s.level(), &row, &Settings::default());
+    let made: Vec<(bool, Vec<u16>)> = found
+        .proposals
+        .iter()
+        .map(|p| {
+            let of: BTreeSet<u16> = p.taken.faces.iter().map(|f| f.face.material).collect();
+            (p.recipe.kind == Kind::Rock, of.into_iter().collect())
+        })
+        .collect();
+    assert_eq!(made, [(false, vec![STONE]), (true, vec![GLASS])]);
+}
+
+#[test]
+fn a_sheet_that_hangs_on_a_building_is_backdrop() {
+    let mut s = Sketch::new();
+    s.ground([-40.0, -40.0], [40.0, 40.0], 0.0);
+    s.cuboid([0.0, 0.0, 0.0], [8.0, 6.0, 5.0], STONE);
+    // Up from the top of one wall, seen from the other side.
+    s.quad(
+        [
+            [0.0, 6.0, 5.0],
+            [8.0, 6.0, 5.0],
+            [8.0, 6.0, 30.0],
+            [0.0, 6.0, 30.0],
+        ],
+        STONE,
+    );
+    let mut level = s.level();
+    level.played = vec![[4.0, 3.0, 0.0]; FEW_PLACES];
+    let found = find(&level, &row(), &Settings::default());
+    let [building, sheet] = found.proposals.as_slice() else {
+        panic!("{:?}", found.proposals.len())
+    };
+    assert_eq!((building.backdrop, building.taken.faces.len()), (None, 12));
+    assert_eq!(building.taken.size()[2], 5.0);
+    assert_eq!(
+        (sheet.backdrop, sheet.taken.faces.len()),
+        (Some(Backdrop::Hangs), 2)
+    );
+}
+
+#[test]
+fn most_of_a_level_goes_by_the_levels_name() {
+    let mut s = Sketch::new();
+    s.ground([-40.0, -40.0], [60.0, 40.0], 0.0);
+    s.cuboid([0.0, 0.0, 0.0], [20.0, 12.0, 6.0], STONE);
+    s.cuboid([40.0, 0.0, 0.0], [46.0, 5.0, 4.0], STONE);
+    let mut level = s.level();
+    level.played = vec![[10.0, 6.0, 0.0]; FEW_PLACES];
+    let named = |level: &Level| {
+        let mut proposals = find(level, &row(), &Settings::default()).proposals;
+        number(&mut proposals, &row());
+        let names = proposals
+            .into_iter()
+            .map(|p| (p.recipe.kind, p.recipe.name));
+        names.collect::<Vec<_>>()
+    };
+    let names = named(&level);
+    assert_eq!(names[0], (Kind::Level, "Whole Invented".into()));
+    assert_ne!(names[1].0, Kind::Level);
+    // It is not, when players are mostly elsewhere.
+    level.played[..5].fill([43.0, 2.0, 0.0]);
+    assert!(named(&level).iter().all(|(kind, _)| *kind != Kind::Level));
+}
+
+#[test]
+fn a_part_is_offered_only_when_it_stands_alone() {
+    let mut s = Sketch::new();
+    s.ground([-20.0, -20.0], [60.0, 40.0], 0.0);
+    s.cuboid([0.0, 0.0, 0.0], [20.0, 12.0, 6.0], STONE);
+    // A walkway off it.
+    s.cuboid([20.0, 4.0, 3.0], [40.0, 5.5, 3.6], STONE);
+    let (level, words) = (s.level(), Words::default());
+    // Nothing to close a hole with.
+    let style = building_kit::Style::new("invented", "Invented", &["invented"], &[]);
+    let library = Library::read(&style, &[], &building_kit::Settings::default()).unwrap();
+    let cut = |id: u32, of: Option<u32>, from: f32, to: f32| {
+        let recipe = crate::fixtures::recipe(vec![Volume::Prism {
+            prism: vec![[from, -1.0], [to, -1.0], [to, 13.0], [from, 13.0]],
+            from: -1.0,
+            to: 9.0,
+        }]);
+        let mut p = Proposal::new(recipe, Taken::default());
+        (p.id, p.of) = (id, of);
+        p.close(&level, &words, &library);
+        p
+    };
+    // The whole, half of the building with the walkway, and the walkway's
+    // far end.
+    let mut proposals = vec![
+        cut(1, None, -1.0, 41.0),
+        cut(2, Some(1), 10.0, 41.0),
+        cut(3, Some(2), 30.0, 41.0),
+    ];
+    let out = stand_alone(&mut proposals);
+    let left: Vec<_> = proposals.iter().map(|p| (p.id, p.of)).collect();
+    assert_eq!(left, [(1, None), (3, Some(1))]);
+    let joints: Vec<_> = proposals[1].settled.joints.iter().map(|j| j.kind).collect();
+    assert_eq!(joints, [JointKind::Doorway]);
+    assert_eq!(out.len(), 1);
+    assert_eq!(
+        (out[0].0.id, out[0].1.as_str()),
+        (2, "it is cut through the middle of a building")
+    );
 }
