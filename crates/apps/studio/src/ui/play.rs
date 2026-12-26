@@ -613,8 +613,10 @@ impl PlayUi {
 
     /// Keep a menu, a different level, a load or a stale frame out of the
     /// scenario canvas: the game's picture shows only from its first frame
-    /// in the level (`play::world_cut`); until then the canvas keeps
-    /// Studio's waiting line (docs/apps/studio/game-view.md, "No loading screens").
+    /// in the level (`play::world_cut`), and after the renderer's only once
+    /// it has compiled its programs (`play::level_view::handover`); until
+    /// then the canvas keeps the renderer's picture or Studio's waiting line
+    /// (docs/apps/studio/game-view.md, "No loading screens").
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
             && !app.game_window.popped()
@@ -626,6 +628,7 @@ impl PlayUi {
                 .as_ref()
                 .and_then(|p| p.frame())
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
+            && !self.play.keeps_renderer(app)
     }
 
     /// Both World and the cinematic stage show the same editor game.

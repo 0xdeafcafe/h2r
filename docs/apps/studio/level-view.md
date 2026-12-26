@@ -37,6 +37,7 @@ process and no game crate, and builds for wasm32.
 |---|---|
 | `Level`: the worlds, the objects for the model pass, the collision, the fog, the camera | the caller's reading of the map |
 | `Level::scene`: layers of the caller's own | Studio's viewport and the process add the sky model and the lit objects (`level-objects`, which does not build for wasm32) |
+| `Level::dressing`: a sky, a fog and water the map does not have yet, drawn over it in the Game look (`dress.rs`; [water and sky](water-and-sky.md#in-studios-picture)) | `level_inputs` in Studio, `level.dress` in the process |
 | `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects, the fog and the sky model are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
 
 Out come the renderer's frame, the names of its stages and what they could
@@ -114,12 +115,43 @@ game (`Seams::ALONE`).
 | From | the scenario's first `sky ` tag | the open document's placements (`level.place`), else the map's |
 | Drawn in | every look | the Game look; the debug views have the model pass's |
 | Layers | its transparent layer | depth, main, emblems and glass (`HostObjects::stage_sorted`) |
-| Light | its own materials | the lightmap of the floor under each, else the sky's sun (`host::floor_light`, which Studio's viewport uses too) |
+| Light | its own materials | the game's rule over the floor under each (`host::sampled_light`, `0x000d4080`), else the sky's sun |
 | Moves | with the camera, as the game's | with an edit, at once: its light is looked up where it stands |
+| Carries | nothing | the objects its model's default variant attaches, on their markers and in its light: the Warthog's gun (`carried.rs`) |
 
 The model pass draws the objects until every program of the lit ones is
 compiled, and again while a new one compiles. An object is at rest: the
 simulation gives it its pose and its function values.
+
+The game's rule reads the lightmap's texel and the base map's under the
+middle of the object (`LevelLights::sample`), as they are stored. A crate, a
+piece of scenery and a vehicle on the same floor differ only in how much
+light is around them. The base maps are the sketches' coarse ones. Studio's
+own viewport and the Pose stage have a rule of their own
+(`host::floor_light`).
+
+### The screen fog
+
+A game view blends the sky's fog over its finished world, so what is far
+away takes the fog's colour (`0x00025d50`). On Coagulation that is 40% of
+the sky's `fog_a` over the ring and the canyon's far walls.
+
+```text
+ opaque ─> the world's later layers ─> emblems ─> sky model ─> screen fog ─> objects' glass
+```
+
+`fog.rs` draws it in the Game look with the Fog layer on:
+
+| | From |
+|---|---|
+| Colours, densities, distances | the sky tag's `fog_a`, `fog_b` and `sky_fog` (`AtmosphereUniforms::screen_sky`) |
+| Where it goes | the game's ported setup, over the executable's constants (`scene_extract::fog_screen`) |
+| Thickness by distance | the shader tags' ramp bitmap (`NativeWorld::fog_ramp`) and the frame's depth |
+| Drawn by | `native_render::fog_screen::ScreenFogGpu` |
+
+It comes with the game's own world: a sketch has none, and a debug look has
+none. The world's own glass is drawn before it, where the game sorts that
+glass after it. Under a 3D sky it keeps the map's colours at every hour.
 
 ### Who reads the picture
 
@@ -149,7 +181,7 @@ of that one.
 |---|---|---|
 | A level is opening | the last level's frame is gone; the footer has the read's progress | starting, low priority |
 | The level is read | `level-view` | starting, low priority |
-| The game has drawn the level | the game | at rest, normal priority |
+| The game has drawn the level, its sky and objects with it | the game | at rest, normal priority |
 | Play before the game is up | `level-view`, and one line of progress with **Cancel** under it | normal priority |
 | Playing | the game | running |
 | The game stops or crashes | `level-view`, and the reason with **Restart game** and **Details** under it | gone |
@@ -170,10 +202,14 @@ comes back on Edit (**Design**).
 
 1. Studio opens the game's picture beside the one on show. Both are
    given the editor's camera.
-2. The game's picture replaces the other when its first frame of the
-   level is in hand (`play::world_cut`), in the same UI frame. No frame is
-   drawn with neither.
-3. `level-view` stays up and is sent the camera, so going back is the same
+2. The game's first frames of a level lack what its programs still compile
+   for: its sky and its objects. Once its first frame is in hand
+   (`play::world_cut`), Studio asks it four times a second for its compile
+   jobs (`host.memory`, `gfx.pipeline_draw_jobs`).
+3. The game's picture replaces the other when it has had none for half a
+   second, or after 20 seconds (`play::level_view::handover`), in the same
+   UI frame. No frame is drawn with neither. Play does not wait for it.
+4. `level-view` stays up and is sent the camera, so going back is the same
    change the other way. It draws only when something changed and a reader
    shows its picture: hidden, it costs memory and no GPU time.
 
@@ -238,6 +274,7 @@ picture; they follow in the first copy.
 | Halo 3 parts of a sky model, and the texture packs of Halo 3 objects | the family's sky stage and the player's data folder are the game's | the family's stage in `level-objects`, the folder in `level.open` |
 | A player's emblem on an object | the profile is the game's: the emblem's layer draws with no emblem names answered | a profile in `level.open` |
 | Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | functions at rest values |
+| A vehicle or a weapon as it has settled | the simulation drops each one onto the ground; here it stands where the scenario has it | the settled places in `level.place`, from a game that ran |
 | Animated objects | poses come from the simulation's animation graphs | the idle animation's first frame, or its clock, without a simulation |
 | Cloth | its points are simulated | the rest shape from the model |
 | Effects and particles | spawned by the simulation; `sim-effects` runs on guest state | none planned |
@@ -245,7 +282,7 @@ picture; they follow in the first copy.
 | Dynamic lights | the light table is filled by the game | scenario light placements as typed rows |
 | Decals and decorators | planned from guest tables by `game-render` | the BSP tag's own blocks through `native_render::load` |
 | Water and mirrors | their passes take the game's camera stack | `World::water` planes as stages |
-| Bloom and screen effects | read from the game's post state | the sky's and scenario's values as a struct |
+| Bloom and screen effects | read from the game's post state; the screen fog is drawn | the sky's and scenario's values as a struct |
 
 ### The same picture, checked
 
@@ -329,6 +366,7 @@ and answers one JSON-RPC line per request.
 | `level.status` | the level, `opening`, `ready` (there is a picture) or `failed` with the reason; `reading`, more of the level is on its way, and `stage`, what is being read; frames drawn, whether the whole level is up and has settled, the gaps; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without |
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
+| `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, `fog`, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |

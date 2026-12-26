@@ -499,7 +499,7 @@ Code: `api/anim/player.rs`.
 | Method | Params | Reply |
 |---|---|---|
 | `model.setup.read` | `{tag}` | `{tag, hlmt, mode, graph, variant, default_variant, variants, regions, nodes}` |
-| `model.setup.set` | `{tag}` and one of `variant`, `pick`, `show`, `reset`, `save`, `new`, `copy`, `keep`, `wear`, `chance`, `delete`, `rename` | `{said, setup}` |
+| `model.setup.set` | `{tag}` and one of `variant`, `pick`, `show`, `reset`, `save`, `new`, `copy`, `keep`, `wear`, `dress`, `fit`, `usual`, `chance`, `delete`, `rename` | `{said, setup}` |
 | `model.damage.read` | `{tag, variant?}` | `{tag, hlmt, parts, warnings, health, shields, sections, variant, words, notes}` |
 | `model.damage.set` | `{tag, edits, variant?, every_look?}` | `{tag, hlmt, done, parts, warnings}` |
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
@@ -529,6 +529,11 @@ Code: `api/anim/player.rs`.
   what the picture shows into the copy: the picks, and the versions its
   damage brought. `wear {index, region, permutation}` makes one permutation,
   or `null` for nothing, what the variant always draws for the region.
+  `dress [{index, region, permutation}]` does that for several regions and
+  variants as one step. `fit {index, marker, object}` puts a tag
+  (`group:name`), or `null` for nothing, on a point of the variant. `usual`
+  (an index) is the variant the object starts as; a `hlmt` alone has none and
+  is `REFUSED`.
   `chance {index, region, permutation,
   probability}` sets one choice's probability (0 to 1) beside the others,
   listing it when it is not; `permutation: null` is the choice that draws

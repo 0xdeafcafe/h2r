@@ -119,11 +119,9 @@ Notes on some:
   it after the unit, with a Revert. `show_as: {path, as}` sets how an unnamed
   value is shown (`decimal`, `whole_number`, `hex`, or null for the
   guess from its bits), kept for that field of every tag of the group
-  and saved with the layout. `aside_folded` folds the tag page's side
-  panel to its 28 pt rail, the body taking its width, or opens it: the
-  user's setting for every tag, saved with the layout, as the panel's
-  fold, its rail and Alt+Cmd+0 set it
-  ([design-standards.md](../design-standards.md#the-tag-document-grid)).
+  and saved with the layout. `aside_folded` puts the panes beside the form
+  away, or brings them back: the user's setting for every tag, saved with
+  the layout, as Alt+Cmd+0 sets it.
   With no params it only reads. The result
   is `{tag, tabs, tab, view, default_tab, scope, state, read_only, path,
   breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden,
@@ -160,13 +158,13 @@ Notes on some:
   last when the walk stopped. The datum and address are not in it.
   `location` is the tab's view of the tag (`app/tag_view.rs`), null for
   a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
-  scroll, class, own_first, drawer, widths, panes}`, `selected` the
+  scroll, class, own_first, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
   bar's crumbs as drawn (the tag's name first, alone while nothing is selected),
-  `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`,
-  `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
+  `top_row` the path of the form's topmost visible row, `scroll` the form's
+  (`form`), `class` the width class (`narrow`, `medium`, `wide`), and
   `panes` each pane's rectangle as last drawn (`path_bar`, `found`,
-  `form`, `aside`, `rail` while folded, `drawer`)
+  `form`)
   ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
 - **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
   level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
@@ -195,7 +193,7 @@ Notes on some:
   description, type words, choice and switch names), or `spread` when
   the words are split (the label for an empty query and in **Changed
   only**). `ranked` orders the hits by `on` (an exact label first),
-  the walk's order within a class; the command bar's field rows use
+  the walk's order within a class; the command pane's field rows use
   it. The walk covers every element of every list from `path` (a
   list element to search within; the root by default), to 12 lists
   below it and 5,000 list items, in the panel's order; reaching the

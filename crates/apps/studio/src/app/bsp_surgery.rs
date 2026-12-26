@@ -12,6 +12,7 @@
 use geometry_edit::mesh_edit::connected::{self, Connected};
 use geometry_edit::mesh_edit::seal::Seal;
 use geometry_edit::mesh_edit::{MeshOp, SelectHow, SelectMode};
+use geometry_edit::whole::Whole;
 use geometry_edit::{Snip, SnipKind, Target, TargetKind};
 
 use super::App;
@@ -108,6 +109,8 @@ impl Modeling {
 
 impl App {
     pub(super) fn run_surgery(&mut self, a: SurgeryAction) -> Result<(), String> {
+        // An operation still being tried is kept before the cut.
+        self.whole_try_end(false)?;
         match a {
             SurgeryAction::SelectConnected => self.surgery_select_connected(),
             SurgeryAction::SelectLasso { eye, points, how } => {
@@ -165,8 +168,23 @@ impl App {
         }
     }
 
-    /// The open cluster surgery works on.
+    /// The cluster surgery works on: the open one, or with the whole BSP
+    /// open the one the selection is in.
     fn surgery_area(&self) -> Result<Target, String> {
+        if self.bsp.whole.is_some() {
+            let with: Vec<Target> = self
+                .desk()
+                .whole_meshes()
+                .iter()
+                .filter(|(t, m)| t.kind == TargetKind::Cluster && !m.selection().is_empty())
+                .map(|(t, _)| *t)
+                .collect();
+            return match with[..] {
+                [t] => Ok(t),
+                [] => Err("select the piece first: a click with Piece on takes all of it".into()),
+                _ => Err(TWO_AREAS.into()),
+            };
+        }
         self.modeling
             .session
             .active
@@ -186,16 +204,31 @@ impl App {
 
     /// [`SurgeryAction::SelectConnected`].
     fn surgery_select_connected(&mut self) -> Result<(), String> {
+        if self.bsp.whole.is_some() {
+            let meshes = self.desk().whole_meshes();
+            let refs: Vec<_> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
+            let whole = Whole::new(&refs);
+            if whole.selected_face_count() == 0 {
+                return Err(FACE_FIRST.into());
+            }
+            return self.whole_apply(whole.select_connected(self.surgery.connected), None);
+        }
         let t = self.surgery_area()?;
         let mesh = self.modeling.session.mesh(t).ok_or(OPEN_FIRST)?;
         let seeds: Vec<_> = mesh.selection().faces().filter(|&f| mesh.is_face(f)).collect();
         if seeds.is_empty() {
-            return Err("select a face of the piece first: Select connected grows it to the piece".into());
+            return Err(FACE_FIRST.into());
         }
         let faces = connected::connected_faces(mesh, &seeds, self.surgery.connected);
         self.surgery_select(t, faces.iter().map(|f| f.0).collect(), SelectHow::Add)
     }
 }
+
+const FACE_FIRST: &str = "select a face of the piece first: Select connected grows it to the piece";
+
+/// Why a piece over a seam is not cut out.
+pub const TWO_AREAS: &str =
+    "the piece runs over a seam between two areas, and a cut takes one area's: select the part in one of them";
 
 /// Why surgery needs an open area.
 pub const OPEN_FIRST: &str = "open an area of the level first: click it in the World";

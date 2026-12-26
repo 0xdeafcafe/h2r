@@ -185,7 +185,7 @@ impl ConsoleUi {
         self.shell_focused = false;
         let key = key(scope);
         // Focusing a window closes the popups over it: a request made under
-        // the command bar (its Ask row opening the Agent panel) waits until
+        // the command pane (its Ask row opening the Agent panel) waits until
         // the bar has closed.
         let held = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         let focus = self.focus > 0 && !held;

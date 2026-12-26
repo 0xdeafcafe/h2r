@@ -46,6 +46,7 @@ pub fn when(t: &Trigger) -> String {
         Trigger::Timer { after } => format!("{} into the round", time(*after)),
         Trigger::ObjectiveSet { text } => format!("the objective “{text}” is set"),
         Trigger::RoundStart => "a round starts".into(),
+        Trigger::Started => "another event starts it".into(),
     }
 }
 
@@ -122,6 +123,8 @@ pub fn action(a: &Action) -> String {
         Action::Cinematic { name } => format!("Play the cinematic {name}"),
         Action::TimeOfDay { hour, .. } => format!("Set the time to {}", clock(f64::from(*hour))),
         Action::ResetTimeOfDay => "Put the light back".into(),
+        Action::Start { event, .. } => format!("Start {event}"),
+        Action::Wait { time: t } => format!("Wait {}", time(*t)),
         Action::Script { lines } => match lines.trim().lines().collect::<Vec<_>>()[..] {
             [] => "Script".into(),
             [one] => one.trim().to_owned(),
@@ -142,6 +145,8 @@ pub fn lasts(a: &Action) -> String {
         Action::Move { over, .. } if !over.is_zero() => format!("over {}", time(*over)),
         Action::Title { .. } => "for 3 s".into(),
         Action::DropShip { .. } => "in 8 s".into(),
+        Action::Start { after, .. } if !after.is_zero() => format!("after {}", time(*after)),
+        Action::Wait { .. } => "before the next".into(),
         _ => "at once".into(),
     }
 }
@@ -219,6 +224,9 @@ mod tests {
         ]);
         assert_eq!(does(&e), "Close gate, message “Go”, Score(p, 1) …");
         assert_eq!(action(&Action::TimeOfDay { hour: 19.5.into(), pace: 0.0.into() }), "Set the time to 19:30");
+        let start = Action::Start { event: "reward".into(), after: Ticks::seconds(5) };
+        assert_eq!((action(&start), lasts(&start)), ("Start reward".into(), "after 5 s".into()));
+        assert_eq!(action(&Action::Wait { time: Ticks::seconds(3) }), "Wait 3 s");
     }
 
     #[test]

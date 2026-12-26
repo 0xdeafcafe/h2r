@@ -589,8 +589,8 @@ only:
   `guest_layout::points::ai_gates`). Retail clears the AI globals'
   initialised byte and returns there in every multiplayer game, and while
   that byte is clear `AI_SQUAD_PLACE` places nothing and `ai_update`
-  skips its tick. On a map that carries the kit
-  (`runtime::initialises_ai`) the hook jumps to the campaign's path
+  skips its tick. On a map with squads, the kit's or its own
+  (`runtime::initialises_ai`), the hook jumps to the campaign's path
   (`AI_NEW_MAP_INITIALISE`, `0x1c79f6`), which initialises the AI for
   the map and sets the byte. Both addresses are image entries
   (`boot::image_entries`).

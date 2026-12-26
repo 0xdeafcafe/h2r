@@ -6,6 +6,7 @@
 //! geometry: the folder must be outside the Git checkout.
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -13,9 +14,13 @@ use anyhow::{Context, Result, anyhow, bail};
 use building_chunks::chunk::faces;
 use building_chunks::grow::Miss;
 use building_chunks::step::unmet;
-use building_chunks::{Axis, Chunk, Judged, Made, Mass, Palette, Source, Study, Styled, Wish};
+use building_chunks::stock::CUTTER;
+use building_chunks::{
+    Axis, Chunk, Judged, Made, Mass, Palette, Source, Stock, Study, Styled, Wish,
+};
 use building_kit::geom::Vec3;
 use building_kit::{Library, Plan, Style};
+use content_hash::Sha256;
 use editor_core::MapSource;
 use level_read::looks::Looks;
 use level_read::{side_by_side, structures};
@@ -32,6 +37,8 @@ const TRIES: usize = 1500;
 const MOST: usize = 12;
 /// Anything smaller than this, in square units, is no building.
 const SMALL: f32 = 40.0;
+/// The header of a map.
+const HEADER_BYTES: u64 = 2048;
 /// Metres to a unit.
 const METRES: f32 = 3.048;
 /// How high the eyes of someone standing are.
@@ -66,11 +73,14 @@ struct Opts {
     count: usize,
     tries: usize,
     pictures: bool,
+    /// Read off the disc whatever was kept.
+    fresh: bool,
 }
 
 fn parse(args: Vec<String>) -> Result<Opts> {
     let (mut style, mut out, mut disc, mut plan) = (None, None, None, None);
     let (mut count, mut tries, mut pictures) = (COUNT, TRIES, true);
+    let mut fresh = false;
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
         let mut next = |what: &str| args.next().with_context(|| format!("{a} needs {what}"));
@@ -87,6 +97,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
             "--count" => count = whole(next("N")?)?,
             "--tries" => tries = whole(next("N")?)?,
             "--no-pictures" => pictures = false,
+            "--fresh" => fresh = true,
             s if s.starts_with('-') => return Err(HELP.unknown(s)),
             s => return Err(HELP.error(format!("make takes no {s:?}; name a --style"))),
         }
@@ -99,79 +110,210 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         count,
         tries,
         pictures,
+        fresh,
     })
 }
 
-/// A style's structures as they come off the disc.
-#[derive(Default)]
-struct Read {
-    palette: Palette,
-    /// By material of the palette, its texture's average.
-    colours: Vec<Option<Rgb>>,
-    sources: Vec<Source>,
-    notes: Vec<String>,
+/// The structures of one level, cut out and closed.
+fn level(source: &MapSource, name: &str, recipes: &Recipes) -> Result<Stock> {
+    let row = recipes
+        .level(name)
+        .with_context(|| format!("the recipe file has no level {name}"))?;
+    let words = row.words();
+    let mut clock = Clock::new();
+    let read = structures::level(source, name, false)?;
+    clock.tick("read");
+    let found = side_by_side(usize::MAX, read.levels.len(), |i| {
+        find(&read.levels[i], row, &Settings::default()).proposals
+    });
+    let mut proposals: Vec<Proposal> = found.into_iter().flatten().collect();
+    let left = choose(&mut proposals, MOST);
+    number(&mut proposals, row);
+    clock.tick("found");
+    let all = proposals.len();
+    // What nobody built, what only lies about and what is only seen from
+    // afar is no building, and one of two that are alike is enough.
+    let mut kept: Vec<&Proposal> = Vec::new();
+    for p in &proposals {
+        let is_building = p.taken.area >= SMALL
+            && p.backdrop.is_none()
+            && !matches!(p.recipe.kind, Kind::Rock | Kind::Props);
+        if is_building && !kept.iter().any(|k| is_alike(k, p)) {
+            kept.push(p);
+        }
+    }
+    let mut looks = Looks::open(source, name)?;
+    let mut palette = Palette::default();
+    let mut out = Stock::default();
+    for (level, shaders) in read.levels.iter().zip(&read.shaders) {
+        let bsp = level.structure.bsp;
+        let here: Vec<&Proposal> = kept
+            .iter()
+            .copied()
+            .filter(|p| p.recipe.bsp == bsp)
+            .collect();
+        if here.is_empty() {
+            continue;
+        }
+        let library = Library::read(
+            &Style::of_level(name),
+            std::slice::from_ref(&level.structure),
+            &building_kit::Settings::default(),
+        )?;
+        clock.tick("cut into pieces");
+        let settled = side_by_side(usize::MAX, here.len(), |i| {
+            let mut p = here[i].clone();
+            p.settle(level, &words, &library);
+            p
+        });
+        for p in &settled {
+            out.sources
+                .extend(Source::new(level, p, &words, &mut palette));
+        }
+        clock.tick("closed");
+        let own = looks.colours(shaders);
+        for (material, colour) in level.structure.materials.iter().zip(own) {
+            let id = usize::from(palette.id(material));
+            if out.colours.len() <= id {
+                out.colours.resize(id + 1, None);
+            }
+            out.colours[id] = out.colours[id].or(colour);
+        }
+        clock.tick("colours");
+    }
+    out.materials = palette.materials;
+    out.colours.resize(out.materials.len(), None);
+    out.notes.push(format!(
+        "{} ({name}): {all} structures and parts, {} of them kept, {} left out, {} sections did not decode; {}",
+        row.title,
+        kept.len(),
+        left.len(),
+        read.failed,
+        clock.says()
+    ));
+    Ok(out)
 }
 
-impl Read {
-    /// Finds the structures of a level, cuts them out and closes them.
-    fn level(&mut self, source: &MapSource, name: &str, recipes: &Recipes) -> Result<()> {
-        let row = recipes
-            .level(name)
-            .with_context(|| format!("the recipe file has no level {name}"))?;
-        let words = row.words();
-        let read = structures::level(source, name, false)?;
-        let mut looks = Looks::open(source, name)?;
-        let mut proposals: Vec<Proposal> = read
-            .levels
-            .iter()
-            .flat_map(|l| find(l, row, &Settings::default()).proposals)
-            .collect();
-        let left = choose(&mut proposals, MOST);
-        number(&mut proposals, row);
-        self.notes.push(format!(
-            "{} ({name}): {} structures and parts, {} left out, {} sections did not decode",
-            row.title,
-            proposals.len(),
-            left.len(),
-            read.failed
-        ));
-        for (level, shaders) in read.levels.iter().zip(&read.shaders) {
-            let bsp = level.structure.bsp;
-            let here: Vec<&Proposal> = proposals.iter().filter(|p| p.recipe.bsp == bsp).collect();
-            if here.is_empty() {
-                continue;
-            }
-            let library = Library::read(
-                &Style::of_level(name),
-                std::slice::from_ref(&level.structure),
-                &building_kit::Settings::default(),
-            )?;
-            let settled = side_by_side(usize::MAX, here.len(), |i| {
-                let mut p = here[i].clone();
-                p.settle(level, &words, &library);
-                p
-            });
-            for p in settled {
-                // What stands by itself with nobody having built it, and what
-                // only lies about, is no building.
-                let kind = p.recipe.kind;
-                if p.taken.area < SMALL || matches!(kind, Kind::Rock | Kind::Props) {
-                    continue;
-                }
-                let made = Source::new(level, &p, &words, &mut self.palette);
-                self.sources.extend(made);
-            }
-            let own = looks.colours(shaders);
-            for (material, colour) in level.structure.materials.iter().zip(own) {
-                let id = usize::from(self.palette.id(material));
-                if self.colours.len() <= id {
-                    self.colours.resize(id + 1, None);
-                }
-                self.colours[id] = self.colours[id].or(colour);
-            }
+/// Whether two proposals are of the same geometry, placed twice or in two
+/// structure BSPs.
+fn is_alike(a: &Proposal, b: &Proposal) -> bool {
+    let size = |p: &Proposal| {
+        let [low, high] = p.taken.bounds;
+        let (x, y) = (high[0] - low[0], high[1] - low[1]);
+        [x.min(y), x.max(y), high[2] - low[2]]
+    };
+    let (own, theirs) = (size(a), size(b));
+    a.taken.faces.len() == b.taken.faces.len()
+        && (a.taken.area - b.taken.area).abs() <= 0.002 * a.taken.area
+        && (0..3).all(|k| (own[k] - theirs[k]).abs() <= 0.05)
+}
+
+/// How long each part of a job took, together.
+struct Clock {
+    last: Instant,
+    parts: Vec<(&'static str, f32)>,
+}
+
+impl Clock {
+    fn new() -> Clock {
+        Clock {
+            last: Instant::now(),
+            parts: Vec::new(),
         }
-        Ok(())
     }
+
+    /// What was done since the last tick was `part`.
+    fn tick(&mut self, part: &'static str) {
+        let long = self.last.elapsed().as_secs_f32();
+        self.last = Instant::now();
+        match self.parts.iter_mut().find(|p| p.0 == part) {
+            Some((_, all)) => *all += long,
+            None => self.parts.push((part, long)),
+        }
+    }
+
+    fn says(&self) -> String {
+        let parts = self
+            .parts
+            .iter()
+            .map(|(part, s)| format!("{part} {s:.1} s"));
+        parts.collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// Where a style's structures are kept once they are cut out: named by the
+/// maps as the disc has them, the recipes and the cutter.
+fn kept_at(dir: &Path, source: &MapSource, style: &Style, recipes: &Recipes) -> Result<PathBuf> {
+    let mut says = format!("{CUTTER}\n{}\n{recipes:?}\n", style.key).into_bytes();
+    for level in &style.levels {
+        let (path, region) = source.location(level)?;
+        let (from, long) = match region {
+            Some(region) => region,
+            None => (0, std::fs::metadata(&path)?.len()),
+        };
+        says.extend(level.as_bytes());
+        says.extend(long.to_le_bytes());
+        // A map's header has its build and a checksum of the rest.
+        let mut file = std::fs::File::open(&path)?;
+        file.seek(SeekFrom::Start(from))?;
+        file.take(long.min(HEADER_BYTES)).read_to_end(&mut says)?;
+    }
+    let key = Sha256::of(&says).to_string();
+    Ok(dir.join(format!("{}.{}.chunks", style.key, &key[..16])))
+}
+
+/// Keeps a style's structures, and lets go of what was kept for it before.
+fn keep(file: &Path, style: &Style, stock: &Stock) -> Result<()> {
+    let bytes = stock.to_bytes().context("the structures do not write")?;
+    let dir = file.parent().context("no folder")?;
+    std::fs::create_dir_all(dir)?;
+    // Whole or not at all, whoever else is writing it.
+    let part = file.with_extension(format!("part-{}", std::process::id()));
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, file)?;
+    let before = format!("{}.", style.key);
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name();
+        let is_old = name
+            .to_str()
+            .is_some_and(|n| n.starts_with(&before) && n.ends_with(".chunks"));
+        if is_old && entry.path() != file {
+            // One another run has open goes the next time.
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
+/// A style's structures: as they were kept, or off the disc.
+fn stock(o: &Opts, source: &MapSource, style: &Style) -> Result<Stock> {
+    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))?;
+    let file = kept_at(
+        &agent_proto::cache_dir().join("buildings"),
+        source,
+        style,
+        &recipes,
+    )?;
+    if !o.fresh
+        && let Ok(bytes) = std::fs::read(&file)
+        && let Some(mut stock) = Stock::from_bytes(&bytes)
+    {
+        stock.notes.push(format!("as kept in {}", file.display()));
+        return Ok(stock);
+    }
+    let read = side_by_side(usize::MAX, style.levels.len(), |i| {
+        let name = &style.levels[i];
+        level(source, name, &recipes).with_context(|| format!("reading {name}"))
+    });
+    let mut out = Stock::default();
+    for own in read {
+        out.add(own?);
+    }
+    if let Err(e) = keep(&file, style, &out) {
+        // The buildings are made all the same.
+        out.notes.push(format!("not kept for the next time: {e:#}"));
+    }
+    Ok(out)
 }
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
@@ -185,7 +327,6 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         }
         None => Wish::default(),
     };
-    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))?;
     let (source, on_disc) = building_cmd::open(o.disc.clone())?;
     let styles = building_cmd::styles(&on_disc, &[], Some(&o.style))?;
     let style = styles.first().context("no such style")?;
@@ -193,16 +334,12 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         .with_context(|| format!("create {}", o.out.display()))?;
 
     let start = Instant::now();
-    let mut read = Read::default();
-    for level in &style.levels {
-        read.level(&source, level, &recipes)
-            .with_context(|| format!("reading {level}"))?;
-    }
+    let read = stock(&o, &source, style)?;
     if read.sources.is_empty() {
         bail!("{} has no whole structures to build from", style.name);
     }
     let found = start.elapsed().as_secs_f32();
-    let materials = read.palette.materials;
+    let materials = read.materials;
     let studies = side_by_side(usize::MAX, read.sources.len(), |i| {
         Study::new(&read.sources[i], &materials)
     });
@@ -228,7 +365,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     }
     let _ = writeln!(
         report,
-        "read, cut and closed in {found:.1} s, measured in {:.1} s, {} tried in {:.1} s\n",
+        "structures ready in {found:.1} s, measured in {:.1} s, {} tried in {:.1} s\n",
         measured - found,
         o.tries,
         built - measured
@@ -251,7 +388,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         std::fs::write(file, form)?;
     }
     if o.pictures {
+        let start = Instant::now();
         draw(&o.out, style, &styled, &best, &read.colours)?;
+        println!("Drawn in {:.1} s", start.elapsed().as_secs_f32());
     }
     println!("Written to {}", o.out.display());
     Ok(())
@@ -271,24 +410,29 @@ fn numbers(j: &Judged) -> String {
         n => format!("{n}, {:.1} m", j.stairs.rise * METRES),
     };
     format!(
-        "{:>17}{:>8}{:>7.0}%{:>9.1}{:>6}{:>7.0}%{:>7}{:>8}{stairs:>12}{:>6.0}%{:>7.1}{:>9.1}",
+        "{:>18}{:>7}{:>6.0}%{:>8.1}{:>5}{:>7.0}%{:>6}{:>8}{:>7}{:>11}{:>6}{:>6.0}%{:>6.1}{:>8.1}{:>6.0}%{:>6.0}%",
         metres(j.size),
         j.faces,
         100.0 * j.depth,
         j.breaks,
         j.ways,
         100.0 * j.leaning,
-        j.openings,
+        j.doors,
+        j.openings - j.doors,
         rhythm,
+        stairs,
+        j.stairs.ramps,
         100.0 * j.backs,
         j.holes,
-        j.hanging
+        j.hanging,
+        100.0 * j.under,
+        100.0 * j.apart
     )
 }
 
 fn heads(what: &str) -> String {
     format!(
-        "{what:<26}{:>17}{:>8}{:>8}{:>9}{:>6}{:>8}{:>7}{:>8}{:>12}{:>7}{:>7}{:>9}",
+        "{what:<26}{:>18}{:>7}{:>7}{:>8}{:>5}{:>8}{:>6}{:>8}{:>7}{:>11}{:>6}{:>7}{:>6}{:>8}{:>7}{:>7}",
         "size",
         "faces",
         "depth",
@@ -296,11 +440,15 @@ fn heads(what: &str) -> String {
         "ways",
         "leaning",
         "doors",
+        "windows",
         "evenly",
         "stairs",
+        "ramps",
         "backs",
         "open",
-        "hanging"
+        "hanging",
+        "sunk",
+        "apart"
     )
 }
 
@@ -313,12 +461,18 @@ fn of_the_game(styled: &Styled) -> String {
         let all = &study.chunks;
         let own = |c: &&Chunk| c.cut.wing.is_none();
         let count = |name: &str| all.iter().filter(own).filter(|c| c.name() == name).count();
-        let mut why = Vec::new();
-        if s.backdrop {
-            why.push("backdrop".to_string());
-        }
+        let mut why: Vec<String> = Vec::new();
         if s.hangs {
             why.push("met no ground".into());
+        }
+        if s.cliff {
+            why.push("stands on a cliff".into());
+        }
+        if s.levels.len() > 1 {
+            why.push(format!("in {} levels", s.levels.len()));
+        }
+        if s.unlit > 0 {
+            why.push(format!("{} glowing strips unlit", s.unlit));
         }
         if s.buried > 0.5 {
             why.push(format!("foot runs {:.1} m down", s.buried * METRES));
@@ -327,11 +481,12 @@ fn of_the_game(styled: &Styled) -> String {
             let names: Vec<&str> = s.joints.iter().map(|j| j.name.as_str()).collect();
             why.push(format!("open at {}", names.join(", ")));
         }
-        let used = match (styled.is_good(i), s.backdrop) {
-            (true, _) => "yes",
-            (_, true) => "no",
+        let used = match styled.weight(i) {
+            w if w >= 1.0 => "yes",
+            w if w <= 0.0 => "no",
             _ => "seldom",
         };
+        why.extend(study.judged.parted(styled.band.apart));
         let _ = writeln!(
             out,
             "{:<26}{}{:>6}{:>8}{:>6}{:>6}  {used}{}{}",
@@ -356,7 +511,7 @@ fn of_the_game(styled: &Styled) -> String {
         }
     }
     let band = &styled.band;
-    let _ = writeln!(out, "\nThe style's range, over its closed structures");
+    let _ = writeln!(out, "\nThe style's range, over its whole structures");
     let names = Judged::default().measures().map(|m| m.0);
     for (k, name) in names.into_iter().enumerate() {
         let _ = writeln!(
@@ -389,7 +544,7 @@ fn made_here(styled: &Styled, best: &[Made]) -> String {
         let open: f32 = m.seams.iter().map(|s| s.open).sum();
         let _ = writeln!(
             out,
-            "    {} seams, {open:.2} units of them open, texture jumps on {:.0}%; {:.2} off the style",
+            "    {} seams, {open:.2} units of them open, texture jumps on {:.0}%; {:.2} from the game's nearest",
             m.seams.len(),
             100.0 * m.texture / m.steps.len().max(1) as f32,
             styled.band.off(&m.judged)
@@ -408,8 +563,9 @@ struct Shown<'a> {
 
 impl Shown<'_> {
     fn bounds(&self) -> [Vec3; 2] {
-        let [low, high] = self.mass.bounds();
-        [[low[0], low[1], low[2].max(0.0)], high]
+        // What is under the ground is not seen.
+        let standing = self.mass.standing();
+        standing.map_or_else(|| self.mass.bounds(), |(bounds, _)| bounds)
     }
 
     fn colour(&self, colours: &[Option<Rgb>], material: u16) -> Rgb {
@@ -514,12 +670,13 @@ fn told(j: &Judged) -> [String; 2] {
     [
         format!("{}, {} triangles", metres(j.size), j.faces),
         format!(
-            "{:.0}% of its outside has depth, {:.1} skyline corners in 10 m, faces {} ways, {:.0}% leans, {} openings, {:.1} units open",
+            "{:.0}% of its outside has depth, {:.1} skyline corners in 10 m, faces {} ways, {:.0}% leans, {} doors, {} windows, {:.1} units open",
             100.0 * j.depth,
             j.breaks,
             j.ways,
             100.0 * j.leaning,
-            j.openings,
+            j.doors,
+            j.openings - j.doors,
             j.holes + j.hanging
         ),
     ]
@@ -536,7 +693,7 @@ fn draw(
     // What buildings are begun from first, then the largest.
     own.sort_by(|a, b| {
         let area = |i: usize| styled.sources[i].mass.area();
-        let good = |i: usize| styled.is_good(i);
+        let good = |i: usize| styled.weight(i) >= 1.0;
         good(*b)
             .cmp(&good(*a))
             .then_with(|| area(*b).total_cmp(&area(*a)))
@@ -628,7 +785,7 @@ mod tests {
             (o.style.as_str(), o.count, o.tries),
             ("delta-stone", COUNT, 9)
         );
-        assert!(o.pictures && o.plan.is_none());
+        assert!(o.pictures && o.plan.is_none() && !o.fresh);
         for bad in [
             &["--out", "x"][..],
             &["--style", "delta-stone"],
@@ -637,6 +794,32 @@ mod tests {
         ] {
             assert!(parse(words(bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_disc_names_what_is_kept_of_it_and_the_old_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let maps = dir.path().join("maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        let map = maps.join("invented.map");
+        std::fs::write(&map, [1u8; 5000]).unwrap();
+        let source = MapSource::Folder(maps);
+        let style = Style::of_level("invented");
+        let recipes = Recipes::built_in().unwrap();
+        let cache = dir.path().join("cache");
+        let at = || kept_at(&cache, &source, &style, &recipes).unwrap();
+        let first = at();
+        assert_eq!(first, at());
+        let stock = Stock::default();
+        keep(&first, &style, &stock).unwrap();
+        // Another map of the same name.
+        std::fs::write(&map, [2u8; 5000]).unwrap();
+        let second = at();
+        assert_ne!(first, second);
+        keep(&second, &style, &stock).unwrap();
+        let bytes = std::fs::read(&second).unwrap();
+        assert_eq!(Stock::from_bytes(&bytes), Some(stock));
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 1);
     }
 
     #[test]

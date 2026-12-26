@@ -2,7 +2,7 @@
 
 use map::FourCC;
 use shader_edit::instance::{
-    Driver, Edit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot, SlotKind,
+    Driver, Edit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot, SlotKind, SlotValue,
     Template, Wire, choices,
 };
 use tags::defs::{self, Defs, Record, Str, StructDef, Target, Val};

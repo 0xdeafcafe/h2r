@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use agent_proto_render::{PickRecord, WorldPick};
+use agent_proto_render::PickRecord;
 use dear_imgui_rs::Ui;
 use scenario_edit::{BlockKind, MapSource};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
@@ -15,7 +15,7 @@ use super::lighting::{self, Edit};
 use super::sky_pick::{self, Lights};
 use super::tag_browse::AnyMap;
 use super::{App, Refused, clouds};
-use super::world_pick::{Picked, Source};
+use super::world_pick::{Picked, Source, taken};
 use crate::play::presence::CameraMode;
 use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
@@ -123,8 +123,7 @@ impl Stage for App {
         crate::api::camera_track::scrub_at(pitch);
     }
 
-    fn path_panel(&mut self, ui: &Ui, origin: [f32; 2], size: [f32; 2]) {
-        path_tool::panel(ui, self, origin, size);
+    fn path_pieces(&mut self, ui: &Ui) {
         path_tool::pieces_dialog(ui, self);
     }
 
@@ -288,11 +287,16 @@ impl Live for App {
     }
 
     fn seen_at(&self, uv: [f32; 2]) -> Option<&PickRecord> {
-        self.pairing.world_pick.seen_at(uv)
+        self.pairing.world_pick.seen_at(uv, self.world.structure)
     }
 
-    fn answer_at(&self, uv: [f32; 2]) -> Option<&WorldPick> {
-        self.pairing.world_pick.hover_at(uv)
+    fn taken_at(&self, uv: [f32; 2]) -> Option<Vec<PickRecord>> {
+        let answer = self.pairing.world_pick.hover_at(uv)?;
+        Some(taken(answer, self.world.structure).into_iter().cloned().collect())
+    }
+
+    fn covered_at(&self, uv: [f32; 2]) -> bool {
+        self.pairing.world_pick.covered_at(uv)
     }
 
     fn hover(&mut self, uv: Option<[f32; 2]>) {

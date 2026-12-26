@@ -1,7 +1,7 @@
-//! The tag sheet's links in the shown map: what the open tag uses and what
+//! The front tag's links in the shown map: what the open tag uses and what
 //! uses it, each with the field the link goes through, read from the map's
-//! reference graph (`app::disc_search`). The sheet's Links section draws
-//! them (`tags::links`).
+//! reference graph (`app::disc_search`). The Tag screen's Used by and Uses
+//! panes draw them (`ui::screens::tag`).
 use map::TagId;
 
 use crate::app::App;
@@ -9,7 +9,7 @@ use crate::app::disc_search::Reference;
 
 /// A link of the open tag: the tag at its other end and the field it goes
 /// through.
-pub(super) struct DiscLink {
+pub(in crate::ui) struct DiscLink {
     pub map: String,
     pub tag: u32,
     pub name: String,
@@ -21,7 +21,7 @@ pub(super) struct DiscLink {
 }
 
 /// The graph's answer for the open tag.
-pub(super) enum DiscLinks<'a> {
+pub(in crate::ui) enum DiscLinks<'a> {
     /// The tag is not in the reference index (no map shown, or not yet listed).
     Unknown,
     /// The map's graph is being read: maps done of the total.
@@ -33,16 +33,21 @@ pub(super) enum DiscLinks<'a> {
 type Read = Result<(Vec<DiscLink>, Vec<DiscLink>, bool), String>;
 
 #[derive(Default)]
-pub(super) struct Browser {
+pub(in crate::ui) struct Browser {
     /// Reverse links can require a complete walk of a map: kept by the
     /// index generation and the tag's row.
     links: Option<(u64, usize, Read)>,
 }
 
 impl Browser {
+    /// What the links kept were read from: they are the same while this is.
+    pub(in crate::ui) fn read_of(&self) -> Option<(u64, usize)> {
+        self.links.as_ref().map(|(generation, row, _)| (*generation, *row))
+    }
+
     /// The open tag's links in the shown map, read once per index
     /// generation.
-    pub(super) fn links(&mut self, app: &App, tag: TagId) -> DiscLinks<'_> {
+    pub(in crate::ui) fn links(&mut self, app: &App, tag: TagId) -> DiscLinks<'_> {
         let Some(map) = app.shown_map_name() else { return DiscLinks::Unknown };
         let mut cache = app.disc_index.borrow_mut();
         let index = cache.index(app);

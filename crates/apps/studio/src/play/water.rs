@@ -17,12 +17,17 @@ impl Play {
     /// With no game paired nothing is asked: the game's next load of the
     /// map reads the package.
     pub(super) fn send_water(&mut self, app: &mut App) {
-        // A paired game is asked once per level which looks its water has.
-        if !app.water.looks_asked && app.water.game_looks.is_empty() && self.is_paired() && self.methods.is_some() {
+        app.water_keep_up();
+        // A game still on another level, or loading this one, has nothing to
+        // say of it yet.
+        let here = self.game_load().is_none() && self.map().is_some_and(|map| app.water_target().is_ok_and(|(_, open)| open.eq_ignore_ascii_case(&crate::app::water::bare(map))));
+        // A paired game is asked once per level which looks its water has,
+        // whatever tool is in hand: the Level pane counts them.
+        if here && !app.water.looks_asked && app.water.game_looks.is_empty() && self.is_paired() && self.methods.is_some() {
             app.water.looks_asked = true;
             app.water.state_outbox = true;
         }
-        if app.water.on && app.water.retry_state.is_some_and(|at| at <= Instant::now()) {
+        if here && app.water.retry_state.is_some_and(|at| at <= Instant::now()) {
             app.water.retry_state = None;
             app.water.state_outbox = true;
         }

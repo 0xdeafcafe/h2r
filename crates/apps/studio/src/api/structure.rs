@@ -277,6 +277,7 @@ fn pack(app: &App) -> Reply {
             "part_of": r.part_of,
             "style": r.style,
             "kind": r.kind,
+            "tags": r.tags,
             "state": r.state,
             "size": s.size,
             "triangles": s.triangles,

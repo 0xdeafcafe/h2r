@@ -68,10 +68,12 @@ pub struct PatchFace {
     pub from: u32,
 }
 
+/// What closes a hole, or some of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Patch {
-    pub piece: PieceId,
-    pub at: Transform,
+    /// The whole piece it is and where it stands. None for a flat side of
+    /// the level, cut to the shape of the hole.
+    pub piece: Option<(PieceId, Transform)>,
     pub faces: Vec<PatchFace>,
 }
 
@@ -203,7 +205,13 @@ fn holes(level: &Level, edges: &[OpenEdge], open: &[u32]) -> Vec<Hole> {
     for (i, [a, _]) in open.iter().zip(&ends) {
         lots.entry(root(&group, *a)).or_default().push(*i);
     }
-    let hole = |edges_of: Vec<u32>| {
+    let hole = |edges_of| Hole::of(level, edges, edges_of);
+    lots.into_values().map(hole).collect()
+}
+
+impl Hole {
+    /// The hole that these of the open edges go round.
+    pub(crate) fn of(level: &Level, edges: &[OpenEdge], edges_of: Vec<u32>) -> Hole {
         let mut bounds = EMPTY;
         let mut was = BTreeSet::new();
         let mut far = 0.0;
@@ -227,8 +235,7 @@ fn holes(level: &Level, edges: &[OpenEdge], open: &[u32]) -> Vec<Hole> {
             length: far,
             was: was.into_iter().collect(),
         }
-    };
-    lots.into_values().map(hole).collect()
+    }
 }
 
 /// An open edge as a stretch to close.
@@ -462,8 +469,7 @@ fn patch(level: &Level, piece: &Piece, at: Transform) -> Patch {
         }
     });
     Patch {
-        piece: piece.id.clone(),
-        at,
+        piece: Some((piece.id.clone(), at)),
         faces: faces.collect(),
     }
 }

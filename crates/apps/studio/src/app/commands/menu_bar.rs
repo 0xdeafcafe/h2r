@@ -1,6 +1,6 @@
-//! The commands as agents and the command bar see them, from the one
+//! The commands as agents and the command pane see them, from the one
 //! catalogue ([`catalogue::CATALOGUE`]): `shell.menus` ([`listing`]),
-//! `shell.menu` ([`request`], [`bar_target`]) and the command bar's rows
+//! `shell.menu` ([`request`], [`bar_target`]) and the command pane's rows
 //! ([`entries`]). The window runs its own items ([`WindowItem`]: file
 //! pickers, viewport settings, the game link, its panels); it publishes
 //! which are available each frame and consumes the requests queued here.
@@ -33,7 +33,6 @@ pub(crate) enum WindowItem {
     ExportPng,
     ExportPlaylist,
     CommandBar,
-    QuickOpen,
     Local,
     SnapGrid,
     SnapAngles,
@@ -81,7 +80,6 @@ impl WindowItem {
         Self::ExportPng,
         Self::ExportPlaylist,
         Self::CommandBar,
-        Self::QuickOpen,
         Self::Local,
         Self::SnapGrid,
         Self::SnapAngles,
@@ -132,6 +130,8 @@ impl WindowItem {
 #[derive(Default)]
 pub(crate) struct WindowMenus {
     pub enabled: Vec<WindowItem>,
+    /// The ones that are on.
+    pub checked: Vec<WindowItem>,
     pub disabled: Vec<(WindowItem, &'static str)>,
     pub queued: Vec<WindowItem>,
 }
@@ -264,7 +264,7 @@ pub(crate) fn off_reason(app: &App, id: &str) -> Option<String> {
     catalogue::off(app, catalogue::find(id)?)
 }
 
-/// What a command runs for the command bar and `shell.menu`: a window
+/// What a command runs for the command pane and `shell.menu`: a window
 /// item is `shell.menu` itself; one that cannot run now is off.
 fn target(app: &App, d: &Def) -> BarTarget {
     if let Run::Window(_) = d.run
@@ -284,10 +284,10 @@ pub(crate) fn bar_target(app: &App, id: &str) -> Option<BarTarget> {
     }
 }
 
-/// The command bar's command rows: every listed command this editor is
+/// The command pane's command rows: every listed command this editor is
 /// shown ([`Def::shown`]) but the agent methods, under its one label,
 /// its place and explanation (or why it is off) as the detail, and its
-/// key.
+/// key. A switch is a `setting` row, which says first which way it stands.
 pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
     catalogue::CATALOGUE
         .iter()
@@ -299,14 +299,21 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
                 _ => None,
             };
             let line = catalogue::off(app, d).or(now).unwrap_or_else(|| d.explain.to_owned());
+            let on = catalogue::on(app, d);
+            let stands = match on {
+                Some(true) => "On · ",
+                Some(false) => "Off · ",
+                None => "",
+            };
             BarEntry {
                 id: format!("menu:{}", d.id),
-                kind: "command",
+                kind: if on.is_some() { "setting" } else { "command" },
                 label: d.label.to_owned(),
-                detail: format!("{} · {line}", d.place()),
+                detail: format!("{stands}{} · {line}", d.place()),
                 shortcut: d.shortcut(),
                 target: target(app, d),
                 field: None,
+                on,
             }
         })
         .collect()
@@ -327,7 +334,7 @@ mod tests {
         }
     }
 
-    /// The command bar lists the menus' commands under their one label,
+    /// The command pane lists the menus' commands under their one label,
     /// with the place they sit and why one is off.
     #[test]
     fn the_command_bar_rows_are_the_catalogues() {

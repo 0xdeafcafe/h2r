@@ -28,6 +28,8 @@ pub(crate) enum Cargo {
     Tag { path: String, class: String },
     /// A thing of the open level, by its address.
     Thing(String),
+    /// A structure of the player's own pack, by its key.
+    Structure(String),
     Colour([f32; 3]),
     /// A property's value: which property, and the value as text.
     Value { field: String, text: String },

@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
-Status: Partly built (the whole BSP: selection, soft shaping, the strip, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering, the T-junction repair, face-only paint and adding a shader the BSP lacks are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `camera_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
+Status: Partly built (the whole BSP: selection, soft shaping, the strip, the viewport gizmo, retexturing, painting and a shader dropped on the surface are built; re-clustering and face-only paint are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_build.rs` (`BuildOp`, `BuildTools`), `crates/tools/geometry-edit/src/{whole_build,health}.rs`, `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `camera_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 The Scenario home's Geometry tool edits the structure BSP's own render geometry in
@@ -395,6 +395,54 @@ step every cluster it touches has its level collision, portals and pathfinding
 rebuilt. `bsp.whole.materials` lists each material's index, shader (`name`), the
 shader's base map (`base_name`) and its face count.
 
+### The operations
+
+`app/bsp_build.rs`. Each one is planned over every open area at once
+(`geometry_edit::whole`), lands as one undo step, and is what
+`bsp.whole.build` sends.
+
+| Operation | Works on | Numbers |
+|---|---|---|
+| Pull out (E) | faces as one region, or each alone; open edges | distance (below 0 pushes in), taper, the way it goes |
+| Inset (I) | faces as one region, or each alone | thickness, depth |
+| Bevel (Ctrl+B) | edges | width |
+| Cut (Ctrl+R) | the ring through the edge under the pointer, in its area | loops, where one sits along the edge |
+| Divide | edges | cuts |
+| Slice | faces | the plane, which half stays, capped or open |
+| Bridge, Fill (F) | two open loops of one area; a closed chain of edges | |
+| Mirror | the selection, or a copy of it | the plane |
+| Copy a half over | the half in front of the plane, in place of the other | the plane |
+| Weld | corners nearer than a distance | distance |
+| Delete (X) | what the select mode picks | |
+
+- The plane stands across an axis, through the middle of the selection or
+  the level's own, moved along the axis by the offset.
+- The ones with a number to drag are **tried** first
+  (`WholeAction::Try`): each frame takes the last back and starts from the
+  level as it was. `DragEnd` keeps the last or puts it back. Numbers that
+  cannot be done leave the level as it was and say why, and the next ones
+  go on. Any other edit keeps what is being tried.
+- **Seams.** Areas do not share corners, so a pull that goes over a seam
+  makes no wall there (`MeshOp::ExtrudeAcross`), and corners an operation
+  puts on one side of a seam are put on the other in the same step
+  (`App::whole_stitched`, `Whole::stitch`, `MeshOp::SplitEdge`).
+- **Piece.** `WholeAction::PickPiece` takes every face joined to the one
+  under the pointer, over seams, as far as Select connected's settings go
+  ([bsp-surgery.md](bsp-surgery.md)).
+
+### Whether the game takes it
+
+`GeometrySession::health` (`geometry-edit/src/health.rs`), kept until the
+surface changes (`surface_key`), and `bsp.whole.check`:
+
+| It says | From |
+|---|---|
+| Sealed, or the edges that are open or have three faces | the areas together against the file's own (`mesh_edit::seal`): only what the edits opened counts |
+| Faces | the level's collision faces, of the 32,767 a surface index holds |
+| Rooms, openings | clusters and portals, of 512 each |
+| The fullest room | its drawn corners or indices, whichever is more, of the 65,535 a section holds |
+| Why a save is refused | `GeometrySession::check`, one line an area |
+
 ### The shaping edits
 
 | Command | Does |
@@ -423,7 +471,8 @@ time on a full map is not measured.
 
 | Limit | Why |
 |---|---|
-| A topology op (extrude, inset, bevel, loop cut, subdivide) cuts one side of a seam | the T-junction repair is not built; smoothing a cut leaves a hairline |
+| A cut, and an inset or a bevel of a region, stops at a seam | a ring and a region are one area's; the seam stays closed, and the next area is cut on its own |
+| Bridge joins loops of one area | an area's faces use its own corners |
 | A face stays in its cluster | no re-clustering; the cluster's bounds grow |
 | No sculpt stroke across clusters | `MeshOp::Sculpt` refines one mesh; use Dab, or a soft drag |
 | Painting writes the shader's bitmap | a face-only paint would need a copied bitmap and a new shader; not built |
@@ -435,13 +484,15 @@ time on a full map is not measured.
 | `bsp.whole.open` | `bsp?, instances?` | open every cluster |
 | `bsp.whole.close` | | leave; edits stay |
 | `bsp.whole.state` | | counts, selection, edited clusters, collision, rebake |
-| `bsp.whole.pick` | `origin, dir, mode?, extend?` | a click across clusters |
+| `bsp.whole.pick` | `origin, dir, mode?, extend?` (`mode` vert, edge, face or piece) | a click across clusters |
 | `bsp.whole.select` | `all, none, invert, linked, grow, shrink, normal, sphere, box` or `screen` | selection, one step |
 | `bsp.whole.op` | `op` or `ops`, `merge?`; `set_material` by `material` or `shader` (a shader the BSP lacks gains a slot) | one step on every selected cluster |
 | `bsp.whole.key` | `key, origin?, dir?` | a command of the keymap |
+| `bsp.whole.build` | `op`, its numbers, `try?`, `origin?, dir?` | an operation of the Geometry tool, or one frame of a try |
+| `bsp.whole.check` | | whether the game takes the level: open edges, limits, refusals |
 | `bsp.whole.shape` | `kind` (soft, raise, smooth, round_off, dab, transform), `radius?, falloff?, ...` | the surface-reading edits |
 | `bsp.whole.drag` | as `shape` | one frame of a live drag |
-| `bsp.whole.drag_end` | `cancel?` | keep the drag (level rebuilt) or take it back |
+| `bsp.whole.drag_end` | `cancel?` | keep the drag or the try (level rebuilt) or take it back |
 | `bsp.whole.materials` | | the shaders, their base maps, faces each, the selection's |
 | `bsp.whole.paint` | `origin, dir` or `end`; `size?, color?, opacity?, hardness?` | paint the base map under the ray |
 

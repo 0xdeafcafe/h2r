@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words, otherwise, used};
+use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, START, THEN, UP, WAIT, WHO, Words, otherwise, used};
 use super::read::{BLOCK_END, BLOCK_START, EVENT, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
     ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
@@ -123,6 +123,14 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
     for word in &book.names.locked {
         out.push(&format!("global var {word}{LOCKED}: bool = false"));
         out.push(&format!("on round_start {{ {word}{LOCKED} = false }}"));
+    }
+    // Over every event: one that starts another as a round starts does it
+    // after the new round has forgotten what waited.
+    for (e, (_, word)) in list.events.iter().zip(&book.names.events) {
+        if e.when == Trigger::Started {
+            out.push(&format!("global var {word}{START}: timer"));
+            out.push(&format!("on round_start {{ {word}{START} = 0s }}"));
+        }
     }
     for (i, (lines, (name, word))) in events.iter().zip(&book.names.events).enumerate() {
         out.push("");
@@ -271,7 +279,7 @@ impl Book {
                     self.names.objectives.push((text.clone(), word));
                 }
             }
-            Trigger::Timer { .. } | Trigger::RoundStart => {}
+            Trigger::Timer { .. } | Trigger::RoundStart | Trigger::Started => {}
         }
         for (i, c) in e.conditions.iter().enumerate() {
             let part = Part::Condition(i);
@@ -460,7 +468,7 @@ fn check_event(e: &Event, list: &EventList, at: usize, found: &mut Found) {
         }
     }
     for (i, a) in e.actions.iter().enumerate() {
-        if let Err(p) = check_action(a, e) {
+        if let Err(p) = check_action(a, e, list) {
             found.push((Part::Action(i), p));
         }
     }
@@ -559,8 +567,20 @@ fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Pro
     }
 }
 
-fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
+fn check_action(a: &Action, e: &Event, list: &EventList) -> Result<(), Problem> {
     match a {
+        Action::Start { event, after } => {
+            range("the time", after.0, 0, i64::from(i32::MAX))?;
+            match list.events.iter().find(|o| o.name == *event) {
+                None => Err(Problem::UnknownEvent(event.clone())),
+                Some(o) if o.when != Trigger::Started => Err(Problem::NotStarted(event.clone())),
+                Some(_) if *event == e.name && after.is_zero() => {
+                    Err(Problem::Text("an event that starts itself again needs a time to wait"))
+                }
+                Some(_) => Ok(()),
+            }
+        }
+        Action::Wait { time } => range("the time", time.0, 1, i64::from(i32::MAX)),
         Action::Move { over, .. } => range("the time", over.0, 0, i64::from(i32::MAX)),
         Action::GoTo { percent, .. } => range("the way along", *percent, 0, 100),
         Action::Spawn { squads } => {
@@ -716,9 +736,9 @@ pub(super) fn decimal(v: Decimal) -> String {
     format!("{sign}{whole}.{:05}", part * 100_000 / one)
 }
 
-/// Whether an action uses the player who set the event off.
-fn needs_player(e: &Event) -> bool {
-    e.actions.iter().any(|a| match a {
+/// Whether one of `actions` uses the player who set the event off.
+fn needs_player(actions: &[Action]) -> bool {
+    actions.iter().any(|a| match a {
         Action::Message { to, .. } => matches!(to, Audience::Player | Audience::TheirTeam),
         Action::Script { lines } => words(lines).contains(&"p"),
         _ => false,
@@ -756,7 +776,11 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     let once = e.repeat != Repeat::Always;
     let tracked = once || names.asked.contains(&e.name);
     let waits = !e.delay.is_zero();
-    let who = waits && e.when.gives_player() && needs_player(e);
+    let pauses: Vec<usize> = (0..e.actions.len()).filter(|&i| matches!(e.actions[i], Action::Wait { .. })).collect();
+    // What happens in a handler of its own, where the player is only known
+    // by what the event kept.
+    let later = if waits { 0 } else { pauses.first().copied().unwrap_or(e.actions.len()) };
+    let who = e.when.gives_player() && needs_player(&e.actions[later..]);
     let clock = match &e.when {
         Trigger::Timer { after } => Some(*after),
         _ => None,
@@ -775,6 +799,9 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     if waits {
         c.push(Part::Event, format!("global var {x}{WAIT}: timer"));
     }
+    for (n, i) in pauses.iter().enumerate() {
+        c.push(Part::Action(*i), format!("global var {x}{THEN}{}: timer", n + 1));
+    }
     if who {
         c.push(Part::Event, format!("global var {x}{WHO}: player? = none"));
     }
@@ -791,6 +818,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     if waits {
         round.push(format!("{x}{WAIT} = 0s"));
     }
+    round.extend((1..=pauses.len()).map(|n| format!("{x}{THEN}{n} = 0s")));
     if let Some(after) = clock {
         round.push(format!("{x}{CLOCK} = {}", time(after)));
     }
@@ -834,6 +862,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
             c.open(Part::Trigger, format!("on timer({}{SET}) {{", names.objective(text).unwrap_or("none")));
         }
         Trigger::RoundStart => c.open(Part::Trigger, "on round_start {"),
+        Trigger::Started => c.open(Part::Trigger, format!("on timer({x}{START}) {{")),
         Trigger::SquadBelow { .. } | Trigger::Destroyed { .. } => {
             c.open(Part::Trigger, "on tick {");
             c.open(Part::Trigger, format!("if {} {{", poll.as_deref().unwrap_or("false")));
@@ -849,6 +878,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     if waits {
         terms.push((Part::Event, format!("{x}{WAIT} == 0s")));
     }
+    terms.extend((1..=pauses.len()).map(|n| (Part::Event, format!("{x}{THEN}{n} == 0s"))));
     for (i, condition) in e.conditions.iter().enumerate() {
         terms.push((Part::Condition(i), test(condition, names)));
     }
@@ -878,36 +908,46 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
         c.depth += 1;
     }
 
-    if waits {
-        if who {
-            c.push(Part::Event, format!("{x}{WHO} = p"));
-        }
-        c.push(Part::Event, format!("{x}{WAIT} = {}", time(e.delay)));
-    } else {
-        actions(&mut c, e, x, tracked, names);
+    if who {
+        c.push(Part::Event, format!("{x}{WHO} = p"));
     }
+    if waits {
+        c.push(Part::Event, format!("{x}{WAIT} = {}", time(e.delay)));
+        on_wait(&mut c, Part::Event, x, WAIT, who);
+    }
+    actions(&mut c, e, x, tracked, who, names);
     while c.depth > 0 {
         c.close(Part::Event);
-    }
-    if waits {
-        c.open(Part::Event, format!("on timer({x}{WAIT}) {{"));
-        if who {
-            c.open(Part::Event, format!("if let p = {x}{WHO} {{"));
-        }
-        actions(&mut c, e, x, tracked, names);
-        while c.depth > 0 {
-            c.close(Part::Event);
-        }
     }
     c.lines
 }
 
-fn actions(c: &mut Code, e: &Event, x: &str, tracked: bool, names: &Names) {
+/// Ends the handler, and opens the one that goes on when `x`'s timer
+/// `timer` has run out.
+fn on_wait(c: &mut Code, part: Part, x: &str, timer: &str, who: bool) {
+    while c.depth > 0 {
+        c.close(part);
+    }
+    c.open(part, format!("on timer({x}{timer}) {{"));
+    if who {
+        c.open(part, format!("if let p = {x}{WHO} {{"));
+    }
+}
+
+fn actions(c: &mut Code, e: &Event, x: &str, tracked: bool, who: bool, names: &Names) {
     if tracked {
         c.push(Part::Event, format!("{x}{DONE} = true"));
     }
+    let mut pauses = 0;
     for (i, a) in e.actions.iter().enumerate() {
         let part = Part::Action(i);
+        if let Action::Wait { time: t } = a {
+            pauses += 1;
+            let timer = format!("{THEN}{pauses}");
+            c.push(part, format!("{x}{timer} = {}", time(*t)));
+            on_wait(c, part, x, &timer, who);
+            continue;
+        }
         let Action::Script { lines } = a else {
             c.push(part, action(a, names));
             continue;
@@ -1021,6 +1061,12 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
         Action::Cinematic { name } => format!("play_cinematic({})", quote(name)),
         Action::TimeOfDay { hour, pace } => format!("set_time_of_day({}, {})", decimal(*hour), decimal(*pace)),
         Action::ResetTimeOfDay => "reset_time_of_day()".into(),
+        Action::Start { event, after } => {
+            let after = if after.is_zero() { Ticks(1) } else { *after };
+            format!("{}{START} = {}", names.event(event).unwrap_or("none"), time(after))
+        }
+        // `actions` writes it: a wait is where a handler ends.
+        Action::Wait { .. } => String::new(),
         Action::Script { lines } => lines.clone(),
     }
 }

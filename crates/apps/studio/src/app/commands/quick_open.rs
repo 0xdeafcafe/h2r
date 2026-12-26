@@ -1,4 +1,4 @@
-//! Tag candidates in Go to anything. The extracted tree can exist without
+//! Tag candidates in the command pane. The extracted tree can exist without
 //! a mounted source, and a mounted map can be searched before extraction.
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -130,7 +130,7 @@ impl QuickTags {
             let map_name = map.unwrap_or_default();
             let score = query
                 .score(&tag.name, &key.path, &tag.group, map_name)
-                // Go to anything also accepts the browser kind, e.g. "Maps".
+                // the command pane also accepts the browser kind, e.g. "Maps".
                 .or_else(|| {
                     query.score(&tag.name, assets::kind_of(&tag.group), &tag.group, map_name)
                 });

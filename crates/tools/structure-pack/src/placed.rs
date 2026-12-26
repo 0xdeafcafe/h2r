@@ -252,6 +252,7 @@ mod tests {
         let mut other = one.clone();
         (other.name, other.note) = ("Gate".into(), "The way in.".into());
         other.state = crate::recipe::State::Named;
+        other.tags = vec!["way in".into()];
         assert!(one.cuts_as(&other));
         other.ground += 1.0;
         assert!(!one.cuts_as(&other));

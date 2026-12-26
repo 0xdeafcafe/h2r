@@ -178,8 +178,10 @@ pub const READS: &[u16] = &[
     id::AIRBORNE,
     id::CROUCHING,
     id::PRIMED,
-    // A squad's living actors (`super::world::squads`).
+    // A squad's living actors, and the number of one of the level's own
+    // (`super::world::squads`).
     id::SQUAD_ALIVE,
+    id::LEVEL_SQUAD,
 ];
 /// The action entries this runtime makes.
 pub const ACTIONS: &[u16] = &[
@@ -293,10 +295,12 @@ pub const ACTIONS: &[u16] = &[
     // player from it (`super::world::choice`), so no call is made of the
     // entry's own.
     id::OFFER,
-    // The kit's squads (`super::world::squads`).
+    // The kit's squads and the level's (`super::world::squads`).
     id::PLACE_SQUAD,
     id::HUNT,
     id::ERASE_SQUAD,
+    id::SPAWN_SQUAD,
+    id::ORDER_SQUAD,
     // By the kit's ship (`super::world::drop_ships`).
     id::DROP_SQUAD,
 ];
@@ -507,6 +511,9 @@ pub enum Call {
     /// `erase_squad`, or a script's squads going with its round or itself:
     /// the slot's actors removed.
     EraseSquad(u8),
+    /// `spawn_squad`, `order_squad`, and what else is done with one of the
+    /// level's own squads (`super::world::squads::act`).
+    OwnSquad(super::world::squads::Own),
 }
 
 impl Call {
@@ -558,6 +565,7 @@ impl Call {
             Call::Ship(act) => act.name(),
             Call::Hunt(_) => "hunt",
             Call::EraseSquad(_) => "erase_squad",
+            Call::OwnSquad(own) => own.name(),
         }
     }
 }
@@ -1462,10 +1470,11 @@ impl Runtime {
         let tags = (self.tags)();
         let volumes = census::volumes(m, &tags);
         let (things, mut problems) = self.gate(m, &ir, &teams, &volumes);
-        let squads = Squads::read(m);
+        let mut squads = Squads::read(m);
+        squads.learn(&ir);
         if !self.film {
             problems.extend(tag_problems(&ir, &tags));
-            problems.extend(squads::problems(&ir, squads.kit()));
+            problems.extend(squads::problems(&ir, &squads));
         }
         let mut table = Table::of_map(&things, &volumes);
         table.relabel(&ir);
@@ -1881,7 +1890,8 @@ impl Runtime {
         if let Status::Running(r) = &mut self.status {
             let old = r.squads.take_out();
             r.pending.retain(|c| {
-                !matches!(c, Call::PlaceSquad(_) | Call::DropSquad(_) | Call::Hunt(_) | Call::Machine(..))
+                use Call::{DropSquad, Hunt, Machine, OwnSquad, PlaceSquad};
+                !matches!(c, PlaceSquad(_) | DropSquad(_) | OwnSquad(_) | Hunt(_) | Machine(..))
             });
             r.pending.extend(old);
             r.pending.extend(r.ships.take_out());
@@ -2199,7 +2209,7 @@ impl Runtime {
             }
         }
         if !film {
-            let problems = squads::problems(&ir, r.squads.kit());
+            let problems = squads::problems(&ir, &r.squads);
             if !problems.is_empty() {
                 return Err(format!(
                     "the map does not have what the script needs: {}",
@@ -2211,6 +2221,7 @@ impl Runtime {
         let mut table = r.table.clone();
         table.relabel(&ir);
         let keeps = squads::uses(&ir);
+        r.squads.learn(&ir);
         let (locked, held) = (machines::locks(r.vm.ir()), machines::works(r.vm.ir()));
         let (locks, works) = (machines::locks(&ir), machines::works(&ir));
         r.vm.swap_program(ir).map_err(|e| e.to_string())?;

@@ -48,11 +48,10 @@ A tag view is one line in `fields::rich::TAG_VIEWS` (`id`, `label`,
 view's tab as a row of buttons over the panel (`rich::tab_bar`, in
 `ui/tags.rs`); the chosen tab is `fields::Settings::tab`, not saved, and a
 tab the selected tag's group lacks shows **Tag data**. A group with no view
-has no bar. The Model tab's row draws nothing: `ui/tags.rs` calls
-`fields::model_view::draw` with the app mutable, as the tab reads and
-caches the model while it draws.
+has no bar. The Model tab's row draws nothing: the Model screen does
+(`ui::screens::model`, [model.md](design/model.md)).
 
-The `clds` group's **Clouds** tab works the same way: `ui/tags.rs` calls `ui::clouds_editor::tab`, the
+The `clds` group's **Clouds** tab draws nothing there either: `ui/tags.rs` calls `ui::clouds_editor::tab`, the
 [Clouds editor](clouds-editor.md), which edits the open map's cloud tag
 through `app::clouds`.
 

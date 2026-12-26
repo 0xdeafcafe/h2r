@@ -117,6 +117,7 @@ types. A test asserts each front-end signature erases to its entry's
 | `on launch(p, spot, speed)`, `on grounded(p)` | `player, zone?, fixed`; `player` |
 | `airborne(p)`, `crouching(p)`, `primed(p)` (`p.airborne`, `p.crouching`, `p.primed`), `sees(a, b)` | `player -> bool`; `object, object -> bool` |
 | `place_squad(s, c, n, at)`, `drop_squad(s, c, n, at)` | `squad, class, int, objects` |
+| `level_squad(name)`, `spawn_squad(s)`, `order_squad(s, order)` | `text -> squad`; `squad`; `squad, text`. A squad's or an order's name is written in the call: 1 to 31 characters |
 | `fly(v, p, t)` | `object, path, time`; the vehicle is an `object` the host checks, since `vehicle` is not a front-end type ([rules-world-api.md](rules-world-api.md#vehicles-and-drop-ships)) |
 | `round_time_left()`, `now()`, `seconds(n)` | `-> time`; `int -> time` |
 | `on kill(victim, killer)` | `player, player?` |

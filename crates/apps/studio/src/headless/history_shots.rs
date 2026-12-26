@@ -133,12 +133,8 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
 
         // Open the older tag change from its own History pane.
         open_tag(&mut h, &mut app);
-        click(&mut h, &mut app, "History###tag-Below", &context, &mut missing);
+        click(&mut h, &mut app, "History###tag-below-3", &context, &mut missing);
         let older = "##tag-history-reach-br-c-0001";
-        if h.scene.find(older).is_err() {
-            let fold = if h.scene.find("tag-history").is_ok() { "tag-history" } else { "History" };
-            click(&mut h, &mut app, fold, &context, &mut missing);
-        }
         shot(&mut h, &mut app, &dir, "tag-history", size, &mut missing);
         // The probe also reports clipped items. Check the first entry
         // before scrolling, then wheel over the pane to reach the older one.

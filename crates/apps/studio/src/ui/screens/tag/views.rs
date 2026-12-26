@@ -7,7 +7,7 @@ use dear_imgui_rs::StyleVar;
 
 use super::{View, form, front, show};
 use crate::app::tag_doc::{Access, TagEntry};
-use crate::fields::rich::DATA_TAB;
+use crate::fields::{self, rich::DATA_TAB};
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::shell::Cx;
@@ -23,13 +23,20 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
     let _round = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
     let (room, address) = (cx.room, front(cx.app).map(|(link, _)| link.address.clone()));
     let (app, studio, gpu, actions) = (&mut *cx.app, &mut *cx.studio, &mut *cx.gpu, &mut *cx.actions);
+    // Its keys are not the form's.
+    studio.tags.data_active = false;
     theme::inset_pane(ui, &format!("##tag-{}", view.id()), room, || match view {
         View::Form => {}
         View::Kind => {
             interact::panel(ui, interact::Panel::TagData);
             tags::access_band(ui, app, t);
             receipt::bands(ui, app, &mut studio.tags, t, actions);
-            tags::kind_view(ui, app, &mut studio.tags, gpu, &mut studio.map_list, actions);
+            let st = &mut studio.tags;
+            // A curve opens in its pane, and has the keys while it is.
+            st.panel.curve_docked = true;
+            st.panel.block_keys |= fields::curve::is_open(&st.panel);
+            tags::kind_view(ui, app, st, gpu, &mut studio.map_list, actions);
+            st.play_reference(app);
             // The editor asked for one of the form's fields.
             if app.tag_fields.tab == DATA_TAB {
                 show(app, View::Form.id());
