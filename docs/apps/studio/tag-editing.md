@@ -301,7 +301,7 @@ At its right:
 
 | Part | Does |
 |---|---|
-| **Edits apply to** | **Every level**, or **Only** the open one, which turns the combo and the bars of changed values gold. It is where the next Save puts the edits (`TagsUi::set_scope`); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
+| **Edits apply to** | **Every level**, or **Only** the open one, which turns the combo gold. It is the last choice made for the level, on every tag of it (`App::set_reach`), and is for the edits that follow (`TagsUi::set_scope` keeps the link in step); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
 | **Find a field** | [Finding a field](tag-fields.md#finding-a-field) |
 | What the form shows | Its menu: changed fields only, fields with no name, what values are set beside, open or fold every list, copy the field's path (`tag.set`'s), jump to a section or field, every key |
 
