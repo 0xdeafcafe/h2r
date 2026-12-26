@@ -41,3 +41,13 @@ fn the_plane_stands_at_the_selection_or_the_levels_middle_with_its_front_either_
     t.plane.level_centre = true;
     assert_eq!(t.plane_at(centre), ([0.0, 0.5, 0.0], [0.0, -1.0, 0.0]));
 }
+
+#[test]
+fn a_plane_starts_through_the_selection_and_a_width_as_it_was_used_last() {
+    let mut t = BuildTools::default();
+    t.plane.offset = 3.0;
+    t.pull = 2.0;
+    let slice = t.started(BuildOp::Slice);
+    assert_eq!((slice.op, slice.plane.offset, slice.pull), (BuildOp::Slice, 0.0, 2.0));
+    assert_eq!(t.started(BuildOp::Pull).plane.offset, 3.0);
+}

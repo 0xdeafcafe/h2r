@@ -1922,6 +1922,11 @@ impl App {
             }
             return;
         }
+        // The Geometry tool: what is being tried goes back, then the
+        // selection goes, then the tool.
+        if self.bsp.whole.is_some() && self.areas.mode == super::bsp_areas::AreaMode::Geometry {
+            return self.step_out_of_geometry();
+        }
         if let Some(target) = self.modeling.session.active {
             return self.run(Action::Model(super::modeling::ModelAction::Close(target)));
         }
@@ -1953,6 +1958,20 @@ impl App {
         }
         // Nothing picked and nothing open: the tool itself goes.
         let _ = self.take_world_tool(WorldTool::Select);
+    }
+
+    fn step_out_of_geometry(&mut self) {
+        use super::bsp_edit::BspAction;
+        use super::bsp_whole::{WholeAction, WholeSelect};
+        let desk = self.desk();
+        let whole = if desk.whole_trying().is_some() {
+            WholeAction::DragEnd { cancel: true }
+        } else if desk.whole_frame().1.is_some() {
+            WholeAction::Select(WholeSelect::None)
+        } else {
+            return self.leave_geometry();
+        };
+        self.run(Action::Bsp(BspAction::Whole(whole)));
     }
 
     /// The row of the Scene list `step` rows from the primary selection,

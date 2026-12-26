@@ -274,8 +274,8 @@ impl Screen for World {
         cx.studio.play.prepare_world(cx.app);
         self.follow_tab(cx);
         self.settle(cx);
-        // Tab takes the Building tool here, once there is one.
-        if cx.focused && WorldTool::Building.key().is_some() {
+        // Tab takes the Geometry tool here, and puts it away.
+        if cx.focused && WorldTool::Geometry.key().is_some() {
             keys::hold_tab();
         }
         cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
