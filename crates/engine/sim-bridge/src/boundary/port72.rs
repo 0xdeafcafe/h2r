@@ -123,6 +123,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_trait_tests() {
         for (entry, cases) in [(KING, 48), (TERRITORIES, 12)] {
             compare(
@@ -206,6 +207,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_king_faults() {
         for counter in [1, 0] {
             for id in [1, 2, 3, 4] {
@@ -262,6 +264,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_territories_faults() {
         for id in [1, 2, 3, 4] {
             Faulting {

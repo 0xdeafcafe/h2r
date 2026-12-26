@@ -306,3 +306,42 @@ impl std::fmt::Display for FaultReport {
         Ok(())
     }
 }
+
+/// Exception flags for unwinding and exit unwinding.
+pub const UNWIND_FLAGS: u32 = 0x06;
+
+/// The disposition returned by the CRT's unwind handler.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub enum UnwindDisposition {
+    ContinueSearch = 1,
+    CollidedUnwind = 3,
+}
+
+pub fn unwind_disposition(exception_flags: u32) -> UnwindDisposition {
+    if exception_flags & UNWIND_FLAGS != 0 {
+        UnwindDisposition::CollidedUnwind
+    } else {
+        UnwindDisposition::ContinueSearch
+    }
+}
+
+/// Fields the CRT writes when reporting a nonlocal control transfer.
+#[derive(Clone, Copy)]
+pub enum NonlocalJumpField {
+    Target,
+    Code,
+    Frame,
+}
+
+/// Publish the notification in the order its observers can see the stores.
+pub fn record_nonlocal_jump<E>(
+    target: u32,
+    code: u32,
+    frame: u32,
+    mut store: impl FnMut(NonlocalJumpField, u32) -> Result<(), E>,
+) -> Result<(), E> {
+    store(NonlocalJumpField::Code, code)?;
+    store(NonlocalJumpField::Target, target)?;
+    store(NonlocalJumpField::Frame, frame)
+}

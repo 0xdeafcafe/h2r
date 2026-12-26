@@ -10,7 +10,7 @@ import (
 func TestEntryABI(t *testing.T) {
 	src := "pub fn lookup<E>(ecx: u32, stack: u32, host: &mut impl WordHost<Error = E>,) -> Result<(u32, u32), E> {"
 	got, err := invocation("table::lookup", "edi", src)
-	if err != nil || got != "(h.cpu.eax,h.cpu.edi) = oxidised::table::lookup(h.cpu.ecx,h.cpu.esp,&mut *h)?;" {
+	if err != nil || got != "let input = *h.cpu; (h.cpu.eax,h.cpu.edi) = oxidised::table::lookup(input.ecx,input.esp,&mut *h)?;" {
 		t.Fatal(got, err)
 	}
 	for _, bad := range []string{"xmm0", "esp", "eax", "edi,edi", ""} {

@@ -317,3 +317,7 @@ The runtime checks each target and cleanup pair before dispatch.
 These experimental bindings project integer results and guest memory.
 They do not establish parity for flags, fault PCs, vector state or x87.
 Keep generated bindings separate from the typed port ledger.
+
+The image job compares generated register and immediate MOV returns
+through the standard callback harness, including CPU state and scratch
+memory. The harness requires at least one matching binding.

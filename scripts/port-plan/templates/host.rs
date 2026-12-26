@@ -214,3 +214,34 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires H2_XBE"]
+fn generated_integer_returns_match_the_image() {
+    // Exercise the generated dispatch and full-state oracle without guessing
+    // valid object pointers. MOV EAX, imm32 and register MOV preserve flags.
+    let image = callback_tests::image();
+    let mut compared = 0;
+    for site in FAMILY.sites {
+        let bytes = image.xbe.bytes_at(site.entry, site.len).unwrap();
+        if !matches!(bytes, [0xb8, _, _, _, _, 0xc3] | [0x8b, 0xc1 | 0xc2, 0xc3]) {
+            continue;
+        }
+        callback_tests::compare(
+            std::slice::from_ref(site),
+            &[],
+            &[],
+            callback_tests::Fixture {
+                virtuals: &[],
+                regions: &[(0x0100_0000, 4096)],
+                sp: 0x0100_0800,
+                cases: 4,
+                world: |_, _, _, _| {},
+                answer: |_, _, _| unreachable!(),
+            },
+        );
+        compared += 1;
+    }
+    assert!(compared > 0, "no generated integer returns exercised");
+}

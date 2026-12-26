@@ -48,7 +48,7 @@ func invocation(name, extra, source string) (string, error) {
 		if key == "stack" {
 			key = "esp"
 		}
-		args = append(args, "h.cpu."+key)
+		args = append(args, "input."+key)
 	}
 	lhs, typ := "h.cpu.eax", "u32"
 	if extra != "" {
@@ -72,7 +72,7 @@ func invocation(name, extra, source string) (string, error) {
 	default:
 		return "", fmt.Errorf("unknown return type")
 	}
-	return lhs + " = " + call + ";", nil
+	return "let input = *h.cpu; " + lhs + " = " + call + ";", nil
 }
 
 func generate(discovery, export, tree, out string) error {
@@ -197,12 +197,16 @@ func wire(dir, export, code string, count, total int) error {
 	files := map[string]string{"src/oxidised_boundary.rs": code}
 	for _, edit := range [][3]string{
 		{"Cargo.toml", "[dependencies]\n", "[dependencies]\noxidised = { path = " + strconv.Quote(export) + " }\n"},
+		{"Cargo.toml", "[dev-dependencies]\n", "[dev-dependencies]\ncallback-tests = { path = \"../../runtime/callback-tests\" }\n"},
 		{"src/lib.rs", chain, chain + "\n                .chain(std::iter::once(native_callbacks(&oxidised_boundary::FAMILY)))"},
 		{"src/registration/tests.rs", "        (\"host:simulation_boundary\",", fmt.Sprintf("        (\"host:oxidised\", %d, %d),\n        (\"host:simulation_boundary\",", count, total)},
 	} {
 		b, err := os.ReadFile(filepath.Join(dir, edit[0]))
 		if err != nil {
 			return err
+		}
+		if prior, ok := files[edit[0]]; ok {
+			b = []byte(prior)
 		}
 		if strings.Count(string(b), edit[1]) != 1 || bytes.Contains(b, []byte("oxidised_boundary")) {
 			return fmt.Errorf("unexpected boot source %s", edit[0])

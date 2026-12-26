@@ -1,6 +1,7 @@
 //! The remaining lifted callers enter the typed simulation here.
 use guest_callback::site::{Family, Site, site};
 
+mod port24;
 mod port72;
 mod mixed29;
 mod mixed30;
@@ -50,6 +51,12 @@ mod sessions;
 mod simulation;
 
 pub static SITES: &[Site] = &[
+    site(0x00214ed0, 60, 0x525ca14d5e103f30, port24::cache_file_get_maximum_size, &[]),
+    site(0x002ddcc0, 6, 0x2c69e90c0e4b72b5, port24::get_collision_spheres, &[]),
+    site(0x00320c24, 34, 0x4b23975ac6aa35ef, port24::unwind_handler, &[]),
+    site(0x00320cd1, 33, 0x6c23e63ca25b9f08, port24::nlg_notify1, &[]),
+    site(0x00320cda, 24, 0x49f039b8a09feb3d, port24::nlg_notify, &[]),
+    site(0x00379650, 21, 0x54d67266bd46f9b4, port24::register_debug_display_factory, &[]),
     site(0x002bd9d0, 131, 0xf2f79903b90c41d6, port72::king_test_trait, &[]),
     site(0x002c02e0, 5, 0x3bdc0f3b12d70a78, port72::territories_test_trait, &[]),
     site(0x0023e400, 89, 0x399322fe63f4ce55, mixed29::input_any_controller_button_down, &[]),
@@ -209,5 +216,5 @@ pub static FAMILY: Family = Family {
     name: "Simulation boundary",
     sites: SITES,
     callees: &[],
-    references: &[],
+    references: &[0x3726f0],
 };

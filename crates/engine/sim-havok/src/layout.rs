@@ -161,3 +161,20 @@ pub const ARRAY_DATA: u32 = 0x00;
 pub const ARRAY_COUNT: u32 = 0x04;
 pub const ARRAY_CAPACITY: u32 = 0x08;
 pub const ARRAY_NOT_OWNED: u32 = 0x8000_0000;
+
+/// The two links written when a Havok singleton factory joins the init list.
+#[derive(Clone, Copy)]
+pub enum SingletonInitLink {
+    NodeNext,
+    ListHead,
+}
+
+/// Insert a factory node at the front of the Havok singleton init list.
+pub fn prepend_singleton_initializer<E>(
+    node: u32,
+    old_head: u32,
+    mut store: impl FnMut(SingletonInitLink, u32) -> Result<(), E>,
+) -> Result<(), E> {
+    store(SingletonInitLink::NodeNext, old_head)?;
+    store(SingletonInitLink::ListHead, node)
+}
