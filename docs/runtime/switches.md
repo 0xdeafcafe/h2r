@@ -368,6 +368,7 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 | Switch | What |
 |---|---|
 | `H2_BUILD_SHA`, `H2_BUILD_BRANCH`, `H2_BUILD_UNIX` | Build identity shown in the watermark and the lab host's report. The SHA and branch override what `crates/apps/app/build.rs` reads from Git. The time in Unix seconds overrides `SOURCE_DATE_EPOCH` for the app alone. |
+| `H2_BUILD_PRIORITY` | `normal` makes `scripts/agent-build` run its command at the shell's own priority: the command keeps its place in the queue but skips nice 10 and, on macOS, utility QoS (`scripts/jobpool/main.go`). Unset or any other value: both apply. [Build queue](../dev/build-worktrees.md#concurrent-agent-builds) |
 | `H2_ISO` | `just iso=PATH` default: the disc image, else `H2_DISC`, else `disc/halo2.iso` (`justfile`). |
 | `H2_IMAGE_LIB`, `H2_CENSUS_COMMIT` | `cargo xtask gen crash-census`: the image module whose pruned table the guest callouts are looked up in (default the agent image's fast module), and the commit label printed in the report (default `the working tree`). |
 | `H2_PARITY_BOOT_SECS`, `H2_PARITY_CALL_SECS` | `scripts/render-parity`: the bound on the game reaching gameplay (default 420) and on each other call (default 60), in seconds. |
@@ -427,6 +428,7 @@ Read only by ignored tests, examples and benches. Most need the disc (`H2_DISC`)
 |---|---|
 | `H2_UPDATE_SNAPSHOTS` | When set to any value, `cli_help::assert_snapshot` writes the actual help text to the checked-in snapshot. Leave unset for comparisons. |
 | `H2_REQUIRE_GPU` | When set, the level frame's GPU parity tests (`crates/engine/level-frame/tests/studio_game_parity.rs`) and `gfx`'s `headless_frame` fail when there is no GPU adapter instead of reporting a skip. Set it for an acceptance run. |
+| `H2_SHOTS` | An existing directory: Studio's ignored `disc_the_main_menu_draws_its_scene_and_characters` and `disc_the_ingame_screens_draw_from_shared_and_a_level` tests write the screens they drew there. Unset: they write none. Keep it outside the repository: the pictures come from disc data. |
 | `H2_SMOKE_PNG` | A file path: `gfx`'s `headless_frame` test writes the frame it read back there (Windows CI uploads it). |
 | `H2_EXPECT_NO_CLANG` | Set by Windows CI: the recomp test `windows_auto_without_clang_builds_the_fast_tier` then fails if `clang` is on `PATH` instead of skipping. |
 | `H2_DIFF_SEEDS` | comma-separated seeds; the layer and PRT tests default to `1,7,99`, `differential` to its first default seed. Read by: `crates/engine/engine/tests/{differential,layer_differential}.rs` (`--features differential`) and `crates/engine/engine/tests/prt_differential.rs` (no feature); all need `H2_XBE`. |
