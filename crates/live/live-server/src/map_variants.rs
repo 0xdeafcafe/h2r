@@ -58,6 +58,8 @@ struct Kept {
     published: Published,
     created: String,
     deleted: bool,
+    /// Deleted by somebody other than its author: an admin.
+    taken_down: bool,
 }
 
 /// Every published map variant, by id.
@@ -137,6 +139,7 @@ impl MapVariantsState {
                     published: p,
                     created: e.body.at.clone(),
                     deleted: false,
+                    taken_down: false,
                 },
             );
         } else if e.body.kind == DELETED {
@@ -145,6 +148,7 @@ impl MapVariantsState {
             };
             if let Some(k) = self.by_id.get_mut(&d.id) {
                 k.deleted = true;
+                k.taken_down = d.by != k.published.author;
             }
         } else if e.body.kind == SAVED || e.body.kind == UNSAVED {
             let Ok(d) = serde_json::from_value::<Saved>(e.body.data.clone()) else {
@@ -268,7 +272,8 @@ impl Live {
     /// Publishes a document as `xuid`, `unlisted` for a lobby's members
     /// alone. Returns the variant and whether this request published it: a
     /// document already published is returned as it is, unless it is
-    /// unlisted and this lists it.
+    /// unlisted and this lists it. One an admin took down only an admin
+    /// publishes again.
     pub async fn publish_map_variant(
         &self,
         xuid: Xuid,
@@ -306,8 +311,14 @@ impl Live {
         {
             return Ok((v, false));
         }
+        let admin = self.admins.is_admin_xuid(xuid, &self.model.read());
         let expect = {
             let s = self.map_variants.read();
+            // A lobby uploads its host's pick by itself, which would put a
+            // variant an admin took down back up.
+            if !admin && s.by_id.get(&id).is_some_and(|k| k.taken_down) {
+                return Err(gone(format!("{} was taken down by an admin", doc.title)));
+            }
             // Listing one's own unlisted variant adds none.
             let own = s.live(&id).is_some_and(|k| k.published.author == xuid);
             if !own && s.count_by(xuid) >= MAX_PER_AUTHOR {

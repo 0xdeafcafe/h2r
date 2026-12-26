@@ -331,7 +331,9 @@ these routes (`crates/live/live-server/src/map_variants.rs`, wire types in
   base_map, base, name, description, tier, counts, document, preview?,
   unlisted?}`, the document as canonical JSON) on `forge-<id>`. A delete writes
   `ForgeDeleted`, a save `ForgeSaved` and its removal `ForgeUnsaved`
-  (each `{id, by}`) on the same stream. Each append expects the
+  (each `{id, by}`) on the same stream. A variant its author deleted may be
+  published again; one an admin deleted is a 410 to everyone but an admin,
+  a lobby's upload included. Each append expects the
   stream's next version. An account keeps at most 200 map variants, listed
   and unlisted (409 past it), and an admin who switched an account's
   uploads off stops its publishing. Nobody posts these events by hand.
