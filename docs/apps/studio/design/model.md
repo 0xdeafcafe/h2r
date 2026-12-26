@@ -1,0 +1,144 @@
+# Model
+
+Status: Planned. One thing's parts, its looks, what damage does to it, its
+shape and what it bumps into. Drawn with the Warthog and with nothing in it.
+Code: `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_damage.rs`, `crates/apps/studio/src/ui/modeling.rs`.
+Switch: none.
+
+```text
+ [Looks|Damage|Shape|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Retail]
++--------------------------------------------------------------+  +----------------+
+| the thing itself, the picked part outlined                   |  | the part       |
+| lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
++--------------------------------------------------------------+  |  as pictures   |
+| Looks   add copy delete star                                 |  |  health        |
+| Part      Health     default troop damaged gauss [patrol] +  |  |  made of       |
+| hull      50%  125   base    base  base    base   base       |  |  hit by        |
+| bumper    5%  12.5   base    None  base    base   base       |  |  damage        |
++--------------------------------------------------------------+  +----------------+
+```
+
+A vehicle, weapon, character, crate or piece of scenery opens here. Its
+other values are in **Form**, from the document's menu. The left pane is
+**Model**: parts, what is fitted, points, materials, bones, what it bumps into
+and how it moves.
+
+| Size | Points |
+|---|---|
+| Looks and Damage | 304 high, drags 120 to 600 |
+| Part, Health | 136, 88 |
+| A look's column | 120, drags 80 to 240 |
+| A version's picture | 88 by 52, three across |
+| Health tag over the picture | 20 high, its bar 40 by 4 |
+
+## Looks
+
+A **look** is a variant in the tag. It says which version of each part to
+wear, or none, and what to fit.
+
+| To | Do |
+|---|---|
+| Make one | **New from this**, or the plus at the end of the headings. It copies what the picture shows, takes a column and waits for its name |
+| Name it | Type, Return. F2 or a double click later |
+| Change a part | Click a cell and pick, or pick the part and click a version's picture |
+| Leave a part off | **None** |
+| Copy some of it | Select cells, ⌘C, ⌘V in another look |
+| Make it the usual one | The star |
+| Fit something | The last rows are what the look carries: a turret, a pack, a helmet |
+| Delete it | Delete. ick says what uses it first |
+
+| Gesture | Does |
+|---|---|
+| Click a heading | The picture wears that look |
+| Hover a version | The picture tries it on, and goes back when the pointer leaves |
+| Click a part in the picture | Picks its row |
+| Right click a cell | Copy, paste, same in every look, only this version |
+| Drag a version onto the picture | Puts it on |
+
+A cell that is the same as the look you compare with is grey. **Only what
+differs** hides the rows that match. A part with several versions and a chance
+for each shows "3, by chance"; its chances are in the right pane.
+
+## Damage
+
+Each part has a share of the whole's health. A **step** says what happens when
+the part is down to so much.
+
+| Column | Holds |
+|---|---|
+| Health | Its share, or its points with **Show as** |
+| New, Minor, Medium, Major, Destroyed | The version shown, when, and a spark if an effect plays |
+
+| To | Do |
+|---|---|
+| See it | Click a part in the picture to hit it with **Hit with**. ⇧ click mends it. **Left** sets the whole thing at once |
+| Change a part's health | Type in its row. The others keep theirs |
+| Change when | Drag the number in a cell |
+| Change what shows | Click the cell and pick |
+| Change what else happens | Pick the cell. The right pane has the effect, where, the hurt it does, what breaks off, who is thrown out and what stops |
+| Keep the wreck | **Keep what you see as a look** |
+| Do several at once | Select the cells and type |
+
+Gold cells are the steps each part is on now. The first row is the whole:
+what happens when it has none left.
+
+Health belongs to the model, so every look has the same. **Give this look its
+own health**, in the look's menu, copies the model for it.
+
+| It warns when | It offers |
+|---|---|
+| A step shows less damage than the one above it | Swap them |
+| A step shows a version the part has not got | Pick one, or take the step out |
+| The shares leave a part no health | Share it out evenly |
+| A part has versions no step or look shows | Show them |
+
+## Shape
+
+The World's [mesh tools](world.md) on one part. The strip has move, turn,
+size, points, edges and faces, pull out, bevel, bridge, cut, raise, flatten and
+measure. **Seen from** picks which far-away copy you edit. A face's **Wrap**
+opens in [Picture](picture.md).
+
+A part over 65,536 points or 65,535 corners can't be drawn. ick says so and keeps the
+last shape that could.
+
+## Bumps
+
+What other things hit, drawn over the model in its own colour: boxes, balls,
+pills and shapes for how it moves, and a skin for shots. Each has a material and
+the bone it follows. **Make from the shape** builds the skin.
+
+## Keyboard
+
+| Key | Does |
+|---|---|
+| 1 to 4 | Looks, Damage, Shape, Bumps |
+| Arrows | Move by cell |
+| Return, typing | Opens the cell, picks by name |
+| ⌘D | New look from this |
+| `[` and `]` | The look before and after |
+| H, ⌥H | Hides the part, shows them all |
+| F | Fits the part |
+
+## States
+
+| State | Shows |
+|---|---|
+| Nothing yet | Bring in a model, start from one in the game, build it here, have one made. The right pane lists what it still needs |
+| Just brought in | The same list, with what ick filled in ticked and a button on the rest |
+| Loading | The last picture, then the plain shape, then its pictures |
+| A picture is missing | That part in magenta with **Pick another** |
+| Shared by other levels | The mark on each value, and **Only in this map** |
+| No room for another look | The plus is off and says why |
+
+## Calls
+
+`model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
+`model.damage.read`, `model.attachments`, `model.colors`, `model.check`,
+`model.render`, `model.physics.shapes`, `model.physics.set`,
+`model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
+`mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
+`tag.block.add`.
+
+Damage has no call that writes. A step is written with `tag.set` on the path
+`model.damage.read` gives, and one that hits a part in the picture is needed.

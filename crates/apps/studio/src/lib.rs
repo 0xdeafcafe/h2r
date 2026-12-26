@@ -30,9 +30,13 @@
 //! - [`web`] (feature `web`): Studio in the browser, the shell, tag tree
 //!   and tag fields over a map the page hands in (docs/apps/studio-web/web-editor.md).
 //!
-//! The modules above `theme` and `web` are the `native` feature (on by
-//! default): `h2studio` and everything it reaches. The web build is
+//! The modules above `web` are the `native` feature (on by default):
+//! `h2studio` and everything it reaches. The web build is
 //! `--no-default-features --features web` through `crates/apps/studio-web`.
+//! It has [`theme`], [`camera`], [`perf`] and [`viewport`] too, and an `app`
+//! and a `ui` of its own (`app/browser.rs`, `ui/browser.rs`) that hold the
+//! parts of the native ones the level and the new shell are made of, under
+//! the same names (docs/apps/studio-web/viewport-desk.md, "The shell").
 //!
 //! Nothing here contains game data: maps come from the user's own disc.
 
@@ -65,7 +69,14 @@ pub use rules_web::Child as RulesChild;
 pub mod api;
 #[cfg(feature = "native")]
 pub mod app;
-#[cfg(feature = "native")]
+// Left out of a test of the web build alone: the kit's and the viewport's
+// tests draw through the native build's headless frame.
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+#[path = "app/browser.rs"]
+#[allow(dead_code, unused_imports)]
+pub mod app;
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod camera;
 #[cfg(feature = "native")]
 pub mod concepts;
@@ -90,7 +101,8 @@ pub mod codex_link;
 #[cfg(feature = "native")]
 pub mod imagegen;
 pub mod imgui_errors;
-#[cfg(feature = "native")]
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+#[cfg_attr(not(feature = "native"), allow(dead_code))]
 pub mod perf;
 #[cfg(feature = "native")]
 pub mod play;
@@ -103,9 +115,14 @@ pub mod sim_spike;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+#[path = "ui/browser.rs"]
+#[allow(dead_code, unused_imports)]
+pub mod ui;
 #[cfg(feature = "native")]
 pub mod update;
-#[cfg(feature = "native")]
+#[cfg(any(feature = "native", all(feature = "web", not(test))))]
+#[cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
 pub mod viewport;
 #[cfg(feature = "native")]
 pub mod voice;

@@ -101,3 +101,13 @@ fn every_preset_is_a_look_a_map_can_have() {
         waters.apply(&Op::PutLook { look, at: None }).expect("a look");
     }
 }
+
+#[test]
+fn an_author_is_told_what_is_not_drawn() {
+    let parts = |w: &Waters, level: bool| w.shows(level).iter().map(|r| r.part).collect::<Vec<_>>();
+    assert!(parts(&Waters::default(), false).is_empty());
+    assert_eq!(parts(&Waters::default(), true), ["level", "look", "foam", "floating", "under water", "split screen"]);
+    let all = parts(&some(), false);
+    assert_eq!(all, ["lake", "river", "look", "foam", "flow", "floating", "under water", "split screen"]);
+    assert!(crate::game::ROWS.iter().all(|r| (r.shows == crate::game::Shows::Yes) == r.needs.is_empty()));
+}

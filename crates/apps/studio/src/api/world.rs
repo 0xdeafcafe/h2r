@@ -420,7 +420,7 @@ pub(super) fn clouds_render(gpu: &super::view::Gpu, app: &mut App, p: &P) -> Rep
     if let Some(z) = p.opt_f32("zoom")? {
         orbit.zoom = z.clamp(0.15, 4.0);
     }
-    let sun = clouds_render::sun_for(crate::app::sky_pick::lights(app, std::time::Instant::now()).map(|l| l.sun), &layer);
+    let sun = clouds_render::sun_for(crate::app::sky_pick::lights(app, timeline::host_clock::Instant::now()).map(|l| l.sun), &layer);
     let camera = clouds_view::camera(&layer, &orbit, size);
     let rgba = clouds_render::render_png(&gpu.device, &gpu.queue, &layer, sun, &camera, size, &out).map_err(|why| err(code::FAILED, why))?;
     let sky = clouds_render::sky_colour(clouds_render::dir_of(sun)[2]).map(|c| (c * 255.0).round());

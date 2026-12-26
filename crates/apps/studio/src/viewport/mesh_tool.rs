@@ -214,7 +214,7 @@ fn inside(uv: [f32; 2]) -> bool {
 impl ViewportView {
     /// The edge under the cursor on either picture.
     pub(crate) fn mesh_hover(&self) -> Option<EdgeId> {
-        self.mesh.hover.map(|(_, e)| e)
+        self.tools.mesh.hover.map(|(_, e)| e)
     }
 
     /// One command of edit mode on `target`, from a key or a panel
@@ -225,7 +225,7 @@ impl ViewportView {
         };
         match mesh_tool::key_ops(key, &desk.modeling.tool.params, mesh, self.mesh_hover()) {
             Ok(Dispatch::Ops(ops)) => {
-                self.mesh.hint = None;
+                self.tools.mesh.hint = None;
                 actions.extend(modeling::step(target, ops).map(StageAction::Model));
                 // What an extrude or a copy made is selected: the gizmo
                 // moves it next.
@@ -234,14 +234,14 @@ impl ViewportView {
                 }
             }
             Ok(Dispatch::Gizmo(grab)) => {
-                self.mesh.hint = None;
+                self.tools.mesh.hint = None;
                 self.op = match grab {
                     Grab::Move => GizmoOp::Translate,
                     Grab::Rotate => GizmoOp::Rotate,
                     Grab::Scale => GizmoOp::Scale,
                 };
             }
-            Err(why) => self.mesh.hint = Some(why),
+            Err(why) => self.tools.mesh.hint = Some(why),
         }
     }
 
@@ -289,19 +289,19 @@ impl ViewportView {
             return;
         };
         if inside(pointer.uv) {
-            self.mesh.hover = mesh_tool::pick(mesh, SelectMode::Edge, &pointer.ray).map(|e| (surface, EdgeId(e)));
-        } else if self.mesh.hover.is_some_and(|(s, _)| s == surface) {
-            self.mesh.hover = None;
+            self.tools.mesh.hover = mesh_tool::pick(mesh, SelectMode::Edge, &pointer.ray).map(|e| (surface, EdgeId(e)));
+        } else if self.tools.mesh.hover.is_some_and(|(s, _)| s == surface) {
+            self.tools.mesh.hover = None;
         }
         if press.cancel {
-            self.mesh.down = None;
-            self.mesh.lasso.clear();
+            self.tools.mesh.down = None;
+            self.tools.mesh.lasso.clear();
             return;
         }
         if press.double {
-            self.mesh.down = None;
-            self.mesh.lasso.clear();
-            if let Some((_, edge)) = self.mesh.hover.filter(|(s, _)| *s == surface) {
+            self.tools.mesh.down = None;
+            self.tools.mesh.lasso.clear();
+            if let Some((_, edge)) = self.tools.mesh.hover.filter(|(s, _)| *s == surface) {
                 let ops = mesh_tool::loop_ops(mesh, edge, false, press.extend);
                 if !ops.is_empty() {
                     actions.extend(modeling::step(target, ops).map(StageAction::Model));
@@ -310,24 +310,24 @@ impl ViewportView {
             return;
         }
         if press.pressed {
-            self.mesh.down = Some((surface, pointer.uv));
-            self.mesh.lasso.clear();
+            self.tools.mesh.down = Some((surface, pointer.uv));
+            self.tools.mesh.lasso.clear();
         }
-        if self.mesh.down.is_some_and(|(s, _)| s == surface) && draws_lasso(desk, target) {
+        if self.tools.mesh.down.is_some_and(|(s, _)| s == surface) && draws_lasso(desk, target) {
             let far = |last: &[f32; 2]| (0..2).any(|k| (pointer.uv[k] - last[k]).abs() > LASSO_STEP);
-            if self.mesh.lasso.last().is_none_or(far) {
-                self.mesh.lasso.push(pointer.uv);
+            if self.tools.mesh.lasso.last().is_none_or(far) {
+                self.tools.mesh.lasso.push(pointer.uv);
             }
         }
         if press.released
-            && let Some((from_surface, from)) = self.mesh.down
+            && let Some((from_surface, from)) = self.tools.mesh.down
             && from_surface == surface
         {
-            self.mesh.down = None;
+            self.tools.mesh.down = None;
             let to = pointer.uv;
             let off = |p: &[f32; 2]| (p[0] - from[0]).abs() > CLICK_SLACK || (p[1] - from[1]).abs() > CLICK_SLACK;
             // A lasso can end where it began: it was drawn if it left there.
-            let lasso = std::mem::take(&mut self.mesh.lasso);
+            let lasso = std::mem::take(&mut self.tools.mesh.lasso);
             let dragged = off(&to) || lasso.iter().any(off);
             if dragged && !lasso.is_empty() {
                 if lasso.len() >= 3 {
@@ -439,16 +439,16 @@ impl ViewportView {
                 list.add_line(a, b, NORMAL).thickness(1.0).build();
             }
         }
-        if self.mesh.down.is_some_and(|(s, _)| s == surface) && !self.mesh.lasso.is_empty() {
+        if self.tools.mesh.down.is_some_and(|(s, _)| s == surface) && !self.tools.mesh.lasso.is_empty() {
             let at = |uv: [f32; 2]| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]];
-            for w in self.mesh.lasso.windows(2) {
+            for w in self.tools.mesh.lasso.windows(2) {
                 list.add_line(at(w[0]), at(w[1]), BOX).thickness(1.0).build();
             }
             // The side the release closes it with.
-            if let [first, .., last] = self.mesh.lasso[..] {
+            if let [first, .., last] = self.tools.mesh.lasso[..] {
                 list.add_line(at(last), at(first), LASSO_CLOSE).thickness(1.0).build();
             }
-        } else if let Some((down_on, from)) = self.mesh.down
+        } else if let Some((down_on, from)) = self.tools.mesh.down
             && down_on == surface
         {
             let a = [origin[0] + from[0] * size[0], origin[1] + from[1] * size[1]];
@@ -488,7 +488,7 @@ impl ViewportView {
                 wire.iter().for_each(|[a, b]| line(at.apply(*a), at.apply(*b), colour, 1.5));
             }
         }
-        if let Some((from, to)) = &self.mesh.copy_drag
+        if let Some((from, to)) = &self.tools.mesh.copy_drag
             && let Some(m) = mesh_tool::gizmo_delta(from, to)
         {
             let xf = geometry_edit::mesh_edit::Affine { rows: m };
@@ -498,7 +498,7 @@ impl ViewportView {
                 }
             }
         }
-        if let Some(hint) = &self.mesh.hint {
+        if let Some(hint) = &self.tools.mesh.hint {
             list.add_text([origin[0] + 8.0, origin[1] + 8.0], HINT, hint);
         }
         // Which geometry is being edited, under the hint: the kind's dot
@@ -507,7 +507,7 @@ impl ViewportView {
         let [w, h] = ui.calc_text_size(&text);
         let dots = if kind.second_outline().is_some() { 2.0 } else { 1.0 };
         let lead = 6.0 + dots * 10.0;
-        let at = [origin[0] + 8.0, origin[1] + if self.mesh.hint.is_some() { 30.0 } else { 8.0 }];
+        let at = [origin[0] + 8.0, origin[1] + if self.tools.mesh.hint.is_some() { 30.0 } else { 8.0 }];
         list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + lead + w + 5.0, at[1] + h + 3.0], LABEL_FILL)
             .filled(true)
             .rounding(4.0)
