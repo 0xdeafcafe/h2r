@@ -708,6 +708,11 @@ impl Links {
             };
             match signer.read(session, after) {
                 Ok(inbox) => {
+                    {
+                        let mut inner = lock(&self.inner);
+                        let cursor = inner.cursors.entry(session.clone()).or_insert(0);
+                        *cursor = (*cursor).max(inbox.last);
+                    }
                     for incoming in inbox.signals {
                         self.incoming(&signer, session, hosted.as_deref() == Some(session.as_str()), incoming);
                     }
@@ -744,8 +749,6 @@ impl Links {
 
     fn incoming(&self, signer: &Signer, session: &str, hosted: bool, incoming: Incoming) {
         let mut inner = lock(&self.inner);
-        let cursor = inner.cursors.entry(session.to_owned()).or_insert(0);
-        *cursor = (*cursor).max(incoming.seq);
         if let Signal::Refused { map_id, code } = incoming.signal {
             drop(inner);
             if hosted {

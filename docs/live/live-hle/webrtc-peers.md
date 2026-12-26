@@ -42,7 +42,7 @@ sequenceDiagram
 |---|---|---|
 | When | The title registers the host's XNADDR (`XNetXnAddrToInAddr`) or looks it up (`XNetQosLookup`) and the peer goes over a link (`Network::rtc_peer`) | Its Live client advertises a session (`client/publication.rs`, `rtc::set_hosted`); an offer for it opens an answering link (`Links::incoming`) |
 | The peer's address | The host's XNADDR endpoint (its XNet base, and `inaOnline`) | `10.78.x.y:3074`, one per link (`live_proto::rtc::PEER_NET`) |
-| Signalling | `Links::step` runs every 50 ms: drains the notice socket (`rtc/notices.rs`), reads an inbox only for a notice or after `caught_up`, and posts the links' own signals | the same |
+| Signalling | `Links::step` runs every 50 ms: drains the notice socket (`rtc/notices.rs`), reads an inbox only for a notice or after `caught_up`, and posts the links' own signals. Each signal of an inbox is read by itself: one of a kind this build does not know is logged, skipped and not read again (`Signer::read`) | the same |
 | QoS (channel 2) | `rtc::qos_lookup` sends the lookup over the link and answers from the newest reply, as the browser's tunnel does | answered from its listeners (`qos::answer_lookup`), as its responder would |
 
 - **Which peers.** A browser (feature `memory-sockets` too) sends every
