@@ -170,7 +170,8 @@ The `Show` record is built (**Code**, `crates/live/actor-net/src/wire.rs`,
 offers the state it holds after each tick
 (`rules/world/show.rs::offer_state`), the budget coalesces the offers to
 at most 5 a second and one rides every key whole, an empty record
-retracts the last state, and the digest beside the actor set's carries
+retracts the last state and hides the HUDs it fed (the music stays until its
+own cue stops it, `retract_held`), and the digest beside the actor set's carries
 the hash of the state the peer was last offered, whose mismatch asks for
 a `Key` (**Code**, `rules::show::State` is at most 244 bytes; a `Viewer`
 holds the newest record that answers its blob and draws the HUDs from
