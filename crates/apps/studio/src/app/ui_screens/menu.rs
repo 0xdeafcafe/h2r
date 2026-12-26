@@ -1,6 +1,7 @@
 //! The main menu's screens as elements (docs/apps/studio/main-menu.md):
-//! what the UI Screens tool shows of a retail screen of `mainmenu.map`,
-//! listed for the Main menu lens and `menu.read`.
+//! what the UI Screens tool shows of a retail screen of `mainmenu.map`, or
+//! of the in-game map ([`super::ingame`]), listed for the Main menu lens
+//! and `menu.read`.
 //!
 //! - **Elements** are the widgets of the edited view
 //!   ([`UiScreens::edit_view`]): each one's text, rect, position and size
@@ -9,18 +10,19 @@
 //!   redraws with every edit as the window's do.
 //! - **Model scenes** are the pane's `wgit` model scene blocks
 //!   ([`tui::ModelScene`]): scenario objects the game renders into a
-//!   viewport. The picture is CPU drawn and has no 3D scene, so a scene
-//!   is listed and its viewport outlined, never rendered.
+//!   viewport. The picture is CPU drawn, so a scene is listed and its
+//!   viewport outlined; the 3D scene switch ([`super::scene`]) renders it.
 //! - **Background** is the game shell background screen drawn under every
 //!   shell screen ([`preview::BACKGROUND_TAG`]) and the menu scenario the
-//!   game renders behind it ([`MENU_SCENARIO`]), which the picture does
-//!   not draw either.
+//!   game renders behind it ([`MENU_SCENARIO`]), black until the 3D scene
+//!   is on.
 
 use boot::ui_kit::preview::{self, Disc};
 use boot::ui_kit::view::{Kind, Opener, Widget};
 use serde_json::{Value, json};
 use tags::ui as tui;
 
+use super::scene::SceneView;
 use super::{Pick, UiScreens};
 
 /// The main menu's screen tag: what `menu.read` shows by default.
@@ -123,10 +125,21 @@ pub struct Scene {
     /// `top, left, bottom, right` in UI units.
     pub viewport: [i16; 4],
     pub flags: u32,
+    /// Its place among the pane's bitmaps: lower is drawn first.
+    pub bias: i16,
 }
 
 impl Scene {
-    pub fn json(&self) -> Value {
+    /// The viewport's width and height in pixels; `None` when it has none
+    /// or is past the 640 by 480 frame's own size.
+    pub fn pixels(&self) -> Option<[u32; 2]> {
+        let [top, left, bottom, right] = self.viewport.map(i32::from);
+        let size = [u32::try_from(right - left).ok()?, u32::try_from(top - bottom).ok()?];
+        ((1..=640).contains(&size[0]) && (1..=480).contains(&size[1])).then_some(size)
+    }
+
+    /// `drawn`: the picture shows it rendered.
+    pub fn json(&self, drawn: bool) -> Value {
         json!({
             "id": format!("scene.{}", self.index),
             "pane": self.pane,
@@ -138,7 +151,8 @@ impl Scene {
             "fov": self.fov,
             "viewport": self.viewport,
             "flags": self.flags,
-            "drawn": "outline",
+            "render_depth_bias": self.bias,
+            "drawn": if drawn { "rendered" } else { "outline" },
         })
     }
 }
@@ -164,6 +178,7 @@ pub fn scenes(screen: &tui::Screen) -> Vec<Scene> {
                 fov: s.fov,
                 viewport: rect(s.viewport),
                 flags: s.flags,
+                bias: s.render_depth_bias,
             })
         })
         .collect()
@@ -182,6 +197,8 @@ pub struct Extras {
     pub shader_bitmaps: Vec<(usize, String, [i16; 4])>,
     /// The game shell background's bitmaps: tag, image and top left.
     pub background: Vec<(String, i16, [i16; 2])>,
+    /// An in-game screen: no shell and no 3D scene is under it.
+    pub in_game: bool,
 }
 
 impl Extras {
@@ -217,6 +234,7 @@ impl Extras {
             scenes: scenes(&screen),
             preload: screen.preload_bitmaps.iter().map(|r| name(*r)).collect(),
             shader_bitmaps,
+            in_game: background.is_empty(),
             background,
         })
     }
@@ -226,20 +244,26 @@ impl Extras {
         self.scenes.iter().filter(|s| s.pane == PANE)
     }
 
-    pub fn json(&self) -> Value {
+    /// `view`: what of the 3D scene the picture holds.
+    pub fn json(&self, view: &SceneView) -> Value {
+        let pane: Vec<Scene> = self.shown_scenes().cloned().collect();
+        let drawn = |s: &Scene| {
+            let shown = pane.iter().position(|p| p == s).is_some_and(|i| view.shown(&self.tag, &pane, i));
+            view.on && shown && view.drawn(s)
+        };
         json!({
             "tag": self.tag,
             "panes": self.panes,
             "pane_drawn": PANE,
-            "model_scenes": self.scenes.iter().map(Scene::json).collect::<Vec<_>>(),
+            "model_scenes": self.scenes.iter().map(|s| s.json(drawn(s))).collect::<Vec<_>>(),
             "preload_bitmaps": self.preload,
             "shader_bitmaps": self.shader_bitmaps.iter().map(|(pane, tag, r)| json!({"pane": pane, "bitmap": tag, "rect": r})).collect::<Vec<_>>(),
-            "background": {
+            "background": if self.in_game { Value::Null } else { json!({
                 "screen": preview::BACKGROUND_TAG,
                 "bitmaps": self.background.iter().map(|(tag, image, at)| json!({"bitmap": tag, "image": image, "top_left": at})).collect::<Vec<_>>(),
                 "scenario": MENU_SCENARIO,
-                "scenario_drawn": false,
-            },
+                "scenario_drawn": view.on && view.backdrop().is_some(),
+            }) },
         })
     }
 }
@@ -251,7 +275,7 @@ impl UiScreens {
         let Some(view) = self.edit_view().cloned() else {
             return Vec::new();
         };
-        let disc = self.disc();
+        let disc = self.shown_disc();
         view.widgets
             .iter()
             .map(|w| {
@@ -272,7 +296,7 @@ impl UiScreens {
             return None;
         };
         if self.menu.as_ref().is_none_or(|e| !e.tag.eq_ignore_ascii_case(&tag)) {
-            let read = self.disc().and_then(|d| Extras::read(d, &tag));
+            let read = self.disc_of(&tag).and_then(|d| Extras::read(d, &tag));
             self.menu = read;
         }
         self.menu.as_ref()
@@ -342,8 +366,7 @@ mod tests {
 
     /// An invented screen with two model scenes on its second pane. The
     /// fields are `tags::ui::ModelScene`'s (read from the engine's
-    /// constructor `0x002b0b5e`; no retail screen with a populated scene
-    /// has been compared here: unconfirmed).
+    /// constructor `0x002b0b5e`).
     #[test]
     fn model_scenes_are_listed_pane_by_pane_with_their_viewports() {
         let mut earth = [0u8; 0x20];
@@ -394,10 +417,14 @@ mod tests {
         assert_eq!(found[0].viewport, [200, -300, -100, 300]);
         let extras = Extras { tag: "t".into(), panes: 2, scenes: found, ..Extras::default() };
         assert_eq!(extras.shown_scenes().count(), 0, "pane 0 has none");
-        let j = extras.json();
+        let j = extras.json(&SceneView::default());
+        assert_eq!(j["model_scenes"][0]["drawn"], "outline");
         assert_eq!(j["model_scenes"][0]["id"], "scene.0");
         assert_eq!(j["model_scenes"][0]["fov"], 70.0);
         assert_eq!(j["background"]["scenario_drawn"], false);
+        assert_eq!(extras.scenes[0].pixels(), Some([600, 300]));
+        assert_eq!(Scene { viewport: [0, 0, 0, 10], ..extras.scenes[0].clone() }.pixels(), None, "no height");
+        assert_eq!(Scene { viewport: [400, 0, -400, 10], ..extras.scenes[0].clone() }.pixels(), None, "past the frame");
     }
 
     /// The main menu on the owner's disc: its elements carry their texts
@@ -419,6 +446,6 @@ mod tests {
         assert!(elements.iter().any(|e| e.bitmap.is_some()), "a picture names its bitmap");
         let extras = s.menu_extras().expect("the screen decodes").clone();
         assert!(extras.panes >= 1);
-        println!("{}", serde_json::to_string_pretty(&extras.json()).unwrap());
+        println!("{}", serde_json::to_string_pretty(&extras.json(&SceneView::default())).unwrap());
     }
 }

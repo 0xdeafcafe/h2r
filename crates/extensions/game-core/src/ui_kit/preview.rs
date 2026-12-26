@@ -36,6 +36,7 @@ pub mod backdrop;
 pub use ui_raster::{Canvas, Image, Typeface};
 mod retail_edit;
 pub mod retail_sample;
+pub mod scene;
 pub mod text_layout;
 #[cfg(test)]
 mod retail_tests;
@@ -55,6 +56,12 @@ pub const CONTROLS_TAG: &str =
     r"ui\screens\game_shell\settings_screen\player_profile\controller_settings";
 /// The screen drawn under every game shell screen.
 pub const BACKGROUND_TAG: &str = r"ui\screens\game_shell\main_menu_screen\game_shell_background";
+/// The Controls screen of a map with no game shell: a level's, and
+/// `shared.map`'s.
+pub const IN_GAME_CONTROLS_TAG: &str =
+    r"ui\screens\multiplayer\mp_menu\controller_settings\controller_settings";
+/// The map the game shell's screens are in.
+pub const MENU_MAP: &str = "mainmenu";
 
 /// Rows a screen of ours shows before it scrolls. The layout
 /// (`0x24bc12`) places up to the list block's visible count (the Controls
@@ -275,7 +282,8 @@ fn tinted(img: &Image, tint: [u8; 3]) -> Image {
     out
 }
 
-/// The disc: `mainmenu.map`'s UI tags, its bitmaps and the fonts.
+/// The disc: one map's UI tags (`mainmenu.map`'s unless
+/// [`Disc::open_map`] names another), its bitmaps and the fonts.
 pub struct Disc {
     pub controls: tui::Screen,
     pub background: tui::Screen,
@@ -289,7 +297,7 @@ pub struct Disc {
     /// exposes the package image or the decoded disc image again.
     edits: RefCell<HashMap<(TagId, i16), Image>>,
     level_pictures: OnceCell<BTreeMap<String, u32>>,
-    /// Every screen of `mainmenu.map` by screen id, decoded on first use.
+    /// Every screen of the map by screen id, decoded on first use.
     screens: RefCell<Option<HashMap<i16, tui::Screen>>>,
     /// The screens modals open over, made and drawn once, or why one
     /// could not be.
@@ -358,6 +366,13 @@ type Drawn = std::sync::Arc<(View, Canvas)>;
 
 impl Disc {
     pub fn open(iso: &Path) -> Result<Disc> {
+        Self::open_map(iso, MENU_MAP)
+    }
+
+    /// The UI tags of map `map` of the disc. A map other than
+    /// `mainmenu.map` has no game shell, so its screens are drawn over
+    /// black.
+    pub fn open_map(iso: &Path, map: &str) -> Result<Disc> {
         let mut x = xiso::Xiso::open(BufReader::new(
             File::open(iso).with_context(|| iso.display().to_string())?,
         ))?;
@@ -379,19 +394,26 @@ impl Disc {
                 length: e.size.into(),
             })
         };
-        let menu = region("mainmenu")?;
+        let own = region(map)?;
         let mut res = assets::ResourceFiles::new();
-        res.set(map::ResourceFile::Local, menu.clone())?;
-        res.set(map::ResourceFile::MainMenu, menu.clone())?;
-        if let Ok(r) = region("shared") {
-            res.set(map::ResourceFile::Shared, r)?;
+        res.set(map::ResourceFile::Local, own.clone())?;
+        for (file, name) in [
+            (map::ResourceFile::MainMenu, MENU_MAP),
+            (map::ResourceFile::Shared, "shared"),
+            (map::ResourceFile::SinglePlayerShared, "single_player_shared"),
+        ] {
+            if let Ok(r) = region(name) {
+                res.set(file, r)?;
+            }
         }
         let mut m =
-            map::Map::from_region(BufReader::new(File::open(iso)?), menu.base, menu.length)?;
+            map::Map::from_region(BufReader::new(File::open(iso)?), own.base, own.length)?;
         let id_of = |m: &map::Map<BufReader<File>>, name: &str| -> Result<TagId> {
             Ok(m.tag(map::TagQuery::NameInGroup(name, tui::SCREEN))?.id)
         };
-        let (controls_id, background_id) = (id_of(&m, CONTROLS_TAG)?, id_of(&m, BACKGROUND_TAG)?);
+        let shell = map.eq_ignore_ascii_case(MENU_MAP);
+        let controls_id = id_of(&m, if shell { CONTROLS_TAG } else { IN_GAME_CONTROLS_TAG })?;
+        let background_id = shell.then(|| id_of(&m, BACKGROUND_TAG)).transpose()?;
         let wigl: Vec<_> = m
             .tags()
             .iter()
@@ -399,7 +421,7 @@ impl Disc {
             .map(|t| t.id)
             .collect();
         let [wigl] = wigl.as_slice() else {
-            bail!("mainmenu.map has {} wigl tags", wigl.len());
+            bail!("{map}.map has {} wigl tags", wigl.len());
         };
         let mut src = MapSource::new(&mut m);
         let screen = |src: &mut MapSource<'_, _>, id| -> Result<tui::Screen> {
@@ -409,7 +431,10 @@ impl Disc {
             }
         };
         let controls = screen(&mut src, controls_id)?;
-        let background = screen(&mut src, background_id)?;
+        let background = match background_id {
+            Some(id) => screen(&mut src, id)?,
+            None => tui::Screen { panes: Vec::new(), preload_bitmaps: Vec::new(), ..controls.clone() },
+        };
         let UiTag::SharedGlobals(shared) = src.decode_tag(*wigl)?.tag else {
             bail!("the wigl tag is not shared globals");
         };
@@ -664,8 +689,15 @@ impl Disc {
         })
     }
 
-    /// The screen of `mainmenu.map` with screen id `id`.
-    /// Every screen tag's name in `mainmenu.map`, sorted: what
+    /// Whether the map has a screen tag named `tag` (case blind).
+    pub fn has_screen(&self, tag: &str) -> bool {
+        let m = self.map.borrow();
+        m.tags().iter().any(|t| {
+            t.group == tui::SCREEN && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(tag))
+        })
+    }
+
+    /// Every screen tag's name in the map, sorted: what
     /// [`Disc::render_retail`] draws.
     pub fn retail_screens(&self) -> Vec<String> {
         let m = self.map.borrow();
@@ -679,6 +711,7 @@ impl Disc {
         v
     }
 
+    /// The screen of the map with screen id `id`.
     pub fn screen(&self, id: i16) -> Option<tui::Screen> {
         if self.screens.borrow().is_none() {
             let mut all = HashMap::new();
@@ -702,7 +735,7 @@ impl Disc {
         self.screens.borrow().as_ref()?.get(&id).cloned()
     }
 
-    /// The screen tag named `tag` in `mainmenu.map` (case blind), decoded
+    /// The screen tag named `tag` in the map (case blind), decoded
     /// as the disc has it: its panes' blocks, model scenes and preloaded
     /// bitmaps. `None` when the map has no such screen or it does not
     /// decode. Studio's Main menu lens reads the parts the picture does
@@ -724,7 +757,7 @@ impl Disc {
         }
     }
 
-    /// The path of the tag `r` names in `mainmenu.map`, if it resolves.
+    /// The path of the tag `r` names in the map, if it resolves.
     pub fn tag_name(&self, r: tui::TagRef) -> Option<String> {
         let id = r.id?;
         let m = self.map.borrow();
@@ -1091,7 +1124,7 @@ impl Disc {
         d.map_err(|e| anyhow!(e))
     }
 
-    /// Screen tag `tag` of `mainmenu.map`, decoded, with its string table
+    /// Screen tag `tag` of the map, decoded, with its string table
     /// and its tables' skins.
     fn retail_parts(&self, tag: &str) -> Result<RetailParts> {
         let mut m = self.map.borrow_mut();
@@ -1197,14 +1230,28 @@ impl Disc {
         self.render_retail_layer(r, edits, true)
     }
 
-    /// [`Disc::render_retail_edited`]; with `over`, a screen whose sample
-    /// names the screen it opens over is drawn on that screen's picture
-    /// in place of the game shell background.
+    /// [`Disc::render_retail_on`] over black, with no 3D part.
     fn render_retail_layer(
         &self,
         r: &Retail<'_>,
         edits: &RetailEdits,
         over: bool,
+    ) -> Result<Canvas> {
+        self.render_retail_on(r, edits, over, None, &[])
+    }
+
+    /// [`Disc::render_retail_edited`]; with `over`, a screen whose sample
+    /// names the screen it opens over is drawn on that screen's picture
+    /// in place of the game shell background. `ground` is drawn under the
+    /// shell in place of black, `models` among the pane's bitmaps
+    /// ([`scene`]).
+    fn render_retail_on(
+        &self,
+        r: &Retail<'_>,
+        edits: &RetailEdits,
+        over: bool,
+        ground: Option<&Image>,
+        models: &[scene::ModelPicture],
     ) -> Result<Canvas> {
         let parts = self.retail_parts(r.tag)?;
         let mut pane = parts
@@ -1260,7 +1307,7 @@ impl Disc {
             // A dialog: the screen it opened over, in that screen's state,
             // under the window stack's backdrop ([`Disc::backdrop`]).
             Some(tag) => {
-                let mut c = self.render_retail_layer(
+                let mut c = self.render_retail_on(
                     &Retail {
                         tag,
                         pane: 0,
@@ -1272,12 +1319,17 @@ impl Disc {
                     },
                     &RetailEdits::default(),
                     false,
+                    ground,
+                    &[],
                 )?;
                 self.backdrop(&mut c);
                 c
             }
             None => {
                 let mut c = Canvas::new(640, 480, [0, 0, 0, 255]);
+                if let Some(ground) = ground {
+                    c.image(ground, -320, 240, 255);
+                }
                 for p in &self.background.panes {
                     self.draw_blocks(&mut c, p.bitmaps.iter());
                 }
@@ -1296,7 +1348,10 @@ impl Disc {
             })
             .collect();
         blocks.sort_by_key(|(b, _)| b.render_depth_bias);
+        let mut models: Vec<&scene::ModelPicture> = models.iter().collect();
+        models.sort_by_key(|m| m.bias);
         for (b, shown) in blocks {
+            scene::ScenePictures::draw_before(&mut c, &mut models, Some(b.render_depth_bias));
             let img = self.shown_image(b, shown);
             if let (Some(stem), None) = (shown.level, &img) {
                 bail!(
@@ -1308,6 +1363,7 @@ impl Disc {
                 c.image(&img, i32::from(b.top_left.x), i32::from(b.top_left.y), 255);
             }
         }
+        scene::ScenePictures::draw_before(&mut c, &mut models, None);
         if screen.flags & tui::Screen::NO_HEADER == 0
             && let Some(h) = lookup("title", header)
         {

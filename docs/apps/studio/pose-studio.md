@@ -1,13 +1,15 @@
 # The Pose page: pose a character and its face
 
-Status: Partly built. No brow sliders, no thumbnails in the picker and no
-save of a pose as an animation; the game's renderer lights the character
-with a lighting record made from the page's light rig, or, standing in
-a level, from the light of the level's floor under it; the Lighting card
-has no Level preset (the Level background's **Lit by the level** switch
-stands in), and a level draws its worlds and sky, not its objects.
+Status: Partly built. The game's renderer lights the character with a
+lighting record made from the page's light rig, or, standing in a level,
+from the light of the level's floor under it; the Lighting card has no Level preset (the Level background's **Lit by the
+level** switch stands in), and a level draws its worlds and sky, not its
+objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
+`crates/apps/studio/src/app/pose_clip.rs` (Save as animation),
+`crates/apps/studio/src/app/pose_brow.rs` (the brows),
+`crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
 `crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
 `crates/apps/studio/src/app/stage_light.rs` (the light rig and its presets),
@@ -47,6 +49,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | Step | Code |
 |---|---|
 | The picker lists every object of every map of the source whose model names a graph, read on a worker map by map (a progress line while it reads), a group per map with the shown map first, each by kind (bipeds, creatures, vehicles, weapons, then the rest) and name; the search matches name and kind. With no character the page body is this list, so no map needs opening first | `App::pose_catalog`, `pose_catalog::by_map`, `pose::characters_in` |
+| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn by the native preview on a worker with a graphics device of its own. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
 | A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | The first open picks a character by itself: Master Chief, else an Elite, else the shown map's first biped | `ui::pose::first_pick` |
@@ -75,7 +78,7 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 | Region | Width | Holds |
 |---|---|---|
 | Head | | the [page head](design-standards.md#page-head): **Pose**, the character and the map it came from as the subtitle, and no commands (**Change…** is the Character card's, **Reset pose** and **Mirror pose** the Whole pose card's); a failure or a result (a save, a reset) is the stat line under it. Picking a character says nothing there: the head and the card name it |
-| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay or a jaw bone only) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it) |
+| Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay, a jaw bone or brow bones) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it; a foldable **Save as animation** card, [below](#save-as-animation)) |
 | Stage | the rest, at least 420 | the posed character on the well, its bones, the tool's handle; pinned in its corners: the tool, axes and bones (top left), the views (top right; one **View** menu under 600), the renderer's chip (bottom left), the key map (bottom right) |
 | Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, and **Drag** with the hand or foot's name, the Move tool on it; a **Whole pose** card: **Reset pose**, **Mirror pose**; with nothing selected, those of **Head**, **Left hand** and **Right hand** the skeleton has; while the Look tool is picked, a **Look at** card first: the bones it turns) and **Look** (a **Background** card, [Background](#background); a **Lighting** card, [Lighting](#lighting)). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
 | Under 760 | | the left column is a rail too; its icons open each tab as a 300 wide drawer over the stage, and the stage's left corner bars stand right of it |
@@ -146,6 +149,35 @@ the posed bones only and is refused with none posed. Applying puts every
 bone back to rest, then sets each preset bone the skeleton has (any case),
 one undo step; the bones it lacks are named.
 
+## Save as animation
+
+The Poses tab's **Save as animation** card writes the pose into a package
+as a new animation of the character's graph (`App::pose_save_animation`,
+`ui::pose::clip`): a base clip that holds the posed bones for its length.
+The bones at rest have no keys, so in the game they stand at the model's
+own rest.
+
+| Field | Value |
+|---|---|
+| **Name** | the clip's name in the graph |
+| **Action** | what the game and scripts play it by; left empty, the name in lower case, its words joined by `_` (`pose_clip::action_for`) |
+| **Length** | 30 frames (a second) until set, 1 to 18,000 |
+| **Plays in** | the graph's mode, weapon class and weapon type; `any` each until set |
+| **Save animation** | the edit target's package, else Unsorted, named under the button; the stat line says what was saved |
+
+```text
+ pose document ── AnimDoc::hold(frame 0, N frames) ─► a draft of the graph ── App::anim_save ─► package
+   (its undo untouched)                                (the Animation window opens it)        animations/<name>-<id>.anim.yaml
+```
+
+- The same name again writes the pose into the same draft and the same
+  package item. Once the draft is edited anywhere else that is refused, so
+  the page never writes over keys made in the Animation window.
+- A name another draft or one of the graph's own animations has is
+  refused.
+- The mouth is not in the clip, as it is an overlay the game plays with
+  the sound; the stat line says so when it is open.
+
 ## Face
 
 | Drive | When | The mouth |
@@ -158,6 +190,20 @@ The weight is the **Mouth** bar (0 closed, 1 open), or a sound's lip-sync
 curve at **At**: the byte of its 30 Hz tick over 255, as the game reads it
 (`App::face_weight`, the weight `sound.face` answers). **Play** plays the
 sound through Studio's audio and moves **At** with it.
+
+The brows are bones: the game's human faces have an inner and an outer one
+a side (`f_l_brow_inner`, `f_l_brow_outer`, `f_r_...`), found by a side, a
+`brow` and an end in the name (`pose_brow::brows`). A skeleton without a
+whole brow has no brow sliders.
+
+| Control | Does |
+|---|---|
+| **Brow inner**, **Brow outer** | the bones' weight, -1 lowered to 1 raised: a move of the bone's translation key up the face, 1 being 0.35 of the brow's length (`pose_brow::REACH`, Studio's own measure, not the game's). One drag is one step (**Undo Set brows**) |
+| **Brows together** | on, each slider moves both sides and shows their mean; off, each side has its own two |
+
+A slider reads its weight off the bone's key, so the dials, a mirror, a
+preset and an undo move it too, and a preset or a saved animation carries
+the brows.
 
 ## Renderer
 
@@ -496,10 +542,11 @@ from it ([Background](#background)).
 
 ## Agent API
 
-`pose.open`, `pose.characters`, `pose.get`, `pose.set`, `pose.ik`,
+`pose.open`, `pose.characters`, `pose.thumbnail`, `pose.get`, `pose.set`, `pose.ik`,
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
-`pose.mouth`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
+`pose.animation.save`,
+`pose.mouth`, `pose.brow`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
 `pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
 call the functions the page's controls call and share its state.
@@ -512,11 +559,10 @@ call the functions the page's controls call and share its state.
 - A talk overlay the graph inherits is not followed: the drive is none,
   with a note naming the inherited graph.
 - Lip sync reads the sound's first permutation of its first pitch range.
-- Brows have no slider: brow bones are posed with the dials.
 - Undo and redo are the graph document's (Cmd+Z, Edit > Undo) and
   `pose.undo`; the head has no buttons for them.
-- A pose is kept while Studio runs, per map and object; it is not saved as
-  an animation.
+- A pose is kept while Studio runs, per map and object; a preset or an
+  animation keeps it longer.
 - The list covers the source's maps (disc or maps folder); levels of the
   tag store (`h2 import` levels) are not listed.
 - Showing another map's character changes what the Tags tool shows; the
@@ -525,6 +571,8 @@ call the functions the page's controls call and share its state.
 ## Not verified
 
 - Lip sync against a retail sound and a graph with a talk overlay.
+- The brows' reach on a drawn human face.
+- A saved pose played by a running game.
 
 ## Related
 

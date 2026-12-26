@@ -110,8 +110,8 @@ picking one up. Finished features are in [features.md](features.md).
 | [Live editors](apps/studio/live-editors.md) | the registry, the subject, bitmaps, UV, the effect tabs, the sky | swatch objects, looping effects at the pad, the object editor (LE5), colour tables (LE6) | L | game |
 | [Realtime edits](apps/studio/realtime-edits.md) | geometry, pixels, placements, collision, blocks and sounds sent live | painted shaders and models in Studio's own view (R15), `applies=` for the remaining groups (R13), the live checks | M | game |
 | [Cinematics](apps/studio/cinematics.md) | playing, camera edits, recording, package cinematics, seek and step in game | a map's own title and flag edits (slice 4), a successful seek seen in game | M | game |
-| [Pose studio](apps/studio/pose-studio.md) | posing under the game's renderer | brow sliders, picker thumbnails, saving a pose as an animation | M | |
-| [Main menu editing](apps/studio/main-menu.md) | `mainmenu.map` elements | model scenes and the 3D backdrop, `shared.map` screens | M | |
+| [Pose studio](apps/studio/pose-studio.md) | posing under the game's renderer, brows, a pose saved as an animation | a Level light preset, a level's objects on the stage | M | |
+| [Main menu editing](apps/studio/main-menu.md) | `mainmenu.map` and in-game screens, the 3D backdrop and characters | the 3D scene and an edited in-game screen compared with the game | S | game |
 | [Playtest](apps/studio/playtest.md) | static checks, the runner over `h2 sim batch`, overlays, before and after | the run on save (PT4), the pool of kept games (PT7), fresh maps (PT8) | M | game |
 | [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, starts with bots and in Forge from the Launch dialog and `game.start` | a normal round, not a Forge session, in a map variant (`h2 play` refuses `--map-variant` without `--forge`), the picture of a game over `tcp://` | M | window |
 | [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, drawing its marks, the concept board, the look and lighting | depth and normal passes, a scoped agent session, a picked sky, props | L | owner |

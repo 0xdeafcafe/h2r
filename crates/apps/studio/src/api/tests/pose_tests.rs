@@ -147,6 +147,133 @@ fn pose_presets_save_list_and_apply_by_bone_name() {
     assert_eq!(e.code, code::REFUSED, "{e}");
 }
 
+/// The `.anim.yaml` a save's reply names, in the package under `dir`.
+fn clip_source(dir: &std::path::Path, saved: &Value) -> anim_edit::Source {
+    let bytes = std::fs::read(dir.join(saved["source"].as_str().unwrap())).unwrap();
+    anim_edit::Source::parse(&bytes).unwrap()
+}
+
+#[test]
+fn pose_animation_save_holds_the_pose_in_one_package_item_per_name() {
+    let (t, mut app, mut api) = open("pose-clip");
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    let dir = t.path("data/packages/mine");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let e = api.call(&mut app, m::POSE_ANIMATION_SAVE, json!({"name": "Big Wave", "package": "mine"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "nothing posed: {e}");
+
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [90.0, 0.0, 0.0]}));
+    let saved = call(&mut api, &mut app, m::POSE_ANIMATION_SAVE, json!({"name": "Big Wave", "frames": 45, "package": "mine"}));
+    assert_eq!((saved["package"].clone(), saved["tag"].clone()), (json!("mine"), json!(r"tag:jmad:invented\stickman")), "{saved}");
+    assert_eq!((saved["action"].clone(), saved["frames"].clone(), saved["bones"].clone()), (json!("big_wave"), json!(45), json!(1)), "{saved}");
+    let source = clip_source(&dir, &saved);
+    assert_eq!((source.name.as_str(), source.frames, source.channels.len()), ("Big Wave", 45, 1));
+    let anim_edit::Operation::Add { mode, action, kind, .. } = &source.operation else { panic!("{source:?}") };
+    assert_eq!((mode.as_str(), action.as_str(), *kind), ("any", "big_wave", anim_edit::ClipKind::Base));
+    let keys = &source.channels[0].keys;
+    assert_eq!((keys.len(), keys[0].frame), (1, 0));
+    assert!((keys[0].value[2].abs() - 0.5f32.sqrt()).abs() < 1e-3, "a quarter turn about z: {keys:?}");
+
+    // The draft is the Animation window's, saved, and no step of the pose.
+    let doc = saved["doc"].clone();
+    let read = call(&mut api, &mut app, m::ANIM_READ, json!({"doc": doc, "keys": false}));
+    assert_eq!(read["status"]["state"], "saved", "{read}");
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert!(got["undo_step"].as_str().unwrap().starts_with("Rotate"), "{got}");
+
+    // The same name writes the same item; another adds one.
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "body", "angles": [0.0, 20.0, 0.0]}));
+    let again = call(&mut api, &mut app, m::POSE_ANIMATION_SAVE, json!({"name": "Big Wave", "package": "mine"}));
+    assert_eq!((again["doc"].clone(), again["item"].clone(), again["bones"].clone()), (doc.clone(), saved["item"].clone(), json!(2)), "{again}");
+    assert_eq!(clip_source(&dir, &again).frames, 30);
+    let other = call(&mut api, &mut app, m::POSE_ANIMATION_SAVE, json!({"name": "bow", "action": "bow_low", "package": "mine"}));
+    assert_ne!(other["item"], again["item"], "{other}");
+    let items = ::workspace::Loaded::from_dir(&dir).unwrap().package.manifest.items;
+    assert_eq!(items.len(), 2);
+
+    // Undo is the pose's alone.
+    call(&mut api, &mut app, m::POSE_UNDO, json!({}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(bone(&got, "body")["posed"]["rotation"], false, "{got}");
+    assert_eq!(bone(&got, "arm")["posed"]["rotation"], true, "{got}");
+    assert_eq!(clip_source(&dir, &again).channels.len(), 2, "the saved clip stands");
+}
+
+#[test]
+fn pose_animation_save_refuses_a_name_taken_and_a_clip_edited_since() {
+    let (t, mut app, mut api) = open("pose-clip-refused");
+    import_tests::package(&t.path("data/packages/mine"), "mine");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
+    let refused = |app: &mut App, api: &mut Api, params: Value, code: i64, why: &str| {
+        let e = api.call(app, m::POSE_ANIMATION_SAVE, params.clone()).unwrap_err();
+        assert_eq!(e.code, code, "{params}: {e}");
+        assert!(e.message.contains(why), "{params}: {e}");
+    };
+    refused(&mut app, &mut api, json!({"name": "stand idle", "package": "mine"}), code::REFUSED, "an animation named");
+    refused(&mut app, &mut api, json!({"name": "!?", "package": "mine"}), code::INVALID_PARAMS, "action");
+    refused(&mut app, &mut api, json!({"name": "wave", "frames": 0, "package": "mine"}), code::INVALID_PARAMS, "frames");
+    // A save that fails leaves no draft behind.
+    refused(&mut app, &mut api, json!({"name": "wave", "package": "nowhere"}), code::INVALID_PARAMS, "nowhere");
+    let graph = app.pose_character().unwrap().graph;
+    assert!(app.anim_docs(graph).is_empty());
+
+    let made = call(&mut api, &mut app, m::POSE_ANIMATION_SAVE, json!({"name": "wave", "package": "mine"}));
+    call(
+        &mut api,
+        &mut app,
+        m::ANIM_KEY,
+        json!({"doc": made["doc"], "node": "arm", "channel": "translation", "frame": 3, "value": [0.25, 0.0, 1.5]}),
+    );
+    refused(&mut app, &mut api, json!({"name": "wave", "package": "mine"}), code::REFUSED, "was edited");
+}
+
+#[test]
+fn pose_brow_is_refused_for_a_skeleton_without_brow_bones() {
+    let (_t, mut app, mut api) = open("pose-brow");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    for params in [json!({}), json!({"weight": 0.5})] {
+        let e = api.call(&mut app, m::POSE_BROW, params).unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{e}");
+        assert!(e.message.contains("brow"), "{e}");
+    }
+    for params in [json!({"weight": 1.5}), json!({"weight": 0.5, "side": "top"})] {
+        let e = api.call(&mut app, m::POSE_BROW, params).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    }
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(got["can_undo"], false, "no step was made: {got}");
+}
+
+/// The picker's picture of a character, drawn on the worker from the
+/// source's map, no character opened for it.
+#[test]
+fn pose_thumbnail_draws_a_listed_character_or_says_why_not() {
+    let (t, mut app, mut api) = open("pose-thumbnail");
+    let row = loop {
+        let listed = call(&mut api, &mut app, m::POSE_CHARACTERS, json!({"query": "stickman"}));
+        if listed["reading"] == false {
+            break listed["maps"][0].clone();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let object = row["characters"][0]["object"].clone();
+    let out = t.path("thumb.png");
+    let got = call(&mut api, &mut app, m::POSE_THUMBNAIL, json!({"map": row["map"], "object": object, "path": out.display().to_string()}));
+    assert_eq!(app.pose.character, None, "nothing opened");
+    if got["state"] == "failed" && got["why"].as_str().unwrap().contains("no renderer") {
+        return;
+    }
+    assert_eq!((got["state"].clone(), got["width"].clone(), got["height"].clone()), (json!("ready"), json!(88), json!(88)), "{got}");
+    assert!(out.is_file());
+
+    // A tag with no model has none, and the picker keeps its glyph.
+    let none = call(&mut api, &mut app, m::POSE_THUMBNAIL, json!({"map": row["map"], "object": "0x00000001"}));
+    assert_eq!((none["state"].clone(), none["png"].clone()), (json!("failed"), Value::Null), "{none}");
+    let e = api.call(&mut app, m::POSE_THUMBNAIL, json!({"map": row["map"], "object": "chief"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
 #[test]
 fn pose_mouth_takes_a_weight_and_the_stickman_has_nothing_to_move() {
     let (_t, mut app, mut api) = open("pose-mouth");

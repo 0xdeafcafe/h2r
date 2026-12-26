@@ -314,6 +314,45 @@ impl App {
         Ok(self.anim_add(doc))
     }
 
+    /// A draft on `doc`'s graph that holds its frame 0 for `frames`
+    /// frames, in draft `into` when one is given (its history goes with
+    /// the keys replaced), else in a new one named `name`. It makes no
+    /// undo step, so the undo of the document held is as it was.
+    pub(crate) fn anim_hold(&mut self, doc: u64, name: &str, frames: usize, into: Option<u64>) -> Result<u64, AnimError> {
+        let source = self.anim_document(doc)?;
+        let clip = source.clip.hold(0.0, name.to_owned(), frames).map_err(AnimError::Refused)?;
+        let graph = source.graph.clone();
+        let mut summary = authored_summary(source.summary.clone(), &clip);
+        summary.frames = frames;
+        let Some(into) = into else {
+            return Ok(self.anim_add(AnimationDocument { graph, summary, retail_index: None, clip }));
+        };
+        let draft = self.anim.docs.get_mut(doc_index(into)?).ok_or_else(|| unknown_doc(into))?;
+        if draft.graph != graph {
+            return Err(AnimError::Refused(format!("animation document {into} is on another graph")));
+        }
+        draft.clip.become_copy_of(&clip).map_err(AnimError::Refused)?;
+        draft.summary.frames = frames;
+        Ok(into)
+    }
+
+    /// Whether graph `id` of the shown map has a clip named `name`.
+    pub(crate) fn anim_has_clip(&mut self, id: TagId, name: &str) -> Result<bool, AnimError> {
+        self.ensure_anim(id)?;
+        let loaded = self.anim.loaded.as_ref().expect("loaded");
+        Ok(loaded.animation_names.iter().any(|have| have == name))
+    }
+
+    /// Take back draft `doc`, the newest document, whose save was refused
+    /// ([`Self::anim_hold`]). A document's number is its place, so an
+    /// older one stays.
+    pub(crate) fn anim_drop_newest(&mut self, doc: u64) {
+        if doc == self.anim.docs.len() as u64 {
+            self.anim.docs.pop();
+            self.anim.saved.remove(&doc);
+        }
+    }
+
     /// The number of the newest step of `tag`'s documents not undone:
     /// the documents are those of the map the Tags tool shows, and the
     /// steps of a graph's tab are undone in the order of these numbers

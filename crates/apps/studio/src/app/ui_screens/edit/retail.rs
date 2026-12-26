@@ -1,5 +1,6 @@
 //! The retail sink (docs/extensions/game/ui-builder.md "Editing in the editor"): a
-//! retail screen is a `wgit` tag of the user's `mainmenu.map`, so moving
+//! retail screen is a `wgit` tag of the user's `mainmenu.map`, or of the
+//! open level for an in-game screen ([`super::super::ingame`]), so moving
 //! one of its widgets writes a field of that tag through the map's tag
 //! document ([`App::tags`], [`tag_api::set_field`]): the Tags tool's
 //! path, with its undo and its save, which patches the user's map. Nothing
@@ -15,12 +16,10 @@ use boot::ui_kit::view::{View, Widget};
 use map::TagId;
 
 use super::Change;
+use super::super::ingame;
 use crate::App;
 use crate::app::TagAction;
 use crate::app::tag_api;
-
-/// The map whose screen tags the retail screens are.
-pub const MENU_MAP: &str = "mainmenu";
 
 /// The pane the tool shows of a retail screen.
 pub const PANE: usize = 0;
@@ -55,17 +54,25 @@ impl App {
     /// edited there.
     pub(super) fn ui_retail_tag(&mut self, tag: &str) -> Result<TagId, String> {
         self.sync_tags();
+        self.sync_ui_level();
+        let map = self.ui_screens.map_of(tag);
         let open = self.loaded_map().map(str::to_ascii_lowercase);
-        if open.as_deref() != Some(MENU_MAP) {
+        if map == ingame::SHARED_MAP {
             return Err(format!(
-                "refused: {tag} is a tag of {MENU_MAP}.map, and the map open is {}: open \
-                 {MENU_MAP} (Maps) to edit the retail screens; their edits save with that map",
+                "refused: {tag} is an in-game screen, and every level has its own copy: open the \
+                 level (Maps) to edit it there; the picture is {map}.map's"
+            ));
+        }
+        if open.as_deref().is_none_or(|o| !o.eq_ignore_ascii_case(&map)) {
+            return Err(format!(
+                "refused: {tag} is a tag of {map}.map, and the map open is {}: open \
+                 {map} (Maps) to edit the retail screens; their edits save with that map",
                 open.as_deref().unwrap_or("none")
             ));
         }
         if !self.tags.is_open() {
             return Err(format!(
-                "{MENU_MAP}'s tags did not load: {}",
+                "{map}'s tags did not load: {}",
                 self.tags.error.clone().unwrap_or_default()
             ));
         }
@@ -74,7 +81,7 @@ impl App {
             .iter()
             .find(|t| t.group == tags::ui::SCREEN && t.name.eq_ignore_ascii_case(tag))
             .map(|t| t.id)
-            .ok_or_else(|| format!("{MENU_MAP} has no screen tag {tag}"))
+            .ok_or_else(|| format!("{map} has no screen tag {tag}"))
     }
 
     /// Moves or resizes retail widget `w` of `tag` (a text is refused) as

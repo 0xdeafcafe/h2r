@@ -362,8 +362,9 @@ UI; `ui/ui_screens.rs` draws it.
   heads others joins them, a lone name stays at the root, and `design.*`
   and `layout.*` are the folders "Design system" and "Layouts", listed
   first. The disc's retail screens
-  (`preview::Disc::retail_screens`, every `wgit` tag of `mainmenu.map`)
-  nest by tag path (`browse::retail`) with the folders every tag shares
+  (`preview::Disc::retail_screens`, every `wgit` tag of `mainmenu.map`,
+  and the in-game screens of the open level or `shared.map`,
+  [main-menu.md](main-menu.md#in-game-screens)) nest by tag path (`browse::retail`) with the folders every tag shares
   stripped. A filter match shows its folders open.
 - **The grid**: clicking a folder, or the root "Our screens" or
   "Retail screens", shows everything under it as tiles
@@ -421,7 +422,8 @@ UI; `ui/ui_screens.rs` draws it.
   over its top left, and its text over its bitmap. Our screens' edits change their
   `content/ui/screens/<name>.yaml` docs (`edit::ours`, saved into the
   checkout and reloaded when the files change on disk); a retail
-  screen's are tag writes on the open `mainmenu` map (`edit::retail`,
+  screen's are tag writes on the open `mainmenu` map, or on the open level
+  for an in-game screen (`edit::retail`,
   `App::tags`), saved with the map. A retail pick is drawn with its
   edits (`Disc::render_retail_edited`: the places moved, and the pane's
   text, button and bitmap blocks as the map's tag document has them)

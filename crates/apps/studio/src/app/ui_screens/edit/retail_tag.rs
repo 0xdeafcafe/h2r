@@ -36,7 +36,7 @@ use boot::ui_kit::view::Widget;
 use map::TagId;
 use tags::registry::{Kind, Layout};
 
-use super::retail::{MENU_MAP, PANE};
+use super::retail::PANE;
 use crate::App;
 use crate::app::tag_api;
 use crate::app::{BlockOp, Pick, TagAction, TagWrite};
@@ -204,12 +204,13 @@ impl App {
         self.ui_screens.edit.texts = texts;
     }
 
-    /// A retail screen was picked: with the menu map open, its picture
-    /// takes that map's edits of the tag (saved ones too).
+    /// A retail screen was picked: with its map open, its picture takes
+    /// that map's edits of the tag (saved ones too).
     pub(crate) fn ui_retail_picked(&mut self, tag: &str) {
+        let map = self.ui_screens.map_of(tag);
         if self
             .loaded_map()
-            .is_some_and(|m| m.eq_ignore_ascii_case(MENU_MAP))
+            .is_some_and(|m| m.eq_ignore_ascii_case(&map))
         {
             self.ui_retail_refresh(tag);
         }

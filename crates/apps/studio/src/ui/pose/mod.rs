@@ -28,6 +28,7 @@ use tags::anim_keys::Kind;
 use super::anim::skeleton::Skeleton;
 use super::controls::dock::{self, Side};
 use super::controls::{self, Anchor, Dial, Mark, ToolItem, ViewState};
+use super::map_list::MapListUi;
 use crate::app::App;
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
 use crate::app::pose::{self, Angle, LeftTab, RightTab, Space, Tool, View};
@@ -37,6 +38,7 @@ use crate::viewport::Gpu;
 
 mod background;
 mod bone;
+mod clip;
 mod head;
 pub(crate) mod keys;
 mod left;
@@ -45,6 +47,7 @@ mod picker;
 mod stage;
 
 use bone::*;
+use clip::*;
 use head::*;
 use left::*;
 use background::*;
@@ -161,6 +164,8 @@ pub struct PoseUi {
     drag: Option<Drag>,
     /// Whether the Face card is open.
     face_open: bool,
+    /// Each brow slider moves both sides.
+    brows_paired: bool,
     /// A left press on the stage: where, and whether it became a drag.
     press: Option<([f32; 2], bool)>,
     /// The bone under the pointer.
@@ -173,11 +178,18 @@ pub struct PoseUi {
     /// The page has opened a character for the user once (the first open
     /// picks one), so closing it does not open another.
     chose: bool,
+    /// The picker's pictures on the GPU.
+    row_pictures: RowPictures,
     /// The bone the list last scrolled to.
     revealed: Option<usize>,
     /// The Face card's height and the gap above it, as last drawn: the
     /// Skeleton card takes the rest of the column.
     face_h: f32,
+    /// The Save as animation card: its fields, whether it is open, and its
+    /// height as last drawn (the Saved poses card takes the rest).
+    clip: ClipForm,
+    clip_open: bool,
+    clip_h: f32,
     /// How much of the stage's left the drawer covers this frame: the
     /// stage's left corner bars stand right of it.
     covered: f32,
@@ -230,13 +242,18 @@ impl Default for PoseUi {
             gizmo: None,
             drag: None,
             face_open: true,
+            brows_paired: true,
             press: None,
             hover: None,
             keymap: false,
             keymap_at: None,
             chose: false,
             revealed: None,
+            row_pictures: RowPictures::default(),
             face_h: 190.0,
+            clip: ClipForm::default(),
+            clip_open: true,
+            clip_h: 220.0,
             covered: 0.0,
             game: Default::default(),
             game_target: None,
@@ -285,11 +302,12 @@ fn said(app: &mut App, r: Result<String, String>) {
 }
 
 /// The page.
-pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
+pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, st: &mut PoseUi) {
+    st.row_pictures.trim(gpu, pictures);
     if app.pose.character.is_none() && !st.chose {
         st.chose = first_pick(app);
     }
-    characters_dialog(ui, app);
+    characters_dialog(ui, app, gpu, pictures, &mut st.row_pictures);
     sounds_dialog(ui, app);
     skies_dialog(ui, app);
     // The head after the first pick and the dialogs, so it names the
@@ -297,7 +315,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     head(ui, app);
     let Some(c) = app.pose.character.clone() else {
         st.clear(gpu);
-        no_character(ui, app);
+        no_character(ui, app, gpu, pictures, &mut st.row_pictures);
         return;
     };
     st.chose = true;
@@ -462,7 +480,7 @@ fn other_map(ui: &Ui, app: &mut App, c: &pose::Character, why: &str) {
 
 /// No character on the page: no source, or every map's characters in
 /// the body, searchable.
-fn no_character(ui: &Ui, app: &mut App) {
+fn no_character(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, shown: &mut RowPictures) {
     if app.source().is_none() {
         if controls::view_state_marked(
             ui,
@@ -481,7 +499,7 @@ fn no_character(ui: &Ui, app: &mut App) {
     controls::card_filling(ui, "##pose-choose-card", controls::CardHead::new("Choose a character"), || {
         let width = ui.content_region_avail()[0];
         theme::search(ui, "pose-body-search", "Search every map's characters", &mut query, width);
-        picked = catalog_list(ui, app, &query, 0.0, "pose-body");
+        picked = catalog_list(ui, app, &query, 0.0, "pose-body", gpu, pictures, shown);
     });
     app.pose.characters.query = query;
     if let Some((map, object)) = picked {

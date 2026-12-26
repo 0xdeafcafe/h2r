@@ -50,9 +50,9 @@ pub(super) const CAMERA: MethodDef = def(
 );
 pub(super) const PANEL: MethodDef = def(
     m::POSE_PANEL,
-    "The page's columns and stage controls: `left` bones or poses, `right` bone or look (the tabs), `right_folded` the right column as its rail (Cmd+Alt+0), `drawer` the left tab open over the stage on a page under 760 wide (null to close), `tool` rotate, move or look (E, W, Q), `space` local or world (X), `bones_hidden` (H). Each is left as it is when not given; the reply is all of them",
-    r#"{"left?":"bones|poses","right?":"bone|look","right_folded?":"boolean","drawer?":"bones|poses|null","tool?":"rotate|move|look","space?":"local|world","bones_hidden?":"boolean"}"#,
-    r#"{"left":"string","right":"string","right_folded":"boolean","drawer":"string|null","tool":"string","space":"string","bones_hidden":"boolean"}"#,
+    "The page's columns and stage controls: `left` bones or poses, `right` bone or look (the tabs), `right_folded` the right column as its rail (Cmd+Alt+0), `drawer` the left tab open over the stage on a page under 760 wide (null to close), `picker` the character picker, `tool` rotate, move or look (E, W, Q), `space` local or world (X), `bones_hidden` (H). Each is left as it is when not given; the reply is all of them",
+    r#"{"left?":"bones|poses","right?":"bone|look","right_folded?":"boolean","drawer?":"bones|poses|null","picker?":"boolean","tool?":"rotate|move|look","space?":"local|world","bones_hidden?":"boolean"}"#,
+    r#"{"left":"string","right":"string","right_folded":"boolean","drawer":"string|null","picker":"boolean","tool":"string","space":"string","bones_hidden":"boolean"}"#,
     r#"{"tool":"move","right":"bone"}"#,
 );
 
@@ -191,6 +191,9 @@ pub(super) fn panel(app: &mut App, p: &P) -> Reply {
             panels.drawer = Some(left_tab(v).ok_or_else(|| bad("drawer", "bones, poses or null", v))?);
         }
     }
+    if let Some(open) = p.get("picker").and_then(Value::as_bool) {
+        app.pose.characters.open = open;
+    }
     if let Some(v) = word("tool") {
         app.pose.tool = Tool::parse(v).ok_or_else(|| bad("tool", "rotate, move or look", v))?;
     }
@@ -223,6 +226,7 @@ pub(super) fn panel_json(app: &App) -> Value {
         "right": p.right.label().to_ascii_lowercase(),
         "right_folded": p.right_folded,
         "drawer": p.drawer.map(tab),
+        "picker": app.pose.characters.open,
         "tool": app.pose.tool.name(),
         "space": if app.pose.space == Space::World { "world" } else { "local" },
         "bones_hidden": app.pose.bones_hidden,

@@ -11,13 +11,16 @@ pub mod announcer;
 pub(crate) mod halo2_disc;
 pub mod anim;
 pub mod pose;
+pub mod pose_brow;
 pub mod pose_catalog;
+pub mod pose_clip;
 pub mod pose_ik;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
@@ -2804,6 +2807,7 @@ impl App {
             _ => None,
         };
         self.ui_screens.set_disc(disc.as_deref());
+        self.sync_ui_level();
     }
 
     /// Read the playlist tool's map list and variant choices for the
