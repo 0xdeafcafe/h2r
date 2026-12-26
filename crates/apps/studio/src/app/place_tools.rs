@@ -515,7 +515,7 @@ impl App {
 
     /// The points `brush` makes over `region` on the open level.
     pub fn brush_points(&self, spec: &Spec, brush: &Brush, region: &Region) -> Scatter {
-        brush::lay(spec, brush, region, self.session.world().0, &self.placement_points())
+        brush::lay(spec, brush, region, self.session.world().0, &self.desk().placement_points())
     }
 
     /// How far across the floor `item` reaches from where it is placed, at

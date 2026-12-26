@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use agent_proto::editor::{
     Mark, MarkGeometry, MarkPlacements, PLACEMENT_GROUPS_MAX, PLACEMENT_SEGMENTS_MAX, PLACEMENT_VERTICES_MAX,
@@ -20,6 +20,7 @@ use agent_proto::editor::{
 };
 use scenario_edit::gameplay_view::Batches;
 use scenario_edit::marker_view::game_markers::hill_strip::StripVertex;
+use timeline::host_clock::Instant;
 
 /// Published geometry older than this is not what the panel still draws.
 const FRESH: Duration = Duration::from_millis(250);

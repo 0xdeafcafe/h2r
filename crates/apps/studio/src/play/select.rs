@@ -10,6 +10,7 @@ use scenario_edit::{BlockKind, Session};
 use serde_json::{Value, json};
 
 use crate::app::{Action, App, NavAction, SelectionRevision};
+use crate::viewport::StageAction;
 use crate::viewport::mirror::WorldPoses;
 
 /// Eye above the unit origin in world units until the stream supplies its camera.
@@ -322,7 +323,8 @@ pub(crate) fn selected_object(app: &App) -> Option<u32> {
     (revision == app.selection_revision() && matching(app)).then_some(id)
 }
 
-pub(crate) fn placement_action(app: &App, hit: Hit, extend: bool) -> Option<Action> {
+/// The click that picks the placement a live hit stands for.
+pub(crate) fn placement_action(app: &App, hit: Hit, extend: bool) -> Option<StageAction> {
     // A delayed click or aim dwell can cross a swap-removal or preview replacement.
     hit.placement?;
     if !matching(app) {
@@ -332,29 +334,32 @@ pub(crate) fn placement_action(app: &App, hit: Hit, extend: bool) -> Option<Acti
     let object = sample.objects.iter().find(|o| o.id == hit.object)?;
     let entry = streamed_placement(app, object)?;
     Some(if extend {
-        Action::ToggleSelect(entry)
+        StageAction::ToggleSelect(entry)
     } else {
-        Action::Select(Some(entry))
+        StageAction::Select(Some(entry))
     })
 }
 
-pub(crate) fn apply_loose(app: &mut App, hit: Hit) {
-    app.sync_tags();
-    let tag = hit.tag.map(TagId).filter(|&t| app.tags.tag(t).is_some());
-    if let Some(tag) = tag {
-        app.dispatch(Action::Navigate(NavAction::SelectTag(tag)));
-    } else {
-        app.dispatch(Action::Select(None));
-    }
-    app.pairing.selection.selected = Some((hit.object, app.selection_revision()));
+/// The click that picks a live object no placement stands for.
+pub(crate) fn apply_loose(hit: Hit) -> StageAction {
+    StageAction::SelectLive { object: hit.object, tag: hit.tag.map(TagId) }
 }
 
-pub(crate) fn apply(app: &mut App, hit: Hit, extend: bool) {
-    if let Some(action) = placement_action(app, hit, extend) {
-        app.dispatch(action);
-    } else {
-        apply_loose(app, hit);
-    }
+/// The click that picks what `hit` is on.
+pub(crate) fn apply(app: &App, hit: Hit, extend: bool) -> StageAction {
+    placement_action(app, hit, extend).unwrap_or_else(|| apply_loose(hit))
+}
+
+/// [`Action::SelectLive`]: the object's definition in the tag tree, when
+/// the open map has it, and the object itself in the World.
+pub(crate) fn select_live(app: &mut App, object: u32, tag: Option<TagId>) {
+    app.sync_tags();
+    let tag = tag.filter(|&t| app.tags.tag(t).is_some());
+    app.dispatch(match tag {
+        Some(tag) => Action::Navigate(NavAction::SelectTag(tag)),
+        None => Action::Select(None),
+    });
+    app.pairing.selection.selected = Some((object, app.selection_revision()));
 }
 
 pub(crate) fn set_enabled(app: &mut App, enabled: bool) {

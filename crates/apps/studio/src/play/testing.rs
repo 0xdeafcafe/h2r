@@ -763,7 +763,7 @@ pub(crate) mod fake {
 
     /// Advance just the presentation clock. The ordered control reply proves that
     /// every replacement issued at this instant has reached the fake game.
-    pub(crate) fn presence_at(play: &mut Play, app: &mut App, now: Instant) {
+    pub(crate) fn presence_at(play: &mut Play, app: &mut App, now: timeline::host_clock::Instant) {
         use crate::play::link::{Event, Purpose};
 
         play.update_presence(app, now);
