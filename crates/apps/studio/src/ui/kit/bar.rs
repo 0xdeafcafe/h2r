@@ -1,7 +1,7 @@
 //! Bars: a toolbar and its groups, the strip of tools beside the picture,
 //! the status bar, and the glass panels that float over the 3D view.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{StyleVar, Ui};
 
 use super::icon::{self, Icon};
 use super::tips::Tip;
@@ -15,6 +15,25 @@ pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
     let [x, y] = ui.cursor_screen_pos();
     wash(&theme::paint(), [x, y], [x + width, y + height], t::WINDOW);
     ui.set_cursor_screen_pos([x + space::ICON, y + ((height - size::TOOL) * 0.5).floor()]);
+}
+
+/// The ground of an upright strip of tools, [`size::STRIP`] wide, with
+/// `tools` drawn one under another in it.
+pub(crate) fn strip(ui: &Ui, height: f32, tools: impl FnOnce()) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = size::STRIP;
+    wash(&theme::paint(), [x, y], [x + w, y + height], t::WINDOW);
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 1.0]));
+    let inset = ((w - size::TOOL) * 0.5).floor();
+    ui.set_cursor_screen_pos([x + inset, y + 2.0]);
+    ui.group(tools);
+}
+
+/// A line between two groups of a strip, under the last tool.
+pub(crate) fn strip_gap(ui: &Ui) {
+    let [x, y] = ui.cursor_screen_pos();
+    fill(&theme::paint(), [x + 3.0, y + 3.0], [x + size::TOOL - 3.0, y + 4.0], t::LINE);
+    ui.dummy([size::TOOL, 6.0]);
 }
 
 /// The dots a group of tools begins with. The next tool goes beside it.

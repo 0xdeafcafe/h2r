@@ -91,6 +91,15 @@ impl Rect {
         )
     }
 
+    /// `w` points at the left, the rest beside them with no gap.
+    pub(crate) fn cut_left(self, w: f32) -> (Rect, Rect) {
+        let w = w.clamp(1.0, (self.size[0] - 1.0).max(1.0));
+        (
+            Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
+            Rect::new(self.pos[0] + w, self.pos[1], self.size[0] - w, self.size[1]),
+        )
+    }
+
     /// `h` points on top, the rest after a gap below.
     fn split_y(self, h: f32) -> (Rect, Rect) {
         let h = h.clamp(1.0, (self.size[1] - PANE_GAP - 1.0).max(1.0));

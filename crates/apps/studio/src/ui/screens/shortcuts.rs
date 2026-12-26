@@ -12,7 +12,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::{feedback, field, find, keys, row, touch};
-use crate::ui::shell::{Cell, Cx, Pane, Place, Screen, Status};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// One key and what it does.
 struct Line {
@@ -90,6 +90,10 @@ impl Screen for Shortcuts {
             }
         }
         self.place = picked;
+    }
+
+    fn bars(&self, _app: &App) -> Bars {
+        Bars { tools: true, strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {

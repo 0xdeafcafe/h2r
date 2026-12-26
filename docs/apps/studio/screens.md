@@ -10,12 +10,13 @@ One frame draws the window. A screen says what it has, and draws only what is
 inside: never a window, a pane's title, a tab, a splitter or a bar.
 
 ```text
-+----------------------------------------------------------+
-| tools                                         tools()    |
-+--------+--------------------------------------+----------+
-| Left   | document                 document()  | Right    |
-| pane() |                                      +----------+
-|        +--------------------------------------+ Below    |
++--------+---+----------------------------------+----------+
+| Left   | s | tools                    tools() | Right    |
+| pane() | t +----------------------------------+          |
+|        | r | document              document() +----------+
+|        | i |                                  | Below    |
+|        | p | strip()                          |          |
+|        +---+----------------------------------+          |
 |        | Foot                                 |          |
 +--------+--------------------------------------+----------+
 | hint                                       status()      |
@@ -31,7 +32,9 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 | `document` | the middle, over all of `cx.room` | needed |
 | `panes` | a `Pane` for each: id, name, icon, place, starting size, keys. Those of one place share it as tabs, in this order | no panes |
 | `pane` | the content of the pane asked for, under its title | nothing drawn |
-| `tools` | its buttons in the window's toolbar, left to right | no tools |
+| `bars` | which of the next two it has | neither |
+| `tools` | the bar over the document: what can be done to it, left to right | not called |
+| `strip` | the upright bar at the document's left: the tools the pointer can take in hand | not called |
 | `status` | what the next press does, and cells at the right of the status bar | an empty bar |
 | `pressed` | what a status cell with `acts` does | nothing |
 
@@ -47,6 +50,9 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 | `gpu` | for pictures and 3D views |
 | `studio` | state the old panels keep on the window |
 | `show_pane(id)` | brings one of the screen's panes in front |
+
+The window's title, menus, toolbar (Back, Save, Undo, Play), document tabs and
+status bar are the shell's. A screen adds nothing to them but `status`.
 
 ## Adding a screen
 
@@ -75,7 +81,7 @@ narrows it, a tool, a status line and its tests.
 - A document narrower than 320 points or lower than 160 is never made: the
   panes give way first.
 - Tests find a screen's parts by window: `screen-<id>` is the document,
-  `pane-<id>-<pane>` a pane, `tools-<id>` its tools and `status-<id>` its
+  `pane-<id>-<pane>` a pane, `tools-<id>` and `strip-<id>` its bars and `status-<id>` its
   status line, as in `pane-shortcuts-places>###place-all`.
 
 ## Evidence

@@ -5,12 +5,13 @@
 //! never draws a window, a title or a splitter.
 //!
 //! ```text
-//! +----------------------------------------------------------+
-//! | tools                                                    |
-//! +--------+--------------------------------------+----------+
-//! | Left   | document                             | Right    |
-//! |        |                                      +----------+
-//! |        +--------------------------------------+ Below    |
+//! +--------+---+----------------------------------+----------+
+//! | Left   | s | tools                            | Right    |
+//! |        | t +----------------------------------+          |
+//! |        | r | document                         +----------+
+//! |        | i |                                  | Below    |
+//! |        | p |                                  |          |
+//! |        +---+----------------------------------+          |
 //! |        | Foot                                 |          |
 //! +--------+--------------------------------------+----------+
 //! | hint                                       status cells  |
@@ -127,6 +128,15 @@ pub(crate) struct Status {
     pub cells: Vec<Cell>,
 }
 
+/// The bars a screen has round its document.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Bars {
+    /// [`Screen::tools`], over it.
+    pub tools: bool,
+    /// [`Screen::strip`], at its left.
+    pub strip: bool,
+}
+
 /// One screen of the window. Only the first three are asked of every one.
 /// Everything is drawn with `ui::kit`.
 pub(crate) trait Screen {
@@ -151,9 +161,22 @@ pub(crate) trait Screen {
         let _ = (id, cx);
     }
 
-    /// Its tools, in the window's one toolbar after the shell's own: draw
-    /// them left to right with `kit::bar::next` and `kit::bar::gap`.
+    /// Which bars it has now. One it does not name here is not drawn.
+    fn bars(&self, app: &App) -> Bars {
+        let _ = app;
+        Bars::default()
+    }
+
+    /// What can be done to its document, in the bar over it: draw them left
+    /// to right with `kit::bar::next` and `kit::bar::gap`. The window's own
+    /// toolbar (Save, Undo, Play) is the shell's.
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let _ = cx;
+    }
+
+    /// The tools the pointer can take in hand, one under another in the
+    /// strip at its left, with `kit::bar::strip_gap` between groups.
+    fn strip(&mut self, cx: &mut Cx<'_, '_>) {
         let _ = cx;
     }
 
@@ -198,13 +221,7 @@ impl Shell {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
 
-        let (tools, rest) = r.cut_top(size::TOOLBAR);
-        part(cx, &format!("###tools-{id}"), tools, |cx| {
-            bar::ground(cx.ui, cx.room[0], cx.room[1]);
-            screen.tools(cx);
-        });
-
-        let (rest, foot) = rest.cut_top(rest.size[1] - size::STATUS);
+        let (rest, foot) = r.cut_top(r.size[1] - size::STATUS);
         let placed = places::place(rest, |place| panes.iter().find(|p| p.place == place).map(|p| p.size));
         for (place, area) in &placed.panes {
             let here: Vec<&Pane> = panes.iter().filter(|p| p.place == *place).collect();
@@ -226,7 +243,24 @@ impl Shell {
                 }
             });
         }
-        part(cx, &format!("###screen-{id}"), placed.document, |cx| {
+        let mut document = placed.document;
+        let bars = screen.bars(cx.app);
+        if bars.strip {
+            let (strip, rest) = document.cut_left(size::STRIP);
+            document = rest;
+            part(cx, &format!("###strip-{id}"), strip, |cx| {
+                bar::strip(cx.ui, cx.room[1], || screen.strip(cx));
+            });
+        }
+        if bars.tools {
+            let (tools, rest) = document.cut_top(size::TOOLBAR);
+            document = rest;
+            part(cx, &format!("###tools-{id}"), tools, |cx| {
+                bar::ground(cx.ui, cx.room[0], cx.room[1]);
+                screen.tools(cx);
+            });
+        }
+        part(cx, &format!("###screen-{id}"), document, |cx| {
             pane::ground(cx.ui, cx.room, true);
             screen.document(cx);
         });
