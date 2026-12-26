@@ -95,3 +95,11 @@ func TestInstallOverlay(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverageWideHost(t *testing.T) {
+	src := "pub fn lookup<E: From<FrameError> + From<TargetError>>(stack: u32, host: &mut (impl WordHost<Error = E> + WideMemory),) -> Result<u32, E> {"
+	got, err := invocation("lookup", "", src)
+	if err != nil || !strings.Contains(got, "oxidised::lookup(input.esp,&mut *h)?") {
+		t.Fatal(got, err)
+	}
+}

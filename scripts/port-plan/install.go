@@ -27,6 +27,7 @@ func compact(s string) string { return strings.Join(strings.Fields(s), "") }
 // Only generate calls whose entire input and result types are understood.
 // In particular an XMM value is not a scalar register of the same width.
 func invocation(name, extra, source string) (string, error) {
+	source = strings.ReplaceAll(source, "(impl WordHost<Error = E> + WideMemory)", "impl WordHost<Error = E> + WideMemory")
 	sig := signature.FindStringSubmatch(source)
 	if !symbolPath.MatchString(name) || sig == nil || !(name == sig[1] || strings.HasSuffix(name, "::"+sig[1])) {
 		return "", fmt.Errorf("unknown declaration")

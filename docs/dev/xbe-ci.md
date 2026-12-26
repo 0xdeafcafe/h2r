@@ -67,7 +67,7 @@ with the object cache under the runner's temp directory.
 
 ## 0xidise runtime
 
-Manual dispatch also builds the pinned converter and runs
+Manual dispatch also builds the converter from its main branch and runs
 [port-plan](../apps/cli/graph.md) against the same image as discovery.
 The generated Rust workspace and its boot registrations exist only in
 the runner checkout. The job builds the game with those registrations
