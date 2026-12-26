@@ -27,8 +27,9 @@
 //! | `0x2e1e0` flare owner free | the entries of that owner freed |
 //! | `0x47870` antenna draw | nothing: its entry's callback draws nothing |
 //! | `0x2b5d0` render views | a gap: the frame step makes the views |
-//! | `0x22590`, `0x226c0`, `0x226a0`, `0x226b0` render map slots | the slots' game-state work and helper calls |
-//! | `0x2b4a0`, `0x2b5c0`, `0x2b540`, `0x2b5a0` object render cache slots | the same |
+//! | `0x22590`, `0x226c0`, `0x226a0` render map slots | game-state work and helper calls |
+//! | `0x226b0` dispose structure BSP | [`reset_flare_pool`] clears the flare hash table and rebuilds its free list |
+//! | `0x2b4a0`, `0x2b5c0`, `0x2b540`, `0x2b5a0` object render cache slots | game-state work and helper calls |
 //! | `0x3d380` forget object render caches | `-1` in every object's `+0xcc` |
 //! | `0x28980`, `0x28950` loading start and close | the widget's state words ([`loading_start`], [`loading_finish`]), on a profile with no loading widget |
 //!
@@ -44,6 +45,7 @@ use guest_layout::points::{self, Loc, Point, Sig};
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use runtime::guest::{Access, FaultReason};
 use runtime::{CpuAbi, GuestFault};
+use sim_core::hash_table_reset as hash;
 
 use crate::frame_step::layer;
 
@@ -192,7 +194,6 @@ pub const GUEST_CALLS: &[u32] = &[
     POOL_RESET,
     LISTS_REBUILD,
     SECTIONS_RESET,
-    BSP_POOL_RESET,
     DEVICE_BUFFERS_CREATE,
     DEVICE_BUFFERS_DISPOSE,
     DATUM_ARRAY_RESET,
@@ -253,8 +254,6 @@ const POOL_RESET: u32 = 0x0013_d230;
 /// The render map's remaining guest per-BSP rebuilds.
 const LISTS_REBUILD: u32 = 0x0001_5b70;
 const SECTIONS_RESET: u32 = 0x0003_6ab0;
-/// `0x13e210`: the flare pool's free list rebuilt (EDX the pool).
-const BSP_POOL_RESET: u32 = 0x0013_e210;
 /// `0x3b8a0`, `0x3b950`: the three batch buffers made and freed.
 const DEVICE_BUFFERS_CREATE: u32 = 0x0003_b8a0;
 const DEVICE_BUFFERS_DISPOSE: u32 = 0x0003_b950;
@@ -781,11 +780,66 @@ fn render_bsp_init(cx: Cx) -> EntryFuture {
     })
 }
 
+struct FlareTable<'a> {
+    mem: &'a mut dyn GuestMemory,
+    base: u32,
+}
+
+impl hash::Table for FlareTable<'_> {
+    type Error = MemFault;
+
+    fn clear_storage(&mut self, storage: hash::Storage) -> Result<(), MemFault> {
+        let start = self.base.wrapping_add(0x3c);
+        for i in 0..storage.total_bytes / 4 {
+            self.mem.set_u32(start.wrapping_add(4 * i), 0)?;
+        }
+        for i in (storage.total_bytes & !3)..storage.total_bytes {
+            self.mem.set_u8(start.wrapping_add(i), 0)?;
+        }
+        Ok(())
+    }
+
+    fn entries(&mut self) -> Result<hash::Entries, MemFault> {
+        Ok(hash::Entries {
+            payload_bytes: self.mem.u32(self.base.wrapping_add(0x28))?,
+            capacity: self.mem.i32(self.base.wrapping_add(0x24))?,
+        })
+    }
+
+    fn clear_head(&mut self) -> Result<(), MemFault> {
+        self.mem.set_u32(self.base.wrapping_add(0x38), 0)
+    }
+
+    fn set_free_head(&mut self, head: hash::Link) -> Result<(), MemFault> {
+        self.mem.set_u32(self.base.wrapping_add(0x38), head.0)
+    }
+
+    fn free_head(&mut self) -> Result<hash::Link, MemFault> {
+        self.mem.u32(self.base.wrapping_add(0x38)).map(hash::Link)
+    }
+
+    fn set_next(&mut self, entry: hash::Link, next: hash::Link) -> Result<(), MemFault> {
+        self.mem.set_u32(entry.0.wrapping_add(8), next.0)
+    }
+}
+
+/// Rebuild the flare pool free list in place. The pool base is the EDX
+/// argument to the original hash table reset at `0x13e210`.
+fn reset_flare_pool(mem: &mut dyn GuestMemory, base: u32) -> Result<(), MemFault> {
+    use hash::Table;
+    let mut table = FlareTable { mem, base };
+    let entries = table.entries()?;
+    let buckets = table.mem.u32(base.wrapping_add(0x20))?;
+    let storage = hash::Storage::new(hash::Link(base.wrapping_add(0x3c)), buckets, entries);
+    hash::reset(&mut table, storage)?;
+    Ok(())
+}
+
 fn render_bsp_dispose(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         let pool = cx.read(|m| m.u32(0x0051_f400))?;
         if pool != 0 {
-            call(&cx, GuestCall::new(BSP_POOL_RESET).edx(pool)).await?;
+            cx.write(|m| reset_flare_pool(m, pool))?;
         }
         done(&cx, 0)
     })
