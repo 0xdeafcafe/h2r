@@ -9,7 +9,7 @@ use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
 use scenario_edit::geometry::Marker;
 
-use crate::wire::{LookParams, OpenParams, PlaceParams, State, Status};
+use crate::wire::{LevelLook, OpenParams, PlaceParams, State, Status};
 
 /// The picture's size before a client gives one.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -32,7 +32,7 @@ pub struct Pose {
 pub struct Wanted {
     pub serial: u64,
     pub open: Option<OpenParams>,
-    pub look: LookParams,
+    pub look: LevelLook,
     /// The placements of open `serial`, once a client gave them.
     pub placements: Option<std::sync::Arc<Vec<Marker>>>,
     /// None draws from the level's opening camera.
@@ -69,7 +69,7 @@ impl Default for Shared {
                 wanted: Wanted {
                     serial: 0,
                     open: None,
-                    look: LookParams::default(),
+                    look: LevelLook::default(),
                     placements: None,
                     pose: None,
                     size: DEFAULT_SIZE,
@@ -140,31 +140,8 @@ impl Shared {
         }))
     }
 
-    pub fn look(&self, look: LookParams) -> Result<(), RpcError> {
-        if scenario_edit::native_view::Lighting::from_id(&look.view).is_none() {
-            return Err(invalid(format!(
-                "no Lighting look is named {:?}",
-                look.view
-            )));
-        }
-        let sun = match look.sun {
-            crate::wire::SunAt::Own => [0.0, 0.0],
-            crate::wire::SunAt::Hour(h) => [h, 0.0],
-            crate::wire::SunAt::Angles(a) => a,
-        };
-        if !sun
-            .iter()
-            .chain([&look.sun_scale])
-            .chain(look.tag_sun.iter().flatten())
-            .all(|v| v.is_finite())
-        {
-            return Err(invalid("the sun is not finite"));
-        }
-        if let Some(clouds) = &look.clouds {
-            clouds
-                .check()
-                .map_err(|e| invalid(format!("clouds: {e}")))?;
-        }
+    pub fn look(&self, look: LevelLook) -> Result<(), RpcError> {
+        look.check().map_err(invalid)?;
         self.change(|inner| inner.wanted.look = look);
         Ok(())
     }
@@ -416,28 +393,14 @@ mod tests {
     }
 
     #[test]
-    fn a_look_no_renderer_has_is_refused() {
+    fn a_look_that_cannot_be_drawn_leaves_the_last_one() {
         let s = Shared::default();
-        assert!(
-            s.look(LookParams {
-                view: "sepia".into(),
-                ..Default::default()
-            })
-            .is_err()
-        );
-        assert!(
-            s.look(LookParams {
-                sun_scale: f32::NAN,
-                ..Default::default()
-            })
-            .is_err()
-        );
-        assert!(
-            s.look(LookParams {
-                view: "flat".into(),
-                ..Default::default()
-            })
-            .is_ok()
-        );
+        let look = |sun_scale| LevelLook {
+            sun_scale,
+            ..Default::default()
+        };
+        s.look(look(2.0)).unwrap();
+        assert!(s.look(look(f32::NAN)).is_err());
+        assert_eq!(s.wait(0, None).wanted.look.sun_scale, 2.0);
     }
 }

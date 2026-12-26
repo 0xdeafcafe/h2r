@@ -15,6 +15,7 @@ The tools domain is offline work on game data: the UI-free cores of the editor's
 | [mesh-edit](mesh-edit/README.md) | The modeling kernel: an editable radial-edge mesh, its operations and stable export. |
 | [building-kit](building-kit/README.md) | The building tool's core: a level cut into pieces, and the pieces that close an open edge. |
 | [structure-pack](structure-pack/README.md) | Whole structures cut from a level: the recipe file, the finder that proposes them, and the cut. |
+| [level-picture](level-picture/README.md) | One frame of an open level drawn by the renderer with no game: its stages and its look. |
 | [level-palettes](level-palettes/README.md) | The palettes a level is filled from: what the disc's maps place, and the loose rocks and plants in their geometry. |
 | [path-array](path-array/README.md) | The curve tool's maths: bezier paths, arc length, rotation-minimising frames and piece fitting into placements. |
 | [collision-build](collision-build/README.md) | The collision compiler: polygons to a Halo 2 collision BSP; `coll` BSPs as meshes. |

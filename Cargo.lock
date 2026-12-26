@@ -6306,6 +6306,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-picture"
+version = "0.1.0"
+dependencies = [
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "level-frame",
+ "native-render",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "sky-clouds",
+ "wgpu",
+]
+
+[[package]]
 name = "level-sources"
 version = "0.1.0"
 dependencies = [
@@ -6341,13 +6357,13 @@ dependencies = [
  "frame-types",
  "gfx",
  "level-frame",
+ "level-picture",
  "libc",
  "map",
  "native-render",
  "scenario-edit",
  "serde",
  "serde_json",
- "sky-clouds",
  "tags",
  "wgpu",
  "xbe",
@@ -11209,6 +11225,7 @@ dependencies = [
  "level-light",
  "level-packs",
  "level-palettes",
+ "level-picture",
  "level-sources",
  "level-view",
  "libc",
