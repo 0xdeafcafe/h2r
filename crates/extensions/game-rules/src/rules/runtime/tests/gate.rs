@@ -276,7 +276,7 @@ fn objects_in_motion_are_hostable() {
         assert!(e.status.hostable(), "{name}");
         assert!(READS.contains(&e.id), "{name}");
     }
-    for name in ["teleport", "move_to", "stop", "set_open", "push"] {
+    for name in ["teleport", "move_to", "stop", "set_open", "set_locked", "set_position", "push"] {
         let e = caps::entry_named(name).unwrap();
         assert!(e.status.hostable(), "{name}");
         assert!(ACTIONS.contains(&e.id), "{name}");

@@ -84,18 +84,19 @@ fn an_events_action_runs_here_when_the_list_says_so() {
         Action::Door { door: gate(), to: Door::Close },
         Action::Door { door: gate(), to: Door::Lock },
         Action::Door { door: gate(), to: Door::Unlock },
+        Action::GoTo { machine: gate(), percent: 50 },
         Action::Move { object: gate(), to: "yard".into(), over: Ticks::seconds(2) },
         Action::Spawn { squads: vec![squad] },
         Action::Message { to: Audience::Team(1), text: "Hello".into() },
         Action::Objective { team: Some(0), text: "Hold".into() },
         Action::Remove { what: gate() },
-
+        Action::Remove { what: "wardens".into() },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(1.0) },
         Action::ResetTimeOfDay,
+        Action::Title { text: "Onwards".into() },
+        Action::Checkpoint,
+        Action::Damage { object: gate(), percent: 50 },
     ] {
         hold(&format!("{a:?}"), a.support(), Event::new("one", Trigger::RoundStart, vec![a.clone()]));
     }
-    // A squad is not taken away here either, as the list finds by its name.
-    let squad = Action::Remove { what: "wardens".into() };
-    assert!(refusal(Event::new("one", Trigger::RoundStart, vec![squad])).is_some());
 }

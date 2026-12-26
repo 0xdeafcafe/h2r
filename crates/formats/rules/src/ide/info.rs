@@ -348,6 +348,21 @@ fn entry_note(entry: u16) -> Option<&'static str> {
              and the object leaves at no more than 50. A player, a player's unit, a carried or attached \
              object and one that never moves are not pushed."
         }
+        caps::id::SET_OPEN => {
+            "Opens or closes a door of the map by its own machine, as a switch of the map would. \
+             One it opens stays open, and a locked one does nothing. \
+             Any other object is a barrier: it is put 64 units below its place, and back."
+        }
+        caps::id::SET_LOCKED => {
+            "Holds a door or a lift of the map where it is or is going: no switch, no player who walks up to it \
+             and no `set_open` or `set_position` works it, until it is let go or the round ends. \
+             The machines that move with it are locked with it. Any other object is left alone."
+        }
+        caps::id::SET_POSITION => {
+            "Sends a door or a lift of the map to a part of the way along its own travel: \
+             0.0 is its start, 1.0 its end. It moves at its own speed and stays there. \
+             An object that is no machine of the map is a refused call."
+        }
         caps::id::ANNOUNCE => {
             "Posts one of the game's own events with the player as its cause: \
              every machine shows its line and plays its announcer sound to whom the game says it to. \
@@ -373,6 +388,21 @@ fn entry_note(entry: u16) -> Option<&'static str> {
         }
         caps::id::RESET_TIME_OF_DAY => {
             "Gives the game type's own time of day back, or the map's light when it sets none."
+        }
+        caps::id::TITLE => {
+            "Shows a line across the middle of every player's screen for three seconds, at most 62 characters. \
+             A later title takes its place."
+        }
+        caps::id::SET_CHECKPOINT => {
+            "From here on each player spawns at one of the starting locations nearest where they stand now. \
+             One who is down, or joins later, spawns near a team-mate's place. Everyone reads `Checkpoint`. \
+             The match is not saved and nothing is put back: scores, squads and doors stay as they are. \
+             It holds until the next one, a `spawn_areas` or `spawn_near` for the team, or the round's end."
+        }
+        caps::id::DAMAGE => {
+            "Takes a part of a full body from the object's health: 0.5 is half of it, 1.0 all of it. \
+             A shield does not stop it. At nothing left the object is killed or destroyed, with nobody to credit. \
+             An object that cannot be hurt is a refused call."
         }
         _ => return None,
     })

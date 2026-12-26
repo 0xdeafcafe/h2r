@@ -23,6 +23,10 @@
 //! - `spawn_near(team, zone, n)`: the `n` starting locations nearest the
 //!   zone's middle ([`super::zones::Shape::middle`]), nearest first, the
 //!   lower index first on a tie.
+//! - `set_checkpoint()`: the few nearest where the player stood when it was
+//!   called, or for one who was down or came later, where a team-mate did
+//!   (`rules::vm::Vm::spawn_rule_for`). The spawn stays the engine's own, so
+//!   a client is sent it as any other.
 //!
 //! A rule whose locations the map does not have (a label with no member,
 //! a zone with no shape) keeps no location ([`filter`] answers `None`).
@@ -101,18 +105,25 @@ pub fn live(rule: SpawnRule<'_>, starts: &[[f32; 3]], table: &Table, zones: &Zon
             let Some(mid) = zones.get(zone).map(|z| z.shape.middle()) else {
                 return BTreeSet::new();
             };
-            let mut by: Vec<(f32, u32)> = starts
-                .iter()
-                .zip(0u32..)
-                .map(|(p, i)| {
-                    let d = [p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]];
-                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], i)
-                })
-                .collect();
-            by.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            by.into_iter().take(usize::from(count)).map(|(_, i)| i).collect()
+            nearest(starts, mid, count)
         }
+        SpawnRule::At { at, count } => nearest(starts, at.map(super::objects::from_fixed), count),
     }
+}
+
+/// The `count` starting locations nearest `mid`, the lower index first on a
+/// tie.
+fn nearest(starts: &[[f32; 3]], mid: [f32; 3], count: u8) -> BTreeSet<u32> {
+    let mut by: Vec<(f32, u32)> = starts
+        .iter()
+        .zip(0u32..)
+        .map(|(p, i)| {
+            let d = [p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]];
+            (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], i)
+        })
+        .collect();
+    by.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    by.into_iter().take(usize::from(count)).map(|(_, i)| i).collect()
 }
 
 /// The live starting locations of one spawn pick, as guest addresses go:
@@ -250,6 +261,8 @@ mod tests {
         assert_eq!(near(255), BTreeSet::from([0, 1, 2, 3]));
         // A handle with no zone keeps nothing.
         assert!(live(SpawnRule::Near { zone: 7, count: 2 }, &starts, &table, &zones).is_empty());
+        let stood = starts[1].map(crate::rules::world::objects::to_fixed);
+        assert_eq!(live(SpawnRule::At { at: stood, count: 1 }, &starts, &table, &zones), BTreeSet::from([1]));
     }
 
     #[test]

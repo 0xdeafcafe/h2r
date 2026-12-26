@@ -48,6 +48,7 @@ numbered.
 | `match.missing` | "Enums and match" | Add the missing arms |
 | `const.range`, `const.zero` | "Constants" | none |
 | `text.hole` | "Messages" | none |
+| `text.long` | `a title has at most 62 characters, and this has 70` | none |
 | `cap.missing`, `cap.unused` (warning) | "Capabilities" | Add to `requires`; Remove from `requires` |
 | `event.args`, `event.label` | `on enter gives 2 arguments (zone, object); this handler names 3.` `core is an object; on enter takes a zone label.` | none |
 | `setting.unknown` | `no setting named score_limt. Did you mean score_limit?` | Change to `score_limit` |

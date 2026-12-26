@@ -10,8 +10,10 @@
 //! what the verified blob holds. No field is an offset, a length the
 //! receiver allocates by, or text.
 
+mod objective;
 mod state;
 
+pub use objective::ObjectiveCue;
 pub use state::{
     MAX_BYTES as MAX_STATE_BYTES, MAX_WAYPOINTS, MAX_WIDGETS, PerViewer, State, StateError, View, Viewer,
     WaypointView, Waypoint, Widget, WidgetView, fill_byte, view,
@@ -204,6 +206,38 @@ pub enum Cue {
     /// changes and every [`SUN_REPEAT`] ticks from the first clock on, as the
     /// music is; the machine told counts it from its own tick.
     Sun(Option<(i32, i32)>),
+    /// The script's big text (`title`), an index into the blob's string
+    /// table, on the game's timed centred line for everyone.
+    Title(u16),
+    /// A checkpoint was made (`set_checkpoint`): a line in the feed. The
+    /// checkpoint itself is the authority's, which makes every spawn.
+    Checkpoint,
+    /// One team's objective HUD (`objective`, `objective_mark`, `meter`,
+    /// `countdown`; `vm::RulesExt::objectives`), whole. The authority sends a
+    /// team's when it changes and every [`OBJECTIVE_REPEAT`] ticks from the
+    /// first one on, an emptied one included, as the areas are.
+    Objective(ObjectiveCue),
+}
+
+/// What a player reads when a checkpoint is made.
+pub const CHECKPOINT_LINE: &str = "Checkpoint";
+
+/// The most UTF-16 units a title has: the game's own centred line keeps no
+/// more (`hud_kit::BANNER_UNITS`).
+pub const TITLE_UNITS: usize = 62;
+
+/// Why `text` cannot be a title, if it cannot.
+pub fn title_fault(text: &str) -> Option<String> {
+    let units = text.encode_utf16().count();
+    if text.trim().is_empty() {
+        Some("a title needs a text".into())
+    } else if units > TITLE_UNITS {
+        Some(format!("a title has at most {TITLE_UNITS} characters, and this has {units}"))
+    } else if text.contains(['\n', '\r']) {
+        Some("a title is one line".into())
+    } else {
+        None
+    }
 }
 
 /// Whether `music` is an entry of `tags` of the music group: a cue names
@@ -264,6 +298,18 @@ pub const SUN: u8 = 8;
 /// How often the authority repeats the clock cue, in ticks:
 /// [`WALLS_REPEAT`], for the same reason.
 pub const SUN_REPEAT: u32 = WALLS_REPEAT;
+/// A title's kind byte.
+pub const TITLE: u8 = 9;
+/// A checkpoint's kind byte.
+pub const CHECKPOINT: u8 = 10;
+/// A team's objective's kind byte.
+pub const OBJECTIVE: u8 = 11;
+/// How often the authority repeats each team's objective, in ticks:
+/// [`WALLS_REPEAT`], for the same reason.
+pub const OBJECTIVE_REPEAT: u32 = WALLS_REPEAT;
+/// The ticks between two cues for a team when only its gauge moved, so one a
+/// script steps every tick costs a client three cues a second.
+pub const METER_STEP: u32 = 10;
 
 impl Cue {
     /// The kind byte of the `Cue` record's payload.
@@ -278,6 +324,9 @@ impl Cue {
             Cue::Placed(_) => PLACED,
             Cue::Music(_) => MUSIC,
             Cue::Sun(_) => SUN,
+            Cue::Title(_) => TITLE,
+            Cue::Checkpoint => CHECKPOINT,
+            Cue::Objective(_) => OBJECTIVE,
         }
     }
 
@@ -313,6 +362,9 @@ impl Cue {
                 }
                 Ok([hour.to_le_bytes(), speed.to_le_bytes()].concat())
             }
+            Cue::Title(text) => Ok(text.to_le_bytes().to_vec()),
+            Cue::Checkpoint => Ok(Vec::new()),
+            Cue::Objective(objective) => objective.encode(),
         }
     }
 
@@ -375,6 +427,20 @@ impl Cue {
                 _ if bytes.len() < 8 => Err(CueError::Truncated),
                 _ => Err(CueError::TrailingBytes),
             },
+            TITLE => {
+                let mut r = Reader(bytes);
+                let text = r.u16()?;
+                if !r.0.is_empty() {
+                    return Err(CueError::TrailingBytes);
+                }
+                if usize::from(text) >= strings.len() {
+                    return Err(CueError::BadText(text));
+                }
+                Ok(Cue::Title(text))
+            }
+            CHECKPOINT if bytes.is_empty() => Ok(Cue::Checkpoint),
+            CHECKPOINT => Err(CueError::TrailingBytes),
+            OBJECTIVE => ObjectiveCue::decode(bytes, strings).map(Cue::Objective),
             kind => Err(CueError::UnknownKind(kind)),
         }
     }
@@ -469,6 +535,8 @@ pub enum CueError {
     TooManyMarkers(usize),
     /// A sound that is no sound-group entry of the blob's tag table.
     BadSound(u16),
+    /// An objective with a flag, a mark or a gauge no host sends.
+    BadObjective,
     /// A picker number past the two a script may offer.
     BadPicker(u8),
     /// More than [`crate::vm::MAX_PICK_ROWS`] rows in one offer.
@@ -813,8 +881,8 @@ mod tests {
         let bytes = full().encode().unwrap();
         // An unknown kind.
         assert_eq!(
-            Cue::decode(9, &bytes, &strings),
-            Err(CueError::UnknownKind(9))
+            Cue::decode(200, &bytes, &strings),
+            Err(CueError::UnknownKind(200))
         );
         // A payload over the record's bound.
         assert_eq!(
@@ -1150,6 +1218,22 @@ mod tests {
         assert_eq!(Cue::decode(SUN, &[0; 9], &[]), Err(CueError::TrailingBytes));
     }
 
+    #[test]
+    fn a_title_names_only_a_text_of_the_blob_and_a_checkpoint_says_nothing_more() {
+        let strings = strings();
+        let last = strings.len() as u16 - 1;
+        for cue in [Cue::Title(0), Cue::Title(last), Cue::Checkpoint] {
+            assert_eq!(Cue::decode(cue.kind(), &cue.encode().unwrap(), &strings), Ok(cue));
+        }
+        assert_eq!(Cue::decode(TITLE, &(last + 1).to_le_bytes(), &strings), Err(CueError::BadText(last + 1)));
+        assert_eq!(Cue::decode(TITLE, &[0], &strings), Err(CueError::Truncated));
+        assert_eq!(Cue::decode(TITLE, &[0; 3], &strings), Err(CueError::TrailingBytes));
+        assert_eq!(Cue::decode(CHECKPOINT, &[0], &strings), Err(CueError::TrailingBytes));
+        assert_eq!(title_fault(&"x".repeat(TITLE_UNITS)), None);
+        assert!(title_fault(&"x".repeat(TITLE_UNITS + 1)).unwrap().contains("62"));
+        assert!(title_fault("a\nb").is_some() && title_fault(" ").is_some());
+    }
+
     /// The codec on arbitrary bytes: decoding never panics, and what
     /// decodes encodes back to the bytes it came from. A fixed seed makes
     /// the run the same each time.
@@ -1166,7 +1250,8 @@ mod tests {
         for _ in 0..4000 {
             let len = (next() % (MAX_CUE_BYTES as u64 + 4)) as usize;
             let bytes: Vec<u8> = (0..len).map(|_| next() as u8).collect();
-            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, SUN, (next() % 256) as u8] {
+            let any = (next() % 256) as u8;
+            for kind in [MESSAGE, START_CLIP, SOUND, PICK, PLACED, MUSIC, SUN, TITLE, CHECKPOINT, OBJECTIVE, any] {
                 if let Ok(cue) = Cue::decode(kind, &bytes, &strings) {
                     assert_eq!(cue.kind(), kind);
                     assert_eq!(cue.encode().as_deref(), Ok(bytes.as_slice()));

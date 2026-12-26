@@ -51,13 +51,13 @@ included. Last, a script is refused when it needs what this runtime does
 not do yet (`runtime::host_refusal`): an event other than `init`,
 `round_start`, `kill`, `quit`, `timer`, `tick`, `bounce`, `bounced`,
 `touchdown`, `launch`, `grounded`, `spawn`, `death`, `enter`, `leave`,
-`arrive`, `damage`, `pickup` and `drop`; a read other than the scores,
+`arrive`, `damage`, `pickup`, `drop`, `press` and `squad_dead`; a read other than the scores,
 kills, deaths, `alive`, `team_of`, `lives`, `round_time_left`,
 `is_objective`, `carrier_of`, the label reads (`label_number`,
-`label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel` and
-`time_of_day`; an action other than `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
+`label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive` and
+`time_of_day`; an action other than `place_squad`, `hunt`, `erase_squad`, `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
 `role_traits`, `spawn_objective`, `reset_objective`, `delete`, the bot orders, the messages,
-`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `move_to` and `stop`; a variant field other than `team_play`, `score_limit`,
+`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_checkpoint`, `title`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `damage`, `move_to`, `stop`, `set_open`, `set_locked` and `set_position`; a variant field other than `team_play`, `score_limit`,
 `time_limit`, `lives`, `time_of_day`, `day_night` and `day_length`, whose record offsets are not traced; a
 `grant`; a script that calls `set_loadout` and names a weapon off the
 multiplayer weapon list (`rules::weapons`), by the weapon's path; a script
@@ -113,11 +113,15 @@ with, and refused with the problems.
 
 **Label reads.** `rules/census.rs` reads the loaded scenario's rows
 (each block's count, the netgame flags' type and team at `scnr+0x118`,
-the starting locations' team at `scnr+0x100`) and builds the labelled
+the starting locations' team at `scnr+0x100`, the object names at
+`scnr+0x48`) and builds the labelled
 things with `forge_doc::labelled`: each flag with its type's built-in
-label, and what the session's Forge document labels. At a game's start a
+label, each object the scenario names with that name in lowercase
+(`rules::labels::of_name`), and what the session's Forge document
+labels, which wins over a name. At a game's start a
 session has no document (a Forge session loads its draft at its first
-tick), so the host's things are the flags' built-in labels, with one
+tick), so the host's things are the flags' built-in labels and the
+objects' names, with one
 addition: a script that has a built-in map layout reads it as the
 document ("Map layouts" below). The script
 holds a labelled thing by a handle of our own, `0x4000_0000` with the
@@ -128,6 +132,40 @@ none); `zone.label` is the script's label of that text; `zone.id` the
 placement id; `o.team` a flag's team through its designator
 (`E+0x10 + 2d`), or an objective record's `+4` on CTF and Assault, with
 neutral as `none`.
+
+**A placement's object.** Every other read or call finds the live object
+made from the placement (`world::objects::live`: the object type and the
+placement index of each object in the world), so `gate.position` and
+`teleport(gate, ..)` reach a door by its name in the scenario, and an
+event hands the script the handle, not the datum (`world::objects::named`),
+so `o == gate` holds. A labelled object whose place is in a zone enters
+and leaves it as a unit does (`Zones::objects_in`). A vehicle or crate
+with no label of the script's enters nothing. A placement whose object is
+gone, or that made none on this difficulty, reads as an object that is
+gone.
+
+**Squads.** `rules/world/squads.rs` places a script's squads from the
+map's Firefight kit through Firefight's own routines
+(`firefight::guest`); its director does not run in a script's match, so all
+16 slots are the script's.
+
+| Moment | What the host does |
+|---|---|
+| start, reload | a script that uses squads needs a kit, and each class it names by its text: a map without blocks the start, and refuses the reload, by name |
+| `place_squad(s, class, n, label)` | at the next boundary, `n` actors stand on the ground around the label's thing (slot `s` takes the thing `s` modulo their count), facing its way, in the kit zone nearest it, on a team no player is on. The first one switches the match's AI on |
+| `squad_alive(s)`, `on squad_dead(s)` | the slot's living actors, read at the tick's end; dead is told once, before `on tick`, and not for a squad the script removed |
+| a new round | the last round's squads are removed before the new round's are placed |
+| a reload | the squads stay, and the new program hears of them; one with no squads in it has them removed |
+| the script stops | the next boundary removes them |
+| more than 32 alive | the placement is refused in `rules.state`'s errors: the actor channel sends a client 32 (`actor_net::wire::MAX_ACTORS`) |
+
+Clients run no script. Each has every actor from the actor channel, and
+one that joins in the middle has the whole set in its first key
+(`crate::actor_net::host`).
+
+**Presses.** `on press` comes from `CONTROL_PRESS` (`0x107840`), which the
+host runs for its own players' presses and for the device event a client
+sends, so each press is told once, with the player whose unit made it.
 
 **Map layouts.** A built-in layout is a labels-only Forge document
 (`Tier::Variant`: label ops on base entries and nothing else), one per
@@ -283,6 +321,10 @@ retail map's starting locations carry no label and the start gate
 refuses a script whose `spawns` label needs members; `spawn_near`
 needs none. The evidence is in
 [notes/2026-11-24-siege-spawns-and-bodies.md](notes/2026-11-24-siege-spawns-and-bodies.md).
+
+`set_checkpoint()` gives each player a rule of their own: the four starting
+locations nearest where they stood (`rules::vm::RulesExt::checkpoint`,
+`Vm::spawn_rule_for`). A team's rule set after it stands over it.
 
 `set_body(team, tag)` (`rules/world/body.rs`) sets the body the team's
 players spawn in, the Spartan (`masterchief_mp`) or the Elite

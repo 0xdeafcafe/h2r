@@ -342,6 +342,8 @@ pub struct Note {
     pub user: u32,
     pub text: String,
 }
+/// The title waiting for each local user ([`title`]).
+static TITLES: Mutex<[Option<String>; USERS as usize]> = Mutex::new([None, None, None, None]);
 static TRAINING_TEXT: Mutex<String> = Mutex::new(String::new());
 /// The banner the last tick showed each local user ([`banner_due`]).
 static BANNER_LAST: Mutex<[Option<String>; USERS as usize]> =
@@ -776,6 +778,31 @@ pub fn notify(user: u32, text: &str) -> bool {
         text: text.to_owned(),
     });
     true
+}
+
+/// A title for a local user from a sender with no HUD of its own, on the
+/// line a [`Kind::Banner`] is: written at the end of this tick, over a
+/// banner that starts in it, and gone after [`BANNER_TICKS`]. The last of a
+/// tick is the one shown.
+pub fn title(user: u32, text: &str) -> bool {
+    let why = if text.is_empty() { Some("no text".into()) } else { banner_fault(text) };
+    let mut titles = lock(&TITLES);
+    match (titles.get_mut(user as usize), why) {
+        (Some(slot), None) => {
+            *slot = Some(text.to_owned());
+            true
+        }
+        (_, why) => {
+            let why = why.unwrap_or_else(|| "no such local user".into());
+            logging::warn!(target: "hud_kit", "title {text:?} for user {user} not shown: {why}");
+            false
+        }
+    }
+}
+
+/// The titles waiting, by local user, which this takes.
+pub fn take_titles() -> [Option<String>; USERS as usize] {
+    std::mem::take(&mut *lock(&TITLES))
 }
 
 /// The queued notifications, oldest first, at most [`NOTES_PER_TICK`]
@@ -1981,6 +2008,11 @@ fn tick(mem: &mut dyn GuestMemory, points_region: (u32, u32)) -> Result<(), MemF
         let now = banner_now(screen, user);
         let due = banner_due(&mut lock(&BANNER_LAST)[user as usize], now);
         if let Some(text) = due {
+            write_banner(mem, user, &text, BANNER_TICKS)?;
+        }
+    }
+    for (user, text) in (0..).zip(take_titles()) {
+        if let Some(text) = text {
             write_banner(mem, user, &text, BANNER_TICKS)?;
         }
     }

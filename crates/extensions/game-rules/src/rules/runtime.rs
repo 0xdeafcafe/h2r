@@ -76,7 +76,9 @@ use variants::ext::{Ext, Mode};
 use super::census::{self, Table};
 use super::guest;
 use super::world::data;
+use super::world::machines;
 use super::world::map_tags::{self, TagIndex};
+use super::world::squads::{self, Squads};
 use super::world::zones::{self, Change, Seen, Zones};
 use sim_state::SimEvent;
 use crate::firefight::runtime::read_players;
@@ -131,6 +133,12 @@ pub const DELIVERED: &[Event] = &[
     // `OBJECTIVE_DROP`; `super::objectives`).
     Event::Pickup,
     Event::Drop,
+    // From the engine's press of a control (`CONTROL_PRESS`), a client's
+    // press included: the host works every control.
+    Event::Press,
+    // From the living actors of each squad slot at the tick's end
+    // (`super::world::squads`).
+    Event::SquadDead,
 ];
 /// The read entries this runtime answers.
 pub const READS: &[u16] = &[
@@ -169,6 +177,8 @@ pub const READS: &[u16] = &[
     id::AIRBORNE,
     id::CROUCHING,
     id::PRIMED,
+    // A squad's living actors (`super::world::squads`).
+    id::SQUAD_ALIVE,
 ];
 /// The action entries this runtime makes.
 pub const ACTIONS: &[u16] = &[
@@ -198,6 +208,10 @@ pub const ACTIONS: &[u16] = &[
     id::MESSAGE,
     id::MESSAGE_TEAM,
     id::MESSAGE_ALL,
+    id::TITLE,
+    // Where the players stood is in the VM's state, which the spawn
+    // chooser's hooks read (`super::world::spawns`); its line is a cue.
+    id::SET_CHECKPOINT,
     // The multiplayer list's weapons (`super::world::loadout`).
     id::SET_LOADOUT,
     // Played at the audience's units and sent as sound cues
@@ -257,11 +271,17 @@ pub const ACTIONS: &[u16] = &[
     // and tells the game each tick's step.
     id::TELEPORT,
     id::PUSH,
+    // Taken from the object's health at the boundary (`super::world::damage`).
+    id::DAMAGE,
     id::MOVE_TO,
     id::STOP,
+    // The map's own doors and lifts are worked at the boundary
+    // (`super::world::machines`, by [`work_machine`](Game::work_machine)).
     // The VM keeps the open barriers and steps each to its place
     // ([`step_object`](Game::step_object)), so no call is made of its own.
     id::SET_OPEN,
+    id::SET_LOCKED,
+    id::SET_POSITION,
     // Kept in the VM's state (`RulesExt::picks`); the boundary opens the
     // picker for each local player from it (`super::world::pick`), so no
     // call is made of the entry's own.
@@ -271,6 +291,10 @@ pub const ACTIONS: &[u16] = &[
     // player from it (`super::world::choice`), so no call is made of the
     // entry's own.
     id::OFFER,
+    // The kit's squads (`super::world::squads`).
+    id::PLACE_SQUAD,
+    id::HUNT,
+    id::ERASE_SQUAD,
 ];
 
 /// Where the `RULES` record lives: the process's `SimExt` blob in the
@@ -407,6 +431,9 @@ pub enum Call {
     /// a show cue, made at the boundary by [`Runtime::pre_tick`]
     /// (`super::world::show`).
     Message(super::world::show::Outgoing),
+    /// `title`, or the line of a `set_checkpoint`: shown and sent at the
+    /// boundary, as a message is (`super::world::show::publish_lines`).
+    Line(super::world::show::Line),
     /// `sound_to`, `sound_to_team` or `sound_to_all`: a sound cue and a play
     /// for this machine's players, made at the boundary by
     /// [`Runtime::pre_tick`] (`super::world::audio`).
@@ -444,12 +471,29 @@ pub enum Call {
     Put(super::world::objects::Place),
     /// `push`: a velocity added to the object's (`super::world::objects`).
     Push(super::world::objects::Push),
+    /// `damage`: a part of the object's health taken
+    /// (`super::world::damage`).
+    Damage(super::world::damage::Blow),
+    /// `set_open`, `set_locked` and `set_position` of a door or a lift of
+    /// the map (`super::world::machines`).
+    Machine(u32, ::rules::vm::Machine),
+    /// A script's locks going with its round or itself; with `doors`, the
+    /// doors it held open too.
+    FreeMachines { doors: bool },
     /// `offer_pick`: the value picker opened for one local player with the
     /// offer's rows (`super::world::pick`).
     OfferPick(super::world::pick::Ask),
     /// `offer`: the loadout picker opened for one local player with the
     /// rows their window holds (`super::world::choice`).
     OfferChoice(super::world::pick::Ask),
+    /// `place_squad`: a kit class placed around a thing of the map
+    /// (`super::world::squads::place`).
+    PlaceSquad(super::world::squads::Place),
+    /// `hunt`: the squad in a slot sent at the players.
+    Hunt(u8),
+    /// `erase_squad`, or a script's squads going with its round or itself:
+    /// the slot's actors removed.
+    EraseSquad(u8),
 }
 
 impl Call {
@@ -478,6 +522,8 @@ impl Call {
             Call::End => "end_round",
             Call::NextRound => "next_round",
             Call::Message(_) => "message",
+            Call::Line(super::world::show::Line::Title(_)) => "title",
+            Call::Line(super::world::show::Line::Checkpoint) => "set_checkpoint",
             Call::SoundTo { .. } | Call::Play { .. } => "sound",
             Call::SoundAt { .. } | Call::PlayAt { .. } => "sound_at",
             Call::Say { .. } => "say",
@@ -486,8 +532,16 @@ impl Call {
             Call::SetLoadout { .. } => "set_loadout",
             Call::Put(_) => "put_object",
             Call::Push(_) => "push",
+            Call::Damage(_) => "damage",
+            Call::Machine(_, ::rules::vm::Machine::Open(_)) => "set_open",
+            Call::Machine(_, ::rules::vm::Machine::Locked(_)) => "set_locked",
+            Call::Machine(_, ::rules::vm::Machine::Position(_)) => "set_position",
+            Call::FreeMachines { .. } => "free_machines",
             Call::OfferPick(_) => "offer_pick",
             Call::OfferChoice(_) => "offer",
+            Call::PlaceSquad(_) => "place_squad",
+            Call::Hunt(_) => "hunt",
+            Call::EraseSquad(_) => "erase_squad",
         }
     }
 }
@@ -678,6 +732,8 @@ pub struct Running {
     /// The program answers `on damage` ([`wants_damage`]): worked out at
     /// the start and at a swap, not at every tick.
     wants_damage: bool,
+    /// The map's kit and the squads the script has out.
+    squads: Squads,
 }
 
 impl Running {
@@ -834,6 +890,8 @@ pub struct Runtime {
     sunned: bool,
     /// The clock last sent as a cue and the tick it was sent, as `wall_cue`.
     sun_cue: Option<(Option<::rules::sun::Sun>, u32)>,
+    /// Each team's objective last sent as a cue, as `wall_cue`.
+    objective_cues: [publish::SentObjective; ::rules::ty::MAX_TEAMS],
     /// The music last sent as a cue and the tick it was sent, as `wall_cue`.
     music_cue: Option<(Option<u16>, u32)>,
     /// The music this machine last started for the script, by tag path. It
@@ -850,6 +908,9 @@ pub struct Runtime {
     /// The players' bodies at the superbounce chain's last step: what
     /// `airborne` and `primed` read (`super::world::physics`).
     bodies: Vec<crate::bounce_model::Body>,
+    /// The squads a script that stopped in the middle of a game left: the
+    /// next boundary removes them.
+    left: Vec<Call>,
 }
 
 fn describe(e: &ScriptError) -> String {
@@ -875,6 +936,7 @@ fn sync(r: &mut Running, store: &dyn Store) -> Result<(), String> {
     let ext = RulesExt::decode(&now).map_err(|e| format!("the RULES record: {e}"))?;
     r.vm = Vm::resume(r.vm.ir().clone(), r.options, ext)
         .map_err(|e| format!("resuming from the RULES record: {e}"))?;
+    r.squads.reverted();
     r.written = now;
     Ok(())
 }
@@ -928,11 +990,13 @@ impl Runtime {
             marker_cue: None,
             sunned: false,
             sun_cue: None,
+            objective_cues: Default::default(),
             music_cue: None,
             music_on: None,
             pick_cue: None,
             show_cue: ShowCue::default(),
             bodies: Vec::new(),
+            left: Vec::new(),
         }
     }
 
@@ -1182,7 +1246,15 @@ impl Runtime {
         }
         let team = player.team(m).ok()? as u8;
         let starts = spawns::starts(m).ok()?;
-        if let Some(filter) = spawns::filter(r.vm.spawn_rule(team), &starts, &r.table, &r.zones) {
+        // In a free-for-all nobody is a mate, whatever colour they share.
+        let mates: Vec<u8> = if guest::variant(m, "team_play").unwrap_or(0) != 0 {
+            let players = read_players(m).unwrap_or_default();
+            players.into_iter().filter(|(p, _)| p.team == team).map(|(p, _)| p.slot).collect()
+        } else {
+            Vec::new()
+        };
+        let rule = r.vm.spawn_rule_for((handle & 0xffff) as u8, team, &mates);
+        if let Some(filter) = spawns::filter(rule, &starts, &r.table, &r.zones) {
             return Some(filter);
         }
         // The pending first spawn bit stays set until a spawn succeeds
@@ -1234,12 +1306,15 @@ impl Runtime {
     pub fn start(&mut self, m: &dyn GuestMemory, system_link: bool) -> String {
         self.errors.clear();
         self.bodies.clear();
+        // The last game's actors went with its world.
+        self.left.clear();
         self.store.remove();
         super::objectives::forget_made();
         // The game stopped every looping sound with the last map.
         self.music_on = None;
         self.music_cue = None;
         self.sun_cue = None;
+        self.objective_cues = Default::default();
         if bots::guest::game_mode(m) != Some(MODE_MULTIPLAYER) {
             self.status = Status::Idle("not a multiplayer game");
             return "rules: idle: not a multiplayer game".into();
@@ -1355,8 +1430,10 @@ impl Runtime {
         };
         let tags = (self.tags)();
         let (things, mut problems) = self.gate(m, &ir, &teams);
+        let squads = Squads::read(m);
         if !self.film {
             problems.extend(tag_problems(&ir, &tags));
+            problems.extend(squads::problems(&ir, squads.kit()));
         }
         let table = Table::new(&things, &ir);
         if !problems.is_empty() {
@@ -1426,6 +1503,7 @@ impl Runtime {
                 .with_table(&table)
                 .with_zones(&zones)
                 .with_tags(&tags)
+                .with_squads(&squads)
                 .with_film(self.film)
                 .with_bodies(&self.bodies);
             // The first round began inside `GAME_ACTIVATE` (its round
@@ -1464,6 +1542,7 @@ impl Runtime {
             tags,
             carried,
             wants_damage: damage,
+            squads,
         };
         if let Err(why) = save(&mut running, &mut *self.store) {
             return self.refuse(full, why);
@@ -1499,6 +1578,14 @@ impl Runtime {
     fn stop(&mut self, why: String) {
         let hash = self.hash();
         logging::info!(target: "rules", "stopped: {why}");
+        if let Status::Running(r) = &mut self.status
+            && r.authority == Some(true)
+        {
+            self.left = r.squads.take_out();
+            if machines::works(r.vm.ir()) {
+                self.left.push(Call::FreeMachines { doors: true });
+            }
+        }
         self.store.remove();
         ::bots::objective::script::clear(None);
         self.clear_viewers();
@@ -1527,12 +1614,16 @@ impl Runtime {
             });
         }
         let Status::Running(r) = &mut self.status else {
-            // The script went with its music on: this boundary stops it.
-            let from = Some(self.music_on.take()?);
-            return Some(Work {
+            // The script went with its music on and its squads out: this
+            // boundary stops the one and removes the others.
+            let mut calls = std::mem::take(&mut self.left);
+            if let Some(from) = self.music_on.take() {
+                calls.push(Call::Music { from: Some(from), to: None });
+            }
+            return (!calls.is_empty()).then_some(Work {
                 tick,
                 ask_authority: false,
-                calls: vec![Call::Music { from, to: None }],
+                calls,
                 sight: Vec::new(),
             });
         };
@@ -1563,12 +1654,14 @@ impl Runtime {
                 table,
                 zones,
                 tags,
+                squads,
                 ..
             } = &mut **r;
             let mut g = GuestGame::new(m, pending)
                 .with_table(table)
                 .with_zones(zones)
                 .with_tags(tags)
+                .with_squads(squads)
                 .with_film(self.film)
                 .with_bodies(&self.bodies);
             vm.flush_queue(&mut g);
@@ -1584,22 +1677,27 @@ impl Runtime {
         // machine that is not the authority shows none.
         let (messages, rest): (Vec<Call>, Vec<Call>) = std::mem::take(&mut r.pending)
             .into_iter()
-            .partition(|c| matches!(c, Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. }));
+            .partition(|c| {
+                matches!(c, Call::Message(_) | Call::Line(_) | Call::SoundTo { .. } | Call::SoundAt { .. })
+            });
         let mut plays = Vec::new();
         let held = match r.authority {
             Some(true) => {
                 let mut outgoing = Vec::new();
+                let mut lines = Vec::new();
                 let mut sounds = Vec::new();
                 let mut placed = Vec::new();
                 for c in messages {
                     match c {
                         Call::Message(o) => outgoing.push(o),
+                        Call::Line(line) => lines.push(line),
                         Call::SoundTo { to, path } => sounds.push((to, path)),
                         Call::SoundAt { at, path } => placed.push((at, path)),
                         _ => {}
                     }
                 }
                 super::world::show::publish(m, r.vm.ir(), tick, outgoing);
+                super::world::show::publish_lines(m, r.vm.ir(), tick, lines);
                 plays = super::world::audio::publish(m, r.vm.ir(), tick, sounds);
                 plays.extend(super::world::audio::publish_placed(r.vm.ir(), tick, placed));
                 Vec::new()
@@ -1638,6 +1736,7 @@ impl Runtime {
             r.start_line = None;
         }
         r.pending = held;
+        r.squads.boundary(&calls);
         let sight: Vec<_> = if r.vm.ext().stopped.is_none() {
             r.vm.sight()
                 .iter()
@@ -1674,12 +1773,14 @@ impl Runtime {
                 table,
                 zones,
                 tags,
+                squads,
                 ..
             } = &mut **r;
             let mut g = GuestGame::new(m, pending)
                 .with_table(table)
                 .with_zones(zones)
                 .with_tags(tags)
+                .with_squads(squads)
                 .with_film(self.film)
                 .with_bodies(&self.bodies);
             f(vm, &mut g);
@@ -1717,6 +1818,16 @@ impl Runtime {
         let ty = r.game_type;
         // The scores as the new round opens, before the handler's own.
         crate::sim_rounds::push(crate::sim_rounds::read(m, r.vm.ext().tick));
+        // The last round's squads and locks go before the new round's
+        // handlers ask for theirs.
+        if let Status::Running(r) = &mut self.status {
+            let old = r.squads.take_out();
+            r.pending.retain(|c| !matches!(c, Call::PlaceSquad(_) | Call::Hunt(_) | Call::Machine(..)));
+            r.pending.extend(old);
+            if machines::works(r.vm.ir()) {
+                r.pending.push(Call::FreeMachines { doors: true });
+            }
+        }
         self.run(m, |vm, g| {
             vm.fire(g, Input::RoundEnd);
             vm.clear_roles();
@@ -1748,6 +1859,22 @@ impl Runtime {
     pub fn drop_objective(&mut self, m: &dyn GuestMemory, player: u8, object: u32) {
         self.run(m, |vm, g| {
             vm.fire(g, Input::Drop(player, object));
+        });
+    }
+
+    /// Player `player`'s unit pressed the control `object`
+    /// (`CONTROL_PRESS`): `on press`, with its calls kept for the next tick
+    /// boundary. The script holds the control by its label when it has one.
+    /// A press that works nothing (the control's power is off) is a press
+    /// too.
+    pub fn press(&mut self, m: &dyn GuestMemory, player: u8, object: u32) {
+        let Some(r) = self.running() else { return };
+        if !r.vm.ir().handlers.iter().any(|h| h.event == Event::Press) {
+            return;
+        }
+        let object = super::world::objects::named(m, &r.table, object);
+        self.run(m, |vm, g| {
+            vm.fire(g, Input::Press(player, object));
         });
     }
 
@@ -1849,9 +1976,20 @@ impl Runtime {
         };
         let wants_damage = matches!(&self.status, Status::Running(r) if r.wants_damage);
         let damage = if wants_damage { data::damage_inputs(events) } else { Vec::new() };
+        // A squad's last death, before `on tick`. The count is looked at
+        // only for a script that is told of it.
+        let dead = match &mut self.status {
+            Status::Running(r) if r.vm.ir().handlers.iter().any(|h| h.event == Event::SquadDead) => {
+                r.squads.died(m)
+            }
+            _ => Vec::new(),
+        };
         self.run(m, |vm, g| {
             for input in damage {
                 vm.fire(g, input);
+            }
+            for slot in dead {
+                vm.fire(g, Input::SquadDead(slot));
             }
             tell(vm, g, &mut seen);
             vm.update(g);
@@ -1868,6 +2006,7 @@ impl Runtime {
         self.send_markers(tick);
         self.send_music(tick);
         self.send_sun(tick);
+        self.send_objectives(tick);
         self.send_picks(tick);
     }
 
@@ -1993,10 +2132,33 @@ impl Runtime {
                 ));
             }
         }
+        if !film {
+            let problems = squads::problems(&ir, r.squads.kit());
+            if !problems.is_empty() {
+                return Err(format!(
+                    "the map does not have what the script needs: {}",
+                    problems.join("; ")
+                ));
+            }
+        }
         let hash = ir.id();
         let mut table = r.table.clone();
         table.relabel(&ir);
+        let keeps = squads::uses(&ir);
+        let (locked, held) = (machines::locks(r.vm.ir()), machines::works(r.vm.ir()));
+        let (locks, works) = (machines::locks(&ir), machines::works(&ir));
         r.vm.swap_program(ir).map_err(|e| e.to_string())?;
+        // The squads stay with a script that knows of squads, and go with
+        // one that does not.
+        if !keeps {
+            let left = r.squads.take_out();
+            r.pending.extend(left);
+        }
+        // So do the locks and the doors held open, which a script that has no
+        // word for them could never let go.
+        if (locked && !locks) || (held && !works) {
+            r.pending.push(Call::FreeMachines { doors: !works });
+        }
         if r.carried.is_none() {
             r.game_type = r.vm.ir().header.game_type;
             if r.start_line.is_some() {
@@ -2149,7 +2311,10 @@ fn tell(vm: &mut Vm, g: &mut GuestGame<'_>, seen: &mut Seen) {
     let now = match (zoned, g.zones, g.table) {
         (true, Some(z), Some(t)) => {
             let bodies = zones::bodies(g.m);
-            z.occupancy(&bodies, |h| t.get(h).is_some_and(|thing| thing.label.is_some()))
+            let declared = |h| t.get(h).is_some_and(|thing| thing.label.is_some());
+            let mut now = z.occupancy(&bodies, declared);
+            now.extend(z.objects_in(&super::world::objects::labelled_places(g.m, t), declared));
+            now
         }
         _ => Default::default(),
     };

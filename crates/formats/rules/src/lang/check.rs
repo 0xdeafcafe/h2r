@@ -3689,6 +3689,13 @@ impl<'s> Cx<'s> {
                         let m = format!("{path} is not a player body; set_body takes {}", names.join(" or "));
                         self.err("body.unknown", a.pos, m);
                     }
+                    if entry.id == id::TITLE
+                        && let ExprKind::Str(text) = &a.kind
+                        && let Some(why) = crate::show::title_fault(text)
+                    {
+                        self.err("text.long", a.pos, why);
+                        ok = false;
+                    }
                     if entry.id == id::DELETE && got.handle() == Some(Handle::Zone) {
                         let x = describe(a);
                         let m = format!(

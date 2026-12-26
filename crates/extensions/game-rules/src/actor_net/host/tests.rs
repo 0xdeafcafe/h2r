@@ -476,3 +476,32 @@ fn a_lost_delta_is_found_by_the_next_digest_and_repaired_by_a_key() {
     assert_eq!(client.status().digest_misses, 0);
     assert!(!client.status().diverged);
 }
+
+/// A rules script's squad (`crate::rules::world::squads`): no director and
+/// no mode state, and the clients have every actor of it, one who joins in
+/// the middle at once, until the script removes them.
+#[test]
+fn a_scripts_squad_reaches_every_client_and_one_who_joins_in_the_middle() {
+    let mut pool = Pool::new();
+    let mut host = Host::default();
+    let mut budget = Budget::default();
+    let mut client = Replica::default();
+    host.capture(&pool.mem, 10, false, &[]).unwrap();
+    client.apply(&packet(&host, &mut budget)).unwrap();
+    assert!(client.set().actors().is_empty());
+
+    let placed: Vec<_> = (1..=3u32).map(|i| pool.add(i << 24 | i, i as f32).0).collect();
+    host.capture(&pool.mem, 11, false, &[]).unwrap();
+    client.apply(&packet(&host, &mut budget)).unwrap();
+    assert_eq!(client.set().actors().len(), 3);
+    let mut late = Replica::default();
+    late.apply(&packet(&host, &mut Budget::default())).unwrap();
+    assert_eq!(late.set(), client.set());
+
+    for id in placed {
+        pool.actors.array.delete(&mut pool.mem, id).unwrap();
+    }
+    host.capture(&pool.mem, 12, false, &[]).unwrap();
+    client.apply(&packet(&host, &mut budget)).unwrap();
+    assert!(client.set().actors().is_empty());
+}
