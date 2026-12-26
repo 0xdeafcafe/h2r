@@ -1989,6 +1989,7 @@ pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, desk: &d
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::App;
     use scenario_edit::{RotationField, Transform};
 
     /// The kinds being worked on are the Outliner's open row's and what an
@@ -2120,7 +2121,7 @@ mod tests {
 #[cfg(test)]
 mod live_click_tests {
     use super::*;
-    use crate::app::Action;
+    use crate::app::{Action, App};
     use crate::play::select;
     use crate::play::testing::Temp;
     use agent_proto::live::Object;
