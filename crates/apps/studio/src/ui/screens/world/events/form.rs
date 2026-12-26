@@ -480,7 +480,8 @@ const fn action_icon(a: &Does) -> Icon {
     match a {
         Does::Door { .. } | Does::GoTo { .. } => Icon::Door,
         Does::Move { .. } => Icon::Move,
-        Does::Spawn { .. } => Icon::Squad,
+        Does::Spawn { .. } | Does::SpawnSquad { .. } => Icon::Squad,
+        Does::Order { .. } => Icon::Target,
         Does::DropShip { .. } => Icon::Vehicle,
         Does::PlayMusic { .. } | Does::StopMusic | Does::PlaySound { .. } => Icon::Sound,
         Does::Message { .. } | Does::Title { .. } => Icon::Text,

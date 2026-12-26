@@ -39,7 +39,7 @@ pub struct Picked {
 
 impl Picked {
     /// The pieces are found again on the next frame.
-    pub(super) fn stale(&mut self) {
+    pub(in crate::app) fn stale(&mut self) {
         self.found = None;
     }
 }
