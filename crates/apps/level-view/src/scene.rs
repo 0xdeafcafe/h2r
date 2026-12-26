@@ -85,6 +85,8 @@ pub struct Sky {
     started: Instant,
     /// Why the last frame drew no sky.
     error: Option<String>,
+    /// The last frame drew none because a program was still compiling.
+    compiling: bool,
 }
 
 impl Sky {
@@ -115,7 +117,13 @@ impl Sky {
             defaults: tables.defaults,
             started: Instant::now(),
             error: None,
+            compiling: false,
         })
+    }
+
+    /// The last frame waited for a program: a later one draws the sky.
+    pub fn is_compiling(&self) -> bool {
+        self.compiling
     }
 
     /// What of the sky is not drawn, each named.
@@ -144,6 +152,7 @@ impl SceneLayer for Sky {
             .sky
             .stage(scene, camera.position, inputs, target(&self.device));
         self.error = None;
+        self.compiling = matches!(stage, Ok(HostStage::Warming));
         match stage {
             Ok(HostStage::Draw(stages)) => stages
                 .into_iter()
@@ -178,6 +187,8 @@ pub struct Lit {
     left_out: Vec<String>,
     /// Every program of the last frame was compiled.
     whole: bool,
+    /// The last frame left something out for a program still compiling.
+    compiling: bool,
 }
 
 impl Lit {
@@ -225,6 +236,7 @@ impl Lit {
             error: None,
             left_out: Vec::new(),
             whole: false,
+            compiling: false,
         })
     }
 
@@ -250,6 +262,11 @@ impl Lit {
     /// The last frame drew every object, so nothing need stand in for them.
     pub fn is_whole(&self) -> bool {
         self.whole
+    }
+
+    /// The last frame waited for a program: a later one draws more.
+    pub fn is_compiling(&self) -> bool {
+        self.compiling
     }
 
     /// What of the objects is not drawn, each named.
@@ -311,12 +328,14 @@ impl SceneLayer for Lit {
             Ok(mut drawn) => {
                 self.error = None;
                 self.whole = !drawn.warming;
+                self.compiling = drawn.warming;
                 self.left_out = std::mem::take(&mut drawn.placed.left_out);
                 drawn.into_ops()
             }
             Err(why) => {
                 self.error = Some(why);
                 self.whole = false;
+                self.compiling = false;
                 Vec::new()
             }
         }
