@@ -107,8 +107,8 @@ pub const TAG_VIEWS: &[TagView] = &[
         groups: &[crate::app::clouds::GROUP],
         draw: crate::ui::clouds_editor::placeholder,
     },
-    // The Model tab (docs/apps/studio/model-tab.md): ui/tags.rs draws it
-    // with the app mutable, as it reads and caches the model.
+    // The Model tab (docs/apps/studio/design/model.md): ui/screens/model
+    // draws it.
     TagView {
         id: super::model_view::ID,
         label: "Model",

@@ -302,7 +302,6 @@ pub struct Studio {
     sidebar_tags: sidebar_tags::SidebarTagsUi,
     /// The level's Environment tool: its save under review (`ui::light`).
     light: light::LightUi,
-    level_assets: level_assets::Panel,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     package: package::PackageUi,
@@ -505,7 +504,6 @@ impl Studio {
             library: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
             light: light::LightUi::default(),
-            level_assets: Default::default(),
             outline_empty: false,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
