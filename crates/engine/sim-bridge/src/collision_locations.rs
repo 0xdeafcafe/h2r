@@ -38,7 +38,6 @@ port!(placement_apply, "STRUCTURE_PLACEMENT_APPLY", l::placement_apply);
 pub(crate) fn install(b: &mut Builder) {
     for (addr, name) in [
         (0x0012_2af0, "structure-bsp-reset"),
-        (0x0016_da90, "object-marker-index"),
         (0x0014_20f0, "placement-frame-matrix"),
     ] {
         b.calls_guest_at(addr, name);

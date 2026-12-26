@@ -704,7 +704,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0016c840, 0, EDI, EDI), // sim-native
     (0x0016cee0, 0, ESI | EDI, ESI | EDI), // sim-tick
     (0x0016d660, 0, EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
-    (0x0016da90, ECX | EDI, ECX | EDI, ECX | EDI), // sim-native
     (0x0016e2c0, EAX, EAX, EAX), // sim-native
     (0x0016e330, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x0016e510, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime
