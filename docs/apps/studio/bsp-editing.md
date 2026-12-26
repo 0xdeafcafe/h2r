@@ -86,8 +86,7 @@ value has a number box, and what is not in use is not drawn. Code:
 | Collision view (three icons) | `BspAction::CollisionView` | `area.mode {collision_view}` |
 | Collision box | `ModelAction::AddCollisionBox` | `geometry.collision.add_box` |
 | Bake in Environment | opens the Environment tool; a custom map's only ([light-bake-background.md](light-bake-background.md#which-maps-bake)) | `lighting.bake` |
-| Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.rebuild_collision` | | retry the open area or whole BSP, returning `bsp` (hex) and `collision {state, removed, added}` |
-| `bsp.mesh.undo` |
+| Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
 | Surgery rows: Sealed, Select connected, Snip, Move, Copy | `BspAction::Surgery` | `bsp.mesh.snip`, `transform`, `sealed` ([bsp-surgery.md](bsp-surgery.md)) |
@@ -307,10 +306,15 @@ every edit is a `WholeAction` (`app/bsp_whole.rs`).
 | A, Alt+A, Ctrl+I, L, Ctrl+=, Ctrl+- | all, none, invert, linked, grow, shrink (over seams) |
 | G, R, S | a live drag about the whole selection's centre: X, Y, Z keep it to an axis (Shift: the plane without it), a typed number sets it, Enter or a click keeps it, Esc or a right click takes it back |
 | O | proportional editing; during a drag the wheel (or Page Up, Page Down) grows and shrinks its radius, drawn as a circle round the pivot |
-| E, I, Ctrl+B, Ctrl+R, M, X, Ctrl+X, F, Shift+D, ... | extrude (along the whole selection's normal, then a move), inset, bevel, loop cut (through the edge under the pointer), merge (at the whole selection's centre), delete, dissolve, fill, duplicate: the keymap of [modeling.md](../../tools/mesh-edit/modeling.md#the-tools-in-the-window) on every cluster with a selection |
+| E, I, Ctrl+B, Ctrl+R | try Pull out, Inset, Bevel or Cut (through the edge under the pointer). The number follows the pointer or is typed (a cut's in hundredths); X, Y, Z set a pull's way or the plane; Return or a click keeps it, Esc or a right click puts it back (`viewport/bsp_build.rs`) |
+| M, X, Ctrl+X, F, Shift+D, ... | merge (at the whole selection's centre), delete, dissolve, fill, duplicate: the keymap of [modeling.md](../../tools/mesh-edit/modeling.md#the-tools-in-the-window) on every cluster with a selection |
 | The gizmo | the same live drag as G, R and S |
 | P | paint the texture: a left drag paints the base map under the pointer |
-| Tab | leave the whole BSP |
+| Esc | puts back what is being tried, then lets the selection go, then leaves the tool (`App::step_out`) |
+| Tab | takes the Geometry tool, and leaves it |
+
+Edges the edits opened are drawn red until they are closed again. A try
+across a plane draws the plane as a square round the selection.
 
 A live drag (`WholeAction::Drag`) takes its last frame back
 (`GeometrySession::take_back`) and makes the next from the surface the

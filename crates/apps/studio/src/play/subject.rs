@@ -180,6 +180,12 @@ impl Play {
         }
     }
 
+    /// The subject stands again where nothing stood for a while
+    /// (`play::try_it`).
+    pub(super) fn subject_again(&mut self) {
+        self.subject.tried = None;
+    }
+
     fn subject_send(&mut self, what: What, method: &'static str, params: Value) -> bool {
         if !self.has_method(method) {
             self.subject.failure = Some(format!("the game has no {method}"));
@@ -222,6 +228,8 @@ impl Play {
         let place: Option<Place> = tag.map(|t| app.place_of(t));
         self.subject.refusal = place.as_ref().and_then(|p| p.note.clone());
         let want: Option<(TagId, Kind)> = match (&place, tag) {
+            // The one being tried stands for it.
+            _ if self.trying.is_on() => None,
             (Some(p), Some(t)) if p.show == Show::Object && p.at.is_some() => {
                 match subject::spawn_tag(&app.tags, t) {
                     Ok(found) => Some(found),

@@ -358,6 +358,9 @@ fn tags_launch(
     let target = dir.join(format!("{document}.map"));
     let moved = level.filter(|_| std::fs::create_dir_all(dir).is_ok() && std::fs::rename(&file, &target).is_ok());
     let _ = std::fs::remove_dir_all(&probe);
+    if moved.is_some() {
+        *last_copy() = Some(target);
+    }
     moved
 }
 
@@ -469,15 +472,24 @@ fn place_copy(
             return Err("Refusing to replace the source map with the play copy".into());
         }
         copy.publish(&file)?;
+        *last_copy() = Some(file.clone());
         return Ok(file);
     }
-    scenario_edit::save::save_preview(
-        session.source().ok_or("no map source")?,
-        session.scenario().ok_or("open a scenario first")?,
-        &file,
-    )
-    .map_err(|e| format!("writing {}: {e}", file.display()))?;
+    let scenario = session.scenario().ok_or("open a scenario first")?;
+    let last = last_copy().clone();
+    scenario_edit::save::PreviewSnapshot::new(scenario)
+        .write_like(session.source().ok_or("no map source")?, &file, last.as_deref())
+        .map_err(|e| format!("writing {}: {e}", file.display()))?;
+    *last_copy() = Some(file.clone());
     Ok(file)
+}
+
+/// The play copy this Studio wrote last. The next one shares the blocks they
+/// have in common on the disk: a level from a disc or the store has no map
+/// file of its own to share them with.
+pub(super) fn last_copy() -> std::sync::MutexGuard<'static, Option<PathBuf>> {
+    static LAST: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    LAST.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// What to start.
@@ -794,7 +806,9 @@ pub(super) fn menu_reason_in(log: &str) -> Option<String> {
     })
 }
 
-/// The editor's scratch for a launch: `$TMPDIR/h2studio-play-<pid>`.
+/// The editor's scratch for a launch: `$TMPDIR/h2studio-play-<pid>`. It goes
+/// with Studio ([`ScratchGuard`]), or at the next one's start when this one
+/// was killed (`host_dirs::tidy::studio_temp`).
 /// Tests that launch games side by side in one process each have their own.
 pub fn scratch() -> PathBuf {
     let name = format!("h2studio-play-{}", std::process::id());
@@ -804,6 +818,16 @@ pub fn scratch() -> PathBuf {
         None => name,
     };
     std::env::temp_dir().join(name)
+}
+
+/// Removes [`scratch`] when it drops. Studio's `main` holds it outside all
+/// that plays from the folder.
+pub struct ScratchGuard;
+
+impl Drop for ScratchGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(scratch());
+    }
 }
 
 /// How many games' logs [`log_dir`] keeps.

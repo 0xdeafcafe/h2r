@@ -185,6 +185,15 @@ pub(crate) fn aside<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Parts Tab goes past and the arrows still reach: the lines of a log.
+pub(crate) fn past_tab<T>(ui: &Ui, body: impl FnOnce() -> T) -> T {
+    let _past = ui.push_item_flag(ItemFlags::NO_TAB_STOP, true);
+    let was = ASIDE.replace(true);
+    let out = body();
+    ASIDE.set(was);
+    out
+}
+
 thread_local! {
     static ASIDE: Cell<bool> = const { Cell::new(false) };
 }

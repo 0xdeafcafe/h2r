@@ -146,7 +146,7 @@ assumed.
 
 | Part | Is |
 |---|---|
-| Materials | 1 to 4 for the whole ground, by the game's names (`starter/<name>`, `shad:<tag path>`, `dev`). The first is everything else |
+| Materials | 1 to 4 for the whole ground, by the game's names (`ground/<name>`, [below](#what-it-is-made-of); `starter/<name>`, `shad:<tag path>`, `dev`). The first is everything else |
 | Rules | up to 16, from the bottom up, each laying one material with its own strength where all its tests hold |
 | Hand paint | kept apart from the rules, a share of a cell for each material. No rule changes it; taking it off (`paint` or `fill` with no material) shows the rules again |
 | Hidden material | the ground as if it had never been painted with it; its rules and hand paint are kept |
@@ -173,18 +173,58 @@ A stroke works out again only the cells it can reach: its own, those a
 dry (**Test** `a_sculpting_stroke_repaints_only_round_itself`). `Work.painted`
 counts them.
 
+### What it is made of
+
+`ground_edit::materials` lists the ground and the cliffs of the disc's
+levels: a name (`ground/coagulation_grass`), a kind (grass, dirt, sand, snow,
+rock), a sort of country (valley, coast, island, desert, snow, bare rock),
+the map and the shader. Nothing a level scatters over its land, stands on it
+or draws in the air is in it (**Test**
+`a_ground_is_never_made_of_what_only_stands_on_it`).
+
+A level's ground is one picture laid once over the whole level, times
+pictures that repeat. Its alpha says which of those shows, so one shader can
+be two or three materials:
+
+```
+ coag_ground ── base, once over Coagulation ── colour, and alpha: which shows
+                 ├── coag_grass   60 times over ── ground/coagulation_grass
+                 └── dirt_pebble  60 times over ── ground/coagulation_dirt
+```
+
+The first picture belongs to where it lies on that one level, so it cannot be
+laid on other ground as it is. `blockout_build::ground` makes a square of
+ground from it, 16 units across, that repeats:
+
+| Step | How |
+|---|---|
+| Size | measured on the level's own faces: how far one turn of the texture reaches, the middle one by area (`laid`). A small picture's repeat is that over its count in the shader |
+| Which part of the first picture | a stretch that lies on the land, shows mostly the wanted picture, and is as bright as the level's ground usually is |
+| Others in the blend | kept, at three tenths of the square at most |
+| Edges | one end of the stretch runs into the other, and the small pictures repeat a whole number of times, so there is no seam |
+
+The running game does this for a live patch, reading the level the material is
+from and not the one that is running (`game-render` `ground_tile`). As soon as
+one of a set's materials is a level's ground the whole set repeats every 16
+units, and any other material is repeated to fill that (`terrain_draw`).
+
+```sh
+h2 playspace grounds                        # the size of each picture on its own level
+h2 playspace grounds --out "$TMPDIR/grounds" snow   # and the squares of some, as pictures
+```
+
 ### Looks
 
-`Look::dress` gives a `paint` operation for one of four starts. The caller
-lists the materials of the open level, or of one the user picks, the most
-used on its ground first; nothing else is used. A material's kind comes
-from the caller (a role the level names, or the surface the game gives it)
-or from its name.
+`Look::dress` gives a `paint` operation for one of six starts. Its materials
+come from the list above, those of its own country first (`Look::offers`).
+Of two of a kind the first is taken.
 
 | Look | Needs | Uses when it is there |
 |---|---|---|
 | `grass_and_rock` | grass, rock where it is steep | dirt on banks and in hollows, sand at the water |
+| `island` | the same, of Delta Halo's | the same |
 | `sand` | sand | dirt in hollows, rock where it is steep |
+| `desert` | the same, of a dry canyon's | the same |
 | `snow` | snow | dirt on banks, rock on ridges and where it is steep |
 | `forerunner_floor` | Forerunner floor | dirt in hollows, Forerunner wall where it is steep |
 
@@ -270,9 +310,10 @@ depth and where, the area, and whether it runs off the map.
 `Ground::climb` floods from the ground round the brush to its highest and
 lowest places, over cells within a climber's slope or step, keeping half
 its width clear. The numbers come from `blockout_build::Gauges::climbers`:
-the player's from the base map's tags, a vehicle's slope only from a
-measurement (`measured.climb`). Without one the answer is "not known",
-with what is missing.
+the player's and those of what drives on wheels or tracks from the base
+map's tags, unless a game measured the vehicle (`measured.climb`). What
+hovers has no slope in its tag: until it is measured the answer is "not
+known", with what is missing.
 
 ## In the editor
 
@@ -321,7 +362,7 @@ checks: holes, and how much of the ground each vehicle cannot climb.
 
 | Side | Lays |
 |---|---|
-| Ground | Up to 4 layers of the level's own materials. The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser, fill and pick work on the picked layer. **Start from** lays a look's layers ([Looks](#looks)) |
+| Ground | Up to 4 layers of [the disc's own ground](#what-it-is-made-of). The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser, fill and pick work on the picked layer. **Start from** lays a look's layers ([Looks](#looks)) |
 | Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it. The Eraser takes laid [plants](editor-scenario.md#plants) off |
 
 A layer's row shows an icon: there are no pictures of materials. Layers
@@ -334,8 +375,9 @@ The calls are `terrain.*`
 ## Not verified
 
 - How the panes, the ring and the marks look on screen. No picture of them has been taken.
+- How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.
 - No stroke has gone to a running game, and no level has been built from a sheet.
 - How many surfaces the collision compiler splits on real ground, so how much of the 32,767 the default budget should leave.
-- The steepest slope a Warthog climbs (**S**: drive one up ramps in a game).
+- Whether a Warthog's and a Scorpion's engines carry them as far as their grip does, and what a Ghost climbs (**S**: drive each up ramps in a game).

@@ -1,0 +1,309 @@
+//! Loose rocks laid by the brush (docs/apps/studio/editor-scenario.md,
+//! "Rocks"). A rock of the palettes is a piece of some level's own ground,
+//! so it goes into this level's ground: a stroke of them waits, drawn as
+//! rings, and one press builds every one that waits into the level.
+//!
+//! The build saves the level, cuts what the player's pack lacks from their
+//! disc (`level_read::pack::add`), stands the rocks in the map
+//! (`starter_map::place_structures`) and opens it again as it was seen. Only
+//! a map made by New map can be built again so.
+
+use std::collections::BTreeSet;
+
+use level_palettes::{Recipe, Route};
+use scenario_edit::BlockKind;
+use scenario_edit::geometry::{Camera, Vec3};
+use starter_map::placed::{Add, Change, Pack};
+
+use super::place_tools::{Item, PlaceTools};
+use super::{App, SaveTarget};
+use crate::viewport::desk::DeskMut;
+use crate::viewport::scatter::Point;
+
+/// The most rocks that wait at once: each is built into the ground with all
+/// its faces.
+const MOST: usize = 200;
+/// Why the level takes no edit while it is built.
+const BUILDING: &str = "the rocks are being built into this level: it opens again when they are in";
+
+/// A rock on the brush or laid.
+#[derive(Clone, Debug, PartialEq)]
+struct Rock {
+    /// Its id in the palettes.
+    id: String,
+    recipe: Recipe,
+    radius: f32,
+}
+
+/// Where one is laid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Laid {
+    /// Which of [`Rocks::known`].
+    rock: usize,
+    at: Vec3,
+    /// Its turn about the upright, in degrees.
+    turn: f32,
+}
+
+/// One stroke of them.
+#[derive(Clone, Debug, PartialEq)]
+struct Stroke {
+    laid: Vec<Laid>,
+    /// The level's last undo step when it was laid.
+    after: Option<u64>,
+}
+
+/// What was in sight when the build started.
+#[derive(Clone, Debug, PartialEq)]
+struct Seen {
+    package: String,
+    camera: Camera,
+    selected: Vec<(BlockKind, usize)>,
+}
+
+/// The rocks that wait to be built in.
+#[derive(Clone, Debug, Default)]
+pub struct Rocks {
+    known: Vec<Rock>,
+    strokes: Vec<Stroke>,
+    undone: Vec<Stroke>,
+    /// The build was asked for and waits for the level's save.
+    wanted: bool,
+    /// How many of [`Self::strokes`] the build that runs has.
+    building: Option<usize>,
+    seen: Option<Seen>,
+}
+
+impl Rocks {
+    /// How many wait.
+    pub fn waiting(&self) -> usize {
+        self.strokes.iter().map(|s| s.laid.len()).sum()
+    }
+
+    /// Whether they are being built in.
+    pub fn building(&self) -> bool {
+        self.wanted || self.building.is_some()
+    }
+
+    /// Where each that waits is, and how far it reaches.
+    pub(crate) fn marks(&self) -> impl Iterator<Item = (Vec3, f32)> {
+        let laid = self.strokes.iter().flat_map(|s| &s.laid);
+        laid.filter_map(|l| Some((l.at, self.known.get(l.rock)?.radius)))
+    }
+
+    pub(crate) fn radius(&self, rock: usize) -> f32 {
+        self.known.get(rock).map_or(0.0, |r| r.radius)
+    }
+
+    /// The id a rock has in the palettes.
+    pub(crate) fn id(&self, rock: usize) -> Option<&str> {
+        self.known.get(rock).map(|r| r.id.as_str())
+    }
+
+    /// Why `more` cannot be laid as well, if they cannot.
+    pub(super) fn full(&self, more: usize) -> Option<String> {
+        if more > 0 && self.building() {
+            return Some(BUILDING.into());
+        }
+        let n = self.waiting() + more;
+        (n > MOST).then(|| format!("{n} rocks would wait to be built in, and the most is {MOST}: build in those that wait first"))
+    }
+
+    /// Lay one stroke, over the level as its undo step `after` left it.
+    pub(super) fn lay(&mut self, points: &[(usize, Point)], after: Option<u64>) {
+        if points.is_empty() {
+            return;
+        }
+        let laid = points.iter().map(|(rock, p)| Laid { rock: *rock, at: p.at, turn: p.ypr[0].to_degrees() });
+        self.strokes.push(Stroke { laid: laid.collect(), after });
+        self.undone.clear();
+    }
+
+    /// Whether the last thing done to the level, whose undo step is `now`,
+    /// was to lay rocks; and whether the last undone was.
+    pub(super) fn can(&self, now: Option<u64>) -> (bool, bool) {
+        let newest = |s: &[Stroke]| !self.building() && s.last().is_some_and(|s| s.after == now);
+        (newest(&self.strokes), newest(&self.undone))
+    }
+
+    pub(super) fn step(&mut self, undo: bool) {
+        let (from, to) = match undo {
+            true => (&mut self.strokes, &mut self.undone),
+            false => (&mut self.undone, &mut self.strokes),
+        };
+        to.extend(from.pop());
+    }
+
+    /// Take every one that waits up again. How many.
+    pub(crate) fn clear(&mut self) -> usize {
+        if self.building() {
+            return 0;
+        }
+        let n = self.waiting();
+        self.strokes.clear();
+        self.undone.clear();
+        n
+    }
+
+    /// The structures the first `strokes` strokes stand in the map, and what
+    /// they are cut from.
+    fn asked(&self, strokes: usize) -> (Vec<Add>, Vec<Recipe>) {
+        let laid = || self.strokes[..strokes].iter().flat_map(|s| &s.laid);
+        let add = |l: &Laid| Add { key: self.known[l.rock].recipe.key.clone(), at: l.at, turn: l.turn };
+        let used = (0..self.known.len()).filter(|n| laid().any(|l| l.rock == *n));
+        (laid().map(add).collect(), used.map(|n| self.known[n].recipe.clone()).collect())
+    }
+}
+
+impl PlaceTools {
+    /// Which rock `item` lays, if it is one.
+    pub(crate) fn rock_of(&self, item: &Item) -> Option<usize> {
+        item.rock.filter(|n| *n < self.rocks.known.len())
+    }
+}
+
+impl DeskMut<'_> {
+    /// Lay `points`, each with which rock stands there, to be built in.
+    pub(super) fn rocks_lay(&mut self, points: &[(usize, Point)]) {
+        if points.is_empty() {
+            return;
+        }
+        self.place_tools.rocks.lay(points, self.session.step_serial());
+        let used: BTreeSet<usize> = points.iter().map(|(rock, _)| *rock).collect();
+        let ids: Vec<String> = used.into_iter().filter_map(|n| self.place_tools.rocks.id(n).map(str::to_owned)).collect();
+        self.place_tools.laid.extend(ids);
+        self.info(format!("{} laid: Build them in puts them into the ground", words(points.len())));
+    }
+}
+
+/// `n` rocks, in words.
+fn words(n: usize) -> String {
+    format!("{n} rock{}", if n == 1 { "" } else { "s" })
+}
+
+impl App {
+    /// Why no rock can be laid on the open level, if none can.
+    pub fn rocks_refusal(&self) -> Option<&'static str> {
+        let none = "A rock goes into the level's own ground, and only a map made with New map can be built again";
+        self.structure_package().is_none().then_some(none)
+    }
+
+    /// The item that lays the rock `id` of the palettes.
+    pub(crate) fn rock_item(&mut self, id: &str) -> Result<Item, String> {
+        let entry = self.palettes.known().and_then(|c| c.get(id)).ok_or_else(|| format!("no {id} in the palettes"))?;
+        let recipe = match entry.route(|_, _| false) {
+            Route::Structure(recipe) => recipe.clone(),
+            Route::No(why) => return Err(format!("{}: {why}", entry.name)),
+            Route::Here { .. } | Route::Bring { .. } => return Err(format!("{} is not a rock", entry.name)),
+        };
+        let rock = Rock { id: entry.id(), recipe, radius: entry.footprint() };
+        if let Some(why) = self.rocks_refusal() {
+            return Err(why.into());
+        }
+        let known = &mut self.place_tools.rocks.known;
+        // One that was laid keeps its place in the list.
+        let n = known.iter().position(|have| *have == rock).unwrap_or_else(|| {
+            known.push(rock);
+            known.len() - 1
+        });
+        Ok(Item { palette: None, rock: Some(n), ..Item::default() })
+    }
+
+    /// Build the rocks that wait into the level: it is saved, built on a
+    /// thread of its own, and opens again as it is seen now.
+    pub fn rocks_build(&mut self) -> Result<(), String> {
+        if self.place_tools.rocks.waiting() == 0 {
+            return Err("no rocks wait to be built in".into());
+        }
+        if let Some(why) = self.rocks_refusal() {
+            return Err(why.into());
+        }
+        if self.place_tools.rocks.building() {
+            return Err(BUILDING.into());
+        }
+        if self.new_map_running().is_some() {
+            return Err("a map is being built already: ask again when it is done".into());
+        }
+        if !matches!(self.save_target(), SaveTarget::Package(_)) {
+            return Err("this level is not saved in a package of its own, so it cannot be built again".into());
+        }
+        self.place_tools.rocks.wanted = true;
+        if self.session.is_dirty() {
+            // Not Save itself: that lights the level, which is about to
+            // change.
+            self.save_map_package_open();
+        }
+        self.poll_rocks()
+    }
+
+    /// Starts the build that was asked for once the level is saved.
+    pub(crate) fn poll_rocks(&mut self) -> Result<(), String> {
+        if !self.place_tools.rocks.wanted || self.saves.busy() {
+            return Ok(());
+        }
+        self.place_tools.rocks.wanted = false;
+        if self.session.is_dirty() {
+            return Err("the level was not saved, so the rocks were not built in: they wait".into());
+        }
+        let name = self.structure_package().ok_or("the level is not open any more")?;
+        let (_, kind) = self.made_by_new_map(&name, "rocks are built into").map_err(|e| e.to_string())?;
+        let source = self.whole_disc().ok_or("rocks are cut from the levels of a Halo 2 disc: open one, or its maps folder")?;
+        let rocks = &self.place_tools.rocks;
+        let strokes = rocks.strokes.len();
+        let (add, recipes) = rocks.asked(strokes);
+        let doing = format!("building {} into {name}...", words(add.len()));
+        self.start_map_work(&name, kind, doing, move |data, name, disc| {
+            let broke = |why: String| starter_map::Error::Structure(why);
+            level_read::pack::add(&source, data, &recipes).map_err(|e| broke(format!("{e:#}")))?;
+            let mut placed = starter_map::load_placed(&content::store::maps_dir(data).join(name), name)?;
+            let pack = Pack::open(data)?;
+            placed.change(&pack.index, &Change { add, ..Change::default() }).map_err(broke)?;
+            starter_map::place_structures(data, name, &placed, disc)
+        })?;
+        self.bake_when_built();
+        self.session.hold(Some(BUILDING));
+        let seen = Seen { package: name, camera: *self.session.camera(), selected: self.session.selection() };
+        let rocks = &mut self.place_tools.rocks;
+        (rocks.building, rocks.seen) = (Some(strokes), Some(seen));
+        Ok(())
+    }
+
+    /// The build is over. The rocks that went in wait no more; with one that
+    /// failed they still do.
+    pub(super) fn rocks_built(&mut self, done: bool) {
+        let rocks = &mut self.place_tools.rocks;
+        let Some(strokes) = rocks.building.take() else { return };
+        if done {
+            rocks.strokes.drain(..strokes);
+            rocks.undone.clear();
+        } else {
+            rocks.seen = None;
+            self.session.hold(None);
+        }
+    }
+
+    /// Another level is about to be shown, or the same one again.
+    pub(super) fn rocks_left(&mut self) {
+        self.session.hold(None);
+        let n = self.place_tools.rocks.clear();
+        if n > 0 {
+            self.notice(format!("{} were laid and never built in: they are gone with the level", words(n)));
+        }
+        self.terrain.picked.stale();
+    }
+
+    /// `package` is open: look at it as before the build, when it is the one
+    /// the rocks went into.
+    pub(super) fn rocks_seen_again(&mut self, package: &str) {
+        let Some(seen) = self.place_tools.rocks.seen.take().filter(|s| s.package == package) else { return };
+        *self.session.camera_mut() = seen.camera;
+        (self.frame.level_framed, self.frame.level_fit) = (true, None);
+        let there = |(block, index): &(BlockKind, usize)| self.session.scenario().is_some_and(|s| *index < s.block(*block).len());
+        let selected: Vec<_> = seen.selected.into_iter().filter(there).collect();
+        self.session.select_many(selected);
+    }
+}
+
+#[cfg(test)]
+#[path = "rocks_tests.rs"]
+mod tests;

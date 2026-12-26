@@ -84,6 +84,7 @@ cache dir), and skips anything it cannot remove. **Code**
 | `cache/` | an older layout's caches: everything but what a current writer names goes at once. `forge-looks.json` stays, of `forge-looks-<key>.json` and `forge-blockout/` the newest file, and `forge-play/` copies not written for 14 days go |
 | `logs/` | 14 days old |
 | `*.tmp` outside `tags/` | 1 day old |
+| The temporary folder: `h2studio-play-<pid>`, `h2studio-level-<pid>-*` (`tidy::studio_temp`) | when Studio `<pid>` is gone, at the start of every Studio, not every six hours |
 
 Saves, settings, screenshots, named films and the asset store's tags are
 never swept. Each rule has a test (`host_dirs` tests, `tidy::tests`,

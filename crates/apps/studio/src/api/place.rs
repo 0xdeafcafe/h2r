@@ -5,32 +5,33 @@
 //! changes nothing.
 
 use ::tags::repo::TagKey;
-use ::workspace::edits::key_text;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::brush_tool::{self, KEEP_CLEAR};
+use crate::app::patch_store::bring::Preview;
 use crate::app::place_bring::Thing;
 use crate::app::place_tools::{AreaKind, Item, LauncherInfo, LauncherPlan};
+use crate::app::terrain::coat::is_rock;
 use crate::viewport::brush::{Brush, Piece, Water};
 use crate::viewport::launch::{self, Axis};
 use crate::viewport::scatter::{self, Amount, Region, Spec, Yaw};
 
 const SCATTER: MethodDef = def(
     m::PLACE_SCATTER,
-    "Scatter many entries of one palette item over an area (docs/apps/studio/editor-scenario.md, \"Scatter\"): `item` ({block, palette?, like?}: the block's palette entry, default 0, or a copy of entry `like`, which a block with no palette needs; or {tag}: `tag:<group>:<path>` of the open level, placed by the palette entry that lists it; one no palette lists gets its entry in the same undo step; a decorator set's lays its plants, which go in no block, \"Plants\"), or `items`, a brush of 1 to 32 things (each an item, with `weight` how often it comes against the others, default 1; `size` [least, most] scale, where the block has one; and `radius`, the room it takes across the floor at its own size, default half its model's width: two never overlap), `area` ({box: {min, max}}, {circle: {center, radius, height?}}, {volume: i} a trigger volume, {flag: i} a netgame flag's area, or {stroke: {points, radius, height?}} where a brush was drawn, reaching `height` over and under its path, default its radius and at least 2), `slope` ([least, most] degrees of the ground from flat), `height` ([lowest, highest] the ground may be), `walls` (never past a wall from where the brush was held, nor standing in one), `water` (keep out of the level's own water and what the Water tool placed), `keep_clear` (world units kept from spawns, flags, netgame weapons and paths); the last three are on, `keep_clear` at 1.5, for `items` or a stroke and off otherwise, `count` or `density` (per 100 square world units of the area's floor; default count 20; at most 500, or 4000 when all it lays is plants), `spacing` (the least distance across the floor between two points, world units, default 1: a Poisson disc), `yaw` (\"random\", the default, or degrees), `align` (\"upright\", the default, or \"normal\": tilt to the surface), `scale_jitter` (0 to 0.9; scale 1 ± it, where the block has a scale), `ground` (default true: rest on the first surface below the area's top, a point with none left out; false: at the area's floor), `avoid` (keep this far from other placements, world units, default 0) and `seed` (default 1; the same seed repeats the points). `bring: true` lets a `tag` be one another map holds (without it that is REFUSED, naming the maps): everything it needs goes into the edit target package as one change, `brings` counts it, and the points wait (`waiting`, place.waiting) until the level is opened again with that package, when place.settle places them as one undo step; place.unbring takes it all back. `preview: true` answers the points and changes nothing; otherwise they are added as one undo step and selected. REFUSED when no point fits or the block cannot take them all (growth off, the engine's limit); INVALID_PARAMS for a bad item or area",
+    "Scatter many entries of one palette item over an area (docs/apps/studio/editor-scenario.md, \"Scatter\"): `item` ({block, palette?, like?}: the block's palette entry, default 0, or a copy of entry `like`, which a block with no palette needs; or {tag}: `tag:<group>:<path>` of the open level, placed by the palette entry that lists it; one no palette lists gets its entry in the same undo step; a decorator set's lays its plants, which go in no block, \"Plants\"), or `items`, a brush of 1 to 32 things (each an item, with `weight` how often it comes against the others, default 1; `size` [least, most] scale, where the block has one; and `radius`, the room it takes across the floor at its own size, default half its model's width: two never overlap), `area` ({box: {min, max}}, {circle: {center, radius, height?}}, {volume: i} a trigger volume, {flag: i} a netgame flag's area, or {stroke: {points, radius, height?}} where a brush was drawn, reaching `height` over and under its path, default its radius and at least 2), `slope` ([least, most] degrees of the ground from flat), `height` ([lowest, highest] the ground may be), `walls` (never past a wall from where the brush was held, nor standing in one), `water` (keep out of the level's own water and what the Water tool placed), `keep_clear` (world units kept from spawns, flags, netgame weapons and paths); the last three are on, `keep_clear` at 1.5, for `items` or a stroke and off otherwise, `count` or `density` (per 100 square world units of the area's floor; default count 20; at most 500, or 4000 when all it lays is plants), `spacing` (the least distance across the floor between two points, world units, default 1: a Poisson disc), `yaw` (\"random\", the default, or degrees), `align` (\"upright\", the default, or \"normal\": tilt to the surface), `scale_jitter` (0 to 0.9; scale 1 ± it, where the block has a scale), `ground` (default true: rest on the first surface below the area's top, a point with none left out; false: at the area's floor), `avoid` (keep this far from other placements, world units, default 0) and `seed` (default 1; the same seed repeats the points). `bring: true` lets a `tag` be one another map holds (without it that is REFUSED, naming the maps): it is placed at once, `brings` counts what comes in with it, and Save writes it into the level's package with the level (docs/apps/studio/editor-scenario.md, \"From another map\"). One that is in already needs no `bring`. A `level:` id of palettes.list is a rock of some level's own ground: it waits until place.rocks builds it in (docs/apps/studio/editor-scenario.md, \"Rocks\"). `preview: true` answers the points and changes nothing; otherwise they are added as one undo step and selected. REFUSED when no point fits or the block cannot take them all (growth off, the engine's limit); INVALID_PARAMS for a bad item or area",
     r#"{"item?":"{block:string, palette?:integer, like?:integer} | {tag:string, block?:string}","items?":"[item + {weight?:number, size?:[least,most], radius?:number}] (instead of item)","area":"{box:{min:[x,y,z],max:[x,y,z]}}|{circle:{center:[x,y,z],radius:number,height?:number}}|{volume:integer}|{flag:integer}|{stroke:{points:[[x,y,z]],radius:number,height?:number}}","slope?":"[least,most] degrees","height?":"[lowest,highest]","walls?":"boolean","water?":"boolean","keep_clear?":"number","count?":"integer","density?":"number","spacing?":"number","yaw?":"\"random\"|number (degrees)","align?":"upright|normal","scale_jitter?":"number","ground?":"boolean","avoid?":"number","seed?":"integer","bring?":"boolean","preview?":"boolean"}"#,
-    r#"{"block":"string|null (null when the items go in several blocks, \"plants\" for a decorator set's)","points":"[{position:[x,y,z],ypr:[yaw,pitch,roll] degrees,scale,item (which of items),block}]","plants":"integer (points that are plants)","wanted":"integer","no_ground":"integer","crowded":"integer","steep":"integer","outside":"integer","walled":"integer","wet":"integer","kept":"integer","short":"string|null","seed":"integer","reroll":"integer (the seed Re-roll would draw next)","placed":"[integer]|null (each point's new entry in its block, plants left out; null on a preview and for a stroke that waits)","brings":"[{tag,from,package,adds:integer (tags),raw_bytes:integer,ok,problems:[string]}]","waiting":"{id,map,package,changes:[string]}|null"}"#,
+    r#"{"block":"string|null (null when the items go in several blocks, \"plants\" for a decorator set's, \"ground\" for a rock)","points":"[{position:[x,y,z],ypr:[yaw,pitch,roll] degrees,scale,item (which of items),block}]","plants":"integer (points that are plants)","rocks":"integer (points that are rocks, which wait for place.rocks)","wanted":"integer","no_ground":"integer","crowded":"integer","steep":"integer","outside":"integer","walled":"integer","wet":"integer","kept":"integer","short":"string|null","seed":"integer","reroll":"integer (the seed Re-roll would draw next)","placed":"[integer]|null (each point's new entry in its block, plants and rocks left out; null on a preview)","brings":"[{tag,from,package,adds:integer (tags),raw_bytes:integer,ok,problems:[string]}]"}"#,
     r#"{"item":{"block":"weapons","palette":0},"area":{"box":{"min":[0,0,0],"max":[10,10,4]}},"count":5,"spacing":1,"ground":false,"seed":7,"preview":true}"#,
 );
 
 const BRUSH: MethodDef = def(
     m::PLACE_BRUSH,
-    "Put a brush in the person's hand (docs/apps/studio/editor-scenario.md, \"Painting\"): a drag on the World viewport paints it, each stroke one undo step, with what a touch would lay shown under the pointer. It places nothing itself: place.scatter with `area.stroke` lays a stroke from here. `item` or `items` say what it lays (as place.scatter takes them, from the open level), else it keeps what it has; `radius` (0.25 to 50 world units), `density` (per 100 square world units), `slope` ([least, most] degrees) and `height` ([lowest, highest]), null for no limit. It keeps off walls, water, spawns and paths. `on: false` puts it away. `problem` says why it cannot lay as it is set",
-    r#"{"item?":"as place.scatter","items?":"as place.scatter","radius?":"number","density?":"number","slope?":"[least,most]|null","height?":"[lowest,highest]|null","on?":"boolean (default true)"}"#,
-    r#"{"on":"boolean","radius":"number","density":"number","slope":"[least,most]|null","height":"[lowest,highest]|null","lays":"[{block (\"plants\" for a decorator set),palette:integer|null,like:integer|null,weight,radius,size:[least,most]}]","problem":"string|null"}"#,
+    "Put a brush in the person's hand (docs/apps/studio/editor-scenario.md, \"Painting\"): a drag on the World viewport paints it, each stroke one undo step, with what a touch would lay shown under the pointer. It places nothing itself: place.scatter with `area.stroke` lays a stroke from here. `item` or `items` say what it lays (as place.scatter takes them; `bring: true` lets one be another map's, which comes in at once and is counted in `brings`), else it keeps what it has; `radius` (0.25 to 50 world units), `density` (per 100 square world units), `slope` ([least, most] degrees) and `height` ([lowest, highest]), null for no limit. It keeps off walls, water, spawns and paths. `on: false` puts it away. `problem` says why it cannot lay as it is set",
+    r#"{"item?":"as place.scatter","items?":"as place.scatter","radius?":"number","density?":"number","slope?":"[least,most]|null","height?":"[lowest,highest]|null","on?":"boolean (default true)","bring?":"boolean"}"#,
+    r#"{"on":"boolean","radius":"number","density":"number","slope":"[least,most]|null","height":"[lowest,highest]|null","lays":"[{block (\"plants\" for a decorator set),palette:integer|null,like:integer|null,weight,radius,size:[least,most]}]","brings":"as place.scatter","problem":"string|null"}"#,
     r#"{"items":[{"block":"weapons","palette":0}],"radius":4,"density":10}"#,
 );
 
@@ -42,36 +43,20 @@ const PLANTS: MethodDef = def(
     "{}",
 );
 
+const ROCKS: MethodDef = def(
+    m::PLACE_ROCKS,
+    "The rocks laid on the open level that are not in its ground yet (docs/apps/studio/editor-scenario.md, \"Rocks\"). A rock of the palettes (an item whose `tag` is a `level:` id of palettes.list) is a piece of a disc level's own ground: place.scatter and the brush lay it, and it waits. `build: true` saves the level, cuts what the pack of structures lacks from the disc, builds every rock that waits into the level and opens it again (this waits for it, and `built` is the receipt structure.place gives); `clear: true` takes them all up. `refusal` says why this level takes none: only a map made by map.new can be built again",
+    r#"{"build?":"boolean","clear?":"boolean"}"#,
+    r#"{"waiting":"[{at:[x,y,z],radius}]","building":"boolean","taken":"integer (taken up by clear)","built":"object|null","refusal":"string|null"}"#,
+    "{}",
+);
+
 const UNPLANT: MethodDef = def(
     m::PLACE_UNPLANT,
     "Take laid plants off an `area` (a box, a circle or a stroke, as place.scatter takes it), those of decorator set `tag` alone when it is given, as one undo step. The plants the level shipped with stay",
     r#"{"area":"{box:{min:[x,y,z],max:[x,y,z]}}|{circle:{center:[x,y,z],radius:number,height?:number}}|{stroke:{points:[[x,y,z]],radius:number,height?:number}}","tag?":"string"}"#,
     r#"{"taken":"integer","left":"integer"}"#,
     r#"{"area":{"circle":{"center":[0,0,0],"radius":4}}}"#,
-);
-
-const WAITING: MethodDef = def(
-    m::PLACE_WAITING,
-    "The strokes of other maps' things that wait for the open level (docs/apps/studio/editor-scenario.md, \"From another map\"): what each lays, the package its tags are in and the changes that brought them, its points, and `ready` once the level holds every tag",
-    "{}",
-    r#"{"waiting":"[{id,map,package,changes:[string],tags:[string],brought:[string],points:[{position,ypr,scale,item}],ready:boolean,lacks:[string]}]"}"#,
-    "{}",
-);
-
-const SETTLE: MethodDef = def(
-    m::PLACE_SETTLE,
-    "Place the strokes that wait for the open level (or stroke `id`), each as one undo step. One whose tags the level still lacks waits on, and `why` says which: open the level again with the package on",
-    r#"{"id?":"string"}"#,
-    r#"{"settled":"[{id,placed:[{block,index}]|null,why:string|null}]","waiting":"integer (strokes still waiting)"}"#,
-    "{}",
-);
-
-const UNBRING: MethodDef = def(
-    m::PLACE_UNBRING,
-    "Forget waiting stroke `id` and take the tags it brought back out of its package. Tags another waiting stroke needs stay until that one goes. REFUSED, with why, when a later change of the package wrote over them",
-    r#"{"id":"string"}"#,
-    r#"{"id":"string","package":"string","kept_for_another":"boolean","waiting":"integer"}"#,
-    r#"{"id":"stroke-1"}"#,
 );
 
 const LAUNCHER: MethodDef = def(
@@ -94,7 +79,7 @@ pub struct PlaceApi;
 
 impl Provider for PlaceApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![SCATTER, BRUSH, PLANTS, UNPLANT, WAITING, SETTLE, UNBRING, LAUNCHER, SLIDE]
+        vec![SCATTER, BRUSH, PLANTS, ROCKS, UNPLANT, LAUNCHER, SLIDE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -103,10 +88,8 @@ impl Provider for PlaceApi {
             m::PLACE_SCATTER => Some(scatter_call(app, &p)),
             m::PLACE_BRUSH => Some(brush_call(app, &p)),
             m::PLACE_PLANTS => Some(plants_call(app)),
+            m::PLACE_ROCKS => Some(rocks_call(app, &p)),
             m::PLACE_UNPLANT => Some(unplant_call(app, &p)),
-            m::PLACE_WAITING => Some(waiting_call(app)),
-            m::PLACE_SETTLE => Some(settle_call(app, &p)),
-            m::PLACE_UNBRING => Some(unbring_call(app, &p)),
             m::PLACE_LAUNCHER => Some(launcher_call(app, &p)),
             m::PLACE_SLIDE => Some(slide_call(app, &p)),
             _ => None,
@@ -135,9 +118,8 @@ const MOST_ITEMS: usize = 32;
 /// `App::palette_slot`).
 ///
 /// With `bring`, a `tag` another map holds is a thing too.
-fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::RpcError> {
+fn things_of(app: &mut App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::RpcError> {
     let bring = p.bool("bring")?;
-    let catalogue = app.palettes.known();
     let list = match (p.get("item"), p.get("items")) {
         (Some(v), None) => return Ok((vec![thing_from(app, v, "item", bring)?], Vec::new())),
         (None, Some(v)) => v
@@ -152,29 +134,24 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
     for (i, v) in list.iter().enumerate() {
         let name = format!("items[{i}]");
         let thing = thing_from(app, v, &name, bring)?;
-        let block = thing_block(app, &thing)?;
+        let goes = thing_goes(app, &thing)?;
         let over = P(v);
         let scale = pair(&over, "size")?;
-        if let Some(block) = block
-            && scale.is_some()
-            && scenario_edit::layout::block(block).role(scenario_edit::Role::Scale).is_none()
-        {
-            return Err(invalid(format!(
-                "{name}.size: a {} placement has no scale: it comes at its own size",
-                super::params::block_name(block)
-            )));
+        let scaled = match goes {
+            Goes::Block(block) => scenario_edit::layout::block(block).role(scenario_edit::Role::Scale).is_some(),
+            Goes::Plants => true,
+            Goes::Ground => false,
+        };
+        if scale.is_some() && !scaled {
+            return Err(invalid(format!("{name}.size: {} has no scale: it comes at its own size", goes.word())));
         }
         pieces.push(Piece {
             weight: over.opt_f32("weight")?.unwrap_or(1.0),
             radius: match (over.opt_f32("radius")?, &thing) {
                 (Some(r), _) => r,
-                (None, Thing::Here(item)) => app.desk().brush_radius(item),
-                // Its model is not read before it is in the level: the
-                // disc's catalogue knows its size, where there is one.
-                (None, Thing::Foreign(_)) if block.is_none() => 0.0,
-                (None, Thing::Foreign(key)) => catalogue
-                    .and_then(|c| c.get(&format!("tag:{}", key_text(key))))
-                    .map_or(0.0, level_palettes::Entry::footprint),
+                (None, _) if goes == Goes::Plants => 0.0,
+                (None, Thing::Here(item)) => app.thing_radius(item),
+                (None, Thing::Foreign(key)) => app.catalogue_radius(key),
             },
             scale: scale.unwrap_or([1.0; 2]),
         });
@@ -184,42 +161,112 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
 }
 
 /// The thing `v` names: [`item_from`], or a tag only another map holds.
-fn thing_from(app: &App, v: &Value, name: &str, bring: bool) -> Result<Thing, agent_proto::RpcError> {
+fn thing_from(app: &mut App, v: &Value, name: &str, bring: bool) -> Result<Thing, agent_proto::RpcError> {
     let params = P(v);
     let asset = if v.is_object() { params.opt_str("tag")? } else { None };
-    if let Some(id) = asset.filter(|a| a.starts_with("level:")) {
-        let entry = app.palettes.known().and_then(|c| c.get(id));
-        return Err(refused(match (entry, entry.and_then(|e| e.recipe.as_ref())) {
-            (Some(e), Some(r)) => format!(
-                "{} is part of a level's own geometry, so a brush cannot lay it: it is built as the structure {}",
-                e.name, r.key
-            ),
-            (Some(e), None) => format!("{} is a piece of its level's ground, not a loose thing", e.name),
-            (None, _) => format!("no {id} in the palettes"),
-        }));
+    if let Some(id) = asset.filter(|a| is_rock(a)) {
+        return app.rock_item(id).map(Thing::Here).map_err(refused);
     }
-    let Some((key, maps)) = asset.and_then(|a| app.foreign_tag(a)) else {
+    let foreign = asset.filter(|a| app.coming_tag(a).is_none()).and_then(|a| app.foreign_tag(a));
+    let Some((key, maps)) = foreign else {
         return item_from(app, v, name).map(Thing::Here);
     };
     if !bring {
         return Err(refused(format!(
-            "{} is in {}, not in the open level: `bring: true` copies it, with what it needs, into {}",
+            "{} is in {}, not in the open level: `bring: true` brings it in with what it needs, and Save puts it in {}",
             crate::app::tag_tree::leaf(&key.path),
             maps.join(", "),
-            app.patch_package(None)
+            app.level_file.package.clone().unwrap_or_else(|| app.patch_package(None))
         )));
     }
     Ok(Thing::Foreign(key))
 }
 
-/// The block a thing goes in, or none for plants, which go in no block.
-/// REFUSED for a tag no level places.
-fn thing_block(app: &App, thing: &Thing) -> Result<Option<scenario_edit::BlockKind>, agent_proto::RpcError> {
+/// The things of other maps in `things`, each once.
+fn foreign_of(things: &[Thing]) -> Vec<TagKey> {
+    let mut out: Vec<TagKey> = Vec::new();
+    for thing in things {
+        if let Thing::Foreign(key) = thing
+            && !out.contains(key)
+        {
+            out.push(key.clone());
+        }
+    }
+    out
+}
+
+/// The items that lay `things`, those of other maps (`takes`, one for each
+/// of [`foreign_of`]) brought in.
+fn items_in(app: &mut App, things: &[Thing], foreign: &[TagKey], takes: &[Preview]) -> Result<Vec<Item>, String> {
+    let ids = app.bring_in(takes)?;
+    things
+        .iter()
+        .map(|thing| match thing {
+            Thing::Here(item) => Ok(*item),
+            Thing::Foreign(key) => {
+                let at = foreign.iter().position(|k| k == key).ok_or("a thing that was not brought in")?;
+                app.brush_item(ids[at])
+            }
+        })
+        .collect()
+}
+
+/// What a call brings from other maps, for its answer.
+fn brings_json(takes: &[Preview]) -> Value {
+    takes
+        .iter()
+        .map(|t| {
+            json!({
+                "tag": t.patch.tag,
+                "from": t.patch.take.as_ref().map(|take| &take.from),
+                "package": t.package,
+                "adds": t.closure.iter().map(|(_, r)| r.added_count()).sum::<usize>(),
+                "raw_bytes": t.closure.iter().map(|(_, r)| r.raw_bytes()).sum::<u64>(),
+                "ok": t.ok(),
+                "problems": t.problems(),
+            })
+        })
+        .collect()
+}
+
+/// Where a thing goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Goes {
+    Block(scenario_edit::BlockKind),
+    /// Among the level's plants, which are in no block.
+    Plants,
+    /// Into the level's ground, once it is built in.
+    Ground,
+}
+
+impl Goes {
+    /// As an answer names it.
+    fn word(self) -> String {
+        match self {
+            Goes::Block(block) => super::params::block_name(block).to_string(),
+            Goes::Plants => "plants".into(),
+            Goes::Ground => "ground".into(),
+        }
+    }
+}
+
+/// Where `item` goes.
+fn item_goes(app: &App, item: &Item) -> Goes {
+    if app.place_tools.rock_of(item).is_some() {
+        Goes::Ground
+    } else if app.desk().plant_set(item).is_some() {
+        Goes::Plants
+    } else {
+        Goes::Block(item.block)
+    }
+}
+
+/// Where a thing goes. REFUSED for a tag no level places.
+fn thing_goes(app: &App, thing: &Thing) -> Result<Goes, agent_proto::RpcError> {
     match thing {
-        Thing::Here(item) if app.desk().plant_set(item).is_some() => Ok(None),
-        Thing::Here(item) => Ok(Some(item.block)),
-        Thing::Foreign(key) if key.group.0 == *b"DECR" => app.plants_refusal().map_or(Ok(None), |why| Err(refused(why))),
-        Thing::Foreign(key) => app.placing_block(key.group).map(Some).ok_or_else(|| {
+        Thing::Here(item) => Ok(item_goes(app, item)),
+        Thing::Foreign(key) if key.group.0 == *b"DECR" => app.plants_refusal().map_or(Ok(Goes::Plants), |why| Err(refused(why))),
+        Thing::Foreign(key) => app.placing_block(key.group).map(Goes::Block).ok_or_else(|| {
             refused(format!(
                 "{} is not an object a level places: no palette takes a {} tag",
                 crate::app::tag_tree::leaf(&key.path),
@@ -227,11 +274,6 @@ fn thing_block(app: &App, thing: &Thing) -> Result<Option<scenario_edit::BlockKi
             ))
         }),
     }
-}
-
-/// A thing's block, as an answer names it.
-fn block_word(block: Option<scenario_edit::BlockKind>) -> String {
-    block.map_or_else(|| "plants".into(), |b| super::params::block_name(b).to_string())
 }
 
 /// The param `name` as a least and a most.
@@ -293,26 +335,27 @@ pub(super) fn item_from(app: &App, v: &Value, name: &str) -> Result<Item, agent_
         (None, None, true) => Some(0),
         _ => None,
     };
-    Ok(Item { block, palette, like, tag: None })
+    Ok(Item { block, palette, like, ..Item::default() })
 }
 
 /// `item.tag` (`tag:<group>:<path>`, or `<group>:<path>`) as the palette
 /// entry that lists it, or the one placing it adds. REFUSED when no palette
 /// takes the tag's kind, or another block than `item.block` places it.
 fn tag_item(app: &App, i: &P, asset: &str) -> Result<Item, agent_proto::RpcError> {
-    let t = crate::app::interact::asset_tag(&app.tags, asset).map_err(refused)?;
-    let leaf = crate::app::tag_tree::leaf(&t.name).to_owned();
-    if app.session.scenario().is_some_and(|s| s.plant_set(t.id).is_some()) {
+    let id = app.placing_tag(asset).map_err(refused)?;
+    let info = app.session.scenario().and_then(|s| s.tags.get(&id)).ok_or_else(|| refused("no scenario is open"))?;
+    let (group, leaf) = (info.group, crate::app::tag_tree::leaf(info.name.as_deref().unwrap_or(asset)).to_owned());
+    if app.session.scenario().is_some_and(|s| s.plant_set(id).is_some()) {
         if i.has("block") {
             return Err(refused(format!("{leaf} is a decorator set: its plants go in no block")));
         }
-        return app.brush_item(t.id).map_err(refused);
+        return app.brush_item(id).map_err(refused);
     }
-    let Some(slot) = app.palette_slot(t.id) else {
+    let Some(slot) = app.palette_slot(id) else {
         return Err(refused(format!(
             "{leaf} is not an object a level places: no palette takes a {} tag \
              (tag.search's `placeable` keeps the ones it can place)",
-            tags::defs::fourcc_text(t.group)
+            tags::defs::fourcc_text(group)
         )));
     };
     let block = slot.kind;
@@ -327,8 +370,8 @@ fn tag_item(app: &App, i: &P, asset: &str) -> Result<Item, agent_proto::RpcError
     Ok(Item {
         block,
         palette: usize::try_from(slot.index).ok(),
-        like: None,
-        tag: slot.add.map(|_| t.id),
+        tag: slot.add.map(|_| id),
+        ..Item::default()
     })
 }
 
@@ -441,24 +484,17 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
     app.sync_tags();
     // A brush of other maps' things takes their sizes from the catalogue. With
     // none, each takes the room its `radius` says.
-    let _ = app.palettes.catalogue();
+    let _ = app.palettes_now();
     let (things, pieces) = things_of(app, p)?;
-    let blocks = things.iter().map(|t| thing_block(app, t)).collect::<Result<Vec<_>, _>>()?;
+    let goes = things.iter().map(|t| thing_goes(app, t)).collect::<Result<Vec<_>, _>>()?;
     let region = area_of(app, p)?;
     let spec = spec_of(p)?;
-    let mut items = Vec::new();
-    let mut foreign: Vec<TagKey> = Vec::new();
-    for thing in &things {
-        match thing {
-            Thing::Here(item) => items.push(*item),
-            Thing::Foreign(key) if !foreign.contains(key) => foreign.push(key.clone()),
-            Thing::Foreign(_) => {}
-        }
-    }
+    let foreign = foreign_of(&things);
+    let items: Vec<Item> = things.iter().filter_map(|t| if let Thing::Here(item) = t { Some(*item) } else { None }).collect();
     if let Some(why) = items.iter().find_map(|item| app.scatter_item_refusal(item)) {
         return Err(invalid(why));
     }
-    let brush = brush_of(app, p, pieces, &region, blocks.iter().all(Option::is_none))?;
+    let brush = brush_of(app, p, pieces, &region, goes.iter().all(|g| *g == Goes::Plants))?;
     let takes = app.takes_preview(&foreign).map_err(refused)?;
     let made = app.desk().brush_points(&spec, &brush, &region);
     let points: Vec<Value> = made
@@ -468,21 +504,18 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
         .map(|(pt, i)| {
             json!({
                 "position": pt.at, "ypr": degrees(pt.ypr), "scale": pt.scale,
-                "item": i, "block": block_word(blocks[*i]),
+                "item": i, "block": goes[*i].word(),
             })
         })
         .collect();
-    let (mut placed, mut waits) = (None, None);
+    let mut placed = None;
     if !p.bool("preview")? {
         if made.points.is_empty() {
             return Err(refused(made.short().unwrap_or_else(|| "no point fits in the area".into())));
         }
-        if takes.is_empty() {
-            let new = app.brush_commit(&items, &made.points, &made.pieces).map_err(refused)?;
-            placed = Some(new.into_iter().map(|(_, index)| index).collect::<Vec<_>>());
-        } else {
-            waits = Some(app.stroke_wait(&things, &made, &takes).map_err(refused)?);
-        }
+        let all = items_in(app, &things, &foreign, &takes).map_err(refused)?;
+        let new = app.brush_commit(&all, &made.points, &made.pieces).map_err(refused)?;
+        placed = Some(new.into_iter().map(|(_, index)| index).collect::<Vec<_>>());
     }
     // The window's section shows the same scatter, where it can: it has one
     // thing of the open level and no limits.
@@ -502,11 +535,13 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
             Amount::Density(d) => (tool.density, tool.by_density) = (d, true),
         }
     }
-    let one = blocks.first().filter(|first| blocks.iter().all(|b| b == *first));
+    let one = goes.first().filter(|first| goes.iter().all(|b| b == *first));
+    let laid = |what: Goes| made.pieces.iter().filter(|i| goes[**i] == what).count();
     Ok(json!({
-        "block": one.map(|b| block_word(*b)),
+        "block": one.map(|b| b.word()),
         "points": points,
-        "plants": made.pieces.iter().filter(|i| blocks[**i].is_none()).count(),
+        "plants": laid(Goes::Plants),
+        "rocks": laid(Goes::Ground),
         "wanted": made.wanted,
         "no_ground": made.no_ground,
         "crowded": made.crowded,
@@ -519,16 +554,7 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
         "seed": spec.seed,
         "reroll": scatter::reroll(spec.seed),
         "placed": placed,
-        "brings": takes.iter().map(|t| json!({
-            "tag": t.patch.tag,
-            "from": t.patch.take.as_ref().map(|take| &take.from),
-            "package": t.package,
-            "adds": t.closure.iter().map(|(_, r)| r.added_count()).sum::<usize>(),
-            "raw_bytes": t.closure.iter().map(|(_, r)| r.raw_bytes()).sum::<u64>(),
-            "ok": t.ok(),
-            "problems": t.problems(),
-        })).collect::<Vec<_>>(),
-        "waiting": waits.map(|w| json!({"id": w.id, "map": w.map, "package": w.package, "changes": w.changes})),
+        "brings": brings_json(&takes),
     }))
 }
 
@@ -537,19 +563,16 @@ fn brush_call(app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
     app.sync_tags();
     let mut brush = app.place_tools.scatter.brush.clone();
-    let mut alone = None;
+    let (mut alone, mut takes) = (None, Vec::new());
     if p.has("item") || p.has("items") {
+        let _ = app.palettes_now();
         let (things, pieces) = things_of(app, p)?;
-        let items = things
-            .iter()
-            .map(|thing| match thing {
-                Thing::Here(item) => Ok(*item),
-                Thing::Foreign(key) => Err(refused(format!(
-                    "{} is in another map: a brush in hand lays what the open level holds (place.scatter brings it)",
-                    crate::app::tag_tree::leaf(&key.path)
-                ))),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        for thing in &things {
+            thing_goes(app, thing)?;
+        }
+        let foreign = foreign_of(&things);
+        takes = app.takes_preview(&foreign).map_err(refused)?;
+        let items = items_in(app, &things, &foreign, &takes).map_err(refused)?;
         if let Some(why) = items.iter().find_map(|item| app.scatter_item_refusal(item)) {
             return Err(invalid(why));
         }
@@ -597,7 +620,7 @@ fn brush_call(app: &mut App, p: &P) -> Reply {
         .flatten()
         .map(|(item, piece)| {
             json!({
-                "block": block_word(app.desk().plant_set(item).is_none().then_some(item.block)),
+                "block": item_goes(app, item).word(),
                 "palette": item.palette,
                 "like": item.like,
                 "weight": piece.weight,
@@ -613,7 +636,33 @@ fn brush_call(app: &mut App, p: &P) -> Reply {
         "slope": tool.brush.slope,
         "height": tool.brush.height,
         "lays": lays,
+        "brings": brings_json(&takes),
         "problem": made.err(),
+    }))
+}
+
+/// `place.rocks`.
+fn rocks_call(app: &mut App, p: &P) -> Reply {
+    super::scenario::open(app)?;
+    let (build, clear) = (p.bool("build")?, p.bool("clear")?);
+    if build && clear {
+        return Err(invalid("give build or clear, not both"));
+    }
+    let taken = if clear { app.place_tools.rocks.clear() } else { 0 };
+    let mut built = Value::Null;
+    if build {
+        app.rocks_build().map_err(refused)?;
+        app.wait_saves();
+        app.poll_rocks().map_err(refused)?;
+        built = super::structure::built(app)?;
+    }
+    let marks = app.place_tools.rocks.marks();
+    Ok(json!({
+        "waiting": marks.map(|(at, radius)| json!({"at": at, "radius": radius})).collect::<Vec<_>>(),
+        "building": app.place_tools.rocks.building(),
+        "taken": taken,
+        "built": built,
+        "refusal": app.rocks_refusal(),
     }))
 }
 
@@ -636,62 +685,6 @@ fn unplant_call(app: &mut App, p: &P) -> Reply {
     let set = p.opt_str("tag")?.map(|t| t.strip_prefix("tag:").unwrap_or(t).replace('/', "\\"));
     let taken = app.plants_take(&area, set.as_deref()).map_err(invalid)?;
     Ok(json!({"taken": taken, "left": app.session.plants().map_or(0, ::content::plants_doc::Plants::count)}))
-}
-
-/// `place.waiting`.
-fn waiting_call(app: &mut App) -> Reply {
-    super::scenario::open(app)?;
-    app.sync_tags();
-    let rows: Vec<Value> = app
-        .waiting()
-        .into_iter()
-        .map(|w| {
-            let lacks: Vec<&String> =
-                w.tags.iter().filter(|t| crate::app::interact::asset_tag(&app.tags, t).is_err()).collect();
-            json!({
-                "id": w.id,
-                "map": w.map,
-                "package": w.package,
-                "changes": w.changes,
-                "tags": w.tags,
-                "brought": w.brought,
-                "points": w.points.iter().map(|p| json!({
-                    "position": p.at, "ypr": degrees(p.ypr), "scale": p.scale, "item": p.tag,
-                })).collect::<Vec<_>>(),
-                "ready": lacks.is_empty(),
-                "lacks": lacks,
-            })
-        })
-        .collect();
-    Ok(json!({"waiting": rows}))
-}
-
-/// `place.settle`.
-fn settle_call(app: &mut App, p: &P) -> Reply {
-    super::scenario::open(app)?;
-    let settled = app.settle(p.opt_str("id")?).map_err(refused)?;
-    let rows: Vec<Value> = settled
-        .into_iter()
-        .map(|(id, placed)| match placed {
-            Ok(entries) => json!({
-                "id": id,
-                "placed": entries.iter().map(|(block, index)| json!({
-                    "block": super::params::block_name(*block), "index": index,
-                })).collect::<Vec<_>>(),
-                "why": null,
-            }),
-            Err(why) => json!({"id": id, "placed": null, "why": why}),
-        })
-        .collect();
-    Ok(json!({"settled": rows, "waiting": app.waiting().len()}))
-}
-
-/// `place.unbring`.
-fn unbring_call(app: &mut App, p: &P) -> Reply {
-    super::scenario::open(app)?;
-    let gone = app.unbring(p.str("id")?).map_err(refused)?;
-    let kept = !gone.changes.is_empty() && app.waiting().iter().any(|w| gone.changes.iter().all(|c| w.changes.contains(c)));
-    Ok(json!({"id": gone.id, "package": gone.package, "kept_for_another": kept, "waiting": app.waiting().len()}))
 }
 
 fn launch_json(info: &LauncherInfo, plan: &LauncherPlan) -> Value {

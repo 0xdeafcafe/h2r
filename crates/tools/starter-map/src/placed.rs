@@ -20,12 +20,16 @@ use structure_import::{Options, Scene};
 use structure_pack::along::{CHANNEL, FLAG_TYPE, GROUPS};
 use structure_pack::pack::{FOLDER, INDEX, file_of, picture_of};
 use structure_pack::placed::{Brought, FILE};
-use structure_pack::{Field, Index, Packed, Stand, Thing, ThingKind};
+use structure_pack::{Field, Index, Packed, Placed, Stand, Thing, ThingKind};
 
 use crate::{Error, Result};
 
+pub use structure_pack::Sketch;
 pub use structure_pack::pack::Row;
 pub use structure_pack::placed::{Add, Change, Move, Placements};
+
+/// The file beside [`FILE`] with what is not built yet.
+const WAITING: &str = "placing.toml";
 
 /// What stands in a map and what of it did not come, for `report.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -95,6 +99,10 @@ impl Pack {
                 "the pack has no structure {key}; `h2 structures pack` builds it from your disc"
             )));
         }
+        self.file(key)
+    }
+
+    fn file(&self, key: &str) -> Result<Packed> {
         let at = self.dir.join(file_of(key));
         let file = hostfs::read(&at).map_err(|e| unread(&at, e))?;
         let words = disc_mark::open(&file).map_err(|e| unread(&at, e))?;
@@ -107,6 +115,32 @@ impl Pack {
         let bytes = hostfs::read(&at).map_err(|e| unread(&at, e))?;
         structure_import::picture::decode(&bytes, file).map_err(|e| unread(&at, e))
     }
+}
+
+/// Where the geometry of the player's own buildings is, in the data
+/// directory: made of the disc's structures, so it is in no package.
+pub const BUILDINGS: &str = "studio/buildings";
+
+/// The folder of the player's own buildings, as a pack that lists nothing.
+fn buildings(data_root: &Path) -> Pack {
+    Pack {
+        dir: data_root.join(BUILDINGS),
+        index: Index::default(),
+    }
+}
+
+/// Whether the geometry of building `key` is there.
+pub fn has_building(data_root: &Path, key: &str) -> bool {
+    data_root.join(BUILDINGS).join(file_of(key)).is_file()
+}
+
+/// Keeps a building's geometry, sealed as made from the player's disc, so
+/// that a map can be built with it.
+pub fn keep_building(data_root: &Path, packed: &Packed) -> Result<()> {
+    let key = &packed.summary.recipe.key;
+    let at = data_root.join(BUILDINGS).join(file_of(key));
+    content::store::write_atomic(&at, &disc_mark::seal(&packed.encode()))
+        .map_err(|e| unread(&at, e))
 }
 
 /// Where the map `name` of a package keeps its placed structures.
@@ -136,6 +170,38 @@ pub(crate) fn keep_placed(package_dir: &Path, name: &str, placed: &Placements) -
     content::store::write_atomic(&at, placed.to_toml().as_bytes()).map_err(|e| unread(&at, e))
 }
 
+/// Where the structures wait that are to stand in map `name` of a package
+/// and are not built into it yet.
+fn waiting_in(package_dir: &Path, name: &str) -> PathBuf {
+    package_dir.join("sources").join(name).join(WAITING)
+}
+
+/// The structures map `name` is to have, when it is not built with them yet.
+pub fn load_waiting(package_dir: &Path, name: &str) -> Result<Option<Placements>> {
+    let at = waiting_in(package_dir, name);
+    match hostfs::read_to_string(&at) {
+        Ok(text) => Placements::parse(&text)
+            .map(Some)
+            .map_err(|e| unread(&at, e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(unread(&at, e)),
+    }
+}
+
+/// Keeps `placed` for the next build of map `name`, or takes away what was
+/// kept. Like the map's own list it is words and numbers only.
+pub fn keep_waiting(package_dir: &Path, name: &str, placed: Option<&Placements>) -> Result<()> {
+    let at = waiting_in(package_dir, name);
+    match placed {
+        Some(placed) => content::store::write_atomic(&at, placed.to_toml().as_bytes())
+            .map_err(|e| unread(&at, e)),
+        None => match hostfs::remove_file(&at) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(unread(&at, e)),
+            _ => Ok(()),
+        },
+    }
+}
+
 /// Whether the player's pack has every structure of `placed`, cut as the map
 /// has it, so that a build can say so before it begins.
 pub fn in_the_pack(data_root: &Path, placed: &Placements) -> Result<()> {
@@ -149,12 +215,26 @@ pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Pack
     if placed.placed.is_empty() {
         return Ok(Vec::new());
     }
-    let pack = Pack::open(data_root)?;
+    let mut pack = None;
     let mut read: BTreeMap<&str, Packed> = BTreeMap::new();
     for p in &placed.placed {
         if read.contains_key(p.key.as_str()) {
             continue;
         }
+        if let Some(b) = placed.building(&p.key) {
+            if !has_building(data_root, &b.key) {
+                return Err(Error::Structure(format!(
+                    "{} is not in this machine's buildings: open {} with the Building tool and place it again as number {}",
+                    b.name, b.file, p.id
+                )));
+            }
+            read.insert(&p.key, buildings(data_root).file(&b.key)?);
+            continue;
+        }
+        let pack = match &mut pack {
+            Some(pack) => pack,
+            none => none.insert(Pack::open(data_root)?),
+        };
         let packed = pack.read(&p.key)?;
         let recipe = placed.recipes.iter().find(|r| r.key == p.key);
         if !recipe.is_some_and(|r| r.cuts_as(&packed.summary.recipe)) {
@@ -180,20 +260,26 @@ pub(crate) fn stand_in(
     placed: &Placements,
     structures: &[Packed],
 ) -> Result<Scene> {
-    let pack = Pack::open(data_root)?;
-    let mut pictures = BTreeMap::new();
-    for file in structures
-        .iter()
-        .flat_map(|s| &s.materials)
-        .filter_map(|m| m.picture.as_ref())
-    {
-        if !pictures.contains_key(file) {
-            pictures.insert(file.clone(), pack.picture(file)?);
+    let own = buildings(data_root);
+    // Of the pack's structures, and of the player's own buildings.
+    let mut pictures = [BTreeMap::new(), BTreeMap::new()];
+    let is_own = |p: &structure_pack::Placed| placed.building(&p.key).is_some();
+    let of_pack = placed.placed.iter().any(|p| !is_own(p));
+    let pack = of_pack.then(|| Pack::open(data_root)).transpose()?;
+    for (p, s) in placed.placed.iter().zip(structures) {
+        let from = if is_own(p) { Some(&own) } else { pack.as_ref() };
+        let Some(from) = from else { continue };
+        let read = &mut pictures[usize::from(is_own(p))];
+        for file in s.materials.iter().filter_map(|m| m.picture.as_ref()) {
+            if !read.contains_key(file) {
+                read.insert(file.clone(), from.picture(file)?);
+            }
         }
     }
     let mut out = base;
     for (p, packed) in placed.placed.iter().zip(structures) {
-        let scene = scene_of(packed, &p.stand(), &|file| pictures.get(file).cloned());
+        let read = &pictures[usize::from(is_own(p))];
+        let scene = scene_of(packed, &p.stand(), &|file| read.get(file).cloned());
         out =
             join(&out, options, &scene).map_err(|e| Error::Structure(format!("{}: {e}", p.key)))?;
     }
@@ -306,10 +392,12 @@ pub(crate) fn bring(
     structures: &[Packed],
     report: &mut Report,
 ) -> Result<()> {
+    // A number can be given again once the last structure is taken away.
+    let same = |p: &Placed, q: &Placed| (p.id, &p.key) == (q.id, &q.key);
     for gone in had
         .placed
         .iter()
-        .filter(|p| placed.placed.iter().all(|q| q.id != p.id))
+        .filter(|p| !placed.placed.iter().any(|q| same(p, q)))
     {
         for thing in &gone.things {
             let block = block_of(thing.kind);
@@ -325,7 +413,7 @@ pub(crate) fn bring(
     }
     for (p, packed) in placed.placed.iter_mut().zip(structures) {
         let stand = p.stand();
-        let Some(before) = had.placed.iter().find(|q| q.id == p.id) else {
+        let Some(before) = had.placed.iter().find(|q| same(p, q)) else {
             p.things = add(session, packed, &stand, report)?;
             continue;
         };

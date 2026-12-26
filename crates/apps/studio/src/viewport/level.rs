@@ -270,15 +270,15 @@ fn objects_load(
     let defaults = session.object_defaults;
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     Ok(move || {
-        let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
-        let tags = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+        let open = || source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string());
+        let tags = tags::object::Context::read(&mut open()?).map_err(|e| e.to_string())?;
         let mut definitions = std::collections::HashMap::new();
         for object in objects {
             definitions.entry(object).or_insert_with(|| scenario_edit::object_collision::resolve(&tags, object).ok().map(|(d, _)| d));
         }
         let wanted: Vec<map::TagId> = definitions.values().flatten().copied().collect();
-        let files = scenario_edit::scene::resource_files(&source);
-        let objects = HostObjects::load(map, files, palettes, formats, &wanted, &device, &queue, SEAMS)?;
+        let again = || -> Result<_, String> { Ok((open()?, scenario_edit::scene::resource_files(&source))) };
+        let objects = HostObjects::load_ahead(&again, palettes, formats, &wanted, &device, &queue, SEAMS)?;
         Ok(ObjectsLayer {
             objects,
             definitions,

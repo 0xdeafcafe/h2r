@@ -2,8 +2,9 @@
 //! what the tag looks or sounds like. A model is turned in the pane, in the
 //! variant and the parts picked for it, and lists the materials it wears; a
 //! sound plays; a picture, a shader and an effect show what they draw.
-//! **Show in the game** sends the tag to the running game. A kind with
-//! nothing to show has no Preview pane.
+//! **Drive**, **Fire** and **Damage** try it in the running game
+//! ([`super::try_it`]), and **Show in the game** sends the tag there. A kind
+//! with nothing to show has no Preview pane.
 
 use dear_imgui_rs::Ui;
 use map::{FourCC, TagId};
@@ -13,6 +14,7 @@ use crate::app::model_view::{Setup, SetupEdit};
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App, Doc, tag_tree};
 use crate::fields::model_view;
+use crate::play::try_it::Kind;
 use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
@@ -58,13 +60,27 @@ pub(super) fn has(group: FourCC) -> bool {
     shows(group).is_some()
 }
 
-/// The pane's tabs for what it shows.
-fn tabs_of(shows: Shows) -> &'static [(&'static str, &'static str)] {
-    match shows {
-        Shows::Model => &[("Look", "Turns it round: a drag or the arrows, and the wheel goes nearer"), ("Materials", "What its parts wear")],
-        Shows::Sound { .. } => &[("Play", "Plays it")],
-        Shows::Picture | Shows::Effect | Shows::Texture => &[("Look", "What it draws")],
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tab {
+    /// What it looks or sounds like.
+    Look,
+    Materials,
+    Try(Kind),
+}
+
+/// The pane's tabs for what it shows of a tag of `group`.
+fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str))> {
+    let look = match shows {
+        Shows::Model => ("Look", "Turns it round: a drag or the arrows, and the wheel goes nearer"),
+        Shows::Sound { .. } => ("Play", "Plays it"),
+        Shows::Picture | Shows::Effect | Shows::Texture => ("Look", "What it draws"),
+    };
+    let mut out = vec![(Tab::Look, look)];
+    if shows == Shows::Model {
+        out.push((Tab::Materials, ("Materials", "What its parts wear")));
     }
+    out.extend(Kind::of(group).iter().map(|kind| (Tab::Try(*kind), super::try_it::tab(*kind))));
+    out
 }
 
 /// The pane's own state.
@@ -104,23 +120,33 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
         *st = Preview { of: Some(t.id), ..Preview::default() };
     }
     let key = TagKey::new(t.group, t.name.clone());
-    let tabs = tabs_of(what);
+    let tabs = tabs_of(what, t.group);
+    let words: Vec<_> = tabs.iter().map(|(_, words)| *words).collect();
     st.tab = st.tab.min(tabs.len() - 1);
     let tools_w = tools(cx, t.id, what, [x + w - space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
     ui.with_clip_rect([x, y], [x + w - tools_w, y + size::PANE_TOOLS], true, || {
-        if let Some(n) = tabs::strip_tabs(ui, "tag-preview-tab", tabs, st.tab) {
+        if let Some(n) = tabs::strip_tabs(ui, "tag-preview-tab", &words, st.tab) {
             st.tab = n;
+            if what == Shows::Model {
+                // What Damage did to the model is not how it looks.
+                cx.app.model_view.state_for(t.id).show_damage = tabs[n].0 == Tab::Try(Kind::Damage);
+            }
         }
     });
+    let tab = tabs[st.tab].0;
     end_at(ui, [x, y + size::PANE_TOOLS]);
     let room = [w, (h - size::PANE_TOOLS).max(1.0)];
     let name = tag_tree::leaf(&t.name).to_owned();
     if !st.loaded(ui, &key, &name, room) {
         return;
     }
+    if let Tab::Try(kind) = tab {
+        super::try_it::draw(cx, kind, t.id, room);
+        return;
+    }
     match what {
-        Shows::Model if st.tab == 1 => materials(cx, st, t.id, room),
+        Shows::Model if tab == Tab::Materials => materials(cx, st, t.id, room),
         Shows::Model => model(cx, t.id, room),
         Shows::Sound { looping } => sound(cx, t.id, looping, room),
         Shows::Picture => picture(cx, &key, room),
@@ -237,7 +263,7 @@ fn setup_row(ui: &Ui, app: &mut App, id: TagId, setup: &Setup, w: f32) -> f32 {
     size::PANE_TOOLS
 }
 
-fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
+pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     let ui = cx.ui;
     cx.app.model_view.state_for(id);
     let setup = match cx.app.model_setup(id) {
@@ -359,8 +385,12 @@ mod tests {
 
     #[test]
     fn a_kind_has_the_tabs_of_what_it_shows() {
-        let words = |group: &[u8; 4]| shows(FourCC(*group)).map(|s| tabs_of(s).iter().map(|(w, _)| *w).collect::<Vec<_>>());
-        assert_eq!(words(b"vehi"), Some(vec!["Look", "Materials"]));
+        let words = |group: &[u8; 4]| shows(FourCC(*group)).map(|s| tabs_of(s, FourCC(*group)).iter().map(|(_, (w, _))| *w).collect::<Vec<_>>());
+        assert_eq!(words(b"vehi"), Some(vec!["Look", "Materials", "Drive", "Damage"]));
+        assert_eq!(words(b"weap"), Some(vec!["Look", "Materials", "Fire"]));
+        assert_eq!(words(b"hlmt"), Some(vec!["Look", "Materials", "Damage"]));
+        assert_eq!(words(b"effe"), Some(vec!["Look", "Fire"]));
+        assert_eq!(words(b"scen"), Some(vec!["Look", "Materials"]));
         assert_eq!(words(b"bitm"), Some(vec!["Look"]));
         assert_eq!(words(b"snd!"), Some(vec!["Play"]));
         assert_eq!(words(b"shad"), Some(vec!["Look"]));

@@ -214,7 +214,13 @@ impl App {
     pub fn play_copy_made(&mut self) {
         let play = &mut self.lighting_tool.in_play;
         play.copied = Some(play.rev);
-        let n = self.session.scenario().map_or(0, |s| s.left_out_of_play().len());
+        // Another map's things go in after the copy is written
+        // (`place_bring::play`), which says so when they cannot.
+        let brought = self.brought_placed();
+        let n = self.session.scenario().map_or(0, |s| {
+            let rows = s.left_out_of_play();
+            rows.into_iter().filter(|&(kind, i)| s.object_tag(kind, i).is_none_or(|t| !brought.contains(&t.id))).count()
+        });
         if n == 0 {
             return;
         }

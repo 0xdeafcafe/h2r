@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use building_kit::{Face, Part, Structure};
 use serde::Serialize;
-use structure_pack::{Matter, Words, matter};
+use structure_pack::{Matter, Words, is_street, matter};
 
 type Vec3 = [f32; 3];
 
@@ -106,7 +106,11 @@ pub fn loose(structure: &Structure, stands: &[Stands], words: &Words) -> Vec<Loo
     let made: Vec<Matter> = structure
         .materials
         .iter()
-        .map(|m| matter(m, words))
+        .map(|m| match matter(m, words) {
+            // A length of street is no rock.
+            Matter::Ground if is_street(&m.name) => Matter::Built,
+            is => is,
+        })
         .collect();
     let mut objects: BTreeMap<u32, Sum> = BTreeMap::new();
     for face in &structure.faces {
@@ -310,6 +314,12 @@ pub(crate) mod tests {
 
     pub(crate) fn rock(size: Vec3, object: u32) -> Vec<Face> {
         block([4.0, 5.0, 6.0], size, NO_FLOOR, 0, object)
+    }
+
+    #[test]
+    fn a_lump_of_street_is_no_rock() {
+        let s = structure("one", &[r"base\street_straight"], rock([2.0, 1.0, 1.5], 3));
+        assert_eq!(loose(&s, &[], &Words::default()), []);
     }
 
     #[test]

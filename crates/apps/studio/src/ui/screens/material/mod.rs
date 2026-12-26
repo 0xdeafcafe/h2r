@@ -14,19 +14,19 @@ mod words;
 
 use std::collections::BTreeMap;
 
-use dear_imgui_rs::Ui;
-use map::{FourCC, TagId};
+use map::TagId;
 use shader_edit::graph::{Clip, Kind, Op, Template};
 
 use self::disc::Disc;
 use self::preview::Preview;
 use self::sheet::Sheet;
+use super::parts::{on_glass, open_tag};
 use super::tag;
 use crate::app::frame;
 use crate::app::material::MaterialAction;
 use crate::app::shader::SHAD;
 use crate::app::shell::Page;
-use crate::app::{Action, App, Doc, NavAction, tag_api};
+use crate::app::{Action, App, Doc};
 use crate::fields;
 use crate::fields::shader::CodeUi;
 use crate::theme;
@@ -34,10 +34,10 @@ use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::icon::{self, Icon};
+use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{mid, still, text};
+use crate::ui::kit::touch::{mid, text};
 use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -47,8 +47,6 @@ const STARTS_W: f32 = 128.0;
 const REACH_W: f32 = 180.0;
 /// Under this the words before the lists go.
 const NARROW: f32 = 760.0;
-/// The room at each end of words on glass.
-const GLASS_IN: f32 = space::EDGE;
 
 /// What is in front.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,41 +70,12 @@ fn front(app: &App, page: Page) -> Option<Front> {
     its_own.then(|| tag::entry(app).map_or(Front::Missing, |t| Front::Disc(t.id)))
 }
 
-/// Opens the tag of `group` at `path` in a tab, or says it is not here.
-fn open_tag(app: &mut App, group: FourCC, path: &str, actions: &mut Vec<Action>) {
-    match tag_api::find_tag(app.shown_tags(), &format!("{group}:{path}")) {
-        Some(tag) => actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None })),
-        None => app.error(format!("{path} is not in this level")),
-    }
-}
-
 /// A part of the old panels in a pane, with the room round it they expect.
 fn inset(cx: &mut Cx<'_, '_>, id: &str, draw: impl FnOnce(&mut Cx<'_, '_>)) {
     let ui = cx.ui;
     let room = cx.room;
     let _dense = theme::density(ui, theme::Density::Compact);
     theme::inset_pane(ui, &format!("##material-{id}"), room, || draw(cx));
-}
-
-/// Words over the sheet, on glass with their corner at `at`.
-fn on_glass(ui: &Ui, id: &str, at: [f32; 2], level: Option<Level>, parts: &[(&str, [f32; 4])]) {
-    let gaps = 2.0 * space::WORD * parts.len().saturating_sub(1) as f32;
-    let lead = if level.is_some() { size::ICON + space::ICON } else { 0.0 };
-    let wide = parts.iter().map(|(w, _)| ui.calc_text_size(w)[0].ceil()).sum::<f32>() + gaps + lead + 2.0 * GLASS_IN;
-    ui.set_cursor_screen_pos(at);
-    still(ui, &format!("##{id}"), [wide, size::TOOL], || {
-        bar::glass(ui, [wide, size::TOOL]);
-        let [mut x, y] = ui.cursor_screen_pos();
-        x += GLASS_IN;
-        if let Some(level) = level {
-            icon::draw(ui, level.icon(), [x, mid(y, size::TOOL, size::ICON)]);
-            x += lead;
-        }
-        let dl = theme::paint();
-        for (words, ink) in parts {
-            x += text(ui, &dl, x, y, size::TOOL, wide, *ink, words).ceil() + 2.0 * space::WORD;
-        }
-    });
 }
 
 pub(in crate::ui) struct Material {
@@ -536,8 +505,7 @@ mod tests {
         assert!(rows > 0, "the pane is in front at the foot");
         let last = h.scene.items.iter().rfind(|i| i.label.starts_with("Nothing uses")).expect("its row").label.clone();
         let own = last.rsplit_once("###").unwrap().1.to_owned();
-        let ([_, y0, x1, y1], _) = h.scene.find(&format!("pane-material-problems>###{own}")).unwrap();
-        click(&mut h, &mut app, &format!("{},{}", x1 - 20.0, (y0 + y1) * 0.5));
+        click(&mut h, &mut app, &format!("###{own}-fix"));
         assert_eq!(app.shader_graphs.get(id).unwrap().doc.graph().nodes.len(), count - 1);
     }
 }
