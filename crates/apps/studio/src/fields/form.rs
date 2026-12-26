@@ -138,6 +138,34 @@ impl Shown {
         self.open.retain(|_, s| !s.is_empty());
     }
 
+    /// Follow a new order of the list at `path` (`order`, the old indices):
+    /// the element it shows stays shown, and what was open in each element,
+    /// picked in it or typed goes with it.
+    pub fn reordered(&mut self, tag: TagId, path: &str, order: &[u32]) {
+        let to = |i: u32| order.iter().position(|&from| from == i).map(|p| p as u32);
+        let went = |p: &str| -> Option<String> {
+            let (i, rest) = p.strip_prefix(path)?.strip_prefix('[')?.split_once(']')?;
+            Some(format!("{path}[{}]{rest}", to(i.parse().ok()?)?))
+        };
+        for by_tag in [&mut self.open, &mut self.decided] {
+            if let Some(s) = by_tag.get_mut(&tag.0) {
+                *s = std::mem::take(s).into_iter().map(|p| went(&p).unwrap_or(p)).collect();
+            }
+        }
+        if let Some(m) = self.element.get_mut(&tag.0) {
+            *m = std::mem::take(m).into_iter().map(|(p, i)| (went(&p).unwrap_or(p), i)).collect();
+        }
+        let key = |(t, p): (u32, String)| if t == tag.0 { (t, went(&p).unwrap_or(p)) } else { (t, p) };
+        self.move_to = std::mem::take(&mut self.move_to).into_iter().map(|(k, v)| (key(k), v)).collect();
+        self.table = std::mem::take(&mut self.table).into_iter().map(|(k, v)| (key(k), v)).collect();
+        if let Some(v) = self.table.get_mut(&(tag.0, path.to_owned())) {
+            v.compare = v.compare.and_then(&to);
+        }
+        if let Some(i) = to(self.element(tag, path)) {
+            self.set_element(tag, path, i);
+        }
+    }
+
     /// Follow a block command on the list at `path`, which had `n`
     /// elements and showed `shown`: a new element is the one shown, with
     /// the bar open; a deletion keeps the place (the element that moved
@@ -422,6 +450,27 @@ mod tests {
 
     fn tag() -> TagId {
         TagId(7)
+    }
+
+    /// A new order takes the shown element, and what is open in each, to
+    /// where the elements went.
+    #[test]
+    fn a_new_order_keeps_the_element_shown() {
+        let mut shown = Shown::default();
+        shown.set_element(tag(), "modes", 1);
+        shown.set_open(tag(), "modes[1].classes", true);
+        shown.set_element(tag(), "modes[1].classes", 4);
+        shown.set_open(tag(), "sounds", true);
+        // 0 a, 1 b, 2 c become c, a, b.
+        shown.reordered(tag(), "modes", &[2, 0, 1]);
+        assert_eq!(shown.element(tag(), "modes"), 2);
+        assert!(shown.is_open(tag(), "modes[2].classes") && !shown.is_open(tag(), "modes[1].classes"));
+        assert_eq!(shown.element(tag(), "modes[2].classes"), 4);
+        assert!(shown.is_open(tag(), "sounds"), "another list stays");
+        // The first element is shown without being kept: it is followed too.
+        let mut first = Shown::default();
+        first.reordered(tag(), "modes", &[2, 0, 1]);
+        assert_eq!(first.element(tag(), "modes"), 1);
     }
 
     #[test]

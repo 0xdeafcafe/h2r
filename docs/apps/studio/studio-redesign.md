@@ -1481,7 +1481,10 @@ The source names the graph path, clip name, frame count and nodes.
 `{op: add, mode, class, weapon_type?, action, kind?}`. A channel names
 its `node` index and `channel` (rotation, translation or scale). Each
 key has a `frame`, `value` and optional `interp` and `tangent`.
-Values and tangents use the same coordinates as `anim.read`.
+Values and tangents use the same coordinates as `anim.read`. An optional
+`layers` list holds the clips laid over the channels
+([animation-documents.md](../../tools/anim-edit/animation-documents.md#clips)),
+and the bake plays them.
 
 - **Replace** keeps the existing clip's index, kind, links, checksums
   and events. The builder allocates new raw bytes and changes the
@@ -1521,6 +1524,7 @@ checked on a running game.
 | `anim.pose {tag, animation, frame?, model?, out?}` or `anim.pose {doc, frame?, base?, model?, out?}` | sample a source clip or document, with a model render when available |
 | `anim.read {tag, animation, tolerance?, keys?}` or `anim.read {doc, keys?}` | the source reduction and its document ID, or the document's current keys |
 | `anim.key {doc, node, channel, frame, value?, interp?, remove?}` | set or remove a key |
+| `anim.clip.edit {doc, edits, model?}`, `anim.clip.layers {doc, op?, ...}` | change a whole clip's time, loop, sides or feet, and the clips laid over it |
 | `anim.new {tag, name, frames}`, `anim.duplicate {tag, animation, name}` or `anim.duplicate {doc, name}` | create a new animation document |
 | `anim.save {doc, package?, mode?, class?, weapon_type?, action?}` | save a map-scoped `.anim.yaml` item in the edit target or a specified local package |
 | `anim.check {doc, model?}` | per-node codec quantisation and loop seam, and feet under the model-space ground plane |
