@@ -70,6 +70,8 @@ superbounce = { path = "../../live/superbounce" }
 pathfind = { path = "../../formats/pathfind" }
 # `h2 building` and its picture sheets (docs/apps/studio/building-tool.md).
 building-kit = { path = "../../tools/building-kit" }
+# `h2 building make`.
+building-chunks = { path = "../../tools/building-chunks" }
 # The levels those, `h2 structures` and `h2 palettes` read off the disc.
 level-read = { path = "../../tools/level-read" }
 # `h2 structures` (docs/apps/studio/structure-pack.md).
