@@ -50,6 +50,8 @@ pub(crate) mod ink {
     pub(crate) const PICTURE: [f32; 4] = [0.243, 0.42, 0.604, 1.0];
     pub(crate) const THING: [f32; 4] = [0.42, 0.361, 0.604, 1.0];
     pub(crate) const EVENT: [f32; 4] = [0.518, 0.318, 0.216, 1.0];
+    pub(crate) const PERSON: [f32; 4] = [0.29, 0.478, 0.275, 1.0];
+    pub(crate) const TITLE: [f32; 4] = [0.42, 0.42, 0.451, 1.0];
 }
 
 /// What a node's line carries, by the colour of its dots.
