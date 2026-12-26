@@ -6,13 +6,13 @@
 //! one nothing speaks for is left unsorted.
 
 use building_kit::Material;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use structure_pack::{Matter, Words, matter};
 
 use crate::evidence::{Evidence, Kind, Team};
 use crate::maker::{Look, lower, maker, says};
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Palette {
     Rocks,
@@ -89,7 +89,7 @@ impl Palette {
 }
 
 /// Why a thing is in no palette though it could be placed.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Aside {
     /// What something breaks into.
@@ -128,7 +128,7 @@ impl Aside {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     Palette(Palette),

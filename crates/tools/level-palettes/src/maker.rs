@@ -1,10 +1,10 @@
 //! Who made a thing, from the words in a tag path: a material's, or the
 //! thing's own.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use structure_pack::Style;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Look {
     Nature,

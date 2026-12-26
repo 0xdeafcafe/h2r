@@ -19,5 +19,8 @@ serde.workspace = true
 # What a material is made of (`structure_pack::matter`).
 structure-pack = { path = "../structure-pack" }
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

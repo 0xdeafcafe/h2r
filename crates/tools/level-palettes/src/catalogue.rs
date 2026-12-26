@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use structure_pack::recipe::{Kind as Build, Leave, LevelRow, State};
 use structure_pack::{Recipe, Style};
 
@@ -14,7 +14,7 @@ use crate::names::plain_path;
 use crate::sort::{Aside, Palette, Place, sort};
 
 /// Where an object of a level's own geometry stands.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Spot {
     pub level: String,
     /// Which of the level's structures.
@@ -28,7 +28,7 @@ pub struct Spot {
 }
 
 /// Where a thing is read from, which is what placing it takes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
     Tag {
@@ -39,7 +39,7 @@ pub enum Source {
     Level(Vec<Spot>),
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub name: String,
     pub kind: Kind,
@@ -70,7 +70,7 @@ pub struct Entry {
     pub recipe: Option<Recipe>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Catalogue {
     /// By place, then kind, then name.
     pub entries: Vec<Entry>,
@@ -332,12 +332,17 @@ pub(crate) mod tests {
         vec![row("one"), row("two")]
     }
 
-    fn tag(kind: Kind, group: &str, path: &str, map: &str, material: &str) -> Evidence {
+    pub(crate) fn tag(kind: Kind, group: &str, path: &str, map: &str, material: &str) -> Evidence {
         Evidence {
             model: true,
             materials: vec![material.into()],
             ..Evidence::new(kind, group, path, map)
         }
+    }
+
+    /// A catalogue of `tags` alone.
+    pub(crate) fn build(tags: Vec<Evidence>) -> Catalogue {
+        Catalogue::build(tags, Vec::new(), &levels(), &last)
     }
 
     pub(crate) fn catalogue() -> Catalogue {
@@ -446,6 +451,14 @@ pub(crate) mod tests {
         // Not what a tag places, nor a piece of hillside.
         assert!(c.aside(Aside::Ground).all(|e| e.recipe.is_none()));
         assert!(c.palette(Palette::Plants).all(|e| e.recipe.is_none()));
+    }
+
+    #[test]
+    fn the_written_catalogue_reads_back() {
+        let c = catalogue();
+        let text = serde_json::to_string(&c).expect("it writes");
+        let read: Catalogue = serde_json::from_str(&text).expect("it reads");
+        assert_eq!(read, c);
     }
 
     #[test]

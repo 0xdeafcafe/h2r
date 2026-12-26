@@ -1,7 +1,7 @@
 # Palettes for filling a level
 
-Status: Partly built. The catalogue, its sorting and `h2 palettes list` are built; the panel, the brush that scatters from a palette, favourites and "more like this" are not.
-Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/apps/h2-tools/src/palettes_read.rs`, `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
+Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and finding, favourites and "more like this" over a catalogue are built; the panel and the calls it makes are not.
+Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/h2-tools/src/palettes_read.rs`, `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
 Switch: none.
 
 A palette holds the things a level is filled with: rocks, trees, animals,
@@ -117,6 +117,43 @@ style is that of the level it is from, as a recipe has no style for nature.
 
 A thing in many maps is described by the first one read. The levels are read
 before the menu and the shared maps.
+
+## Finding a thing
+
+An entry has an id, which is what a call names it by and what a favourite
+keeps: `tag:<group>:<path>`, or `level:<level>:<structure>:<object>` for a
+level's rock. A rock that stands in several places goes by any of them.
+
+`Filter` narrows a list by palette (or what is unsorted), who made it, a map
+it is in, and words. Every word must be in its name, path, kind or materials.
+
+**More like this** (`Catalogue::similar`) looks in the entry's own palette
+and says how each is like it ("same materials, larger").
+
+| Counts for | Share |
+|---|---|
+| Materials in common | 0.35 |
+| Words of the name in common | 0.25 |
+| The same size | 0.15 |
+| The same proportions | 0.15 |
+| The same maker | 0.10 |
+
+A thing with neither a material nor a word in common is left out, however
+close its size.
+
+`Shelf` keeps one person's favourites and the last 32 things they placed, by
+id. An id the disc's catalogue lacks is named, not dropped.
+
+### Placing one
+
+`Entry::route` says what it takes to put an entry in the open level.
+
+| Route | When |
+|---|---|
+| `here` | The level holds the tag |
+| `bring` | Another map holds it: it comes in with everything it reaches |
+| `structure` | A level's own geometry: the structure pack builds its recipe |
+| `no` | A creature or a decorator set, which the scenario has no placed list for, or a piece of a level's ground |
 
 ## The command
 
