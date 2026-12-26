@@ -373,7 +373,7 @@ pub struct Element {
 
 /// Fields on their way to other tags (**Copy to other tags**): `names` of
 /// the element at `element` of `tag`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct CopyTo {
     pub tag: TagId,
     pub element: String,
