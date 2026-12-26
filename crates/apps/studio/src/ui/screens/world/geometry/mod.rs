@@ -1,0 +1,357 @@
+//! Geometry: the level's own surface as one mesh, picked and built on
+//! (docs/apps/studio/bsp-editing.md, "The Geometry tool"). What a command
+//! does is `app::bsp_whole`'s and `app::bsp_build`'s; the pointer and the
+//! keys are `viewport::bsp_whole`'s; the pane is [`form`]'s.
+
+mod form;
+
+use std::sync::Arc;
+
+use geometry_edit::mesh_edit::{MeshOp, SelectMode};
+use geometry_edit::{CollisionState, Health};
+
+use super::hand::Hand;
+use crate::app::bsp_build::{BuildOp, BuildTools};
+use crate::app::bsp_edit::BspAction;
+use crate::app::bsp_whole::{SelectTool, WholeAction, WholeStatus, WholeTools};
+use crate::app::world_tool::WorldTool;
+use crate::app::{Action, App};
+use crate::theme::thousands;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::{bar, tabs};
+use crate::ui::shell::{Cell, Cx, Pane, Place, Status};
+use crate::viewport::GizmoOp;
+
+/// The pane's id.
+const PANE: &str = "geometry";
+
+/// What a click takes, in the order of the bar and of the keys 1 to 4.
+const PICKS: [(&str, &str); 4] = [
+    ("Vertex", "A click picks a corner"),
+    ("Edge", "A click picks an edge"),
+    ("Face", "A click picks a face"),
+    ("Piece", "A click picks everything joined to the face under it"),
+];
+const PIECE: usize = 3;
+
+const MODES: [SelectMode; 3] = [SelectMode::Vert, SelectMode::Edge, SelectMode::Face];
+
+const DRAGS: [(SelectTool, &str, Icon, &str, &str, &str); 3] = [
+    (SelectTool::Box, "geometry-box", Icon::Marquee, "Box", "A drag selects what is in a box", "B"),
+    (SelectTool::Lasso, "geometry-lasso", Icon::Lasso, "Lasso", "A drag draws round what it selects", ""),
+    (SelectTool::Paint, "geometry-brush", Icon::Paint, "Paint selection", "A drag selects what it goes over", "C"),
+];
+
+const HANDLES: [(GizmoOp, &str, Icon, &str, &str, &str); 3] = [
+    (GizmoOp::Translate, "geometry-move", Icon::Move, "Move", "Shows arrows on what is selected", "G"),
+    (GizmoOp::Rotate, "geometry-turn", Icon::Rotate, "Turn", "Shows rings on what is selected", "R"),
+    (GizmoOp::Scale, "geometry-size", Icon::Scale, "Size", "Shows handles that make what is selected larger or smaller", "S"),
+];
+
+/// The names of `Falloff::ALL`.
+const FALLOFFS: [&str; 4] = ["Round", "Cone", "Dome", "Straight sides"];
+
+const RADIUS_W: f32 = 104.0;
+const FALLOFF_W: f32 = 112.0;
+
+pub(super) fn whole(a: WholeAction) -> Action {
+    Action::Bsp(BspAction::Whole(a))
+}
+
+/// What is known of the level this frame, worked out once for the bar, the
+/// pane, the chip and the status bar.
+#[derive(Default)]
+struct Now {
+    status: Option<WholeStatus>,
+    health: Option<Arc<Health>>,
+    /// The session's revision a frame ago.
+    seen: Option<u64>,
+    /// What the rest was worked out at: the session's revision.
+    rev: Option<u64>,
+    /// Why each operation cannot be done, in `BuildOp::ALL`'s order.
+    off: [Option<String>; 12],
+    /// The rooms that hold a selection.
+    rooms: Vec<u32>,
+    /// Each material the level's faces use, and how many do, the most first.
+    materials: Vec<(u16, usize)>,
+    /// The material every selected face has, when they share one.
+    material: Option<u16>,
+    /// Why the level cannot be saved.
+    save_off: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct Geometry {
+    now: Now,
+    form: form::Form,
+}
+
+impl Now {
+    fn read(&mut self, app: &mut App) {
+        self.status = app.whole_status();
+        if self.status.is_none() {
+            *self = Self::default();
+            return;
+        }
+        let rev = app.modeling.session.rev();
+        // While something is moved or tried the numbers beside it stand
+        // still. Whether it opens the level is said when it stops for a
+        // frame, before it is kept.
+        let moving = app.desk().whole_trying().is_some() || app.bsp.whole.as_ref().is_some_and(|w| w.drag == Some(rev));
+        if !moving || self.seen == Some(rev) {
+            self.health = app.whole_health();
+        }
+        self.seen = Some(rev);
+        if self.rev == Some(rev) || (moving && self.rev.is_some()) {
+            return;
+        }
+        self.rev = Some(rev);
+        let desk = app.desk();
+        let edge = desk.whole_cut_edge(None);
+        self.off = BuildOp::ALL.map(|op| desk.whole_build_off(op, edge));
+        self.rooms = desk.whole_rooms_selected();
+        self.material = app.whole_selected_material();
+        self.materials = app.whole_material_faces().into_iter().collect();
+        self.materials.sort_by_key(|(index, faces)| (std::cmp::Reverse(*faces), *index));
+        self.save_off = app.bsp_save_refusal();
+    }
+
+    /// Why `op` cannot be done.
+    fn off(&self, op: BuildOp) -> Option<&str> {
+        BuildOp::ALL.iter().position(|o| *o == op).and_then(|n| self.off[n].as_deref())
+    }
+}
+
+const fn key(keys: &'static str) -> Bound {
+    if keys.is_empty() { Bound::None } else { Bound::Own(keys) }
+}
+
+/// `1 face`, `14,622 faces`.
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{} {}", thousands(n), if n == 1 { one } else { many })
+}
+
+/// What is selected, in words.
+fn selected(s: &WholeStatus) -> String {
+    let (one, many) = match s.mode {
+        Some(SelectMode::Vert) => ("corner", "corners"),
+        Some(SelectMode::Edge) => ("edge", "edges"),
+        _ => ("face", "faces"),
+    };
+    count(s.selected, one, many)
+}
+
+/// Where collision stands beside what is drawn.
+const fn collision(state: CollisionState) -> &'static str {
+    match state {
+        CollisionState::File | CollisionState::InStep { .. } => "Collision in step",
+        CollisionState::Pending => "Collision follows when it is kept",
+        CollisionState::Stale => "Collision is behind",
+    }
+}
+
+/// Whether the level is closed all round.
+fn sealed(health: &Health) -> String {
+    match health.seal.open.len() + health.seal.non_manifold.len() {
+        0 => "Sealed".to_owned(),
+        n => format!("Not sealed: {}", count(n, "open edge", "open edges")),
+    }
+}
+
+/// What the next press would do.
+fn hint(app: &App, now: &Now) -> String {
+    if app.bsp.whole.is_none() {
+        return if app.reads.opening() { "Opening the level's geometry.".into() } else { "Open the level's geometry in the pane.".into() };
+    }
+    if let Some(trying) = app.desk().whole_trying() {
+        if let Some(why) = &trying.error {
+            return format!("{why}. Esc puts it back.");
+        }
+        let axes = if trying.op == BuildOp::Pull || trying.op.has_plane() { "X, Y, Z keep it to one axis." } else { "Move the pointer or type a number." };
+        return format!("{axes} Return keeps it. Esc puts it back.");
+    }
+    let tools = &app.bsp.whole_tools;
+    if tools.paint {
+        return "Drag on the level to paint its texture. P goes back to selecting.".into();
+    }
+    if now.status.as_ref().is_some_and(|s| s.selected > 0) {
+        return "G moves it, R turns it, S sizes it, E pulls it out. Esc lets it go.".into();
+    }
+    let click = if app.bsp.build.piece { "Click a piece of the level" } else { "Click the level" };
+    match tools.select {
+        SelectTool::Box => format!("{click}, or drag a box. Hold Shift to add, Ctrl to take away."),
+        SelectTool::Lasso => format!("{click}, or drag round it. Hold Shift to add, Ctrl to take away."),
+        SelectTool::Paint => "Drag over the level to select it. Hold Shift to add, Ctrl to take away.".into(),
+    }
+}
+
+impl Geometry {
+    /// Whether what is next in the bar, `width` wide, still has room.
+    fn fits(cx: &Cx<'_, '_>, start: f32, width: f32) -> bool {
+        cx.ui.cursor_screen_pos()[0] - start + width < cx.room[0]
+    }
+
+    fn picks(&self, cx: &mut Cx<'_, '_>) {
+        let build = cx.app.bsp.build;
+        let mode = self.now.status.as_ref().and_then(|s| s.mode).unwrap_or(SelectMode::Face);
+        let on = if build.piece { PIECE } else { MODES.iter().position(|m| *m == mode).unwrap_or(2) };
+        if let Some(n) = tabs::switch(cx.ui, "geometry-pick", &PICKS, on) {
+            cx.actions.push(Action::Bsp(BspAction::BuildTools(BuildTools { piece: n == PIECE, ..build })));
+            let mode = MODES.get(n).copied().unwrap_or(SelectMode::Face);
+            cx.actions.push(whole(WholeAction::Op { ops: vec![MeshOp::Mode { mode }], merge: None }));
+        }
+    }
+
+    fn soft(cx: &mut Cx<'_, '_>, tools: &mut WholeTools, start: f32) {
+        use geometry_edit::mesh_edit::Falloff;
+        let ui = cx.ui;
+        let does = "A move also draws along what is near, less the further it is";
+        if Tool::new("geometry-soft", Icon::Smooth, "Soft edit", does).key(Bound::Own("O")).switch(tools.soft).show(ui) {
+            tools.soft = !tools.soft;
+        }
+        if !tools.soft {
+            return;
+        }
+        bar::next(ui);
+        if Self::fits(cx, start, RADIUS_W) {
+            let tip = Tip::new("Reach", "How far from what is selected a soft edit goes. The wheel changes it during a move");
+            let reach = Number::new("geometry-reach", tip, RADIUS_W).ends([0.05, 50.0]).step(0.05, 1).unit("units");
+            bar::centred(ui, size::FIELD, || reach.show(ui, &mut tools.radius));
+            bar::next(ui);
+        }
+        if Self::fits(cx, start, FALLOFF_W) {
+            let on = Falloff::ALL.iter().position(|f| *f == tools.falloff).unwrap_or(0);
+            let tip = Tip::new("Falls off", "The shape a soft edit draws the ground into");
+            if let Some(n) = Combo::new("geometry-falloff", tip, FALLOFFS[on], FALLOFF_W).bar().choose(ui, &FALLOFFS, on) {
+                tools.falloff = Falloff::ALL[n];
+            }
+        }
+    }
+}
+
+impl Hand for Geometry {
+    fn tool(&self) -> WorldTool {
+        WorldTool::Geometry
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Mesh
+    }
+
+    fn name(&self) -> &'static str {
+        "Geometry"
+    }
+
+    fn does(&self) -> &'static str {
+        "Reshapes the level's own surface, and what players walk into with it"
+    }
+
+    fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        if self.now.status.is_none() {
+            return;
+        }
+        let ui = cx.ui;
+        let start = ui.cursor_screen_pos()[0];
+        self.picks(cx);
+        let was = cx.app.bsp.whole_tools.clone();
+        let mut tools = was.clone();
+        let group = 3.0 * size::TOOL;
+        bar::gap(ui);
+        if Self::fits(cx, start, group) {
+            for (n, (tool, id, icon, name, does, keys)) in DRAGS.into_iter().enumerate() {
+                if n > 0 {
+                    bar::next(ui);
+                }
+                if Tool::new(id, icon, name, does).key(key(keys)).on(tools.select == tool && !tools.paint).show(ui) {
+                    (tools.select, tools.paint) = (tool, false);
+                }
+            }
+            bar::gap(ui);
+        }
+        if Self::fits(cx, start, group) {
+            let op = &mut cx.studio.viewport.op;
+            for (n, (handle, id, icon, name, does, keys)) in HANDLES.into_iter().enumerate() {
+                if n > 0 {
+                    bar::next(ui);
+                }
+                if Tool::new(id, icon, name, does).key(key(keys)).on(*op == handle).show(ui) {
+                    *op = handle;
+                }
+            }
+            bar::gap(ui);
+        }
+        if Self::fits(cx, start, size::TOOL) {
+            Self::soft(cx, &mut tools, start);
+        }
+        if tools != was {
+            cx.actions.push(Action::Bsp(BspAction::WholeTools(tools)));
+        }
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new(PANE, "Geometry", Icon::Mesh, Place::Right).size(size::RIGHT.0)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        self.form.show(cx, &self.now);
+    }
+
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let s = self.now.status.as_ref()?;
+        let mut facts = Vec::new();
+        if let Some(health) = &self.now.health {
+            facts.push(sealed(health));
+        }
+        facts.push(collision(s.collision).to_owned());
+        // A disc map keeps the light it shipped with.
+        if s.lightmap_stale > 0 && app.light_bake_custom_map().is_some() {
+            facts.push(format!("{} new light", count(s.lightmap_stale, "face needs", "faces need")));
+        }
+        let name = if s.selected > 0 { selected(s) } else { count(s.faces, "face", "faces") };
+        Some((name, facts.join("   ")))
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let mut cells = Vec::new();
+        if self.now.health.as_ref().is_some_and(|h| !h.is_well()) {
+            let does = "Shows why the game would not take the level as it is";
+            cells.push(Cell { id: "geometry-checks", words: "The game would refuse this".into(), does, acts: true });
+        }
+        Status { hint: hint(app, &self.now), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == "geometry-checks" {
+            self.form.to_checks();
+            cx.show_pane(PANE);
+        }
+    }
+
+    fn taken(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.disarm();
+        cx.studio.viewport.op = GizmoOp::Translate;
+        // Whoever turned the World to its geometry without opening it (the
+        // old toolbar, `area.mode`) gets the whole level. An area a call
+        // opened on its own stays as it is.
+        if cx.app.bsp.whole.is_none() && cx.app.modeling.session.active.is_none() && !cx.app.reads.opening() {
+            cx.actions.push(whole(WholeAction::Open { tag: None, instances: false }));
+        }
+    }
+
+    fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
+        cx.studio.viewport.op = GizmoOp::Translate;
+        self.now = Now::default();
+        self.form.forget();
+    }
+
+    fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        self.now.read(cx.app);
+    }
+}
+
+#[cfg(test)]
+mod tests;

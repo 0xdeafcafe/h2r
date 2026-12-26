@@ -731,7 +731,7 @@ with every tool (`ui/screens/world/`, [the design](design/world.md)):
 | **Retail**, **Evolve** | The game's lighting as it shipped, or with Evolve. Off while the lamp is out |
 
 What has no place of its own in the World yet is in the pane **More tools**
-(`ui/screens/world/old.rs`): Geometry, Encounters, Firefight, Siege, Playtest,
+(`ui/screens/world/old.rs`): Firefight, Siege, Playtest,
 the block-out settings, and under **More** the older toolbar (`ui/toolbar.rs`,
 `ui/layers.rs`).
 

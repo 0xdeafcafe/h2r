@@ -17,7 +17,7 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use geometry_edit::mesh_edit::math::{self, Vec3};
-use geometry_edit::mesh_edit::{Mesh, Modal, ModalKind, ModalView, SelectHow, SelectMode};
+use geometry_edit::mesh_edit::{Mesh, MeshOp, Modal, ModalKind, ModalView, SelectHow, SelectMode};
 use scenario_edit::geometry::Camera;
 
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
@@ -26,7 +26,7 @@ use super::StageAction;
 use super::bsp_build::{self, End, Follow, Over};
 use super::desk::Desk;
 use super::stage::Stage;
-use crate::app::bsp_build::BuildOp;
+use crate::app::bsp_build::{BuildOp, BuildTools};
 use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape};
 use crate::app::mesh_tool::{self, KEYMAP, ToolKey};
@@ -160,6 +160,13 @@ impl WholeInput {
         if held == (false, false, false) {
             if pressed(Key::Tab) {
                 actions.push(StageAction::LeaveGeometry);
+                return true;
+            }
+            // 4 whole pieces, as 1, 2 and 3 pick a corner, an edge and a face.
+            if pressed(Key::Key4) {
+                let build = BuildTools { piece: true, ..desk.bsp.build };
+                actions.push(StageAction::Bsp(BspAction::BuildTools(build)));
+                actions.push(whole(WholeAction::Op { ops: vec![MeshOp::Mode { mode: SelectMode::Face }], merge: None }));
                 return true;
             }
             // O proportional, B box, C paint selection, P paint the texture.
@@ -461,8 +468,15 @@ impl WholeInput {
             }
             draw_selection(&list, mesh, &px, outline, fill, &mut filled);
         }
+        super::mesh_tool::surgery_lines(desk, |a, b, colour, width| {
+            if let (Some(a), Some(b)) = (px(a), px(b)) {
+                list.add_line(a, b, colour).thickness(width).build();
+            }
+        });
         if let Some(health) = desk.whole_health_seen() {
             bsp_build::draw_opened(&list, &health.seal, &px);
+            let seen = |p: Vec3| px(p).filter(|at| (0..2).all(|i| at[i] >= origin[i] && at[i] <= origin[i] + size[i]));
+            bsp_build::draw_notes(ui, &list, desk, health, &seen);
         }
         if let Some(trying) = desk.whole_trying() {
             bsp_build::draw_plane(&list, &desk.bsp.build, trying, &px);
