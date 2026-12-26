@@ -42,7 +42,7 @@ use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 use runtime::guest::Permissions;
 
-use crate::list_class::{Action, ListClass, ListLayout, Rows, TextBlock};
+use crate::list_class::{Action, ListClass, ListLayout, LiveText, Rows, TextBlock};
 use crate::ui::{Chosen, LABEL_SLOT};
 use crate::ui_kit::dialog::{
     DialogBase, DialogSpec, PICKER_HELP_TEXT, PICKER_LIST, PICKER_LIST_ROWS,
@@ -114,7 +114,13 @@ pub struct Pick {
     /// (the lobby's mode switch, `crate::lobby_tabs::picker::after`):
     /// what a value does that needs the game's own routines.
     pub after: Option<Action>,
+    /// Asked while the picker shows: the same values with what has become
+    /// known since ([`Pick::renew`]), `None` while nothing has.
+    pub refresh: Option<Refresh>,
 }
+
+/// See [`Pick::refresh`].
+pub type Refresh = Arc<dyn Fn() -> Option<Pick> + Send + Sync>;
 
 impl std::fmt::Debug for Pick {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -148,6 +154,7 @@ impl Pick {
             show_current: true,
             set,
             after: None,
+            refresh: None,
         }
     }
     pub fn over(mut self, opener: Opener) -> Pick {
@@ -169,6 +176,22 @@ impl Pick {
     pub fn blocked(mut self, blocked: Vec<bool>) -> Pick {
         self.blocked = blocked;
         self
+    }
+    /// What an open picker fills in from ([`Pick::refresh`]).
+    pub fn refreshed(mut self, refresh: Refresh) -> Pick {
+        self.refresh = Some(refresh);
+        self
+    }
+    /// Takes `now`'s lines and which values can be chosen. The rows and the
+    /// focus stay, so a pick of other values is left alone; whether it was
+    /// taken.
+    pub fn renew(&mut self, now: Pick) -> bool {
+        if now.values != self.values {
+            return false;
+        }
+        (self.details, self.blocked, self.set) = (now.details, now.blocked, now.set);
+        self.description = now.description;
+        true
     }
     /// Whether value `i` cannot be chosen.
     pub fn is_blocked(&self, i: usize) -> bool {
@@ -494,6 +517,15 @@ impl Rows for Picker {
                 self.texts.set(DESCRIPTION, line)
             })
         })
+    }
+    /// Fills the open picker in ([`Pick::refresh`]): the focused value's
+    /// line is set again.
+    fn live_text(&self) -> LiveText {
+        // The pick is not held while it is asked: a refresh makes a list.
+        let refresh = inspect(|p| p.refresh.clone()).flatten();
+        let now = refresh.and_then(|refresh| refresh());
+        let redraw = now.is_some_and(|now| with_pick(|p| p.as_mut().is_some_and(|p| p.renew(now))));
+        LiveText { redraw, ..LiveText::default() }
     }
     fn write_texts(&self, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
         self.texts.write(m)

@@ -130,7 +130,7 @@ impl IngestState {
     }
 }
 
-/// One trained v8 writer per game, shared by its negotiated subscribers.
+/// One trained live-version writer per game, shared by its negotiated subscribers.
 struct CausalStream {
     encoder: pack::Encoder,
     history: crate::packed::Pending,
@@ -166,7 +166,7 @@ impl CausalStream {
                 (seq, key, Some(bytes))
             }
             Err(e) => {
-                eprintln!("live: v8 frame of {} does not pack: {e}", frame.game_id);
+                eprintln!("live: v9 frame of {} does not pack: {e}", frame.game_id);
                 (seq, false, None)
             }
         }
@@ -243,9 +243,9 @@ impl FrameClock {
         versions: [bool; 2],
         next_sid: &std::sync::atomic::AtomicU64,
     ) -> Arc<LiveFrame> {
-        let [v7, v8] = versions;
-        let legacy = v7 || !v8;
-        let causal = if v8 {
+        let [v7, live] = versions;
+        let legacy = v7 || !live;
+        let causal = if live {
             let stream = self.causal.get_or_insert_with(|| {
                 CausalStream::new(next_sid.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
             });
@@ -271,7 +271,7 @@ impl FrameClock {
         } else {
             self.since_key.clear();
             self.pack.force_keyframe();
-            causal.expect("v8 requested")
+            causal.expect("the live version was asked for")
         };
         if keyframe || frame.cut.is_some() {
             self.published_positions.clone_from(&self.machine_positions);
@@ -306,13 +306,13 @@ impl FrameClock {
 
     fn join(
         &mut self,
-        v8: bool,
+        live: bool,
         next_sid: &std::sync::atomic::AtomicU64,
         follow: &mut crate::packed::Follow,
         out: &mut Vec<u8>,
     ) {
         let Some(latest) = &self.latest else { return };
-        if v8 {
+        if live {
             let causal = self.causal.get_or_insert_with(|| {
                 let sid = next_sid.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let mut stream = CausalStream::new(sid);
@@ -1238,7 +1238,7 @@ impl Live {
     pub(crate) fn join_packed(
         &self,
         games: &[String],
-        v8: bool,
+        live: bool,
         viewer: crate::sessions::Viewer,
         follow: &mut crate::packed::Follow,
         out: &mut Vec<u8>,
@@ -1260,7 +1260,7 @@ impl Live {
                 clock
                     .lock()
                     .unwrap()
-                    .join(v8, &self.ingest.next_sid, follow, out);
+                    .join(live, &self.ingest.next_sid, follow, out);
             }
         }
     }
@@ -1878,26 +1878,26 @@ mod tests {
         f.machine_positions.push(at(20));
         assert!(clock.admit(&mut f, start, true, false));
         clock.publish_versions(f, [false, true], &next_sid);
-        assert_eq!(clock.pack.next_seq(), 0, "v8 alone only needs its own writer");
+        assert_eq!(clock.pack.next_seq(), 0, "the live version alone only needs its own writer");
 
         // The join is at tick 10 while ingest already knows about tick 11.
         let mut throttled = frame(0, 0);
         throttled.tick = 11;
         throttled.machine_positions.push(at(40));
         assert!(!clock.admit(&mut throttled, start + Duration::from_millis(5), false, false));
-        for v8 in [false, true] {
+        for live in [false, true] {
             let mut out = Vec::new();
             let mut follow = crate::packed::Follow::default();
-            clock.join(v8, &next_sid, &mut follow, &mut out);
+            clock.join(live, &next_sid, &mut follow, &mut out);
             let records: Vec<_> = pack::records(&out).collect::<Result<_, _>>().unwrap();
             assert_eq!(records.len(), 1);
-            assert_eq!(records[0][0] & 15, if v8 { 8 } else { 7 });
+            assert_eq!(records[0][0] & 15, if live { pack::LIVE_VERSION } else { 7 });
             let key = pack::Decoder::new().decode(records[0]).unwrap();
             assert!(key.machine_baseline);
             assert_eq!(key.frame.tick, 10);
             assert_eq!(key.frame.machine_positions, [at(20)]);
             out.clear();
-            clock.join(v8, &next_sid, &mut follow, &mut out);
+            clock.join(live, &next_sid, &mut follow, &mut out);
             assert!(out.is_empty());
         }
     }
@@ -1931,9 +1931,7 @@ mod tests {
         assert!(d.frame.machine_positions.is_empty());
 
         let chunk = clock.chunks.finish().unwrap();
-        let container = chunk::container(&chunk.bytes).unwrap();
-        let last = pack::records(&container).last().unwrap().unwrap();
-        let d = pack::Decoder::new().decode(last).unwrap();
+        let d = chunk::decoded(&chunk.bytes).unwrap().pop().unwrap();
         assert!(d.machine_baseline);
         assert!(d.frame.machine_positions.is_empty());
     }

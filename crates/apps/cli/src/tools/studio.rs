@@ -5,10 +5,16 @@ use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::process::Command;
 
+/// `h2 studio extract`: h2studio runs it, and it needs no game.
+const EXTRACT: &str = "extract";
+
 fn editor_args(args: &[String]) -> Option<&[String]> {
     match args.split_first() {
         None => Some(args),
         Some((verb, rest)) if verb == "launch" => Some(rest),
+        // Tags of a map as files (docs/apps/studio/extract.md): the editor's
+        // own command, with no window and no running Studio.
+        Some((verb, _)) if verb == EXTRACT => Some(args),
         // A socket option, method, short form or stdin script always goes
         // to the agent client, even if an argument later looks like a flag.
         Some((flag, _))
@@ -75,6 +81,9 @@ fn game_disc(
     args: &[String],
     default: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<Option<PathBuf>> {
+    if args.first().is_some_and(|a| a == EXTRACT) {
+        return Ok(None);
+    }
     if args
         .iter()
         .any(|s| matches!(s.as_str(), "--no-disc" | "--help" | "-h" | "--screenshot"))
@@ -104,11 +113,15 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
             // The product's full name (crates/apps/studio/src/brand.rs, PRODUCT):
             // the cli does not link the editor crate.
             println!(
-                "h2 studio                         Open ick and prepare the game\nh2 studio launch [EDITOR OPTIONS]  Pass options to h2studio\n"
+                "h2 studio                         Open ick and prepare the game\nh2 studio launch [EDITOR OPTIONS]  Pass options to h2studio\nh2 studio extract MAP [OPTIONS]    Write tags out as WAV, glTF, PNG and JSON\n"
             );
         }
         return studio_proto::cli::run("h2 studio", args);
     };
+    // Its help needs no editor built.
+    if words.first().is_some_and(|w| w == EXTRACT) && studio_proto::extract::parse(&words[1..])?.is_none() {
+        studio_proto::extract::HELP.exit();
+    }
     if std::env::var_os("H2_STUDIO_AGENT").is_some_and(|s| !s.is_empty()) {
         bail!("This Studio grant is for API calls. Give a method such as session.methods.");
     }
@@ -161,6 +174,15 @@ mod tests {
         let a = words(&["launch", "--pick", "zanzibar"]);
         assert_eq!(editor_args(&a), Some(&a[1..]));
         assert_eq!(editor_args(&a[1..]), Some(&a[1..]));
+    }
+
+    #[test]
+    fn extract_runs_in_the_editor_and_prepares_no_game() {
+        let a = words(&["extract", "lockout", "--kind", "sound", "--disc", "h2.iso"]);
+        assert_eq!(editor_args(&a), Some(&a[..]));
+        assert_eq!(game_disc(&a, || panic!()).unwrap(), None);
+        // The API's own methods still go to the running Studio.
+        assert_eq!(editor_args(&words(&["extract.run", "{}"])), None);
     }
 
     #[test]

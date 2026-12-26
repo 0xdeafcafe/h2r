@@ -46,6 +46,8 @@ use agent::sim::calls;
 use settings::{Apply, Def, Kind, Menu, Scope, Store, Tier, Value};
 
 use crate::layout_glue::Gm;
+use crate::skull_sets::{self, Choice, Sets};
+use crate::skulls_custom::Dials;
 
 /// How many skulls the engine has (the array's length and the bound both
 /// functions check).
@@ -517,19 +519,31 @@ pub fn collected(store: &Store, profile: &str) -> Vec<(usize, bool)> {
         .collect()
 }
 
+/// The skulls on for `profile` in a campaign: its skull set's where it
+/// picked one that loads (`crate::skull_sets`), else the collected ones it
+/// has on.
+fn chosen(store: &Store, profile: &str, sets: &Sets) -> Vec<usize> {
+    if let Choice::Set(set) = sets.of(store, profile) {
+        return set.on();
+    }
+    collected(store, profile).into_iter().filter(|(_, on)| *on).map(|(i, _)| i).collect()
+}
+
 /// What a campaign start turns on for `profiles`: every skull any of them
-/// has on. `None` with no profile, so the game's own state is kept.
+/// has on, by their own choices or their skull set. `None` with no profile,
+/// so the game's own state is kept.
 pub fn selection(store: &Store, profiles: &[String]) -> Option<Set> {
+    selection_with(store, profiles, &skull_sets::installed())
+}
+
+/// [`selection`] with the packages' skull sets given.
+pub fn selection_with(store: &Store, profiles: &[String], sets: &Sets) -> Option<Set> {
     if profiles.is_empty() {
         return None;
     }
     let mut on = [false; COUNT];
-    for p in profiles {
-        for (i, v) in collected(store, p) {
-            if i < COUNT {
-                on[i] |= v;
-            }
-        }
+    for i in profiles.iter().flat_map(|p| chosen(store, p, sets)).filter(|i| *i < COUNT) {
+        on[i] = true;
     }
     Some(on)
 }
@@ -537,12 +551,13 @@ pub fn selection(store: &Store, profiles: &[String]) -> Option<Set> {
 /// Our skulls (indices from [`COUNT`]) that a campaign start turns on for
 /// `profiles`: every one any of them has on, ascending.
 pub fn custom_selection(store: &Store, profiles: &[String]) -> Vec<usize> {
-    let mut on: Vec<usize> = profiles
-        .iter()
-        .flat_map(|p| collected(store, p))
-        .filter(|(i, v)| *v && is_ours(*i))
-        .map(|(i, _)| i)
-        .collect();
+    custom_selection_with(store, profiles, &skull_sets::installed())
+}
+
+/// [`custom_selection`] with the packages' skull sets given.
+pub fn custom_selection_with(store: &Store, profiles: &[String], sets: &Sets) -> Vec<usize> {
+    let mut on: Vec<usize> =
+        profiles.iter().flat_map(|p| chosen(store, p, sets)).filter(|i| is_ours(*i)).collect();
     on.sort_unstable();
     on.dedup();
     on
@@ -972,13 +987,89 @@ impl hooks::Feature for Skulls {
     }
 }
 
+/// Turns on the skulls the campaign sets for the mission (`mission`, indices
+/// of [`SKULLS`]): the engine's in `on`, ours with `ours`, ascending. Also
+/// the labels of those that were off.
+fn with_mission(on: &mut Set, mut ours: Vec<usize>, mission: &[usize]) -> (Vec<usize>, Vec<&'static str>) {
+    let mut added = Vec::new();
+    for &i in mission {
+        let was = match on.get_mut(i) {
+            Some(engine) => std::mem::replace(engine, true),
+            None => {
+                let was = ours.contains(&i);
+                if !was {
+                    ours.push(i);
+                }
+                was
+            }
+        };
+        if !was && let Some(def) = SKULLS.get(i) {
+            added.push(def.label);
+        }
+    }
+    ours.sort_unstable();
+    (ours, added)
+}
+
+/// Who says how strong our skulls are in the campaign starting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Strength {
+    /// This console alone: the player's skull set.
+    Own,
+    /// Co-op over Live: what the host's session says, on the host and on
+    /// its guests alike.
+    Told(Dials),
+    /// Co-op with no message that carries them (System Link): the usual
+    /// strengths on every console.
+    Untold,
+}
+
+impl Strength {
+    fn now(coop: bool) -> Self {
+        if !coop {
+            return Strength::Own;
+        }
+        match crate::coop_live::start_strengths() {
+            Some(told) => Strength::Told(told.as_ref().map(Dials::from_wire).unwrap_or_default()),
+            None => Strength::Untold,
+        }
+    }
+}
+
+/// How strong our skulls are in the campaign starting for `profiles`, and
+/// what to log of their skull sets.
+fn set_start(store: &Store, sets: &Sets, profiles: &[String], strength: Strength) -> (Dials, Vec<String>) {
+    let mut lines = sets.lines(store, profiles);
+    let own = sets.dials(store, profiles);
+    match strength {
+        Strength::Own => (own, lines),
+        Strength::Told(told) => {
+            if told.to_wire() != own.to_wire() {
+                lines.push("skull set: our skulls are as strong as the lobby told the guests, not as the set picked since".to_owned());
+            }
+            (told, lines)
+        }
+        Strength::Untold => {
+            if own != Dials::default() {
+                lines.push("skull set: System Link co-op plays our skulls at their usual strength, not the set's".to_owned());
+            }
+            (Dials::default(), lines)
+        }
+    }
+}
+
 /// Apply the start selection when retail owns the options. The editor keeps
 /// this work on its ticket until acceptance, including an interrupted call.
 fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, options: u32) {
-    let (mode, profiles) = {
+    let (mode, profiles, networked) = {
         let mem = rt.memory();
-        (options_mode(&*mem, options), profiles_or_default(&*mem))
+        let networked = crate::aim_assist::options_networked(&*mem, options);
+        (options_mode(&*mem, options), profiles_or_default(&*mem), networked)
     };
+    // In co-op the sets stay as they were when the lobby told the guests
+    // which skulls are on.
+    let coop = networked || crate::coop_live::lobby().is_some_and(|l| l.in_coop());
+    let sets = if coop || mode != Some(MODE_CAMPAIGN) { skull_sets::installed() } else { skull_sets::refresh() };
     // A co-op guest plays the host's skulls (docs/live/coop/live-coop.md,
     // "Co-op over Live").
     let host = crate::coop_live::guest_skulls().or_else(|| {
@@ -988,23 +1079,41 @@ fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, opti
         Some(host) => coop_start(mode, host),
         None => at_start(store, mode, &profiles),
     };
-    if let Some((on, line)) = start {
+    // The mission's own are on with them, on every console alike.
+    let mission = crate::campaign_menu::options::mission_skulls(&*rt.memory(), options);
+    if let Some((mut on, mut line)) = start {
+        let ours = match &host {
+            Some(host) => crate::coop_live::ours_of(host),
+            None => custom_selection(store, &profiles.0),
+        };
+        let (ours, added) = with_mission(&mut on, ours, &mission);
+        if !added.is_empty() {
+            line.push_str(&format!("; the mission turns on {}", added.join(", ")));
+        }
         if apply(&mut *rt.memory(), &on) {
             tracker.reset(on);
             eprintln!("{line}");
         } else {
             eprintln!("{line} (could not write the skulls)");
         }
+        let strength = Strength::now(coop);
+        let (dials, lines) = set_start(store, &sets, &profiles.0, strength);
+        // A guest's and a resumed run's skulls are not the profile's.
+        if host.is_some() {
+            if matches!(strength, Strength::Told(told) if told != Dials::default()) {
+                eprintln!("skull set: our skulls are as strong as the host's set makes them");
+            }
+        } else {
+            for line in lines {
+                eprintln!("{line}");
+            }
+        }
         // Ours have no byte in the array: their hooks read
         // this set (crate::skulls_custom).
-        // A co-op guest plays the host's.
-        crate::skulls_custom::set_campaign(&match &host {
-            Some(host) => crate::coop_live::ours_of(host),
-            None => custom_selection(store, &profiles.0),
-        });
+        crate::skulls_custom::set_campaign(&ours, dials);
     } else {
         // Not a campaign: none of ours act in it.
-        crate::skulls_custom::set_campaign(&[]);
+        crate::skulls_custom::set_campaign(&[], Dials::default());
     }
 }
 
@@ -1735,6 +1844,45 @@ mod tests {
         );
         pending.lock().unwrap().clear();
         assert_eq!(pickup_live(&pending), None);
+    }
+
+    #[test]
+    fn a_missions_skulls_are_on_with_the_players() {
+        let mut on = [false; COUNT];
+        on[2] = true;
+        // Theirs: 2 and 17. The mission's: 2, 11 and 16.
+        let (ours, added) = with_mission(&mut on, vec![17], &[2, 11, 16]);
+        let engine: Vec<usize> = (0..COUNT).filter(|&i| on[i]).collect();
+        assert_eq!((engine, ours), (vec![2, 11], vec![16, 17]));
+        assert_eq!(added, [SKULLS[11].label, SKULLS[16].label]);
+        assert_eq!(with_mission(&mut on, vec![17], &[]), (vec![17], vec![]));
+    }
+
+    /// Alone the set's strengths play; over Live what the host told, on
+    /// every console; on System Link, which carries none, the usual ones,
+    /// and the log says so.
+    #[test]
+    fn a_sets_strengths_are_the_same_on_every_console() {
+        let sets = crate::skull_sets::tests::sets("start");
+        let st = Store::defaults(crate::setting_defs::ALL);
+        let chief = ["Chief".to_owned()];
+        assert_eq!(set_start(&st, &sets, &chief, Strength::Untold), (Dials::default(), vec![]));
+        st.profile_text_set("Chief", skull_sets::KEY, crate::skull_sets::tests::LANDING).unwrap();
+        let (dials, lines) = set_start(&st, &sets, &chief, Strength::Own);
+        assert_eq!((dials.fall_safe, lines.len()), (2.0, 1));
+        assert!(lines[0].contains("Hard landing"), "{lines:?}");
+        let own = dials;
+        let (dials, lines) = set_start(&st, &sets, &chief, Strength::Untold);
+        assert_eq!((dials, lines.len()), (Dials::default(), 2));
+        assert!(lines[1].contains("usual strength"), "{lines:?}");
+        // The host plays what it advertised, which is its set.
+        let told = Dials::from_wire(&own.to_wire());
+        assert_eq!(set_start(&st, &sets, &chief, Strength::Told(told)).0, told);
+        assert_eq!(set_start(&st, &sets, &chief, Strength::Told(told)).1.len(), 1);
+        // A set picked after the lobby told the guests does not play.
+        let (dials, lines) = set_start(&st, &sets, &chief, Strength::Told(Dials::default()));
+        assert_eq!((dials, lines.len()), (Dials::default(), 2));
+        assert!(lines[1].contains("told the guests"), "{lines:?}");
     }
 
     /// Gold and silver as MCC scores them (docs/extensions/game/skulls.md "Gold and

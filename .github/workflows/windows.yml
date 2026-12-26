@@ -31,6 +31,7 @@ jobs:
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Check workspace and tests
         run: cargo check --locked --workspace --tests --keep-going
       # The steps below are independent: each runs after a failure above,
@@ -108,6 +109,7 @@ jobs:
         with:
           shared-key: windows-release
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Build the release executables
         run: cargo build --locked --release -p cli -p studio
       - name: Assemble the zip

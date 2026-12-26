@@ -151,3 +151,57 @@ fn an_item_file_is_journalled_with_its_bytes_and_its_add_reverts() {
     assert!(!data.join("packages/mine/data/more.yaml").exists());
     assert_eq!(items(&data), 1);
 }
+
+#[test]
+fn a_package_field_and_an_item_are_journalled_and_revert() {
+    let t = Temp::new("changes-manifest");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let dir = app.data_root().join("packages/mine");
+    std::fs::write(dir.join("notes.txt"), "a").unwrap();
+    call(&mut api, &mut app, m::PACKAGE_SET, json!({"id": "mine", "path": "credit.release", "value": "2"}));
+    call(&mut api, &mut app, m::PACKAGE_ITEM_ADD, json!({"id": "mine", "item": {"kind": "data", "source": "notes.txt"}}));
+    call(&mut api, &mut app, m::PACKAGE_ITEM_SET, json!({"id": "mine", "index": 0, "path": "maps", "value": ["example"]}));
+    call(&mut api, &mut app, m::PACKAGE_ITEM_REMOVE, json!({"id": "mine", "index": 0}));
+    let names = |app: &App| app.change_list("mine").unwrap().into_iter().map(|c| c.name).collect::<Vec<_>>();
+    assert_eq!(
+        names(&app),
+        ["package \u{b7} credit.release \u{2014} \u{2192} 2", "notes.txt \u{b7} item added", "notes.txt \u{b7} item changed", "notes.txt \u{b7} item removed"]
+    );
+    // The value it had is no change.
+    call(&mut api, &mut app, m::PACKAGE_SET, json!({"id": "mine", "path": "credit.release", "value": "2"}));
+    assert_eq!(names(&app).len(), 4);
+
+    let read = |app: &App| package_doc::read(&app.data_root(), "mine").unwrap();
+    assert!(app.change_revert("mine", "c-0002").unwrap_err().contains("c-0003"), "a later change wrote the item");
+    let back = app.change_revert("mine", "c-0004").unwrap();
+    assert_eq!((back.reverts.as_deref(), back.rows.len()), (Some("c-0004"), 1));
+    assert_eq!(read(&app)["items"][0]["maps"], json!(["example"]), "the item as it was when it went");
+    app.change_revert("mine", "c-0001").unwrap();
+    assert!(read(&app)["credit"].get("release").is_none(), "{}", read(&app)["credit"]);
+}
+
+#[test]
+fn a_geometry_save_is_one_change_and_its_revert_takes_the_item_and_files_out() {
+    let t = Temp::new("changes-geometry");
+    let mut app = open(&t);
+    let data = app.data_root();
+    let base = content_hash::Sha256::of(b"base");
+    let patch = |body: &[u8]| [b"PATCH".as_slice(), body, b"EOF".as_slice()].concat();
+    package_doc::put_map_patch(&data, "mine", "lockout", base, &patch(b"")).unwrap();
+    package_doc::put_map_patch(&data, "mine", "lockout", base, &patch(b"")).unwrap();
+    let list = app.change_list("mine").unwrap();
+    assert_eq!(list.len(), 1, "the same patch again writes nothing: {list:?}");
+    assert_eq!(list[0].name, "lockout \u{b7} geometry edits");
+    assert_eq!(list[0].rows.len(), 3, "the patch, its base file and the item");
+    let (file, base_file) = package_doc::mesh_patch_files("lockout");
+    let dir = data.join("packages/mine");
+    assert!(dir.join(&file).is_file());
+    app.change_revert("mine", "c-0001").unwrap();
+    assert!(!dir.join(&file).exists() && !dir.join(&base_file).exists());
+    assert_eq!(package_doc::read(&data, "mine").unwrap()["items"], json!([]));
+    // Reverting the revert is redo.
+    app.change_revert("mine", "c-0002").unwrap();
+    assert!(dir.join(&file).is_file() && dir.join(&base_file).is_file());
+    assert_eq!(package_doc::read(&data, "mine").unwrap()["items"].as_array().unwrap().len(), 1);
+}

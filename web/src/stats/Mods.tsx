@@ -11,6 +11,7 @@ import {
   modsHref, shortSha, downloadsText, type ModQuery,
 } from "../lib/mods";
 import { mapCount, packAdvisoryText, packHref, packPath, memberName, packCoverSources, packDownloads, memberCoverSources, galleryUrl, parseModPack, filterPacks, type ModPack } from "../lib/modPacks";
+import { mapVariantsHref } from "../lib/mapVariants";
 import ModPicture, { ModPhoto } from "../components/ModPicture";
 import { PackMetadataForm, ScreenshotCaptureHelp } from "./ModForms";
 import { ApiError } from "../api/http";
@@ -54,6 +55,9 @@ function ModSide(props: { query?: ModQuery }) {
             {(c) => <li classList={{ on: q().category === c }}><A href={modsHref({ ...q(), category: c })}>{categoryLabel(c)}</A></li>}
           </For>
         </ul>
+      </Panel>
+      <Panel title="Forge Map Variants" sub="maps players made in the game's Forge">
+        <p class="s-pad"><A href={mapVariantsHref()}>Browse map variants</A></p>
       </Panel>
       <Panel title="Getting Mods" sub="downloads happen on your console">
         <p class="s-pad s-mod-note">{DOWNLOAD_NOTE}</p>

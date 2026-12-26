@@ -71,6 +71,14 @@ pub fn lobby_map_id(
     g: &runtime::Guest,
     binding: Option<&vfs::MapRebind>,
 ) -> Option<content::MapId> {
+    // A match this console hosts plays the map its playlist entry drew,
+    // whatever the party's own session has.
+    if let Some(id) = crate::map_variant::playlist::hosted_match(g)
+        .and_then(crate::map_select::selected_path)
+        .and_then(|path| vfs.map_id(&path))
+    {
+        return Some(id);
+    }
     if let Some(session) = crate::coop_probe::read_session(g).filter(|s| s.live()) {
         if !session.is_host() || session.is_campaign() {
             return None;
@@ -79,6 +87,10 @@ pub fn lobby_map_id(
             && crate::telemetry::loaded_map_name(g).ok().is_some_and(|n| !n.is_empty() && n != "mainmenu")
         {
             return active_map_id(vfs, g, binding).map(|(id, _)| id);
+        }
+        if let Some(id) = crate::map_variant::playing(session.map) {
+            crate::map_variants_live::share_pick();
+            return Some(id);
         }
         if let Some(path) = crate::map_select::selected_path(session.map) {
             return vfs.map_id(&path);
@@ -107,6 +119,10 @@ pub fn lobby_map_id(
 
     use crate::layout_glue::Gm;
     let id = Gm::u32(g, crate::h1_options_row::LOBBY_MAP)?;
+    if let Some(variant) = crate::map_variant::playing(id) {
+        crate::map_variants_live::share_pick();
+        return Some(variant);
+    }
     vfs.map_id(&crate::map_select::selected_path(id)?)
 }
 

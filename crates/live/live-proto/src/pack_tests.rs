@@ -327,6 +327,7 @@ fn odd_frame() -> Frame {
                     name: "s_kill:front:gut-2".into(),
                     frame: 32767.0,
                 }),
+                ..FramePlayer::default()
             },
         ],
         hits: vec![
@@ -643,7 +644,8 @@ fn golden_vectors_match_the_encoder() {
     odd_b.objects[0].u = None;
     odd_b.projectiles[1].pos = [-9.5, 4.25, 4.75];
     odd_b.items.clear();
-    let cases: [(&str, Vec<Frame>, u64); 10] = [
+    let cases: [(&str, Vec<Frame>, u64); 11] = [
+        ("v9-multiplayer", samples::multiplayer_30hz(16, 0.02), 9),
         ("v8-motion", motion_stream(), 100),
         ("v8-machine-positions", machine_position_stream(), 3),
         ("v8-multiplayer", samples::multiplayer(16), 9),
@@ -659,7 +661,7 @@ fn golden_vectors_match_the_encoder() {
     for (name, frames, every) in cases {
         let mut container = Vec::new();
         let mut decoded = Vec::new();
-        let version = if name.starts_with("v8-") { 8 } else { 7 };
+        let version = name[1..2].parse().unwrap();
         let mut e = Encoder::with_version(5, every, version).unwrap();
         let mut d = Decoder::new();
         for f in &frames {
@@ -1413,7 +1415,7 @@ fn v8_rejoins_and_switches_versions_without_reusing_stale_state() {
         reader.decode(&packets[4]),
         Err(PackError::Gap { .. })
     ));
-    assert!(Encoder::with_version(0, 150, 9).is_err());
+    assert!(Encoder::with_version(0, 150, 10).is_err());
 }
 
 #[test]

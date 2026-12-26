@@ -31,6 +31,10 @@
 //! checklist of what it changes (`live_proto::maps::FEATURES`). A or X
 //! downloads; on an installed map they remove it, after a second press.
 //!
+//! **Map variants.** A package of map variants (`ModEntry::variant`) says so
+//! and names its base map. One that cannot be used once it is here says why
+//! on its row, its description and its page ([`Repo::check_variants`]).
+//!
 //! **The picture** is the base map's slot picture (`mod_slots::pictures`),
 //! which is the mod's own once it is installed and chosen for its map (the
 //! slot takes the package's preview). A map not downloaded yet shows its
@@ -133,6 +137,11 @@ pub trait Source: Send + Sync {
     fn install(&self, id: MapId, progress: Progress, done: InstallDone) -> Result<(), ModsError>;
     /// The maps of `ids` a package here already has.
     fn installed(&self, ids: &[MapId]) -> BTreeSet<MapId>;
+    /// Why a map variant of the downloaded package `id` cannot be used on
+    /// this machine. It may hash a map, so the reader's thread asks.
+    fn trouble(&self, _id: &MapId) -> Option<String> {
+        None
+    }
     /// Removes the downloaded package of `id` (quick: a directory and a
     /// line of `active.toml`).
     fn remove(&self, id: MapId) -> Result<(), String>;
@@ -171,6 +180,9 @@ impl Source for LiveSource {
             .map(|p| p.id)
             .collect();
         ids.iter().filter(|id| here.contains(id)).copied().collect()
+    }
+    fn trouble(&self, id: &MapId) -> Option<String> {
+        crate::map_variant::map_packages::trouble(id)
     }
     fn remove(&self, id: MapId) -> Result<(), String> {
         self.gate.remove(&id).map(|_| ())
@@ -289,7 +301,8 @@ pub fn gametype_title(id: &str) -> &'static str {
 /// the server has them), game types, which disc the base is on, and that
 /// players who join get it. Each value fits its own table cell.
 pub fn facts(e: &ModEntry) -> Vec<(&'static str, String)> {
-    let mut v = vec![("Map", mods::base_title(&e.base)), ("By", made_by(e))];
+    let map = if e.variant { "Variant of" } else { "Map" };
+    let mut v = vec![(map, mods::base_title(&e.base)), ("By", made_by(e))];
     if uploader_apart(e) {
         v.push(("Shared By", e.author.clone()));
     }
@@ -453,6 +466,10 @@ struct Inner {
     selected: Option<MapId>,
     installed: BTreeSet<MapId>,
     installs: BTreeMap<MapId, Install>,
+    /// Why an installed package's map variant cannot be used here.
+    troubles: BTreeMap<MapId, String>,
+    /// What is installed changed since [`Repo::check_variants`] last ran.
+    unchecked: bool,
     /// The pack whose list is open.
     pack: Option<String>,
     /// A Remove pressed once, waiting for the second press.
@@ -515,6 +532,8 @@ impl Repo {
                 pack: None,
                 installed: BTreeSet::new(),
                 installs: BTreeMap::new(),
+                troubles: BTreeMap::new(),
+                unchecked: false,
                 removing: None,
                 asked: None,
                 failed: false,
@@ -688,6 +707,7 @@ impl Repo {
             }
             if let Some(i) = installed {
                 g.installed = i;
+                g.unchecked = true;
             }
         }
         self.touch();
@@ -808,12 +828,14 @@ impl Repo {
     fn status(g: &Inner, e: &ModEntry) -> String {
         match g.installs.get(&e.id) {
             Some(Install::Downloading { done, total }) => return percent(*done, *total),
-            Some(Install::Done) => return "Installed".into(),
+            Some(Install::Done) if Self::trouble(g, e).is_none() => return "Installed".into(),
             Some(Install::Removed) => return mods::size_text(e.size),
             Some(Install::Failed(_)) => return "Failed".into(),
-            Some(Install::RemoveFailed(_)) | None => {}
+            Some(Install::Done | Install::RemoveFailed(_)) | None => {}
         }
-        if g.installed.contains(&e.id) {
+        if Self::trouble(g, e).is_some() {
+            "Can't use".into()
+        } else if g.installed.contains(&e.id) {
             "Installed".into()
         } else if mods::is_new(e, g.shown_from) {
             "New".into()
@@ -914,7 +936,9 @@ impl Repo {
             Some(n) => format!("{}, {n} downloads", mods::size_text(e.size)),
             None => mods::size_text(e.size),
         });
-        lines.push(if e.features.is_empty() {
+        lines.push(if e.variant {
+            "A map variant".into()
+        } else if e.features.is_empty() {
             "Changes not listed".into()
         } else {
             let names: Vec<String> = e
@@ -933,11 +957,13 @@ impl Repo {
                 _ => "Available to download".into(),
             },
         });
-        lines
-            .iter()
-            .map(|l| text_fit::line(l, text_fit::SUMMARY))
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut lines: Vec<String> = lines.iter().map(|l| text_fit::line(l, text_fit::SUMMARY)).collect();
+        // Why it cannot be used takes the state's place, on two lines.
+        if let Some(why) = Self::trouble(g, e) {
+            lines.pop();
+            lines.push(text_fit::paragraph(why, text_fit::SUMMARY, 2));
+        }
+        lines.join("\n")
     }
 
     /// A pack's summary: how many maps and by whom, what it is (the
@@ -1329,6 +1355,10 @@ impl Repo {
             Some(Install::Failed(err)) => failed_install_text(err),
             _ if g.removing == Some(e.id) => "Press A or X again to remove it.".into(),
             Some(Install::RemoveFailed(why)) => format!("Not removed: {why}"),
+            _ if Self::trouble(&g, &e).is_some() => "Installed, but it can't be used.".into(),
+            _ if Self::is_here(&g, &e.id) && e.variant => {
+                format!("Installed. Change Map > {}.", mods::base_title(&e.base))
+            }
             _ if Self::is_here(&g, &e.id) => "Installed. Change Map > Mods.".into(),
             _ => format!("A or X downloads it: {}.", mods::size_text(e.size)),
         };
@@ -1348,11 +1378,16 @@ impl Repo {
     }
 
     /// The selected map's page's panel texts ([`panel_texts`]); empty
-    /// with none selected.
+    /// with none selected. Why it cannot be used is its body.
     pub fn panel(&self) -> Vec<String> {
-        self.selected()
-            .map(|e| panel_texts(&e))
-            .unwrap_or_else(|| vec![String::new(); page_layout::TEXTS])
+        let Some(e) = self.selected() else {
+            return vec![String::new(); page_layout::TEXTS];
+        };
+        let mut t = panel_texts(&e);
+        if let Some(why) = Self::trouble(&self.lock(), &e) {
+            t[page_layout::BODY_TEXT] = body(why);
+        }
+        t
     }
 
     fn action_text(&self, g: &Inner, e: &ModEntry) -> String {
@@ -1478,6 +1513,39 @@ impl Repo {
         }
     }
 
+    /// Asks why each installed package's map variant cannot be used, when
+    /// what is installed changed. On the reader's thread: the answer may
+    /// need the base map's hash.
+    pub fn check_variants(&self) {
+        let ids: Vec<MapId> = {
+            let mut g = self.lock();
+            // Without a list there is nothing to say it of yet.
+            if !matches!(g.list, List::Loaded(_)) || !std::mem::take(&mut g.unchecked) {
+                return;
+            }
+            let List::Loaded(items) = &g.list else { return };
+            items.iter().filter(|e| Self::is_here(&g, &e.id)).map(|e| e.id).collect()
+        };
+        let troubles: BTreeMap<_, _> = ids
+            .into_iter()
+            .filter_map(|id| self.source.trouble(&id).map(|why| (id, why)))
+            .collect();
+        {
+            let mut g = self.lock();
+            if g.troubles == troubles {
+                return;
+            }
+            g.troubles = troubles;
+        }
+        self.set_panel();
+        self.touch();
+    }
+
+    /// Why the installed `e` cannot be used here.
+    fn trouble<'a>(g: &'a Inner, e: &ModEntry) -> Option<&'a String> {
+        g.troubles.get(&e.id).filter(|_| Self::is_here(g, &e.id))
+    }
+
     /// An install's end.
     pub fn install_done(&self, id: MapId, r: Result<(), ModsError>) {
         let e = {
@@ -1487,6 +1555,7 @@ impl Repo {
                     logging::info!(target: "mods", "{id} installed");
                     g.installed.insert(id);
                     g.installs.insert(id, Install::Done);
+                    g.unchecked = true;
                 }
                 Err(e) => {
                     logging::warn!(target: "mods", "{id} not installed: {e}");
@@ -1642,10 +1711,16 @@ pub fn about(e: &ModEntry) -> String {
     let words = match e.description.as_deref().filter(|s| !s.trim().is_empty()) {
         Some(d) => d,
         None => {
-            fallback = format!("No description. Built on {}.", mods::base_title(&e.base));
+            let what = if e.variant { "A map variant of" } else { "Built on" };
+            fallback = format!("No description. {what} {}.", mods::base_title(&e.base));
             &fallback
         }
     };
+    body(words)
+}
+
+/// `words` on the page's body.
+fn body(words: &str) -> String {
     text_fit::paragraph(
         words,
         i32::from(page_layout::BODY.rect[3] - page_layout::BODY.rect[1]),
@@ -2236,6 +2311,7 @@ fn reader(repo: std::sync::Weak<Repo>) {
         std::thread::sleep(Duration::from_secs(1));
         let Some(repo) = repo.upgrade() else { return };
         repo.read_if_due(Instant::now());
+        repo.check_variants();
     }
 }
 

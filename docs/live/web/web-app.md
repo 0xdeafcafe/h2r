@@ -369,7 +369,8 @@ Live frames (up to 15 Hz per game) go into
 `FrameHub`/`FrameBuffer` (`state/frames.ts`), plain objects that the canvases
 read directly. Each buffer keeps a smoothed wall-clock-to-tick mapping and
 renders about 5 ticks behind the newest frame, interpolating positions and
-yaw (short way round) between the two frames around the render tick and
+yaw (short way round) between the two samples around the render tick (a
+frame's, or a player's own from the tick before it) and
 snapping on respawns. The mapping runs at the stream's measured pace
 (`streamPace`): 1 for a real-time game, and the sim's own rate (rounded to a
 half, up to 32×) for an unpaced sim streaming faster than real time, with

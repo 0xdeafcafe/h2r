@@ -81,6 +81,36 @@ fn a_filter_list_reuses_its_text_slots_and_selects_the_scrolled_row() {
     assert_eq!(*chosen.lock().unwrap(), Some(n - 1));
 }
 
+/// A list whose lines are read on a thread fills in while it shows.
+#[test]
+fn an_open_picker_takes_what_has_become_known() {
+    let set: Arc<dyn Fn(usize) -> String + Send + Sync> = Arc::new(|_| String::new());
+    let make = move |line: &str, blocked: bool| {
+        Pick::new("Map Variant", vec!["Original".into(), "Castle".into()], 1, "", Arc::clone(&set))
+            .details(vec!["As it is.".into(), line.into()])
+            .blocked(vec![false, blocked])
+    };
+    let read = Arc::new(AtomicBool::new(false));
+    let (ready, later) = (Arc::clone(&read), make.clone());
+    offer_list(make("Checking", true).refreshed(Arc::new(move || {
+        ready.swap(false, Ordering::SeqCst).then(|| later("By Editor.", false))
+    })));
+    let picker = Picker::new(false);
+    assert_eq!(picker.live_text(), LiveText::default());
+    assert!(matches!(picker.press(1), Chosen::Stepped(_)), "not yet");
+
+    read.store(true, Ordering::SeqCst);
+    assert!(picker.live_text().redraw);
+    assert_eq!(current().unwrap().line(1), "By Editor.");
+    assert!(!picker.live_text().redraw, "once");
+    assert_eq!(picker.press(1), Chosen::Act);
+
+    // Other rows than the open list has are left for the next open.
+    let mut open = make("By Editor.", false);
+    assert!(!open.renew(Pick::new("Map Variant", vec!["Original".into()], 0, "", Arc::new(|_| String::new()))));
+    assert_eq!(open.line(1), "By Editor.");
+}
+
 /// In the main menu it is `low_level_settings`; in a game the large
 /// dialog.
 #[test]

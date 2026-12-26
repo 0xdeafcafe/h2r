@@ -334,6 +334,10 @@ fn place_water(_: &App) -> Action {
     Action::PlaceWater
 }
 
+fn path_tool(_: &App) -> Action {
+    Action::PathTool(true)
+}
+
 /// The page `by` tabs along the strip from the one in front, wrapping.
 fn step_tab(app: &App, by: isize) -> Action {
     let pages = app.strip_pages();
@@ -485,6 +489,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("new-cinematic", M::CommandBar, "", i::CLAPPERBOARD, "New cinematic", "Start a cinematic draft in the open level", R::Act(new_cinematic)),
     def("cinematic-drafts", M::CommandBar, "", i::CLAPPERBOARD, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
     def("place-water", M::CommandBar, "", i::MOUNTAIN, "Place water", "The Environment tool's water: draw a lake or sea", R::Act(place_water)).when(water),
+    def("path-tool", M::CommandBar, "", i::BOXES, "Draw a path", "Repeat pieces along a curve you draw on the level", R::Act(path_tool)).when(scenario),
 ];
 
 /// Ids the menus had before, and the command each is now.

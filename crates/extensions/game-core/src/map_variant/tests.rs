@@ -94,7 +94,15 @@ impl Maps for Fake {
     }
 }
 
+/// `fake`, its map's hash read, as the picker finds it.
 fn library(fake: Fake) -> SharedMaps {
+    let maps = unread(fake);
+    known::read(&known::shared(), &maps, "fixture");
+    maps
+}
+
+/// `fake` with nothing read yet.
+fn unread(fake: Fake) -> SharedMaps {
     Arc::new(Mutex::new(Box::new(fake)))
 }
 
@@ -158,6 +166,77 @@ fn a_build_holds_the_start_until_it_is_done() {
     release.send(()).unwrap();
     worker.join().unwrap();
     assert_eq!(hold(), None);
+}
+
+/// The build holds the maps until the test lets it go, so a wait anywhere
+/// below would never end.
+#[test]
+fn nothing_the_game_thread_asks_waits_for_a_build() {
+    clear();
+    let (dir, file) = store("Castle");
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let (began, building) = std::sync::mpsc::channel::<()>();
+    struct Held(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+    impl Maps for Held {
+        fn installed(&self, _: &str) -> Option<Sha256> {
+            Some(hash())
+        }
+        fn cached(&self, _: &MapId) -> Option<PathBuf> {
+            None
+        }
+        fn build(&mut self, _: &ForgeDoc) -> Result<PathBuf, Refusal> {
+            self.0.send(()).unwrap();
+            self.1.recv().unwrap();
+            Ok("built".into())
+        }
+    }
+    let maps: SharedMaps = Arc::new(Mutex::new(Box::new(Held(began, wait))));
+    known::read(&known::shared(), &maps, "fixture");
+    let first = pick(&dir.0, "fixture", None, &file, &maps).unwrap();
+    building.recv().unwrap();
+
+    // The map being built is known, and another is asked for.
+    assert_eq!(known::hash(&maps, "fixture"), Installed::Read(Some(hash())));
+    assert_eq!(known::hash(&maps, "other"), Installed::Unread);
+    assert!(known::reading());
+    // A game that loaded a package starts, and other picks are held.
+    assert_eq!(run_from(&maps, MapId([9; 32])), Ok(None));
+    let kit = pick_kit("fixture", None, "Builder", &maps).unwrap();
+    assert_eq!(hold().as_deref(), Some("Building fixture\u{2026}"));
+    let other = pick_kit("other", None, "Builder", &maps).unwrap();
+    assert_eq!(hold().as_deref(), Some("Building other\u{2026}"));
+
+    for _ in 0..3 {
+        release.send(()).unwrap();
+    }
+    for worker in [first, kit, other] {
+        worker.join().unwrap();
+    }
+    assert_eq!(hold(), None);
+    assert_eq!(picked().unwrap().map, "other", "the builds before it left the pick alone");
+    assert_eq!(known::hash(&maps, "other"), Installed::Read(Some(hash())));
+}
+
+#[test]
+fn a_pick_on_a_map_not_hashed_yet_opens_on_the_builds_thread() {
+    clear();
+    let (dir, file) = ground_store("Basin");
+    let before = known::changes();
+    let maps = unread(installed());
+    let worker = pick(&dir.0, "fixture", Some(7), &file, &maps).expect("a thread reads the hash");
+    assert!(ground_on(Some(7)), "the list says so already");
+    worker.join().unwrap();
+    assert!(known::changes() > before, "an open picker looks again");
+    let id = picked().unwrap().id.expect("the document opened");
+    assert_eq!(package().unwrap().0, id);
+    sync(Some(7));
+    assert_eq!(crate::lobby_start::map_variant(), Some(id));
+
+    // One this machine cannot use is refused there too.
+    clear();
+    let maps = unread(Fake::default());
+    pick(&dir.0, "fixture", Some(7), &file, &maps).unwrap().join().unwrap();
+    assert_eq!(refusal().unwrap().code, "variant_base_missing");
 }
 
 #[test]
@@ -437,6 +516,42 @@ fn write_package(dir: &Path, doc: &ForgeDoc) -> MapId {
     manifest.map_id()
 }
 
+/// The document a Live lobby's members are sent is the one the pick was
+/// built from, which the session names: not what the file holds after
+/// another save. A package that lost it sends nothing.
+#[test]
+fn the_lobbys_pick_is_shared_from_its_package() {
+    use live_hle::map_variants::LiveMapVariant;
+    let d = doc("Basin");
+    let package = Dir::new();
+    let id = write_package(&package.0, &d);
+    // The store holds no file of that name at all.
+    let mut pick = Picked {
+        map: "fixture".into(),
+        lobby_map: Some(7),
+        file: "basin".into(),
+        name: "Basin".into(),
+        id: Some(id),
+        prep: Prep::Ready(package.0.clone()),
+        kit: false,
+        ground: false,
+        waves: None,
+    };
+    let sent = std::cell::RefCell::new(Vec::new());
+    let send = |id: &str, text: &str| {
+        assert_eq!(id, d.id().unwrap().to_string());
+        sent.borrow_mut().push(text.to_owned());
+        Ok(LiveMapVariant { id: String::new(), name: "Basin".into(), base_map: "fixture".into(), unlisted: true })
+    };
+    assert_eq!(crate::map_variants_live::share_with(&pick, send), Ok(()));
+    assert_eq!(*sent.borrow(), [d.canonical_json().unwrap()]);
+    fs::remove_file(package.0.join("document.h2forge")).unwrap();
+    assert!(crate::map_variants_live::share_with(&pick, send).is_err());
+    pick.prep = Prep::Building;
+    assert!(crate::map_variants_live::share_with(&pick, send).is_err());
+    assert_eq!(sent.borrow().len(), 1);
+}
+
 /// A replica or a film has no pick: the package it loaded names the
 /// document, and the running pick is that document's, wave set and
 /// ground as the host's pick had them. A package it cannot read, or none,
@@ -472,6 +587,21 @@ fn a_replica_runs_the_document_of_the_package_it_loaded() {
     set_loaded(None);
 }
 
+/// A game that starts while a build holds the maps finds its package where
+/// the builds write them.
+#[test]
+fn a_built_package_is_found_on_disk_by_its_id() {
+    let data = Dir::new();
+    let maps = content::store::maps_dir(&data.0);
+    let staged = maps.join("staged");
+    fs::create_dir_all(&staged).unwrap();
+    let id = write_package(&staged, &doc("Basin"));
+    assert_eq!(known::on_disk(&data.0, &id), None);
+    let dir = maps.join(format!("forge-{}", &id.to_string()[..16]));
+    fs::rename(&staged, &dir).unwrap();
+    assert_eq!(known::on_disk(&data.0, &id), Some(dir));
+}
+
 /// `MapGate` builds a member's variant through the installed maps: the
 /// document's bytes in, the package's directory out, and a document that
 /// is not one is the build's named error.
@@ -486,6 +616,49 @@ fn a_member_builds_the_document_through_the_installed_maps() {
     assert_eq!(builds.load(Ordering::SeqCst), 1);
     assert!(build_document(b"not a document").is_err());
     assert_eq!(builds.load(Ordering::SeqCst), 1, "an unreadable document builds nothing");
+}
+
+/// The refusal a member is shown keeps the table's name and sentence.
+#[test]
+fn a_members_build_is_refused_by_name() {
+    install(Box::new(Fake {
+        fail: Some(Refusal::new("variant_print", "Basin does not match this map (vehicles 3).")),
+        ..installed()
+    }));
+    let refused = |doc: &ForgeDoc| build_document(doc.canonical_json().unwrap().as_bytes()).unwrap_err();
+    let mut d = doc("Basin");
+    let print = refused(&d);
+    assert_eq!(print.code, "variant_print");
+    assert_eq!(print.sentence, "Basin does not match this map (vehicles 3).");
+    d.builder.forge_build += 1;
+    let builder = refused(&d);
+    assert_eq!(builder.code, "variant_builder");
+    assert_eq!(builder.sentence, "Basin was made with another version of Forge.");
+    assert_eq!(build_document(b"not a document").unwrap_err().code, "variant_unreadable");
+}
+
+/// A built variant is what its lobby's session names and what a game there
+/// loads; a Forge session loads its kit start, which it does not name.
+#[test]
+fn a_built_pick_is_the_map_its_lobby_plays() {
+    use crate::lobby_start::Mode;
+    clear();
+    let (dir, file) = store("Castle");
+    let maps = library(installed());
+    assert_eq!(playing(7), None);
+    pick(&dir.0, "fixture", Some(7), &file, &maps).unwrap().join().unwrap();
+    let held = picked().unwrap();
+    assert_eq!(playing(7), held.id);
+    assert!(held.id.is_some());
+    assert_eq!(playing(8), None, "another map's lobby");
+    assert!(loads(&held, Mode::Multiplayer) && loads(&held, Mode::Firefight));
+    assert!(!loads(&held, Mode::Forge));
+    let kit = Picked { kit: true, ..held.clone() };
+    assert!(loads(&kit, Mode::Forge) && !loads(&kit, Mode::Multiplayer));
+    assert!(!loads(&Picked { prep: Prep::Building, ..held }, Mode::Multiplayer));
+    pick_kit("fixture", Some(7), "Editor", &maps).unwrap().join().unwrap();
+    assert_eq!(playing(7), None);
+    clear();
 }
 
 #[test]

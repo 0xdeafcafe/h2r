@@ -1473,6 +1473,7 @@ impl hooks::Feature for MapSelect {
             if !state.lobby {
                 return Ok(hooks::TickFlow::Continue);
             }
+            prime_variants();
             let to = {
                 let mem = c.ctx.runtime().memory();
                 let map = mem.u32(crate::h1_options_row::LOBBY_MAP).ok();
@@ -1876,7 +1877,8 @@ static WATCHED: Mutex<Option<(crate::map_modes::Played, u32)>> = Mutex::new(None
 /// ([`crate::map_modes::pick`]): the map last used with that game type,
 /// else the first the picker lists. Decides once for each game type and
 /// map the lobby is seen on; it also notes a supported map as the one last
-/// used. `None` when nothing moves.
+/// used. `None` when nothing moves, and while a map's variants are still
+/// being checked: it decides once they are.
 pub fn auto_pick(
     state: &crate::lobby_start::State,
     map: Option<u32>,
@@ -1887,7 +1889,7 @@ pub fn auto_pick(
     let key = map.map(|m| (played, m));
     {
         let mut seen = lock(&WATCHED);
-        if *seen == key {
+        if *seen == key || (played != Played::Other && crate::map_variant::reading()) {
             return None;
         }
         *seen = key;
@@ -1904,6 +1906,10 @@ pub fn auto_pick(
     let view = map_modes::in_game(&cat, played, wave, &sources.data_root);
     if map.is_some_and(|m| view.allows(m)) {
         map_modes::remember(played, map?);
+        return None;
+    }
+    if view.is_reading() {
+        *lock(&WATCHED) = None;
         return None;
     }
     let view_cat = cat.with_modes(view);
@@ -1998,6 +2004,24 @@ pub fn selected_category(id: u32) -> Option<Category> {
     let cat = PREPARED.get()?.catalogue();
     let map = cat.all().find(|map| map.id == id)?;
     Some(map.category())
+}
+
+/// The data directory, once the boot said where the maps are read from.
+pub fn data_root() -> Option<&'static std::path::Path> {
+    Some(&SOURCES.get()?.data_root)
+}
+
+/// Asks for the hashes of the listed maps with variants, once for each
+/// catalogue ([`crate::map_variant::prime`]).
+fn prime_variants() {
+    static PRIMED: Mutex<Option<u64>> = Mutex::new(None);
+    let (Some(sel), Some(data)) = (PREPARED.get(), data_root()) else { return };
+    if lock(&PRIMED).replace(sel.generation()) == Some(sel.generation()) {
+        return;
+    }
+    let maps: std::collections::BTreeSet<String> =
+        sel.catalogue().all().filter(|m| !crate::lobby_start::is_kit_map(m)).map(Map::short_name).collect();
+    crate::map_variant::prime(data.to_owned(), maps.into_iter().collect());
 }
 
 /// The catalogue as boot read it and package installs since refreshed it

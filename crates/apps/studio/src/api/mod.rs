@@ -111,6 +111,7 @@ mod pose;
 mod physics_lab;
 mod environment;
 mod sky;
+mod path;
 mod place;
 mod water;
 mod inspect;
@@ -809,14 +810,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::DOC_SAVE,
         "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches",
-        r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
+        r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)","replace_map_variants?":"boolean (playlists: save over map variants beside the file that are for another version of it)"}"#,
         r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
         m::DOC_SAVE_AS,
         "Save to a path: a map as a patched .map (never over its source, never into a Git checkout), a playlist file, a variant as a portable .h2variant",
-        r#"{"path":"string","doc?":"map|variant|playlists (default: the tool shown)"}"#,
+        r#"{"path":"string","doc?":"map|variant|playlists (default: the tool shown)","replace_map_variants?":"boolean (as doc.save)"}"#,
         r#"{"saved":"boolean","path":"string","bytes?":"integer","log":"[string]"}"#,
         r#"{"doc":"map","path":"$OUT/edited.map"}"#,
     ),
@@ -1081,9 +1082,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_GET,
-        "One playlist (0..15): its text and entries",
+        "One playlist (0..15): its text and entries. `map_variant` is the Forge map variant an entry plays its map as ({id, name, asset}, the last two null for one this Studio does not have), null for the map plain",
         r#"{"playlist":"integer"}"#,
-        r#"{"playlist":"integer","title":"string","description":"string","entries":"[{entry,map,weight,chance,variant}]"}"#,
+        r#"{"playlist":"integer","title":"string","description":"string","entries":"[{entry,map,weight,chance,variant,map_variant}]"}"#,
         r#"{"playlist":0}"#,
     ),
     def(
@@ -1095,8 +1096,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_ENTRY,
-        "Edit a playlist's entries: add, duplicate, remove, move (to) or weight (1..1000). One undo step",
-        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight","entry?":"integer","to?":"integer","weight?":"integer"}"#,
+        "Edit a playlist's entries: add, duplicate, remove, move (to), weight (1..1000) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
+        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map_variant?":"string"}"#,
         r#"{"entries":"integer"}"#,
         r#"{"playlist":0,"op":"weight","entry":0,"weight":7}"#,
     ),
@@ -1503,7 +1504,15 @@ impl Api {
 
     /// Runs one call: checks its params against the method's shape, then
     /// asks the providers, then the built-in methods.
+    ///
+    /// What it reads from the disc it reads inline, for its answer needs
+    /// it; `tag.browse` from the socket is held while a worker reads
+    /// (docs/apps/studio/loading.md, "The agent API").
     pub fn call(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
+        app.reads_for_call(method == m::TAG_BROWSE, |app| self.call_now(app, method, params))
+    }
+
+    fn call_now(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
         let _scope = mem_watch::scope("agent.request");
         let methods = self.method_table();
         let Some(d) = methods.get(method) else {
@@ -1836,7 +1845,8 @@ impl Api {
             // While a level loads, calls wait their turn: each one after
             // the call that started it sees the level in
             // (docs/apps/studio/loading.md, "The agent API").
-            if app.loads.busy() {
+            let read = app.reads.busy() && self.held.front().is_some_and(|(_, replay)| *replay);
+            if app.loads.busy() || read {
                 while let Ok(inc) = rx.try_recv() {
                     self.held.push_back((inc, false));
                 }
@@ -1860,15 +1870,18 @@ impl Api {
         n
     }
 
-    /// How many calls wait on a level loading.
+    /// How many calls wait on a level loading or a map's tags being read.
     pub fn held(&self) -> usize {
         self.held.len()
     }
 
-    /// Whether the call just run started a level loading on its worker
-    /// since `generation`: it is held, to run again once the level is in.
-    fn hold_for_load(&mut self, app: &App, generation: u64, inc: server::Incoming) -> Option<server::Incoming> {
-        if app.loads.generation() != generation && app.loads.busy() {
+    /// Whether the call just run started a level loading on its worker, or
+    /// waits on a map's tags there, since `(opens, asked)`: it is held, to
+    /// run again once they are in.
+    fn hold_for_load(&mut self, app: &App, (opens, asked): (u64, u64), inc: server::Incoming) -> Option<server::Incoming> {
+        let level = app.loads.generation() != opens && app.loads.busy();
+        let read = app.reads.asked() != asked && app.reads.busy();
+        if level || read {
             self.held.push_front((inc, true));
             return None;
         }
@@ -1880,10 +1893,16 @@ impl Api {
     /// answered here: it is parked, so the window stays live
     /// ([`Self::settle_waits`]).
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
+        app.reads.socket = true;
+        self.take_one(app, inc);
+        app.reads.socket = false;
+    }
+
+    fn take_one(&mut self, app: &mut App, inc: server::Incoming) {
         // An agent connection's call: the scope, before anything else
         // (review.wait and game.wait_frame are not on its list, so are
         // never parked for it).
-        let generation = app.loads.generation();
+        let generation = (app.loads.generation(), app.reads.asked());
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
             let id = inc.request.id.clone();

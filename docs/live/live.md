@@ -27,7 +27,7 @@ its router with a Durable Object event log and R2 blobs.
   lobby advertises the member's exact package ID so joining consoles
   can fetch its missing layers.
   [Maps](../formats/content/maps.md#5-sharing-live)
-- **Spectating and replays.** Live ingest negotiates v8 in discovery.
+- **Spectating and replays.** Live ingest negotiates v9 in discovery.
   V7 readers and recordings remain supported. The viewer opens the
   pre-rendered game header, watches live frames or seeks into a verified
   archive for a finished match. [Telemetry](live-telemetry/live-telemetry.md) ·

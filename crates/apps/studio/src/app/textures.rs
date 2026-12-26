@@ -38,11 +38,12 @@ use bitmap_edit::{
     encode_png, place, resample,
 };
 use map::TagId;
-use scenario_edit::{GeometryChanges, MovedRaw, RawAppend, RawPatch, TagMove};
+use scenario_edit::{GeometryChanges, MapSource as EditSource, MovedRaw, RawAppend, RawPatch, TagMove};
 use tags::bitmap_grow::{self, IMAGE_LEN, Parts, Sequence, SpriteView};
 use tags::{PixelFormat, TagData};
 
 use super::App;
+use super::side_reads::{Kind, Then, Want};
 use super::texture_editor::Clip;
 
 /// Why an export is refused inside a Git checkout.
@@ -166,6 +167,94 @@ pub struct OpenBitmap {
     /// The tag's sequences as stored, so an edit to one (its label, range
     /// or sprites) is known by comparison.
     pub stored_sequences: Vec<Sequence>,
+}
+
+/// Bitmap `tag` of `source`, named `name`, every image decoded. Touches no
+/// app state, so a worker can run it (`app::side_reads`).
+pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String) -> Result<OpenBitmap, String> {
+    let mut map = source.open().map_err(|e| e.to_string())?;
+    let mut files = assets::ResourceFiles::new();
+    scenario_edit::scene::set_resource_files(&mut files, source).map_err(|e| e.to_string())?;
+    let decoded = tags::DecodedTag::read(&mut map, tag).map_err(|e| e.to_string())?;
+    let TagData::Bitmap(b) = decoded.data else {
+        return Err(format!("{name} is not a bitmap"));
+    };
+    let parts = (|| {
+        let address = map
+            .tag(tag)
+            .ok()
+            .and_then(|t| t.location)
+            .map(|l| l.address)
+            .ok_or_else(|| "it has no payload".to_owned())?;
+        let bytes = map.read_tag_bytes(tag).map_err(|e| e.to_string())?;
+        Parts::split(&bytes, address)
+    })()
+    .map_err(|why| format!("{name} cannot be laid out again: {why}"));
+    let mut bitmap = Bitmap::new();
+    let mut images = Vec::new();
+    for (i, img) in b.images.iter().enumerate() {
+        let mut info = ImageInfo {
+            index: i,
+            width: u32::from(img.dimensions[0]),
+            height: u32::from(img.dimensions[1]),
+            depth: u32::from(img.dimensions[2]).max(1),
+            format: format!("{:?}", img.format),
+            kind: format!("{:?}", img.kind),
+            mips: img.mip_count,
+            pixels: img.lods.iter().flatten().next().map_or_else(
+                || "none".to_owned(),
+                |r| format!("{:?}", r.pointer.file).to_lowercase(),
+            ),
+            layers: Vec::new(),
+            locked: locked_reason(img.format),
+            error: None,
+            source: Some(img.clone()),
+            added: None,
+        };
+        match assets::decode_image(img, &mut files) {
+            Err(e) => info.error = Some(e.to_string()),
+            Ok(d) => {
+                if d.lod != 0 && info.locked.is_none() {
+                    info.locked = Some(format!(
+                        "only a lower mip (LOD {}) of the image is stored in this map",
+                        d.lod
+                    ));
+                }
+                for l in d.levels.iter().filter(|l| l.level == 0) {
+                    let plane = l.width as usize * l.height as usize * 4;
+                    for s in 0..l.depth.max(1) {
+                        let at = s as usize * plane;
+                        let Some(px) = l.rgba.get(at..at + plane) else {
+                            info.error = Some("a depth slice is short".to_owned());
+                            continue;
+                        };
+                        match Canvas::from_rgba(l.width, l.height, px) {
+                            Ok(c) => {
+                                let id = LayerId::new(i as u32, l.face, s);
+                                bitmap.add_layer(id, c, info.locked.clone());
+                                info.layers.push(id);
+                            }
+                            Err(e) => info.error = Some(e.to_string()),
+                        }
+                    }
+                }
+            }
+        }
+        images.push(info);
+    }
+    let stored_sequences = parts
+        .as_ref()
+        .map_or_else(|_| Vec::new(), |p| p.sequences.clone());
+    Ok(OpenBitmap {
+        tag,
+        name,
+        images,
+        bitmap,
+        images_at: b.header.images.address,
+        parts,
+        new_sequences: Vec::new(),
+        stored_sequences,
+    })
 }
 
 /// One sequence of a bitmap, as `bitmap.read` and the pickers show it.
@@ -740,13 +829,21 @@ impl App {
     }
 
     fn load_bitmap(&mut self, tag: TagId) -> Result<OpenBitmap, String> {
+        self.sync_tags();
+        let (source, name) = self.bitmap_source(tag)?;
+        let want = Want::Bitmap { rev: self.session.world_rev(), tag };
+        self.take_bitmap(&want).unwrap_or_else(|| read_bitmap(&source, tag, name))
+    }
+
+    /// The open map's source and the name of its bitmap `tag`, or why it
+    /// cannot be opened for editing.
+    pub(super) fn bitmap_source(&self, tag: TagId) -> Result<(EditSource, String), String> {
         if self.tag_browse.is_some() {
             return Err(
                 "a shared cache is open in the Tags tool: close it to edit the map's bitmaps"
                     .to_owned(),
             );
         }
-        self.sync_tags();
         let name = self
             .tags
             .tag(tag)
@@ -754,88 +851,7 @@ impl App {
             .map(|t| t.name.clone())
             .ok_or_else(|| format!("{:#010x} is not a bitmap of the open scenario", tag.0))?;
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut files = self.shown_raw_files()?;
-        let decoded = tags::DecodedTag::read(&mut map, tag).map_err(|e| e.to_string())?;
-        let TagData::Bitmap(b) = decoded.data else {
-            return Err(format!("{name} is not a bitmap"));
-        };
-        let parts = (|| {
-            let address = map
-                .tag(tag)
-                .ok()
-                .and_then(|t| t.location)
-                .map(|l| l.address)
-                .ok_or_else(|| "it has no payload".to_owned())?;
-            let bytes = map.read_tag_bytes(tag).map_err(|e| e.to_string())?;
-            Parts::split(&bytes, address)
-        })()
-        .map_err(|why| format!("{name} cannot be laid out again: {why}"));
-        let mut bitmap = Bitmap::new();
-        let mut images = Vec::new();
-        for (i, img) in b.images.iter().enumerate() {
-            let mut info = ImageInfo {
-                index: i,
-                width: u32::from(img.dimensions[0]),
-                height: u32::from(img.dimensions[1]),
-                depth: u32::from(img.dimensions[2]).max(1),
-                format: format!("{:?}", img.format),
-                kind: format!("{:?}", img.kind),
-                mips: img.mip_count,
-                pixels: img.lods.iter().flatten().next().map_or_else(
-                    || "none".to_owned(),
-                    |r| format!("{:?}", r.pointer.file).to_lowercase(),
-                ),
-                layers: Vec::new(),
-                locked: locked_reason(img.format),
-                error: None,
-                source: Some(img.clone()),
-                added: None,
-            };
-            match assets::decode_image(img, &mut files) {
-                Err(e) => info.error = Some(e.to_string()),
-                Ok(d) => {
-                    if d.lod != 0 && info.locked.is_none() {
-                        info.locked = Some(format!(
-                            "only a lower mip (LOD {}) of the image is stored in this map",
-                            d.lod
-                        ));
-                    }
-                    for l in d.levels.iter().filter(|l| l.level == 0) {
-                        let plane = l.width as usize * l.height as usize * 4;
-                        for s in 0..l.depth.max(1) {
-                            let at = s as usize * plane;
-                            let Some(px) = l.rgba.get(at..at + plane) else {
-                                info.error = Some("a depth slice is short".to_owned());
-                                continue;
-                            };
-                            match Canvas::from_rgba(l.width, l.height, px) {
-                                Ok(c) => {
-                                    let id = LayerId::new(i as u32, l.face, s);
-                                    bitmap.add_layer(id, c, info.locked.clone());
-                                    info.layers.push(id);
-                                }
-                                Err(e) => info.error = Some(e.to_string()),
-                            }
-                        }
-                    }
-                }
-            }
-            images.push(info);
-        }
-        let stored_sequences = parts
-            .as_ref()
-            .map_or_else(|_| Vec::new(), |p| p.sequences.clone());
-        Ok(OpenBitmap {
-            tag,
-            name,
-            images,
-            bitmap,
-            images_at: b.header.images.address,
-            parts,
-            new_sequences: Vec::new(),
-            stored_sequences,
-        })
+        Ok((source, name))
     }
 
     /// Hand the map's save what the Textures tool has changed: every edited
@@ -1081,6 +1097,17 @@ impl App {
 
     pub(super) fn run_bitmap(&mut self, action: BitmapAction) {
         self.sync_textures();
+        if let BitmapAction::Select { tag, .. } = &action {
+            // The bitmap picked last is the one shown.
+            self.reads.forget(Kind::Bitmap);
+            let want = Want::Bitmap { rev: self.session.world_rev(), tag: *tag };
+            if !self.textures.open.contains_key(tag) {
+                self.sync_tags();
+                if self.read_waits(&want, Some(Then::Run(super::Action::Bitmap(action.clone())))) {
+                    return;
+                }
+            }
+        }
         if let Err(e) = self.bitmap_action(action) {
             self.error(format!("textures: {e}"));
         }

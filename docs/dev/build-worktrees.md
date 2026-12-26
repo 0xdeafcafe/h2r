@@ -508,8 +508,8 @@ single budget across worktrees. It reserves two CPUs where possible,
 with a ceiling of eight workers. During `h2 play`, `run`, `sim`, `serve`
 or a bundled game it caps the budget at three.
 
-Compilers, linkers and
-replays outside the pool reduce that allowance to a minimum of one.
+Compilers, linkers and replays outside the pool reduce that allowance to half,
+or to one worker during play.
 These are job counts. A compiler may use multiple threads.
 
 Each command registers its PID and a private GNU make jobserver FIFO under
@@ -519,7 +519,8 @@ and no access to process listings.
 
 The service publishes status in
 `~/Library/Caches/h2recomp/jobpool/adaptive.json`. A stale service leaves
-the launcher in single-worker mode. The agent Bash hook wraps direct
+the launcher in single-worker mode. A command already in the queue waits a
+minute for the service to come back before it gives up. The agent Bash hook wraps direct
 compile commands. The launcher works independently of the hook.
 
 The scheduler counts each command's implicit worker, interleaves requests
@@ -528,12 +529,13 @@ job limits. Cargo, rustc and image workers borrow extras through
 `CARGO_MAKEFLAGS`. Nested builds inherit the FIFO. Test runners and
 standalone helpers use one worker each.
 
-On macOS the launcher requests
-nice 10 and utility QoS for agent work. The shell's own commands keep
-their normal priority.
+On macOS the launcher requests nice 10 and utility QoS for agent work.
+`H2_BUILD_PRIORITY=normal` keeps the queue and skips both, for a build the
+owner is waiting on. The shell's own commands keep their normal priority.
 
 Every 250 ms the service reclaims exited commands and removes excess
-tokens when they return. It checks for gameplay each second during builds.
+tokens when they return. It checks for gameplay each second during builds; a game started by a queued
+command (a boot check) does not count as play.
 Existing workers finish their items. If the running commands alone exceed
 the new budget, new commands wait for an exit.
 

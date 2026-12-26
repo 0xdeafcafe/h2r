@@ -31,6 +31,7 @@ pub mod issues;
 pub mod launch;
 pub mod link;
 pub mod mode;
+pub mod start;
 pub mod setup;
 pub mod pair;
 pub mod objects;
@@ -77,6 +78,7 @@ pub mod sun;
 pub mod inspect;
 pub mod light_tools;
 mod world_pick;
+pub(crate) mod live_object;
 pub mod stage;
 pub mod stage_act;
 mod subject;
@@ -1041,6 +1043,8 @@ impl Play {
     fn launch_copy(&mut self, app: &mut App) -> Result<(), String> {
         if app.pairing.walkthrough {
             self.start_walkthrough(app)
+        } else if let Some(mission) = app.pairing.mission.clone().filter(|m| app.campaign_mission_open(&m.map)) {
+            self.start_mission(app, mission)
         } else {
             self.start_own(app)
         }
@@ -1060,6 +1064,21 @@ impl Play {
         launch.bots = None;
         launch.walkthrough = true;
         self.run_launch(app, launch)
+    }
+
+    /// The open map as the campaign mission `mission`, on its settings
+    /// (docs/apps/studio/game-campaigns.md, "Play from Studio").
+    fn start_mission(&mut self, app: &mut App, mission: Box<content::campaign_list::LevelInfo>) -> Result<(), String> {
+        if setup::multiplayer(app) {
+            return Err(format!("{} is a multiplayer map, and a mission needs a campaign level", mission.map));
+        }
+        let mut launch = self.prepare_launch(app, None, None)?;
+        launch.hold = false;
+        launch.bots = None;
+        launch.mission_file = Some(launch::write_mission(&launch::scratch(), &mission)?);
+        self.run_launch(app, launch)?;
+        app.pairing.mission = Some(mission);
+        Ok(())
     }
 
     /// Prepare the native store descriptor or the document's edited copy.
@@ -1193,6 +1212,7 @@ impl Play {
             hold: std::mem::take(&mut app.pairing.hold_next),
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: app.pairing.game_audio,
             film: None,
         })
@@ -1226,10 +1246,12 @@ impl Play {
         // (which a held or H3 level may never give). Play places him.
         // The main menu has no player either: its menu is the level.
         let menu = launch::is_main_menu(&l.level);
-        let spawn = if document && !menu && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
+        // A mission starts where the campaign or its level starts it.
+        let placed = document && !menu && l.mission_file.is_none();
+        let spawn = if placed && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
-        if document && !menu && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
+        if placed && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
                 "Play: no {} to spawn at; the level's spawn is used",
                 self.spawn_choice(app).label().to_lowercase()
@@ -1960,6 +1982,7 @@ impl Play {
         self.film_gone(app);
         self.launched_h2 = None;
         app.pairing.walkthrough = false;
+        app.pairing.mission = None;
         app.update.set_game_stale(false);
         self.own_game = None;
         self.own_document = None;
@@ -2160,7 +2183,7 @@ impl Play {
                     | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::SetupChanged(_)
                     | Request::Unpair | Request::Simulate | Request::PlayHere | Request::Pause
                     | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_)
-                    | Request::StartOwnVariant(_) | Request::GameAudio(_) | Request::Edit(_)))
+                    | Request::StartOwnVariant(_) | Request::StartMission(_) | Request::GameAudio(_) | Request::Edit(_)))
             {
                 self.edits.opening_walk = None;
             } else if self.edits.journal_ready && let Some(pos) = self.edits.opening_walk.take() {
@@ -2181,7 +2204,7 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_) | Request::LaunchSimulation { .. }) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::Launch(_) | Request::LaunchSimulation { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 if matches!(r, Request::LaunchSimulation { .. }) {
@@ -2234,10 +2257,11 @@ impl Play {
                 Request::StartAtRest => self.begin_rest_copy(app),
                 Request::GameAudio(on) => self.set_game_audio(app, on),
                 Request::SetupChanged(document) => self.setup_changed(app, &document),
-                Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
+                Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
                     let started = match &r {
                         Request::StartWalkthrough => self.start_walkthrough(app),
+                        Request::StartMission(mission) => self.start_mission(app, mission.clone()),
                         Request::StartOwnVariant(variant) => self.start_own_variant(app, Some(variant.as_str())),
                         _ => self.start_own(app),
                     };
@@ -2249,11 +2273,14 @@ impl Play {
                         }
                     }
                 }
-                Request::StartOwnForge => {
-                    if let Err(why) = self.start_own_forge(app) {
+                Request::Bots(bots) => self.bots = bots,
+                Request::StartOwnForge => match self.start_own_forge(app) {
+                    Ok(()) => app.pairing.start_failure = None,
+                    Err(why) => {
                         app.error(format!("Game: {why}"));
+                        app.pairing.start_failure = Some(why);
                     }
-                }
+                },
                 Request::ForgePropose(op) => self.forge_propose(app, json!({"op": op})),
                 Request::ForgeProposeBatch(ops) => self.forge_propose(app, json!({"ops": ops})),
                 Request::ForgeThings => self.forge_things(app),

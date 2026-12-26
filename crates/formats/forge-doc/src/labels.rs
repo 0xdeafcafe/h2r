@@ -343,6 +343,25 @@ pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledTh
     Ok(out)
 }
 
+/// The netgame flags of the map `rows` describes, after `doc`.
+pub(crate) fn flags_after(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<FlagRow>> {
+    let mut flags = rows.flags.clone();
+    let Some(doc) = doc else { return Ok(flags) };
+    let mut starts = rows.starts.clone();
+    let resolved = crate::resolve(&doc.ops, &rows.counts)?;
+    for op in &doc.ops {
+        let placement = match &op.edit {
+            Edit::Placement(p) => Some(p),
+            Edit::Entry(_) => resolved.lowered.get(&op.id),
+            _ => None,
+        };
+        if let Some(p) = placement {
+            replay_row(&mut flags, &mut starts, p);
+        }
+    }
+    Ok(flags)
+}
+
 fn int(v: &Value) -> Option<i64> {
     match v {
         Value::Int(n) => Some(*n),

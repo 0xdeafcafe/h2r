@@ -795,6 +795,10 @@ fn kind_words(kind: ErrorKind) -> String {
             "more than {} areas are shown at once; hide_area takes one off",
             vm::MAX_SHOWN_AREAS
         ),
+        ErrorKind::Markers => format!(
+            "more than {} markers are shown at once; hide_marker takes one off",
+            vm::MAX_SHOWN_MARKERS
+        ),
         ErrorKind::Hud => "a HUD call names a widget or waypoint the script does not declare".into(),
         ErrorKind::Movers => format!(
             "more than {} objects are moving at once; stop takes one off",
@@ -814,6 +818,16 @@ fn kind_words(kind: ErrorKind) -> String {
             vm::MAX_PICKS - 1,
             vm::MAX_PICK_ROWS
         ),
+        ErrorKind::Writes(write) => {
+            let cap = write.cap();
+            let player = cap
+                .player
+                .map_or_else(String::new, |most| format!(", or {most} for one player"));
+            format!(
+                "too many {}: at most {} in one tick and {} in a second{player}",
+                cap.what, cap.tick, cap.second
+            )
+        }
     }
 }
 

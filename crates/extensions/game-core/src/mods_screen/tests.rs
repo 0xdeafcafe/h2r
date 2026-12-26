@@ -11,6 +11,7 @@ struct Fake {
     here: Mutex<BTreeSet<MapId>>,
     refuse: Mutex<Option<ModsError>>,
     removed: Mutex<Vec<MapId>>,
+    trouble: Mutex<Option<String>>,
 }
 
 impl Source for Fake {
@@ -36,6 +37,9 @@ impl Source for Fake {
         let here = self.here.lock().unwrap();
         ids.iter().filter(|i| here.contains(i)).copied().collect()
     }
+    fn trouble(&self, _: &MapId) -> Option<String> {
+        self.trouble.lock().unwrap().clone()
+    }
     fn remove(&self, id: MapId) -> Result<(), String> {
         if !self.here.lock().unwrap().remove(&id) {
             return Err("not downloaded here".into());
@@ -57,6 +61,7 @@ fn entry(n: u8, name: &str, position: Option<u64>) -> ModEntry {
         author: "Modder".into(),
         credit: None,
         base: "lockout".into(),
+        variant: false,
         image: false,
         size: 3 * 1024 * 1024 + 400 * 1024,
         position,
@@ -311,6 +316,41 @@ fn a_mod_downloads_from_its_page_with_progress_then_shows_installed() {
         repo.detail_description(0).as_deref(),
         Some("Installed. Change Map > Mods.")
     );
+}
+
+/// A package of map variants says so with its base map; one that cannot be
+/// used here says why everywhere it is shown, and can still be removed.
+#[test]
+fn a_map_variant_names_its_base_and_why_it_cannot_be_used() {
+    let mut castle = entry(4, "Castle", Some(40));
+    castle.variant = true;
+    let (fake, repo) = listed(vec![castle.clone()], None);
+    assert_eq!(facts(&castle)[0], ("Variant of", "Lockout".to_string()));
+    let lines = repo.list_description(0).unwrap();
+    assert!(lines.starts_with("On Lockout, by Modder\n") && lines.contains("\nA map variant\n"), "{lines}");
+    assert_eq!(about(&castle).replace('\n', " "), "No description. A map variant of Lockout.");
+
+    repo.press_list(0);
+    fake.here.lock().unwrap().insert(castle.id);
+    repo.install_done(castle.id, Ok(()));
+    repo.check_variants();
+    assert_eq!(repo.list_row(0).unwrap().1, "Installed");
+    assert_eq!(repo.detail_description(0).as_deref(), Some("Installed. Change Map > Lockout."));
+
+    *fake.trouble.lock().unwrap() = Some("Castle is not a map variant.".into());
+    repo.check_variants();
+    assert_eq!(repo.list_row(0).unwrap().1, "Installed", "asked only when what is here changes");
+    repo.install_done(castle.id, Ok(()));
+    repo.check_variants();
+    assert_eq!(repo.list_row(0).unwrap().1, "Can't use");
+    assert!(repo.list_description(0).unwrap().ends_with("Castle is not a map variant."));
+    assert_eq!(repo.detail_description(0).as_deref(), Some("Installed, but it can't be used."));
+    assert_eq!(repo.panel()[page_layout::BODY_TEXT], "Castle is not a map variant.");
+    assert_eq!(
+        repo.texts.get(PANEL_TEXTS + page_layout::BODY_TEXT as u32).as_deref(),
+        Some("Castle is not a map variant.")
+    );
+    assert_eq!(repo.detail_line(0).unwrap(), "Remove");
 }
 
 #[test]

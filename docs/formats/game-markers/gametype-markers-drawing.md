@@ -120,8 +120,8 @@ area.
 |---|---|
 | Studio's viewport and `view.snapshot` | every marker of a visible layer |
 | Forge, monitor on | every marker of the game type the tool shows (`forge.show`: `this_game_type` or `all_game_types`); the others faded when all are shown |
-| Forge, playing in the session (D-pad Up) | none, but for the boundary below |
-| A game | none, but for the boundary below |
+| Forge, playing in the session (D-pad Up) | the play forms shown in play and the boundary below |
+| A game | the play forms shown in play ([gametype-marker-forms.md](gametype-marker-forms.md), "When a form shows") and the boundary below |
 
 **The boundary in play.** A script asks for an area's wall to draw in
 play, as Halo 3 draws its hill (**C**): `show_area(zone, team)`
@@ -150,7 +150,7 @@ A game draws it with or without a Forge session. A machine that
 runs the VM draws it, and so does a film's re-run. A client that does not
 run the script draws it from a walls cue ([rules-world-api.md](../rules/rules-world-api.md),
 "The show channel"): the authority sends the whole shown list when it
-changes and every 90 ticks while it is not empty, and the client reads each
+changes and every 90 ticks from the first one on, and the client reads each
 zone's shape from its own copy of the map. It is on in the built-in scripts, and a
 script that never calls it draws nothing.
 

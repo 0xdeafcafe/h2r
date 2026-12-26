@@ -1,6 +1,6 @@
 # Game type markers: icons, the edit form and the play form
 
-Status: Partly built. Shown in play from the document is built (MK14). The forms, the parts, the icons and stroke digits, the wall and the areas of the three kinds that gain one exist in `game_markers` (MK10); the box and the sphere as areas exist in `game_markers::area`, `record` and `forge_doc::Area` (MK11); Studio draws both forms, turns the plates to the camera and edits a box and a sphere with handles (MK12); the game's drawer draws the edit form with the monitor on, its plates turned to the eye and scaled, and Forge's **Edit area** edits the four shapes on every kind with an area (MK13). What shows in a match is built from the document (MK14); a script showing a marker and a spawn's use are design (MK15, MK16). It extends the built marker set of [gametype-markers.md](gametype-markers.md) (MK1 to MK9).
+Status: Partly built. Shown in play from the document is built (MK14). The forms, the parts, the icons and stroke digits, the wall and the areas of the three kinds that gain one exist in `game_markers` (MK10); the box and the sphere as areas exist in `game_markers::area`, `record` and `forge_doc::Area` (MK11); Studio draws both forms, turns the plates to the camera and edits a box and a sphere with handles (MK12); the game's drawer draws the edit form with the monitor on, its plates turned to the eye and scaled, and Forge's **Edit area** edits the four shapes on every kind with an area (MK13). What shows in a match is built from the document (MK14), and a script shows one with `show_marker` (MK15); a spawn's use is design (MK16). It extends the built marker set of [gametype-markers.md](gametype-markers.md) (MK1 to MK9).
 Code: `crates/formats/game-markers/src/{form,icon,digits}.rs` (the forms and icons), `crates/formats/game-markers/src/area.rs` (the box and the sphere), `crates/formats/game-markers/src/area_look.rs` (an area's look in each state), `crates/formats/game-markers/src/hill_strip.rs` and `crates/engine/native-render/src/markers_hill.rs` (the retail hill strip), `crates/tools/scenario-edit/src/marker_view.rs` (`mesh_turned`, plates turned to an eye) and `area_edit.rs` (the handles), `crates/apps/studio/src/api/markers.rs` (Studio's side), `crates/extensions/game-core/src/markers_world.rs` (the game's drawer), `crates/extensions/game-forge/src/forge_glue/editing/area.rs` (Forge's Edit area), `forge_doc::{EntryOp::Show, ForgeDoc::shown_flags}` and `crates/tools/forge-build/src/areas.rs` (shown in play). Tests: named per slice under "Slices".
 Switch: none.
 
@@ -377,7 +377,13 @@ A thing is **shown in play** when one of these holds:
 1. a script shows it: `show_area(zone, team)` for a boundary
    (gametype-markers.md, "When a marker shows") and
    `show_marker(thing, team)` for any play form, in the team's
-   colour it names, with `hide_marker(thing)` (slice MK15);
+   colour it names, until `hide_marker(thing)` or the round's end. At
+   most sixteen show at once (`RulesExt::markers`; a seventeenth is a
+   script error), and one the document shows too is drawn once, in the
+   script's colour. A thing whose label has no marker, such as a race
+   checkpoint, draws nothing. A client that runs no script draws them
+   from the markers cue
+   ([rules-world-api.md](../rules/rules-world-api.md), "The show channel");
 2. the document says so: `EntryOp::Show { target, on }`, a fact of a
    netgame flag kept in the map variant as its area is. A flag the
    document added is shown unless the op turns it off; a flag of the
@@ -419,8 +425,9 @@ no collision and no guest memory. The drawer changes in three ways
 - it asks for a form (`Form::Edit` with the monitor on, `Form::Play`
   otherwise) and, in a match, builds entries from the census's shown
   flags (`markers_world::play_entries`, published with `publish_play`
-  and drawn in place of a session's markers when it has none) and, with
-  MK15, the script's shown markers as it does from the shown walls;
+  and drawn in place of a session's markers when it has none) and from
+  the script's shown markers (`world/walls.rs`, `markers`, published
+  with `publish_script`);
 - it places each plate's mesh on an upright axis turned to the eye,
   with the distance scale;
 - it gives each vertex of a wall its own alpha: `mesh::Tri` carries a
@@ -479,7 +486,7 @@ are on invented data.
 | MK12 (built) | **Studio**: `form` and `use` in `markers.render`, the fields of `markers.list`, plates turned to the camera, the Shape picker and handles for a box and a sphere | M | `crates/apps/studio/src/api/markers.rs` and its tests, `viewport/area.rs`, `ui/inspector/area.rs`, `crates/tools/scenario-edit/src/{marker_view,area_edit}.rs` | MK10, MK11 | the sheet holds every kind in both forms; a play render of a spawn is empty and of a flag return is its plate; a corner handle drag writes one area op with a box |
 | MK13 (built) | **The game's drawer**: forms by monitor state, turned and scaled plates, the edit-only parts dimmed, `render.markers`' fields, **Edit area** on the four shapes | M | `crates/extensions/game-core/src/markers_world.rs` and its tests, `forge_glue/editing/area.rs` and its tests, `crates/extensions/agent-proto-render/src/render.rs` | MK10, MK11 | on an invented session each thing gives its edit form with the monitor on; a plate's normal points at the eye and its size doubles from 8 to 16 units away; scripted pad input makes a box of the stick's two lengths in one op |
 | MK14 (built) | **Shown in play, from the document**: `EntryOp::Show`, the default by who added the flag, `LabelledThing::show`, the record's flag, the Properties row, the match's entries | M | `crates/formats/forge-doc/src/entry.rs` (the op) and `validate.rs`, `crates/extensions/game-core/src/map_areas.rs`, the census field, `crates/extensions/forge/src/props.rs`, the play entries in `markers_world.rs`; the record's flag (`game-markers/src/record.rs`) and its writer (`forge-build/src/areas.rs`) | MK13 | a flag the document added draws its play form in a match and a base flag does not; the op flips each; a match on an invented variant lists the capture plate in `render.markers` with the monitor off; a retail map with no document draws nothing |
-| MK15 | **Shown in play, from a script**: `show_marker`, `hide_marker`, `RulesExt::shown_markers`, the markers cue beside the walls cue | S | `crates/formats/rules/src/{show,vm,fake}.rs`, `crates/extensions/game-rules/src/rules/world/walls.rs`, the builtin's row in `docs/formats/rules/rules-world-api.md` | MK14 | on the fake game a script shows a flag return in blue and hides it; the seventeenth is a script error; a host and a client hold equal lists after a tick; a client that runs no script draws from the cue |
+| MK15 (built) | **Shown in play, from a script**: `show_marker`, `hide_marker`, `RulesExt::markers`, the markers cues beside the walls cue | S | `crates/formats/rules/src/{show,vm,fake}.rs`, `crates/extensions/game-rules/src/rules/world/{walls,show}.rs`, `crates/extensions/game-core/src/markers_world.rs` (`publish_script`), the builtin's row in `docs/formats/rules/rules-world-api.md` | MK14 | on the fake game a script shows a flag return in blue and hides it; the seventeenth is a script error; a host and a client hold equal lists after a tick; a client that runs no script draws from the cue |
 | MK16 | **A spawn's use**: a starting location's `Respawn` or `Start` as document data, the Properties row, the spawn choice that reads it | S | waits for the owner's answer ("Not verified") | MK10 | a start-only point is not chosen for a respawn on the fake game; the marker draws the use |
 
 MK10 and MK11 start together. MK12 and MK13 follow both and touch no

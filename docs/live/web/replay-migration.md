@@ -88,4 +88,4 @@ h2 live frames rollback "${GAME_ID:?set the game ID}" --archive-sha256 "${ARCHIV
 
 For local rollback use the local server URL and the operator's `--data` directory. Keep the backup prefix available after rollback. Runtime decoder retirement and backup lifecycle changes are separate rollout steps gated on the operator's production verification.
 
-At that gate, the planned ingest policy is to reject v1–v6 with an upgrade-required message and continue accepting v7 and negotiated v8.
+At that gate, the planned ingest policy is to reject v1–v6 with an upgrade-required message and continue accepting v7 and negotiated v9.

@@ -24,7 +24,7 @@ mod rules_window;
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
     studio::perf::Counting(mem_watch::TaggedAllocator);
 
-const USAGE: &str = "usage: h2studio call <call> [args] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
+const USAGE: &str = "usage: h2studio call <call> [args] | h2studio extract <map> [--help] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
        h2studio [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
 [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
@@ -327,6 +327,10 @@ fn main() -> Result<()> {
     // Phase 0 of the sim in Studio's process (studio::sim_spike): a hidden entry.
     if studio::sim_spike::requested() {
         return studio::sim_spike::run();
+    }
+    // Tags of a map as standard files, with no window: `h2studio extract`.
+    if std::env::args().nth(1).as_deref() == Some("extract") {
+        return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
     let data = args
@@ -1729,6 +1733,8 @@ impl ApplicationHandler for Runner {
             .or(w.studio.busy())
             .or(picture_ready.then_some("picture"))
             .or(self.app.loads.busy().then_some("loading"))
+            .or(self.app.reads.busy().then_some("reading"))
+            .or(self.app.saves.busy().then_some("saving"))
             .or(self.app.cinematics.seek.busy().then_some("cinematic seek"))
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {

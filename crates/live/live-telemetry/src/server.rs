@@ -1748,9 +1748,9 @@ mod version_negotiation {
     use super::*;
 
     #[test]
-    fn ingest_selects_only_advertised_v8_and_resets_on_a_key() {
+    fn ingest_selects_only_an_advertised_version_and_resets_on_a_key() {
         let mut doc = serde_json::json!({"id":"local","api":"/v1","keys":[],"software":"test","federation":false});
-        for (advertised, want) in [(None, 7), (Some(vec![9]), 7), (Some(vec![7, 8]), 8)] {
+        for (advertised, want) in [(None, 7), (Some(vec![8]), 7), (Some(vec![7, 9]), 9)] {
             if let Some(v) = advertised {
                 doc["ingest_frame_versions"] = serde_json::json!(v);
             }

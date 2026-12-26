@@ -861,7 +861,7 @@ impl App {
                 let g = &self.modeling.session;
                 (g.can_undo(), g.can_redo())
             }
-            Doc::Map => (self.session.can_undo(), self.session.can_redo()),
+            Doc::Map => self.map_can(),
             // The Presets lens has its own history (one step a form change);
             // the Rules lens's text widget keeps the text's own undo.
             Doc::Rules if self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Presets => {

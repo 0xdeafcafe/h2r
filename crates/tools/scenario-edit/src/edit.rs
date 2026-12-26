@@ -6,10 +6,16 @@
 //! applied command, what every operation replaced, so undo restores exactly
 //! those bytes and counts. Consecutive commands with the same merge key (one
 //! drag gesture) collapse into one undo step.
+//!
+//! Every step has a number from a counter that can be shared with the
+//! map's other documents ([`History::share_steps`]), and keeps it through
+//! undo and redo: whoever holds the documents steps them in one order.
 use crate::Result;
 use crate::layout::BlockKind;
 use crate::scenario::{LayoutChange, Removed, Scenario, Value, VolumeRemoved};
 use crate::volumes::VolumeKind;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// One field change.
 #[derive(Clone, Debug, PartialEq)]
@@ -214,24 +220,49 @@ struct Applied {
     command: Command,
     /// What each operation replaced, in application order.
     before: Vec<Undo>,
+    /// The step's number on [`History`]'s counter.
+    serial: u64,
 }
 
 /// Undo and redo stacks over a [`Scenario`].
 #[derive(Clone, Debug, Default)]
 pub struct History {
     done: Vec<Applied>,
-    // The revision of each structural operation, in replay order.
-    undone: Vec<(Command, Vec<LayoutChange>)>,
+    // The revision of each structural operation, in replay order, and the
+    // step's number.
+    undone: Vec<(Command, Vec<LayoutChange>, u64)>,
+    /// What numbers the steps, shared with the map's other documents so
+    /// that theirs and these have one order.
+    steps: Arc<AtomicU64>,
 }
 
 impl History {
+    /// Number the steps from here on `steps`.
+    pub fn share_steps(&mut self, steps: &Arc<AtomicU64>) {
+        if !Arc::ptr_eq(&self.steps, steps) {
+            self.steps = steps.clone();
+        }
+    }
+
+    /// The number of the step [`Self::undo`] takes.
+    pub fn step_serial(&self) -> Option<u64> {
+        self.done.last().map(|step| step.serial)
+    }
+
+    /// The number of the step [`Self::redo`] takes.
+    pub fn redo_serial(&self) -> Option<u64> {
+        self.undone.last().map(|step| step.2)
+    }
+
     /// Apply a command. If any operation fails, the ones before it are
     /// rolled back and the scenario is unchanged.
     pub fn apply(&mut self, scenario: &mut Scenario, command: Command) -> Result<()> {
         let before = apply_all(scenario, &command.ops, &[])?;
         self.undone.clear();
+        // A step another document made since ends the run.
         if let (Some(key), Some(last)) = (command.merge, self.done.last_mut())
             && last.command.merge == Some(key)
+            && last.serial == self.steps.load(Ordering::Relaxed)
             && command.only_sets()
             && last.command.only_sets()
         {
@@ -249,7 +280,8 @@ impl History {
             }
             return Ok(());
         }
-        self.done.push(Applied { command, before });
+        let serial = self.steps.fetch_add(1, Ordering::Relaxed) + 1;
+        self.done.push(Applied { command, before, serial });
         Ok(())
     }
 
@@ -274,23 +306,23 @@ impl History {
         let label = applied.command.label.clone();
         let mut command = applied.command;
         command.merge = None;
-        self.undone.push((command, revisions));
+        self.undone.push((command, revisions, applied.serial));
         Ok(Some(label))
     }
 
     /// Redo the last undone command. Returns its label.
     pub fn redo(&mut self, scenario: &mut Scenario) -> Result<Option<String>> {
-        let Some((command, revisions)) = self.undone.pop() else {
+        let Some((command, revisions, serial)) = self.undone.pop() else {
             return Ok(None);
         };
         match apply_all(scenario, &command.ops, &revisions) {
             Ok(before) => {
                 let label = command.label.clone();
-                self.done.push(Applied { command, before });
+                self.done.push(Applied { command, before, serial });
                 Ok(Some(label))
             }
             Err(e) => {
-                self.undone.push((command, revisions));
+                self.undone.push((command, revisions, serial));
                 Err(e)
             }
         }

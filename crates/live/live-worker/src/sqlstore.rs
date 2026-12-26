@@ -682,21 +682,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 
-    /// The Forge map variant routes on the Worker's own composition (the
-    /// parity suite's map variant cases).
-    #[tokio::test]
-    async fn worker_map_variants() {
+    /// A Live as the Worker composes it, over a fresh database, with its
+    /// directory (the operator's identity).
+    async fn composed(name: &str) -> (Arc<live_server::Live>, std::path::PathBuf) {
         use live_server::{
             Live, Policy, ServerIdentity,
             app::Timers,
             blobs::{BlobStore, Blobs},
             titleblobs::BlobsElsewhere,
         };
-        let path = temp_db("map-variants");
+        let path = temp_db(name);
+        let dir = path.parent().unwrap().to_path_buf();
         let store = SqlStore::open(Sqlite(pool(&path).await)).await.unwrap();
         let private = BlobStore::memory();
         let store = BlobsElsewhere::new(Arc::new(store), private.clone());
-        let identity = ServerIdentity::open(path.parent().unwrap(), Some("live.test")).unwrap();
+        let identity = ServerIdentity::open(&dir, Some("live.test")).unwrap();
         let policy = Policy {
             write_rate: (1000., 1000),
             ..Policy::default()
@@ -708,8 +708,67 @@ mod tests {
             private,
             public: None,
         });
+        (live, dir)
+    }
+
+    /// The Forge map variant routes on the Worker's own composition (the
+    /// parity suite's map variant cases).
+    #[tokio::test]
+    async fn worker_map_variants() {
+        let (live, dir) = composed("map-variants").await;
         crate::map_variants_parity::exercise(live).await;
-        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn worker_unlisted_map_variants() {
+        let (live, dir) = composed("unlisted-map-variants").await;
+        crate::map_variants_parity::unlisted(live).await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn worker_taken_down_map_variants() {
+        let (live, dir) = composed("taken-down-map-variants").await;
+        crate::map_variants_parity::taken_down(live).await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn worker_saved_map_variants() {
+        let (live, dir) = composed("saved-map-variants").await;
+        crate::map_variants_parity::saved(live).await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A playlist entry's map variant on the Worker's own composition (the
+    /// parity suite's hopper variant cases).
+    #[tokio::test]
+    async fn worker_hopper_variants() {
+        let (live, dir) = composed("hopper-variants").await;
+        crate::hopper_variants_parity::exercise(live, operator(&dir)).await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn worker_map_variants_of_a_file_published_whole() {
+        let (live, dir) = composed("hopper-variants-whole").await;
+        crate::hopper_variants_parity::whole_file(live, operator(&dir)).await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Signs the operator's token for a method.
+    fn operator(dir: &std::path::Path) -> impl Fn(&str) -> String + use<> {
+        let operator = live_server::ServerIdentity::load(dir).unwrap();
+        move |method| {
+            live_proto::sign::issue_token(
+                &operator.key,
+                &operator.author(),
+                "live.test",
+                method,
+                live_server::app::now(),
+            )
+        }
     }
 
     /// The package routes on the Worker's own composition (the parity

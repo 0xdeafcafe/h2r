@@ -4,10 +4,10 @@ import { createMessage, type MessageButtons, messageStep, nodeMatrix, openButton
 import { MESSAGE_PARTS } from "../src/xdash/messageParts";
 import { partGeometry } from "../src/xdash/parts";
 import { createXdashScene } from "../src/xdash/scene";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the layout matters here.
-const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 describe("the message's buttons (theMessageJoystick)", () => {
   test("each call opens with its buttons and its default", () => {

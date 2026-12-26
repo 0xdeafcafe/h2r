@@ -3,7 +3,7 @@
 //! from the package chip. The packages at the left (Unsorted first, the
 //! working one marked, a filter), then the shown package's tabs: **Now**
 //! (the unsaved edits and the package's rows, each with a tick, and what
-//! the ticked rows can do), **History**, **Against disc** (coming), and
+//! the ticked rows can do), **History**, **Against disc**, and
 //! **Stack** (the load order, `package_bar::stack_body`).
 //!
 //! The rows and what they do are `app::changes_rows`'; this file draws
@@ -21,6 +21,7 @@ use crate::app::{Action, App, EditChoice};
 use crate::theme::{self, ButtonKind, icon};
 use crate::ui::controls::{self, drawer};
 
+mod disc;
 pub(super) mod history;
 
 /// The Move dialog's popup.
@@ -47,6 +48,7 @@ pub struct PageState {
     /// The `pkg:` address last drawn: a new one shows the package it names.
     address: (Option<String>, Option<String>),
     history: history::History,
+    disc: disc::Disc,
 }
 
 /// The Move dialog while it is open.
@@ -81,7 +83,7 @@ impl MoveOpen {
         let rows: Vec<_> = change.rows.iter().filter(|row| match row {
             Row::Field(f) => f.after.is_some(),
             Row::Patch(p) => p.after.is_some(),
-            Row::File(_) => false,
+            Row::File(_) | Row::Header(_) | Row::Item(_) => false,
         }).map(Row::what).collect();
         if rows.is_empty() {
             return Err(format!("{} adds no saved rows to move", saved.id));
@@ -196,7 +198,7 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
         match st.tab {
             0 => now(ui, app, st, &summary, &working, &mut ask),
             1 => history::draw(ui, app, &mut st.history, &id),
-            2 => coming(ui, "Against disc", "Everything this package does to each map, against the disc. Coming next."),
+            2 => disc::draw(ui, app, &mut st.disc, &id),
             _ => super::package_bar::stack_body(ui, app, dialogs, actions),
         }
     });
@@ -206,11 +208,6 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     if move_dialog(ui, app, &mut st.moving) {
         st.ticked.clear();
     }
-}
-
-/// A tab that is not built yet: what it will hold.
-fn coming(ui: &Ui, title: &str, hint: &str) {
-    drawer::empty(ui, icon::DIFF, &format!("{title}: coming"), hint, None);
 }
 
 /// The packages at the left: a filter, Unsorted first, the working one
@@ -546,6 +543,12 @@ pub(crate) fn tick(keys: &[RowKey], open: &[&str]) {
 #[cfg(test)]
 pub(crate) fn show(id: &str) {
     STATE.with(|s| s.borrow_mut().shown = Some(id.to_owned()));
+}
+
+/// Pick `map` on the Against disc tab, for the shots.
+#[cfg(test)]
+pub(crate) fn pick_disc_map(map: &str) {
+    STATE.with(|s| s.borrow_mut().disc.pick(map));
 }
 
 /// Forget what the page kept, between shots.

@@ -206,11 +206,14 @@ the window and the API stay one path.
   edit Theater's saved clips (`<root>/films/theater-clips.json`), each
   found by its film and tick range. `.open` plays the film from the
   clip's in and pauses it at the out ([films.md](../films.md), "Clips").
-- **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
-  `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
-  "Interfaces"): a retail screen of `mainmenu.map` as elements, model
-  scenes and background, and an element's edits as the UI Screens tool's
-  `Action::UiEdit` steps. Both are `REFUSED` without a disc image.
+- **Main menu.** `api/menu.rs` registers `Menu` for `menu.read`,
+  `menu.set` and `menu.scene` over `app/ui_screens/menu.rs` and
+  `scene.rs` ([main-menu.md](../main-menu.md), "Interfaces"): a retail
+  screen of `mainmenu.map`, or an in-game one of the open level or
+  `shared.map`, as elements, model scenes and background, an
+  element's edits as the UI Screens tool's `Action::UiEdit` steps, and the
+  menu's level and characters drawn into the picture. All are `REFUSED`
+  without a disc image.
 - **Scripts (rich editors H1).** `api/scripts.rs` registers `Scripts`
   for `script.*`, over `app/scripts.rs`'s `Loaded`; `script.source`,
   `script.follow` and `script.doc` are `Action::Script` through
@@ -732,7 +735,7 @@ nothing, even when the call made several.
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `undo_remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `undo_remove` is the page's Undo Remove, the last removed mission back in place with its settings (`REFUSED` with none); `set` merges mission fields and `null` clears one |
 | `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
 | `campaign.save` | `package?`, `replace?` | writes it; `REFUSED` with no mission or a bad manifest; with a different campaign saved under the key, `REFUSED` naming it, unless `replace`: `true` overwrites it, `false` saves a copy under a free key (`tour_2`) |
-| `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game (`started` true); `settings_sent` is false |
+| `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game on its settings (`started` and `settings_sent` true) |
 | `firefight.status` | | `places`, `supplies`, `home`, `waves`, `round`, `problems`, `dirty`, `checklist` (label, done, note, blocks), `blocked` (why the open level cannot take Firefight, else null) |
 | `firefight.place` | `label` (`ff_drop`, `ff_base`, `ff_cover`), `position?`, `facing?`, `team?` | adds a labelled flag and answers `{flag}` |
 | `firefight.set` | `home?`, `pool_start?`, `per_round_bonus?`, `endless?`, `scale?`, `set_skulls?`, `round?`, `overlay?`, `playtest?` | sets the team, lives, endless play (off drops the scale and set skulls), the growth a set (0 to 500 thousandths, endless only), set skulls (an endless set's only), table round and overlay; `playtest` then boots the map as a Forge session holding the setup as it is now (Test my waves), answered as the sentence `playtest`; the game's `forge.waves.test` runs the set |
@@ -888,6 +891,24 @@ The World's Water tool on any open level ([water.md](../water.md)): the pointer 
 | `water.apply {}` | asks the game to load the world again now |
 
 No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, a look, surface or built-in water the level lacks, a selected style with nothing picked, or a bulk style with no listed built-in surfaces, is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
+
+### Path
+
+The World's Path tool on any open level ([studio-path-tool.md](../../../tools/path-array/studio-path-tool.md)): the pointer, the panel and these calls are the same functions (`app::path_tool`). Provider `api/path.rs`; tests `api/tests/path_tests.rs`.
+
+| Method | Does |
+|---|---|
+| `path.tool {on?, select?, point?, picker?, through?, smooth?, recipe?, pieces?}` | `on` takes the tool or puts it away, `select` picks a placed path by id (`""` picks none), `point` picks a control point, `picker` opens or closes the piece picker. `through`, `recipe` and `pieces` change the path in hand: a new one waits for **Place**, a picked one is written at once as one undo step. Returns the state, with `off` saying why the path cannot be placed. |
+| `path.list {}` | `paths`: each path's `id`, `recipe`, `pieces`, `placed` (`{block, index}`, in order along the curve) and `missing` (pieces deleted by hand) |
+| `path.preview {id?, through?, smooth?, recipe?, pieces?}` | fits a path and writes nothing: `count`, `length`, `placements`, `budget` a block and `off` |
+| `path.add {id?, through?, smooth?, recipe?, pieces}` | places the pieces along the curve, one undo step |
+| `path.set {id, through?, smooth?, recipe?, pieces?}` | changes the fields given and places the pieces again, one undo step |
+| `path.remove {id}` | removes the path and its pieces, one undo step |
+| `path.bake {id}` | forgets the recipe and keeps the pieces. The scenario does not change, so Undo does not bring the recipe back. A recipe already in the map's file leaves the map unsaved until `doc.save` |
+
+`through` is `[[x, y, z]]`, a smooth curve through the points (`smooth: false` for straight lines); `recipe.points` gives the handles, tilt and scale as well, and the two are not given together. A piece is `{block, palette?, length?}` or `{tag, block?, length?}`, an item of the level's palettes; `length` defaults to the model's.
+
+No level open is `NO_DOCUMENT`. A recipe that cannot be fitted, an unknown field, path, point or piece, and a taken id are `INVALID_PARAMS`. A write is `REFUSED` in Forge mode, when nothing fits on the path, or when a block cannot grow or hold as many; the level and the path stay as they were.
 
 ### Plan
 

@@ -327,8 +327,8 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     }
 }
 
-/// The tag paths a string completes with: the open map's weapons, objects
-/// and sounds with the stock list, else the stock list alone. Rebuilt when
+/// The tag paths a string completes with: the open map's weapons, objects,
+/// sounds and music with the stock list, else the stock list alone. Rebuilt when
 /// the map's tag list changes.
 fn sync_tags(app: &mut App) {
     let entries = if app.session.is_open() { app.tags.tags() } else { &[] };
@@ -346,6 +346,10 @@ fn sync_tags(app: &mut App) {
                 catalog.sounds.push(path);
                 continue;
             }
+            "lsnd" => {
+                catalog.music.push(path);
+                continue;
+            }
             _ => {}
         }
         if OBJECT_GROUPS.contains(&group.as_str()) {
@@ -358,6 +362,8 @@ fn sync_tags(app: &mut App) {
     catalog.objects.dedup_by(|a, b| a.0 == b.0);
     catalog.sounds.sort();
     catalog.sounds.dedup();
+    catalog.music.sort();
+    catalog.music.dedup();
     app.rules.tags = Some((key, std::sync::Arc::new(catalog)));
 }
 

@@ -32,8 +32,12 @@ use crate::game::{
 /// V6 introduced vehicle velocity, projectiles and loose items.
 pub const VERSION: u64 = V7;
 /// Highest negotiated live format. Standalone records and default writers use v7.
-pub const LIVE_VERSION: u8 = 8;
+/// It is version 8 with the values of `v8/extras.rs` after each frame.
+pub const LIVE_VERSION: u8 = 9;
+/// The range-coded format without them: older recordings and films hold it.
+const V8: u8 = 8;
 mod v8;
+pub use v8::{RunWriter, read_runs};
 // Keep historical decoding tied to the wire version when the writer advances.
 const V7: u64 = 7;
 /// V4 was the last ordinary frame format without a cinematic bit.
@@ -1139,6 +1143,9 @@ fn player_of(e: &Entity) -> Result<FramePlayer> {
             .map(|n| n as u32),
         actions_ago: e.get(18).map(as_agos).transpose()?.flatten(),
         anim: as_anim(e, 19)?,
+        // Version 9 (`v8/extras.rs`).
+        mid: None,
+        camo: None,
     })
 }
 
@@ -1222,6 +1229,7 @@ fn actor_of(e: &Entity) -> Result<FrameActor> {
             .map(|n| n as u32),
         actions_ago: e.get(18).map(as_agos).transpose()?.flatten(),
         anim: as_anim(e, 19)?,
+        camo: None,
     })
 }
 
@@ -1351,7 +1359,8 @@ fn frame_of(
 }
 
 /// What `decode(encode(frame))` gives: the frame with every value
-/// quantised as the packed format carries it.
+/// quantised as the live packed format carries it. Version 7 leaves out
+/// the players' `mid` samples and all `camo`.
 pub fn quantize(frame: &Frame) -> Result<Frame> {
     let lists = Lists::of(frame)?;
     let mut quantized = frame_of(
@@ -1366,6 +1375,7 @@ pub fn quantize(frame: &Frame) -> Result<Frame> {
     quantized
         .machine_positions
         .clone_from(&frame.machine_positions);
+    v8::quantize_extras(frame, &mut quantized)?;
     Ok(quantized)
 }
 
@@ -2295,6 +2305,29 @@ pub struct Encoder {
     causal: Option<Box<v8::Writer>>,
 }
 
+/// What every version refuses before it writes anything.
+fn check_frame(frame: &Frame) -> Result<()> {
+    let positions = &frame.machine_positions;
+    if positions.len() > MAX_MACHINE_POSITIONS
+        || positions.last().is_some_and(|m| m.i > i16::MAX as u16)
+        || positions.windows(2).any(|w| w[0].i >= w[1].i)
+    {
+        return Err(PackError::Value("invalid machine positions"));
+    }
+    if frame.game_id.len() > MAX_STRING {
+        return Err(PackError::Value("game id too long"));
+    }
+    Ok(())
+}
+
+/// The range-coded versions keep ticks exact in a browser.
+fn check_ticks(frame: &Frame) -> Result<()> {
+    if frame.tick >= 1 << 44 || frame.cut.is_some_and(|v| v >= 1 << 44) {
+        return Err(PackError::Value("live tick out of range"));
+    }
+    Ok(())
+}
+
 impl Encoder {
     /// `sid` names the stream for decoders that follow several at once.
     pub fn new(sid: u64, keyframe_every: u64) -> Self {
@@ -2313,7 +2346,7 @@ impl Encoder {
         let mut writer = Self::new(sid, keyframe_every);
         match version {
             7 => {}
-            LIVE_VERSION => writer.causal = Some(Box::default()),
+            V8 | LIVE_VERSION => writer.causal = Some(Box::new(v8::Writer::new(version))),
             v => return Err(PackError::Version(u64::from(v))),
         }
         Ok(writer)
@@ -2348,22 +2381,11 @@ impl Encoder {
         frame: &Frame,
         baseline: Option<&BTreeMap<u16, MachinePosition>>,
     ) -> Result<(Vec<u8>, bool)> {
-        let positions = &frame.machine_positions;
-        if positions.len() > MAX_MACHINE_POSITIONS
-            || positions.last().is_some_and(|m| m.i > i16::MAX as u16)
-            || positions.windows(2).any(|w| w[0].i >= w[1].i)
-        {
-            return Err(PackError::Value("invalid machine positions"));
-        }
-        if frame.game_id.len() > MAX_STRING {
-            return Err(PackError::Value("game id too long"));
-        }
+        check_frame(frame)?;
         if let Some(writer) = self.causal.as_mut() {
-            if self.next_seq == u64::MAX
-                || frame.tick >= 1 << 44
-                || frame.cut.is_some_and(|v| v >= 1 << 44)
-            {
-                return Err(PackError::Value("v8 tick or sequence out of range"));
+            check_ticks(frame)?;
+            if self.next_seq == u64::MAX {
+                return Err(PackError::Value("live sequence out of range"));
             }
             let result = writer.encode(
                 frame,
@@ -2379,7 +2401,7 @@ impl Encoder {
                 }
                 // A partial projection or model update cannot become a delta base.
                 Err(_) => {
-                    self.causal = Some(Box::default());
+                    writer.reset();
                     self.since_key = self.keyframe_every;
                 }
             }
@@ -2554,7 +2576,7 @@ impl Decoder {
     }
 
     pub fn decode(&mut self, bytes: &[u8]) -> Result<Decoded> {
-        if bytes.first().is_some_and(|b| b & 15 == LIVE_VERSION) {
+        if bytes.first().is_some_and(|b| matches!(b & 15, V8 | LIVE_VERSION)) {
             return v8::decode(self, bytes);
         }
         let mut r = BitReader::new(bytes);

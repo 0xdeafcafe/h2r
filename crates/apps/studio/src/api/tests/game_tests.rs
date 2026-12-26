@@ -314,9 +314,7 @@ fn start_takes_a_mode_and_the_document_keeps_it() {
     ] {
         assert_eq!(code_of(api.call(&mut app, m::GAME_START, params)), code::INVALID_PARAMS);
     }
-    // The hooks parse, and starting them is refused; so is a missing file.
-    assert_eq!(code_of(api.call(&mut app, m::GAME_START, json!({"mode": "forge"}))), code::REFUSED);
-    assert_eq!(code_of(api.call(&mut app, m::GAME_START, json!({"mode": "bots"}))), code::REFUSED);
+    // A missing file is refused.
     let missing = t.path("missing.h2variant").display().to_string();
     assert_eq!(code_of(api.call(&mut app, m::GAME_START, json!({"variant": missing}))), code::REFUSED);
     assert!(app.pairing.requests.is_empty());
@@ -339,6 +337,56 @@ fn start_takes_a_mode_and_the_document_keeps_it() {
     call(&mut api, &mut app, m::GAME_START, json!({"mode": "default"}));
     assert_eq!(app.pairing.requests, [Request::StartOwn]);
     assert_eq!(app.pairing.modes.get(&document), Mode::Default);
+}
+
+#[test]
+fn start_seats_bots_and_opens_forge_and_refuses_what_neither_takes() {
+    use crate::play::mode::Mode;
+    use crate::play::pair::Request;
+    use boot::editor_bots::{Difficulty, Request as Bots};
+    let t = Temp::new("game-start-bots");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.pairing.published = Some(json!({"state": "none"}));
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.can_play = false;
+    app.pairing.link = Some(std::sync::Arc::new(view.clone()));
+
+    // A refused start leaves the bots as they were.
+    assert_eq!(code_of(api.call(&mut app, m::GAME_START, json!({"bots": 3}))), code::REFUSED);
+    assert!(app.pairing.requests.is_empty());
+    view.can_play = true;
+    app.pairing.link = Some(std::sync::Arc::new(view));
+    for params in [
+        json!({"bots": 16}),
+        json!({"bots": -1}),
+        json!({"bots": 3, "bot_difficulty": "nightmare"}),
+        json!({"bot_difficulty": "easy"}),
+        json!({"walkthrough": true, "bots": 3}),
+        json!({"forge": true, "script": "siege"}),
+        json!({"mode": "bots"}),
+        json!({"mode": "forge"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::GAME_START, params.clone())), code::INVALID_PARAMS, "{params}");
+    }
+    assert!(app.pairing.requests.is_empty());
+
+    // The bots are chosen before the start that seats them.
+    let four = Request::Bots(Some(Bots { count: 4, difficulty: Difficulty::Heroic }));
+    call(&mut api, &mut app, m::GAME_START, json!({"script": "siege", "bots": 4, "bot_difficulty": "heroic"}));
+    let siege = Mode::Script("siege".into()).variant_text().unwrap().unwrap();
+    assert_eq!(app.pairing.requests, [four.clone(), Request::StartOwnVariant(siege)]);
+    app.pairing.requests.clear();
+    call(&mut api, &mut app, m::GAME_START, json!({"forge": true, "bots": 4, "bot_difficulty": "heroic"}));
+    assert_eq!(app.pairing.requests, [four, Request::StartOwnForge]);
+    app.pairing.requests.clear();
+
+    // With no count the choice stays; 0 clears it.
+    call(&mut api, &mut app, m::GAME_START, json!({"forge": true}));
+    assert_eq!(app.pairing.requests, [Request::StartOwnForge]);
+    app.pairing.requests.clear();
+    call(&mut api, &mut app, m::GAME_START, json!({"mode": "default", "bots": 0}));
+    assert_eq!(app.pairing.requests, [Request::Bots(None), Request::StartOwn]);
 }
 
 #[test]

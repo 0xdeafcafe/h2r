@@ -313,6 +313,7 @@ fn the_host_arms_co_op_and_advertises_its_campaign_and_skulls() {
         name: Some("First Level".into()),
         difficulty: 0,
         fingerprint: None,
+        skull_strengths: None,
     };
     assert_eq!(
         live.coop.lock().unwrap().last().cloned(),
@@ -477,6 +478,7 @@ fn coop_session(skulls: Option<Vec<u8>>) -> live_proto::session::Session {
                 name: Some("Outskirts".into()),
                 difficulty: 2,
                 fingerprint: None,
+                skull_strengths: None,
             }),
             ping_ms: None,
             variant_ext: None,
@@ -1257,6 +1259,48 @@ fn the_retail_host_advertises_what_the_lobby_holds() {
     assert_eq!(live.coop.lock().unwrap().len(), 2);
 }
 
+/// The host picks other skulls, or another skull set, with the lobby open:
+/// its guests are told, and the start plays what they were told.
+#[test]
+fn skulls_picked_after_the_lobby_was_advertised_are_said_again() {
+    let live = Arc::new(FakeLive::default());
+    let picked: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(vec![1]));
+    let theirs = Arc::clone(&picked);
+    let lobby = Lobby::new(
+        levels_fixture(),
+        None,
+        Some(Arc::clone(&live) as Arc<dyn Live>),
+        Box::new(move |_| theirs.lock().unwrap().clone()),
+    );
+    let strong = crate::skulls_custom::Dials { gravity_scale: 0.25, ..Default::default() }.to_wire();
+    let set: Arc<Mutex<Option<SkullStrengths>>> = Arc::default();
+    let of_set = Arc::clone(&set);
+    lobby.set_strengths(Box::new(move |_| *of_set.lock().unwrap()));
+    lobby.host_retail();
+    let level = lobby.levels()[1].clone();
+    let mut s = session(1, 1);
+    (s.campaign, s.map, s.difficulty) = (level.campaign, level.map, 1);
+    lobby.observe_network(Some(s), true);
+    lobby.sync_retail();
+    lobby.sync_retail();
+    assert_eq!(live.coop.lock().unwrap().len(), 1, "nothing changed");
+
+    *picked.lock().unwrap() = vec![2, 5];
+    lobby.sync_retail();
+    lobby.sync_retail();
+    let calls = live.coop.lock().unwrap().clone();
+    assert_eq!(calls.len(), 2, "once for the change");
+    assert_eq!(calls[1].1, Some(vec![2, 5]));
+    assert_eq!(calls[1].0, calls[0].0, "on the same level");
+
+    // A set with the same skulls and other strengths.
+    *set.lock().unwrap() = Some(strong);
+    lobby.sync_retail();
+    let (campaign, _) = live.coop.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(campaign.unwrap().skull_strengths, Some(strong));
+    assert_eq!(lobby.start_strengths(), Some(Some(strong)));
+}
+
 /// A host with nothing to advertise says why, once per reason, and says
 /// nothing more once it advertised: the checklist waits for the advertised
 /// line, and this is what stands in its way.
@@ -1549,6 +1593,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 names: names("Pillar of Autumn"),
                 descriptions: names(""),
                 picture: None,
+                setup: Default::default(),
             },
             content::campaign_list::BuiltLevel {
                 map: "a30".into(),
@@ -1557,6 +1602,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 names: names(" "),
                 descriptions: names(""),
                 picture: None,
+                setup: Default::default(),
             },
         ],
     }]
@@ -1604,6 +1650,7 @@ fn a_guest_resolves_an_imported_level_by_key_and_stem_and_refuses_otherwise() {
         name: None,
         difficulty: 1,
         fingerprint: None,
+        skull_strengths: None,
     };
     assert!(lobby.resolve_level(&c(Some("zeta"), "zeta_a30")).is_ok());
     assert!(lobby.resolve_level(&c(None, "03a_oldmombasa")).is_ok());
@@ -1623,6 +1670,7 @@ fn a_guest_without_the_hosts_campaign_does_not_join_and_says_why() {
         name: None,
         difficulty: 1,
         fingerprint: None,
+        skull_strengths: None,
     });
     let j = live_hle::Joined::Known { session: Box::new(session), refreshed: true };
     assert!(!lobby.joined(&j), "no join: the campaign is not installed here");
@@ -1644,6 +1692,8 @@ fn the_loaded_level_line_names_the_campaign_and_stem_of_the_scenario() {
         map: 0,
         name: None,
         campaign_key: key.map(Into::into),
+        setup: Setup::default(),
+        settings: None,
     };
     let levels = [lv("03a_oldmombasa", None), lv("a30", Some("halo1")), lv("sierra117", Some("halo3"))];
     assert_eq!(
@@ -1683,6 +1733,7 @@ fn zeta_campaign(stem: &str, print: Option<&str>) -> Campaign {
         name: None,
         difficulty: 1,
         fingerprint: print.map(Into::into),
+        skull_strengths: None,
     }
 }
 
@@ -1742,6 +1793,86 @@ fn a_level_with_other_content_is_refused_naming_the_level() {
     assert!(why.contains("zeta_a10"), "{why}");
 }
 
+/// `zeta` with settings on its first level.
+fn zeta_with(setup: Setup) -> Vec<Level> {
+    let mut built = built_zeta();
+    built[0].levels[0].setup = setup;
+    imported_levels(&built)
+}
+
+fn lobby_of(levels: Vec<Level>) -> (Lobby, Arc<Arm>) {
+    let arm = Arm::session();
+    (Lobby::new(levels, Some(Arc::clone(&arm)), None, Box::new(|_| Vec::new())), arm)
+}
+
+#[test]
+fn consoles_whose_copies_set_a_mission_otherwise_do_not_play_together() {
+    let heroic = || Setup { difficulty: Some(2), ..Setup::default() };
+    let (host, _) = lobby_of(zeta_with(heroic()));
+    let (same, _) = lobby_of(zeta_with(heroic()));
+    let (other, _) = lobby_of(zeta_with(Setup { skulls: vec![1], ..heroic() }));
+    let (plain, _) = lobby_of(imported_levels(&built_zeta()));
+    // The settings are compared even where the content has no name, and on
+    // the campaign's other level too: the game goes on to it.
+    for level in [0, 1] {
+        host.lock().level = level;
+        let c = host.campaign().unwrap();
+        assert!(c.fingerprint.is_some());
+        assert!(same.resolve_level(&c).is_ok());
+        assert!(other.resolve_level(&c).is_err());
+        assert!(plain.resolve_level(&c).is_err());
+    }
+    // A host whose copy sets nothing.
+    let c = plain.campaign().unwrap();
+    assert_eq!(c.fingerprint, None);
+    assert!(same.resolve_level(&c).unwrap_err().contains("otherwise"));
+}
+
+#[test]
+fn the_same_settings_over_other_content_still_differ() {
+    let print = |f: &str| {
+        let (lobby, _) = lobby_of(zeta_with(Setup { coop: Some(2), ..Setup::default() }));
+        let f = f.to_owned();
+        lobby.set_fingerprints(Arc::new(move |_: &str| Some(f.clone())));
+        lobby.campaign().unwrap().fingerprint.unwrap()
+    };
+    assert_eq!(print("aa01"), print("aa01"));
+    assert_ne!(print("aa01"), print("bb02"));
+}
+
+#[test]
+fn a_campaigns_difficulty_is_the_lobbys_and_the_wires() {
+    let (host, _) = lobby_of(zeta_with(Setup { difficulty: Some(2), ..Setup::default() }));
+    assert_eq!(host.difficulty(), 2);
+    assert_eq!(host.step_difficulty(), "coop-live: the campaign sets Pillar of Autumn to Heroic");
+    assert_eq!(host.want().unwrap().difficulty, 2);
+    assert_eq!(host.campaign().unwrap().difficulty, 2);
+    // Its other level is the player's choice.
+    host.lock().level = 1;
+    assert_eq!(host.step_difficulty(), "coop-live: difficulty Normal");
+    assert_eq!(host.want().unwrap().difficulty, 1);
+}
+
+#[test]
+fn a_campaigns_seats_cap_the_lobby() {
+    let (host, arm) = lobby_of(zeta_with(Setup { coop: Some(3), ..Setup::default() }));
+    arm.set_max_players(8);
+    assert_eq!(host.max_players(), 8, "not hosting");
+    host.lock().role = Role::Host;
+    assert_eq!(host.max_players(), 3);
+    host.observe(Some(session(4, 4)));
+    assert_eq!(host.checks().blocker().unwrap(), "4 consoles in the lobby; co-op takes up to 3");
+    host.lock().level = 1;
+    assert_eq!(host.max_players(), 8);
+    // One seat: nobody joins, and the lobby says so.
+    let (alone, _) = lobby_of(zeta_with(Setup { coop: Some(1), ..Setup::default() }));
+    alone.lock().role = Role::Host;
+    alone.observe(Some(session(1, 1)));
+    assert!(alone.checks().blocker().unwrap().contains("single player"));
+    assert_eq!(line_for(&Role::Host, None, alone.max_players()), ONE_SEAT);
+    assert!(ONE_SEAT.split("\r\n").all(|l| l.len() <= 52));
+}
+
 #[test]
 fn the_join_gate_refuses_before_the_guest_is_admitted_and_leaves_no_join_state() {
     let live = Arc::new(FakeLive::default());
@@ -1798,4 +1929,34 @@ fn a_guest_with_other_installed_ids_arms_its_own_for_the_hosts_level() {
     // Leaving drops them.
     assert!(!guest.joined(&live_hle::Joined::NotJoined));
     assert_eq!(arm.local(), None);
+}
+
+/// The host's strengths are on the session with its skulls, and the host
+/// plays what it said there; a guest reads them from the session. System
+/// Link carries none.
+#[test]
+fn the_hosts_skull_strengths_reach_its_guests() {
+    let strengths = crate::skulls_custom::Dials { gravity_scale: 0.25, ..Default::default() }.to_wire();
+    let live = Arc::new(FakeLive::default());
+    let (lobby, _arm) = lobby_with(Arc::clone(&live));
+    assert_eq!(lobby.start_strengths(), None, "in no co-op");
+    lobby.set_strengths(Box::new(move |p| p.iter().any(|p| p == "Chief").then_some(strengths)));
+    lobby.set_profiles(vec!["Chief".into()]);
+    lobby.open_from_menu();
+    let (campaign, _) = live.coop.lock().unwrap().last().cloned().unwrap();
+    let campaign = campaign.unwrap();
+    assert_eq!(campaign.skull_strengths, Some(strengths));
+    assert_eq!(lobby.start_strengths(), None, "not a Live lobby");
+    lobby.observe_network(Some(session(2, 2)), true);
+    assert_eq!(lobby.start_strengths(), Some(Some(strengths)));
+
+    let guest = Lobby::new(levels_fixture(), None, None, Box::new(|_| Vec::new()));
+    guest.lock().role = Role::Guest(Guest {
+        session: "s".into(),
+        host: "Chief".into(),
+        campaign,
+        skulls: vec![],
+        endpoint: None,
+    });
+    assert_eq!(guest.start_strengths(), Some(Some(strengths)));
 }

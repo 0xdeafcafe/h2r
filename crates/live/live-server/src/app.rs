@@ -231,6 +231,8 @@ pub struct Live {
     pub(crate) map_variants: Arc<crate::map_variants::MapVariants>,
     /// Holds a map variant's checks and its append together.
     pub(crate) map_variant_writes: tokio::sync::Mutex<()>,
+    /// The map variants of playlist entries (hopper_variants.rs).
+    pub(crate) hopper_variants: Arc<crate::hopper_variants::HopperVariants>,
     /// Published packages (docs/live/live-server/api/live-api.md, "Packages").
     pub(crate) packages: Arc<crate::packages::Packages>,
     /// The retail list read from the blob store ([`Live::load_retail`]).
@@ -316,6 +318,7 @@ fn may_write(author: &Author, stream: &str, kind: &str) -> bool {
         || live_proto::mutes::KINDS.contains(&kind)
         || live_proto::rules::KINDS.contains(&kind)
         || live_proto::map_variants::KINDS.contains(&kind)
+        || live_proto::hopper::map_variants::KINDS.contains(&kind)
         || stream.starts_with(live_proto::packages::STREAM_PREFIX)
         || live_proto::packages::KINDS.contains(&kind)
         || matches!(kind, crate::invites::GRANTED | crate::invites::GRANT_REVOKED)
@@ -582,6 +585,8 @@ impl Live {
         dispatcher.subscribe(rules.clone());
         let map_variants = Arc::new(crate::map_variants::MapVariants::default());
         dispatcher.subscribe(map_variants.clone());
+        let hopper_variants = Arc::new(crate::hopper_variants::HopperVariants::default());
+        dispatcher.subscribe(hopper_variants.clone());
         let packages = Arc::new(crate::packages::Packages::default());
         dispatcher.subscribe(packages.clone());
         let stats = Arc::new(crate::stats::Stats::with_model(model.clone()));
@@ -651,6 +656,7 @@ impl Live {
             rules_rate: RateLimiter::new(crate::rule_scripts::RATE.0, crate::rule_scripts::RATE.1),
             map_variants,
             map_variant_writes: Default::default(),
+            hopper_variants,
             packages,
             retail_list: Default::default(),
             rules_ide_rate: RateLimiter::new(crate::rule_scripts::RATE.0, crate::rule_scripts::RATE.1),

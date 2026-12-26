@@ -669,6 +669,16 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "ebx: push at 0x2e96c1, mov ebx,[ebp+0Ch] at 0x2e96c2; edi: push at 0x2e96c9, mov edi,[ebp+8] at 0x2e96ca; esi: push at 0x2e96c8, mov esi,ecx at 0x2e96cd. Each is written before any operational read or the first call (0x2da4d0 at 0x2e96e5). ECX is the genuine this pointer",
     ),
     n(
+        0x002ead90,
+        EBX,
+        "ebx: push at 0x2ead90 saves it and mov ebx,esp at 0x2ead91 makes it the frame base before any read. Every later use ([ebx+4] at 0x2ead9d, the arguments at [ebx+8] to [ebx+14h], push ebx at 0x2eadbb) reads that base. mov esp,ebx at 0x2eb160 and pop ebx at 0x2eb162 restore the save. The and esp,0FFFFFFF0h at 0x2ead96 hides the save slot from the analysis. The four arguments are on the stack",
+    ),
+    n(
+        0x002ee8b0,
+        EBX | ESI | EDI,
+        "The pushes at 0x2ee8c8 to 0x2ee8ca save ebx, esi and edi. The code then writes each before any read or call: mov edi,[ebp+0Ch] at 0x2ee8e9, mov esi,[ebp+8] at 0x2ee8ec, mov ebx,[edi] at 0x2ee8f7 (first call 0x2da4d0 at 0x2ee909). The timer branch at 0x2ee8cb uses only eax, ecx and edx. The pops at 0x2eeb38 to 0x2eeb3a restore them. The and esp,0FFFFFFF0h at 0x2ee8b3 hides the save slots from the analysis",
+    ),
+    n(
         0x002fa2f0,
         EBX | ESI | EDI,
         "esi: push at 0x2fa312, mov esi,ecx at 0x2fa313; edi: push at 0x2fa31b, mov edi,[ebp+0Ch] at 0x2fa349, both before any operational read or call. ebx: push at 0x2fa311; xor ebx,ebx at 0x2fa387 precedes all own reads. The only preceding call (0x2e96a0 at 0x2fa37b) saves EBX at 0x2e96c1 and overwrites it at 0x2e96c2 before any use. ECX remains the genuine agent pointer; the four other arguments are on the stack",

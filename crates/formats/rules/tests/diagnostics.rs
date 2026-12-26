@@ -411,6 +411,128 @@ fn a_sound_is_a_tag_of_the_sound_group() {
     error(&script("audio.play", "on tick { sound_to(\"sound/a\", team 0) }\n"), "type.mismatch");
 }
 
+#[test]
+fn a_placed_sound_takes_a_point_or_an_object() {
+    let on = |call: &str| script("audio.play", &format!("label pad: object\non spawn(p) {{ {call} }}\n"));
+    for call in [
+        "sound_at(\"sound/a\", pad)",
+        "sound_at(\"sound/a\", pad.position)",
+        "sound_at(\"sound/a\", vec(1.0, 2.0, 0.5))",
+    ] {
+        let ir = compile(&on(call)).unwrap_or_else(|e| panic!("{call}: {e:?}"));
+        assert!(ir.tags.iter().all(|t| t.group == TagGroup::Sound), "{call}");
+    }
+    error(&on("sound_at(\"sound/a\", p)"), "type.mismatch");
+    let m = error(&on("sound_at(\"announcer/attack\", pad)"), "type.mismatch");
+    assert!(m.contains("has no place"), "{m}");
+}
+
+/// An announcer line that reaches `sound_at` through a variable, a column or a
+/// function is refused as a written one is; a sound of the map that comes the
+/// same way is not, and neither is a line that goes to an audience.
+#[test]
+fn an_announcer_line_in_a_variable_is_refused_a_place() {
+    let on = |cue: &str, body: &str| {
+        script(
+            "audio.play",
+            &format!(
+                "label pad: object\nglobal var cue: sound = {cue:?}\nglobal var line: sound = \"announcer/attack\"\n\
+                 table lines: (n: int, cue: sound) = [\n    (1, {cue:?}),\n]\n\
+                 fn pick() -> sound = cue\nfn play(s: sound) {{ sound_at(s, pad) }}\n\
+                 on spawn(p) {{ sound_to_all(line)\n {body} }}\n"
+            ),
+        )
+    };
+    for body in [
+        "sound_at(cue, pad)",
+        "let s = cue\nsound_at(s, pad)",
+        "sound_at(lines[0].cue, pad)",
+        "let row = lines[0]\nsound_at(row.cue, pad)",
+        "sound_at(pick(), pad)",
+        "play(cue)",
+    ] {
+        compile(&on("sound/a", body)).unwrap_or_else(|e| panic!("{body}: {e:?}"));
+        let m = error(&on("announcer/defend", body), "type.mismatch");
+        assert!(m.contains("may be announcer/defend"), "{body}: {m}");
+    }
+    // What a variable is given later counts as well.
+    let m = error(&on("sound/a", "cue = line\nsound_at(cue, pad)"), "type.mismatch");
+    assert!(m.contains("may be announcer/attack"), "{m}");
+}
+
+#[test]
+fn a_said_line_is_written_in_the_call() {
+    let on = |call: &str| script("audio.play", &format!("label elite: object\non spawn(p) {{ {call} }}\n"));
+    let ok = on("say(elite, \"seefoe\")");
+    assert!(compile(&ok).is_ok(), "{:#?}", diagnose(&ok).diagnostics);
+    // A player is no unit of its own: `p.unit` is.
+    error(&on("say(p, \"seefoe\")"), "type.mismatch");
+    let held = script(
+        "audio.play",
+        "label elite: object\nglobal var line: text = \"seefoe\"\non spawn(p) { say(elite, line) }\n",
+    );
+    assert!(compile(&held).is_err());
+}
+
+#[test]
+fn music_is_a_looping_sound_and_no_other_tag() {
+    let on = |call: &str| {
+        script(
+            "audio.play",
+            &format!("global var theme: music = \"sound/theme\"\nglobal var horn: sound = \"sound/horn\"\non init {{ {call} }}\n"),
+        )
+    };
+    for call in ["music(\"sound/fight\")", "music(theme)", "music_stop()"] {
+        let ir = compile(&on(call)).unwrap_or_else(|e| panic!("{call}: {e:?}"));
+        let theme = ir.tags.iter().find(|t| t.path == "sound/theme").unwrap();
+        assert_eq!(theme.group, TagGroup::Music, "{call}");
+    }
+    let m = error(&on("music(horn)"), "tag.group");
+    assert!(m.contains("takes music"), "{m}");
+    error(&on("sound_to_all(theme)"), "tag.group");
+    // One path is one kind of tag.
+    assert!(compile(&on("music(\"sound/horn\")")).is_err());
+    error(&script("", "on init { music(\"sound/fight\") }\n"), "cap.missing");
+}
+
+#[test]
+fn an_announced_event_is_one_the_game_has() {
+    let kill = |call: &str| script("audio.play", &format!("on spawn(p) {{ {call} }}\n"));
+    let ok = kill("announce(\"ctf.flag_taken\", p)");
+    assert!(compile(&ok).is_ok(), "{:#?}", diagnose(&ok).diagnostics);
+    let m = error(&kill("announce(\"ctf.flag_stolen\", p)"), "event.unknown");
+    assert!(m.starts_with("ctf.flag_stolen is no game event; ctf has game_start, flag_taken"), "{m}");
+    // The capability is needed, and the player is one that is there.
+    error(&script("", "on spawn(p) { announce(\"ctf.flag_taken\", p) }\n"), "cap.missing");
+    let maybe = "on kill(victim, killer) { announce(\"ctf.flag_taken\", killer) }\n";
+    error(&script("audio.play", maybe), "null.arg");
+}
+
+#[test]
+fn the_verifier_holds_an_announced_event_to_the_games_own() {
+    use rules::ir::Op;
+    use rules::verify::Fault;
+    use rules::{Refusal, verify};
+    let src = script("audio.play", "on spawn(p) { announce(\"ctf.flag_taken\", p) }\n");
+    let ir = compile(&src).unwrap();
+    assert!(verify(&ir).is_ok());
+    let mut other = ir.clone();
+    let at = other.strings.iter().position(|s| s == "ctf.flag_taken").unwrap();
+    other.strings[at] = "ctf.flag_stolen".into();
+    let fault = |ir| match verify(ir) {
+        Err(Refusal::Op { fault, .. }) => fault,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(fault(&other), Fault::GameEvent("ctf.flag_stolen".into()));
+    // The name's register is written by no constant.
+    let mut moved = ir.clone();
+    let code = &mut moved.handlers[0].code;
+    let at = code.iter().position(|op| matches!(op, Op::Const { value, .. } if *value >= 0)).unwrap();
+    let Op::Const { dst, .. } = code[at] else { unreachable!() };
+    code.insert(at + 1, Op::Move { dst, src: dst });
+    assert_eq!(fault(&moved), Fault::VoiceName("announce"));
+}
+
 // ---- time ----
 
 #[test]

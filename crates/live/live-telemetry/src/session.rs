@@ -6,7 +6,7 @@ use live_proto::game::{
     MAX_FRAME_HITS, MAX_FRAME_ITEMS, MAX_FRAME_MACHINES, MAX_FRAME_OBJECTS, MAX_FRAME_PROJECTILES,
     MAX_FRAME_SEAT, MAX_FRAME_SHIELD, MAX_FRAME_SHOTS, MAX_FRAME_SPEED, MAX_FRAME_VEHICLES,
     MAX_MACHINE_POSITIONS, MAX_PROJECTILE_SPEED, MachinePosition, ObjectKind, PlayerKilled,
-    PlayerLeft, ScoreChanged, Superbounce, Teabag,
+    PlayerLeft, ScoreChanged, Superbounce, Teabag, camo_level,
 };
 
 use crate::event::{
@@ -15,6 +15,7 @@ use crate::event::{
 };
 use crate::layout;
 use crate::memory::yaw;
+use crate::mids::Mids;
 use crate::motion::{self, UnitMemory};
 use crate::tags::TagNames;
 
@@ -128,6 +129,8 @@ struct Match {
     /// Every unit a player has had whose body is still in the world: those
     /// bodies are the players', not AI ones (the viewer leaves its own).
     player_bodies: std::collections::BTreeSet<u32>,
+    /// The players' samples from the tick since the last frame.
+    mids: Mids,
 }
 
 impl Match {
@@ -150,6 +153,7 @@ impl Match {
         self.actor_shots.clear();
         self.units.clear();
         self.hits.clear();
+        self.mids.clear();
     }
 }
 
@@ -517,6 +521,7 @@ impl Session {
             found: Vec::new(),
             player_units: BTreeMap::new(),
             player_bodies: std::collections::BTreeSet::new(),
+            mids: Mids::default(),
             cinematic: false,
         });
     }
@@ -677,6 +682,7 @@ impl Session {
             current.actor_shots.clear();
             current.hits.clear();
             current.units.clear();
+            current.mids.clear();
             if render_frame {
                 current.sent_tick = current.sent_tick.max(clock);
                 self.output.push(Output::Frame(Frame {
@@ -695,6 +701,9 @@ impl Session {
         let over = current.hits.len().saturating_sub(MAX_FRAME_HITS);
         current.hits.drain(..over);
 
+        if !render_frame {
+            current.mids.note(snapshot);
+        }
         if render_frame {
             let game_id = current.game_id.clone();
             let tags = current.tags.as_ref();
@@ -740,6 +749,8 @@ impl Session {
                 .player_bodies
                 .retain(|d| living.contains(d) || snapshot.bodies.iter().any(|b| b.datum == *d));
             let player_units = &current.player_units;
+            // Nothing comes before the first frame of a new run.
+            let mids = Some(&current.mids).filter(|_| current.cut.is_none());
             let players = snapshot
                 .players
                 .iter()
@@ -819,6 +830,11 @@ impl Session {
                         shield: object.as_ref().and_then(|o| frame_vitality(o).1),
                         // Not read yet (docs/live/web/replay-fidelity.md).
                         actions_ago: None,
+                        mid: object
+                            .as_ref()
+                            .zip(mids)
+                            .and_then(|(o, m)| m.before(tick, player.unit, o)),
+                        camo: object.as_ref().and_then(|o| camo_level(o.camo)),
                     })
                 })
                 .collect();
@@ -1365,6 +1381,7 @@ fn frame_actors<'a>(
                 seat: frame_seat(o),
                 body,
                 shield,
+                camo: camo_level(o.camo),
                 ..FrameActor::default()
             };
             (actor, o, a.datum)
@@ -2358,6 +2375,55 @@ mod tests {
         }
     }
 
+    #[test]
+    fn players_on_foot_carry_the_tick_between_frames() {
+        let mut session = Session::new("test", None);
+        let mut p = player(0, 0);
+        p.unit = 0x9001_0000;
+        session.start(&info(), vec![p.clone()]);
+        session.take_output();
+        let at = |x: f64| ObjectState {
+            pos: [x, 0.0, 0.0],
+            forward: [1.0, 0.0, 0.0],
+            aim: Some([0.0, 1.0, 0.0]),
+            ..ObjectState::default()
+        };
+        let mut state = snapshot(1, vec![p.clone()]);
+        let mut sample = |tick: u64, object: ObjectState, unit: u32| {
+            state.tick = tick;
+            state.players[0].unit = unit;
+            state.objects[0] = Some(object);
+            session.sample(&state);
+            frames(&mut session).pop().map(|f| f.players[0].mid.clone())
+        };
+        let mid = |x: f64| {
+            Some(live_proto::game::FrameMid {
+                pos: [x, 0.0, 0.0],
+                yaw: 0.0,
+                aim: Some([0.0, 1.0, 0.0]),
+            })
+        };
+        let unit = p.unit;
+        assert_eq!(sample(1, at(1.0), unit), None, "no frame on an odd tick");
+        assert_eq!(sample(2, at(2.0), unit), Some(mid(1.0)));
+        // The odd tick was skipped: nothing old is sent in its place.
+        assert_eq!(sample(4, at(4.0), unit), Some(None));
+        sample(5, at(5.0), unit);
+        // A new life has another unit.
+        assert_eq!(sample(6, at(90.0), unit + 1), Some(None));
+        sample(7, at(91.0), unit + 1);
+        assert_eq!(sample(8, at(92.0), unit + 1), Some(mid(91.0)));
+        // Getting in, riding and getting out leave it out.
+        let riding = |x: f64| ObjectState {
+            vehicle: Some(0x9002_0001),
+            ..at(x)
+        };
+        sample(9, at(93.0), unit + 1);
+        assert_eq!(sample(10, riding(94.0), unit + 1), Some(None));
+        sample(11, riding(95.0), unit + 1);
+        assert_eq!(sample(12, at(96.0), unit + 1), Some(None));
+    }
+
     fn frames(session: &mut Session) -> Vec<Frame> {
         session
             .take_output()
@@ -2574,6 +2640,7 @@ mod tests {
         unit.velocity = Some([3.0, -4.0, 0.5]);
         unit.seat = Some(2);
         unit.vitality = Some((0.5, 3.5));
+        unit.camo = 0.25;
         let mut state = snapshot(1, vec![p.clone()]);
         state.objects[0] = Some(unit.clone());
         state.shots = [(rifle, 1)].into_iter().collect();
@@ -2586,6 +2653,7 @@ mod tests {
         assert_eq!(sent.vel, Some([3.0, -4.0, 0.5]), "units a second, as read");
         assert_eq!(sent.seat, None, "a seat only while in a vehicle");
         assert_eq!((sent.body, sent.shield), (Some(0.5), Some(3.5)));
+        assert_eq!(sent.camo, Some(1), "fading in");
         assert_eq!(sent.shots, Some(3));
         assert_eq!(sent.fire, Some(0b11), "ticks 2 and 1");
         // No shots: neither count nor mask.
@@ -2625,6 +2693,7 @@ mod tests {
         let mut grunt = armed(gun, 0xe100_0020);
         grunt.velocity = Some([0.0, 1.0, 0.0]);
         grunt.vitality = Some((0.25, 0.0));
+        grunt.camo = 1.0;
         grunt.vehicle = Some(0x9002_0001);
         grunt.seat = Some(1);
         state.tick = 7;
@@ -2643,6 +2712,7 @@ mod tests {
         assert_eq!(actor.vel, Some([0.0, 1.0, 0.0]));
         assert_eq!(actor.seat, Some(1));
         assert_eq!((actor.body, actor.shield), (Some(0.25), Some(0.0)));
+        assert_eq!(actor.camo, Some(3));
         live_proto::game::validate_frame(&f[0]).unwrap();
     }
 

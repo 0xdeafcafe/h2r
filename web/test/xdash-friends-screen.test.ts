@@ -9,10 +9,10 @@ import { parseSession, type Session } from "../src/lib/sessions";
 import { canInvite, friendActions, friendsRows, hostedSession, type FriendCtx, type PresenceInfo } from "../src/xdash/friendsModel";
 import { ASK, liveBack, liveFollow, liveFromPath, liveLit, livePath, livePick, livePickIndex, liveResolve, liveView, pointerMoved, type LiveData, type LiveState } from "../src/dash/liveFlow";
 import { createLiveScreen, LIVE_STATE_FADE, MESSAGE_LINES, messageWindow } from "../src/xdash/live";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the scene matters here.
-const ctx2d: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx2d), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx2d, style: {} }) };
+fakeDocument();
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const ago = (h: number) => new Date(NOW - h * 3600_000).toISOString();

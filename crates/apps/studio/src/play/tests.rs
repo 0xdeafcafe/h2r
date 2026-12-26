@@ -867,13 +867,18 @@ fn tag_and_placement_share_a_batch_and_undo_sends_the_old_field() {
         calls[0]["writes"][0],
         json!({"at":WEAP,"was":sync::hex(&2.5f32.to_le_bytes()),"value":sync::hex(&4.5f32.to_le_bytes())})
     );
-    app.dispatch(Action::Undo);
-    until(&mut play, &mut app, "tag undo", |_, _| {
-        game.calls("edit.batch").len() == 2
-    });
-    let undo = &game.calls("edit.batch")[1]["writes"][0];
-    assert_eq!(undo["value"], calls[0]["writes"][0]["was"]);
-    assert_eq!(undo["was"], calls[0]["writes"][0]["value"]);
+    // One undo timeline: the newest edit (the flag) goes back first, then the tag.
+    for (undone, sent) in [(1, 2), (0, 3)] {
+        app.dispatch(Action::Undo);
+        until(&mut play, &mut app, "the undo in the game", |p, a| {
+            game.calls("edit.batch").len() == sent && p.edits.sent.is_none() && a.pairing.pending.is_empty()
+        });
+        let undo = &game.calls("edit.batch")[sent - 1]["writes"][0];
+        let edit = &calls[0]["writes"][undone];
+        assert_eq!(undo["at"], edit["at"]);
+        assert_eq!(undo["value"], edit["was"]);
+        assert_eq!(undo["was"], edit["value"]);
+    }
 }
 
 #[test]

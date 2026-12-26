@@ -32,7 +32,7 @@ use crate::{
     agent_glue, agent_methods, aim_assist, bot_glue, campaign_menu, cheats, clankers, coop_probe, custom_games,
     game_setup_help, h1_options, h1_options_row, head_look_glue, health, hud, hud_swap, layout_glue, level_boot, lockstep_glue,
     intro_hold, map_copy, map_select, map_slots, precision, signin_screen, skulls, skulls_custom, skulls_menu,
-    skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_weapons, xapi_glue,
+    skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_teams, variant_weapons, xapi_glue,
 };
 
 /// Registers the leaf features' screens with the kit's registry
@@ -429,7 +429,7 @@ pub fn register_core_film(
         game.before_layout(features)?;
     }
     layout_glue::install(rt, features, i.model, films_opener(i.theater.as_ref())).context("installing the button layouts")?;
-    campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
+    campaign_menu::install(rt, features, i.campaigns, i.vfs.clone()).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
     features
         .add(&ui_back::RetailBack(Arc::clone(&ui_navigation)))
@@ -552,6 +552,8 @@ pub fn register_core_film(
     // campaign start turns on the profile's chosen skulls (docs/extensions/game/skulls.md).
     // Headless runs (no settings store) leave skulls as retail. Hooks on
     // the feature plan; the line after the plan installs says where.
+    // The packages' skull sets first, one of which a profile may play with.
+    crate::skull_sets::prepare(i.data_root);
     let skulls = skulls::install(features, i.settings.clone()).context("installing the skulls")?;
     // Skulls in multiplayer games: the host's set, advertised to guests on
     // our Live service and applied on every machine at game start
@@ -584,8 +586,11 @@ pub fn register_core_film(
     }
     if let Some(hle) = i.live.clone() {
         features
-            .add(&crate::live_hopper::MapPackRotation(hle))
+            .add(&crate::live_hopper::MapPackRotation(hle.clone()))
             .map_err(|e| anyhow::anyhow!("matchmaking map pack rotation: {e}"))?;
+        features
+            .add(&crate::map_variant::playlist::PlaylistMaps(hle))
+            .map_err(|e| anyhow::anyhow!("matchmaking map variants: {e}"))?;
     }
     // Its damage, shield and health scales on each damage instance.
     features
@@ -595,6 +600,10 @@ pub fn register_core_film(
     features
         .add(&variant_ext::Speed)
         .map_err(|e| anyhow::anyhow!("variant options speed: {e}"))?;
+    // Its team size, on the host's own pass over the lobby's players.
+    features
+        .add(&variant_teams::Teams)
+        .map_err(|e| anyhow::anyhow!("variant options team size: {e}"))?;
     // Our own skulls (from 15): hidden in campaign levels, their effects
     // ours on the tick (docs/extensions/game/skulls.md "Our skulls"). The skull weapon's
     // tag comes from the loaded map's file, found through the VFS.
@@ -1357,10 +1366,11 @@ pub fn register_late_for_profile(
     // OptiMatch playlists into the server's clanker hoppers and the rest.
     if i.allow_bot_add {
         crate::clankermatch::install(features, i.live.clone()).context("installing Clankermatch")?;
-        // The lobby reads the server's Clanker marks to say whether
-        // MULTIPLAYER's playlist is a Clanker one.
-        crate::lobby_tabs::header::set_live(i.live.clone());
     }
+    // The lobby reads the server's Clanker marks to say whether
+    // MULTIPLAYER's playlist is a Clanker one, and marks and reads a Forge
+    // lobby's session.
+    crate::lobby_tabs::header::set_live(i.live.clone());
     // Back to the Xbox Live menu, the cursor is on the browser or co-op
     // row the player chose, past the four rows retail restores.
     custom_games::install_cursor(features).context("installing the Live menu's cursor")?;

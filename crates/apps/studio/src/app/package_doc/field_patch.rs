@@ -41,7 +41,8 @@ pub(crate) fn put_field_patch(
             like: None,
             preset: None,
         };
-        new_with_item(data, id, name, Some((item, text.as_bytes())))?;
+        new_with_item(data, id, name, Some((item.clone(), text.as_bytes())))?;
+        journal_file(id, &local_dir(data, id)?, &suggested, Some(item), None, Some(text.as_bytes()))?;
         (suggested, 0)
     } else {
         let (loaded, dir) = loaded_local(data, id)?;

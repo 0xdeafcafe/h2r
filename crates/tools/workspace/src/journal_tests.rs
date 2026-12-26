@@ -2,7 +2,7 @@
 //! file, renaming, file rows with their bytes kept, and reverting.
 use std::path::PathBuf;
 
-use content::package::{Kind, MapScope, Maps};
+use content::package::{Kind, Manifest, MapScope, Maps};
 
 use crate::edit::{BlockLine, Op as BlockOp, SetLine};
 use crate::journal::{self, FieldRow, Journal, Note, Op, Row, diff_patches, name_of, plan_revert};
@@ -232,4 +232,83 @@ fn utc_reads_unix_seconds_as_a_civil_time() {
 
 fn patch_text(list: &[Patch]) -> String {
     crate::patches::text(list).unwrap()
+}
+
+fn manifest(items: &str) -> Manifest {
+    Manifest::from_toml(&format!(
+        "[package]\nformat = {}\nid = \"br\"\nname = \"BR\"\n\n[credit]\nrelease = \"1\"\n{items}",
+        content::package::PACKAGE_FORMAT
+    ))
+    .unwrap()
+}
+
+const SHOT: &str = "\n[[item]]\nkind = \"sound\"\nsource = \"shot.wav\"\nmaps = [\"lockout\"]\n";
+const RULES: &str = "\n[[item]]\nkind = \"rules\"\nsource = \"a.rules\"\n";
+
+#[test]
+fn a_manifest_edit_is_header_and_item_rows_that_name_themselves() {
+    let before = manifest(SHOT);
+    let mut after = before.clone();
+    after.credit.release = Some("2".into());
+    let rows = journal::diff_manifest(&before, &after).unwrap();
+    assert!(matches!(&rows[..], [Row::Header(h)] if h.field == "credit.release"), "{rows:?}");
+    assert_eq!(name_of(&rows), "package · credit.release 1 → 2");
+    after.credit.release = None;
+    assert_eq!(name_of(&journal::diff_manifest(&before, &after).unwrap()), "package · credit.release taken out");
+
+    // An item put before another is one row, not two.
+    let rows = journal::diff_manifest(&before, &manifest(&format!("{RULES}{SHOT}"))).unwrap();
+    assert!(matches!(&rows[..], [Row::Item(i)] if i.op == Op::Add && i.at == 0), "{rows:?}");
+    assert_eq!(name_of(&rows), "a.rules · item added");
+    let moved = SHOT.replace("lockout", "midship");
+    let rows = journal::diff_manifest(&before, &manifest(&moved)).unwrap();
+    assert!(matches!(&rows[..], [Row::Item(i)] if i.op == Op::Replace), "{rows:?}");
+    assert_eq!(name_of(&rows), "shot.wav · item changed");
+    // What a patch lowers to is the patch's row, not the manifest's.
+    let lowered = "\n[[item]]\nkind = \"edits\"\nsource = \"patches/p-0001.yaml\"\n";
+    assert!(journal::diff_manifest(&before, &manifest(&format!("{SHOT}{lowered}"))).unwrap().is_empty());
+}
+
+#[test]
+fn manifest_rows_read_back_from_the_file_and_are_put_back() {
+    let dir = temp("manifest");
+    let before = manifest(&format!("{SHOT}{RULES}"));
+    let mut after = manifest(RULES);
+    after.package.name = "Reach BR".into();
+    after.package.requires = vec!["base".into()];
+    let rows = journal::diff_manifest(&before, &after).unwrap();
+    assert_eq!(name_of(&rows), "1 item · 2 package fields");
+    journal::record(&dir, "owner", "2026-12-16T14:02:00Z", Note::default(), rows.clone()).unwrap();
+    let j = journal::read(&dir).unwrap();
+    assert_eq!(j.changes[0].rows, rows);
+
+    let plan = plan_revert(&j, "c-0001", &[], &no_files).unwrap();
+    assert!(plan.patches.is_none() && plan.files.is_empty());
+    let (back, undone) = journal::undo_manifest("c-0001", &plan.manifest, &after).unwrap();
+    assert_eq!(back, before, "the sound is back in its place, the header as it was");
+    assert_eq!(undone.len(), rows.len());
+    // The manifest does not hold what the change left: refused.
+    let mut other = after.clone();
+    other.package.name = "Another".into();
+    let why = journal::undo_manifest("c-0001", &plan.manifest, &other).unwrap_err();
+    assert!(why.contains("package name"), "{why}");
+    assert!(journal::undo_manifest("c-0001", &plan.manifest, &before).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_item_changed_after_its_file_was_added_is_reverted_first() {
+    let dir = temp("item-order");
+    let before = manifest(RULES);
+    let item = before.items[0].clone();
+    let file = journal::file_row(&dir, "a.rules", Some(item), None, Some(b"rules a {}\n")).unwrap().unwrap();
+    journal::record(&dir, "owner", "2026-12-16T14:02:00Z", Note::default(), vec![file]).unwrap();
+    let mut after = before.clone();
+    after.items[0].maps = Maps::Names(vec!["lockout".into()]);
+    let rows = journal::diff_manifest(&before, &after).unwrap();
+    journal::record(&dir, "owner", "2026-12-16T14:03:00Z", Note::default(), rows).unwrap();
+    let j = journal::read(&dir).unwrap();
+    let why = plan_revert(&j, "c-0001", &[], &no_files).unwrap_err();
+    assert!(why.starts_with("c-0002") && why.contains("item a.rules"), "{why}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

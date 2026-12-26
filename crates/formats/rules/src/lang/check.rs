@@ -165,9 +165,25 @@ enum BindTy {
     Err,
 }
 
-struct Bind {
+struct Bind<'s> {
     name: String,
     ty: BindTy,
+    /// Where the value of a `let` or a parameter comes from, for a sound.
+    sound: Option<Sound<'s>>,
+}
+
+/// Where a sound comes from: a path written in the script, or a place that
+/// holds what the script puts there. [`Cx::placeless`] follows them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sound<'s> {
+    Path(&'s str),
+    Var(Scope, &'s str),
+    /// A column of a table, by the table's index.
+    Column(usize, &'s str),
+    /// A parameter of a function, by its place.
+    Param(&'s str, usize),
+    /// What a value function gives.
+    Result(&'s str),
 }
 
 struct Var {
@@ -338,7 +354,11 @@ struct Cx<'s> {
     calls: BTreeMap<&'s str, Vec<&'s str>>,
     current_fn: Option<&'s str>,
     // The body being checked.
-    binds: Vec<Bind>,
+    binds: Vec<Bind<'s>>,
+    /// What each place that holds a sound is given, anywhere in the script.
+    sounds: Vec<(Sound<'s>, Sound<'s>)>,
+    /// The sounds `sound_at` plays that are not written in the call.
+    placed: Vec<(&'s Expr, Sound<'s>)>,
     scopes: Vec<Vec<usize>>,
     facts: Vec<Facts>,
     /// The member a `where` reads fields of without naming it; `None` after
@@ -392,6 +412,8 @@ fn world_refusal(name: &str) -> Option<&'static str> {
     Some(match name {
         "move_along" => "it needs a `path` label, which the drop-ship slice builds; move_to takes one point",
         "face" => "whether the engine's position and facing flags carry a host-set facing to clients is not researched (R2); teleport and move_to keep the object's facing",
+        "launch" => "how the player's own machine takes a velocity the host sets is not researched (R9); push moves an object",
+        "set_velocity" => "push(o, v - o.velocity) gives an object the velocity v",
         "attach" | "detach" => "the engine's attach routine is not traced; move_to with the parent's position each tick follows it",
         _ => return None,
     })
@@ -490,6 +512,8 @@ impl<'s> Cx<'s> {
             calls: BTreeMap::new(),
             current_fn: None,
             binds: Vec::new(),
+            sounds: Vec::new(),
+            placed: Vec::new(),
             scopes: Vec::new(),
             facts: Vec::new(),
             implicit: Vec::new(),
@@ -655,6 +679,7 @@ impl<'s> Cx<'s> {
                 self.handler(index, event, args, label.as_ref(), body, *pos);
             }
         }
+        self.placeless();
         self.recursion();
         self.unused();
         self.scorer();
@@ -1691,7 +1716,7 @@ impl<'s> Cx<'s> {
         self.palettes.push(name.to_string());
     }
 
-    fn var_decl(&mut self, scope: Scope, name: &str, ty: &TypeName, init: Option<&'s Expr>, pos: Pos) {
+    fn var_decl(&mut self, scope: Scope, name: &'s str, ty: &TypeName, init: Option<&'s Expr>, pos: Pos) {
         let timer = ty.name == "timer" && !ty.optional;
         if timer && scope != Scope::Global {
             self.err("decl", pos, "a timer is a global variable");
@@ -1742,6 +1767,7 @@ impl<'s> Cx<'s> {
             );
         } else if let Some(e) = init {
             self.const_val(e, t);
+            self.gives(Sound::Var(scope, name), e);
         }
         self.vars.push(Var {
             name: name.to_string(),
@@ -1751,7 +1777,7 @@ impl<'s> Cx<'s> {
         });
     }
 
-    fn table(&mut self, name: &str, columns: &[(String, TypeName)], rows: &'s [Vec<Expr>], pos: Pos) {
+    fn table(&mut self, name: &str, columns: &'s [(String, TypeName)], rows: &'s [Vec<Expr>], pos: Pos) {
         if self.tables.iter().any(|t| t.name == name) {
             self.err("decl", pos, format!("table {name} is declared twice"));
             return;
@@ -1805,6 +1831,7 @@ impl<'s> Cx<'s> {
                 {
                     keys.push(v);
                 }
+                self.gives(Sound::Column(self.tables.len(), columns[k].0.as_str()), cell);
             }
         }
         let columns: Vec<(String, Type)> = cols
@@ -1866,7 +1893,7 @@ impl<'s> Cx<'s> {
                 self.err("null.var", pos, format!("none is not a {n}; a {n} that may be none is {n}?"));
                 return None;
             }
-            (ExprKind::Str(s), Type::H(Handle::Tag | Handle::Weapon | Handle::Sound, _)) => {
+            (ExprKind::Str(s), Type::H(Handle::Tag | Handle::Weapon | Handle::Sound | Handle::Music, _)) => {
                 if s.is_empty() || s.len() > ir::MAX_TAG_BYTES {
                     self.err("limit", pos, "a tag path is 1 to 256 bytes");
                     return None;
@@ -2015,19 +2042,21 @@ impl<'s> Cx<'s> {
         self.reset_body();
         self.current_fn = Some(f.name.as_str());
         let params = self.fn_params.get(f.name.as_str()).cloned().unwrap_or_default();
-        for ((pname, _), p) in f.params.iter().zip(params) {
+        for (k, ((pname, _), p)) in f.params.iter().zip(params).enumerate() {
             let ty = match p {
                 Some(Param::Val(t)) => BindTy::Val(t),
                 Some(Param::Set(k)) => BindTy::Set(k),
                 None => BindTy::Err,
             };
-            self.bind(pname, ty);
+            let id = self.bind(pname, ty);
+            self.binds[id].sound = Some(Sound::Param(f.name.as_str(), k));
         }
         match &f.value {
             // A value function is one expression, inlined at each call.
             Some(v) => match self.fn_results.get(f.name.as_str()).copied().flatten() {
                 Some(t) => {
                     self.expect(v, t, None);
+                    self.gives(Sound::Result(f.name.as_str()), v);
                 }
                 None => {
                     self.expr(v, None);
@@ -2241,6 +2270,7 @@ impl<'s> Cx<'s> {
         self.binds.push(Bind {
             name: name.to_string(),
             ty,
+            sound: None,
         });
         if self.scopes.is_empty() {
             self.scopes.push(Vec::new());
@@ -2249,6 +2279,85 @@ impl<'s> Cx<'s> {
             s.push(id);
         }
         id
+    }
+
+    /// Where the value of the checked expression `e` comes from, if it is a
+    /// sound.
+    fn sound_of(&self, e: &'s Expr) -> Option<Sound<'s>> {
+        match &e.kind {
+            ExprKind::Str(path) => Some(Sound::Path(path)),
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(id) => self.binds[id].sound,
+                None => Some(Sound::Var(Scope::Global, n)),
+            },
+            ExprKind::Field(base, f) => {
+                let table = match &base.kind {
+                    ExprKind::Name(b) => self.lookup(b).and_then(|id| match self.binds[id].ty {
+                        BindTy::Row { table, .. } => Some(table),
+                        _ => None,
+                    }),
+                    ExprKind::Index(t, _) => match &t.kind {
+                        ExprKind::Name(t) if self.lookup(t).is_none() => self.table_ix(t),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(table) = table {
+                    return Some(Sound::Column(table, f));
+                }
+                let base: *const Expr = &**base;
+                let scope = match self.types.get(&base)?.handle()? {
+                    Handle::Player => Scope::Player,
+                    Handle::Team => Scope::Team,
+                    Handle::Object | Handle::Zone => Scope::Object,
+                    _ => return None,
+                };
+                Some(Sound::Var(scope, f))
+            }
+            ExprKind::Call(f, _) => self.fns.contains_key(f.as_str()).then_some(Sound::Result(f)),
+            _ => None,
+        }
+    }
+
+    /// `to` is given the value of the checked expression `e`, when that is a
+    /// sound.
+    fn gives(&mut self, to: Sound<'s>, e: &'s Expr) {
+        let is = self.types.get(&(e as *const Expr)).and_then(|t| t.handle());
+        if is == Some(Handle::Sound)
+            && let Some(from) = self.sound_of(e)
+            && !self.sounds.contains(&(to, from))
+        {
+            self.sounds.push((to, from));
+        }
+    }
+
+    /// `sound_at` of a sound that may be an announcer line, through whatever
+    /// variables, columns and functions it came: a line has no place, and
+    /// every such call would be refused in the game.
+    fn placeless(&mut self) {
+        for (arg, from) in std::mem::take(&mut self.placed) {
+            let mut seen = vec![from];
+            let mut next = 0;
+            while let Some(&at) = seen.get(next) {
+                next += 1;
+                if let Sound::Path(path) = at {
+                    if path.starts_with(crate::labels::ANNOUNCER) {
+                        let m = format!(
+                            "{} may be {path}, which is the announcer's and has no place: play it with sound_to, sound_to_team or sound_to_all",
+                            describe(arg)
+                        );
+                        self.err("type.mismatch", arg.pos, m);
+                        break;
+                    }
+                    continue;
+                }
+                for &(to, from) in &self.sounds {
+                    if to == at && !seen.contains(&from) {
+                        seen.push(from);
+                    }
+                }
+            }
+        }
     }
 
     fn lookup(&self, name: &str) -> Option<usize> {
@@ -2331,7 +2440,9 @@ impl<'s> Cx<'s> {
                 els,
                 pos,
             } => {
-                let bound = match self.expr(value, None) {
+                let checked = self.expr(value, None);
+                let sound = self.sound_of(value);
+                let bound = match checked {
                     Some(Type::H(h, opt)) => {
                         if !opt {
                             self.warn("null.never", value.pos, format!("{} is never none here.", describe(value)));
@@ -2351,7 +2462,8 @@ impl<'s> Cx<'s> {
                 };
                 self.scopes.push(Vec::new());
                 self.shadow_check(name, *pos);
-                self.bind(name, bound);
+                let id = self.bind(name, bound);
+                self.binds[id].sound = sound;
                 let facts = match cond {
                     Some(c) => self.cond(c).0,
                     None => Vec::new(),
@@ -2498,8 +2610,10 @@ impl<'s> Cx<'s> {
             (None, g) => g,
             _ => None,
         };
+        let sound = self.sound_of(value);
         self.shadow_check(name, pos);
-        self.bind(name, t.map_or(BindTy::Err, BindTy::Val));
+        let id = self.bind(name, t.map_or(BindTy::Err, BindTy::Val));
+        self.binds[id].sound = sound;
     }
 
     fn assign(&mut self, target: &'s Expr, value: &'s Expr, pos: Pos) {
@@ -2514,6 +2628,7 @@ impl<'s> Cx<'s> {
                         self.timer_value(n, value);
                     } else {
                         self.expect(value, t, None);
+                        self.gives(Sound::Var(Scope::Global, n), value);
                     }
                     return;
                 }
@@ -2547,6 +2662,7 @@ impl<'s> Cx<'s> {
                     return;
                 };
                 self.expect(value, t, None);
+                self.gives(Sound::Var(scope, field), value);
             }
             _ => self.err("type.mismatch", pos, "only a variable can be assigned"),
         }
@@ -2717,12 +2833,19 @@ impl<'s> Cx<'s> {
                 };
                 self.err("tag.group", e.pos, format!("{who} takes a weapon, and {x} is a tag. {hint}"));
             }
-            (Type::H(Handle::Tag | Handle::Weapon, _), Type::H(Handle::Sound, _)) => {
+            (Type::H(Handle::Tag | Handle::Weapon | Handle::Music, _), Type::H(Handle::Sound, _)) => {
                 let hint = match &e.kind {
                     ExprKind::Field(..) => "Declare the column as sound.",
                     _ => "Name a sound's tag path, or declare it as sound.",
                 };
                 self.err("tag.group", e.pos, format!("{who} takes a sound, and {x} is not one. {hint}"));
+            }
+            (Type::H(Handle::Tag | Handle::Weapon | Handle::Sound, _), Type::H(Handle::Music, _)) => {
+                let hint = match &e.kind {
+                    ExprKind::Field(..) => "Declare the column as music.",
+                    _ => "Name a looping sound's tag path, or declare it as music.",
+                };
+                self.err("tag.group", e.pos, format!("{who} takes music, and {x} is not. {hint}"));
             }
             (Type::Set(g), Type::Set(w)) => {
                 self.err("label.kind", e.pos, format!("{x} is {}, and {who} takes {}.", g.words(), w.words()));
@@ -2787,7 +2910,7 @@ impl<'s> Cx<'s> {
                 }
             },
             ExprKind::Str(s) => match want {
-                Some(Type::H(h @ (Handle::Tag | Handle::Weapon | Handle::Sound), _)) => {
+                Some(Type::H(h @ (Handle::Tag | Handle::Weapon | Handle::Sound | Handle::Music), _)) => {
                     if s.is_empty() || s.len() > ir::MAX_TAG_BYTES {
                         self.err("limit", pos, "a tag path is 1 to 256 bytes");
                         return None;
@@ -3549,12 +3672,29 @@ impl<'s> Cx<'s> {
         let mut ok = true;
         for (k, (a, &want)) in args.iter().zip(&wants).enumerate() {
             // The object moved and the place it goes to.
-            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2 {
+            if matches!(entry.id, id::TELEPORT | id::MOVE_TO) && k < 2
+                || entry.id == id::SOUND_AT && k == 1
+                || entry.id == id::PUSH && k == 0
+            {
                 ok &= self.moved_arg(a, want, k, offset_form, name).is_some();
+                continue;
+            }
+            if entry.id == id::SOUND_AT
+                && let ExprKind::Str(path) = &a.kind
+                && path.starts_with(crate::labels::ANNOUNCER)
+            {
+                let m = format!("{path} is the announcer's, which has no place: play it with sound_to, sound_to_team or sound_to_all");
+                self.err("type.mismatch", a.pos, m);
+                ok = false;
                 continue;
             }
             match self.expect(a, want, Some(name)) {
                 Some(got) => {
+                    if entry.id == id::SOUND_AT
+                        && let Some(sound) = self.sound_of(a)
+                    {
+                        self.placed.push((a, sound));
+                    }
                     if entry.id == id::SET_BODY
                         && let ExprKind::Str(path) = &a.kind
                         && crate::bodies::of_path(path).is_none()
@@ -3590,16 +3730,34 @@ impl<'s> Cx<'s> {
                 ok = false;
             }
         }
+        if ok && let Some(a) = crate::voice::name_arg(entry.id).and_then(|k| args.get(k)) {
+            // Read by the checker and by a host at the start.
+            match &a.kind {
+                ExprKind::Str(event) if entry.id == id::ANNOUNCE => {
+                    if crate::voice::event(event).is_none() {
+                        self.err("event.unknown", a.pos, crate::voice::event_problem(event));
+                        ok = false;
+                    }
+                }
+                ExprKind::Str(_) => {}
+                _ => {
+                    let m = format!("{name} takes a name as a string written in the call");
+                    self.err("type.mismatch", a.pos, m);
+                    ok = false;
+                }
+            }
+        }
         if sig.result.is_none() && !no_value(self) {
             return None;
         }
         ok.then_some(sig.result)
     }
 
-    /// The object `teleport` and `move_to` move (a player is refused by
-    /// name: how the player's own machine takes a position the host sets is
+    /// The object `teleport`, `move_to` and `push` move (a player is refused by
+    /// name: how the player's own machine takes what the host sets is
     /// not researched) and the place it goes to: a `vec`, or an object,
     /// whose position it is (with an offset after it, only an object).
+    /// `sound_at`'s place is checked the same way.
     fn moved_arg(&mut self, a: &'s Expr, want: Type, k: usize, offset_form: bool, name: &'s str) -> Option<Type> {
         let saved = self.arg_of;
         self.arg_of = Some(name);
@@ -3634,7 +3792,7 @@ impl<'s> Cx<'s> {
         if got.handle() == Some(Handle::Player) {
             let x = describe(a);
             let m = format!(
-                "{name} moves an object, and {x} is a player. Moving a player's unit is not built: how the player's own machine takes a position the host sets is not researched (R9)."
+                "{name} moves an object, and {x} is a player. Moving a player's unit is not built: how the player's own machine takes a position or a velocity the host sets is not researched (R9)."
             );
             self.err("type.mismatch", a.pos, m);
             return None;
@@ -3653,10 +3811,11 @@ impl<'s> Cx<'s> {
         if let Some(cur) = self.current_fn {
             self.calls.entry(cur).or_default().push(name);
         }
-        for (a, p) in args.iter().zip(params) {
+        for (k, (a, p)) in args.iter().zip(params).enumerate() {
             match p {
                 Some(Param::Val(t)) => {
                     self.expect(a, t, Some(name));
+                    self.gives(Sound::Param(name, k), a);
                 }
                 Some(Param::Set(k)) => {
                     self.expect(a, Type::Set(k), Some(name));

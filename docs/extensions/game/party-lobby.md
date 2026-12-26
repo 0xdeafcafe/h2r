@@ -1,6 +1,6 @@
 # The party lobby's modes
 
-Status: Built: X opens the GAME MODE picker for the party leader, and a pick switches among MULTIPLAYER, CUSTOM GAMES and FORGE (CO-OP is reached from the Xbox Live menu and Split Screen's co-op lobby). The prompt line's tag edit is not built: the line shows only on a lobby tag that has the block ("The prompt line"). Slice T6 (the host's mode on Xbox Live) is design.
+Status: Built: X opens the GAME MODE picker for the party leader, and a pick switches among MULTIPLAYER, CUSTOM GAMES and FORGE (CO-OP is reached from the Xbox Live menu and Split Screen's co-op lobby). The prompt line shows on a lobby tag that has its block, which the UI package adds to `mainmenu.map` ("The prompt line"). A member of an Xbox Live lobby names its host's mode (T6), which two consoles have not been seen to do.
 Code: `crates/extensions/game-core/src/lobby_tabs.rs` and `lobby_tabs/` (the modes, the header, the picker, the switch), `crates/extensions/game-core/src/lobby_mode.rs` (Game Setup's rows by mode, the start refusal), `crates/extensions/game-core/src/lobby_start.rs` (`Mode`), `crates/extensions/game-core/src/lobby_status.rs` (the reason line), `crates/extensions/game-core/src/clankermatch.rs` (the Clanker playlists), `crates/extensions/game-core/src/clankers.rs` (`admits_page`, the Clankers by mode), `crates/extensions/game-core/src/custom_games.rs` (the Xbox Live menu's mode rows). Tests: named per slice below.
 Switch: none. The modes are how the lobby works: the `party-lobby` feature is `always_on`, so `-party-lobby` stops boot with the reason ([feature-engine.md](../../hooking/hooks/feature-engine.md#switches)). FORGE follows the `forge` switch ([switches.md](../../runtime/switches.md)).
 
@@ -249,8 +249,9 @@ adds: UI is data. The block is pane 0's text block
 48), and the update finds it by its index. On a tag without it the
 update sets nothing there.
 
-The tag edit that adds it is not built: there is no boot path that
-applies a retail tag edit kept in the repository as data. What it is,
+The tag edit that adds it is data, `content/ui/retail-edits/pregame_lobby.yaml`,
+which the UI package (`content/ui/package.toml`) applies to
+`mainmenu.map` (`crates/tools/workspace/src/screens.rs`). What it does,
 on `pregame_lobby`'s pane 0:
 
 1. a copy of text block 10 appended as block 48, its rectangle
@@ -259,12 +260,9 @@ on `pregame_lobby`'s pane 0:
    not overlap;
 3. the pane's text block reflexive pointed at the grown array.
 
-What shipping it needs: a repository data format for edits to retail
-tags (made from our own data, not disc bytes) and a `vfs::Rewrite` of
-`mainmenu.map` that applies it at boot, as the `campaign-cards` kit adds
-its bitmaps. The editor's `ui.duplicate` and `ui.set_string` make these
-edits on a map; its save writes a whole map, which is disc-derived and
-stays out of the repository.
+The editor's `ui.duplicate` and `ui.set_string` make the same edits on a
+map; its save writes a whole map, which is disc-derived and stays out of
+the repository.
 
 ### Changing mode
 
@@ -408,9 +406,13 @@ server marks as a Clanker one is reported as `clanker` on MULTIPLAYER
 (`clankermatch::is_clanker`). A custom lobby shows CUSTOM GAMES to its guests, including on kit maps.
 
 FORGE is the one mode retail's data cannot tell from CUSTOM GAMES. On
-Xbox Live the host's mode travels as one byte beside the session's
-other fields of ours (`live_proto::session::NewSession`, read by the
-member as the variant extension is, `variant_ext.rs`). A leader cannot
+Xbox Live the leader's console marks its session as a Forge lobby's
+(`flags: "forge"` of `live_proto::session::NewSession`, the mark a shared
+Forge session's relay already needs; `Hle::set_forge_lobby`), and a member
+reads it from the session it joined, as Live last answered it
+(`Hle::cached_host_forge`, `lobby_tabs/seen.rs`). The server refuses a
+session with flags it does not know. With no mark a member shows CUSTOM
+GAMES, as it does on System Link. A leader cannot
 switch to FORGE with a remote member present, so a member reads it only
 by joining a Forge lobby, which cannot start.
 
@@ -469,11 +471,8 @@ lobby working.
 | **T3** | Changing mode inside the custom lobby: X, leader only, the GAME MODE picker, the countdown lock, CUSTOM GAMES and FORGE, the map into the mode's category, the reason line; `change_mode`; the Xbox Live menu's mode rows | M | `lobby_tabs/input.rs`, `lobby_tabs/picker.rs`, `lobby_tabs/switch.rs`, `ui_kit/picker.rs` (`after`), `lobby_mode.rs` (`arrange`), `lobby_status.rs`, `ui_press.rs`, `custom_games.rs` (the rows) | `x_opens_the_picker_for_the_leader_only`, `the_bumpers_are_left_to_retail`, `the_picker_lists_the_four_modes_and_opens_on_the_lobbys`, `a_mode_that_is_off_says_why_and_an_absent_one_is_not_listed`, `the_setter_writes_nothing`, `a_picked_mode_switches_as_the_tab_did`, `run_to_reads_the_lobby_and_runs_the_switch`, `a_requested_switch_is_taken_once_and_expires`, `each_mode_row_lands_on_its_mode`, `no_switch_during_the_countdown`, `switching_to_firefight_holds_the_setting_and_picks_a_kit_map`, `firefight_and_co_op_are_reached_with_no_kit_map_and_no_live`, `firefight_without_a_kit_map_refuses_the_start_and_says_why`, `a_reason_shows_for_four_seconds`, `game_setup_has_no_mode_row`, `game_setup_lists_the_rows_of_each_mode`, `change_mode_is_x_and_needs_the_lobby` | Split Screen: `ui.press change_mode`, then `ui.audit` shows GAME MODE with Custom Games focused; Forge picked gives `selected` `forge` and `header` FORGE; Multiplayer picked stays and `notice` is Matchmaking's reason. Xbox Live menu: Forge opens the lobby in Forge mode |
 | **T4** | CO-OP: the retail mode switch between 2 and 0 with the party kept, Switch To rows dropped from Game Setup, no page Clankers in co-op | M | `lobby_tabs/switch.rs`, `lobby_mode.rs` (`arrange`), `coop_live.rs` (`host_retail`), `clankers.rs` (`admits_page`) | `arrange_drops_the_switch_to_rows`, `the_arrangement_runs_after_every_row_is_added`, `a_list_with_nothing_to_change_is_left_as_built`, `co_op_runs_the_co_op_switch`, `leaving_co_op_puts_the_custom_mode_back`, `co_op_from_forge_runs_after_the_checks`, `co_op_behind_the_retail_gate_is_refused_by_name`, `the_plan_sets_the_retail_mode_only_when_it_differs`, `the_page_bots_stand_down_outside_a_custom_lobby` | Xbox Live, Co-op Campaign row: `ui.lobby.tabs` `selected` `co_op`, `header` CO-OP; `change_mode` and Custom Games picked gives the custom pane with the same roster and the page's Clankers seated again |
 | **T5** | MULTIPLAYER: the playlist it opens on, the playlist press with a hopper, Change Playlist... over both kinds, the Clanker choice on one page, the search lock, Clanker Options in the custom modes | M | `lobby_tabs/switch.rs`, `lobby_tabs/header.rs` (`clanker`), `clankermatch.rs` (`Scope`), `lobby_mode.rs` (Change Playlist..., Clanker Options in Forge), `ui_kit/view.rs` (the Game Setup openers) | `multiplayer_runs_the_playlist_press_for_its_hopper`, `the_tab_opens_on_the_last_playlist_when_listed`, `else_on_the_first_listed`, `no_listed_playlist_turns_the_tab_off`, `no_switch_during_a_search`, `the_switch_rows_pick_the_playlists`, `each_row_lists_its_own_hoppers`, `quickmatch_never_gets_a_clanker_hopper`, `clanker_options_is_on_every_custom_tab`, `forge_mode_lists_change_map_and_forge_map` | Xbox Live custom game: Multiplayer picked, `ui.audit` shows the matchmaking pane with a playlist named, the roster unchanged, `ui.lobby.tabs` `clanker` false or true by the playlist; Game Setup has only Change Playlist..., whose screen lists both kinds |
-| **T6** | The host's mode on Xbox Live: the byte in the session record, the member's read | S | `lobby_tabs/seen.rs`; with the Live owner, `crates/live/live-proto/src/session.rs` and `crates/live/live-hle` | `a_member_reads_forge_from_the_byte`, `without_the_byte_a_member_derives_the_tab`, `an_unknown_byte_is_refused_by_name` | two consoles on Xbox Live: the member's `ui.lobby.tabs` `selected` equals the host's in every mode |
-| **T7** | The prompt line's tag edit: a data format for retail tag edits and the `mainmenu.map` rewrite that applies it ("The prompt line") | M | the rewrite and its data, with the map build's owner | the edit applied to a synthetic `pregame_lobby` tag: block 48 appended at its rectangle, block 0 moved, the reflexive repointed; no disc bytes in the data | Xbox Live lobby, leader: `ui.audit` lists "Change Game Mode" on pane 0; a member's has none |
-
-T6 needs the Live session field, and T7 the map rewrite, each an edit
-in another owner's files, named in its row.
+| **T6** | The host's mode on Xbox Live: the session's `forge` flag, the member's read | S | `lobby_tabs/seen.rs`, `crates/live/live-hle/src/{sessions,state,lib}.rs` | `a_member_reads_forge_from_the_hosts_session`, `without_the_mark_a_member_derives_the_mode`, `the_leader_marks_a_forge_lobby_on_xbox_live_only`; in `live-hle`'s `tests/server.rs`, `a_member_reads_a_forge_lobby_from_its_hosts_session` | two consoles on Xbox Live: the member's `ui.lobby.tabs` `selected` equals the host's in every mode |
+| **T7** (built) | The prompt line's tag edit: a data format for retail tag edits and the `mainmenu.map` rewrite that applies it ("The prompt line") | M | the rewrite and its data, with the map build's owner | the edit applied to a synthetic `pregame_lobby` tag: block 48 appended at its rectangle, block 0 moved, the reflexive repointed; no disc bytes in the data | Xbox Live lobby, leader: `ui.audit` lists "Change Game Mode" on pane 0; a member's has none |
 
 ## Rules and limits
 

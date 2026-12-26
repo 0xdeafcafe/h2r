@@ -528,6 +528,7 @@ pub fn resolve(preset: &Preset, catalog: Option<&Catalog>, published: &[EditHopp
                     variant: r.variant.clone(),
                     src: Some(at),
                     picked: r.picked.clone(),
+                    map_variant: None,
                 }),
                 missing: None,
             });

@@ -13,11 +13,11 @@ const at = (px: Uint8Array, x: number, y: number): Rgb => {
 const mean = (px: Uint8Array, xs: [number, number], ys: [number, number]): Rgb => {
   const s: Rgb = [0, 0, 0];
   let n = 0;
-  for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++, n++) at(px, x, y).forEach((v, k) => (s[k] += v));
+  for (let y = ys[0]; y <= ys[1]; y++) for (let x = xs[0]; x <= xs[1]; x++, n++) at(px, x, y).forEach((v, k) => (s[k]! += v));
   return s.map((v) => v / n) as Rgb;
 };
 const near = (got: Rgb, want: Rgb, what: string) => {
-  for (let k = 0; k < 3; k++) expect({ what, k, off: Math.abs(got[k] - want[k]) <= 2 }).toEqual({ what, k, off: true });
+  for (let k = 0; k < 3; k++) expect({ what, k, off: Math.abs(got[k]! - want[k]!) <= 2 }).toEqual({ what, k, off: true });
 };
 
 describe("GameHilite_01", () => {

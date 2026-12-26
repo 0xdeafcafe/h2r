@@ -28,6 +28,7 @@ use crate::play::launch;
 use crate::play::mode::Mode as StartMode;
 use crate::play::pair::Request;
 use crate::play::picture::State;
+use crate::play::start::Seats;
 
 /// The game picture provider.
 #[derive(Default)]
@@ -57,8 +58,8 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
     ),
     (
         m::GAME_START,
-        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, the session shown in the Game panel. Replaces the game this editor started before; refused while ick is connected to a game it did not start (game.disconnect first). With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says launched.state running",
-        r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots","forge?":"boolean","walkthrough?":"boolean"}"#,
+        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, the session shown in the Game panel. Replaces the game this editor started before; refused while ick is connected to a game it did not start (game.disconnect first). With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight) start in that mode instead, and the document keeps it: give one of them, or none. forge starts the level in Forge, with the open Forge document when it is a map variant of this map, and takes none of the three. bots (1 to 15, 0 for none) seats that many bots beside the player in a System Link lobby only this Mac sees, at bot_difficulty (normal when left out); every later start keeps them until bots is given again, and a campaign map refuses them. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says launched.state running",
+        r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight","forge?":"boolean","bots?":"integer, 0 to 15","bot_difficulty?":"easy|normal|heroic|legendary|mixed","walkthrough?":"boolean"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"script":"siege"}"#,
     ),
@@ -126,33 +127,54 @@ impl Provider for Game {
 /// `game.start`: in Forge with `forge`; else with a mode asked for, the
 /// variant it makes is the request's, and the document keeps the mode
 /// (`play::mode`); with none, the request starts the mode the document holds.
+/// `bots` sets the bots it and every later start seat (`play::start`).
 fn start(app: &mut App, p: &P) -> Reply {
     app.pairing.resolver.may_launch().map_err(|why| err(code::REFUSED, why.to_string()))?;
+    let seats = Seats::from_params(p.opt_u64("bots")?, p.opt_str("bot_difficulty")?)
+        .map_err(|why| err(code::INVALID_PARAMS, why))?;
+    let in_a_mode = ["variant", "script", "mode"].into_iter().any(|name| p.has(name));
     if p.bool("walkthrough")? {
-        if p.bool("forge")? || ["variant", "script", "mode"].into_iter().any(|name| p.get(name).is_some()) {
-            return Err(err(code::INVALID_PARAMS, "walkthrough is a campaign preset and takes no variant or Forge options"));
+        if p.bool("forge")? || in_a_mode || seats != Seats::Kept {
+            return Err(err(code::INVALID_PARAMS, "walkthrough is a campaign preset and takes no variant, bots or Forge options"));
         }
         if !crate::play::Play::walkthrough_available(app) {
             return Err(err(code::REFUSED, "Open a Halo 2 campaign scenario to start a walkthrough"));
         }
         return super::game_link::enqueue(app, Request::StartWalkthrough);
     }
+    if seats.any() && super::game_link::level_kind(app) == Some(map::CacheType::Campaign) {
+        return Err(err(code::REFUSED, "bots play multiplayer maps: the open map is a campaign level"));
+    }
     if p.bool("forge")? {
-        return super::game_link::enqueue(app, Request::StartOwnForge);
+        if in_a_mode {
+            return Err(err(code::INVALID_PARAMS, "forge starts a Forge session, which takes no variant, script or mode"));
+        }
+        return enqueue_seated(app, Request::StartOwnForge, seats);
     }
     let asked = StartMode::from_params(p.opt_str("variant")?, p.opt_str("script")?, p.opt_str("mode")?)
         .map_err(|why| err(code::INVALID_PARAMS, why))?;
     let Some(mode) = asked else {
-        return super::game_link::enqueue(app, Request::StartOwn);
+        return enqueue_seated(app, Request::StartOwn, seats);
     };
     let request = match mode.variant_text().map_err(|why| err(code::REFUSED, why))? {
         Some(text) => Request::StartOwnVariant(text),
         None => Request::StartOwn,
     };
     let document = app.session.map_name().map(str::to_owned);
-    let reply = super::game_link::enqueue(app, request)?;
+    let reply = enqueue_seated(app, request, seats)?;
     if let Some(document) = document {
         app.pairing.modes.set(&document, mode);
+    }
+    Ok(reply)
+}
+
+/// Queues `start` with its bots chosen just before it. A refused start
+/// leaves the choice as it was.
+fn enqueue_seated(app: &mut App, start: Request, seats: Seats) -> Reply {
+    let reply = super::game_link::enqueue(app, start)?;
+    if let Seats::Set(bots) = seats {
+        let at = app.pairing.requests.len() - 1;
+        app.pairing.requests.insert(at, Request::Bots(bots));
     }
     Ok(reply)
 }

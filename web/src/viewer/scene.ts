@@ -39,6 +39,7 @@ import { Bodies, bodyPlace, type Place } from "./bodies";
 import { EventFeed, entityIndex } from "../map/events";
 import { VitalsTrack, type DamageMode } from "../map/vitals";
 import { TagDamage } from "./vitals3d";
+import { Camouflage, tagCamo } from "./camo3d";
 import { Effects3D } from "./effects3d";
 import { ZoneFollower, bspNumber, isBackdrop, isCinematic, layerNode, type ZonePick } from "./zones";
 import { dressWater } from "./water3d";
@@ -100,6 +101,7 @@ interface PlayerObj {
   plate: HTMLDivElement;
   tagSize: { w: number; h: number } | null;
   damage: TagDamage | null;
+  nameText: HTMLElement;
   /** The weapon's name in the label. */
   gun: HTMLElement;
   colour: string;
@@ -280,6 +282,7 @@ export class ViewerScene {
   private tween: { t0: number; ms: number; ease: (t: number) => number; p0: THREE.Vector3; p1: THREE.Vector3; q0: THREE.Vector3; q1: THREE.Vector3 } | null = null;
   private lastNow = 0;
   private lowZ = Infinity;
+  private camouflage = new Camouflage();
   /** Dead players' bodies, left where they fell. */
   private bodies = new Bodies<BodyObj>();
   /** Which zone is in play (viewer/zones.ts). */
@@ -1270,6 +1273,8 @@ export class ViewerScene {
   }
 
   private removePlayer(p: PlayerObj) {
+    // The capsule's own materials back on, to be disposed of below.
+    this.camouflage.wear(p.turn, 0);
     this.scene.remove(p.group);
     p.label.removeFromParent();
     p.el.remove();
@@ -1378,7 +1383,7 @@ export class ViewerScene {
     group.add(turn, ring, ray, label);
     this.scene.add(group);
     if (actor) el.classList.add("v3-label--ai");
-    p = { group, turn, body, arrow, ring, ray, rayMat, label, el, tag, plate, tagSize: null, damage: null, gun, colour, name, bot, biped: null, bipedUrl: null, weapon: null, weaponUrl: null, weaponName: null, actor, anim: new BipedAnim(), meter: new SpeedMeter(), legs: 0, turnSeen: NaN, shotId: 0, wasAlive: null, lastAlive: null };
+    p = { group, turn, body, arrow, ring, ray, rayMat, label, el, tag, plate, tagSize: null, damage: null, nameText, gun, colour, name, bot, biped: null, bipedUrl: null, weapon: null, weaponUrl: null, weaponName: null, actor, anim: new BipedAnim(), meter: new SpeedMeter(), legs: 0, turnSeen: NaN, shotId: 0, wasAlive: null, lastAlive: null };
     this.players.set(index, p);
     return p;
   }
@@ -1416,6 +1421,9 @@ export class ViewerScene {
       }
     }
     this.tagWeapon(p, s.weapon);
+    const camo = s.alive && s.stance !== "dead" ? s.camo : 0;
+    if (this.camouflage.wear(p.turn, camo)) this.dirty = true;
+    if (tagCamo(p.tag, p.nameText, camo > 0)) { p.tagSize = null; this.dirty = true; }
   }
 
   /** The class of clips a player's weapon calls for. */
@@ -2005,6 +2013,7 @@ export class ViewerScene {
       this.players.delete(index);
       this.dirty = true;
     }
+    if (this.camouflage.animate(now, still)) this.ambient = true;
     this.updateBodies(now, dt, seeking);
     this.drawShots(now, frame);
     if (this.effects.film(frame.filmEffects ?? [], still, this.insideReveal)) this.dirty = true;
@@ -2217,6 +2226,7 @@ export class ViewerScene {
     this.filmWorld.dispose();
     this.cutaway.dispose();
     this.staticShadow.dispose();
+    this.camouflage.dispose();
     this.library.dispose();
     this.look.dispose();
     disposeTree(this.scene);

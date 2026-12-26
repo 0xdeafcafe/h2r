@@ -156,6 +156,7 @@ impl App {
                 self.run_whole(super::bsp_whole::WholeAction::Pick { origin, dir, extend, mode })
             }
             BspAction::Pick { origin, dir, extend, mode } => self.bsp_pick(Ray { origin, dir }, extend, mode),
+            BspAction::Open(t) if self.target_waits(t, super::Action::Bsp(BspAction::Open(t))) => return,
             BspAction::Open(t) => {
                 self.bsp.whole = None;
                 self.bsp_open(t)
@@ -182,6 +183,16 @@ impl App {
                 Ok(())
             }
             BspAction::Surgery(a) => self.run_surgery(a),
+            // A map with a home of its own saves whole, on the worker: the
+            // save says what it wrote once it has.
+            BspAction::Save { package: None }
+                if self.aside()
+                    && self.bsp_save_refusal().is_none()
+                    && matches!(self.save_target(), SaveTarget::File(_) | SaveTarget::Package(_)) =>
+            {
+                self.run(super::Action::Save);
+                Ok(())
+            }
             BspAction::Save { package } => self.save_bsp(package.as_deref()).map(|saved| {
                 let line = match &saved.patch {
                     Some(p) => format!("saved the level geometry in {}: {p} ({} bytes)", saved.to, saved.bytes),
@@ -281,6 +292,7 @@ impl App {
     /// another cluster (opened, in the mode the tab was in), selected.
     fn bsp_pick(&mut self, ray: Ray, extend: bool, mode: Option<SelectMode>) -> Result<(), String> {
         self.sync_modeling();
+        self.reads.forget(super::side_reads::Kind::Model);
         let open = self.modeling.session.active.filter(|t| self.modeling.session.mesh(*t).is_some());
         let on_open = open.and_then(|t| self.modeling.session.mesh(t)?.raycast(ray.origin, ray.dir));
         let area = self.hover_area(ray.origin, ray.dir);
@@ -303,6 +315,11 @@ impl App {
             (None, _, None) => return Err("no level geometry under the pointer".into()),
         };
         if open != Some(target) {
+            // The same pick again, once the cluster it hit is read.
+            let again = BspAction::Pick { origin: ray.origin, dir: ray.dir, extend, mode: Some(mode) };
+            if self.target_waits(target, super::Action::Bsp(again)) {
+                return Ok(());
+            }
             self.bsp_open(target)?;
         }
         let mesh = self.modeling.session.mesh(target).ok_or("the area did not open")?;
@@ -413,12 +430,12 @@ impl App {
         }
         match self.save_target() {
             SaveTarget::File(path) if package.is_none() => {
-                self.run(super::Action::Save);
+                self.inline(|app| app.run(super::Action::Save));
                 let bytes = std::fs::metadata(&path).map_or(0, |m| m.len() as usize);
                 Ok(BspSaved { to: path.display().to_string(), patch: None, bytes })
             }
             SaveTarget::Package(dir) if package.is_none() => {
-                self.run(super::Action::Save);
+                self.inline(|app| app.run(super::Action::Save));
                 Ok(BspSaved { to: dir.display().to_string(), patch: None, bytes: 0 })
             }
             SaveTarget::File(_) | SaveTarget::Package(_) => Err(

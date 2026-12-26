@@ -336,6 +336,17 @@ struct Opened {
     no_append: Option<String>,
 }
 
+/// A target read off a session ([`GeometrySession::read_target`]), on
+/// another thread for one: what [`GeometrySession::open_read`] opens
+/// without touching a file.
+pub struct TargetRead(Opened);
+
+impl TargetRead {
+    pub fn target(&self) -> Target {
+        self.0.target
+    }
+}
+
 /// The undone and redone state: every edited target's mesh and op log,
 /// and the model sections used for their permutations' lower LODs. A
 /// target without an entry is as imported.
@@ -603,6 +614,44 @@ impl GeometrySession {
             let opened = self.read(map, raw, target)?;
             self.opened.push(opened);
         }
+        Ok(self.activate(target))
+    }
+
+    /// Read `target` with no session: what [`Self::open`] reads, for
+    /// [`Self::open_read`] to open later.
+    pub fn read_target<R: Read + Seek>(
+        map: &mut Map<R>,
+        raw: &mut dyn RawSource,
+        target: Target,
+    ) -> Result<TargetRead, Error> {
+        Self::default().read(map, raw, target).map(TargetRead)
+    }
+
+    /// [`Self::open`] from a read made before. A target already open keeps
+    /// its edits and only becomes the active one.
+    pub fn open_read(&mut self, read: TargetRead) -> OpenInfo {
+        let target = read.target();
+        self.take_read(read);
+        self.activate(target)
+    }
+
+    /// Hold `read`'s target, unless it is open. The open sections of one
+    /// model share its source: the save groups them by it.
+    fn take_read(&mut self, read: TargetRead) {
+        let mut opened = read.0;
+        if self.is_open(opened.target) {
+            return;
+        }
+        if let Source::Model { model, .. } = &mut opened.source
+            && let Some(shared) = self.model(opened.target.tag)
+        {
+            *model = shared;
+        }
+        self.opened.push(opened);
+    }
+
+    /// Make open target `target` the active one.
+    fn activate(&mut self, target: Target) -> OpenInfo {
         self.active = Some(target);
         let o = self.find(target).expect("just opened");
         let mesh = self.mesh(target).expect("open");
@@ -614,14 +663,14 @@ impl GeometrySession {
                 source.triangles.len().saturating_sub(o.original.face_count()),
             )
         });
-        Ok(OpenInfo {
+        OpenInfo {
             verts,
             edges,
             faces,
             welded,
             passthrough,
             local: self.is_local(target),
-        })
+        }
     }
 
     /// Open every cluster of structure `tag` (and with `instances`, every
@@ -637,6 +686,47 @@ impl GeometrySession {
         tag: TagId,
         instances: bool,
     ) -> Result<Vec<Target>, Error> {
+        let wanted = Self::structure_targets(map, tag, instances)?;
+        let mut shared = None;
+        for t in &wanted {
+            if !self.is_open(*t) {
+                let opened = self.read_in(map, raw, *t, &mut shared)?;
+                self.opened.push(opened);
+            }
+        }
+        self.rev += 1;
+        Ok(wanted)
+    }
+
+    /// Read structure `tag` with no session, as [`Self::open_structure`]
+    /// does, for [`Self::open_structure_read`] to open later.
+    pub fn read_structure<R: Read + Seek>(
+        map: &mut Map<R>,
+        raw: &mut dyn RawSource,
+        tag: TagId,
+        instances: bool,
+    ) -> Result<Vec<TargetRead>, Error> {
+        let session = Self::default();
+        let mut shared = None;
+        Self::structure_targets(map, tag, instances)?
+            .into_iter()
+            .map(|t| session.read_in(map, raw, t, &mut shared).map(TargetRead))
+            .collect()
+    }
+
+    /// [`Self::open_structure`] from a read made before.
+    pub fn open_structure_read(&mut self, reads: Vec<TargetRead>) -> Vec<Target> {
+        let wanted = reads.iter().map(TargetRead::target).collect();
+        for read in reads {
+            self.take_read(read);
+        }
+        self.rev += 1;
+        wanted
+    }
+
+    /// The targets a whole structure opens: its clusters and, with
+    /// `instances`, its definitions that have a raw block, in file order.
+    fn structure_targets<R: Read + Seek>(map: &mut Map<R>, tag: TagId, instances: bool) -> Result<Vec<Target>, Error> {
         let render = StructureRender::read(map, tag)?;
         let mut wanted: Vec<Target> = render
             .clusters
@@ -655,15 +745,6 @@ impl GeometrySession {
                     .map(|(i, _)| Target::new(TargetKind::InstanceDef, tag, i as u32)),
             );
         }
-        drop(render);
-        let mut shared = None;
-        for t in &wanted {
-            if !self.is_open(*t) {
-                let opened = self.read_in(map, raw, *t, &mut shared)?;
-                self.opened.push(opened);
-            }
-        }
-        self.rev += 1;
         Ok(wanted)
     }
 

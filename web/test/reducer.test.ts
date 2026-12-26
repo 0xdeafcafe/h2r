@@ -174,6 +174,17 @@ describe("reducer", () => {
     expect(s.typeCounts.SignedIn).toBe(TAIL_LIMIT + 20);
     expect(s.tail[s.tail.length - 1]!.position).toBe(s.position);
   });
+
+  test("only the server's own grant changes who may invite, and one with no author does not stop the stream", () => {
+    const s = seeded();
+    const grant = ev("InviteGrantSet", `account-${A}`, { xuid: A, gamertag: "Mochi", open_cap: 3 });
+    applyEvents(s, [grant]);
+    expect(s.accounts[A]!.invite_grant).toBeNull();
+    applyEvents(s, [{ ...ev("InviteGrantSet", grant.stream, grant.data), author: `acct:${A}@h` }]);
+    expect(s.accounts[A]!.invite_grant).toBeNull();
+    applyEvents(s, [{ ...ev("InviteGrantSet", grant.stream, grant.data), author: "server:h" }]);
+    expect(s.accounts[A]!.invite_grant).toEqual({ open_cap: 3 });
+  });
 });
 
 describe("medals", () => {

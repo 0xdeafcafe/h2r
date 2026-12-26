@@ -63,7 +63,7 @@ a running game) instead of all of RAM.
 **Live server**: `GET /v1/sessions/{id}/relay` ([live-api.md](../live-server/api/live-api.md),
 "Co-op relay"): a WebSocket for the two members of an open session
 advertised with `flags: "coop"` or `flags: "forge"` (a shared Forge
-session's lobby). The upgrade uses a `sessions.relay`
+session, or a lobby in FORGE). The upgrade uses a `sessions.relay`
 bearer token. The relay caps messages at 1200 bytes and rate-limits each socket
 (`Policy::relay_rate`).
 

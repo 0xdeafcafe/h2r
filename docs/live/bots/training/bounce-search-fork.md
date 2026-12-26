@@ -371,7 +371,7 @@ wrote and loads every section; its time is the open number.
   counts them. The features the first Ascension run named as not
   audited have policies (snapshots.md, "Feature policies"); a test shows
   a slice ended by a tick observer stops with no continuation live
-  (`crates/hooking/hooks/tests/install.rs`), but no sim has forked yet.
+  (`crates/hooking/hooks/tests/install.rs`).
 - That skipping the part-less checks is safe for a signed-in Live HLE.
 - That a restored machine runs the same ticks as the captured one: the
   replay and RAM checks measure it on every first batch.

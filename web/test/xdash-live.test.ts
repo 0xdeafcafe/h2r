@@ -8,10 +8,10 @@ import { LIVE_SCENE } from "../src/xdash/liveLayout";
 import { liveTexture } from "../src/xdash/liveTextures";
 import { partGeometry } from "../src/xdash/parts";
 import { HEADING_LETTERS, TYPE_COLOURS } from "../src/xdash/text";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the scene matters here.
-const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 /** Every mesh shape the scene draws (not hidden, not a word). */
 function shapes(g: Group, out: { group: string; geo: string; mat: string }[] = []) {

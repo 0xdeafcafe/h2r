@@ -48,6 +48,11 @@
 //! the lobby switches to FIREFIGHT with no such map installed, and the status line
 //! and the panel ([`firefight_map_lines`]) say why it cannot start.
 //!
+//! **Start Game on a one-seat mission.** The same `after` holds a campaign
+//! lobby with two players on this console whose campaign gives the mission
+//! one seat ([`seats_refusal`]): the game's own co-op check wants exactly
+//! those two players, so it passes.
+//!
 //! **Start Game on a blocked pair.** The same `after` holds the start
 //! while the lobby's start gate (`crate::rules_gate`) finds the map lacks
 //! what the variant's script needs, outside Forge mode; the status line
@@ -75,6 +80,7 @@ use crate::firefight_options as ff;
 use crate::h1_options_row::{self as h1row, CHANGE_MAP};
 use crate::lobby_start::{self, KitBuild, KitMaps, Mode, Offer};
 use crate::lobby_tabs::Reason;
+use crate::map_variant::Installed;
 use crate::ui_kit::ids::{self, Family};
 use crate::ui_kit::picker::{self, Pick};
 use crate::ui_kit::screen::SlotTexts;
@@ -107,7 +113,8 @@ pub const MAX_PANEL_LINES: usize = 3;
 /// the panel lines' slots.
 const GATE_SLOT: u32 = PANEL_SLOTS + MAX_PANEL_LINES as u32 + 1;
 /// The status line's text while the lobby's map variant builds or is
-/// refused ([`variant_text_id`]).
+/// refused ([`variant_text_id`]), or a player could not join on it
+/// ([`member_text_id`]).
 const VARIANT_SLOT: u32 = GATE_SLOT + 1;
 const THEATER_HELP_SLOT: u32 = VARIANT_SLOT + 1;
 /// The lobby's game line, "<game> on <map>" ([`title_id`]).
@@ -286,6 +293,10 @@ pub struct VariantEntry {
 /// The detail line of a variant a Firefight lobby cannot take.
 pub const NO_GROUND: &str = "No AI ground.";
 
+/// The line of a variant whose map is not hashed yet: whether this machine
+/// can use it is not known, so it cannot be chosen until it is.
+pub const CHECKING: &str = "Checking this map\u{2026}";
+
 /// What a Firefight lobby's picker adds to the line of a variant with a
 /// wave set of its own.
 pub const OWN_WAVES: &str = "Has its own waves.";
@@ -293,18 +304,25 @@ pub const OWN_WAVES: &str = "Has its own waves.";
 /// The map variants of the lobby's map `map` (its list id) the picker
 /// lists, saved on this machine or in a package that is on, by name: those that pass the store's
 /// checks (`forge::files::variants::list`, against the installed map's
-/// hash) with their detail, the rest with their sentence.
+/// hash) with their detail, the rest with their sentence. While the map is
+/// being hashed those that wait for it say [`CHECKING`].
 pub fn map_variant_list(data: &Path, map: Option<u32>) -> Result<Vec<VariantEntry>, String> {
     let base = map
         .and_then(crate::map_select::short_name_of)
         .ok_or("the lobby's map is not known")?;
-    let installed = crate::map_variant::installed(&base);
+    let (installed, checking) = match crate::map_variant::installed(&base) {
+        Installed::Read(hash) => (hash, false),
+        Installed::Unread => (None, true),
+    };
     let listed = ::forge::files::variants::list(data, &base, installed.as_ref())
         .map_err(|e| e.to_string())?;
     Ok(listed
         .into_iter()
         .filter(|l| l.source.loads())
-        .map(|l| {
+        .map(|mut l| {
+            if checking && l.problem == Some(::forge::files::variants::Problem::BaseMissing) {
+                l.sentence = Some(CHECKING.to_owned());
+            }
             let detail = match &l.sentence {
                 Some(_) => String::new(),
                 None => ::forge::files::variants::load(data, &base, &l.file, installed.as_ref())
@@ -328,21 +346,26 @@ pub fn map_variant_list(data: &Path, map: Option<u32>) -> Result<Vec<VariantEntr
 /// The saved and packaged map variants of the installed original map `map`
 /// that pass the store's checks: what Change Map lists under the map
 /// (docs/extensions/game/map-select.md, "A map with variants"). One with AI ground
-/// (`ground`) plays Firefight.
+/// (`ground`) plays Firefight. `None` while the map is being hashed, when
+/// it has variants to check.
 pub fn usable_variants(
     data: &Path,
     map: &crate::map_select::Map,
-) -> Vec<::forge::files::variants::Listed> {
+) -> Option<Vec<::forge::files::variants::Listed>> {
+    use ::forge::files::variants::{self, Listed};
     let base = map.short_name();
-    let installed = crate::map_variant::installed(&base);
-    ::forge::files::variants::list(data, &base, installed.as_ref())
-        .map(|listed| {
-            listed
-                .into_iter()
-                .filter(|l| l.source.loads() && l.problem.is_none())
-                .collect()
-        })
-        .unwrap_or_default()
+    let list = |installed: Option<&content_hash::Sha256>| -> Vec<Listed> {
+        let listed = variants::list(data, &base, installed).unwrap_or_default();
+        listed.into_iter().filter(|l| l.source.loads()).collect()
+    };
+    // A map with no variants is not hashed for them.
+    if list(None).is_empty() {
+        return Some(Vec::new());
+    }
+    match crate::map_variant::installed(&base) {
+        Installed::Read(hash) => Some(list(hash.as_ref()).into_iter().filter(|l| l.problem.is_none()).collect()),
+        Installed::Unread => None,
+    }
 }
 
 /// [`map_variant_list`] with the suggestions of `game`, the lobby's game
@@ -355,7 +378,9 @@ pub fn map_variant_list_for(
 ) -> Result<Vec<VariantEntry>, String> {
     let mut listed = map_variant_list(data, map)?;
     let base = map.and_then(crate::map_select::short_name_of);
-    if let (Some(game), Some(base)) = (game, base.and_then(|b| crate::map_variant::installed(&b))) {
+    if let (Some(game), Some(Installed::Read(Some(base)))) =
+        (game, base.map(|b| crate::map_variant::installed(&b)))
+    {
         crate::map_variant::suggest(&mut listed, game, &base);
     }
     Ok(listed)
@@ -697,6 +722,14 @@ pub fn refusal(mode: Mode, remote: Option<u32>, kit: KitMaps) -> Option<Reason> 
     }
 }
 
+/// Why a campaign lobby's Start Game is refused: its campaign gives the
+/// mission one seat (`seats`, `content::campaign_list::Setup::coop`) and
+/// more play on this console. Consoles over Live are held by the co-op
+/// lobby's own limit (`crate::coop_live::Lobby::max_players`).
+pub fn seats_refusal(s: &crate::coop_probe::Session, seats: Option<u8>) -> Option<Reason> {
+    (s.live() && s.is_campaign() && s.peers == 1 && seats == Some(1) && s.players > 1).then_some(Reason::OneSeat)
+}
+
 /// The problems the lobby's start gate holds Start Game on
 /// (`crate::rules_gate::blocked`); none in Forge mode, and none without
 /// the rules runtime compiled in.
@@ -721,7 +754,10 @@ pub fn start_refusal(m: &dyn GuestMemory) -> Option<Reason> {
     let variant = crate::pause_change_map::lobby_variant(m);
     let mode = crate::map_select::variant_mode(state.mode, variant.as_ref());
     match mode {
-        Mode::Multiplayer => None,
+        Mode::Multiplayer => {
+            let s = crate::coop_probe::read_session(&crate::layout_glue::ReadGm(m))?;
+            seats_refusal(&s, crate::campaign_menu::setup_of(s.map).and_then(|set| set.coop))
+        }
         Mode::Forge => refusal(state.mode, remote_members(m), KitMaps::default()),
         Mode::Firefight => {
             let catalogue = crate::map_select::current();
@@ -790,6 +826,15 @@ pub fn firefight_waves(m: &dyn GuestMemory, store: &Store) -> Option<String> {
 pub fn variant_text_id(m: &mut dyn GuestMemory) -> Option<u32> {
     let text = variant_hold(&*m)?;
     let id = TEXTS.set(VARIANT_SLOT, &text);
+    TEXTS.write(m).ok()?;
+    Some(id)
+}
+
+/// The status line's text after a player could not join on the lobby's map
+/// variant ([`crate::map_variant::members`]), in the variant's slot: it
+/// holds nothing then.
+pub fn member_text_id(m: &mut dyn GuestMemory) -> Option<u32> {
+    let id = TEXTS.set(VARIANT_SLOT, &crate::map_variant::members::line()?);
     TEXTS.write(m).ok()?;
     Some(id)
 }
@@ -941,13 +986,29 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         let record = crate::pause_change_map::lobby_variant(&*mem);
         crate::map_select::variant_mode(lobby_start::mode(), record.as_ref()) == Mode::Firefight
     };
-    let pick = map_variant_pick_for(
-        map_variant_list_for(&me.data, lobby_map, game.as_ref()),
-        current.as_deref(),
-        choose_in_lobby(me.data.clone(), lobby_map),
-        firefight,
-    );
+    let (data, vfs) = (me.data.clone(), me.vfs.clone());
+    let choose = choose_in_lobby(data.clone(), lobby_map);
+    let pick = map_variant_pick_filling(move || {
+        let mut listed = map_variant_list_for(&data, lobby_map, game.as_ref());
+        if let (Ok(listed), Some(vfs)) = (&mut listed, &vfs) {
+            crate::map_variant::goals::describe(listed, &data, lobby_map, vfs);
+        }
+        map_variant_pick_for(listed, current.as_deref(), Arc::clone(&choose), firefight)
+    });
     open_pick(c, request_at, player, stack, pick, "Map Variant")
+}
+
+/// The pick `make` answers, made again while the picker shows it each time
+/// a thread has read more of the maps ([`crate::map_variant::known`]).
+fn map_variant_pick_filling(make: impl Fn() -> Pick + Send + Sync + 'static) -> Pick {
+    use crate::map_variant::known::changes;
+    // Counted before the list is made, so nothing read meanwhile is missed.
+    let seen = std::sync::atomic::AtomicU64::new(changes());
+    let pick = make();
+    pick.refreshed(Arc::new(move || {
+        let now = changes();
+        (seen.swap(now, Ordering::SeqCst) != now).then(&make)
+    }))
 }
 
 fn open_pick(
@@ -1138,12 +1199,13 @@ impl hooks::Feature for LobbyMode {
             move |c| row_chosen(c, &me, request_at),
         ));
 
-        // Start Game in a Forge lobby with a member on another console, or
-        // on a pair the start gate blocks.
+        // Start Game in a Forge lobby with a member on another console, on
+        // a one-seat mission with two players, or on a pair the start gate
+        // blocks.
         b.raw()
             .after(
                 &points::LOBBY_START_STATE,
-                "refuse Forge across consoles and blocked pairs",
+                "refuse Forge across consoles, one-seat missions and blocked pairs",
                 |c| {
                     let refused = start_refused(&*c.ctx.runtime().memory());
                     let out = start_state(c.cpu.eax, refused);

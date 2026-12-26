@@ -281,8 +281,56 @@ pub(super) fn bone(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character,
     }
 }
 
+/// The face: the brows, for a skeleton that has them, over the mouth.
+pub(super) fn face(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
+    brows(ui, app, st, c);
+    mouth(ui, app, st);
+}
+
+/// The dial number of the first brow slider, past every bone's.
+const BROW_DIAL: usize = usize::MAX - 4;
+
+/// A slider for each end of the brows, both sides at once or each its own.
+fn brows(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
+    use crate::app::pose_brow::Part;
+    let Ok(have) = app.pose_brows() else { return };
+    if have.is_empty() {
+        return;
+    }
+    controls::toggle(ui, "Brows together", "pose-brows-paired", &mut st.brows_paired);
+    ui.set_item_tooltip("Each slider moves the left and the right brow; off, each side has its own");
+    let sides: &[(Option<bool>, &str)] = if st.brows_paired { &[(None, "Brow")] } else { &[(Some(true), "Left"), (Some(false), "Right")] };
+    let width = ui.content_region_avail()[0];
+    let rows = sides.iter().flat_map(|side| Part::ALL.map(|part| (side, part)));
+    for (row, ((side, word), part)) in rows.enumerate() {
+        let on: Vec<(usize, f32)> = have
+            .iter()
+            .filter(|(b, _)| b.part == part && side.is_none_or(|left| b.left == left))
+            .map(|(b, weight)| (b.node, *weight))
+            .collect();
+        if on.is_empty() {
+            continue;
+        }
+        let mut weight = on.iter().map(|w| w.1).sum::<f32>() / on.len() as f32;
+        let label = format!("{word} {}", part.name());
+        let bar = ValueBar { label: &label, lo: -1.0, hi: 1.0, decimals: 2, unit: "" };
+        if theme::value_bar(ui, &format!("pose-brow-{}-{}", word.to_lowercase(), part.name()), &mut weight, width, bar) {
+            let gesture = match st.dial {
+                Some((g, n)) if n == BROW_DIAL + row => Some(g),
+                _ => app.anim_doc_mut(c.doc).ok().map(anim_edit::AnimDoc::begin_gesture),
+            };
+            st.dial = gesture.map(|g| (g, BROW_DIAL + row));
+            let set: Vec<(usize, f32)> = on.iter().map(|w| (w.0, weight.clamp(-1.0, 1.0))).collect();
+            if let Err(e) = app.pose_brow(&set, gesture) {
+                said(app, Err(e.to_string()));
+            }
+        }
+        ui.set_item_tooltip("Raise (1) or lower (-1) this end of the brow; double-click for an exact value");
+    }
+}
+
 /// The mouth: what drives it, its weight by hand, and a sound's lip sync.
-pub(super) fn face(ui: &Ui, app: &mut App, st: &mut PoseUi) {
+fn mouth(ui: &Ui, app: &mut App, st: &mut PoseUi) {
     let drive = st.picture.as_ref().and_then(|p| p.1.as_ref().ok()).map(|f| f.drive.clone());
     let line = match &drive {
         Some(Drive::Talk) | Some(Drive::Overlay) => "The mouth: the graph's talk overlay, as the game blends it".to_owned(),

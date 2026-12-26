@@ -9,7 +9,7 @@
 //! |---|---|---|
 //! | 15 | Acrophobia | after each tick, an airborne local player's biped never sinks faster than its view asks: `vz = max(vz, aim_z * FLY_SPEED)` (look up to climb, level to hover, crouch to drop) |
 //! | 16 | Low Gravity | the physics constants' gravity (`[0x51e9c4] + 0`) held at half of what the game set |
-//! | 17 | Fall Damage | a local player's landing faster than [`FALL_SAFE`] drains shield, then health (`+0xf0`, `+0xec`); a drained body is killed the way `unit_kill` does |
+//! | 17 | Fall Damage | a local player's landing faster than [`FALL_SAFE`] (a skull set's, [`Dials`]) drains shield, then health (`+0xf0`, `+0xec`); a drained body is killed the way `unit_kill` does |
 //! | 18 | Unlimited Ammo | each held weapon's reserve (`W+0x22a`, per magazine) kept at the definition's maximum; the loaded rounds are left alone, so reloads still happen; energy weapons' charge kept full (`W+0x184 = 0`) |
 //! | 19 | Unlimited Grenades | the unit's two grenade counts (`+0x23e`) kept at [`GRENADE_CAP`] |
 //! | 20 | Invincible | the "cannot take damage" bit `object_cannot_take_damage` sets (`+0x10a` bit 7) kept on the local players' units |
@@ -52,6 +52,7 @@ use guest_layout::entry::{EntryFuture, GuestCall, Ret};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::view::{objects, players};
+use live_proto::session::SkullStrengths;
 use settings::{Store, Value};
 
 use crate::skulls::{self, ABOUT, COUNT, SKULLS};
@@ -166,6 +167,95 @@ pub const FALL_SAFE: f32 = 3.0;
 pub const FALL_DAMAGE_PER_SPEED: f32 = 0.3;
 /// Unlimited Grenades: each type kept at this many.
 pub const GRENADE_CAP: i8 = 4;
+
+/// How strong our skulls' effects are: the constants above, or what the
+/// campaign's skull set moves them to (docs/apps/studio/game-setup.md,
+/// "Skulls"). Multiplayer, its variants and the cheats keep the constants.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dials {
+    pub fly_speed: f32,
+    pub gravity_scale: f32,
+    pub fall_safe: f32,
+    pub fall_damage_per_speed: f32,
+    pub grenade_cap: i8,
+}
+
+impl Default for Dials {
+    fn default() -> Self {
+        Dials {
+            fly_speed: FLY_SPEED,
+            gravity_scale: GRAVITY_SCALE,
+            fall_safe: FALL_SAFE,
+            fall_damage_per_speed: FALL_DAMAGE_PER_SPEED,
+            grenade_cap: GRENADE_CAP,
+        }
+    }
+}
+
+impl Dials {
+    /// A skull set's, each it leaves alone at its default. Reading the set
+    /// held them to their ranges.
+    pub fn of(set: &content::skull_set::SkullSet) -> Self {
+        let d = Dials::default();
+        let v = |skull: &str, key: &str, default: f32| set.value(skull, key).unwrap_or(default);
+        Dials {
+            fly_speed: v("acrophobia", "fly_speed", d.fly_speed),
+            gravity_scale: v("low_gravity", "gravity_scale", d.gravity_scale),
+            fall_safe: v("fall_damage", "fall_safe", d.fall_safe),
+            fall_damage_per_speed: v("fall_damage", "fall_damage_per_speed", d.fall_damage_per_speed),
+            grenade_cap: v("unlimited_grenades", "grenade_cap", f32::from(d.grenade_cap)) as i8,
+        }
+    }
+
+    /// As a co-op session carries them (`live_proto::session`).
+    pub fn to_wire(self) -> SkullStrengths {
+        let milli = |v: f32| (v * 1000.0).round().clamp(1.0, f32::from(SkullStrengths::MAX)) as u16;
+        SkullStrengths {
+            fly_speed: milli(self.fly_speed),
+            gravity_scale: milli(self.gravity_scale),
+            fall_safe: milli(self.fall_safe),
+            fall_damage_per_speed: milli(self.fall_damage_per_speed),
+            grenade_cap: u16::from(self.grenade_cap.unsigned_abs()) * 1000,
+        }
+    }
+
+    /// What a co-op session's strengths play as, the same on every console.
+    pub fn from_wire(s: &SkullStrengths) -> Self {
+        let v = |milli: u16| f32::from(milli) / 1000.0;
+        Dials {
+            fly_speed: v(s.fly_speed),
+            gravity_scale: v(s.gravity_scale),
+            fall_safe: v(s.fall_safe),
+            fall_damage_per_speed: v(s.fall_damage_per_speed),
+            grenade_cap: (s.grenade_cap / 1000) as i8,
+        }
+    }
+
+    /// Acrophobia: the vertical speed for an airborne biped moving at `vz`
+    /// with its aim's z `aim_z`, unless crouching. `None` leaves it.
+    pub fn fly(&self, vz: f32, aim_z: f32, crouch: f32) -> Option<f32> {
+        if crouch >= CROUCHED || !vz.is_finite() || !aim_z.is_finite() {
+            return None;
+        }
+        let target = aim_z.clamp(-1.0, 1.0) * self.fly_speed;
+        (vz < target).then_some(target)
+    }
+
+    /// Fall Damage: vitality lost for a landing at `impact` world units per
+    /// second (0 up to the safe speed).
+    pub fn fall_damage(&self, impact: f32) -> f32 {
+        if !impact.is_finite() || impact <= self.fall_safe {
+            return 0.0;
+        }
+        (impact - self.fall_safe) * self.fall_damage_per_speed
+    }
+
+    /// Unlimited Grenades: the counts to keep.
+    pub fn topped(&self, counts: [i8; 2]) -> [i8; 2] {
+        counts.map(|c| c.max(self.grenade_cap))
+    }
+}
+
 /// How often `H2_SKULLS_REVEAL` logs (ticks; 30 a second).
 pub const REVEAL_EVERY: u32 = 150;
 
@@ -384,7 +474,7 @@ pub struct Gravity {
 }
 
 /// The value to write to the gravity constant, if any, given the scale
-/// wanted now (Low Gravity's [`GRAVITY_SCALE`] times the variant's, 1.0
+/// wanted now (Low Gravity's [`Dials::gravity_scale`] times the variant's, 1.0
 /// for the game's own) and the value there now.
 pub fn gravity_step(scale: f32, now: f32, g: &mut Gravity) -> Option<f32> {
     let ours = g.written == Some(now);
@@ -409,25 +499,6 @@ pub fn gravity_step(scale: f32, now: f32, g: &mut Gravity) -> Option<f32> {
         *g = Gravity::default();
         back
     }
-}
-
-/// Acrophobia: the vertical speed for an airborne biped moving at `vz`
-/// with its aim's z `aim_z`, unless crouching. `None` leaves it.
-pub fn fly(vz: f32, aim_z: f32, crouch: f32) -> Option<f32> {
-    if crouch >= CROUCHED || !vz.is_finite() || !aim_z.is_finite() {
-        return None;
-    }
-    let target = aim_z.clamp(-1.0, 1.0) * FLY_SPEED;
-    (vz < target).then_some(target)
-}
-
-/// Fall Damage: vitality lost for a landing at `impact` world units per
-/// second (0 up to [`FALL_SAFE`]).
-pub fn fall_damage(impact: f32) -> f32 {
-    if !impact.is_finite() || impact <= FALL_SAFE {
-        return 0.0;
-    }
-    (impact - FALL_SAFE) * FALL_DAMAGE_PER_SPEED
 }
 
 /// Takes `damage` from the shield first, then the health: the new
@@ -455,19 +526,14 @@ pub fn landed(last: Fall, airborne_now: bool) -> Option<f32> {
     (last.airborne && !airborne_now && last.vz < 0.0).then_some(-last.vz)
 }
 
-/// Unlimited Grenades: the counts to keep.
-pub fn topped(counts: [i8; 2]) -> [i8; 2] {
-    counts.map(|c| c.max(GRENADE_CAP))
-}
-
-/// Unlimited Grenades on one unit's body: its two counts [`topped`].
-/// Whether anything changed.
-pub fn top_grenades(m: &mut dyn GuestMemory, body: u32) -> Result<bool, MemFault> {
+/// Unlimited Grenades on one unit's body: its two counts
+/// ([`Dials::topped`]). Whether anything changed.
+pub fn top_grenades(m: &mut dyn GuestMemory, body: u32, dials: &Dials) -> Result<bool, MemFault> {
     let now = [
         m.u8(body.wrapping_add(UNIT_GRENADES))? as i8,
         m.u8(body.wrapping_add(UNIT_GRENADES + 1))? as i8,
     ];
-    let want = topped(now);
+    let want = dials.topped(now);
     if want != now {
         m.set_u8(body.wrapping_add(UNIT_GRENADES), want[0] as u8)?;
         m.set_u8(body.wrapping_add(UNIT_GRENADES + 1), want[1] as u8)?;
@@ -481,7 +547,7 @@ pub fn top_grenades(m: &mut dyn GuestMemory, body: u32) -> Result<bool, MemFault
 pub fn variant_grenades(m: &mut dyn GuestMemory) -> Result<usize, MemFault> {
     let mut n = 0;
     for u in player_units(m, false)? {
-        n += usize::from(top_grenades(m, u.body)?);
+        n += usize::from(top_grenades(m, u.body, &Dials::default())?);
     }
     Ok(n)
 }
@@ -571,10 +637,11 @@ pub struct Effects {
 }
 
 /// Applies `active`'s per-unit effects to the local players' units, once
-/// a tick. `falls` is each biped's last tick.
+/// a tick, as strong as `dials`. `falls` is each biped's last tick.
 pub fn apply_units(
     m: &mut dyn GuestMemory,
     active: Active,
+    dials: &Dials,
     units: &[LocalUnit],
     falls: &mut HashMap<u32, Fall>,
 ) -> Result<Effects, MemFault> {
@@ -588,7 +655,7 @@ pub fn apply_units(
             }
         }
         if active.has(UNLIMITED_GRENADES) {
-            top_grenades(m, b)?;
+            top_grenades(m, b, dials)?;
         }
         if active.has(UNLIMITED_AMMO) {
             for w in weapons_of(m, b)? {
@@ -610,7 +677,7 @@ pub fn apply_units(
             && let Some(last) = falls.get(&u.unit)
             && let Some(impact) = landed(*last, airborne)
         {
-            let damage = fall_damage(impact);
+            let damage = dials.fall_damage(impact);
             if damage > 0.0 {
                 let shield = m.f32(b.wrapping_add(BODY_SHIELD))?;
                 let health = m.f32(b.wrapping_add(BODY_HEALTH))?;
@@ -634,7 +701,7 @@ pub fn apply_units(
         if active.has(ACROPHOBIA) && airborne {
             let aim_z = m.f32(b.wrapping_add(UNIT_AIM + 8))?;
             let crouch = m.f32(b.wrapping_add(BIPED_CROUCH))?;
-            if let Some(v) = fly(vz, aim_z, crouch) {
+            if let Some(v) = dials.fly(vz, aim_z, crouch) {
                 m.set_f32(vz_at, v)?;
                 vz_now = v;
             }
@@ -682,11 +749,15 @@ pub fn reveal_line(spot: &Spot, state: &str, players: &[(i16, [f32; 3])]) -> Str
 /// Our skulls on for the campaign game being played (set at its start).
 static CAMPAIGN: AtomicU32 = AtomicU32::new(0);
 
-/// The campaign start's set of ours (`skulls`' start hook; empty for
-/// anything but a campaign).
-pub fn set_campaign(set: &[usize]) {
+/// How strong they are in it: `None` for the constants.
+static CAMPAIGN_DIALS: Mutex<Option<Dials>> = Mutex::new(None);
+
+/// The campaign start's set of ours and its dials (`skulls`' start hook;
+/// empty for anything but a campaign).
+pub fn set_campaign(set: &[usize], dials: Dials) {
     let a = Active::of(set);
     CAMPAIGN.store(a.0, Ordering::SeqCst);
+    *CAMPAIGN_DIALS.lock().unwrap_or_else(|e| e.into_inner()) = Some(dials);
     if let Some(s) = SHARED.get() {
         s.campaign_started(a);
     }
@@ -695,6 +766,11 @@ pub fn set_campaign(set: &[usize]) {
 /// Our skulls on in the campaign now.
 pub fn campaign() -> Active {
     Active(CAMPAIGN.load(Ordering::SeqCst))
+}
+
+/// How strong our skulls are in the campaign now.
+pub fn campaign_dials() -> Dials {
+    CAMPAIGN_DIALS.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
 }
 
 /// A guest call to make at the top of the next tick.
@@ -861,8 +937,8 @@ impl Custom {
 
     /// The run's state as a machine snapshot keeps it
     /// (docs/runtime/snapshot/snapshots.md): the campaign's set, what was said and
-    /// found this game, the tick count, the level's skull and the effects'
-    /// gravity and falls. The variant decision is only for the log.
+    /// found this game, the tick count, the level's skull, the effects'
+    /// gravity and falls and the dials. The variant decision is only for the log.
     fn save_state(&self) -> Vec<u8> {
         use snapshot::codec::Writer;
         let opt = |w: &mut Writer, v: Option<u32>| {
@@ -901,6 +977,11 @@ impl Custom {
         w.list(&falls, |w, (k, f)| {
             w.u32(*k).bool(f.airborne).u32(f.vz.to_bits());
         });
+        let d = campaign_dials();
+        for v in [d.fly_speed, d.gravity_scale, d.fall_safe, d.fall_damage_per_speed] {
+            w.u32(v.to_bits());
+        }
+        w.u8(d.grenade_cap as u8);
         std::mem::take(w).into_bytes()
     }
 
@@ -948,9 +1029,20 @@ impl Custom {
                 Ok((datum, Fall { airborne, vz }))
             })
             .map_err(e)?;
+        let mut dial = || r.u32().map(f32::from_bits).map_err(e);
+        let (fly_speed, gravity_scale) = (dial()?, dial()?);
+        let (fall_safe, fall_damage_per_speed) = (dial()?, dial()?);
+        let grenade_cap = r.u8().map_err(e)? as i8;
         r.finish().map_err(e)?;
 
         CAMPAIGN.store(campaign, Ordering::SeqCst);
+        *CAMPAIGN_DIALS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Dials {
+            fly_speed,
+            gravity_scale,
+            fall_safe,
+            fall_damage_per_speed,
+            grenade_cap,
+        });
         if let Some(t) = &self.telemetry {
             t.set_campaign_custom_skulls(live_proto::skulls::normalize(
                 Active(campaign).indices().iter().map(|i| *i as u8),
@@ -978,9 +1070,13 @@ impl Custom {
         }
         let mode = m.u32(globals.wrapping_add(GLOBALS_MODE)).ok();
         let active = self.active(mode);
+        let dials = match mode {
+            Some(skulls::MODE_CAMPAIGN) => campaign_dials(),
+            _ => Dials::default(),
+        };
         // Gravity, whatever the players: Low Gravity times the variant's.
         let skull = if active.has(LOW_GRAVITY) {
-            GRAVITY_SCALE
+            dials.gravity_scale
         } else {
             1.0
         };
@@ -1030,7 +1126,7 @@ impl Custom {
         let units = local_units(m).unwrap_or_default();
         if active.0 != 0 {
             let mut falls = self.falls.lock().unwrap_or_else(|e| e.into_inner());
-            match apply_units(m, active, &units, &mut falls) {
+            match apply_units(m, active, &dials, &units, &mut falls) {
                 Ok(fx) => {
                     for line in fx.lines {
                         eprintln!("{line}");

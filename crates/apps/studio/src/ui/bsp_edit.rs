@@ -205,6 +205,13 @@ fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>
         }
     }
 
+    const DRAGS: [SelectTool; 2] = [SelectTool::Box, SelectTool::Lasso];
+    let mut drag = DRAGS.iter().position(|x| *x == app.surgery.drag).unwrap_or(0);
+    if theme::segmented(ui, "bsp-surgery-drag", &DRAGS.map(SelectTool::name), &mut drag) {
+        actions.push(act(SurgeryAction::Drag(DRAGS[drag])));
+    }
+    ui.set_item_tooltip("What a left-drag in the World draws round the piece; Ctrl adds to the selection");
+
     let no_face = (s.mode != SelectMode::Face || s.selected == 0).then_some("Select a face of the piece first");
     if controls::action_off(ui, "Select connected", "bsp-connected", no_face) {
         actions.push(act(SurgeryAction::SelectConnected));

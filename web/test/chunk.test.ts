@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { CHUNK_TYPE, chunkAt, chunkHeader, chunkIndex, chunksIn, decodeChunk, type ChunkMeta } from "../src/api/chunk";
@@ -62,15 +62,8 @@ describe("frame chunks", () => {
     await expect(decodeChunk(chunkOf(container, 0, 0, 0, (16 << 20) + 1))).rejects.toThrow("too large");
   });
 
-  // Written by the Rust writer (`H2_UPDATE_GOLDEN=1 cargo test -p
-  // live-proto chunk`); read here when it is there.
-  const golden = join(dir, "chunk.bin");
-  test.skipIf(!existsSync(golden))("the Rust writer's golden chunk reads", async () => {
-    const want = JSON.parse(readFileSync(join(dir, "chunk.json"), "utf8")) as Frame[];
-    expect(await decodeChunk(new Uint8Array(readFileSync(golden)))).toEqual(want);
-  });
-
-  for (const name of ["v6-chunk", "v7-chunk"]) {
+  // Chunks as older servers stored them; the newest is in pack-runs.test.ts.
+  for (const name of ["chunk", "v6-chunk", "v7-chunk"]) {
     test(`the stored Rust ${name} decodes to its original frames`, async () => {
       const want = JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
       expect(await decodeChunk(readFileSync(join(dir, name + ".bin")))).toEqual(want);

@@ -67,9 +67,17 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             // Messages are made at the boundary by `Runtime::pre_tick`
             // (`crate::rules::world::show::publish`); one reaching this far makes
             // no engine call.
-            Call::Message(_) | Call::SoundTo { .. } => Ok(()),
+            Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. } => Ok(()),
+            Call::PlayAt { at, ref path } => crate::rules::world::audio::play_placed(cx, at, path).await,
+            Call::Say { unit, ref line } => crate::rules::world::audio::speak(cx, unit, line).await,
+            Call::Music { ref from, ref to } => {
+                crate::rules::world::audio::change_music(cx, from.as_deref(), to.as_deref()).await
+            }
             Call::Play { audience, ref path } => {
                 crate::rules::world::audio::play(cx, audience, path).await
+            }
+            Call::Announce { event, player } => {
+                crate::rules::start_line::announce(cx, event, player).await
             }
             Call::SetLoadout {
                 player,
@@ -85,6 +93,7 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
                 .await
             }
             Call::Put(place) => crate::rules::world::objects::put(cx, place).await,
+            Call::Push(by) => crate::rules::world::objects::push(cx, by).await,
             Call::OfferPick(ref ask) => crate::rules::world::pick::open(cx, ask).await,
             Call::OfferChoice(ref ask) => crate::rules::world::choice::open(cx, ask).await,
         };

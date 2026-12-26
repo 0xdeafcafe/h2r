@@ -9,7 +9,8 @@
 //!   (00a one), and `PLAYER_SPAWN_LOCATION` (`0x14ef00`) skips a spot a
 //!   biped stands on. For a first spawn of a player of index 2 or more,
 //!   when retail finds no free spot, the pick tries the grid of
-//!   [`spots::start_candidates`] (rings around starting locations 0 and 1)
+//!   [`spots::start_candidates`] (rings around starting locations 0 and 1,
+//!   or the one a campaign starts the mission at)
 //!   with retail's own free-spot test (`SPAWN_LOCATION_FREE`, `0x23bb70`)
 //!   at the spot, and spawns the player there. No spot is nearer than
 //!   [`spots::MIN_GAP`] to another player. With no spot on any ring the
@@ -552,16 +553,17 @@ pub async fn pick(
         ));
         return Ok(Ret::new(eax, 12));
     }
-    let (starts, candidates) = cx.read(|m| {
+    let (starts, candidates, own) = cx.read(|m| {
+        let own = crate::campaign_menu::mission::start_of(m);
         let Some(st) = starts(m) else {
-            return (None, Vec::new());
+            return (None, Vec::new(), own);
         };
         let units = spots::unit_positions(m, &players(m), player);
-        let c = spots::start_candidates(&st.at)
+        let c = spots::start_candidates_at(&st.at, own)
             .into_iter()
             .filter(|c| spots::clear_of(c.at, &units))
             .collect();
-        (Some(st), c)
+        (Some(st), c, own)
     });
     let Some(starts) = starts.filter(|s| !s.at.is_empty()) else {
         return Ok(Ret::new(eax, 12));
@@ -583,7 +585,8 @@ pub async fn pick(
         }
     }
     // Every starting location tried goes back but the one spawned on.
-    let tried: Vec<u16> = (0..starts.at.len().min(2) as u16).collect();
+    let tried: Vec<u16> =
+        own.map_or_else(|| (0..starts.at.len().min(2) as u16).collect(), |own| vec![own]);
     cx.write(|m| -> Result<(), guest_layout::memory::MemFault> {
         for &s in &tried {
             if found.is_none_or(|c| c.start != s) {
@@ -610,8 +613,9 @@ pub async fn pick(
             };
             if first {
                 say(&format!(
-                    "player {index}: REFUSED: no free spot on rings 1 to {} of starting locations 0 and 1 ({} clear of the others); it waits and retries each tick",
+                    "player {index}: REFUSED: no free spot on rings 1 to {} of starting locations {} ({} clear of the others); it waits and retries each tick",
                     spots::RINGS,
+                    own.map_or_else(|| "0 and 1".to_owned(), |own| own.to_string()),
                     candidates.len()
                 ));
             }

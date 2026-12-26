@@ -152,6 +152,10 @@ fn a_save_in_a_game_at_rest_waits_for_the_frame_gate() {
     a.set_unmounted(true);
     ask(&a, c, 1, state::SAVE, json!({"name": "start"}));
     // The gate has come before: slices inside the frame are not tries.
+    assert!(!a.at_rest_gate(), "nothing is queued before a slice boundary takes the request");
+    a.between_slices(&mut g, 43);
+    a.run_snapshots(&mut m);
+    assert!(a.snapshot_pending() && m.calls.is_empty(), "queued for the gate: {:?}", m.calls);
     assert!(a.at_rest_gate(), "due at the gate: the slice ends there");
     a.run_snapshots(&mut m);
     assert_eq!(m.calls, ["blockers", "save start"]);
@@ -177,6 +181,8 @@ fn a_save_in_a_game_at_rest_waits_for_the_frame_gate() {
     // A mounted game's jobs are its ticks': the gate arms nothing.
     a.set_unmounted(false);
     ask(&a, c, 3, state::SAVE, json!({"name": "mounted"}));
+    a.between_slices(&mut g, 45);
+    assert!(a.snapshot_pending());
     assert!(!a.at_rest_gate());
     none(&rx);
 }

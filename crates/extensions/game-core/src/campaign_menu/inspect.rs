@@ -94,8 +94,9 @@ fn inspect_menu(
         games
             .rows
             .iter()
-            .take(MAX_ROWS)
             .map(|(id, _)| key(*id).to_owned())
+            .chain(s.selection.refused.iter().map(|r| format!("refused.{}", r.name)))
+            .take(MAX_ROWS)
             .collect()
     } else if let Some(rally) = &rally {
         (0..rally.count())

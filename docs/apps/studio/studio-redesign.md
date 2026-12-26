@@ -1838,7 +1838,7 @@ waits for the return to World.
 | Shift+A, Q (or a middle click) | The viewport | The add menu, the pie menu at the cursor |
 | G, R, S, Shift+D, X | The viewport | Grab, rotate, scale, duplicate and grab, delete ([Blender keys](editor-scenario.md#blender-keys)) |
 | Shift+S, Alt+X | A level | The scale gizmo; local or world axes |
-| Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep W, E, End, Cmd+D, Del and Cmd+F. The rows show the key |
+| Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+L, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, Path, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep W, E, End, Cmd+D, Del and Cmd+F. The rows show the key |
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 

@@ -4,7 +4,8 @@
 //! ```text
 //! pick tags ──► Options ──► App::extract_plan ──► Planned (what would be written)
 //!                                │
-//!                                └──► App::extract_start ──► one tag a frame (App::extract_tick)
+//!                                └──► App::extract_start ──► one tag a frame (App::extract_tick),
+//!                                                              │          a structure on a thread
 //!                                                              └──► Written rows, the footer's activity
 //! ```
 //!
@@ -13,6 +14,7 @@
 //! | Sound | `snd!` | a WAV per pitch range and permutation, FLAC optional, a JSON sidecar |
 //! | Model | `mode`, `hlmt` and the objects (`bipd`, `vehi`, `weap`, `scen`, ...) | a glb, OBJ optional, a JSON of the shaders |
 //! | Bitmap | `bitm` | a PNG per bitmap, sequence and frame; cube maps as six faces or a cross; DDS optional |
+//! | Structure | `sbsp` | a glb of the level's geometry, OBJ optional |
 //! | Strings | `unic` | JSON or CSV |
 //! | Scenario | `scnr` | the placements as JSON |
 //!
@@ -21,6 +23,7 @@
 //! tag document), so what Extract writes is what Studio shows. The window
 //! and `extract.plan` / `extract.run` (`api/extract.rs`) are one path.
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::Instant;
 
 use map::TagId;
@@ -32,6 +35,7 @@ mod bitmap;
 mod data;
 mod model;
 mod sound;
+mod structure;
 pub mod wav;
 
 /// What a tag is extracted as.
@@ -40,12 +44,14 @@ pub enum Kind {
     Sound,
     Model,
     Bitmap,
+    Structure,
     Strings,
     Scenario,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::Sound, Kind::Model, Kind::Bitmap, Kind::Strings, Kind::Scenario];
+    pub const ALL: [Kind; 6] =
+        [Kind::Sound, Kind::Model, Kind::Bitmap, Kind::Structure, Kind::Strings, Kind::Scenario];
 
     /// The kind a tag group extracts as, if any.
     pub fn of_group(group: &str) -> Option<Kind> {
@@ -55,6 +61,7 @@ impl Kind {
                 Kind::Model
             }
             "bitm" => Kind::Bitmap,
+            "sbsp" => Kind::Structure,
             "unic" => Kind::Strings,
             "scnr" => Kind::Scenario,
             _ => return None,
@@ -66,6 +73,7 @@ impl Kind {
             Kind::Sound => "sound",
             Kind::Model => "model",
             Kind::Bitmap => "bitmap",
+            Kind::Structure => "structure",
             Kind::Strings => "strings",
             Kind::Scenario => "scenario",
         }
@@ -80,6 +88,7 @@ impl Kind {
             Kind::Sound => "Sounds",
             Kind::Model => "Models",
             Kind::Bitmap => "Bitmaps",
+            Kind::Structure => "Structures",
             Kind::Strings => "Strings",
             Kind::Scenario => "Scenarios",
         }
@@ -140,7 +149,8 @@ pub struct Options {
     // Sounds.
     pub flac: bool,
     pub sound_json: bool,
-    // Models.
+    // Models; `obj`, `materials`, `collision`, `up` and `units` are a
+    // structure's too.
     pub obj: bool,
     /// The variants (by name) to write; `None` is all.
     pub variants: Option<Vec<String>>,
@@ -373,7 +383,7 @@ impl Written {
 }
 
 /// A run under way: its queue, one tag a frame ([`App::extract_tick`]).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Job {
     pub out: PathBuf,
     pub options: Options,
@@ -381,6 +391,8 @@ pub struct Job {
     pub next: usize,
     pub results: Vec<Written>,
     pub started: Instant,
+    /// The tag a thread is writing, until its row is in.
+    away: Option<mpsc::Receiver<Written>>,
 }
 
 /// The page's and the run's state.
@@ -510,6 +522,7 @@ impl App {
             Kind::Sound => sound::plan(self, item, &base, options),
             Kind::Model => model::plan(self, item, &base, options),
             Kind::Bitmap => bitmap::plan(self, item, &base, options),
+            Kind::Structure => structure::plan(&base, options),
             Kind::Strings => data::plan_strings(&base, options),
             Kind::Scenario => data::plan_scenario(&base),
         };
@@ -526,27 +539,45 @@ impl App {
             Kind::Sound => sound::write(self, item, &base, options),
             Kind::Model => model::write(self, item, &base, options),
             Kind::Bitmap => bitmap::write(self, item, &base, options),
+            Kind::Structure => structure::Work::new(self, item, &base, options).and_then(structure::Work::run),
             Kind::Strings => data::write_strings(self, item, &base, options),
             Kind::Scenario => data::write_scenario(self, item, &base),
         };
-        let made = made.and_then(|files| {
-            let mut paths = Vec::new();
-            let mut notes = Vec::new();
-            for f in files {
-                match f {
-                    Out::File(path, bytes) => {
-                        write_file(&path, &bytes)?;
-                        paths.push(path);
-                    }
-                    Out::Note(n) => notes.push(n),
-                }
+        write_out(item, made)
+    }
+
+    /// `item` written on a thread: `None` until its row is in. The first
+    /// call starts it, and the frame loop is woken when it ends.
+    fn extract_away(&mut self, item: &Item, out: &Path, options: &Options) -> Option<Written> {
+        let failed = |why: &str| Some(write_out(item, Err(why.to_owned())));
+        if let Some(rx) = self.extract.job.as_ref().and_then(|j| j.away.as_ref()) {
+            let got = match rx.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => failed("the thread writing it stopped"),
+                Ok(row) => Some(row),
+            };
+            if let Some(job) = self.extract.job.as_mut() {
+                job.away = None;
             }
-            Ok((paths, notes))
-        });
-        match made {
-            Ok((files, notes)) => Written { id: item.id.clone(), kind: item.kind, files, notes, error: None },
-            Err(e) => Written { id: item.id.clone(), kind: item.kind, files: Vec::new(), notes: Vec::new(), error: Some(e) },
+            return got;
         }
+        let work = match structure::Work::new(self, item, &base_path(out, &item.name), options) {
+            Ok(work) => work,
+            Err(why) => return failed(&why),
+        };
+        let (tx, rx) = mpsc::channel();
+        let row = item.clone();
+        let spawned = std::thread::Builder::new().name("studio-extract".into()).spawn(move || {
+            let _ = tx.send(write_out(&row, work.run()));
+            crate::api::server::wake();
+        });
+        if let Err(e) = spawned {
+            return failed(&format!("no thread to write it on: {e}"));
+        }
+        if let Some(job) = self.extract.job.as_mut() {
+            job.away = Some(rx);
+        }
+        None
     }
 
     /// Start a run of `tags` into `out`; one tag is written a frame
@@ -563,11 +594,13 @@ impl App {
         let n = queue.len();
         self.extract.last.clear();
         self.extract.note = None;
-        self.extract.job = Some(Job { out, options, queue, next: 0, results: Vec::new(), started: Instant::now() });
+        self.extract.job =
+            Some(Job { out, options, queue, next: 0, results: Vec::new(), started: Instant::now(), away: None });
         Ok(n)
     }
 
-    /// Write the next tag of the running job; at its end the rows move to
+    /// Write the next tag of the running job, or look whether the
+    /// structure a thread is writing is done; at its end the rows move to
     /// [`Extract::last`] and the log says how it went.
     pub fn extract_tick(&mut self) {
         let Some(job) = self.extract.job.as_ref() else {
@@ -587,7 +620,14 @@ impl App {
             return;
         };
         let (out, options) = (job.out.clone(), job.options.clone());
-        let written = self.extract_item(&item, &out, &options);
+        let written = if item.kind == Kind::Structure {
+            match self.extract_away(&item, &out, &options) {
+                Some(row) => row,
+                None => return,
+            }
+        } else {
+            self.extract_item(&item, &out, &options)
+        };
         if let Some(job) = self.extract.job.as_mut() {
             job.results.push(written);
             job.next += 1;
@@ -610,6 +650,30 @@ impl App {
     /// The Extract page in front, opened in the strip the first time.
     pub fn extract_show(&mut self) {
         self.open_link_page(super::shell::LinkPage::Extract);
+    }
+}
+
+/// Write the files `made` holds: the tag's row, or why it has none.
+fn write_out(item: &Item, made: Result<Vec<Out>, String>) -> Written {
+    let made = made.and_then(|files| {
+        let mut paths = Vec::new();
+        let mut notes = Vec::new();
+        for f in files {
+            match f {
+                Out::File(path, bytes) => {
+                    write_file(&path, &bytes)?;
+                    paths.push(path);
+                }
+                Out::Note(n) => notes.push(n),
+            }
+        }
+        Ok((paths, notes))
+    });
+    match made {
+        Ok((files, notes)) => Written { id: item.id.clone(), kind: item.kind, files, notes, error: None },
+        Err(e) => {
+            Written { id: item.id.clone(), kind: item.kind, files: Vec::new(), notes: Vec::new(), error: Some(e) }
+        }
     }
 }
 

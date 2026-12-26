@@ -1,4 +1,5 @@
-//! Accepted AI dialogue candidates, observed at the scheduler's entry and return.
+//! Accepted AI dialogue candidates, observed at the scheduler's entry and return,
+//! and the lines a rules script has a unit say ([`say`]).
 
 use std::sync::{Arc, Mutex};
 
@@ -26,6 +27,22 @@ impl Lines {
     pub fn take(&mut self) -> Vec<Line> {
         std::mem::take(&mut self.0)
     }
+}
+
+/// The lines a script had units say since the last capture.
+static SAID: Mutex<Lines> = Mutex::new(Lines(Vec::new()));
+
+/// Sends `unit`'s line to every client with the scheduler's own lines, on a
+/// machine that hosts for others.
+pub fn say(m: &dyn GuestMemory, unit: u32, vocalization: u16) {
+    if let Some(tick) = super::host_tick(m) {
+        SAID.lock().unwrap_or_else(|e| e.into_inner()).push(Line { unit, vocalization, tick });
+    }
+}
+
+/// The said lines, for the capture.
+pub fn take_said() -> Vec<Line> {
+    SAID.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 fn candidate(m: &dyn GuestMemory, at: u32, tick: u32) -> Option<Line> {
@@ -121,6 +138,21 @@ pub fn install(
 mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn a_said_line_waits_for_the_capture_on_a_host_only() {
+        let mut m = FakeGuest::new();
+        say(&m, 0x5830_0019, 4);
+        assert!(take_said().is_empty(), "no one to send it to");
+        m.put_u32(points::SIM_GLOBALS.base, 0x4000)
+            .put_u32(points::GAME_TIME.base, 0x8000)
+            .put_u32(0x8008, 17)
+            .put_u32(0x4008, bots::phantom::session::WORLD_DIST_SERVER);
+        say(&m, 0x5830_0019, 4);
+        say(&m, 0x5830_0019, 4);
+        assert_eq!(take_said(), [Line { unit: 0x5830_0019, vocalization: 4, tick: 17 }]);
+        assert!(take_said().is_empty());
+    }
 
     #[test]
     fn a_line_is_queued_once() {

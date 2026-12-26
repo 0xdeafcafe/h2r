@@ -1,7 +1,7 @@
 # Extract
 
-Status: Partly built. Sounds, models, bitmaps, strings and placements are written; BSP geometry, sound permutation names and an `h2` command are not.
-Code: `crates/apps/studio/src/app/extract.rs` (`Options`, `App::extract_*`), `app/extract/{sound,wav,model,bitmap,data}.rs` (a kind each), `ui/extract_page.rs` (the page), `api/extract.rs` (`extract.plan`, `extract.run`), `crates/apps/cmd-live/src/live_models.rs` (`write_glb`, `pieces`, `pose_mesh`). Tests: `app/extract_tests.rs`, `app/extract/wav.rs`, `api/tests/extract_tests.rs`.
+Status: Built. A structure's lightmap UVs are not written.
+Code: `crates/apps/studio/src/app/extract.rs` (`Options`, `App::extract_*`), `app/extract/{sound,wav,model,bitmap,structure,data}.rs` (a kind each), `ui/extract_page.rs` (the page), `api/extract.rs` (`extract.plan`, `extract.run`), `crates/apps/studio-proto/src/extract.rs` and `crates/apps/studio/src/extract_cli.rs` (`h2 studio extract`), `crates/apps/cmd-live/src/live_models.rs` (`write_glb`, `pieces`, `pose_mesh`). Tests: `app/extract_tests.rs`, `app/extract/wav.rs`, `api/tests/extract_tests.rs`, `crates/apps/studio-proto/src/extract.rs`.
 Switch: none.
 
 **Assets > Extract** opens a page of the strip that writes tags of the map
@@ -12,7 +12,7 @@ has, so a file holds what Studio shows. Nothing it writes goes into the
 repository.
 
 ```text
-▣ Extract 3  ascension · 3 picked   [All|Sounds|Models|Bitmaps|Strings|Scenarios]  [Search]  [Pick shown] [Clear] [Extract]
+▣ Extract 3  ascension · 3 picked   [All|Sounds|Models|Bitmaps|Structures|Strings|Scenarios]  [Search]  [Pick shown] [Clear] [Extract]
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 [■■■□□□] Extracting objects\weapons\rifle\rifle · 1 of 3
  v Sounds (12)                │ Output  [<data>/extract/ascension   ] [Choose…] [Reveal]
@@ -28,6 +28,7 @@ repository.
 ```text
 pick ──► Options ──► App::extract_plan_item ──► files it would write   (extract.plan)
                  └─► App::extract_start ──► App::extract_tick, a tag a frame ──► Written rows
+                                                 └─► a structure, on a thread ──┘
                  └─► App::extract_item (extract.run, synchronous)
 ```
 
@@ -39,7 +40,9 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
    variants, images) and names the files without writing them.
 3. **Run.** **Extract** queues the picks (`App::extract_start`).
    `App::extract_tick` writes one tag a frame, called from the frame loop
-   in `ui.rs`. The footer's activity element shows the run
+   in `ui.rs`. A structure takes seconds, so a thread reads and writes it
+   (`App::extract_away`) and the next tag starts once its row is in. The
+   footer's activity element shows the run
    (`App::extract_progress`, [activity.md](activity.md)), and a click on it
    opens this page. Each tag's row lists its files, or its error, with
    **Reveal**.
@@ -49,9 +52,10 @@ pick ──► Options ──► App::extract_plan_item ──► files it would
 
 | Kind | Groups | Read by | Files |
 |---|---|---|---|
-| Sound | `snd!` | the audition's decoder (`App::sound_info`, `App::sound_clip`) | `<stem>.r<range>.p<perm>.wav` (sound-edit's `Wave::to_wav`), `.flac` beside it, `<stem>.sound.json` |
+| Sound | `snd!` | the audition's decoder (`App::sound_info`, `App::sound_clip`) | `<stem>.r<range>.p<perm>.<name>.wav` (sound-edit's `Wave::to_wav`), `.flac` beside it, `<stem>.sound.json` |
 | Model | `mode`, `hlmt`, `bipd`, `vehi`, `weap`, `scen`, `bloc`, `eqip`, `mach`, `ctrl`, `garb`, `ssce` | the Model tab's resolve (`model_view::resolve`), `RenderModelGeometry`, the player's `Chain` | `<stem>.glb`, `.obj` and `.mtl`, `<stem>.textures/*.png`, `<stem>.materials.json`, `.collision.glb`, `.physics.glb` |
 | Bitmap | `bitm` | `tags::DecodedTag`, `assets::decode_image` | `<stem>.png` (or per image), `.dds`, `<stem>.bitmap.json` |
+| Structure | `sbsp` | the structure export (`structure_import::level::export`), as `structure.export` | `<stem>.glb`, `.obj` and `.mtl` |
 | Strings | `unic` | the locale tables (`tags::localization`), as `strings.list` | `<stem>.strings.json` or `.strings.csv` |
 | Scenario | `scnr` | `scenario_edit::Scenario::read`, `scenario.get`'s fields | `<stem>.placements.json` |
 
@@ -62,8 +66,13 @@ and channel count. A FLAC beside it, when asked, holds the same samples
 in verbatim frames: lossless, not compressed (`app/extract/wav.rs`, the
 only FLAC writer in the repository). The JSON sidecar has the header
 (rate, encoding, compression, class, flags), the playback row and each
-permutation's file, frames, length, gain and skip fraction. Permutations
-are named by index: no reader decodes their names yet.
+permutation's file, name, frames, length, gain and skip fraction.
+
+A permutation's import name (`Gestalt::import_name`, the file it was made
+from) follows its numbers in the file name: `blaster.r0.p2.fire_3.wav`.
+The numbers stay, since two permutations can have one name. A character a
+file system refuses is `_` there, and the sidecar has the name as the map
+does, with the pitch range's. A map without the text leaves the name out.
 
 ### Models
 
@@ -124,6 +133,21 @@ PNG per slice. The DDS, when asked, is uncompressed 32-bit BGRA with every
 decoded mip, and its cube or volume flags. `<stem>.bitmap.json` has each
 image's size, format, kind, sequence, frame and files.
 
+### Structures
+
+A structure BSP is one glb: a mesh per cluster (`cluster_<i>`) and per
+rigid placed instance (`instance_<i>`), each shader a material named by its
+path. With **Materials** on, a material's picture is the shader's base map,
+embedded; a shader without one adds a note. **Collision** adds the
+`collision` and `portals` meshes, whose materials carry the surface's and
+portal's flags in their names. **Up** and **Units** are a model's. With
+glTF's frame and metres it is the file `structure.export` writes, which a
+mesh import reads back ([structure-import.md](structure-import.md)).
+
+The OBJ beside it has the same meshes and material names. Its `.mtl` names
+no pictures: they are in the glb. The BSP must be one the map's scenario
+names.
+
 ### Strings and placements
 
 A `unic` writes each key's id, name and text in every language: JSON, or
@@ -155,10 +179,39 @@ than the map's own is refused.
 | DDS | `dds` | bool | off |
 | Strings | `strings` | `json`, `csv` | `json` |
 
-The page sets the same options; its Variants, Regions, Permutations and
+`obj`, `materials`, `collision`, `up` and `units` hold for structures as
+for models. The page sets the same options; its Variants, Regions, Permutations and
 Clips fields take comma-separated names (`*` for each permutation). The
 agent API is `extract.plan` and `extract.run`
 ([agent-api.md](agent-api/agent-api.md#extract)).
+
+## From the command line
+
+```sh
+h2 studio extract lockout --kind bitmap --search metal --out /tmp/metal
+h2 studio extract lockout --tag 'snd!:sound\weapons\rifle' --option flac --plan
+h2 studio extract maps/example.map --kind scenario --json
+```
+
+No window opens and no Studio needs to run: `h2` starts `h2studio
+extract`, which opens the disc (`--disc`, `$H2_DISC`, else
+`disc/halo2.iso`), a `--folder` of maps or the folder of a `.map` path,
+browses the map and calls `extract.run` in its own process
+(`studio::extract_cli::answer`). The files are the ones the page writes.
+`--plan` calls `extract.plan` and writes nothing.
+
+| Flag | Param |
+|---|---|
+| `--tag`, `--kind` (each again for more), `--search` | `tags`, `kinds`, `query` |
+| `--out` | `out` (default `<data>/extract/<map>`) |
+| `--option key`, `--option key=value` | one key of `options`; names are comma-separated |
+
+Files are listed on stdout, one a line; notes, skipped tags, failures and
+the count go to stderr. The exit status is 1 when a tag failed. `--json`
+prints the API's answer. The map is read as the disc has it: packages'
+changes are not laid over it, as they are in a running Studio.
+`h2 studio extract.run` calls a running Studio instead, and `h2 extract`
+copies the disc's own files.
 
 ## Rules and limits
 
@@ -169,15 +222,16 @@ agent API is `extract.plan` and `extract.run`
   fails alone is a note.
 - Separate parts of a vehicle (turrets) are not split out: the model is
   one skinned mesh per set.
-- BSP geometry is not written. `App::export_structure` writes an open
-  level's BSP as OBJ without lightmap UVs; a glb with them is not built.
-- There is no `h2 extract-assets`: the `h2` CLI and `h2-tools` do not
-  depend on Studio. `h2 studio extract.run` reaches the same code through
-  a running Studio.
+- A structure's lightmap UVs are not written: the export's scene
+  (`structure_import::scene::Mesh`) has one set of coordinates, the base
+  map's. A placement that is not rigid is left out, with a note.
+- `h2` itself does not link Studio: `h2 studio extract` needs `h2studio`
+  beside it, as `h2 studio` does.
 
 ## Not verified
 
-- Retail models, sounds and bitmaps: the tests use invented maps only.
+- Retail models, sounds, bitmaps and structures: the tests use invented
+  maps only.
   How Blender and other glTF readers show retail skins, overlays and
   change-colour maps is not checked.
 

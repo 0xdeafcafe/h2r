@@ -43,7 +43,7 @@ const RING_SEGMENTS: usize = 24;
 
 /// The twelve edges of a box given by its eight corners (bit 0 is x, bit 1
 /// y, bit 2 z).
-const BOX_EDGES: [(usize, usize); 12] =
+pub(super) const BOX_EDGES: [(usize, usize); 12] =
     [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5), (2, 6), (3, 7)];
 
 /// Marks in world space, in the gameplay view's three classes: translucent
@@ -268,6 +268,7 @@ pub(crate) fn collect(
     super::game_setup::world(app, &mut marks);
     super::place_tools::world(app, &mut marks);
     super::water_tool::world(app, &mut marks);
+    super::path_tool::world(app, &mut marks);
     super::blockout::world(app, &mut marks);
     super::bsp_area::world(app, frame, &mut marks);
     super::mesh_tool::world(app, mesh, &mut marks);

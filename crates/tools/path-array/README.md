@@ -1,10 +1,10 @@
 # path-array
 
-The maths of Studio's curve tool: a bezier path with a recipe, and the placements of one piece (or several, alternating) fitted along it. Pure, with no Studio types.
+The maths of Studio's Path tool: a bezier path with a recipe, and the placements of one piece (or several, alternating) fitted along it. Pure, with no Studio types.
 
 ## Where it sits
 
-`tools` domain. Depends only on `serde`. The recipe (`PathRecipe`) is a serialisable value Studio stores beside the group it produced; `PathRecipe::place` turns it into a `Layout` of `Placement`s (position, forward, up, piece index).
+`tools` domain. Depends only on `serde`. The recipe (`PathRecipe`) is a serialisable value Studio keeps beside the map (`crates/apps/studio/src/app/path_tool.rs`); `PathRecipe::place` turns it into a `Layout` of `Placement`s (position, forward, up, piece index).
 
 ## Layout
 

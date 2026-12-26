@@ -583,7 +583,7 @@ fn walk(app: &mut App, p: &P) -> Reply {
 }
 
 /// The level's kind, from its header: campaign, multiplayer or neither.
-fn level_kind(app: &App) -> Option<map::CacheType> {
+pub(super) fn level_kind(app: &App) -> Option<map::CacheType> {
     app.session.source().and_then(|source| source.open().ok()).map(|map| map.header().cache_type)
 }
 

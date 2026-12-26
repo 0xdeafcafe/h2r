@@ -1,6 +1,6 @@
 # The 3D dashboard
 
-Status: Partly built. The main menu, the Games screen, the account List behind it with its sign-in-with-a-code field list, and the site's sounds are built; create account and Settings are not.
+Status: Partly built. The main menu, the Games screen, the account List behind it with its sign-in-with-a-code field list, and the site's sounds are built; so are creating an account by code and the Settings list. The game picker, the per-list screens, the Settings icons and the message's progress bar are not.
 Code: `web/src/xdash/scene.ts` (`createXdash`). Tests: `web/test/xdash.test.ts`. Dev page: `web/xdash.html`.
 Switch: none.
 
@@ -216,7 +216,7 @@ key, click or touch. The room's TV has its own (`crtAudio.ts`).
 - The layer's wash lerps in a straight line: Theseus names the lerper but
   not its curve, and the transform lerps are straight.
 - The Games screen's game picker (the retail device picker, for more than
-  one game), its per-list screens, create account and the Theseus-only
+  one game), its per-list screens and the Theseus-only
   cell orb are not built. The Settings screen is in the scene, without
   its icons; the site's `/dash/settings` still draws the 2D list. Game variants, map variants and theater films
   have no source yet.

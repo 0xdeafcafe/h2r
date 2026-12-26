@@ -25,19 +25,36 @@
 //! **Suggestions.** [`suggest`] marks the variants a game variant's `maps`
 //! name; the picker opens on the first.
 //!
+//! **Map packages.** [`map_packages`] gives the store the variants a map
+//! package under `<data>/maps` carries.
+//!
+//! **Goals.** [`goals`] says in the picker which game types a variant has
+//! goals for.
+//!
+//! **What the game thread asks.** A build holds the [`Maps`] until it is
+//! done, so the game thread never waits for them: [`known`] keeps the maps'
+//! hashes and the variants' goals, read on a thread, and a pick whose base
+//! map is not hashed yet opens its document on the build's thread.
+//!
 //! **The hold.** Start Game is held while the pick builds, and while it is
 //! refused: [`hold`] is the status line's sentence, which
 //! `crate::lobby_mode::start_refused` and `crate::lobby_status` use. Every
 //! refusal is named; none falls back to the original map.
 //!
-//! **At load.** [`package`] is the built package the session selects for
-//! the lobby's map; it is `None` for Original.
+//! **At load.** [`queue_pick`] gives the started game the built package's
+//! slot in place of the lobby's map; Original leaves the map as it is.
+//! [`playing`] is the map the lobby's Live session names, which is how a
+//! member learns the pick.
+//!
+//! **Matchmaking.** The game's map variant is its playlist entry's, given to
+//! the host's draw ([`playlist`]); no pick is made or used.
 //!
 //! **Other machines.** A member that joins on a variant builds it from the
 //! document Live names, ground and all ([`build_document`], which
 //! `live_hle::maps::MapGate` calls) and keeps the id it loaded
-//! ([`set_loaded`]). A replica and a film's playback have no pick: their
-//! running pick is made from that package's own document
+//! ([`set_loaded`]). One that cannot does not join, and the host's lobby
+//! says who and why ([`members`]). A replica and a film's playback have no
+//! pick: their running pick is made from that package's own document
 //! ([`begin_run_replica`]), so Map Waves plays the set the host's document
 //! holds and the log's genesis is the host's.
 
@@ -45,10 +62,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use content::{MapId};
+use content::MapId;
 use content_hash::Sha256;
 use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
+
+pub mod goals;
+pub mod known;
+pub mod map_packages;
+pub mod members;
+pub mod playlist;
+
+pub use known::Installed;
 
 // Both hosts supply the active packages before the lobby reads the store.
 pub use forge::files::variants::install_packaged;
@@ -69,10 +94,30 @@ impl Refusal {
         }
     }
 
+    /// The refusal of a document this build could not read.
+    fn unread(e: &forge_doc::Refusal) -> Refusal {
+        let (code, sentence) = match e {
+            forge_doc::Refusal::Format(_) => (
+                "variant_format",
+                "This game's map variant was made with another version of Forge.",
+            ),
+            _ => ("variant_unreadable", "This game's map variant cannot be read."),
+        };
+        logging::warn!(target: "map_variants", "{sentence} {e}");
+        Refusal::new(code, sentence)
+    }
+
     /// A member's refusal, the host's sentence naming whose it is
     /// (`variant_member`).
     pub fn member(gamertag: &str, inner: &Refusal) -> Refusal {
         Refusal::new("variant_member", format!("{gamertag}: {}", inner.sentence))
+    }
+}
+
+/// What `MapGate` tells a member whose build was refused.
+impl From<Refusal> for live_hle::maps::VariantRefusal {
+    fn from(r: Refusal) -> Self {
+        Self::new(r.code, r.sentence)
     }
 }
 
@@ -97,7 +142,8 @@ pub trait Maps: Send {
     fn build(&mut self, doc: &ForgeDoc) -> Result<PathBuf, Refusal>;
 }
 
-/// The maps, shared with the build's thread.
+/// The maps, shared with the build's thread, which holds them while it
+/// builds: the game thread asks [`known`].
 pub type SharedMaps = Arc<Mutex<Box<dyn Maps>>>;
 
 /// Where a pick's package stands.
@@ -195,12 +241,41 @@ pub fn install(maps: Box<dyn Maps>) {
     with_maps(|m| *m = Some(Arc::new(Mutex::new(maps))));
 }
 
-/// The SHA-256 of this machine's map `map`, from the installed [`Maps`];
-/// `None` without them or without that map.
-pub fn installed(map: &str) -> Option<Sha256> {
+/// What is known of this machine's map `map`, from the installed [`Maps`]
+/// (without them there is no map). It never waits: a map not hashed yet is
+/// asked for, and [`known::changes`] counts its arrival.
+pub fn installed(map: &str) -> Installed {
+    match with_maps(|m| m.clone()) {
+        Some(maps) => known::hash(&maps, map),
+        None => Installed::Read(None),
+    }
+}
+
+/// [`installed`] for a thread that may wait for the hash, and for a build
+/// that holds the maps: not the game thread.
+pub fn read_installed(map: &str) -> Option<Sha256> {
     let maps = with_maps(|m| m.clone())?;
-    
-    maps.lock().unwrap_or_else(|e| e.into_inner()).installed(map)
+    known::read(&known::shared(), &maps, map)
+}
+
+/// Whether a map's hash is being read: a list made now may miss variants.
+pub fn reading() -> bool {
+    known::reading()
+}
+
+/// Asks for the hash of each of `maps` with a variant under `data`, on a
+/// thread, so the first list opened finds them read.
+pub fn prime(data: PathBuf, maps: Vec<String>) {
+    let spawned = std::thread::Builder::new().name("map-variants".into()).spawn(move || {
+        for map in maps {
+            if variants::list(&data, &map, None).is_ok_and(|listed| !listed.is_empty()) {
+                let _ = installed(&map);
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        logging::info!(target: "map_variants", "the maps with variants are hashed as they are asked for: {e}");
+    }
 }
 
 /// Marks the map variants `game` suggests among `listed`: those whose
@@ -303,12 +378,9 @@ pub fn begin_run_replica() -> Result<(), Refusal> {
     result
 }
 
-/// The running pick of the package `id`: its manifest's one Forge layer
-/// names the document the package was built from.
-fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
-    let Some(dir) = maps.lock().unwrap_or_else(|e| e.into_inner()).cached(&id) else {
-        return Ok(None);
-    };
+/// The document the package in `dir` was built from, which its manifest's
+/// one Forge layer names; `None` for a package with no such layer.
+pub(crate) fn document_in(dir: &Path) -> Result<Option<ForgeDoc>, Refusal> {
     let unreadable = |why: String| Refusal::new("variant_unreadable", format!("The map's document cannot be read ({why})."));
     let text = std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE))
         .map_err(|e| unreadable(e.to_string()))?;
@@ -317,8 +389,25 @@ fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
         return Ok(None);
     };
     let bytes = std::fs::read(dir.join(&layer.document_file)).map_err(|e| unreadable(e.to_string()))?;
-    let doc = ForgeDoc::from_bytes(&bytes, &forge_doc::Limits::default())
-        .map_err(|e| unreadable(e.to_string()))?;
+    ForgeDoc::from_bytes(&bytes, &forge_doc::Limits::default())
+        .map(Some)
+        .map_err(|e| unreadable(e.to_string()))
+}
+
+/// The running pick of the package `id`, from its document ([`document_in`]).
+fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
+    let dir = match known::package(maps, &id) {
+        known::Found::Here(dir) => Some(dir),
+        known::Found::No => None,
+        // The game starts while a variant builds.
+        known::Found::Busy => crate::map_select::data_root().and_then(|data| known::on_disk(data, &id)),
+    };
+    let Some(dir) = dir else {
+        return Ok(None);
+    };
+    let Some(doc) = document_in(&dir)? else {
+        return Ok(None);
+    };
     Ok(Some(Picked {
         map: doc.base.map.clone(),
         lobby_map: None,
@@ -335,11 +424,20 @@ fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
 /// Build the package of the document `bytes` with the installed [`Maps`]
 /// (`live_hle::maps::MapGate::on_build`): a member's own build of the
 /// variant a host named. The package's directory.
-pub fn build_document(bytes: &[u8]) -> Result<PathBuf, String> {
-    let maps = with_maps(|m| m.clone()).ok_or("this game cannot build a map variant")?;
-    let doc = ForgeDoc::from_bytes(bytes, &forge_doc::Limits::default()).map_err(|e| e.to_string())?;
+pub fn build_document(bytes: &[u8]) -> Result<PathBuf, live_hle::maps::VariantRefusal> {
+    let maps = with_maps(|m| m.clone())
+        .ok_or_else(|| Refusal::new("variant_build", "This game cannot build a map variant."))?;
+    let doc = ForgeDoc::from_bytes(bytes, &forge_doc::Limits::default())
+        .map_err(|e| Refusal::unread(&e))?;
+    if doc.builder != forge_doc::BuilderVersions::CURRENT {
+        return Err(Refusal::new(
+            "variant_builder",
+            format!("{} was made with another version of Forge.", doc.title),
+        )
+        .into());
+    }
     let built = maps.lock().unwrap_or_else(|e| e.into_inner()).build(&doc);
-    built.map_err(|r| r.sentence)
+    Ok(built?)
 }
 
 /// The pick the running game was built from ([`begin_run`]); `None` for
@@ -356,8 +454,9 @@ pub fn set_running(picked: Option<Picked>) {
 
 /// Pick the variant `file` of `map`, the lobby's map being `lobby_map`, and
 /// start its build. A variant that fails a check is held as picked and
-/// refused ([`Prep::Refused`]), so Start Game says why. The thread the build
-/// runs on, when there is one.
+/// refused ([`Prep::Refused`]), so Start Game says why. It never waits for
+/// `maps`: while the map's hash is not known the checks are the thread's
+/// too. The thread the build runs on, when there is one.
 pub fn pick(
     data: &Path,
     map: &str,
@@ -365,10 +464,6 @@ pub fn pick(
     file: &str,
     maps: &SharedMaps,
 ) -> Option<JoinHandle<()>> {
-    let installed = maps
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .installed(map);
     let mut picked = Picked {
         map: map.to_owned(),
         lobby_map,
@@ -380,17 +475,28 @@ pub fn pick(
         ground: false,
         waves: None,
     };
-    let doc = match variants::load(data, map, file, installed.as_ref()) {
-        Ok(doc) => doc,
-        Err(e) => {
-            picked.prep = Prep::Refused(e.into());
-            set(picked);
-            return None;
+    // What the list knows of it stands until its document is opened.
+    if known::hash(maps, map) == Installed::Unread
+        && let Ok(listed) = variants::list(data, map, None)
+        && let Some(listed) = listed.into_iter().find(|l| l.file == file)
+    {
+        picked.name = listed.name;
+        picked.ground = listed.ground;
+    }
+    let data = data.to_owned();
+    begin(picked, maps, Box::new(move |mut picked, installed| {
+        match variants::load(&data, &picked.map, &picked.file, installed.as_ref()) {
+            Ok(doc) => {
+                picked.ground = matches!(doc.ground_recipe(), Ok(Some(_)));
+                picked.waves = doc.waves.clone();
+                opened(picked, doc)
+            }
+            Err(e) => {
+                picked.prep = Prep::Refused(e.into());
+                (picked, None)
+            }
         }
-    };
-    picked.ground = matches!(doc.ground_recipe(), Ok(Some(_)));
-    picked.waves = doc.waves.clone();
-    begin(picked, doc, maps)
+    }))
 }
 
 /// The base map `map`'s new map with the kit, for a Forge session: its
@@ -404,11 +510,7 @@ pub fn pick_kit(
     author: &str,
     maps: &SharedMaps,
 ) -> Option<JoinHandle<()>> {
-    let installed = maps
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .installed(map);
-    let mut picked = Picked {
+    let picked = Picked {
         map: map.to_owned(),
         lobby_map,
         file: String::new(),
@@ -419,71 +521,116 @@ pub fn pick_kit(
         ground: false,
         waves: None,
     };
-    let Some(sha256) = installed else {
-        picked.prep = Prep::Refused(Refusal::new(
-            "variant_base_missing",
-            format!("{map} is not installed on this machine, so Forge cannot add a kit to it."),
-        ));
-        set(picked);
-        return None;
-    };
-    let mut doc = ForgeDoc {
-        format: forge_doc::FORMAT,
-        builder: forge_doc::BuilderVersions::CURRENT,
-        base: forge_doc::MapRef {
-            map: map.to_owned(),
-            sha256,
-        },
-        sources: vec![],
-        title: map.to_owned(),
-        author: author.to_owned(),
-        description: String::new(),
-        recipes: vec![],
-        imports: vec![],
-        ops: vec![],
-        expect: None,
-        waves: None,
-    };
-    doc.format = doc.required_format();
-    begin(picked, forge_doc::session_form(&doc), maps)
+    let author = author.to_owned();
+    begin(picked, maps, Box::new(move |mut picked, installed| {
+        let map = picked.map.clone();
+        let Some(sha256) = installed else {
+            picked.prep = Prep::Refused(Refusal::new(
+                "variant_base_missing",
+                format!("{map} is not installed on this machine, so Forge cannot add a kit to it."),
+            ));
+            return (picked, None);
+        };
+        let mut doc = ForgeDoc {
+            format: forge_doc::FORMAT,
+            builder: forge_doc::BuilderVersions::CURRENT,
+            base: forge_doc::MapRef {
+                map: map.clone(),
+                sha256,
+            },
+            sources: vec![],
+            title: map,
+            author,
+            description: String::new(),
+            recipes: vec![],
+            imports: vec![],
+            ops: vec![],
+            expect: None,
+            waves: None,
+        };
+        doc.format = doc.required_format();
+        opened(picked, forge_doc::session_form(&doc))
+    }))
 }
 
-/// A pick's [`MapId`] and package: the package is `Ready` at once when it is
-/// cached, else built once off the game thread.
-fn begin(mut picked: Picked, doc: ForgeDoc, maps: &SharedMaps) -> Option<JoinHandle<()>> {
+/// Opens a pick's document with the base map's hash: the pick with what the
+/// document says, and the document, or the pick refused.
+type Open = Box<dyn FnOnce(Picked, Option<Sha256>) -> (Picked, Option<ForgeDoc>) + Send>;
+
+/// The pick of `doc`: its name and [`MapId`].
+fn opened(mut picked: Picked, doc: ForgeDoc) -> (Picked, Option<ForgeDoc>) {
     picked.name = doc.title.clone();
-    let id = match doc.id() {
-        Ok(document) => MapId::forge(doc.base.sha256, document),
+    match doc.id() {
+        Ok(document) => {
+            picked.id = Some(MapId::forge(doc.base.sha256, document));
+            (picked, Some(doc))
+        }
         Err(e) => {
             picked.prep = Prep::Refused(Refusal::new(
                 "variant_unreadable",
                 format!("{} cannot be read ({e}).", doc.title),
             ));
-            set(picked);
-            return None;
+            (picked, None)
+        }
+    }
+}
+
+/// Holds the pick and gets its package: `Ready` at once when it is cached,
+/// else built once off the game thread. The document opens here when the
+/// map's hash is known, else on that thread too.
+fn begin(waiting: Picked, maps: &SharedMaps, open: Open) -> Option<JoinHandle<()>> {
+    enum Work {
+        Open(Open),
+        Build(Box<ForgeDoc>),
+    }
+    let (mut picked, work) = match known::hash(maps, &waiting.map) {
+        Installed::Unread => (waiting, Work::Open(open)),
+        Installed::Read(installed) => {
+            let (mut picked, doc) = open(waiting, installed);
+            let (Some(doc), Some(id)) = (doc, picked.id) else {
+                set(picked);
+                return None;
+            };
+            if let known::Found::Here(dir) = known::package(maps, &id) {
+                picked.prep = Prep::Ready(dir);
+                set(picked);
+                return None;
+            }
+            (picked, Work::Build(Box::new(doc)))
         }
     };
-    picked.id = Some(id);
-    let cached = maps.lock().unwrap_or_else(|e| e.into_inner()).cached(&id);
-    if let Some(dir) = cached {
-        picked.prep = Prep::Ready(dir);
-        set(picked);
-        return None;
-    }
-    set(picked);
-    let maps = Arc::clone(maps);
-    let pick = cell();
+    let turn = set(picked.clone());
+    let (maps, pick, state) = (Arc::clone(maps), cell(), known::shared());
     Some(std::thread::spawn(move || {
-        let built = maps.lock().unwrap_or_else(|e| e.into_inner()).build(&doc);
-        let prep = match built {
-            Ok(dir) => Prep::Ready(dir),
-            Err(refusal) => Prep::Refused(refusal),
+        // A pick that changed meanwhile keeps its own state.
+        let hold = |picked: &Picked| {
+            let mut held = pick.lock().unwrap_or_else(|e| e.into_inner());
+            if known::is_turn(&state, turn) {
+                *held = Some(picked.clone());
+            }
         };
-        // A pick that changed while this built keeps its own state.
-        let mut held = pick.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(p) = held.as_mut().filter(|p| p.id == Some(id)) {
-            p.prep = prep;
-        }
+        let doc = match work {
+            Work::Build(doc) => Some(*doc),
+            Work::Open(open) => {
+                let installed = known::read(&state, &maps, &picked.map);
+                let (now, doc) = open(picked, installed);
+                picked = now;
+                hold(&picked);
+                doc
+            }
+        };
+        let (Some(doc), Some(id)) = (doc, picked.id) else { return };
+        picked.prep = {
+            let mut maps = maps.lock().unwrap_or_else(|e| e.into_inner());
+            match maps.cached(&id) {
+                Some(dir) => Prep::Ready(dir),
+                None => match maps.build(&doc) {
+                    Ok(dir) => Prep::Ready(dir),
+                    Err(refusal) => Prep::Refused(refusal),
+                },
+            }
+        };
+        hold(&picked);
     }))
 }
 
@@ -515,9 +662,13 @@ pub fn pick_installed(
     pick(data, map, lobby_map, file, &maps)
 }
 
-fn set(picked: Picked) {
+/// Holds `picked`; its turn ([`known::is_turn`]).
+fn set(picked: Picked) -> u64 {
     crate::lobby_start::set_map_variant(picked.id);
-    with_pick(|p| *p = Some(picked));
+    with_pick(|p| {
+        *p = Some(picked);
+        known::next_turn()
+    })
 }
 
 /// Back to Original: no pick.
@@ -529,15 +680,21 @@ pub fn clear() {
 /// The lobby's pick, but not the id `lobby_start` holds: the lobby was left
 /// (`lobby_start::clear` resets that itself).
 pub fn forget() {
-    with_pick(|p| *p = None);
+    with_pick(|p| {
+        *p = None;
+        known::next_turn();
+    });
 }
 
 /// The lobby's map is `lobby_map` now: a pick made on another map is
-/// cleared. Called wherever the lobby's state is read.
+/// cleared. Called wherever the lobby's state is read, so it also gives
+/// `lobby_start` the id of a pick whose document opened on a thread.
 pub fn sync(lobby_map: Option<u32>) {
-    let stale = with_pick(|p| p.as_ref().is_some_and(|p| p.lobby_map != lobby_map));
-    if stale {
-        clear();
+    let held = with_pick(|p| p.as_ref().map(|p| (p.lobby_map, p.id)));
+    match held {
+        Some((map, _)) if map != lobby_map => clear(),
+        Some((_, id)) if crate::lobby_start::map_variant() != id => crate::lobby_start::set_map_variant(id),
+        _ => {}
     }
 }
 
@@ -611,14 +768,34 @@ pub fn package() -> Option<(MapId, PathBuf)> {
     })
 }
 
+/// The map a game started on the lobby's map `lobby_map` is played on, when
+/// the pick there is a built variant: what the lobby's Live session names.
+/// The kit start of a Forge session is no variant anyone can fetch.
+pub fn playing(lobby_map: u32) -> Option<MapId> {
+    with_pick(|p| {
+        let p = p.as_ref().filter(|p| !p.kit && p.lobby_map == Some(lobby_map))?;
+        matches!(p.prep, Prep::Ready(_)).then_some(p.id).flatten()
+    })
+}
+
+/// Whether a start in `mode` loads the pick's package: a Forge session its
+/// kit start, any other game the variant picked.
+fn loads(pick: &Picked, mode: crate::lobby_start::Mode) -> bool {
+    matches!(pick.prep, Prep::Ready(_)) && pick.kit == (mode == crate::lobby_start::Mode::Forge)
+}
+
 /// The lobby keeps the base map selected. Only the matching multiplayer
-/// start takes the kit's installed offer, leaving later play copies alone.
-pub fn queue_kit<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
+/// start takes the pick's installed offer, leaving later play copies alone.
+pub fn queue_pick<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
     use crate::level_boot::{MODE_MULTIPLAYER, OPT_MAP, OPT_MODE, OPT_PATH, OPT_PATH_LEN};
-    let Some(pick) = picked().filter(|p| p.kit && matches!(p.prep, Prep::Ready(_))) else { return };
+    // A matchmade game plays its playlist entry's map ([`playlist`]), not a
+    // pick left from a custom game's lobby.
+    if playlist::matchmade(&*memory) {
+        return;
+    }
+    let Some(pick) = picked().filter(|p| loads(p, crate::lobby_start::mode())) else { return };
     let Some(base) = pick.lobby_map else { return }; // direct boots have their own request
-    if crate::lobby_start::mode() != crate::lobby_start::Mode::Forge
-        || options.checked_add(OPT_PATH + OPT_PATH_LEN).is_none()
+    if options.checked_add(OPT_PATH + OPT_PATH_LEN).is_none()
         || memory.u32(options + OPT_MODE) != Some(MODE_MULTIPLAYER)
         || memory.u32(options + OPT_MAP) != Some(base)
     {
@@ -634,7 +811,7 @@ pub fn queue_kit<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
     if let Some(next) = kit_options(base, &path[..end], &pick.map, map) {
         // Write the id and its scenario together.
         if !memory.wr(options + OPT_MAP, &next) {
-            logging::warn!(target: "forge", "could not queue the Forge kit for {}", pick.map);
+            logging::warn!(target: "forge", "could not queue {} on {}", pick.name, pick.map);
         }
     }
 }

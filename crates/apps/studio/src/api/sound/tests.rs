@@ -73,6 +73,39 @@ pub(crate) fn sound_map() -> Vec<u8> {
     b
 }
 
+/// [`sound_map`] with import names: the range is `default`, its
+/// permutation `fire:1`.
+pub(crate) fn named_sound_map() -> Vec<u8> {
+    let mut b = sound_map();
+    // The string-ID table, where the fixture's other maps have theirs.
+    let (offsets, data) = (0xc00, 0xc40);
+    let texts = b"\0default\0fire:1\0";
+    b[data..data + texts.len()].copy_from_slice(texts);
+    for (i, at) in [0u32, 1, 9].into_iter().enumerate() {
+        put(&mut b, offsets + i * 4, at);
+    }
+    for (at, v) in [(0x164, 3), (0x168, texts.len() as u32), (0x16c, offsets as u32), (0x170, data as u32)] {
+        put(&mut b, at, v);
+    }
+    let g = META_FILE + 0x1200;
+    put(&mut b, g + 2 * 8, 2);
+    put(&mut b, g + 2 * 8 + 4, META + 0x1200 + 0x80);
+    put(&mut b, g + 0x80, 0x0700_0001);
+    put(&mut b, g + 0x84, 0x0600_0002);
+    b[g + 0x64] = 1; // the permutation's name is the second
+    b
+}
+
+#[test]
+fn a_permutation_and_its_range_have_their_import_names() {
+    let t = Temp::new("names");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, named_sound_map(), tag_tests::registry());
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::SOUND_READ, json!({"tag": SND}));
+    assert_eq!(v["ranges"][0]["name"], "default", "{v}");
+    assert_eq!(v["ranges"][0]["permutations"][0]["name"], "fire:1");
+}
+
 /// The ticks of permutation 0's mouth curve, rising from 0 to 255 over the
 /// sound's 1,741 ms (52 ticks at 30 Hz).
 const CURVE: usize = 52;
@@ -209,7 +242,7 @@ fn sound_read_lists_the_permutations_and_the_waveform() {
     assert_eq!(r["max_play_time_ms"], 1741);
     assert_eq!(
         r["ranges"],
-        json!([{"permutations": [{"encoded_bytes": SIZE, "chunks": 1, "gain_db": 0, "skip_fraction": 0.0}]}])
+        json!([{"name": null, "permutations": [{"name": null, "encoded_bytes": SIZE, "chunks": 1, "gain_db": 0, "skip_fraction": 0.0}]}])
     );
     // The header up front: no flags, class 0, and no
     // playback row in the invented gestalt.

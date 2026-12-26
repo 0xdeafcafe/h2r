@@ -854,9 +854,11 @@ fn builtin_applies_lines_carry_evidence() {
     assert!(found > 100, "the realtime coverage definitions are present");
 }
 
-/// The groups R13 covers hold their timings: HUD widgets and particle
-/// draw fields per frame, emitter and effect-part fields when used, and
-/// object creation fields at creation.
+/// The covered groups hold their timings: HUD widgets and particle
+/// draw fields per frame, emitter and effect-part fields when used,
+/// object creation fields at creation, a projectile's by its launch, its
+/// flight and its hit, and a damage effect's when it is dealt. A field read
+/// at more than one of them has none.
 #[test]
 fn builtin_applies_timings_for_the_covered_groups() {
     let defs = Defs::builtin();
@@ -888,6 +890,31 @@ fn builtin_applies_timings_for_the_covered_groups() {
     assert_eq!(at(b"proj", "inverse_velocity_change_distance"), Some("frame"));
     assert_eq!(at(b"matg", "player_control.slowdown"), Some("frame"));
     assert_eq!(at(b"matg", "player_representations.unit"), Some("creation"));
+    assert_eq!(at(b"proj", "initial_velocity"), Some("creation"));
+    assert_eq!(at(b"proj", "timer"), Some("creation"));
+    assert_eq!(at(b"proj", "final_velocity"), Some("frame"));
+    assert_eq!(at(b"proj", "air_gravity_scale"), Some("frame"));
+    assert_eq!(at(b"proj", "impact_damage"), Some("use"));
+    assert_eq!(at(b"proj", "material_responses.chance"), Some("use"));
+    assert_eq!(at(b"proj", "flags"), None);
+    assert_eq!(at(b"jpt!", "damage_upper_bound"), Some("use"));
+    assert_eq!(at(b"jpt!", "player_responses.duration"), Some("use"));
+}
+
+/// A projectile's speeds, turn rates and times and a stun's time carry
+/// their units.
+#[test]
+fn builtin_projectile_and_damage_fields_carry_units() {
+    let defs = Defs::builtin();
+    let unit = |g: &[u8; 4], name: &str| {
+        let def = defs.group(FourCC(*g)).unwrap();
+        def.field(name).unwrap_or_else(|| panic!("{name}")).unit.map(Unit::word)
+    };
+    assert_eq!(unit(b"proj", "initial_velocity"), Some("world_units_per_second"));
+    assert_eq!(unit(b"proj", "final_velocity"), Some("world_units_per_second"));
+    assert_eq!(unit(b"proj", "guided_angular_velocity_lower"), Some("degrees_per_second"));
+    assert_eq!(unit(b"proj", "arming_time"), Some("seconds"));
+    assert_eq!(unit(b"jpt!", "stun_time"), Some("seconds"));
 }
 
 /// Every `view=` in the checked-in definitions cites its source: an `E`

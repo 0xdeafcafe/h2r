@@ -204,7 +204,8 @@ pub mod variants {
         Saved,
         /// Fetched from Xbox Live.
         Live,
-        /// A `map-variant` item of a package that is on.
+        /// A `map-variant` item of a package that is on, or a content pack
+        /// of a map package.
         Package,
     }
 
@@ -239,11 +240,36 @@ pub mod variants {
                 doc,
             })
         }
+
+        /// Why this machine cannot use it, with the sentence: the checks
+        /// every use of a variant passes. `installed` is the SHA-256 of this
+        /// machine's map of the base's name.
+        pub fn problem(&self, installed: Option<&Sha256>) -> Option<(Problem, String)> {
+            let map = &self.doc.base.map;
+            problem_of(&self.doc, map, installed).map(|p| (p, p.sentence(&self.doc.title, map)))
+        }
     }
 
     /// A packaged variant's handle.
     pub fn handle(package: &str, stem: &str) -> String {
         format!("{package}.{stem}")
+    }
+
+    /// What a map package's handle starts with: no package's id and no file
+    /// stem has a colon.
+    const MAP_PACKAGE: &str = "map:";
+
+    /// The handle of the content pack `stem` of the map package in the
+    /// directory `dir` (docs/formats/content/maps.md, "Map variants in a
+    /// package"): `map:<dir>.<stem>`, anything but letters, digits, `-` and
+    /// `_` an underscore in either part.
+    pub fn map_package_handle(dir: &str, stem: &str) -> String {
+        let plain = |s: &str| {
+            s.chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+                .collect::<String>()
+        };
+        handle(&format!("{MAP_PACKAGE}{}", plain(dir)), &plain(stem))
     }
 
     /// Whether `file` is a packaged variant's handle, not a file stem:
@@ -271,13 +297,73 @@ pub mod variants {
         *PACKAGED.write().unwrap_or_else(|e| e.into_inner()) = packaged;
     }
 
-    /// The installed set's `map-variant` items.
+    /// A content pack of a map package that is no usable variant: listed
+    /// under its base map with why, and never loaded.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Refused {
+        /// The base map its package names.
+        pub map: String,
+        /// Its handle ([`map_package_handle`]).
+        pub file: String,
+        /// The document's title; the file's stem when it does not parse.
+        pub name: String,
+        pub problem: Problem,
+        /// Why, in a sentence that names it.
+        pub sentence: String,
+    }
+
+    /// The content packs of the packages under `<data>/maps`.
+    #[derive(Clone, Debug, Default, PartialEq, Eq)]
+    pub struct MapPackages {
+        pub variants: Vec<Packaged>,
+        pub refused: Vec<Refused>,
+    }
+
+    impl Refused {
+        /// Its row in a map's list.
+        pub fn listed(&self) -> Listed {
+            Listed {
+                source: Source::Package,
+                file: self.file.clone(),
+                name: self.name.clone(),
+                author: String::new(),
+                id: None,
+                problem: Some(self.problem),
+                sentence: Some(self.sentence.clone()),
+                ground: false,
+                waves: false,
+            }
+        }
+    }
+
+    static MAP_PACKAGES: std::sync::RwLock<MapPackages> = std::sync::RwLock::new(MapPackages {
+        variants: Vec::new(),
+        refused: Vec::new(),
+    });
+
+    /// Replace the map packages' variants: at boot, and when a package is
+    /// downloaded, removed or written while the game runs.
+    pub fn install_map_packages(packs: MapPackages) {
+        *MAP_PACKAGES.write().unwrap_or_else(|e| e.into_inner()) = packs;
+    }
+
+    /// The installed set's `map-variant` items, then the map packages'
+    /// content packs.
     pub fn packaged() -> Vec<Packaged> {
-        PACKAGED.read().unwrap_or_else(|e| e.into_inner()).clone()
+        let mut all = PACKAGED.read().unwrap_or_else(|e| e.into_inner()).clone();
+        all.extend(MAP_PACKAGES.read().unwrap_or_else(|e| e.into_inner()).variants.iter().cloned());
+        all
+    }
+
+    /// The map packages' refused content packs of the base map `map`.
+    fn refused_of(map: &str) -> Vec<Refused> {
+        let packs = MAP_PACKAGES.read().unwrap_or_else(|e| e.into_inner());
+        packs.refused.iter().filter(|r| r.map.eq_ignore_ascii_case(map)).cloned().collect()
     }
 
     fn packaged_refusal(file: &str) -> Error {
         let package = file.split('.').next().unwrap_or(file);
+        let package = package.strip_prefix(MAP_PACKAGE).unwrap_or(package);
         Error::Packaged(format!(
             "That map variant belongs to the package {package}. Duplicate it to change it."
         ))
@@ -383,7 +469,9 @@ pub mod variants {
     /// set's packaged ones, each part by name without case. `installed` is
     /// the hash of this machine's `map`, or `None`.
     pub fn list(data: &Path, map: &str, installed: Option<&Sha256>) -> Result<Vec<Listed>, Error> {
-        list_with(data, map, installed, &packaged())
+        let mut out = list_with(data, map, installed, &packaged())?;
+        out.extend(refused_of(map).iter().map(Refused::listed));
+        Ok(out)
     }
 
     /// [`list`] with the packaged variants given, not the installed ones.
@@ -660,6 +748,29 @@ pub mod variants {
         Ok(true)
     }
 
+    /// The document `id` of a variant of `map` on this machine, saved,
+    /// fetched or packaged; what a session or Live names is an id, not a
+    /// file. Its checks are the reader's.
+    pub fn by_id(data: &Path, map: &str, id: &Sha256) -> Option<ForgeDoc> {
+        by_id_with(data, map, id, &packaged())
+    }
+
+    /// [`by_id`] with the packaged variants given, not the installed ones.
+    pub fn by_id_with(data: &Path, map: &str, id: &Sha256, packaged: &[Packaged]) -> Option<ForgeDoc> {
+        let is_it = |doc: &ForgeDoc| doc.id().is_ok_and(|have| have == *id);
+        let dir = map_dir(data, map).ok()?;
+        let limits = Limits::default();
+        [dir.clone(), dir.join(LIVE_DIR)]
+            .iter()
+            .flat_map(|dir| {
+                let files = stems(dir).unwrap_or_default();
+                files.into_iter().map(move |file| path_of(dir, &file))
+            })
+            .filter_map(|path| read_doc(&path, &limits).ok())
+            .chain(packaged.iter().map(|p| p.doc.clone()))
+            .find(is_it)
+    }
+
     /// Read a saved or packaged variant of `map` and run the table's
     /// checks.
     pub fn load(
@@ -668,6 +779,9 @@ pub mod variants {
         file: &str,
         installed: Option<&Sha256>,
     ) -> Result<ForgeDoc, Error> {
+        if let Some(r) = refused_of(map).into_iter().find(|r| r.file == file) {
+            return Err(Error::Problem(r.problem, r.sentence));
+        }
         load_with(data, map, file, installed, &packaged())
     }
 

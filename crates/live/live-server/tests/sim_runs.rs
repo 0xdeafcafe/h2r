@@ -362,11 +362,8 @@ async fn stream_test(deferred: bool) {
     // The recording consumes the empty replacement once, even while live
     // fan-out is throttled or disabled for deferred uploads.
     let chunk = read(&h, &admin, &format!("/v1/games/{ID}/chunks/2")).await;
-    let raw = live_proto::chunk::container(&chunk.body).unwrap();
-    let mut decoder = pack::Decoder::new();
-    let keys: Vec<_> = pack::records(&raw)
-        .map(|r| decoder.decode(r.unwrap()).unwrap().machine_baseline)
-        .collect();
+    let decoded = live_proto::chunk::decoded(&chunk.body).unwrap();
+    let keys: Vec<_> = decoded.iter().map(|d| d.machine_baseline).collect();
     assert_eq!(keys, [true, true, false]);
     let finished = read(&h, &admin, RUNS).await.json();
     assert_eq!(finished["items"][0]["status"], "finished");

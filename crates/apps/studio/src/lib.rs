@@ -76,6 +76,8 @@ pub mod device_discovery;
 #[cfg(feature = "native")]
 pub mod look;
 #[cfg(feature = "native")]
+pub mod extract_cli;
+#[cfg(feature = "native")]
 pub mod fields;
 #[cfg(feature = "native")]
 pub mod headless;

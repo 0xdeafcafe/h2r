@@ -46,8 +46,9 @@ pub enum EditOwner {
     /// (`App::cinematic_history_step`).
     Cinematic,
     /// A tool's stack: for the scenario, the plan draft, block-out
-    /// document, edit-mode target or session in that order (the one
-    /// `App::undo_redo` runs).
+    /// document, edit-mode target or the map's timeline in that order (the
+    /// one `App::undo_redo` runs). The timeline is the placements' and the
+    /// tags' edits in the order they were made (`app::map_undo`).
     Tool(ToolKind),
 }
 
@@ -143,15 +144,17 @@ impl App {
                         let g = &self.modeling.session;
                         return (g.can_undo(), g.can_redo());
                     }
-                    (self.session.can_undo(), self.session.can_redo())
+                    self.map_can()
                 }
                 ToolKind::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
                 ToolKind::UiScreens => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
                 ToolKind::Hud => self.hud.session.as_ref().map_or((false, false), |s| (s.can_undo(), s.can_redo())),
-                ToolKind::Tags => {
-                    let doc = self.shown_tags();
-                    (doc.can_undo(), doc.can_redo())
-                }
+                // The open map's tags are the map's (`app::map_undo`); a
+                // browsed map's draft is its own.
+                ToolKind::Tags => match &self.tag_browse {
+                    Some(b) => (b.doc.can_undo(), b.doc.can_redo()),
+                    None => self.map_can(),
+                },
                 // The compiles into the map's scripts.
                 ToolKind::Scripts => self.scripts.edit.as_ref().map_or((false, false), |d| {
                     let (undo, redo) = d.depth();

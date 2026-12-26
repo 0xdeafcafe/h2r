@@ -7,6 +7,7 @@
 // the visitor's first key or click, so `wake` is called from one. See
 // docs/apps/h2-web/web-room.md, "Sound".
 
+import { ownedPads } from "../lib/pads";
 import { siteUrl } from "./siteBlobs";
 
 export const SOUND = {
@@ -185,8 +186,7 @@ export function drowse(idle: number): number {
 
 /** A pad being used: a button down or a stick pushed past half. */
 function padStirs(): boolean {
-  const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
-  for (const p of pads) {
+  for (const p of ownedPads()) {
     if (!p) continue;
     if (p.buttons.some((b) => b.pressed) || p.axes.some((a) => Math.abs(a) > 0.5)) return true;
   }

@@ -101,6 +101,14 @@ pub const MAX_MAP_NAME: usize = 31;
 /// description = "..."        # optional
 /// scenario = "..."           # optional; scenarios\solo\<map>\<map>
 /// picture = "01b_spacestation" # optional: a retail level whose picture it shows
+///
+/// # What the level sets for itself, each optional ([`LevelInfo`]):
+/// game = "halo1"
+/// difficulty = "heroic"
+/// skulls = ["iron"]
+/// coop = 2
+/// start = 3
+/// end = "tv_escape"
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -352,6 +360,43 @@ impl LevelInfo {
         Ok(())
     }
 
+    /// One level on its own, as a tool gives it to the game it starts
+    /// (`h2 play --mission`), once its settings pass
+    /// [`check_setup`](Self::check_setup).
+    pub fn parse(text: &str) -> Result<Self, CampaignError> {
+        let level: Self = toml::from_str(text).map_err(|e| CampaignError(e.to_string()))?;
+        level.check_setup().map_err(CampaignError)?;
+        Ok(level)
+    }
+
+    /// The text [`parse`](Self::parse) reads.
+    pub fn to_text(&self) -> Result<String, CampaignError> {
+        self.check_setup().map_err(CampaignError)?;
+        toml::to_string(self).map_err(|e| CampaignError(e.to_string()))
+    }
+
+    /// The settings the game applies, from a level that passed
+    /// [`check_setup`](Self::check_setup).
+    pub fn setup(&self) -> Setup {
+        let mut skulls: Vec<usize> = self
+            .skulls
+            .iter()
+            .filter_map(|s| crate::skull_set::KEYS.iter().position(|k| k == s))
+            .collect();
+        skulls.sort_unstable();
+        Setup {
+            difficulty: self
+                .difficulty
+                .as_ref()
+                .and_then(|d| DIFFICULTIES.iter().position(|x| x == d))
+                .map(|d| d as u16),
+            skulls,
+            coop: self.coop,
+            start: self.start,
+            end: self.end.clone(),
+        }
+    }
+
     /// The scenario path its records hold: its own, else
     /// `scenarios\solo\<map>\<map>`. 1.0 loads the map from the basename.
     pub fn scenario_path(&self) -> String {
@@ -542,6 +587,46 @@ pub struct BuiltLevel {
     pub descriptions: [String; 9],
     /// The retail level whose picture it borrows, by map name.
     pub picture: Option<String>,
+    /// What the campaign sets for the level.
+    pub setup: Setup,
+}
+
+/// The settings a campaign gives one of its levels ([`LevelInfo`]), as the
+/// game applies them. Empty, the level plays as it would on its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setup {
+    /// The difficulty it starts on: an index of [`DIFFICULTIES`], which is
+    /// the engine's own number.
+    pub difficulty: Option<u16>,
+    /// The skulls on for it: indices of `skull_set::KEYS`, rising.
+    pub skulls: Vec<usize>,
+    /// The most players it seats.
+    pub coop: Option<u8>,
+    /// The starting location it begins at.
+    pub start: Option<u32>,
+    /// The trigger volume whose entry ends it.
+    pub end: Option<String>,
+}
+
+impl Setup {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The settings as one line, the same on every machine with the same
+    /// campaign: what two consoles compare before a co-op game.
+    pub fn identity(&self) -> String {
+        let n = |v: Option<u32>| v.map_or_else(|| "-".to_owned(), |v| v.to_string());
+        let skulls: Vec<&str> = self.skulls.iter().filter_map(|&i| crate::skull_set::KEYS.get(i).copied()).collect();
+        format!(
+            "difficulty={} skulls={} coop={} start={} end={}",
+            n(self.difficulty.map(u32::from)),
+            skulls.join(","),
+            n(self.coop.map(u32::from)),
+            n(self.start),
+            self.end.as_deref().unwrap_or("-")
+        )
+    }
 }
 
 fn all_languages(s: &str) -> [String; 9] {
@@ -575,10 +660,11 @@ pub fn local_ids(built: &[Built], key: &str, stem: &str) -> Option<(u32, u32)> {
 
 /// Builds `manifests` against the retail lists: campaign ids from one past
 /// the largest retail id, in picker order ([`CampaignInfo::order`], then
-/// key); map ids `ID_STRIDE * (n + 1) + 1 + level`. A campaign whose key or
-/// map names repeat an earlier one's is refused, as is any id a retail
-/// record already holds. The ids are local to the machine's installed set:
-/// they never go on the wire (see [`local_ids`]).
+/// key); map ids `ID_STRIDE * (n + 1) + 1 + level`. A campaign whose key
+/// repeats an earlier one's is refused, as is any id a retail record already
+/// holds. Two campaigns may list the same map: each gets an id of its own.
+/// The ids are local to the machine's installed set: they never go on the
+/// wire (see [`local_ids`]).
 pub fn build(
     manifests: &[CampaignManifest],
     retail_campaigns: &[u32],
@@ -595,7 +681,6 @@ pub fn build(
         .max()
         .map_or(1, |m| m + 1);
     let mut keys = BTreeSet::new();
-    let mut maps = BTreeSet::new();
     let mut out = Vec::new();
     for (n, m) in order.into_iter().enumerate() {
         m.validate()?;
@@ -611,9 +696,6 @@ pub fn build(
             .ok_or_else(|| CampaignError("too many campaigns".into()))?;
         let mut levels = Vec::new();
         for (i, l) in m.levels.iter().enumerate() {
-            if !maps.insert(l.map.clone()) {
-                return err(format!("map {} is in two campaigns", l.map));
-            }
             let map_id = base + 1 + i as u32;
             if retail_maps.contains(&map_id) {
                 return err(format!("map id {map_id:#x} is taken"));
@@ -625,6 +707,7 @@ pub fn build(
                 names: all_languages(&l.name),
                 descriptions: all_languages(l.description.as_deref().unwrap_or("")),
                 picture: l.picture.clone(),
+                setup: l.setup(),
             });
         }
         out.push(Built {

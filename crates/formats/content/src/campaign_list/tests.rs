@@ -132,14 +132,6 @@ fn a_campaign_id_comes_after_the_largest_retail_one() {
 fn repeats_and_taken_ids_are_refused() {
     let (c, m) = retail();
     assert!(build(&[halo1(), halo1()], &c, &m).is_err());
-    let mut other = halo1();
-    other.campaign.key = "other".into();
-    assert!(
-        build(&[halo1(), other], &c, &m)
-            .unwrap_err()
-            .0
-            .contains("in two campaigns")
-    );
     assert!(
         build(&[halo1()], &c, &[0x1003])
             .unwrap_err()
@@ -294,6 +286,20 @@ name = "Delta Halo"
     assert_eq!(LevelInfo::new("a10", "x").check_setup(), Ok(()));
 }
 
+#[test]
+fn a_level_reads_back_on_its_own() {
+    let mut level = LevelInfo::new("a10", "The \"Pillar\"");
+    level.difficulty = Some("heroic".into());
+    level.skulls = vec!["iron".into()];
+    level.end = Some("tv_escape".into());
+    let text = level.to_text().unwrap();
+    assert_eq!(LevelInfo::parse(&text), Ok(level.clone()));
+    assert_eq!(LevelInfo::parse(&text).unwrap().setup().difficulty, Some(2));
+    level.skulls = vec!["nope".into()];
+    assert!(level.to_text().unwrap_err().0.contains("nope"));
+    assert!(LevelInfo::parse(&text.replace("heroic", "mythic")).unwrap_err().0.contains("mythic"));
+}
+
 /// The ids follow the installed set, so two machines disagree on them; the
 /// identity (key and stem) is what names a level, and each side translates
 /// it to its own ids.
@@ -314,4 +320,48 @@ fn a_level_is_named_by_key_and_stem_and_ids_are_local() {
     assert_eq!(local_ids(&both, "test", "03a_oldmombasa").map(|i| i.0), Some(test.campaign_id));
     assert_eq!(local_ids(&only, "test", "03a_oldmombasa"), None, "not installed here");
     assert_eq!(local_ids(&only, key, "no_such_level"), None);
+}
+
+/// A campaign made in Studio lists maps other campaigns have: each level has
+/// an id of its own, so its settings, progress and next level are its own.
+#[test]
+fn two_campaigns_may_list_the_same_map() {
+    let (c, m) = retail();
+    let mut other = halo1();
+    other.campaign.key = "other".into();
+    other.levels.truncate(2);
+    other.levels[0].skulls = vec!["low_gravity".into(), "iron".into()];
+    other.levels[0].difficulty = Some("heroic".into());
+    let built = build(&[halo1(), other], &c, &m).unwrap();
+    let (first, second) = (&built[0].levels[0], &built[1].levels[0]);
+    assert_eq!((&*first.map, &*second.map), ("a10", "a10"));
+    assert_ne!(first.map_id, second.map_id);
+    assert!(first.setup.is_empty());
+    assert_eq!(second.setup.difficulty, Some(2));
+    assert_eq!(second.setup.skulls, [11, 16], "in the engine's order");
+    let ids = built.iter().flat_map(|b| b.levels.iter().map(|l| (b.campaign_id, l.map_id)));
+    check(&ids.collect::<Vec<_>>()).unwrap();
+}
+
+/// Every setting is in the identity two consoles compare, so a guest with
+/// another copy of the campaign is told apart.
+#[test]
+fn a_settings_identity_changes_with_each_setting() {
+    let base = LevelInfo::new("a10", "x");
+    let edits: [fn(&mut LevelInfo); 5] = [
+        |l| l.difficulty = Some("easy".into()),
+        |l| l.skulls = vec!["iron".into()],
+        |l| l.coop = Some(2),
+        |l| l.start = Some(0),
+        |l| l.end = Some("tv_end".into()),
+    ];
+    let mut seen = vec![base.setup().identity()];
+    for edit in edits {
+        let mut l = base.clone();
+        edit(&mut l);
+        assert!(!l.setup().is_empty());
+        seen.push(l.setup().identity());
+    }
+    let distinct: BTreeSet<&String> = seen.iter().collect();
+    assert_eq!(distinct.len(), seen.len(), "{seen:?}");
 }

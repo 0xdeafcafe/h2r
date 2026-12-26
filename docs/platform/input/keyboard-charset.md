@@ -1,6 +1,6 @@
 # Extending the on-screen keyboard's character set (design)
 
-Status: Design. Research and design only; nothing here is built.
+Status: Design. Typing from a physical keyboard is built ([host-keyboard.md](host-keyboard.md)); more keys on the on-screen keyboard and the glyph filter are not.
 Code: none. Tests: none.
 Switch: none.
 

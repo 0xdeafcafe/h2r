@@ -217,9 +217,11 @@ fn every_label_and_reason_passes_the_content_check() {
 
 #[test]
 fn custom_game_variants_share_the_custom_lobby_header() {
-    assert_eq!(seen_mode(true, Mode::Forge), Mode::Forge);
-    assert_eq!(seen_mode(false, Mode::Forge), Mode::Multiplayer);
-    assert_eq!(seen_mode(false, Mode::Firefight), Mode::Multiplayer);
+    assert_eq!(seen_mode(true, Mode::Forge, false), Mode::Forge);
+    assert_eq!(seen_mode(true, Mode::Multiplayer, true), Mode::Multiplayer, "a leader's own choice");
+    assert_eq!(seen_mode(false, Mode::Forge, false), Mode::Multiplayer);
+    assert_eq!(seen_mode(false, Mode::Firefight, false), Mode::Multiplayer);
+    assert_eq!(seen_mode(false, Mode::Multiplayer, true), Mode::Forge, "its host's");
 }
 
 #[test]

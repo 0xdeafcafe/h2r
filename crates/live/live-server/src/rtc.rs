@@ -313,6 +313,9 @@ pub(crate) async fn send(
     if out.signal.text_len() > MAX_SIGNAL_TEXT {
         return Err(invalid("the signal is too long"));
     }
+    if !out.signal.valid() {
+        return Err(invalid("a refusal's code is 1 to 32 of a-z _"));
+    }
     if out.to == Some(me) {
         return Err(invalid("a signal to yourself"));
     }

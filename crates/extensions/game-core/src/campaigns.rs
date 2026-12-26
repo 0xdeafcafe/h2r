@@ -29,13 +29,14 @@
 
 pub mod checkpoint;
 pub mod legacy_checkpoint;
+pub mod packaged;
 mod run;
 pub use run::SavedRun;
 pub(crate) use run::{RunSettings, RETAIL_KEY};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use content::campaign_list::{
@@ -127,16 +128,95 @@ pub fn build_installed(
     Ok(built)
 }
 
-/// The campaigns installed under `<data>/campaigns`: every
-/// `<key>/campaign.toml` that parses, with levels available in the store
-/// for the named game or on the disc for native levels. A campaign
-/// left with no level is not installed. Lines say what was skipped.
+/// A campaign that is installed but cannot be listed: the picker shows it by
+/// name with why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub name: String,
+    pub why: String,
+}
+
+/// What [`installed_all`] found.
+#[derive(Clone, Debug, Default)]
+pub struct Installed {
+    pub campaigns: Vec<CampaignManifest>,
+    pub refused: Vec<Refused>,
+    /// What to log: each refusal, and each mission with no map.
+    pub lines: Vec<String>,
+}
+
+impl Installed {
+    fn refuse(&mut self, name: String, why: String) {
+        self.lines.push(format!("campaigns: {name} refused: {why}"));
+        self.refused.push(Refused { name, why });
+    }
+
+    /// Refuses, by name, the campaigns past what the game's level lists
+    /// hold, the later ones first.
+    fn cap(&mut self) {
+        let mut used = 0;
+        for m in std::mem::take(&mut self.campaigns) {
+            let n = m.levels.len();
+            if used + n > MAX_ADDED {
+                let why = format!("its {n} missions do not fit: added campaigns hold {MAX_ADDED} together, and {used} are taken");
+                self.refuse(m.campaign.name.trim().to_owned(), why);
+                continue;
+            }
+            used += n;
+            self.campaigns.push(m);
+        }
+    }
+}
+
+/// The most missions the added campaigns may have together: a list we copy
+/// holds [`MAX_COPIED`], and the start list has 20 slots of its own.
+pub const MAX_ADDED: usize = MAX_COPIED as usize - 20;
+
+/// Drops the levels with no map here, in the store for the named game or on
+/// the disc for native levels, and gives the rest their scenario paths.
+/// Returns the maps dropped.
+fn keep_playable(
+    m: &mut CampaignManifest,
+    stored: &StoreCampaigns,
+    disc_has: &dyn Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut missing = Vec::new();
+    let key = m.campaign.key.clone();
+    m.levels.retain_mut(|l| {
+        let kept = match level_store(&key, l) {
+            None => disc_has(&l.map),
+            Some(folder) => match stored.get(folder).and_then(|levels| levels.get(&l.map)) {
+                Some(scenario) => {
+                    l.scenario = Some(scenario.own.clone());
+                    true
+                }
+                None => false,
+            },
+        };
+        if !kept {
+            missing.push(l.map.clone());
+        }
+        kept
+    });
+    missing
+}
+
+/// The campaigns [`installed_all`] lists, and its lines.
 pub fn installed(
     data_root: &Path,
     disc_has: &dyn Fn(&str) -> bool,
 ) -> (Vec<CampaignManifest>, Vec<String>) {
-    let mut out = Vec::new();
-    let mut lines = Vec::new();
+    let all = installed_all(data_root, disc_has);
+    (all.campaigns, all.lines)
+}
+
+/// The campaigns installed under `<data>/campaigns`, every
+/// `<key>/campaign.toml` that parses, then those the packages carry
+/// ([`packaged`]), each with the levels this machine has. A campaign left
+/// with no level is not installed. One that cannot be listed is in
+/// [`Installed::refused`].
+pub fn installed_all(data_root: &Path, disc_has: &dyn Fn(&str) -> bool) -> Installed {
+    let mut out = Installed::default();
     let root = data_root.join("campaigns");
     let mut dirs: Vec<PathBuf> = hostfs::read_dir(&root)
         .into_iter()
@@ -154,6 +234,7 @@ pub fn installed(
     dirs.sort();
     for dir in dirs {
         let file = dir.join(cl::MANIFEST_FILE);
+        let folder = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let text = match hostfs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -164,21 +245,21 @@ pub fn installed(
                     _ => continue,
                 }
             }
-            Err(_) => continue,
+            Err(e) => {
+                out.refuse(folder, format!("{} does not read: {e}", file.display()));
+                continue;
+            }
         };
         let mut m = match CampaignManifest::parse(&text) {
             Ok(m) => m,
             Err(e) => {
-                lines.push(format!("campaigns: {} skipped: {e}", file.display()));
+                out.refuse(folder, content::package::local::plain(&e.0));
                 continue;
             }
         };
-        if dir.file_name().and_then(|n| n.to_str()) != Some(m.campaign.key.as_str()) {
-            lines.push(format!(
-                "campaigns: {} skipped: its key is {:?}, not its folder's name",
-                file.display(),
-                m.campaign.key
-            ));
+        if folder != m.campaign.key {
+            let why = format!("its key is {}, but its folder is {folder}", m.campaign.key);
+            out.refuse(m.campaign.name.trim().to_owned(), why);
             continue;
         }
         // An older import's manifest has no descriptions: the built-in
@@ -187,33 +268,26 @@ pub fn installed(
             m.fill_from(&b);
         }
         let before = m.levels.len();
-        m.levels.retain_mut(|l| {
-            let Some(folder) = level_store(&m.campaign.key, l) else {
-                return disc_has(&l.map);
-            };
-            let Some(scenario) = stored.get(folder).and_then(|levels| levels.get(&l.map)) else {
-                return false;
-            };
-            l.scenario = Some(scenario.own.clone());
-            true
-        });
-        if m.levels.len() < before {
-            lines.push(format!(
+        let missing = keep_playable(&mut m, &stored, disc_has);
+        if !missing.is_empty() {
+            out.lines.push(format!(
                 "campaigns: {}: {} of {before} levels have no map yet; listing the rest",
                 m.campaign.key,
-                before - m.levels.len()
+                missing.len()
             ));
         }
         if m.levels.is_empty() {
-            lines.push(format!(
+            out.lines.push(format!(
                 "campaigns: {}: no level has a map; not listed",
                 m.campaign.key
             ));
             continue;
         }
-        out.push(m);
+        out.campaigns.push(m);
     }
-    (out, lines)
+    packaged::add(data_root, &stored, disc_has, &mut out);
+    out.cap();
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -572,6 +646,8 @@ pub struct Selection {
     runs: Mutex<run::Runs>,
     /// A requested checkpoint capture or a paired full restore.
     pub checkpoints: checkpoint::Checkpoints,
+    /// The campaigns the picker shows by name and does not start.
+    pub refused: Vec<Refused>,
     /// Most recent picker press on this visit and its observed screen request.
     pub pick: Mutex<Option<Pick>>,
 }
@@ -607,6 +683,7 @@ impl Default for Selection {
             seen: Mutex::new(Seen::default()),
             runs: Mutex::default(),
             checkpoints: checkpoint::Checkpoints::default(),
+            refused: Vec::new(),
             pick: Mutex::new(None),
         }
     }
@@ -999,10 +1076,43 @@ pub struct State {
     pub cards: crate::campaign_cards::Table,
 }
 
+/// The map id and settings of the level a tool boots ([`set_boot_setup`]).
+static BOOT_SETUP: OnceLock<(u32, cl::Setup)> = OnceLock::new();
+
+/// Gives the level this process boots, map id `map_id`, a mission's
+/// settings (`level_boot::set_mission`). Called once, before the boot.
+pub(crate) fn set_boot_setup(map_id: u32, setup: cl::Setup) -> Result<(), String> {
+    BOOT_SETUP
+        .set((map_id, setup))
+        .map_err(|_| "the level has a mission's settings already".to_owned())
+}
+
+/// The settings `given` holds for `map_id`: another level the game goes on
+/// to has its own.
+fn boot_setup_of(given: Option<&(u32, cl::Setup)>, map_id: u32) -> Option<&cl::Setup> {
+    given.filter(|(map, _)| *map == map_id).map(|(_, setup)| setup)
+}
+
 impl State {
     /// The key of the campaign a map id belongs to, when it is one of ours.
     pub fn key_of(&self, map_id: u32) -> Option<&str> {
         campaign_of(&self.built, map_id).map(|b| b.key.as_str())
+    }
+    /// What a campaign sets for the level with map id `map_id`, when it
+    /// sets anything.
+    ///
+    /// The level a tool started with a mission's settings plays on those
+    /// ([`set_boot_setup`]), whatever an installed campaign gives it.
+    pub fn setup_of(&self, map_id: u32) -> Option<&cl::Setup> {
+        if let Some(setup) = boot_setup_of(BOOT_SETUP.get(), map_id) {
+            return Some(setup).filter(|s| !s.is_empty());
+        }
+        campaign_of(&self.built, map_id)?
+            .levels
+            .iter()
+            .find(|l| l.map_id == map_id)
+            .map(|l| &l.setup)
+            .filter(|s| !s.is_empty())
     }
     /// The key of campaign id `id`, when it is one of ours.
     pub fn key_of_campaign(&self, id: u32) -> Option<&str> {
@@ -1138,9 +1248,11 @@ fn has_installed_store_campaign(data_root: &Path) -> bool {
     !installed(data_root, &|_| false).0.is_empty()
 }
 
-fn imported_campaigns(data_root: &Path, disc: &Path) -> Vec<Built> {
-    if !has_installed_store_campaign(data_root) {
-        return Vec::new();
+/// The campaigns built against the disc's lists, and those refused by name.
+fn imported_campaigns(data_root: &Path, disc: &Path) -> (Vec<Built>, Vec<Refused>) {
+    // A package may list the disc's own levels alone.
+    if !has_installed_store_campaign(data_root) && !packaged::any(data_root) {
+        return Default::default();
     }
     let (names, retail_campaigns, retail_maps) = match read_disc(disc) {
         Ok(v) => v,
@@ -1148,21 +1260,25 @@ fn imported_campaigns(data_root: &Path, disc: &Path) -> Vec<Built> {
             logging::warn!(
                 target: "campaigns", "the disc's level lists are unreadable ({e:#}), skipping imported campaigns"
             );
-            return Vec::new();
+            return Default::default();
         }
     };
-    let (ms, lines) = installed(data_root, &|m| names.iter().any(|n| n == m));
-    for l in lines {
+    let mut all = installed_all(data_root, &|m| names.iter().any(|n| n == m));
+    for l in &all.lines {
         eprintln!("{l}");
     }
-    if ms.is_empty() {
-        return Vec::new();
+    if all.campaigns.is_empty() {
+        return (Vec::new(), all.refused);
     }
-    match build_installed(data_root, &ms, &retail_campaigns, &retail_maps) {
-        Ok(b) => b,
+    match build_installed(data_root, &all.campaigns, &retail_campaigns, &retail_maps) {
+        Ok(b) => (b, all.refused),
         Err(e) => {
             logging::warn!(target: "campaigns", "{e}, skipping imported campaigns");
-            Vec::new()
+            all.refused.extend(all.campaigns.iter().map(|m| Refused {
+                name: m.campaign.name.trim().to_owned(),
+                why: e.0.clone(),
+            }));
+            (Vec::new(), all.refused)
         }
     }
 }
@@ -1170,11 +1286,13 @@ fn imported_campaigns(data_root: &Path, disc: &Path) -> Vec<Built> {
 /// Halo 2 supplies the menu and saved runs even when every import failed.
 /// A host without menus needs hooks only for imported campaign records.
 pub fn boot_state(data_root: &Path, disc: &Path, has_menu: bool) -> Option<State> {
-    let built = imported_campaigns(data_root, disc);
+    let (built, refused) = imported_campaigns(data_root, disc);
     if !has_menu && built.is_empty() {
         return None;
     }
-    Some(state_for(data_root, built))
+    let mut state = state_for(data_root, built);
+    state.selection.refused = refused;
+    Some(state)
 }
 
 /// The shared progression and picker state for a host that already built

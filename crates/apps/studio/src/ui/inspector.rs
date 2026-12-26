@@ -12,6 +12,8 @@
 //!   with **Frame it** (docs/apps/studio/editor-scenario.md, "Geometry
 //!   picks").
 //! - The referenced tag chain follows, with its fields.
+//! - With a paired game on the map, the selected object's state there
+//!   comes first (`live.rs`).
 //! - While the viewport has picked the sky, the clouds or the sun, their
 //!   panels (`sky.rs`) take the inspector's place.
 //!
@@ -20,6 +22,7 @@
 //! touched (one component of a vector, one bit of flags) to each. Every
 //! edit is one undo step; a drag is one step however long.
 mod area;
+mod live;
 mod placement;
 mod sky;
 
@@ -658,7 +661,7 @@ fn nav_pick(ui: &Ui, app: &mut App, pick: scenario_edit::nav_view::NavPick) {
 
 /// Whether the inspector has a scene pick to show, in [`draw`]'s order: a
 /// picked sky, clouds or sun, a trigger volume, a collision surface, a
-/// navigation pick, a placement. The Outliner draws Properties only then
+/// navigation pick, a placement, a live object. The Outliner draws Properties only then
 /// (`ui/outliner.rs`), so a pick on open sky or the sun shows there too.
 pub fn has_scene_pick(app: &App) -> bool {
     app.pairing.environment.picked.is_some()
@@ -667,6 +670,7 @@ pub fn has_scene_pick(app: &App) -> bool {
         || app.session.selected_nav().is_some()
         || app.session.selected().is_some()
         || app.world_picked().is_some()
+        || crate::play::select::selected_object(app).is_some()
 }
 
 /// Draw the inspector for the selection and apply its edits.
@@ -690,6 +694,9 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
     // A pick in the World: what it is, over its tag's chain
     // (`ui/world_pick.rs`).
     if super::world_pick::inspector_head(ui, app) {
+        return;
+    }
+    if live::section(ui, app) {
         return;
     }
     let location = app.nav_location();

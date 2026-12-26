@@ -385,9 +385,17 @@ export function cloneMaterial(src: THREE.Material): THREE.Material {
   return out;
 }
 
+/** A copy of a material with every step its shader has, a tint's included. */
+export function copyMaterial(src: THREE.Material): THREE.Material {
+  const out = src.clone();
+  for (const p of shaderPatches.get(src) ?? []) addShaderPatch(out, p.key, p.patch);
+  if (envPatched.has(src)) envPatched.add(out);
+  return out;
+}
+
 /** Adds a step to a material's shader compile, after any it has (a tinted
  *  copy keeps its environment tint, and the other way round). */
-function addShaderPatch(mat: THREE.Material, key: string, patch: (shader: THREE.WebGLProgramParametersWithUniforms) => void): void {
+export function addShaderPatch(mat: THREE.Material, key: string, patch: (shader: THREE.WebGLProgramParametersWithUniforms) => void): void {
   const before = shaderPatches.get(mat) ?? [];
   const patches = [...before, { key, patch }];
   shaderPatches.set(mat, patches);

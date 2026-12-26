@@ -2,6 +2,8 @@
 use super::*;
 const SCALE: u32 = 4096;
 const K: usize = 16;
+/// Every version 8 context, then version 9's.
+const CONTEXTS: usize = META + 256 + extras::CONTEXTS;
 
 #[derive(Clone)]
 struct Distribution {
@@ -79,8 +81,8 @@ pub(super) struct Tables {
 impl Default for Tables {
     fn default() -> Self {
         Self {
-            binary: vec![2048; META + 256],
-            ints: vec![Distribution::default(); (META + 256) / 32],
+            binary: vec![2048; CONTEXTS],
+            ints: vec![Distribution::default(); CONTEXTS / 32],
         }
     }
 }
@@ -183,40 +185,56 @@ impl<E: Engine> Symbols for Tape<'_, E> {
 }
 
 const BOTTOM: u32 = 1 << 24;
-pub(super) struct ByteWriter<'a> {
-    out: &'a mut Vec<u8>,
+/// Where a writer is in its stream, besides the bytes it has put out: those
+/// never change, so going back is this and a shorter output.
+#[derive(Clone, Copy)]
+pub(super) struct Coder {
     low: u64,
     range: u32,
     cache: u8,
     pending: usize,
 }
-impl<'a> ByteWriter<'a> {
-    pub(super) fn new(out: &'a mut Vec<u8>) -> Self {
+impl Default for Coder {
+    fn default() -> Self {
         Self {
-            out,
             low: 0,
             range: u32::MAX,
             cache: 0,
             pending: 1,
         }
     }
+}
+pub(super) struct ByteWriter<'a> {
+    out: &'a mut Vec<u8>,
+    at: Coder,
+}
+impl<'a> ByteWriter<'a> {
+    pub(super) fn new(out: &'a mut Vec<u8>) -> Self {
+        Self::resume(out, Coder::default())
+    }
+    pub(super) fn resume(out: &'a mut Vec<u8>, at: Coder) -> Self {
+        Self { out, at }
+    }
+    pub(super) fn pause(self) -> Coder {
+        self.at
+    }
     #[inline]
     fn shift(&mut self) {
-        let l = self.low as u32;
-        let carry = (self.low >> 32) as u8;
+        let l = self.at.low as u32;
+        let carry = (self.at.low >> 32) as u8;
         if l < 0xff00_0000 || carry != 0 {
-            self.out.push(self.cache.wrapping_add(carry));
-            if self.pending > 1 {
+            self.out.push(self.at.cache.wrapping_add(carry));
+            if self.at.pending > 1 {
                 self.out.resize(
-                    self.out.len() + self.pending - 1,
+                    self.out.len() + self.at.pending - 1,
                     0xffu8.wrapping_add(carry),
                 );
             }
-            self.pending = 0;
-            self.cache = (l >> 24) as u8;
+            self.at.pending = 0;
+            self.at.cache = (l >> 24) as u8;
         }
-        self.pending += 1;
-        self.low = u64::from(l << 8);
+        self.at.pending += 1;
+        self.at.low = u64::from(l << 8);
     }
     pub(super) fn finish(mut self) {
         for _ in 0..5 {
@@ -235,11 +253,11 @@ impl Engine for ByteWriter<'_> {
     }
     #[inline]
     fn advance(&mut self, span: Span) {
-        let unit = self.range >> 12;
-        self.low += u64::from(unit * u32::from(span.start));
-        self.range = unit * u32::from(span.freq);
-        while self.range < BOTTOM {
-            self.range <<= 8;
+        let unit = self.at.range >> 12;
+        self.at.low += u64::from(unit * u32::from(span.start));
+        self.at.range = unit * u32::from(span.freq);
+        while self.at.range < BOTTOM {
+            self.at.range <<= 8;
             self.shift();
         }
     }
@@ -261,6 +279,14 @@ impl<'a> ByteReader<'a> {
             code: u32::from_be_bytes(bytes[1..5].try_into().unwrap()),
             bytes: &bytes[5..],
         })
+    }
+    /// What was read so far was there to read.
+    pub(super) fn check(&self) -> Result<()> {
+        if self.valid {
+            Ok(())
+        } else {
+            Err(PackError::Bad("invalid range payload"))
+        }
     }
     pub(super) fn finished(&self) -> Result<()> {
         if self.valid && self.bytes.is_empty() && self.code == 0 {

@@ -6,12 +6,12 @@ import { decodeFilmLifecycle } from "../src/api/film-lifecycle";
 import { filmGame } from "../src/theater/filmGame";
 import { ReplayTimeline } from "../src/state/replay";
 import { Movie } from "../src/api/film-ticks";
-import { decodeFilmFront, decodeFilmIndex, openHostFilm } from "../src/api/host-film";
+import { decodeFilmFront, decodeFilmIndex, openHostFilm, type FilmSeat, type HostFilmSummary } from "../src/api/host-film";
 
 const text = (s: string) => new TextEncoder().encode(s);
 const json = (v: unknown) => text(JSON.stringify(v));
 const start = 32 + (128 << 10);
-const summary = {level: "lockout", game_type: "Slayer", mode: "custom", variant_name: "Doubles", duration_ticks: 63,
+const summary: HostFilmSummary = {level: "lockout", game_type: "Slayer", mode: "custom", variant_name: "Doubles", duration_ticks: 63,
   players: [{seat: 0, name: "Blue", xuid: "0x0000000000000001", team: 1, score: 4, medals: {double_kill: 1}}]};
 const front = {id: "game", image_stamp: "image", runtime_stamp: "runtime", started_ms: 1, map_sha256: "a".repeat(64),
   map_origin: "retail", roster: [], match_start_tick: 130, summary};
@@ -177,7 +177,7 @@ test("Theater can open a standalone film with its lease ID and public roster", (
 });
 
 test("public lifecycle ignores extra private members and rejects invalid seats", () => {
-  const player = {seat: 0, team: 1, kind: "bot", name: "A"};
+  const player: FilmSeat = {seat: 0, team: 1, kind: "bot", name: "A"};
   expect(decodeFilmLifecycle(json([{kind: "join", player: {...player, xuid: "private", bot_params: {skill: 2}}},
     {kind: "host_migration", host_id: "private"}]))).toEqual([{kind: "join", player}, {kind: "host_migration"}]);
   expect(() => decodeFilmLifecycle(json([{kind: "join", player: {...player, seat: 16}}]))).toThrow();

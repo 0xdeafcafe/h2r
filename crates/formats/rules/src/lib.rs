@@ -30,6 +30,7 @@ pub mod types;
 pub mod vehicles;
 pub mod verify;
 pub mod vm;
+pub mod voice;
 pub mod weapons;
 pub mod workbench;
 

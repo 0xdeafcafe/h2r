@@ -377,10 +377,9 @@ pub struct Played {
     pub started: bool,
 }
 
-/// What a mission's play button leaves out: the game's start takes none
-/// of the mission's own settings from Studio.
-pub const MISSION_SETTINGS_NOT_SENT: &str =
-    "The mission's difficulty, skulls, co-op seats, start and end are not sent: the game uses the level's own defaults";
+/// What a mission's play button sends with the level.
+pub const MISSION_SETTINGS_SENT: &str =
+    "It plays on the mission's difficulty, skulls, start and end. Co-op seats count in a lobby, and this game has one player";
 
 impl App {
     /// Mission level `map` is the open document, so its play button asks
@@ -505,17 +504,15 @@ impl App {
     }
 
     /// Play the open campaign from mission `n`: when its level is the open
-    /// document, ask for the editor's own game on it (`started` true);
-    /// else open the level as the Open level picker does, to be played
-    /// once it is open. The mission's difficulty, skulls and seats are not
-    /// sent: the game's start takes none of them from Studio, so the
-    /// page's button says Open level or Start level with defaults
-    /// ([`MISSION_SETTINGS_NOT_SENT`]).
+    /// document, ask for the editor's own game on it with the mission's
+    /// settings as the page has them, saved or not (`started` true); else
+    /// open the level as the Open level picker does, to be played once it
+    /// is open. The page's button says which: Open level or Start mission.
     pub fn campaign_play(&mut self, n: usize) -> Result<Played, String> {
         use super::super::level_catalog::{OpenWith, What};
         let mission = self.game_setup.campaign.missions.get(n).cloned().ok_or_else(|| format!("no mission {n}"))?;
         if self.campaign_mission_open(&mission.map) {
-            let req = crate::play::pair::Request::StartOwn;
+            let req = crate::play::pair::Request::StartMission(Box::new(mission.clone()));
             let (Some(_), Some(link)) = (self.pairing.published.as_ref(), self.pairing.link.as_deref()) else {
                 return Err("the game starts from the editor window or h2studio --serve: this editor has neither".into());
             };

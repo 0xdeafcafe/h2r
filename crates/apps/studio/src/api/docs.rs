@@ -226,11 +226,11 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::DOC_SAVE => match p.opt_str("doc")? {
             Some("rules") => super::game_script::save_item(app, p),
             None if app.front_doc() == Some(Doc::Rules) => super::game_script::save_item(app, p),
-            _ => save(app, map_for_tags(doc_kind(app, p)?)),
+            _ => save(app, map_for_tags(doc_kind(app, p)?), p.bool("replace_map_variants")?),
         },
         m::DOC_SAVE_AS => {
             let t = map_for_tags(doc_kind(app, p)?);
-            save_as(app, t, PathBuf::from(p.str("path")?))
+            save_as(app, t, PathBuf::from(p.str("path")?), p.bool("replace_map_variants")?)
         }
         m::DOC_DIFF => diff(app, map_for_tags(doc_kind(app, p)?)),
         m::DOC_UNDO | m::DOC_REDO => {
@@ -406,7 +406,17 @@ fn need_open(app: &App, t: ToolKind) -> Result<(), RpcError> {
     }
 }
 
-fn save(app: &mut App, t: ToolKind) -> Reply {
+/// Refuses a playlist save at `path` that would replace map variants which
+/// were not read (`app::playlist_table`), naming them.
+fn keeps_map_variants(app: &App, path: &Path) -> Result<(), RpcError> {
+    let Some(why) = app.playlist_table_over(path) else { return Ok(()) };
+    let mut e = err(code::REFUSED, format!("{why}. Pass \"replace_map_variants\": true to save over them"));
+    e.data = Some(json!({"why": "map_variants_mismatch", "path": path.display().to_string()}));
+    Err(e)
+}
+
+/// `replace`: a playlist save may replace map variants that were not read.
+fn save(app: &mut App, t: ToolKind, replace: bool) -> Reply {
     need_open(app, t)?;
     match t {
         // A browsed map's edits with no map open: Save files them alone,
@@ -439,6 +449,9 @@ fn save(app: &mut App, t: ToolKind) -> Reply {
         }
         ToolKind::Playlists => {
             let target = super::packages::save_target(app, None)?;
+            if !replace && let Some(path) = app.playlist_item_over(&target) {
+                keeps_map_variants(app, &path)?;
+            }
             let path = app.save_playlist_item(&target).map_err(super::packages::refuse)?;
             Ok(json!({"saved": true, "edit_target": target, "package": target, "path": path, "log": [format!("saved {}", path.display())]}))
         }
@@ -455,7 +468,7 @@ fn save(app: &mut App, t: ToolKind) -> Reply {
     }
 }
 
-fn save_as(app: &mut App, t: ToolKind, path: PathBuf) -> Reply {
+fn save_as(app: &mut App, t: ToolKind, path: PathBuf, replace: bool) -> Reply {
     need_open(app, t)?;
     let action = match t {
         ToolKind::Hud => {
@@ -476,7 +489,12 @@ fn save_as(app: &mut App, t: ToolKind, path: PathBuf) -> Reply {
             }
             Action::SaveMapAs(path.clone())
         }
-        ToolKind::Playlists => Action::ExportPlaylist(path.clone()),
+        ToolKind::Playlists => {
+            if !replace {
+                keeps_map_variants(app, &path)?;
+            }
+            Action::ExportPlaylist(path.clone())
+        }
         ToolKind::UiScreens => {
             return Err(err(
                 code::REFUSED,
@@ -490,7 +508,7 @@ fn save_as(app: &mut App, t: ToolKind, path: PathBuf) -> Reply {
         std::fs::create_dir_all(dir)
             .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
     }
-    let log = run(app, action, false)?;
+    let log = app.with_playlist_table_agreed(replace, |app| run(app, action, false))?;
     let bytes = std::fs::metadata(&path).map(|m| m.len()).ok();
     Ok(json!({ "saved": true, "path": path.display().to_string(), "bytes": bytes, "log": log }))
 }

@@ -512,6 +512,9 @@ pub enum Choice {
     RenameVariant(String, String),
     /// Copy the saved map variant of this file stem under the typed name.
     DuplicateVariant(String, String),
+    /// **Upload to Xbox Live** on a variant's dialog: publish this file
+    /// stem in the signed-in player's list.
+    UploadVariant(String),
     /// **Delete** on a variant's dialog: ask, then remove this file stem.
     DeleteVariant(String),
     /// The Game types dialog's Done: give the aimed or held item spawner

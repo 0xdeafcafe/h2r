@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use editor_core::{MapSource, UndoStack, variant_sources};
+use live_proto::hopper::map_variants::{Table, read_beside, write_beside};
 use live_proto::hopper::{HopperFile, INFLATED_SIZE, MAX_FILE};
 use variants::GameVariant;
 use variants::save::SaveStore;
 
 use crate::catalog::Catalog;
 use crate::choices::Choices;
+use crate::map_variants::{self, MapVariantChoice};
 use crate::model::{self, EditHopper};
 
 /// What reading, editing or writing a hopper file can fail with.
@@ -26,6 +28,20 @@ pub enum Error {
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Why the map variants beside the playlist file at `path` are not that
+/// file's, if they are not: opening it leaves them out, and a save there
+/// replaces them. None with nothing beside it.
+pub fn unread_map_variants(path: &Path) -> Option<String> {
+    // With no file they are for one that is gone.
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let table = match read_beside(path, &bytes) {
+        Ok(table) => table,
+        Err(why) => return Some(why),
+    };
+    let (file, _) = read_file(&bytes).ok()?;
+    map_variants::give(&mut model::load(&file), &table).err()
+}
 
 /// How the file was stored, so a save writes it back the same way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,12 +113,13 @@ impl State {
         }
     }
 
-    /// Takes `from`'s entry keys ([`EditHopper`] records, position for
-    /// position), for the image `from` was just written to.
+    /// Takes `from`'s entry keys and map variants ([`EditHopper`] records,
+    /// position for position), for the image `from` was just written to.
     fn keep_keys(&mut self, from: &[EditHopper]) {
         for (h, old) in self.hoppers.iter_mut().zip(from) {
             for (r, o) in h.records.iter_mut().zip(&old.records) {
                 r.key = o.key;
+                r.map_variant = o.map_variant;
             }
         }
         self.baseline = Arc::new(self.hoppers.clone());
@@ -143,6 +160,8 @@ pub struct EditView<'a> {
     pub catalog: Option<&'a Catalog>,
     /// The variant picker's choices, once read.
     pub choices: Option<&'a Choices>,
+    /// The Forge map variants there are, of every map.
+    pub map_variants: &'a [MapVariantChoice],
 }
 
 /// The playlist editor.
@@ -150,6 +169,7 @@ pub struct HopperSession {
     doc: Option<Doc>,
     catalog: CatalogState,
     variants: Option<VariantSources>,
+    map_variants: Vec<MapVariantChoice>,
     /// The runtime data root (`--data`); `None` is the default one.
     data_root: Option<PathBuf>,
 }
@@ -166,6 +186,7 @@ impl HopperSession {
             doc: None,
             catalog: CatalogState::None,
             variants: None,
+            map_variants: Vec::new(),
             data_root: None,
         }
     }
@@ -194,6 +215,16 @@ impl HopperSession {
     /// What the variant picker offers, once read.
     pub fn variant_choices(&self) -> Option<&Choices> {
         self.variants.as_ref().map(|v| &v.choices)
+    }
+
+    /// Sets the Forge map variants an entry can be given.
+    pub fn set_map_variants(&mut self, choices: Vec<MapVariantChoice>) {
+        self.map_variants = choices;
+    }
+
+    /// The Forge map variants an entry can be given, of every map.
+    pub fn map_variants(&self) -> &[MapVariantChoice] {
+        &self.map_variants
     }
 
     /// Re-reads the saved variants.
@@ -275,11 +306,25 @@ impl HopperSession {
         Ok(())
     }
 
-    /// Opens the file at `path`; returns the form it was in.
-    pub fn open_path(&mut self, path: &Path) -> Result<Format> {
+    /// Opens the file at `path` with the map variants saved beside it;
+    /// returns the form it was in, and why those map variants were left out
+    /// when they do not go with the file.
+    pub fn open_path(&mut self, path: &Path) -> Result<(Format, Option<String>)> {
         let bytes = std::fs::read(path)?;
         self.open_bytes(&bytes, Some(path.to_owned()))?;
-        Ok(self.format().expect("just opened"))
+        let left_out = read_beside(path, &bytes)
+            .and_then(|table| self.adopt_map_variants(&table))
+            .err();
+        Ok((self.format().expect("just opened"), left_out))
+    }
+
+    /// The file just opened with `table`'s map variants on its entries, as
+    /// it was saved.
+    fn adopt_map_variants(&mut self, table: &Table) -> Result<(), String> {
+        let state = &mut self.doc.as_mut().expect("just opened").state;
+        map_variants::give(&mut state.hoppers, table)?;
+        state.baseline = Arc::new(state.hoppers.clone());
+        Ok(())
     }
 
     /// Starts from a blank image (every hopper empty), saved as an
@@ -366,6 +411,7 @@ impl HopperSession {
                 _ => None,
             },
             choices: self.variants.as_ref().map(|v| &v.choices),
+            map_variants: &self.map_variants,
         };
         let (out, key) = f(&mut doc.state.hoppers, &view);
         doc.undo.track(before, &doc.state, key);
@@ -379,12 +425,15 @@ impl HopperSession {
         }
     }
 
-    /// Validation errors of the changed hoppers.
+    /// Validation errors of the changed hoppers, and of the entries' map
+    /// variants.
     pub fn errors(&self) -> Vec<String> {
-        self.doc
-            .as_ref()
-            .map(|d| model::errors(&d.state.baseline, &d.state.hoppers))
-            .unwrap_or_default()
+        let Some(d) = &self.doc else {
+            return Vec::new();
+        };
+        let mut errs = model::errors(&d.state.baseline, &d.state.hoppers);
+        errs.extend(map_variants::conflicts(&d.state.base, &d.state.hoppers));
+        errs
     }
 
     /// The edited image, or why it cannot be written.
@@ -404,8 +453,16 @@ impl HopperSession {
         let file = self.build()?;
         let bytes = write_file(&file, self.format().expect("built"))?;
         std::fs::write(path, &bytes)?;
+        self.save_map_variants(path, &bytes)?;
         self.mark_saved(path, file);
         Ok(bytes.len())
+    }
+
+    /// Keeps the entries' map variants beside the hopper file just written
+    /// at `path` with the bytes `file` (`live_proto::hopper::map_variants`).
+    pub fn save_map_variants(&self, path: &Path, file: &[u8]) -> Result<()> {
+        let table = self.hoppers().map(map_variants::table).unwrap_or_default();
+        Ok(write_beside(path, file, &table)?)
     }
 
     /// Record a successfully persisted image without writing it again.

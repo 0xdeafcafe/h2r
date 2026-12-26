@@ -31,6 +31,11 @@ retail ones (`live_proto::skulls::OURS`). The web's name table has them.
 
 Each is found on any difficulty (the description says so).
 
+A package's skull set can move the flight speed, the gravity, the safe
+landing and its harm, and the grenade count (`skulls_custom::Dials`,
+[skull sets](skulls.md#skull-sets)). The values on this page are the
+defaults.
+
 ### How each works
 
 All but Low Gravity act on the **local players' units** (players with a
@@ -225,6 +230,10 @@ ours is placed or applied; retail's skulls are untouched either way.
 ## Not verified
 
 Only a game run shows these.
+
+- A skull set: the Skull Set row and its picker fit the page, the picked
+  set's skulls are on in the mission, and a moved dial is felt (gravity,
+  a landing, the grenade count).
 
 - The campaign flow with a named profile: a pickup is kept (`[profiles."<profile>".skulls]`
   in `settings.toml`), the next campaign start turns the kept skulls on

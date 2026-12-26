@@ -43,6 +43,7 @@ jobs:
         with:
           shared-key: xbox
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       # The link line of ship/platform/xbox/build.sh, on a Windows host: the
       # static CRT (an Xbox has no desktop vcruntime140.dll), the app
       # container, and the delay-loaded opengl32 and gdi32 that wgpu's

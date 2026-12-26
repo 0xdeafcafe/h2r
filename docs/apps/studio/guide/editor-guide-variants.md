@@ -327,6 +327,11 @@ the preset list, with **Open a disc or scenario...**.
    ![The second entry's Map list open over the table: Ascension, Beaver Creek, Burial Mounds, Coagulation, Colossus, Ivory Tower, Foundation, Headlong](../../../images/editor/hopper-map-picker.png)
    
    *An entry's **Map** list, open.*
+   When there is a Forge map variant of that map (in a package that is on,
+   saved in the game or fetched from Live), a second list under the map
+   picks it, or **No map variant** for the map as it is. Publish the
+   variant on Live first: the server refuses a playlist that names one it
+   does not list.
 4. Reorder entries with the arrows, copy one, or remove one. A playlist
    has between 1 and 100 entries.
 5. Click **Save** (Cmd+S) in the document header to write a playlist

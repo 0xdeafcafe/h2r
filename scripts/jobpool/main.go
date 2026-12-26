@@ -96,6 +96,11 @@ func status() error {
 	return nil
 }
 
+// How long a queued command outlasts a missing or late heartbeat. The service
+// writes one every 2 seconds, but `ps` and the disk can hold a tick up for much
+// longer while builds fill the machine, and launchd restarts a dead service.
+var patience = time.Minute
+
 // Register before exec. The PID survives taskpolicy, cargo-after and Cargo,
 // so a signal or a failed exec releases the whole reservation on the next tick.
 func register(s snapshot, limit int) (string, error) {
@@ -114,12 +119,18 @@ func register(s snapshot, limit int) (string, error) {
 	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
+	seen := time.Now()
 	for {
 		<-ticker.C
 		if _, err := os.Stat(filepath.Join(path, "grant")); err == nil {
 			return fifo, nil
 		}
-		if current, err := readStatus(); err != nil || current.Queue != s.Queue {
+		if current, err := readStatus(); err == nil {
+			if current.Queue != s.Queue {
+				return "", errors.New("the queue moved while waiting")
+			}
+			seen = time.Now()
+		} else if time.Since(seen) > patience {
 			return "", errors.New("service stopped while waiting")
 		}
 		if _, err := os.Stat(path); err != nil {
@@ -209,7 +220,9 @@ func launch(args []string, worker bool) error {
 	if worker {
 		os.Setenv("RAYON_NUM_THREADS", "1")
 	}
-	if !inherited {
+	// A build the owner is waiting on keeps its place in the queue and runs at
+	// normal priority: at utility QoS any other build on the Mac starves it.
+	if !inherited && os.Getenv("H2_BUILD_PRIORITY") != "normal" {
 		// Sandboxes may deny setpriority even for our own PID. The macOS QoS
 		// ceiling applies to descendants too, including the compiler behind kache.
 		if err := syscall.Setpriority(syscall.PRIO_PROCESS, 0, 10); err != nil && runtime.GOOS != "darwin" {
@@ -278,8 +291,17 @@ func install() error {
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
 	exec.Command("launchctl", "bootout", domain+"/"+label).Run()
 	os.Remove(filepath.Join(dir(), "adaptive.json"))
-	if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
-		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+	// bootout returns before the old service is gone, and bootstrap fails until
+	// it is.
+	for try := 0; ; try++ {
+		out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput()
+		if err == nil {
+			break
+		}
+		if try == 20 {
+			return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	for range 20 {
 		if _, err := readStatus(); err == nil {

@@ -49,7 +49,7 @@ fn relaunch(app: &App) -> bool {
     app.pairing.requests.iter().any(|r| {
         matches!(
             r,
-            Request::StartAtRest | Request::StartOwn | Request::StartOwnForge | Request::StartWalkthrough | Request::StartOwnVariant(_)
+            Request::StartAtRest | Request::StartOwn | Request::StartOwnForge | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnVariant(_)
         )
     })
 }

@@ -1,6 +1,6 @@
 # Game setup in Studio: skulls, campaigns, game types and presets, Firefight and Siege
 
-Status: Partly built. Studio edits and saves all four; the game does not yet read a skull set, honour a campaign's per-mission settings or list a campaign saved in a package.
+Status: Built, tests only for what the game does with a saved skull set and campaign. Studio edits and saves all four; the game plays a package's skull set ([skulls.md](../../extensions/game/skulls.md#skull-sets)) and lists and plays its campaign ([game-campaigns.md](game-campaigns.md#what-a-missions-settings-do)). "Not verified" lists what only a run shows.
 Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `MapMode` and the modes' availability), `app/game_setup/game_content.rs`, `game_type.rs` and `presets.rs` (Game content, the game type page and its Presets lens), `ui/game_content.rs` (Game content), `ui/game_presets.rs` (the Presets lens), `ui/game_setup.rs` (Skulls, Campaigns, the Map setup lens and the map editors), `ui/game_script.rs` (the game type page and the script editor), `app/commands/catalogue.rs` (the Content rows and command bar rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `headless/game_type_shots.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
@@ -138,6 +138,10 @@ gravity_scale = 0.3
 | `fall_damage` | `fall_safe` | 1 to 10 | 3 |
 | `fall_damage` | `fall_damage_per_speed` | 0.05 to 2 | 0.3 |
 | `unlimited_grenades` | `grenade_cap` | 1 to 8, whole | 4 |
+
+A player picks one in the game on the Skulls page
+([skulls.md](../../extensions/game/skulls.md#skull-sets)). The dials act
+in a campaign on one console; co-op keeps the defaults.
 
 #### Where a set or a campaign saves
 
@@ -539,12 +543,11 @@ the ground build read a Studio variant the same way as one made in Forge.
 
 - A preset's exported `.h2variant` has been checked by `game_type.preset.*` tests and the library's own, not played through Custom Games or a playlist from a Studio-made file.
 
-- The game does not read a skull set: neither its `on` list nor its
-  dials.
-- The game's picker reads `<data>/campaigns/`, not a package's `data`
-  items, and it ignores the per-mission fields. **Start level with
-  defaults** sends none of the mission's difficulty, skulls or seats to
-  the game.
+- A saved skull set and campaign have not been played in the game: the
+  picker, the settings and the dials are covered by tests on invented
+  packages.
+- **Start mission** has not been run against a live game: tests cover the
+  request, the file, the command and the settings the level boot keeps.
 - Crates are placed at the camera's focus. The viewport has no
   click-to-place for them, and no gizmo for them.
 - A Firefight or Siege variant made here has not yet been played through

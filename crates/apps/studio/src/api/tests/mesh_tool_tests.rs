@@ -75,6 +75,55 @@ fn a_key_is_one_undo_step_and_the_redo_panel_applies_it_again() {
     assert_eq!(view.op, GizmoOp::Translate);
 }
 
+/// The Geometry tool's Lasso: a drag round the floor takes its faces, one
+/// that crosses a corner takes none, and Escape drops the stroke.
+#[test]
+fn a_lasso_drawn_on_the_picture_selects_what_it_holds() {
+    use crate::app::bsp_edit::BspAction;
+    use crate::app::bsp_surgery::SurgeryAction;
+    use crate::app::bsp_whole::SelectTool;
+    let t = Temp::new("mesh-tool-lasso");
+    let (_api, mut app, _) = textured(&t);
+    let target = app.modeling.session.active.unwrap();
+    // Straight down on the floor's middle.
+    let camera = scenario_edit::geometry::Camera {
+        target: [2.0, 2.0, 0.0],
+        yaw: 0.0,
+        pitch: -1.5,
+        distance: 20.0,
+        fov_y: 0.5,
+        exact: None,
+        ortho: None,
+    };
+    let mut view = ViewportView::new();
+    key(&mut app, &mut view, ToolKey::Face);
+    app.dispatch(Action::Bsp(BspAction::Surgery(SurgeryAction::Drag(SelectTool::Lasso))));
+    let stroke = |app: &mut App, view: &mut ViewportView, points: &[[f32; 2]], end: Press| {
+        let mut actions = Vec::new();
+        for (i, uv) in points.iter().enumerate() {
+            let press = match i {
+                0 => Press { pressed: true, ..Press::default() },
+                i if i + 1 == points.len() => end,
+                _ => Press::default(),
+            };
+            let pointer = Pointer::at(camera, *uv, 1.0);
+            view.tool_input(app, GizmoSurface::Picture, &pointer, press, &Default::default(), &mut actions);
+        }
+        let sent = !actions.is_empty();
+        actions.into_iter().for_each(|a| app.dispatch(a));
+        (sent, app.modeling.session.mesh(target).unwrap().selection().faces().count())
+    };
+    let released = Press { released: true, ..Press::default() };
+    // Round everything, back to where it began.
+    let round = [[0.02, 0.02], [0.98, 0.02], [0.98, 0.98], [0.02, 0.98], [0.02, 0.021]];
+    assert_eq!(stroke(&mut app, &mut view, &round, released), (true, 2));
+    // A sliver over the middle holds no whole face.
+    let sliver = [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]];
+    assert_eq!(stroke(&mut app, &mut view, &sliver, released), (true, 0));
+    let escape = Press { cancel: true, ..Press::default() };
+    assert_eq!(stroke(&mut app, &mut view, &round, escape), (false, 0));
+}
+
 #[test]
 fn the_pointer_selects_the_open_mesh_on_the_viewport_and_the_picture() {
     for surface in [GizmoSurface::Viewport, GizmoSurface::Picture] {

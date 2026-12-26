@@ -128,6 +128,9 @@ pub struct View {
     kits: BTreeMap<u32, u32>,
     /// Kit packages listed under their original map instead of beside it.
     hidden: BTreeSet<u32>,
+    /// The map rows whose variants are not known yet: their map is being
+    /// hashed ([`crate::map_variant::installed`]).
+    reading: BTreeSet<u32>,
 }
 
 impl View {
@@ -194,6 +197,20 @@ impl View {
     /// Whether the picker has anything to say: it was analysed for a lobby.
     pub fn is_empty(&self) -> bool {
         self.support.is_empty()
+    }
+
+    /// Whether some map's variants are not known yet.
+    pub fn is_reading(&self) -> bool {
+        !self.reading.is_empty()
+    }
+
+    /// The variants of these maps are not known yet.
+    fn while_reading(mut self, maps: impl IntoIterator<Item = u32>) -> Self {
+        for map in maps {
+            self.reading.insert(map);
+            self.reading.extend(self.kits.get(&map));
+        }
+        self
     }
 
     /// The list id Change Map puts on `map`'s row: its kit package's in a
@@ -269,7 +286,11 @@ impl View {
             mode_line(FIREFIGHT_TAG, own.firefight, &givers(&|s| s.firefight)),
             mode_line(SIEGE_TAG, own.siege, &givers(&|s| s.siege)),
         ];
-        pane(lacks(self.support(id), self.played), modes.into_iter().flatten().collect())
+        let said = pane(lacks(self.support(id), self.played), modes.into_iter().flatten().collect());
+        if !self.reading.contains(&id) {
+            return said;
+        }
+        Some(said.into_iter().chain([READING.to_owned()]).collect::<Vec<_>>().join("\n"))
     }
 
     /// Why the lobby cannot play on the row `id`.
@@ -309,9 +330,10 @@ fn siege_in_game(map: &Map) -> bool {
 
 /// The usable saved variants of `map` under `data`, each with its AI
 /// ground and, as far as this machine can tell, Siege's objectives on the
-/// map with its edits.
-fn variants_in_game(data: &std::path::Path, map: &Map) -> Vec<Variant> {
-    crate::lobby_mode::usable_variants(data, map)
+/// map with its edits. `None` while the map is being hashed.
+fn variants_in_game(data: &std::path::Path, map: &Map) -> Option<Vec<Variant>> {
+    let usable = crate::lobby_mode::usable_variants(data, map)?;
+    let variants = usable
         .into_iter()
         .map(|v| {
             #[cfg(feature = "rules")]
@@ -321,19 +343,31 @@ fn variants_in_game(data: &std::path::Path, map: &Map) -> Vec<Variant> {
             let siege = false;
             Variant { file: v.file, name: v.name, support: Support { firefight: v.ground, siege } }
         })
-        .collect()
+        .collect();
+    Some(variants)
 }
 
 /// [`analyse`] over the game's data: Siege's objectives as told off the game
 /// thread (`rules_gate::siege`; a map not told yet is not Siege for this
-/// open), the variants from the saved map variants under `data`.
+/// open), the variants from the saved map variants under `data` (those of a
+/// map still being hashed are in the next open, and its pane says so).
 pub fn in_game(cat: &Catalogue, played: Played, wave: Option<[u8; 8]>, data: &std::path::Path) -> View {
-    analyse(cat, played, wave, &siege_in_game, &|m| variants_in_game(data, m))
+    let reading = std::cell::RefCell::new(Vec::new());
+    let view = analyse(cat, played, wave, &siege_in_game, &|m| {
+        variants_in_game(data, m).unwrap_or_else(|| {
+            reading.borrow_mut().push(m.id);
+            Vec::new()
+        })
+    });
+    view.while_reading(reading.into_inner())
 }
 
 /// A mode's name in the pane's list.
 pub const FIREFIGHT_TAG: &str = "Firefight";
 pub const SIEGE_TAG: &str = "Siege";
+
+/// What the pane says of a map whose variants are not known yet.
+pub const READING: &str = "Checking its map variants. Open this list again to see them.";
 
 /// The heading of the pane's list of modes.
 pub const SUPPORTS: &str = "Supports";

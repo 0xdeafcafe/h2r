@@ -70,14 +70,18 @@ when the session admits the viewer. [Session links](../live-custom-games.md#join
 Custom maps (docs/formats/content/maps.md §5). A session's advertisement and a game
 may carry a `map_id`, the map package played; `map` is then its base map.
 The app looks each game's `map_id` up once per page load
-(`GET /v1/maps/{id}`, `src/state/maps.ts`).
+(`src/state/maps.ts`): `GET /v1/maps/{id}`, then for an id no package has
+`GET /v1/map-variants/by-map/{id}`, the Forge map variant that builds it.
 
 Games
-are titled by the package name, else the base map's; stats and filters
+are titled by the package's or the map variant's name, else the base
+map's; stats and filters
 group by `map_id ?? map`, so a modded level is its own row ("<Base>
-(modded)" until its name is known). The picture is the package's image
-(`/v1/maps/{id}/image`, only when the summary has `image`), then the base
-map's art. A package that says its geometry changed gets "geometry
+(modded)" until its name is known, and for a map variant that was
+deleted). A game's page names the maker and the base map, and links a map
+variant to its page. The picture is the package's image
+(`/v1/maps/{id}/image`, only when the summary has `image`) or the map
+variant's preview, then the base map's art. A package that says its geometry changed gets "geometry
 changed, no 3D view" instead of the base map's 3D view.
 
 Admins pin
@@ -88,8 +92,8 @@ block, reports, and the per-account upload switch (`src/admin/content.ts`,
 a `content.moderate` token). A signed-in player can report a package from
 its game's page. The mock (`mock/content.ts`) serves three invented
 packages (one with a picture, one with changed geometry, one blocked) and
-puts about a third of its sessions and multiplayer games on them or on an
-id it doesn't know; `H2_MOCK_CUSTOM_MAPS=0` turns that off.
+puts about a third of its sessions and multiplayer games on them, on a
+Forge map variant or on an id it doesn't know; `H2_MOCK_CUSTOM_MAPS=0` turns that off.
 
 ### Mods
 
@@ -120,6 +124,22 @@ and approve or remove it. Installation runs in the game.
 The mock serves
 invented pack metadata and member artwork.
 [Admin screenshot review](../live-server/admin/live-admin-moderation.md#screenshot-review)
+
+### Forge map variants
+
+| Page | Shows |
+|---|---|
+| `/games/halo2/map-variants` | every map's listed variants, newest first |
+| `/games/halo2/maps/:map` | one map's variants (`GET /v1/map-variants?map=`) |
+| `/games/halo2/map-variants/:id` | a variant: its picture, map, author, date, description, what it adds and edits by kind, **Download**, and **Delete** for its author |
+
+The Mods tab links to the first. Download puts the variant in the
+signed-in account's list (`PUT /v1/map-variants/{id}/saved`), which the
+game fetches at its next sign-in; on one the account has, the page offers
+to take it out. Beside the lists, **Your Unlisted Variants** links to the
+ones the signed-in account's lobbies put on Live, to delete them. The pages are `web/src/stats/MapVariants.tsx`, the pure
+half `web/src/lib/mapVariants.ts`, the mock `web/mock/mapVariants.ts`, and
+the routes [live-api-rules.md, "Map variants"](../live-server/api/live-api-rules.md#map-variants).
 
 ### Game types
 

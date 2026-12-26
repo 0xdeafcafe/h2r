@@ -1,6 +1,6 @@
 //! Objects in motion on the host (docs/formats/rules/rules-world-api.md,
-//! "Objects"): `o.position` and `o.velocity`, `teleport`, and the steps of
-//! a mover.
+//! "Objects"): `o.position` and `o.velocity`, `teleport`, `push`, and the
+//! steps of a mover.
 //!
 //! A script's coordinates are 16.16 world units; the object datum's are
 //! `f32` world units ([`to_fixed`], [`from_fixed`]). A read ([`read`]) is
@@ -14,24 +14,46 @@
 //! game each tick's step through `Game::step_object`; the host makes it as
 //! a put at the next tick boundary, like a `teleport`.
 //!
+//! A push ([`push`]) adds to the velocity the object's physics body has
+//! (`OBJECT_ROOT_VELOCITY`) and gives it the sum through the engine's own
+//! impulse (`0xb77d0`), as the vehicle solver's pull does: the setter alone
+//! (`OBJECT_SET_VELOCITY`) changes the object's copy, which the body's next
+//! pose overwrites.
+//!
 //! **Not built**, for the research the page names. Whether
 //! `OBJECT_SET_TRANSFORM` marks the position flag for a host-moved object
 //! (R2) and whether a host-made or host-moved object of each group has an
 //! entity (R3) decide whether a client sees the move at all; the put
 //! passes `notify` as the engine's own callers do, and the velocity a step
-//! carries is not pushed (`OBJECT_SET_VELOCITY` needs two vectors in guest
-//! memory, and what marks the entity is part of R2). How a client's own
-//! predicted biped takes a host-set position (R9) is why a player's unit is
-//! not moved: the checker refuses `teleport` and `move_to` of a player.
+//! carries is not pushed (what marks the entity is part of R2). How a
+//! client's own predicted biped takes a host-set position or velocity (R9)
+//! is why a player's unit is not moved: the checker refuses `teleport`,
+//! `move_to` and `push` of a player, and a push of a player's unit is a
+//! refused call.
 
 use ::rules::caps::id;
 use ::rules::vm::{Arg, Call as VmCall};
 use guest_layout::entry::{Cx, GuestCall};
 use guest_layout::view::objects;
 use guest_layout::{DatumHandle, GuestMemory, points};
-use guest_layout::object::{Object, ObjectHeader, header::DELETE};
+use guest_layout::object::{Object, ObjectHeader, ObjectType, header::DELETE};
 
-pub const GUEST_CALLS: &[u32] = &[points::OBJECT_SET_TRANSFORM.base];
+pub const GUEST_CALLS: &[u32] = &[
+    points::OBJECT_SET_TRANSFORM.base,
+    points::OBJECT_ROOT_VELOCITY.base,
+    points::ITEM_DROP_RESET.base,
+    IMPULSE,
+];
+
+/// The engine's impulse (`esi` object, `eax` angular or null; stack: linear;
+/// `ret 4`): the object's velocity and its physics body's set, and the
+/// object woken (`sim_objects::vehicle_leaves::impulse`).
+const IMPULSE: u32 = 0x000b_77d0;
+
+/// An item's flags in its body, and the bit of one at rest on a surface
+/// (`sim_objects::item`), which holds it there until the drop reset clears it.
+const ITEM_FLAGS: u32 = 0x12c;
+const RESTING: u8 = 1 << 5;
 
 /// How far up an attachment chain a read looks for the root.
 const MAX_DEPTH: usize = 8;
@@ -46,7 +68,7 @@ pub fn from_fixed(v: i32) -> f32 {
 
 /// The body of the root ancestor of the object `handle` names: the object's
 /// own when it has no parent.
-fn root(m: &dyn GuestMemory, handle: DatumHandle) -> Option<(DatumHandle, objects::Body)> {
+pub(super) fn root(m: &dyn GuestMemory, handle: DatumHandle) -> Option<(DatumHandle, objects::Body)> {
     let mut at = handle;
     for _ in 0..MAX_DEPTH {
         let (_, body) = objects::get(m, at).ok()??;
@@ -181,6 +203,79 @@ pub async fn put(cx: &Cx, place: Place) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// One object pushed: what is added to its velocity, in 16.16 world units
+/// a second.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Push {
+    pub object: u32,
+    pub by: [i32; 3],
+}
+
+/// What a `push` call asks: `None` for a call through `none`, which does
+/// nothing.
+pub fn plan_push(call: &VmCall) -> Option<Push> {
+    match call.args[..] {
+        [Arg::Object(Some(object)), Arg::Fixed(x), Arg::Fixed(y), Arg::Fixed(z)] if call.entry.id == id::PUSH => {
+            Some(Push { object, by: [x, y, z] })
+        }
+        _ => None,
+    }
+}
+
+/// Whether the object can be pushed, and whether it is an item at rest,
+/// which is let go first.
+fn pushable(m: &dyn GuestMemory, object: u32) -> anyhow::Result<bool> {
+    let live = DatumHandle::from_raw(object).and_then(|h| objects::get(m, h).ok()?);
+    let Some((kind, body)) = live else {
+        anyhow::bail!("object {object:#010x} is not in the world");
+    };
+    let item = match ObjectType::from_u8(kind) {
+        Some(ObjectType::Weapon | ObjectType::Equipment | ObjectType::Garbage) => true,
+        Some(
+            ObjectType::Biped
+            | ObjectType::Vehicle
+            | ObjectType::Projectile
+            | ObjectType::Crate
+            | ObjectType::Creature,
+        ) => false,
+        Some(still) => anyhow::bail!("object {object:#010x} is a {still:?}, which a velocity does not move"),
+        None => anyhow::bail!("object {object:#010x} is of no known type ({kind})"),
+    };
+    anyhow::ensure!(
+        body.parent(m).map_err(guest)?.is_none(),
+        "object {object:#010x} is carried by or attached to another, which would have to be pushed"
+    );
+    if let Some(player) = super::zones::player_of(m, object) {
+        anyhow::bail!(
+            "object {object:#010x} is player {player}'s unit, and how their own machine takes a velocity the host sets is not researched (R9)"
+        );
+    }
+    Ok(item && m.u8(body.addr.wrapping_add(ITEM_FLAGS)).map_err(guest)? & RESTING != 0)
+}
+
+/// Adds the push to the object's velocity. One past the bound, or of an
+/// object a velocity does not move, is the error.
+pub async fn push(cx: &Cx, push: Push) -> anyhow::Result<()> {
+    let Push { object, by } = push;
+    let resting = cx.read(|m| pushable(m, object))?;
+    ::rules::caps::pushed([0; 3], by).map_err(anyhow::Error::msg)?;
+    // The three words under the entry's stack hold the vector: the callee
+    // writes the velocity there, and the sum rides there under the
+    // impulse's one word.
+    let vector = cx.entry().esp.wrapping_sub(12);
+    cx.call(GuestCall::new(points::OBJECT_ROOT_VELOCITY.base).eax(object).ecx(vector).args([0]).reserve(12))
+        .await
+        .map_err(guest)?;
+    let now = cx.read(|m| m.vec3(vector)).map_err(guest)?;
+    let velocity = ::rules::caps::pushed(now.map(to_fixed), by).map_err(anyhow::Error::msg)?;
+    if resting {
+        cx.call(GuestCall::new(points::ITEM_DROP_RESET.base).ecx(object)).await.map_err(guest)?;
+    }
+    let [x, y, z] = velocity.map(|v| from_fixed(v).to_bits());
+    cx.call(GuestCall::new(IMPULSE).esi(object).eax(0).args([vector, x, y, z])).await.map_err(guest)?;
+    Ok(())
+}
+
 fn guest(e: impl Into<guest_layout::entry::EntryError>) -> anyhow::Error {
     anyhow::anyhow!("{}", e.into())
 }
@@ -279,6 +374,86 @@ mod tests {
         );
         assert_eq!(plan(&none), None);
         assert_eq!(plan(&call(id::STOP, vec![Arg::Object(Some(7))])), None);
+    }
+
+    /// One push of an object of `kind` at the velocity `now`, with whether
+    /// it is an item at rest. What came of it and the calls made.
+    fn pushed(kind: ObjectType, resting: bool, now: [f32; 3], by: [i32; 3]) -> (bool, Vec<GuestCall>) {
+        use guest_layout::entry::{EntryFuture, Regs, Ret, testing};
+        const STACK: u32 = 0x800100;
+        let (mut m, [a, _]) = world();
+        let array = objects::array(&m).unwrap().unwrap();
+        let header = array.get(&m, DatumHandle::from_raw(a).unwrap()).unwrap().unwrap();
+        header.set_kind(&mut m, kind as u8).unwrap();
+        m.put(BODIES + ITEM_FLAGS, &[if resting { RESTING } else { 0 }]);
+        m.map(STACK - 0x40, 0x80);
+        let run = testing::run(
+            &move |cx| -> EntryFuture {
+                Box::pin(async move {
+                    let r = push(&cx, Push { object: a, by }).await;
+                    Ok(Ret::new(u32::from(r.is_ok()), 0))
+                })
+            },
+            m,
+            Regs { esp: STACK, ..Default::default() },
+            move |call, m| {
+                if call.target == points::OBJECT_ROOT_VELOCITY.base {
+                    assert_eq!((call.eax, call.ecx, &call.args[..]), (Some(a), Some(STACK - 12), &[0][..]));
+                    for (k, v) in now.into_iter().enumerate() {
+                        m.set_u32(STACK - 12 + 4 * k as u32, v.to_bits()).unwrap();
+                    }
+                }
+                Regs::default()
+            },
+        );
+        (run.result == Ok(Ret::new(1, 0)), run.calls)
+    }
+
+    #[test]
+    fn a_push_adds_to_the_bodys_velocity_through_the_engines_impulse() {
+        let by = [0, 0, 10 << 16];
+        let (ok, calls) = pushed(ObjectType::Crate, false, [1.5, 0.0, -2.0], by);
+        assert!(ok);
+        assert_eq!(calls.len(), 2, "the velocity read, then the impulse");
+        let impulse = &calls[1];
+        assert_eq!((impulse.target, impulse.eax), (IMPULSE, Some(0)), "no spin is given");
+        assert_eq!(impulse.esi, calls[0].eax);
+        // The pointer names the words the vector rides in.
+        assert_eq!(impulse.args[0], 0x800100 - 12);
+        let v: Vec<_> = impulse.args[1..].iter().map(|&b| f32::from_bits(b)).collect();
+        assert_eq!(v, [1.5, 0.0, 8.0]);
+        // An item at rest is let go first; one in the air is not.
+        let targets = |resting| pushed(ObjectType::Weapon, resting, [0.0; 3], by).1.iter().map(|c| c.target).collect::<Vec<_>>();
+        let read = points::OBJECT_ROOT_VELOCITY.base;
+        assert_eq!(targets(true), [read, points::ITEM_DROP_RESET.base, IMPULSE]);
+        assert_eq!(targets(false), [read, IMPULSE]);
+    }
+
+    #[test]
+    fn a_push_past_the_bound_or_of_a_thing_that_never_moves_makes_no_call() {
+        let (ok, calls) = pushed(ObjectType::Crate, false, [0.0; 3], [51 << 16, 0, 0]);
+        assert!(!ok && calls.is_empty());
+        for kind in [ObjectType::Machine, ObjectType::Scenery, ObjectType::Control] {
+            let (ok, calls) = pushed(kind, false, [0.0; 3], [0, 0, 1 << 16]);
+            assert!(!ok && calls.is_empty(), "{kind:?}");
+        }
+        // Something carried or attached is refused by its parent.
+        let (mut m, [a, b]) = world();
+        for body in [BODIES, BODIES + 0x400] {
+            m.put(body + ITEM_FLAGS, &[0]);
+        }
+        assert!(pushable(&m, a).is_ok());
+        objects::Body::at(BODIES + 0x400).set_parent(&mut m, DatumHandle::from_raw(a)).unwrap();
+        assert!(pushable(&m, b).unwrap_err().to_string().contains("attached"));
+        assert!(pushable(&m, 0x8000_0777).is_err(), "an object that is gone");
+    }
+
+    #[test]
+    fn a_push_call_plans_its_vector_and_none_plans_nothing() {
+        let args = |o| vec![Arg::Object(o), Arg::Fixed(1), Arg::Fixed(2), Arg::Fixed(3)];
+        assert_eq!(plan_push(&call(id::PUSH, args(Some(7)))), Some(Push { object: 7, by: [1, 2, 3] }));
+        assert_eq!(plan_push(&call(id::PUSH, args(None))), None);
+        assert_eq!(plan(&call(id::PUSH, args(Some(7)))), None, "no put");
     }
 
     #[test]

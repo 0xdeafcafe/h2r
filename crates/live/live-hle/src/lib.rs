@@ -18,6 +18,7 @@ pub mod join_link;
 pub mod maps;
 pub mod map_variants;
 pub mod mods;
+pub mod playlist_variants;
 mod messages;
 mod mutes;
 pub use client::{HostPublisher, Retry, ServerOptions, ServerStatus};
@@ -328,6 +329,8 @@ struct Asks {
     map_variants: client::Asked<()>,
     /// The document's id.
     map_variant_doc: client::Asked<String>,
+    /// The upload's body.
+    map_variant_upload: client::Asked<String>,
     presence: client::Asked<()>,
     /// When [`Hle::tick`] last read the joined session ([`JOINED_FRESH`]).
     joined_read: Mutex<Option<timeline::host_clock::Instant>>,
@@ -751,6 +754,12 @@ impl Hle {
     pub fn allow_hopper_addons(&self, hopper: u32) -> bool {
         self.lock().allow_hopper_addons(hopper)
     }
+    /// The entries of `hopper` that play a map variant and where each stands
+    /// here, as last read: a search or a join reads them. Asks the server
+    /// nothing.
+    pub fn playlist_variants(&self, hopper: u32) -> playlist_variants::Known {
+        self.lock().playlist_variants(hopper)
+    }
     /// The clanker hoppers the server served last (docs/live/bots/bots.md §8):
     /// the playlists the Clankermatch row lists and OptiMatch does not.
     /// Never waits.
@@ -972,6 +981,55 @@ impl Hle {
             None => Err(FetchError::Timeout(wait.as_millis())),
         }
     }
+    /// Publishes the map variant whose canonical document is `document` in
+    /// the first signed-in account's list (`POST /v1/map-variants`). One Live
+    /// already lists answers as it is. Waits as [`Hle::my_map_variants`] does.
+    pub fn upload_map_variant(
+        &self,
+        document: &str,
+        wait: std::time::Duration,
+    ) -> Result<map_variants::LiveMapVariant, game_variants::FetchError> {
+        self.publish_map_variant(document, None, wait)
+    }
+    /// Publishes the document `id` for the members of the player's lobby, in
+    /// nobody else's list. One Live already has is left as it is. A server
+    /// that lists it all the same is told to delete it, and the answer is
+    /// `FetchError::Listed`. Waits as [`Hle::my_map_variants`] does.
+    pub fn share_map_variant(
+        &self,
+        id: &str,
+        document: &str,
+        wait: std::time::Duration,
+    ) -> Result<map_variants::LiveMapVariant, game_variants::FetchError> {
+        if !game_variants::valid_hash(id) {
+            return Err(game_variants::FetchError::BadHash(id.to_owned()));
+        }
+        self.publish_map_variant(document, Some(id), wait)
+    }
+    fn publish_map_variant(
+        &self,
+        document: &str,
+        private: Option<&str>,
+        wait: std::time::Duration,
+    ) -> Result<map_variants::LiveMapVariant, game_variants::FetchError> {
+        use game_variants::FetchError;
+        let body = map_variants::upload_body(document, private.is_some());
+        let answer = self
+            .asks
+            .map_variant_upload
+            .answer(body.clone(), wait, || self.lock().upload_map_variant(&body, private))?;
+        match answer {
+            Some(Ok(client::Reply::MapVariantUploaded(r))) => r,
+            Some(Ok(_)) => Err(FetchError::Server("not a map variant".into())),
+            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
+            None => Err(FetchError::Timeout(wait.as_millis())),
+        }
+    }
+    /// Whether a player is signed in to a Live server that can take an
+    /// upload.
+    pub fn can_upload(&self) -> bool {
+        self.lock().online()
+    }
     /// What the host of the session this console joined advertised as the
     /// SHA-256 of its rules IR blob: [`Hle::joined`]'s answer.
     pub fn host_rules(&self, wait: std::time::Duration) -> HostRules {
@@ -1094,6 +1152,21 @@ impl Hle {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .set_forge(on)
+    }
+    /// Marks this console's sessions, open and new, as a lobby's in FORGE
+    /// (docs/extensions/game/party-lobby.md, "Other machines"), beside
+    /// [`Hle::set_forge`]'s shared Forge session: either says
+    /// `flags: "forge"`. Returns at once; an unchanged lobby sends nothing.
+    /// No guest memory access.
+    pub fn set_forge_lobby(&self, on: bool) {
+        self.lock().set_forge_lobby(on)
+    }
+    /// Whether the session this console joined is a Forge lobby's, from the
+    /// last cached advertisement. Reads the Live cache without requesting a
+    /// refresh; false when no joined session is cached.
+    pub fn cached_host_forge(&self) -> bool {
+        let keys = self.network.registered_keys();
+        self.lock().cached_host_forge(&keys)
     }
     /// The co-op relay of `session` (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// its WebSocket URL and the bearer token for its upgrade, or why this

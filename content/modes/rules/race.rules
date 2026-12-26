@@ -18,6 +18,10 @@
 // player's, its fastest's or all its players' together (`team_scoring`,
 // variant +0x50, `0x000fc810`).
 //
+// A lap is timed from the player's start to its end, and each player's best
+// is kept (Halo 1's player +0xc4) and said with the lap. A rally has no laps
+// to time.
+//
 // A hill is one zone, the polygon of its corners; a race checkpoint is a
 // zone round its one flag (`game::rules::world::zones`).
 //
@@ -70,6 +74,10 @@ player var lap: int = 0
 // the player touched (its start and finish), `past` before that.
 player var touched: int = 0
 player var start: int = 0
+// When the player's lap began, and its best lap of the round (0 before the
+// first).
+player var since: time = 0t
+player var best: time = 0t
 
 global var first_hill: int = 0
 global var found: int = 0
@@ -126,20 +134,30 @@ fn lap_done(p: player) {
     p.lap = p.lap + 1
     score(p, 1)
     let done = p.lap
+    if order != Order.rally {
+        let took = now() - p.since
+        if p.best == 0t or took < p.best { p.best = took }
+        p.since = now()
+    }
+    let fastest = p.best
     if variant.team_play {
         let t = p.team
         t.lapped = true
         teams_lapped = true
     } else if done >= laps {
         over = true
-        message(all, "{p} won the race")
+        if order == Order.rally {
+            message(all, "{p} won the race")
+        } else {
+            message(all, "{p} won the race, best lap {fastest}")
+        }
         end_round(p.team)
     }
     if not over {
         if order == Order.rally {
             message(p, "Checkpoint {done} of {laps}")
         } else {
-            message(p, "Lap {done} of {laps}")
+            message(p, "Lap {done} of {laps}, best {fastest}")
         }
     }
 }
@@ -193,6 +211,8 @@ on round_start {
         p.lap = 0
         p.touched = 0
         p.start = past
+        p.since = 0t
+        p.best = 0t
     }
     if not track {
         message(all, "This map has one checkpoint: Race needs two")
@@ -249,7 +269,10 @@ on enter(checkpoint z, o) {
                             p.touched = z.mark
                         }
                     } else if not holds(p.touched, z.mark) {
-                        if p.start == past { p.start = z.number }
+                        if p.start == past {
+                            p.start = z.number
+                            p.since = now()
+                        }
                         p.touched = p.touched + z.mark
                     }
                 }
@@ -257,6 +280,7 @@ on enter(checkpoint z, o) {
                 // A player's lap starts at the first checkpoint.
                 if z.number == first_hill {
                     p.started = true
+                    p.since = now()
                     p.next = z.onward
                 }
             } else if z.number == p.next {

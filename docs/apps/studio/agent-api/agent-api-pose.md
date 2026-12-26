@@ -19,6 +19,7 @@ case) or index.
 |---|---|---|
 | `pose.open` | `{character?}` | `{characters: [{tag, name, group, graph}], character: {tag, name, group, graph, bones} or null}` |
 | `pose.characters` | `{query?}` | `{reading, read, total, maps: [{map, characters: [{object, name, group}]}]}` |
+| `pose.thumbnail` | `{map, object, path?}` | `{state, png, width, height, why}` |
 | `pose.get` | `{}` | `{character, bones, selected, mouth, can_undo, can_redo, undo_step, panels, view, stage, notes}` |
 | `pose.set` | `{node, rotation?, angles?, translation?, select?}` | `{node, changed, bone}` |
 | `pose.ik` | `{node, target?, pole?, pin?}` | `{node, upper, lower, end, pole, pinned}` |
@@ -28,11 +29,13 @@ case) or index.
 | `pose.mirror` | `{node?}` | `{wrote: [bone]}` |
 | `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo, undo_step, redo_step}`: the newest step of the graph's document, as Cmd+Z takes it; `undo_step` and `redo_step` name a pose step, null for another document's |
 | `pose.camera` | `{view?, frame?, zoom?, orbit?, reset?}` | `{yaw, pitch, zoom, pan}` |
-| `pose.panel` | `{left?, right?, right_folded?, drawer?, tool?, space?, bones_hidden?}` | `{left, right, right_folded, drawer, tool, space, bones_hidden}` |
+| `pose.panel` | `{left?, right?, right_folded?, drawer?, picker?, tool?, space?, bones_hidden?}` | `{left, right, right_folded, drawer, picker, tool, space, bones_hidden}` |
 | `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |
 | `pose.preset.save` | `{name}` | `{name, bones, path}` |
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
+| `pose.animation.save` | `{name, action?, mode?, class?, weapon_type?, frames?, package?}` | `{doc, package, tag, map, source, item, action, frames, bones, mouth_left_out}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
+| `pose.brow` | `{weight?, side?, part?}` | `{brows: [{node, name, side, part, weight}]}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
@@ -60,6 +63,10 @@ case) or index.
 - `pose.characters` lists every map's posable objects as the picker
   does, the shown map first; while the catalogue is read on its worker
   `reading` is true and `read` is below `total`.
+- `pose.thumbnail` is the picture the picker shows on a row (`map` and
+  `object` as `pose.characters` lists them), written as a PNG. `state` is
+  `ready`, `failed` (`why`: its model does not draw) or `pending` after 20
+  seconds. No character is opened for it.
 - `pose.get`'s `undo_step` names the step Edit > Undo takes (`Rotate
   l_forearm`); `panels` is `pose.panel`'s reply.
 - `pose.set` takes `rotation` or `angles` (not both) and/or
@@ -74,8 +81,8 @@ case) or index.
 - `pose.select` selects `node` (null for none) or takes a `step` from
   the selection (`parent`, `child`, `previous`, `next`, `opposite`).
 - `pose.camera` and `pose.panel` move the camera and set the page's
-  tabs, rail, drawer, tool, axes and bones as the stage's keys do; none
-  of them is on the undo stack.
+  tabs, rail, drawer, picker, tool, axes and bones as the stage's keys
+  do; none of them is on the undo stack.
 - `pose.reset` puts one bone, or with no `node` every bone, back at rest
   in one step.
 - `pose.mirror {node}` copies the bone onto its opposite (the name with
@@ -86,10 +93,24 @@ case) or index.
   the posed bones (`REFUSED` with none); applying starts from rest and
   sets each preset bone by name, one step; `missing` names those the
   skeleton lacks. An unknown preset is `REFUSED`.
+- `pose.animation.save` writes the pose into `package` (else the edit
+  target, else Unsorted) as a base clip held for `frames` frames (30), as
+  the Poses tab's card does
+  ([pose-studio.md](../pose-studio.md#save-as-animation)). `action`
+  defaults to the name in lower case, its words joined by `_`; `mode`,
+  `class` and `weapon_type` to `any`. The same `name` updates the same
+  item. Nothing posed, a name another draft or an animation of the graph
+  has, and a clip edited since the page saved it are `REFUSED`. `doc` is
+  the draft, as `anim.*` numbers it; the save is no undo step of the pose.
 - `pose.mouth`: `weight` is 0 (closed) to 1 (open); outside that is
   `INVALID_PARAMS`. `pose.lipsync` takes the weight from `sound`'s
   lip-sync curve at `at_ms` (`sound.face`'s weight); a tag that is no
   sound is `REFUSED`.
+- `pose.brow` sets the brow bones of `side` (`left`, `right`, `both`) and
+  `part` (`inner`, `outer`, `both`) to `weight`, -1 lowered to 1 raised,
+  one step (`Undo Set brows`); without `weight` it only answers. A
+  skeleton with no brow bones is `REFUSED`, a weight outside -1 to 1
+  `INVALID_PARAMS`.
 - `pose.render` draws the stage's picture to a PNG outside Git (default
   `<out>/pose/<name>.png`) as the stage does: through the game's renderer
   once the character's pipelines are made, else through the native preview

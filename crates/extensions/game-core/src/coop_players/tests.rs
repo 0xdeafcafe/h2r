@@ -205,6 +205,8 @@ fn a_ring_is_nearest_first_and_the_starts_take_turns() {
         c[..16].iter().all(|c| c.ring == 1) && c[16].ring == 2,
         "ring by ring"
     );
+    let own = spots::start_candidates_at(&[[0.0; 3], [10.0, 0.0, 5.0], [99.0; 3]], Some(2));
+    assert!(!own.is_empty() && own.iter().all(|c| c.start == 2), "round a campaign's own start");
     let one = spots::start_candidates(&[[0.0; 3]]);
     assert_eq!(one.len(), 48, "00a: one start");
     // Fourteen extras fit with room to spare, none on another.

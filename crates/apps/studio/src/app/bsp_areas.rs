@@ -231,6 +231,7 @@ impl App {
             AreaAction::Mode(mode) => {
                 self.areas.mode = mode;
                 self.areas.hover = None;
+                self.reads.forget(super::side_reads::Kind::Model);
                 match (mode, self.areas.selected) {
                     (AreaMode::Objects, _) => {
                         if let Some(open) = self.modeling.session.active {
@@ -242,6 +243,7 @@ impl App {
                 }
             }
             AreaAction::Select(None) => {
+                self.reads.forget(super::side_reads::Kind::Model);
                 self.areas.selected = None;
                 if let Some(open) = self.modeling.session.active {
                     self.run_model(ModelAction::Close(open));

@@ -1198,6 +1198,10 @@ A row is `agent_proto::MarkerRow`.
   too: `kind` is `wall`, `thing` is `zone:<hex of the zone object>` and
   `team` the colour of its wall; they count in `shown`, are not held to
   the 256 and draw with no Forge session.
+- A marker a running rules script shows in play (`show_marker`) is a row
+  of its own kind with `form` `play`, `thing` its flag's
+  `<block>:<index>` and `team` the colour the script gave it. It draws
+  with no Forge session.
 - `shown` counts the markers the capture drew and `hidden_by_budget` the
   ones in range that the 256 a view left out, the nearest first. A marker
   past its distance fade is in neither. The counts cover every kind; `kind`

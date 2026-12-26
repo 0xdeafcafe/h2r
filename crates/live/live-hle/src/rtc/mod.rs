@@ -23,6 +23,9 @@
 //! session's inbox only when told a signal waits there, and once after the
 //! socket (re)connects. Without that socket only a joiner whose link is
 //! still opening reads, every second, for at most [`CONNECT_WAIT`].
+//!
+//! The same inbox tells a host of a player who could not have its map and
+//! so did not join (refusals.rs).
 
 // The page's peer: the browser's; compiled natively for its tests.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
@@ -30,7 +33,9 @@ mod page;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 mod notices;
+pub(crate) mod refusals;
 mod signal;
+pub use refusals::{MemberRefusal, member_refusal};
 pub use signal::Signer;
 
 use std::{
@@ -703,8 +708,13 @@ impl Links {
             };
             match signer.read(session, after) {
                 Ok(inbox) => {
+                    {
+                        let mut inner = lock(&self.inner);
+                        let cursor = inner.cursors.entry(session.clone()).or_insert(0);
+                        *cursor = (*cursor).max(inbox.last);
+                    }
                     for incoming in inbox.signals {
-                        self.incoming(session, hosted.as_deref() == Some(session.as_str()), incoming);
+                        self.incoming(&signer, session, hosted.as_deref() == Some(session.as_str()), incoming);
                     }
                 }
                 Err(e) => {
@@ -737,10 +747,15 @@ impl Links {
         self.sweep();
     }
 
-    fn incoming(&self, session: &str, hosted: bool, incoming: Incoming) {
+    fn incoming(&self, signer: &Signer, session: &str, hosted: bool, incoming: Incoming) {
         let mut inner = lock(&self.inner);
-        let cursor = inner.cursors.entry(session.to_owned()).or_insert(0);
-        *cursor = (*cursor).max(incoming.seq);
+        if let Signal::Refused { map_id, code } = incoming.signal {
+            drop(inner);
+            if hosted {
+                refusals::hear(signer, incoming.from, map_id, code);
+            }
+            return;
+        }
         if let Some(l) = inner
             .links
             .iter_mut()

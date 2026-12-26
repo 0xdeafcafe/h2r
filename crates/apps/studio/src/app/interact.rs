@@ -1785,6 +1785,9 @@ impl App {
     /// then the selection (placements, a volume), then the picked BSP
     /// area. With nothing to leave, nothing happens.
     pub(super) fn step_out(&mut self) {
+        if self.path_tool.on {
+            return self.path_step_out();
+        }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
             if self.water.drag.take().is_some() || self.water.picker {

@@ -26,6 +26,11 @@
 //! Incursion's destinations arrive after the map census. The private
 //! host supplies their current objectives through [`publish_incursion`].
 //! They join the same play forms and live walls for a frame.
+//!
+//! A running rules script shows a flag's marker the same way
+//! (`show_marker`): the runtime publishes its play form in the script's
+//! team colour ([`publish_script`]), over the one the map shows for the
+//! same flag.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -559,6 +564,27 @@ pub static PLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// A map was activated and its play forms are not read yet.
 pub static PLAY_STALE: AtomicBool = AtomicBool::new(false);
 
+/// The play forms a running script shows (`show_marker`), in the order it
+/// showed them.
+static SCRIPT: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+static SCRIPT_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// The marker of the flag `id` in its play form, in the colour of `team` or
+/// neutral.
+pub fn play_entry(id: Endpoint, kind: Kind, team: Option<u8>, number: Option<i32>, at: [f32; 3], yaw: f32) -> Entry {
+    Entry {
+        form: Form::Play,
+        ..entry(Some(id), thing_name(id), kind, team, number, at, yaw, Tone::Normal, false)
+    }
+}
+
+/// The play forms the running script shows from now on, in place of the
+/// last ones; none when no script shows any.
+pub fn publish_script(entries: Vec<Entry>) {
+    SCRIPT_ACTIVE.store(!entries.is_empty(), Ordering::Release);
+    *SCRIPT.lock().unwrap_or_else(|e| e.into_inner()) = entries;
+}
+
 /// The play entry of each netgame flag of `things` that is shown in play
 /// (`LabelledThing::show`): the flag's marker in its play form, at
 /// `flags`' position and facing by flag index (`engine::objectives`). A
@@ -589,20 +615,7 @@ pub fn play_entries(things: &[forge_doc::LabelledThing], flags: &[([f32; 3], f32
                 None => kind,
             }
         };
-        let id = Endpoint::base(t.block, t.index);
-        let mut e = entry(
-            Some(id),
-            thing_name(id),
-            kind,
-            t.team,
-            t.label.number,
-            at,
-            yaw,
-            Tone::Normal,
-            false,
-        );
-        e.form = Form::Play;
-        out.push(e);
+        out.push(play_entry(Endpoint::base(t.block, t.index), kind, t.team, t.label.number, at, yaw));
     }
     out
 }
@@ -648,13 +661,18 @@ pub fn refresh_play(m: &dyn guest_layout::GuestMemory) -> bool {
 }
 
 /// What a frame draws: the session's markers, or with none (no session, or
-/// the monitor off) the play forms of the map.
+/// the monitor off) the play forms of the map and the running script's. A
+/// flag both show is drawn once, as the script shows it.
 #[cfg(any(feature = "gpu", feature = "testing", test))]
 pub fn frame_entries(session: Arc<Vec<Entry>>) -> Arc<Vec<Entry>> {
     if !session.is_empty() {
         return session;
     }
-    Arc::new(PLAY.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    let script = SCRIPT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut entries = PLAY.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    entries.retain(|e| !script.iter().any(|s| s.id == e.id));
+    entries.extend(script);
+    Arc::new(entries)
 }
 
 /// The markers the window draws from now on, and the things aimed at and
@@ -1254,6 +1272,7 @@ mod gpu {
             let on = ACTIVE.load(Ordering::Acquire)
                 || WALLS_ACTIVE.load(Ordering::Acquire)
                 || INCURSION.active.load(Ordering::Acquire)
+                || SCRIPT_ACTIVE.load(Ordering::Acquire)
                 || PLAY_ACTIVE.load(Ordering::Acquire)
                 || PLAY_STALE.load(Ordering::Acquire)
                 || crate::forge_view::pieces_active();

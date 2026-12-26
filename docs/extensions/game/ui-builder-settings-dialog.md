@@ -172,6 +172,10 @@ on `low_level_settings` and `kit.picker.game` on the large dialog with
 the same list, skin and description block; `list_class::open` takes the
 second in a game.
 
+A list whose lines are read on a thread gives its `Pick` a `refresh`,
+asked while the picker shows: it takes the lines and which values can be
+chosen, never other rows (`Pick::renew`).
+
 A row sets the process-wide `Pick` (title, values, held value,
 description, its setter) and opens `kit.picker`. The pane claims that
 offer when it sets its opening focus. The destructor releases the offer

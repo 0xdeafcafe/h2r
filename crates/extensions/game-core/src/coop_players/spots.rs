@@ -49,15 +49,19 @@ pub struct Candidate {
 /// The level-start spots, in the order they are tried: ring 1 before ring
 /// 2, and in a ring each grid step around starting location 0 and then
 /// around 1, so the squad fills both spots evenly. Only the first two
-/// starting locations are used (every campaign level has two; 00a one).
-pub fn start_candidates(starts: &[[f32; 3]]) -> Vec<Candidate> {
-    let starts = &starts[..starts.len().min(2)];
+/// starting locations are used (every campaign level has two; 00a one), or
+/// `only` where a campaign starts the mission at one of its own.
+pub fn start_candidates_at(starts: &[[f32; 3]], only: Option<u16>) -> Vec<Candidate> {
+    let starts: Vec<(u16, [f32; 3])> = (0u16..)
+        .zip(starts.iter().copied())
+        .filter(|&(s, _)| only.map_or(s < 2, |only| s == only))
+        .collect();
     let mut out = Vec::new();
     for r in 1..=RINGS {
         for step in ring(r) {
-            for (s, &at) in starts.iter().enumerate() {
+            for &(start, at) in &starts {
                 out.push(Candidate {
-                    start: s as u16,
+                    start,
                     ring: r,
                     at: offset(at, step),
                 });
@@ -65,6 +69,11 @@ pub fn start_candidates(starts: &[[f32; 3]]) -> Vec<Candidate> {
         }
     }
     out
+}
+
+/// [`start_candidates_at`] the level's own two.
+pub fn start_candidates(starts: &[[f32; 3]]) -> Vec<Candidate> {
+    start_candidates_at(starts, None)
 }
 
 /// Every player's unit position (a rider's is its vehicle's), but `except`'s

@@ -292,7 +292,7 @@ impl super::App {
             SetupAction::PlayMission(n) => self.campaign_play(n).map(|played| {
                 let map = played.mission.map;
                 if played.started {
-                    self.info(format!("Asked the game to start {map} with its defaults: {}", campaign::MISSION_SETTINGS_NOT_SENT));
+                    self.info(format!("Asked the game to start {map}. {}", campaign::MISSION_SETTINGS_SENT));
                 } else {
                     self.info(format!("Opening {map}"));
                 }

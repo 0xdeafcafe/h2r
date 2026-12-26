@@ -238,8 +238,13 @@ CLI queries are
 `h2 live q sessions [--state open|deleted|expired] [--hopper ID] [--map NAME]
 [--host GAMERTAG]` and `h2 live q session ID`, with the usual JSON formats.
 
-A `coop` session may carry a `campaign` (`{level, name?, difficulty}`: the
-map file stem, the level's name as the game shows it, and 0 easy to 3
+A `coop` session may carry a `campaign` (`{level, campaign?, name?,
+fingerprint?, skull_strengths?, difficulty}`: the map file stem, an
+imported campaign's key, the level's name as the game shows it, a hash
+of an imported level's content, how strong the host's skull set makes our
+skulls (`{fly_speed, gravity_scale, fall_safe, fall_damage_per_speed,
+grenade_cap}`, each in thousandths from 1 to 12000, the last a whole
+number of grenades; absent when they are as usual), and 0 easy to 3
 legendary); no other kind may. A `SessionUpdated` with `campaign` makes the
 session co-op, and one with `flags: "custom"` drops it. Co-op sessions are
 listed, filtered and hidden by `visibility` like any other (the game creates

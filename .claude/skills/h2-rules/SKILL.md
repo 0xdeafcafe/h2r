@@ -109,6 +109,11 @@ unhostable entries: none
   over the budget of 100000`, and exits 1; `build` writes nothing. The IR
   cap is refused the same way. Live's check reports `ok: false`, and
   Live's save and publish refuse the script.
+- **Write caps**: messages, sounds, moves, pushes, bot orders and HUD changes
+  each have a most a tick and a second
+  (`docs/formats/rules/rules-world-limits.md`, "Caps on every write"). A call
+  over one is a script error: it stops the VM and ends the round. `check`
+  does not count them, so run the script (`h2 rules sim`).
 - **costliest handler** is where to cut. Loops multiply: `for each
   players` inside `for each objectives` is 16 x 8 bodies. Hoist a repeated
   read into a `let`.
@@ -435,23 +440,24 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/ru
   start if it omits `requires hud.superbounce`. `on touchdown`,
   `on launch` and `on grounded` come from the superbounce mode's medal
   chain, so a host delivers them only to a script that `requires
-  hud.superbounce`. `push` and
-  `launch` have no entry until R9. `check` lists these as unhostable. The host runtime
+  hud.superbounce`. `launch` and
+  `set_velocity` have no entry; `push` moves objects. `check` lists these as unhostable. The host runtime
   also delivers only `init`, `round_start`, `kill`, `quit`, `timer`,
   `tick`, `bounce`, `bounced`, `touchdown`, `launch`, `grounded`, `spawn`,
   `death`, `enter`, `leave`, `arrive`, `damage`, `pickup` and `drop`;
   reads only scores, kills, deaths, `alive`, `team_of`, `lives`,
   `round_time_left`, `is_objective`, `carrier_of`, the label reads,
   `inside`, `player_of`, `object_pos`, `object_vel` and the three biped reads; makes only `score`, `end_round`, `next_round`, `set_lives`,
-  `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `set_loadout` (the
+  `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `sound_at` (one at a point), `music` and `music_stop` (one looping sound for everyone), `say` (an AI unit's own line), `announce` (one of the game's own events about a player), `set_loadout` (the
   multiplayer weapon list's tags only), `spawn_areas` and `spawn_near`
   (a team's spawn rule, read at each spawn), `set_body` (a team's body,
   Spartan or Elite, at each spawn), `show_area` and `hide_area` (a zone's
   boundary drawn in play, at most eight), `teleport` (an object put at a
   `vec` or at another object's place; a position outside the world is a
-  refused call), `move_to` and `stop` (a mover of at most 16, stepped each
+  refused call), `push` (a velocity added to an object's, at most 50 world
+  units a second; not a player's unit), `move_to` and `stop` (a mover of at most 16, stepped each
   tick, with `on arrive(o)` on its end tick; `face`, `move_along`, `attach`
-  and a player's `teleport` are refused by name) and the `bot_*` orders
+  and a player's `teleport` or `push` are refused by name) and the `bot_*` orders
   (a `bot_*` order to a seat no phantom holds is a refused call), and
   `message`, `message_team` and `message_all`, which it shows to the host's
   own players and sends to clients as a show cue

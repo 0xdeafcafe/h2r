@@ -636,7 +636,8 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 ## Changes
 
 A package's history is its journal ([package-journal.md](../../../tools/workspace/package-journal.md)):
-each Save into a package is one change (`c-0001`), named by Studio from what
+each Save into a package, and each `package.set` or `package.item.*` that
+changes its manifest, is one change (`c-0001`), named by Studio from what
 changed, with a time and an author (`owner`, or the socket caller: `agent`,
 `agent:<session>`, `chat`, `director`). `package` defaults to the package new
 changes join (the edit target, else `scratch`). Code: `api/changes.rs`.
@@ -655,10 +656,12 @@ A row is one of:
 | `field` | `patch`, `key` (the tag), `field`, `maps`, `disc?` (the line's `from`), `before?` (absent: the package did not hold the line), `after?` (absent: the line was taken out) |
 | `patch` | `patch`, `key`, `op` (`add`, `replace`, `remove`), `before?` and `after?`: the patch whole |
 | `file` | `file`, `op`, `item?` (the manifest entry added or taken out), `before?` and `after?` (SHA-256 of the bytes, kept in the package), `size_before?`, `size_after?` |
+| `header` | `field` (`name`, `credit.release`: the path `package.set` takes), `before?`, `after?` (absent: the manifest does not have it) |
+| `item` | `op`, `at` (its place among the items), `before?` and `after?`: the manifest entry whole |
 
 `change.revert` writes each row's `before` back through the Save path and
-answers `REFUSED` with why when a later change wrote the same field, patch or
-file (`c-0003 ("…") changed battle_rifle speed after c-0002: revert c-0003
+answers `REFUSED` with why when a later change wrote the same field, patch,
+file or item (`c-0003 ("…") changed battle_rifle speed after c-0002: revert c-0003
 first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.

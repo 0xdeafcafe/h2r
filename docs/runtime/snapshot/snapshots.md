@@ -1,7 +1,7 @@
 # Machine snapshots
 
-Status: Built. Tested over synthetic machines and fakes; not yet run against
-the game ("Not verified").
+Status: Built. Tested over synthetic machines and fakes. The quiescence probe
+has run on the game; no save and load there is recorded ("Not verified").
 Code: `crates/runtime/snapshot` (container, RAM page codec, store, guest sections),
 `crates/runtime/runtime` (`Guest::layout`, `restore_with`, continuations),
 `crates/runtime/kernel/src/snapshot.rs`, `quiesce.rs`, `crates/hooking/hooks/src/snapshot.rs`,
@@ -277,7 +277,7 @@ Decisions per field are in the `snap` modules ([Devices](snapshots-state.md#devi
 | Switches | `feature::Switches` | Check | Part of the build key. |
 | Feature plan, hooks, arena | `feature::Registry`, `Plan`, `Installed` | Check | Deterministic from switches; arena bytes are guest RAM. |
 | Boot glue statics holding guest addresses | `layout_glue`, `campaign_menu`, `list_class`, `stopgaps::KSTACK_NEXT` | Check | Fixed by boot order. |
-| Boot glue statics set during play | `health::MAP_MODE`; `skulls_custom::CAMPAIGN`; `level_boot::LOADED_AT`; `skulls_mp`/`skulls_custom` shared state | Save | Each feature owns a section (`SnapshotPolicy::Section`). `h1-health` re-derives from the loaded map; every other feature's policy is in [Feature policies](#feature-policies). |
+| Boot glue statics set during play | `health::MAP_MODE`; `skulls_custom::CAMPAIGN`, `CAMPAIGN_DIALS`; `level_boot::LOADED_AT`; `skulls_mp`/`skulls_custom` shared state | Save | Each feature owns a section (`SnapshotPolicy::Section`). `h1-health` re-derives from the loaded map; every other feature's policy is in [Feature policies](#feature-policies). |
 | Co-op | `coop_live::LOBBY`, `COOP_MODE_PENDING` | Quiesce | Refuse during co-op. `coop-screens`, `coop-live`, `coop-players`, `coop-jip` forbid while armed or in a session. |
 | Live | `live-hle` sockets, client thread | Quiesce | Refuse while signed in. |
 | Bink | `BinkHle` slots, platform decoder | Quiesce | Refuse while a movie plays. |
