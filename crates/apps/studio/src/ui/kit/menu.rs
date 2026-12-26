@@ -102,6 +102,23 @@ pub(super) fn popup_over<'ui>(ui: &'ui Ui, id: &str, field: Rect, on: usize, row
     open
 }
 
+/// The menu `id` at the pointer, for a part that says itself what was
+/// pressed: open it with [`open_here`] in the frame of the press, and call
+/// this every frame after. Its rows are [`MenuRow`]s.
+pub(crate) fn here<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    let style = theme::popup_style(ui);
+    let open = popup_anchor::begin_placed(ui, id);
+    drop(style);
+    open
+}
+
+pub(crate) fn open_here(ui: &Ui, id: &str) {
+    ui.open_popup(id);
+}
+
 /// The right-click menu of the part just drawn (the menu key and Shift+F10
 /// open it while the part has the ring). Its rows are [`MenuRow`]s.
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {
