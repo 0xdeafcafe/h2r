@@ -370,6 +370,14 @@ The optional third argument selects another private directory.
 - `fields.tsv` gives decimal offsets and byte widths. Conversion requires
   both to match. An unmatched access remains unresolved. Extraction
   conflicts appear in `extraction-rejects.tsv`.
+  For `override:widen` rows, the original byte span identifies the source
+  field and `rust_type` gives the owned width. These rows come from
+  `scripts/port-plan/tables/widen.awk` and take precedence over inferred
+  fields. Use the cited decoder for packed bits, flags and sentinels.
+  `sites.sh` lists overlapping reads and writes in `width-review.tsv` for
+  known owners. Review the converted uses for narrowing casts, 16-bit
+  comparisons and sign extension. This report cannot see register-only
+  operations or accesses with an unresolved base.
 - `ranked.tsv` orders owners by target access counts. Each read or write
   aggregate contributes to the upper bound when any accessor is a target
   and to the lower bound when all are. Named counts require a matching

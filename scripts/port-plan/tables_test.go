@@ -157,3 +157,30 @@ func TestFolderOwnership(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+func TestPreserveWideGeometry(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, data string) string {
+		path := filepath.Join(dir, name+".tsv")
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	owners := write("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n")
+	fields := write("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\nWidePart\told\t6\t2\tu16\t\tinferred\nWidePart\tmaterial\t4\t2\tu16\t\ttags\n")
+	for i := 0; i < 2; i++ {
+		if b, err := exec.Command("bash", "tables/widen.sh", dir).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, b)
+		}
+	}
+	data, err := os.ReadFile(fields)
+	if err != nil || strings.Count(string(data), "WidePart\tfirst_index\t6\t2\tu32\t\toverride:widen ") != 1 || strings.Contains(string(data), "\told\t") || !strings.Contains(string(data), "\tmaterial\t4\t2\tu16") {
+		t.Fatalf("%v: %s", err, data)
+	}
+	sites := write("sites", "entry\tinstruction\tregion\tview\toffset\twidth\taccess\ttarget\n01\t02\tobject\tgeometry_part\t6\t4\tr\t1\n01\t03\tobject\tgeometry_part\t4\t2\tw\t1\n")
+	b, err := exec.Command("awk", "-f", "tables/width-sites.awk", owners, fields, sites).CombinedOutput()
+	if err != nil || strings.Count(string(b), "01\t02\tWidePart") != 2 || strings.Contains(string(b), "01\t03") {
+		t.Fatalf("%v: %s", err, b)
+	}
+}

@@ -56,6 +56,7 @@ touch "$stage/rows" "$stage/unplaced"
     printf 'view\tsites\n'
     sort -k2,2nr -k1,1 "$stage/unplaced"
 } > "$stage/unplaced.tsv"
+awk -f "$(dirname "$0")/width-sites.awk" "$out/owners.tsv" "$out/fields.tsv" "$export_dir/region_sites.tsv" > "$stage/width-review.tsv"
 cat "$stage/object-coverage.tsv"
 mv "$stage"/*.tsv "$out/"
 rm "$stage/rows" "$stage/unplaced"
