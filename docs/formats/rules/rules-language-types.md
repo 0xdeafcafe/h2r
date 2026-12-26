@@ -103,7 +103,8 @@ types. A test asserts each front-end signature erases to its entry's
 | `mark(wp, z)`, `mark(wp, z, to)`, `unmark(wp)` | `int` (a waypoint's number, the name of its `waypoint` declaration), then `zone`; the audience form's `to` a `player`, a `team` or `all` (everyone, the two-argument form) |
 | `side_of(p)`, `slot_of(p)` | `player -> int`: the player's team index in a game with teams and 16 and its roster slot in one without; the roster slot |
 | `teleport(o, at)`, `push(o, v)`, `move_to(o, at, t)`, `object_pos`, `object_vel` | `object, vec`; `object, vec`; `object, vec, time`; `object, int -> fixed` (a `vec` is three `fixed` registers in the IR, `Type::width`; `at` may also be an object, and `teleport(o, at, offset)` an object and a `vec`) |
-| `set_open(o, open)` | `object, bool` |
+| `set_open(o, open)`, `set_locked(o, locked)` | `object, bool` |
+| `set_position(o, part)` | `object, fixed` (0 to 1, a part of a machine's travel) |
 | `damage(o, part)` | `object, fixed` (0 to 1, a part of a full body) |
 | `title(text)`, `set_checkpoint()` | `text`, one written in the call or a constant; nothing |
 | `offer_pick(n, title)`, `pick_row(n, label)`, `picked(p, n)` | `int, text`; `int, text`; `player, int -> int` |

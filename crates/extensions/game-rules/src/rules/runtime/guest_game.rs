@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use ::rules::caps::id;
 use ::rules::types::Type;
-use ::rules::vm::{Arg, Call as VmCall, Game, Placed, ScriptError};
+use ::rules::vm::{Arg, Call as VmCall, Game, Machine, Placed, ScriptError, Worked};
 use guest_layout::GuestMemory;
 
 use super::Call;
@@ -459,8 +459,9 @@ impl Game for GuestGame<'_> {
             | id::MARK_PLAYER
             | id::MARK_TEAM
             | id::UNMARK => None,
-            // The VM keeps the mover; each tick's step is `step_object`.
-            id::MOVE_TO | id::STOP | id::SET_OPEN => None,
+            // The VM keeps the mover; each tick's step is `step_object`. It
+            // asks for a machine to be worked first (`work_machine`).
+            id::MOVE_TO | id::STOP | id::SET_OPEN | id::SET_LOCKED | id::SET_POSITION => None,
             // The VM keeps the offers; the boundary asks the players
             // (`crate::rules::world::pick::plan`).
             id::OFFER_PICK | id::PICK_ROW => None,
@@ -509,6 +510,26 @@ impl Game for GuestGame<'_> {
         if let Some(c) = made {
             self.calls.push(c);
         }
+    }
+
+    /// A door or a lift of the map is worked at the boundary
+    /// (`crate::rules::world::machines`). One the map does not have, or that
+    /// has gone, is a barrier to `set_open`; `set_position` of it is made all
+    /// the same, for the boundary to refuse by its object.
+    fn work_machine(&mut self, object: u32, ask: Machine) -> Worked {
+        use crate::rules::world::{machines, objects};
+        let live = match objects::placement(object) {
+            Some(_) => *self.live.borrow_mut().entry(object).or_insert_with(|| objects::live(self.m, object)),
+            None => Some(object),
+        };
+        let object = live.unwrap_or(object);
+        match machines::stands(self.m, object, self.calls) {
+            Some((now, stays)) if now.after(ask, stays) == now => return Worked::Still,
+            None if !matches!(ask, Machine::Position(_)) => return Worked::NotOne,
+            _ => {}
+        }
+        self.calls.push(Call::Machine(object, ask));
+        Worked::Works
     }
 
     /// A mover's step is made at the boundary like a `teleport`.

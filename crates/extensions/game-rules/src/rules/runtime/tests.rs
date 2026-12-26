@@ -30,6 +30,8 @@ mod events;
 mod world;
 /// The level's own objects, by the names its scenario gives them.
 mod level;
+/// The level's own doors and lifts, worked by their machines.
+mod doors;
 /// A script's own squads.
 mod squads;
 /// Tag reads: the gate's tag check and the host's read of a tag's data.

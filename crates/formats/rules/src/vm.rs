@@ -130,6 +130,12 @@ pub trait Game {
     /// zero on the tick it arrives). The VM makes one for each running
     /// mover every tick ([`Vm::update`]).
     fn step_object(&mut self, _object: u32, _at: [i32; 3], _velocity: [i32; 3]) {}
+    /// `set_open`, `set_locked` and `set_position`: `object` worked as the
+    /// map's own machine, a door or a lift. A game with no machines answers
+    /// [`Worked::NotOne`], and the VM moves the object as a barrier.
+    fn work_machine(&mut self, _object: u32, _ask: Machine) -> Worked {
+        Worked::NotOne
+    }
     /// The sight test behind `sees`: whether nothing solid is between the
     /// two objects. The VM asks once a tick for each pair in its sight
     /// table at the tick's end ([`Vm::update`]). A host that traces at
@@ -141,6 +147,54 @@ pub trait Game {
     /// The VM stopped on a script error: end the round with the outcome
     /// "script error" through `GAME_END`.
     fn script_error(&mut self, error: &ScriptError);
+}
+
+/// What a script asks of a machine of the map ([`Game::work_machine`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Machine {
+    /// To the end of its travel, where it stays, or back to the start.
+    Open(bool),
+    /// Held where it is or is going, or let go.
+    Locked(bool),
+    /// To a part of the way along its travel, 16.16 of the whole.
+    Position(i32),
+}
+
+/// How a machine of the map stands, as a script works it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Travel {
+    /// Where it is or is going, 16.16 of its whole way.
+    pub to: i32,
+    /// It does not go back by itself, as a door does when nobody is near.
+    pub stays: bool,
+    pub locked: bool,
+}
+
+impl Travel {
+    /// How it stands after `ask`; `stays` is the map's own word on whether
+    /// it goes back by itself. A locked one is only let go.
+    pub fn after(self, ask: Machine, stays: bool) -> Travel {
+        match ask {
+            Machine::Locked(locked) => Travel { locked, ..self },
+            _ if self.locked => self,
+            Machine::Open(true) => Travel { to: fixed::ONE, stays: true, ..self },
+            Machine::Open(false) => Travel { to: 0, stays, ..self },
+            Machine::Position(part) => {
+                let to = part.clamp(0, fixed::ONE);
+                Travel { to, stays: stays || to > 0, ..self }
+            }
+        }
+    }
+}
+
+/// What became of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Worked {
+    /// The object is no machine.
+    NotOne,
+    /// It is as asked already, or locked: no write.
+    Still,
+    Works,
 }
 
 /// An event the host reports.
@@ -2627,9 +2681,9 @@ impl<'a> Run<'a> {
                 match e.order {
                     Order::Now => {
                         let show = caps::is_show(e.id).then(|| self.ext.show.clone());
-                        let (open, music, sun) = (self.ext.gates.len(), self.ext.music, self.ext.sun);
+                        let (music, sun) = (self.ext.music, self.ext.sun);
                         self.mover(game, e.id, &raw)?;
-                        self.gate(game, e.id, &raw)?;
+                        let gate = self.gate(game, e.id, &raw)?;
                         self.pick(e.id, &raw)?;
                         self.offer(e.id, &raw)?;
                         self.checkpoint(game, e.id);
@@ -2638,7 +2692,7 @@ impl<'a> Run<'a> {
                         if show.is_some_and(|before| before != self.ext.show) {
                             self.write(Write::Hud, 0)?;
                         }
-                        if self.ext.gates.len() != open {
+                        if gate {
                             self.write(Write::Gate, 0)?;
                         }
                         if self.ext.music != music || self.ext.sun != sun {
@@ -2771,21 +2825,37 @@ impl<'a> Run<'a> {
         Ok(())
     }
 
-    /// `set_open`: opening a closed barrier notes where it stands (as the
-    /// game reads it now) and steps it [`GATE_DROP`] below; closing an open
-    /// one steps it back to the noted place and forgets it. A barrier
-    /// already in the state asked for, and `none`, do nothing; a
-    /// seventeenth open barrier is a script error. The steps are the
-    /// host's put at the tick boundary, as a `teleport`'s.
-    fn gate(&mut self, game: &mut dyn Game, entry: u16, raw: &[i32]) -> Result<(), ErrorKind> {
-        let (caps::id::SET_OPEN, &[object, open]) = (entry, raw) else {
-            return Ok(());
+    /// `set_open`, `set_locked` and `set_position`: a machine of the map is
+    /// worked by the game ([`Game::work_machine`]). Any other object is a
+    /// barrier to `set_open` and nothing to the other two: opening a closed
+    /// barrier notes where it stands (as the game reads it now) and steps it
+    /// [`GATE_DROP`] below; closing an open one steps it back to the noted
+    /// place and forgets it. A barrier already in the state asked for, and
+    /// `none`, do nothing; a seventeenth open barrier is a script error. The
+    /// steps are the host's put at the tick boundary, as a `teleport`'s.
+    /// Returns whether it changed something.
+    fn gate(&mut self, game: &mut dyn Game, entry: u16, raw: &[i32]) -> Result<bool, ErrorKind> {
+        let ask = match (entry, raw) {
+            (caps::id::SET_OPEN, &[_, open]) => Machine::Open(open != 0),
+            (caps::id::SET_LOCKED, &[_, locked]) => Machine::Locked(locked != 0),
+            (caps::id::SET_POSITION, &[_, part]) => Machine::Position(part.clamp(0, fixed::ONE)),
+            _ => return Ok(false),
         };
-        let Some(object) = object_id(object) else {
-            return Ok(());
+        let Some(object) = object_id(raw[0]) else {
+            return Ok(false);
         };
         let held = self.ext.gates.iter().position(|g| g.object == object);
-        match (open != 0, held) {
+        if held.is_none() {
+            match game.work_machine(object, ask) {
+                Worked::NotOne => {}
+                Worked::Still => return Ok(false),
+                Worked::Works => return Ok(true),
+            }
+        }
+        let Machine::Open(open) = ask else {
+            return Ok(false);
+        };
+        match (open, held) {
             (true, None) => {
                 if self.ext.gates.len() >= MAX_GATES {
                     return Err(ErrorKind::Gates);
@@ -2804,9 +2874,9 @@ impl<'a> Run<'a> {
                 let gate = self.ext.gates.remove(i);
                 game.step_object(object, gate.home, [0; 3]);
             }
-            _ => {}
+            _ => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 
     /// `set_checkpoint`: notes where each living player stands, in place of

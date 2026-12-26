@@ -48,9 +48,10 @@ test" is `h2 rules run`; "in a game" is the host in
 | objective set | yes | yes | a one-tick timer the setting action starts |
 | switch pressed | yes | yes | `on press` |
 | squad down, squad below, squad counts | yes | yes, on a map with a Firefight kit | `on squad_dead`, a poll of `squad_alive` |
-| open or close a door | yes | yes | `set_open` |
-| lock a door, take its lock off | yes | yes | `set_open` and a flag each opening event reads |
-| move a lift | yes | yes | `move_to` |
+| open or close a door | yes | yes: the map's own door by its machine, any other object by putting it out of the way | `set_open` |
+| lock a door, take its lock off | yes | yes | `set_open`, `set_locked` and a flag each opening event reads |
+| send a lift part of the way, 0 to 100 in a hundred | yes | yes: the map's own machines | `set_position` |
+| move an object to another thing's place | yes | yes | `move_to` |
 | message, objective | yes | yes | `message`, `objective` |
 | music, a sound | yes | yes, when the map has the tag | `music`, `music_stop`, `sound_to_all`, `sound_at` |
 | set the time of day | yes | yes | `set_time_of_day`, `reset_time_of_day` |
@@ -145,11 +146,25 @@ token by token, times and numbers by value. The first difference is the
   made by hand.
 - A script with `uses` holds no events: its handlers are the built-in
   game's.
-- Doors and lifts are objects a script moves. `set_open` puts the object out
-  of the way and `move_to` steps it; the map's own door and lift machines
-  are not worked by either.
-- A lock binds the list's own events. It does not stop the map's door from
-  opening for a player.
+- The map's own doors and lifts go by their machines, at their own speed and
+  along their own way, as a switch sends them. Machines on one device group
+  go, and are locked, together.
+- A lock closes the door first. Then no switch, no player who walks up to it
+  and no event opens it, until an event takes the lock off or the round ends.
+- A door an event opened stays open until an event closes it. The map's
+  automatic doors then open for whoever is near again.
+- An object that is no machine is a barrier to a door's events: it is put 64
+  units below its place, and back. It has no way of its own, so sending it
+  part of the way is refused in the game's log.
+
+| When | The doors and lifts | The locks |
+| --- | --- | --- |
+| the round ends | go back to where the map starts them | come off |
+| a player joins | are sent as they stand | hold: only the host opens a door |
+| the host leaves | stay as they stand | come off, as the script ends with its host |
+| the script is reloaded | stay as they stand | hold when the script still locks, else come off |
+| the script stops | stay as they stand, and automatic ones close | come off |
+
 - "Object destroyed" needs the object's health to have been seen above 0
   first, and is at most a tick late.
 - `Happened` holds until the asked event's own reset: the round for once a

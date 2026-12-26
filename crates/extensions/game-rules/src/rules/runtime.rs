@@ -76,6 +76,7 @@ use variants::ext::{Ext, Mode};
 use super::census::{self, Table};
 use super::guest;
 use super::world::data;
+use super::world::machines;
 use super::world::map_tags::{self, TagIndex};
 use super::world::squads::{self, Squads};
 use super::world::zones::{self, Change, Seen, Zones};
@@ -274,9 +275,13 @@ pub const ACTIONS: &[u16] = &[
     id::DAMAGE,
     id::MOVE_TO,
     id::STOP,
+    // The map's own doors and lifts are worked at the boundary
+    // (`super::world::machines`, by [`work_machine`](Game::work_machine)).
     // The VM keeps the open barriers and steps each to its place
     // ([`step_object`](Game::step_object)), so no call is made of its own.
     id::SET_OPEN,
+    id::SET_LOCKED,
+    id::SET_POSITION,
     // Kept in the VM's state (`RulesExt::picks`); the boundary opens the
     // picker for each local player from it (`super::world::pick`), so no
     // call is made of the entry's own.
@@ -469,6 +474,12 @@ pub enum Call {
     /// `damage`: a part of the object's health taken
     /// (`super::world::damage`).
     Damage(super::world::damage::Blow),
+    /// `set_open`, `set_locked` and `set_position` of a door or a lift of
+    /// the map (`super::world::machines`).
+    Machine(u32, ::rules::vm::Machine),
+    /// A script's locks going with its round or itself; with `doors`, the
+    /// doors it held open too.
+    FreeMachines { doors: bool },
     /// `offer_pick`: the value picker opened for one local player with the
     /// offer's rows (`super::world::pick`).
     OfferPick(super::world::pick::Ask),
@@ -522,6 +533,10 @@ impl Call {
             Call::Put(_) => "put_object",
             Call::Push(_) => "push",
             Call::Damage(_) => "damage",
+            Call::Machine(_, ::rules::vm::Machine::Open(_)) => "set_open",
+            Call::Machine(_, ::rules::vm::Machine::Locked(_)) => "set_locked",
+            Call::Machine(_, ::rules::vm::Machine::Position(_)) => "set_position",
+            Call::FreeMachines { .. } => "free_machines",
             Call::OfferPick(_) => "offer_pick",
             Call::OfferChoice(_) => "offer",
             Call::PlaceSquad(_) => "place_squad",
@@ -1567,6 +1582,9 @@ impl Runtime {
             && r.authority == Some(true)
         {
             self.left = r.squads.take_out();
+            if machines::works(r.vm.ir()) {
+                self.left.push(Call::FreeMachines { doors: true });
+            }
         }
         self.store.remove();
         ::bots::objective::script::clear(None);
@@ -1800,12 +1818,15 @@ impl Runtime {
         let ty = r.game_type;
         // The scores as the new round opens, before the handler's own.
         crate::sim_rounds::push(crate::sim_rounds::read(m, r.vm.ext().tick));
-        // The last round's squads go before the new round's handlers ask
-        // for theirs.
+        // The last round's squads and locks go before the new round's
+        // handlers ask for theirs.
         if let Status::Running(r) = &mut self.status {
             let old = r.squads.take_out();
-            r.pending.retain(|c| !matches!(c, Call::PlaceSquad(_) | Call::Hunt(_)));
+            r.pending.retain(|c| !matches!(c, Call::PlaceSquad(_) | Call::Hunt(_) | Call::Machine(..)));
             r.pending.extend(old);
+            if machines::works(r.vm.ir()) {
+                r.pending.push(Call::FreeMachines { doors: true });
+            }
         }
         self.run(m, |vm, g| {
             vm.fire(g, Input::RoundEnd);
@@ -2124,12 +2145,19 @@ impl Runtime {
         let mut table = r.table.clone();
         table.relabel(&ir);
         let keeps = squads::uses(&ir);
+        let (locked, held) = (machines::locks(r.vm.ir()), machines::works(r.vm.ir()));
+        let (locks, works) = (machines::locks(&ir), machines::works(&ir));
         r.vm.swap_program(ir).map_err(|e| e.to_string())?;
         // The squads stay with a script that knows of squads, and go with
         // one that does not.
         if !keeps {
             let left = r.squads.take_out();
             r.pending.extend(left);
+        }
+        // So do the locks and the doors held open, which a script that has no
+        // word for them could never let go.
+        if (locked && !locks) || (held && !works) {
+            r.pending.push(Call::FreeMachines { doors: !works });
         }
         if r.carried.is_none() {
             r.game_type = r.vm.ir().header.game_type;

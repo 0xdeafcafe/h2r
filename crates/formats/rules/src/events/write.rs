@@ -295,6 +295,7 @@ impl Book {
                         locks.push(door);
                     }
                 }
+                Action::GoTo { machine, .. } => wanted.push((part, machine, Wants::Object)),
                 Action::Move { object, to, .. } => {
                     wanted.push((part, object, Wants::Object));
                     wanted.push((part, to, Wants::Spot));
@@ -561,6 +562,7 @@ fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Pro
 fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
     match a {
         Action::Move { over, .. } => range("the time", over.0, 0, i64::from(i32::MAX)),
+        Action::GoTo { percent, .. } => range("the way along", *percent, 0, 100),
         Action::Spawn { squads } => {
             if squads.is_empty() {
                 return Err(Problem::Text("a wave needs a squad"));
@@ -958,6 +960,11 @@ fn placed(p: &Placing, names: &Names) -> String {
     format!("place_squad(squad({}), {}, {}, {})", word(&p.squad), quote(&p.class), p.count, word(&p.at))
 }
 
+/// So many in a hundred, as the language's part of one.
+fn part_of(percent: u8) -> String {
+    decimal(Decimal::from(f64::from(percent) / 100.0))
+}
+
 /// The one line of an action that is not a script.
 pub(super) fn action(a: &Action, names: &Names) -> String {
     let word = |name: &str| names.thing(name).map_or("none", |t| t.word.as_str());
@@ -968,10 +975,11 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
                 Door::Open if names.locked.contains(d) => format!("if not {d}{LOCKED} {{ set_open({d}, true) }}"),
                 Door::Open => format!("set_open({d}, true)"),
                 Door::Close => format!("set_open({d}, false)"),
-                Door::Lock => format!("set_open({d}, false); {d}{LOCKED} = true"),
-                Door::Unlock => format!("{d}{LOCKED} = false"),
+                Door::Lock => format!("set_open({d}, false); set_locked({d}, true); {d}{LOCKED} = true"),
+                Door::Unlock => format!("set_locked({d}, false); {d}{LOCKED} = false"),
             }
         }
+        Action::GoTo { machine, percent } => format!("set_position({}, {})", word(machine), part_of(*percent)),
         Action::Move { object, to, over } => format!("move_to({}, {}, {})", word(object), word(to), time(*over)),
         Action::Spawn { squads } => squads.iter().map(|p| placed(p, names)).collect::<Vec<_>>().join("; "),
         Action::DropShip { squad: p } => {
@@ -1004,7 +1012,7 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
         }
         Action::Checkpoint => "set_checkpoint()".into(),
         Action::Damage { object, percent } => {
-            format!("damage({}, {})", word(object), decimal(Decimal::from(f64::from(*percent) / 100.0)))
+            format!("damage({}, {})", word(object), part_of(*percent))
         }
         Action::Remove { what } => match names.thing(what) {
             Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),

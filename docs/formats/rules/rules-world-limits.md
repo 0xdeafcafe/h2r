@@ -59,7 +59,7 @@ passed at run time is a **script error**, which ends the round.
 | `teleport` of an object | 16 | 64 | one per object a tick |
 | `teleport` of a player | 1 per player | 4 per player | |
 | `move_to`, `move_along` started | 8 | 32 | 16 movers alive, 4 of them vehicles |
-| `set_open` | 32 | 64 | 16 barriers open; a call for the state a barrier is already in puts nothing and counts nothing |
+| `set_open`, `set_locked`, `set_position` | 32 | 64 | 16 barriers open, and any number of the map's machines; a call for the state a door or a barrier is already in does nothing and counts nothing |
 | `offer_pick`, `pick_row` | not counted: they are state, sent once a tick however often they change | | 2 pickers of 6 rows; the round's end takes them; the host and a client each open one picker at a time and hold the next local player's back 30 s at most; a client's picks queue 8 deep and the host keeps 32 between ticks |
 | `push` | 16 | 120 | 50 world units a second, for the push and for the object after it |
 | `damage` | 32 | 240 | |
@@ -178,7 +178,7 @@ numbers). An op is about 18 ns on an M-series host (rules-engine.md
 | a `vec` read; `distance` | 3; 4 | three reads; six and an integer square root |
 | `sees`, a pair in the table; a new pair | 2; 64 | a table lookup; one trace at the next boundary |
 | `tag_int`, `tag_fixed` | 2 | one read at an offset resolved at load |
-| `teleport`, `face`, `launch`, `set_open` | 16 | one guest call at the boundary |
+| `teleport`, `face`, `launch`, `set_open`, `set_locked`, `set_position` | 16 | one guest call at the boundary |
 | `push` | 16 | two guest calls at the boundary, three for an item at rest |
 | `offer_pick`, `pick_row`; `picked` | 4; 2 | a state write; a table lookup |
 | `move_to`, `move_along` | 16, then 4 a tick while it runs | two guest calls a tick per mover |

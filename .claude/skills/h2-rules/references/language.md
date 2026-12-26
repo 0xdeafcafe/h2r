@@ -324,7 +324,9 @@ game answers it from its `enter` and `leave` events.
 | `push` | object, vec | `objects.move` | queued | named (the vec added to the object's velocity, in world units a second; refused, recorded: over 50, a player's unit, a carried or attached object, a type that never moves) |
 | `move_to` | object, vec or object, time | `objects.move` | now | named (a mover in the VM's state, at most 16, one a second for an object, stepped each tick, `on arrive(o)` on its end tick; a time of 0 is one tick) |
 | `stop` | object | `objects.move` | now | named (ends the object's mover with no `on arrive`) |
-| `set_open` | object, bool | `objects.move` | now | named (a barrier put 64 units below its place and back; a put the world refuses closes it again in the state) |
+| `set_open` | object, bool | `objects.move` | now | named (a door of the map worked by its machine, and it stays open; any other object is a barrier put 64 units below its place and back; a put the world refuses closes it again in the state) |
+| `set_locked` | object, bool | `objects.move` | now | named (nothing works a door or lift of the map until it is let go or the round ends, the script's own calls included; any other object is left alone) |
+| `set_position` | object, fixed | `objects.move` | now | named (a door or lift of the map sent to a part, 0 to 1, of its own travel; an object that is no machine is refused, recorded) |
 | `offer_pick`, `pick_row` | int picker (0 or 1), text | `player.pick` | now | named (a picker of at most 6 rows the host opens for each local player at the round's start; the round's end takes it) |
 | `picked` | player, int picker | none | VM, int | named (the row the player picked, or -1: none made, none offered, or a player on another machine) |
 | `airborne`, `crouching`, `primed` | player | none | read, bool | named (`p.airborne`, `p.crouching`, `p.primed` read the biped's airborne bit, crouch request or primed pair word; the host needs `requires hud.superbounce`; the fake answers from the scenario's `body`) |

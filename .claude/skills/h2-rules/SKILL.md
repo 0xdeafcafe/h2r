@@ -468,7 +468,9 @@ a game plays of it:
   boundary drawn in play, at most eight), `teleport` (an object put at a
   `vec` or at another object's place; a position outside the world is a
   refused call), `push` (a velocity added to an object's, at most 50 world
-  units a second; not a player's unit), `move_to` and `stop` (a mover of at most 16, stepped each
+  units a second; not a player's unit), `set_open`, `set_locked` and
+  `set_position` (the map's own doors and lifts by their machines; `set_open`
+  of any other object puts it out of the way), `move_to` and `stop` (a mover of at most 16, stepped each
   tick, with `on arrive(o)` on its end tick; `face`, `move_along`, `attach`
   and a player's `teleport` or `push` are refused by name) and the `bot_*` orders
   (a `bot_*` order to a seat no phantom holds is a refused call), and

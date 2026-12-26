@@ -236,6 +236,7 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
         for a in &e.actions {
             match a {
                 Action::Door { door: n, .. }
+                | Action::GoTo { machine: n, .. }
                 | Action::Remove { what: n }
                 | Action::Damage { object: n, .. }
                 | Action::PlaySound { at: Some(n), .. } => thing(n),
@@ -731,8 +732,11 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         ["set_open", "(", d, ",", "true", ")"] => door(d, Door::Open),
         ["if", "not", _, "{", "set_open", "(", d, ",", "true", ")", "}"] => door(d, Door::Open),
         ["set_open", "(", d, ",", "false", ")"] => door(d, Door::Close),
-        ["set_open", "(", d, ",", "false", ")", ";", _, "=", "true"] => door(d, Door::Lock),
-        [w, "=", "false"] => door(w.strip_suffix(LOCKED)?, Door::Unlock),
+        ["set_open", "(", d, ",", "false", ")", ";", "set_locked", ..] => door(d, Door::Lock),
+        ["set_locked", "(", d, ",", "false", ")", ";", ..] => door(d, Door::Unlock),
+        ["set_position", "(", machine, ",", part, ")"] => {
+            Some(Action::GoTo { machine: thing(machine)?, percent: percent_of(part)? })
+        }
         ["move_to", "(", object, ",", to, ",", over, ")"] => {
             Some(Action::Move { object: thing(object)?, to: thing(to)?, over: ticks(over)? })
         }
@@ -762,10 +766,7 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         ["title", "(", text, ")"] => Some(Action::Title { text: string(text)? }),
         ["set_checkpoint", "(", ")"] => Some(Action::Checkpoint),
         ["damage", "(", object, ",", part, ")"] => {
-            // The nearest whole percent: a part between two stays a script.
-            let raw = i64::from(number(&[part])?.0);
-            let one = i64::from(fixed::ONE);
-            Some(Action::Damage { object: thing(object)?, percent: u8::try_from((raw * 100 + one / 2) / one).ok()? })
+            Some(Action::Damage { object: thing(object)?, percent: percent_of(part)? })
         }
         ["set_time_of_day", "(", ref clock @ .., ")"] => {
             let comma = clock.iter().position(|t| *t == ",")?;
@@ -774,6 +775,14 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         ["reset_time_of_day", "(", ")"] => Some(Action::ResetTimeOfDay),
         _ => None,
     }
+}
+
+/// The nearest whole percent: a part between two stays a script, as the line
+/// it is written as is another.
+fn percent_of(part: &str) -> Option<u8> {
+    let raw = i64::from(number(&[part])?.0);
+    let one = i64::from(fixed::ONE);
+    u8::try_from((raw * 100 + one / 2) / one).ok()
 }
 
 fn placed(toks: &[&str], names: &Names) -> Option<Placing> {

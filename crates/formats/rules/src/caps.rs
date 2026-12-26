@@ -390,6 +390,8 @@ pub mod id {
     pub const TITLE: u16 = 160;
     pub const SET_CHECKPOINT: u16 = 161;
     pub const DAMAGE: u16 = 162;
+    pub const SET_LOCKED: u16 = 163;
+    pub const SET_POSITION: u16 = 164;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -680,13 +682,15 @@ pub const ENTRIES: &[Entry] = &[
     // traced by the host at the next tick boundary, and
     // answers from then on, false until its first trace.
     Entry { status: Named, ..vm(id::SEES, "sees", &[Object, Object], Bool) },
-    // `set_open(o, open)`: a barrier opened or closed. The VM keeps each
+    // `set_open(o, open)`: a machine of the map (a door) worked by its own
+    // position (`vm::Game::work_machine`), as its switch works it. Any other
+    // object is a barrier, opened or closed by moving it. The VM keeps each
     // open barrier's closed place (`vm::RulesExt::gates`, at most
     // `vm::MAX_GATES`) and, when it opens one, steps it to the place
     // `vm::GATE_DROP` below that, which is the engine's own
     // `OBJECT_SET_TRANSFORM` put a `teleport` makes; closing steps it back.
     // A barrier already in the state asked for does nothing. The host adds
-    // no call of its own.
+    // no call of its own for a barrier.
     act(id::SET_OPEN, "set_open", &[Object, Bool], Some("objects.move"), Now, Named),
     // `mark(wp, at, p)` and `mark(wp, at, t)`: the waypoint's audience,
     // the player's slot's bit or the bits of the team's seated players,
@@ -818,6 +822,14 @@ pub const ENTRIES: &[Entry] = &[
     // (`game::rules::world::damage`). At nothing left the object goes the
     // way the engine kills one.
     act(id::DAMAGE, "damage", &[Object, Fixed], Some("objects.damage"), Queued, Named),
+    // `set_locked(o, locked)`: a machine of the map that nothing works,
+    // until it is let go or the round ends: no switch, nobody who walks up
+    // to it, and no `set_open` or `set_position`. Any other object has
+    // nobody but the script to move it, and is left alone.
+    act(id::SET_LOCKED, "set_locked", &[Object, Bool], Some("objects.move"), Now, Named),
+    // `set_position(o, part)`: a machine of the map (a lift) sent to a part
+    // of the way along its own travel, 0 to 1.
+    act(id::SET_POSITION, "set_position", &[Object, Fixed], Some("objects.move"), Now, Named),
 ];
 
 /// The fastest a `push` is and leaves an object, in world units a second.
@@ -1421,7 +1433,7 @@ mod tests {
 
     #[test]
     fn objects_in_motion_are_gated_by_objects_move() {
-        for name in ["teleport", "move_to", "stop", "set_open", "push"] {
+        for name in ["teleport", "move_to", "stop", "set_open", "set_locked", "set_position", "push"] {
             let e = entry_named(name).unwrap();
             assert_eq!(e.kind, Kind::Action, "{name}");
             assert_eq!(e.cap, Some("objects.move"), "{name}");
@@ -1432,7 +1444,14 @@ mod tests {
         assert_eq!(entry(id::PUSH, API_VERSION).unwrap().args, &[Object, Fixed, Fixed, Fixed]);
         assert_eq!(entry_named("move_to").unwrap().order, Order::Now);
         assert_eq!(entry_named("set_open").unwrap().order, Order::Now);
-        assert_eq!(entry(id::SET_OPEN, API_VERSION).unwrap().args, &[Object, Bool]);
+        for (name, id, args) in [
+            ("set_open", id::SET_OPEN, &[Object, Bool]),
+            ("set_locked", id::SET_LOCKED, &[Object, Bool]),
+            ("set_position", id::SET_POSITION, &[Object, Fixed]),
+        ] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.id, e.args, e.order), (id, &args[..], Order::Now), "{name}");
+        }
         assert_eq!(entry(id::TELEPORT, API_VERSION).unwrap().args, &[Object, Fixed, Fixed, Fixed]);
         assert_eq!(entry(id::MOVE_TO, API_VERSION).unwrap().args, &[Object, Fixed, Fixed, Fixed, Int]);
         for name in ["object_pos", "object_vel"] {

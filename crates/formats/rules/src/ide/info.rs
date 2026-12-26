@@ -348,6 +348,21 @@ fn entry_note(entry: u16) -> Option<&'static str> {
              and the object leaves at no more than 50. A player, a player's unit, a carried or attached \
              object and one that never moves are not pushed."
         }
+        caps::id::SET_OPEN => {
+            "Opens or closes a door of the map by its own machine, as a switch of the map would. \
+             One it opens stays open, and a locked one does nothing. \
+             Any other object is a barrier: it is put 64 units below its place, and back."
+        }
+        caps::id::SET_LOCKED => {
+            "Holds a door or a lift of the map where it is or is going: no switch, no player who walks up to it \
+             and no `set_open` or `set_position` works it, until it is let go or the round ends. \
+             The machines that move with it are locked with it. Any other object is left alone."
+        }
+        caps::id::SET_POSITION => {
+            "Sends a door or a lift of the map to a part of the way along its own travel: \
+             0.0 is its start, 1.0 its end. It moves at its own speed and stays there. \
+             An object that is no machine of the map is a refused call."
+        }
         caps::id::ANNOUNCE => {
             "Posts one of the game's own events with the player as its cause: \
              every machine shows its line and plays its announcer sound to whom the game says it to. \

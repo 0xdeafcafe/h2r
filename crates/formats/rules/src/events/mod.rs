@@ -217,7 +217,11 @@ pub struct Placing {
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Door { door: String, to: Door },
-    /// Moves a lift, or any object, to where another thing of the level is.
+    /// Sends a lift, or a door, to a part of the way along its own travel:
+    /// `percent` of it, 0 its start and 100 its end.
+    GoTo { machine: String, percent: u8 },
+    /// Moves an object that has no travel of its own to where another thing
+    /// of the level is.
     Move { object: String, to: String, over: Ticks },
     /// One squad, or the squads of a wave at once.
     Spawn { squads: Vec<Placing> },

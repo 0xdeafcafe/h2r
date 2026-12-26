@@ -37,7 +37,8 @@ pub enum Write {
     Teleport,
     /// `move_to`.
     Move,
-    /// `set_open`, when it changes the barrier.
+    /// `set_open`, `set_locked` and `set_position`, when they change the door
+    /// or the barrier.
     Gate,
     Push,
     /// `damage` of an object.
@@ -91,7 +92,7 @@ impl Write {
         let (what, tick, second, player) = match self {
             Write::Teleport => ("teleports", 16, 64, None),
             Write::Move => ("object moves", 8, 32, None),
-            Write::Gate => ("barrier changes", 32, 64, None),
+            Write::Gate => ("door and barrier changes", 32, 64, None),
             Write::Push => ("pushes", 16, 120, None),
             Write::Damage => ("damage calls", 32, 240, None),
             Write::Squad => ("squad orders", 16, 64, None),

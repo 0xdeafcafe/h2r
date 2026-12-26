@@ -131,6 +131,10 @@ pub struct FakeGame {
     /// Calls the world refused, as `(entry name, why)`: each is in
     /// [`FakeGame::calls`] too, and changed nothing.
     pub refused: Vec<(&'static str, String)>,
+    /// The map's own machines (`set_open`, `set_locked`, `set_position`):
+    /// how each stands. Any other object is a barrier. One goes where it is
+    /// sent at once, and none closes by itself.
+    pub machines: BTreeMap<u32, crate::vm::Travel>,
     /// The steps the VM's movers made, in order: the object, where it was
     /// put and its velocity.
     pub steps: Vec<(u32, [i32; 3], [i32; 3])>,
@@ -769,6 +773,8 @@ impl FakeGame {
     pub fn next_round(&mut self) {
         self.rounds_played += 1;
         self.round_time_left = self.round_time;
+        // The engine puts the map's machines back as each round begins.
+        self.machines.values_mut().for_each(|m| *m = Default::default());
         let lives = self.variant("lives");
         let slots: Vec<u8> = self.players.keys().copied().collect();
         for p in slots {
@@ -1175,9 +1181,9 @@ impl Game for FakeGame {
             }
             return;
         }
-        if matches!(call.entry.id, id::MOVE_TO | id::STOP | id::SET_OPEN) {
+        if matches!(call.entry.id, id::MOVE_TO | id::STOP | id::SET_OPEN | id::SET_LOCKED | id::SET_POSITION) {
             // The VM keeps the mover or the open barrier; the steps arrive as
-            // `step_object`.
+            // `step_object`, and a machine's as `work_machine`.
             return;
         }
         if call.entry.id == id::SET_BODY
@@ -1221,6 +1227,22 @@ impl Game for FakeGame {
     fn trace_sight(&mut self, from: u32, to: u32) -> Option<bool> {
         self.traces.push((from, to));
         Some(self.clear_sight.contains(&(from, to)))
+    }
+
+    fn work_machine(&mut self, object: u32, ask: crate::vm::Machine) -> crate::vm::Worked {
+        use crate::vm::{Machine, Worked};
+        let Some(machine) = self.machines.get_mut(&object) else {
+            if let Machine::Position(_) = ask {
+                self.refused.push(("set_position", format!("object {object:#010x} is no machine of the map")));
+            }
+            return Worked::NotOne;
+        };
+        let next = machine.after(ask, false);
+        if *machine == next {
+            return Worked::Still;
+        }
+        *machine = next;
+        Worked::Works
     }
 
     fn step_object(&mut self, object: u32, at: [i32; 3], velocity: [i32; 3]) {

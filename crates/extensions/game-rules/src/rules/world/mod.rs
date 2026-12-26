@@ -9,6 +9,7 @@ pub mod hud;
 pub mod damage;
 pub mod data;
 pub mod loadout;
+pub mod machines;
 pub mod objects;
 pub mod physics;
 pub mod map_tags;

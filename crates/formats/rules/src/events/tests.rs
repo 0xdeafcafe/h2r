@@ -151,6 +151,8 @@ fn every_action() -> Vec<Action> {
         door(Door::Unlock),
         Action::Move { object: "Lift".into(), to: "Upper floor".into(), over: Ticks(45) },
         Action::Move { object: "Lift".into(), to: "Core".into(), over: Ticks(7) },
+        Action::GoTo { machine: "Lift".into(), percent: 0 },
+        Action::GoTo { machine: "Lift".into(), percent: 75 },
         Action::Spawn { squads: vec![placing(3)] },
         Action::Spawn { squads: vec![placing(3), placing(1)] },
         Action::StopMusic,
@@ -273,6 +275,9 @@ fn damage_is_a_whole_percent_and_a_title_one_short_line() {
         (Action::Title { text: "x".repeat(63) }, 1),
         (Action::Damage { object: "Core".into(), percent: 0 }, 1),
         (Action::Damage { object: "Nothing".into(), percent: 10 }, 1),
+        (Action::GoTo { machine: "Lift".into(), percent: 100 }, 0),
+        (Action::GoTo { machine: "Lift".into(), percent: 101 }, 1),
+        (Action::GoTo { machine: "Yard".into(), percent: 10 }, 1),
     ] {
         let found = errors(BASE, &list(vec![Event::new("One", Trigger::RoundStart, vec![action])]));
         assert_eq!(found.len(), n, "{}", shown(&found));
@@ -396,6 +401,35 @@ fn a_locked_door_stays_shut_until_it_is_unlocked() {
     assert!(!open(&vm));
     step(&mut vm, &mut g, 4);
     assert!(open(&vm));
+}
+
+/// A door the map has a machine for is locked in the game too, against a
+/// switch and whoever walks up to it, and a lift goes as far as it is told.
+#[test]
+fn a_door_of_the_map_is_locked_in_the_game_and_a_lift_goes_part_of_the_way() {
+    use crate::vm::Travel;
+    let at = |name: &str, tick: u32, action: Action| {
+        let mut e = Event::new(name, Trigger::Timer { after: Ticks(tick) }, vec![action]);
+        e.repeat = Repeat::Once;
+        e
+    };
+    let (mut vm, mut g) = game(&list(vec![
+        at("open", 1, door(Door::Open)),
+        at("lock", 2, door(Door::Lock)),
+        at("try", 3, door(Door::Open)),
+        at("unlock", 4, door(Door::Unlock)),
+        at("part", 5, Action::GoTo { machine: "Main gate".into(), percent: 25 }),
+    ]));
+    g.machines.insert(GATE, Travel::default());
+    let shut = Travel { locked: true, ..Travel::default() };
+    let mut stands = |tick: u32| {
+        step(&mut vm, &mut g, tick);
+        g.machines[&GATE]
+    };
+    let open = Travel { to: fixed::ONE, stays: true, locked: false };
+    assert_eq!([1, 2, 3, 4].map(&mut stands), [open, shut, shut, Travel::default()]);
+    assert_eq!(stands(5), Travel { to: fixed::ONE / 4, ..open });
+    assert!(vm.gates().is_empty() && g.steps.is_empty(), "nothing was moved as an object");
 }
 
 #[test]
