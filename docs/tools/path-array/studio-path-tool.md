@@ -33,7 +33,7 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
 | Shift-click the ground with a path picked | adds a point to it |
 | Delete | takes the picked point out, unless a placement is selected |
 | Enter | places a new path |
-| Esc | steps out: the drag, the picked point, the picked path or drawing, then the tool |
+| Esc | steps out: the drag, the picked point, the picked path or drawing, then the tool. Forge mode takes the tool away and puts a dragged point back as Esc does |
 
 The panel down the picture's right edge holds the rest.
 

@@ -395,9 +395,12 @@ impl App {
     /// Follow the open level: another one drops the paths of the last and
     /// reads its own; an edit or an undo finds the paths again.
     pub fn paths_follow(&mut self) {
-        // Forge mode, or a level closed, takes the tool away.
+        // Forge mode, or a level closed, takes the tool away, as Esc in a
+        // drag: the point goes back, or it would be written where the drag
+        // had it when the tool returns.
         if self.path_tool.on && self.path_off().is_some() {
-            (self.path_tool.on, self.path_tool.drag, self.path_tool.picker) = (false, None, None);
+            self.path_cancel_drag();
+            (self.path_tool.on, self.path_tool.picker) = (false, None);
         }
         let world = self.session.world_rev();
         if self.path_tool.world != Some(world) {

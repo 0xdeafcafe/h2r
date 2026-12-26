@@ -196,6 +196,26 @@ fn two_paths_keep_their_own_pieces() {
 }
 
 #[test]
+fn forge_mode_in_the_middle_of_a_drag_puts_the_point_back() {
+    use crate::app::path_tool::{Drag, Grip};
+    let t = Temp::new("path-drag-forge");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::PATH_ADD, line(3));
+    app.path_set_tool(true).unwrap();
+    app.path_select(Some("path-1")).unwrap();
+    let before = app.path_tool.doc.clone();
+    // As the viewport moves a point.
+    app.path_tool.drag = Some(Drag { grip: Grip::Point(1), before: before.clone(), from: [0.0; 2], moving: true });
+    app.path_tool.doc.recipe.points[1].position = [9.0, 0.0, 0.0];
+    app.path_touch();
+
+    app.forge_mode_begin("fixture", forge_doc::Sha256::of(b"an invented map")).unwrap();
+    app.paths_follow();
+    assert!(!app.path_tool.on && app.path_tool.drag.is_none() && !app.path_tool.dirty);
+    assert_eq!(app.path_tool.doc, before);
+}
+
+#[test]
 fn baking_forgets_the_recipe_and_keeps_the_pieces() {
     let t = Temp::new("path-bake");
     let (mut api, mut app) = level(&t);
