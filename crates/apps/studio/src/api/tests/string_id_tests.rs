@@ -2,7 +2,6 @@
 //! uses them, and a rename or a merge of one everywhere, on the invented
 //! weapon and kit of `app/tag_tests.rs::names_registry`.
 use super::*;
-use crate::app::string_ids;
 use crate::app::{tag_api, tag_tests};
 
 /// The weapon's label and its second part's mount, and the kit's label,
@@ -170,14 +169,61 @@ fn a_searched_list_goes_back_in_order() {
         app.tags.read(tag, tag_tests::PARTS + i * 0xc + 8, 4).unwrap()[0]
     };
     assert_eq!([value(&app, 0), value(&app, 1)], [7, 9]);
-    let only = string_ids::Only::default();
-    let plan = string_ids::plan(&app.tags, &["left".into()], "a_much_longer_name", false, &only).unwrap();
-    call(&mut api, &mut app, m::STRING_ID_RENAME, json!({"from": "left", "to": "a_much_longer_name"}));
-    // The invented weapon's parts stand for a list the game searches.
-    let sorted = [(*b"weap", "parts")];
-    assert_eq!(string_ids::sort_lists(&mut app.tags, &plan.change, &sorted), Ok(1));
+    app.tags.searched = SEARCHED;
+    let done = call(&mut api, &mut app, m::STRING_ID_RENAME, json!({"from": "left", "to": "a_much_longer_name"}));
+    assert_eq!(done["sorted"], 1);
     assert_eq!(held(&app, "weap", "parts[0].name"), "right");
     assert_eq!(held(&app, "weap", "parts[1].name"), "a_much_longer_name");
     assert_eq!([value(&app, 0), value(&app, 1)], [9, 7]);
-    assert_eq!(string_ids::sort_lists(&mut app.tags, &plan.change, &sorted), Ok(0));
+    let again = call(&mut api, &mut app, m::STRING_ID_RENAME, json!({"from": "right", "to": "wrong"}));
+    assert_eq!(again["sorted"], 0, "it is where its name goes");
+}
+
+/// The invented weapon's parts stand for a list the game searches.
+const SEARCHED: &[([u8; 4], &str)] = &[(*b"weap", "parts")];
+
+/// `tag.set` on one entry's name is as a rename: its list is in order after
+/// it, in the same step, and the reply says where the entry went.
+#[test]
+fn a_name_set_directly_keeps_a_searched_list_in_order() {
+    let t = Temp::new("names-set-sorted");
+    let (mut app, mut api) = joined(&t);
+    app.tags.searched = SEARCHED;
+    let steps = app.tags.undo_len();
+    let set = |path: &str, name: &str| json!({"tag": "weap", "path": path, "value": name});
+    let done = call(&mut api, &mut app, m::TAG_SET, set("parts[0].name", "a_much_longer_name"));
+    assert_eq!((&done["path"], &done["value"]), (&json!("parts[1].name"), &json!("a_much_longer_name")), "{done}");
+    assert_eq!(held(&app, "weap", "parts[0].name"), "right");
+    assert_eq!(app.tags.undo_len(), steps + 1, "the name and the order are one step");
+    app.dispatch(Action::Undo);
+    assert_eq!(held(&app, "weap", "parts[0].name"), "left");
+    assert_eq!(held(&app, "weap", "parts[1].name"), "right");
+    assert_eq!(app.tags.string_id("a_much_longer_name"), None);
+
+    // A name that stays where it is, and one that is not the entry's own.
+    let stays = call(&mut api, &mut app, m::TAG_SET, set("parts[1].name", "wrong"));
+    assert_eq!(stays.get("path"), None, "{stays}");
+    let mount = call(&mut api, &mut app, m::TAG_SET, set("parts[0].attach_to", "a_long_mount_name"));
+    assert_eq!(mount.get("path"), None, "{mount}");
+    assert_eq!(held(&app, "weap", "parts[0].name"), "left");
+}
+
+/// An entry of a searched list goes in where its name does, and none is
+/// moved by hand.
+#[test]
+fn a_searched_list_takes_entries_where_their_names_go() {
+    let t = Temp::new("names-add-sorted");
+    let (mut app, mut api) = joined(&t);
+    app.tags.searched = SEARCHED;
+    let down = json!({"tag": "weap", "path": "parts", "from": 0, "to": 1});
+    let e = api.call(&mut app, m::TAG_BLOCK_MOVE, down).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("by their names"), "{}", e.message);
+    call(&mut api, &mut app, m::TAG_BLOCK_REMOVE, json!({"tag": "weap", "path": "parts", "index": 1}));
+    // A blank name is the lowest: it goes first, not last.
+    let steps = app.tags.undo_len();
+    let added = call(&mut api, &mut app, m::TAG_BLOCK_ADD, json!({"tag": "weap", "path": "parts"}));
+    assert_eq!((&added["index"], &added["sorted"]), (&json!(0), &json!(true)), "{added}");
+    assert_eq!(held(&app, "weap", "parts[1].name"), "left");
+    assert_eq!(app.tags.undo_len(), steps + 1);
 }

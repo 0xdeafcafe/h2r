@@ -539,6 +539,12 @@ pub struct TagDoc {
     pub(super) uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::tag_api::UsesIndex>)>,
     /// Every use of every name, by [`Self::rev`] (`app::string_ids`).
     pub(super) string_uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::string_ids::Index>)>,
+    /// The lists the game finds entries of by name
+    /// ([`super::string_ids::SORTED`]), which every edit leaves in order.
+    pub(crate) searched: &'static [([u8; 4], &'static str)],
+    /// Those the last edit put back in order: the list, and its entries' old
+    /// numbers in their new order ([`Self::sorted_path`]).
+    pub(crate) sorted: Vec<(TagId, String, Vec<u32>)>,
     /// Writes not yet taken by the fan-out ([`Self::take_changes`]).
     changes: Vec<Change>,
     /// The latest block operations, oldest first, each with the shape
@@ -600,6 +606,8 @@ impl TagDoc {
             homes_cache: Default::default(),
             uses_cache: Default::default(),
             string_uses_cache: Default::default(),
+            searched: super::string_ids::SORTED,
+            sorted: Vec::new(),
             changes: Vec::new(),
             block_ops: std::collections::VecDeque::new(),
             origins: BTreeMap::new(),
@@ -2004,6 +2012,17 @@ impl TagDoc {
     pub fn undo_len(&self) -> usize {
         self.undo.len()
     }
+    /// What the steps past `mark` wrote: each one's tag and spans. A step
+    /// over several tags has none.
+    pub(crate) fn written_since(&self, mark: usize) -> Vec<(TagId, Vec<(u32, u32)>)> {
+        self.undo.iter().skip(mark).filter_map(|s| Some((s.tag?, s.ranges()))).collect()
+    }
+
+    /// The label of undo step `i`, oldest first.
+    pub(crate) fn step_label_at(&self, i: usize) -> Option<String> {
+        self.undo.get(i).map(|s| s.label.clone())
+    }
+
     /// Undo every step past `mark` and forget them (an import that failed
     /// part way leaves the document as it was).
     pub fn rollback(&mut self, mark: usize) {

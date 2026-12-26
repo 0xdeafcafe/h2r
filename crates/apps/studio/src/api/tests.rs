@@ -61,6 +61,7 @@ mod tag_form_tests;
 mod tag_range_tests;
 mod string_id_tests;
 mod tag_units_tests;
+mod level_values_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -596,6 +597,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
+        m::TAG_LEVEL_READ | m::TAG_LEVEL_CLEAR | m::TAG_LEVEL_MOVE => {
+            // The invented weapon with a speed of the level's own.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            call(api, app, m::TAG_SET, json!({"tag": "weap", "path": "speed", "value": 4.0}));
+        }
         m::STRING_ID_USES | m::STRING_ID_RENAME | m::STRING_ID_MERGE => {
             // A name the invented weapon uses twice, and another it could be.
             let map = t.path("weapon.map");
@@ -1113,7 +1122,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             game.write(&t.path("out/game.png")).unwrap();
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
-        m::MODEL_LIST | m::MODEL_READ | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
+        m::MODEL_LIST | m::MODEL_READ | m::MODEL_ATTACHMENTS | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
             super::models::tests::open_court(app, &t.path("court.map"), &content_kit::fixture::kitted().bytes);
         }
         // The grip's Draft draws the weapon's first-person model: the map
@@ -1181,7 +1190,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
-        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
             app.dispatch(Action::OpenSource(map));
@@ -3914,7 +3923,7 @@ fn methods_describe_their_params_results_and_examples() {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
-    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
+    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_ATTACHMENTS, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
 }

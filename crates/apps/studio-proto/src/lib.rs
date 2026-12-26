@@ -440,6 +440,15 @@ pub mod method {
     pub const TAG_CHECKPOINT_ADD: &str = "tag.checkpoint.add";
     pub const TAG_CHECKPOINT_LIST: &str = "tag.checkpoint.list";
     pub const TAG_CHECKPOINT_RESTORE: &str = "tag.checkpoint.restore";
+    // A field's value on the open level beside its value everywhere
+    // (api/level_values.rs; docs/apps/studio/editor-tags.md, "Everywhere, or
+    // one level").
+    pub const TAG_LEVEL_READ: &str = "tag.level.read";
+    pub const TAG_LEVEL_LIST: &str = "tag.level.list";
+    pub const TAG_LEVEL_REACH: &str = "tag.level.reach";
+    pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
+    pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
+    pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
     pub const TAG_TABLE: &str = "tag.table";
@@ -1210,6 +1219,7 @@ pub mod method {
     // clips ported from another graph.
     pub const MODEL_SETUP_READ: &str = "model.setup.read";
     pub const MODEL_SETUP_SET: &str = "model.setup.set";
+    pub const MODEL_DAMAGE_READ: &str = "model.damage.read";
     pub const ANIM_PLAY: &str = "anim.play";
     pub const ANIM_SAMPLE: &str = "anim.sample";
     pub const ANIM_PORT: &str = "anim.port";
@@ -1232,6 +1242,7 @@ pub mod method {
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";
     pub const MODEL_READ: &str = "model.read";
+    pub const MODEL_ATTACHMENTS: &str = "model.attachments";
     pub const MODEL_PARTS: &str = "model.parts";
     pub const MODEL_PHYSICS_SHAPES: &str = "model.physics.shapes";
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";

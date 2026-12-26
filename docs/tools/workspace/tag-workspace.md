@@ -228,9 +228,10 @@ comments are for files in Git.
 
 Studio's document is the open map with a draft per tag and undo. Save
 writes the draft as patches in the write target's package (below,
-`patches::file_draft`): a tag's list changes as one new `block` patch
-appended after the patches it builds on, each field as the `set` patch
-that holds it over the open map (updated) or a new one (after the tag's
+`patch_layers::file_layers`): a tag's list changes as one new `block`
+patch appended after the patches it builds on, each field as the `set`
+patch that holds it for the maps the edit was for, every map or the open
+one alone (updated), or a new one (after the tag's
 new `block` patch when it has one, since the line's index is after
 those lines), and a field taken back to the disc's value out of the
 package. The scenario tool's placement edits are edit lines on the
