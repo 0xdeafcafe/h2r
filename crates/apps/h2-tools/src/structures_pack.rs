@@ -17,7 +17,7 @@ use content_hash::Hasher;
 use editor_core::MapSource;
 use level_read::structures;
 use structure_import::Picture;
-use structure_pack::pack::{INDEX, PACKAGE, Row, Summary, file_of, picture_of};
+use structure_pack::pack::{FOLDER, INDEX, PACKAGE, Row, Summary, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Packed, Placements, Proposal, Recipes, placed, take};
 
@@ -79,7 +79,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         .data
         .clone()
         .unwrap_or_else(content::store::default_data_root);
-    let dir = data.join(workspace::PACKAGES_DIR).join(PACKAGE);
+    let dir = data.join(FOLDER);
     hud_kit::preview::guard(&dir)?;
     let recipes = with_used(committed_or(o.recipes.as_deref())?, &data);
     let wanted = wanted(&recipes, &o)?;
