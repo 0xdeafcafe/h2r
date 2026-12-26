@@ -268,3 +268,29 @@ fn the_animation_view_reads_the_edited_graph() {
     app.dispatch(Action::Undo);
     assert_eq!(events(&mut api, &mut app), 0);
 }
+
+/// A graph edit leaves the view on what it showed, an open draft or a clip
+/// of the graph; another graph does not take it over.
+#[test]
+fn a_graph_edit_keeps_the_clip_on_screen() {
+    use crate::app::anim::view::{Clip, Shown};
+    let t = Temp::new("graph-keep");
+    let (mut app, mut api) = open(&t);
+    app.dispatch(Action::SetAllowGrowth(true));
+    let new = json!({"tag": GRAPH, "name": "draft", "frames": 12});
+    let doc = call(&mut api, &mut app, m::ANIM_NEW, new)["doc"].as_u64().unwrap();
+    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let (key, info) = (app.anim_graph_key(tag), app.anim_info(tag).unwrap());
+    let step = json!([{"do": "add_event", "clip": IDLE, "frame": 3, "event": "left_foot"}]);
+    call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(step));
+    let (after_key, after) = (app.anim_graph_key(tag), app.anim_info(tag).unwrap());
+    assert_ne!(key, after_key);
+    for clip in [Clip::Draft(doc), Clip::Retail(0)] {
+        let shown = Shown { clip, model: 0, base: None };
+        assert_eq!(app.anim_still_shown((&key, &info), (&after_key, &after), shown), Some(shown));
+        let other = app.anim_graph_key(map::TagId::NULL);
+        assert_eq!(app.anim_still_shown((&key, &info), (&other, &after), shown), None);
+    }
+    let gone = Shown { clip: Clip::Draft(doc + 50), model: 0, base: None };
+    assert_eq!(app.anim_still_shown((&key, &info), (&after_key, &after), gone), None);
+}

@@ -264,3 +264,22 @@ fn a_layer_plays_over_the_document_until_it_is_flattened() {
         assert_eq!(e.code, want, "{params}: {e}");
     }
 }
+
+/// The timeline runs over the document as it is edited, not the clip it
+/// was read from, and the head stays inside it.
+#[test]
+fn the_timeline_follows_a_trim() {
+    use crate::app::anim::Transport;
+    let t = Temp::new("timeline");
+    let (mut app, mut api) = open(&t, super::read_tests::read_map());
+    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let source = app.anim_info(tag).unwrap().animations[0].clone();
+    let doc = app.anim_open(tag, 0).unwrap();
+    let mut head = Transport { frame: 1000.0, playing: true, ..Transport::default() };
+    assert_eq!(app.anim_timeline(None, &source, &mut head), source.frames);
+    assert_eq!(head.frame, (source.frames - 1) as f32);
+    let trim = json!({"doc": doc, "edits": [{"do": "trim", "from": 0, "to": 1}]});
+    call(&mut api, &mut app, m::ANIM_CLIP_EDIT, trim);
+    assert_eq!(app.anim_timeline(Some(doc), &source, &mut head), 2);
+    assert_eq!((head.frame, head.playing), (1.0, true));
+}
