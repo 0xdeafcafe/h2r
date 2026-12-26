@@ -7,6 +7,7 @@ import { FrameBuffer } from "../src/state/frames";
 import { ReplayTimeline } from "../src/state/replay";
 import { ViewerPlayback } from "../src/viewer/playback";
 import { comparisonRows, runsByBatch, trainingHref, type SimDetail, type SimRun } from "../src/admin/simRuns";
+import { asFetch } from "./helpers";
 
 function run(id: string, extra: Partial<SimRun> = {}): SimRun {
   return {
@@ -72,13 +73,13 @@ test("reads the signed training list and detail routes using the uploader's simu
   const detail: SimDetail = { run: uploaded, game: uploaded, report: { format: "h2-sim-report/1", players: [] } };
   const options = { maps: ["lockout"], arms: ["aggressive"], batches: ["a-batch"], custom_tuning: false, default_tuning: false };
   const calls: { url: URL; headers: Headers }[] = [];
-  const mocked = spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+  const mocked = spyOn(globalThis, "fetch").mockImplementation(asFetch(async (input, init) => {
     const url = new URL(String(input));
     calls.push({ url, headers: new Headers(init?.headers) });
     return Response.json(url.pathname.endsWith("/sim-one") ? detail : {
       items: [uploaded], next: "42", position: 43, options,
     });
-  });
+  }));
   try {
     const client = api(targetFor("http://127.0.0.1:8074"), async () => "read-token");
     const list = await client.simRuns({ map: "lockout", tuning_choice: "arm:aggressive", batch: "a-batch", before: "44", include_options: 1 });
@@ -86,7 +87,7 @@ test("reads the signed training list and detail routes using the uploader's simu
     expect(await client.simRun(list.items[0]!.game_id)).toEqual(detail);
     expect(calls.map(({ url }) => url.pathname)).toEqual(["/v1/admin/sim-runs", "/v1/admin/sim-runs/sim-one"]);
     expect(Object.fromEntries(calls[0]!.url.searchParams)).toEqual({
-      map: "lockout", tuning_choice: "arm:aggressive", batch: "a-batch", before: "44", include_options: "1", auth: "1",
+      map: "lockout", tuning_choice: "arm:aggressive", batch: "a-batch", before: "44", include_options: "1",
     });
     expect(calls.every(({ headers }) => headers.get("authorization") === "Bearer read-token")).toBe(true);
   } finally {
