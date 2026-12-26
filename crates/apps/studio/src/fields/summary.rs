@@ -328,7 +328,7 @@ impl State {
         let top = y + sheet::TITLE_H + PAD;
         let foot = top + lines as f32 * (TILE_H + PAD);
         let height = foot - y + theme::control_h() + sheet::SECTION_PAD[1];
-        theme::panel_rect([x, y], [width, height], false);
+        theme::panel_rect([x, y], [width, height]);
         let dl = theme::paint();
         let _clip = dl.clip([x, y], [x + width, y + height]);
         {

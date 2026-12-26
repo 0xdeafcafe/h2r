@@ -2030,7 +2030,7 @@ impl Studio {
     fn log_window(&mut self, ui: &Ui, app: &mut App) {
         let key = self.keys.panels(self.scope).log.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let mark = controls::drawer::mark(app, crate::app::frame::Drawer::Console);
             let show_debug = self.log_debug;
             let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
@@ -2092,7 +2092,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).problems.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
@@ -2112,7 +2112,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).review.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             review::draw(ui, app, &mut st, actions, gpu);
         });
         self.review = st;
