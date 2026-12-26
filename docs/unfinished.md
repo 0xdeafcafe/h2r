@@ -102,7 +102,7 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
-| [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying | saving a snipped instance (slice 6), its lasso in the World (slice 5) | M | |
+| [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6) | M | |
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
 | [Model editor](apps/studio/model-editor.md) | one render section at a time | full materials; no game has loaded a saved patch | M | game |
 | [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings, curves, shaders, effects | shader template parameter names (S3), re-recording from input (K4), writing Xbox shader programs (S6) | L | game |
