@@ -106,7 +106,7 @@ impl ModelEditor {
 
 /// The open model section, when the target in edit mode is one.
 fn model_target(app: &App) -> Option<Target> {
-    crate::viewport::mesh_tool::mesh_target(app).filter(|t| t.kind == TargetKind::ModeSection)
+    crate::viewport::mesh_tool::mesh_target(&app.modeling).filter(|t| t.kind == TargetKind::ModeSection)
 }
 
 /// The mesh's bounds, for framing.

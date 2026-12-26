@@ -292,7 +292,7 @@ impl PictureMarks {
         }
         // Compared in place: the layers are cloned only when they changed.
         let markers_rev = session.markers_rev();
-        let text = (mirror::edited_game_type(app), app.map_text.rev);
+        let text = (mirror::edited_game_type(), app.map_text.rev);
         let focus_changed = self.built_focus.0 != self.focus.kinds || self.built_focus.1 != self.focus.volumes;
         let rebuilt = sources_changed
             || focus_changed

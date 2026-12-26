@@ -9,6 +9,7 @@ use scenario_edit::layers::LayerId;
 use scenario_edit::nav_view::{
     self, BOT_LIFT, BotNav, LevelPathfinding, NavPick, PATHFINDING_LIFT, SpotKind,
 };
+use scenario_edit::Session;
 use scenario_edit::render::{self, Viewport};
 
 use crate::app::App;
@@ -232,8 +233,7 @@ pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
 }
 
 /// A navigation pick as the status line and inspector name it.
-pub(crate) fn label(app: &App, pick: NavPick) -> String {
-    let session = &app.session;
+pub(crate) fn label(session: &Session, pick: NavPick) -> String {
     match pick {
         NavPick::Sector(i) => match session.pathfinding().and_then(|p| p.sectors.get(i)) {
             Some(s) => format!("BSP {} pathfinding sector {}", s.bsp, s.sector),

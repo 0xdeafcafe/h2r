@@ -173,7 +173,7 @@ impl Placements {
             playtest::upload(vp, device, app);
             self.playtest_rev = Some(app.playtest.rev);
         }
-        let labels_for = (mirror::edited_game_type(app), app.map_text.rev);
+        let labels_for = (mirror::edited_game_type(), app.map_text.rev);
         let labels_changed = index_changed
             || markers_changed
             || self.labels_for != Some(labels_for)

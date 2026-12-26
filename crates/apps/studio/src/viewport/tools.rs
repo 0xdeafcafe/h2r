@@ -244,7 +244,7 @@ impl ViewportView {
         // Edit mode: the pointer selects the open mesh's elements, not
         // placements.
         if !self.tool_armed()
-            && let Some(target) = super::mesh_tool::mesh_target(app)
+            && let Some(target) = super::mesh_tool::mesh_target(&app.modeling)
         {
             self.mesh_input(app, target, surface, pointer, press, actions);
             return;

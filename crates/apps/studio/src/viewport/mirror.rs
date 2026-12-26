@@ -443,7 +443,7 @@ fn relevant(game: &Gameplay, ty: Option<variants::GameType>) -> bool {
 
 /// The game type being edited. Game types are scripts, which name no fixed
 /// type, so none is: every marker kind draws on hover only.
-pub(crate) fn edited_game_type(_app: &App) -> Option<variants::GameType> {
+pub(crate) fn edited_game_type() -> Option<variants::GameType> {
     None
 }
 
@@ -470,7 +470,7 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
         .map(|m| ((m.block, m.index), m))
         .collect();
     let selection: BTreeSet<_> = app.session.selection().into_iter().collect();
-    let ty = edited_game_type(app);
+    let ty = edited_game_type();
     for a in index {
         let at = a.anchor();
         let mut label = match a.target {

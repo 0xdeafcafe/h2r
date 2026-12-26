@@ -756,7 +756,7 @@ impl ViewportView {
                 && !bsp_area::bsp_tab(app)
                 && !self.tool_armed()
                 && !crate::ui::forge_palette::armed(app)
-                && mesh_tool::mesh_target(app).is_none()
+                && mesh_tool::mesh_target(&app.modeling).is_none()
                 && self.placing_text.is_none();
             let sky = pointer_at
                 .filter(|_| selects && target.is_none() && cluster.is_none())
@@ -855,7 +855,7 @@ impl ViewportView {
         }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
-        let editing_mesh = mesh_tool::mesh_target(app).is_some();
+        let editing_mesh = mesh_tool::mesh_target(&app.modeling).is_some();
         // Double-click focuses what is under the cursor: a live object or a
         // placement, else the surface. An armed tool takes the click
         // instead.
@@ -1126,7 +1126,7 @@ impl ViewportView {
         // drag keeps its matrix on its surface, and each frame's change of
         // it is one `MeshOp::Transform` of a merged step, sealed when no
         // surface holds the drag.
-        if let Some(target) = mesh_tool::mesh_target(app) {
+        if let Some(target) = mesh_tool::mesh_target(&app.modeling) {
             let centre = app
                 .modeling
                 .session
@@ -1777,7 +1777,7 @@ pub(crate) fn pick_action_at(
 /// edit mode and with no camera point picked.
 fn labels_selection(app: &App) -> bool {
     app.areas.mode == crate::app::bsp_areas::AreaMode::Objects
-        && mesh_tool::mesh_target(app).is_none()
+        && mesh_tool::mesh_target(&app.modeling).is_none()
         && app.cinematics.point.is_none()
         && app.session.selected().is_some()
 }
@@ -1791,7 +1791,7 @@ fn selection_label(app: &App) -> String {
         return surface_label(s);
     }
     if let Some(pick) = app.session.selected_nav() {
-        return nav::label(app, pick);
+        return nav::label(&app.session, pick);
     }
     match (app.session.selected(), app.session.scenario()) {
         _ if n > 1 => format!("{n} placements"),

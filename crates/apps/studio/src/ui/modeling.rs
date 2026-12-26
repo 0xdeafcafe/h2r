@@ -23,7 +23,7 @@ pub(super) mod physics;
 pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
-    let Some(target) = crate::viewport::mesh_tool::mesh_target(app) else {
+    let Some(target) = crate::viewport::mesh_tool::mesh_target(&app.modeling) else {
         return;
     };
     let Some(mesh) = app.modeling.session.mesh(target) else {

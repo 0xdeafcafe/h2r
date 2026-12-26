@@ -14,7 +14,7 @@ use scenario_edit::geometry::Camera;
 use super::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView};
 use crate::app::bsp_whole::SelectTool;
 use crate::app::mesh_tool::{self, Dispatch, Grab, KEYMAP, ToolKey};
-use crate::app::modeling::{self, ModelAction};
+use crate::app::modeling::{self, ModelAction, Modeling};
 use crate::app::{Action, App};
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
@@ -50,7 +50,7 @@ fn target_name(app: &App, target: Target) -> String {
 /// (`super::world_marks`): what [`ViewportView::mesh_overlay`] draws over a
 /// picture of its own.
 pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks::Marks) {
-    let Some(target) = mesh_target(app) else {
+    let Some(target) = mesh_target(&app.modeling) else {
         return;
     };
     let Some(mesh) = app.modeling.session.mesh(target) else {
@@ -174,8 +174,8 @@ pub(crate) fn about_pivot(from: &[f32; 16], to: &[f32; 16], pivot: [f32; 3]) -> 
 }
 
 /// The target in edit mode, when its mesh is open.
-pub(crate) fn mesh_target(app: &App) -> Option<Target> {
-    let session = &app.modeling.session;
+pub(crate) fn mesh_target(modeling: &Modeling) -> Option<Target> {
+    let session = &modeling.session;
     session.active.filter(|t| session.mesh(*t).is_some())
 }
 
@@ -249,7 +249,7 @@ impl ViewportView {
     /// this frame runs its command. Returns whether edit mode has the
     /// keys, so the scenario's own (W, E, R, X, F, Delete) stand down.
     pub(crate) fn mesh_keys(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-        let Some(target) = mesh_target(app) else {
+        let Some(target) = mesh_target(&app.modeling) else {
             return false;
         };
         if self.looking() {
@@ -371,7 +371,7 @@ impl ViewportView {
         size: [f32; 2],
         by_game: bool,
     ) {
-        let Some(target) = mesh_target(app) else {
+        let Some(target) = mesh_target(&app.modeling) else {
             return;
         };
         let Some(mesh) = app.modeling.session.mesh(target) else {

@@ -97,7 +97,7 @@ A function takes the least it needs:
 | `frame` (`picture_aspect`, `gameplay`, the hill's facts) | `viewport.rs`, `placements` | `picture_aspect` | those apart from the native frame's state |
 | `shown` (new: `level_tab`, `loaded_map`, the shown tag, whether a tag browse is open) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values, filled when the desk is made |
 | `store` (new: `&dyn ToolStore`) | the calls of `water`, `path_tool` and `blockout` below | no | `None` in the browser: the document stays in memory |
-| `log` | everything that calls `info` or `error` | through both | `Log`, a struct of today's `log`, `logged`, `unseen_error`, `started` and the front tab's name; its clock is `timeline::host_clock` |
+| `log` | everything that calls `info` or `error` | through both | nothing: `app::log::Log`, on the host clock; the desk's maker sets its `front` tab |
 
 "Host calls" are `std::fs`, `std::thread`, `std::time` and the like; [studio-crates.md](studio-crates.md) says what replaces each.
 
@@ -222,14 +222,14 @@ The browser has no running game, so its picture comes from the snapshot's path, 
 
 ## Callers outside the viewport
 
-A `Desk` needs `&mut App`. Four callers hold only `&App`; each function takes the piece it reads.
+Callers that hold only `&App` pass the piece a function reads.
 
 | Function | Called from | Takes |
 |---|---|---|
 | `mesh_tool::mesh_target` | `ui.rs`, `ui/modeling.rs`, `ui/model_edit.rs` | `&Modeling` |
 | `nav::label` | `api/nav_mesh.rs`, `ui/inspector.rs` | `&Session` |
-| `mirror::edited_game_type` | `ui/inspector/placement.rs` | nothing: its argument is unused |
-| `playtest::{count_shown, refused_shown}` | `app/library.rs`, `api/view.rs` | already `&playtest_shown::Shown` |
+| `mirror::edited_game_type` | `ui/inspector/placement.rs` | nothing |
+| `playtest::{count_shown, refused_shown}` | `app/library.rs`, `api/view.rs` | `&playtest_shown::Shown` |
 
 `api/view.rs` (`draw_framed`) holds `&mut App` and makes a desk.
 
@@ -239,7 +239,7 @@ A `Desk` needs `&mut App`. Four callers hold only `&App`; each function takes th
 |---|---|---|
 | the gizmo | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
 | `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` | several | built under both features by the component kit's lane |
-| the clock | `viewport.rs`, `daylight`, `level` | `timeline::host_clock::Instant` |
+| the clock | `viewport.rs`, `daylight` | `timeline::host_clock::Instant`; the times go to `play/` and `app/environment.rs`, which take std's |
 | the level's load | `level` (`Loading::start`) | `background::spawn_load` |
 | the features | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-frame`, `native-render`, `game-render` and `geometry-edit` for both; `viewport` and the moved modules under `any(native, web)` |
 
@@ -250,7 +250,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | Step | What | Shown by |
 |---|---|---|
 | 1 (built) | `viewport/level.rs` takes its `Inputs` and names no `App`; `app::environment::level_inputs` makes them; the host clock | `api/tests/env_tests.rs` |
-| 2 | the outside callers above; `Log` as a struct | the host build |
+| 2 (built) | the outside callers above; `Log` as a struct | `app::log::tests` |
 | 3 | `StageAction` with `From`, and the viewport's action lists on it | the viewport's pick tests unchanged |
 | 4 | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`) | their tests, with `app.desk()` |
 | 5 | one tool a commit: its calls to `impl Desk`, its file to `&mut Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
