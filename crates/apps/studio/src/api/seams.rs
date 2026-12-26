@@ -162,6 +162,7 @@ pub fn register(api: &mut Api) {
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
     api.register(Box::new(super::sky::SkyApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
+    api.register(Box::new(super::path::PathApi));
     api.register(Box::new(super::place::PlaceApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));

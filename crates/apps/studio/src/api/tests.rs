@@ -100,6 +100,7 @@ mod new_map_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
+mod path_tests;
 mod place_tests;
 mod water_tests;
 mod update_tests;
@@ -320,6 +321,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
+        // Room for the pieces, and a path to change (api/tests/path_tests.rs).
+        n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
         m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
