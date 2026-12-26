@@ -17,6 +17,14 @@ function field(name,offset,width,ty,ptr,source,    i) {
     if(ptr!="") pointers[ptr]=1
     print o,name,offset,width,ty,ptr,source,"","" > fields
 }
+# Overlay a tag block without discarding other layout or extension fields.
+function block(t,name,offset,target) {
+    if(!(t in oldkey)) return
+    o=t; sizes[t]=oldsize[t]
+    blocks[t,name]=offset
+    field(name "_count",offset,4,"i32")
+    field(name,offset+4,4,"u32",target)
+}
 function global(name,offset,width,ty,kind,stride,count,    addr,i) {
     addr=base+offset
     if(stores[o]!="global"||((kind=="array"||kind=="header_array") && (stride*count!=width || stride<=0)))fail(name)
@@ -61,6 +69,8 @@ END {
     field("shader",0,4,"u32")
     field("centre",4,12,"[f32; 3]")
     field("bias",16,4,"f32")
+    field("has_plane",20,1,"u8","","00041040 render_part_info +20")
+    field("plane",24,16,"[f32; 4]","","00041040 render_part_info +24..39")
     field("size",40,4,"f32")
     proof=geo "10-13,87-114"
     o="RenderedGeometry"; owner(o,"s_rendered_geometry",24,"embedded","",proof)
@@ -73,13 +83,18 @@ END {
     o="RasterizerTransparentNode";owner(o,"s_rasterizer_transparent_node",112,"pool",1024,proof)
     field("sort_class",0,4,"i32")
     field("depth",4,4,"f32")
+    field("reserved_08",8,4,"u32")
     field("has_plane",12,1,"u8")
     field("plane",16,16,"[f32; 4]")
+    field("draw_callback",32,4,"u32")
     field("shader",36,4,"u32")
     field("argument",40,4,"u32")
     field("position",100,12,"[f32; 3]")
     proof=list "89-92,262-281"
     o="RenderPrimitive";owner(o,"",24,"heap","",proof)
+    field("build_callback",0,4,"u32")
+    field("draw_callback",4,4,"u32")
+    field("flags",20,1,"u8","","0003b9d0 primitive byte +20, " list "278")
     field("shader",8,4,"u32")
     field("argument",12,4,"u32")
     field("layers",16,4,"u32")
@@ -110,7 +125,7 @@ END {
     proof="crates/engine/scene-extract/src/layout/objects.rs:17-25, " list "473-510, " part "356-358, " bridge "native_scene_lists/records.rs:27"
     o="RenderRecord";owner(o,"",32,"embedded","",proof)
     field("flags",0,4,"u32")
-    field("render_model",4,4,"u32",("RenderModelDefinition" in oldkey ? "RenderModelDefinition" : ""))
+    field("render_model",4,4,"u32","",geo "32-43 tag index, low 16 bits select entry")
     field("node_offset",8,4,"i32")
     field("packed_section",12,4,"u32")
     field("subpart_mask",20,4,"u32")
@@ -146,7 +161,50 @@ END {
     o="TagEntry";owner(o,"",16,"heap","",proof,"sim-tags","simulation")
     field("group",0,4,"u32")
     field("datum",4,4,"u32")
+    field("payload",8,4,"u32","TagPayload")
     field("data_size",12,4,"u32")
+    # The group selects a concrete payload. A tag index is never a pointer.
+    owner("TagPayload","","","heap","",proof,"sim-tags","simulation")
+    proof=list "309-331, 0001bf50"
+    o="ShaderPayload";owner(o,"","","heap","",proof)
+    field("flags",22,1,"u8","","crates/engine/frame-scene/src/layer_sort.rs:102")
+    field("template_reference",36,4,"u32","TemplateReference")
+    field("classification",60,2,"u16")
+    o="TemplateReference";owner(o,"","","embedded","",proof)
+    field("template_index",0,4,"u32")
+    o="TemplatePayload";owner(o,"","","heap","",proof)
+    field("lod_table",92,4,"u32","LodTable")
+    o="LodTable";owner(o,"","","embedded","",proof)
+    field("level_count",0,4,"i32")
+    field("levels",4,4,"u32","LodLevel")
+    proof=list "332-380, 0001bf50"
+    o="LodLevel";owner(o,"",10,"embedded","",proof)
+    field("layer_mask",2,4,"u32")
+    field("threshold",6,4,"f32")
+    proof=geo "30-64, 00041040"
+    o="RenderModelSection";owner(o,"tag_mode_sections",92,"embedded","",proof)
+    field("geometry",52,4,"u32","GeometrySection")
+    o="StructureCluster";owner(o,"structure_cluster",176,"embedded","",proof,"sim-collision","simulation")
+    field("geometry",80,4,"u32","GeometrySection")
+    o="InstancedGeometryDefinition";owner(o,"tag_sbsp_instanced_geometry_definitions",200,"embedded","",proof)
+    field("geometry",80,4,"u32","GeometrySection")
+    o="GeometrySection"
+    if(o in oldkey)sizes[o]=oldsize[o]
+    else owner(o,"geometry_section","","embedded","",proof)
+    field("parts",4,4,"u32","GeometryPart")
+    o="GeometryPart"
+    if(o in oldkey)sizes[o]=oldsize[o]
+    else owner(o,"geometry_part",72,"embedded","",proof,"level-geo")
+    field("kind",0,2,"u16")
+    block("RenderModelDefinition","sections",36,"RenderModelSection")
+    block("StructureBsp","clusters",156,"StructureCluster")
+    block("StructureBsp","instanced_geometry_definitions",312,"InstancedGeometryDefinition")
+    block("StructureBsp","instanced_geometry_instances",320,"WidePlacement")
+    proof="00041490 real_point3d, " part "114-124"
+    o="RealPoint3d";owner(o,"real_point3d",12,"embedded","",proof,"frame-scene","shared")
+    field("x",0,4,"f32")
+    field("y",4,4,"f32")
+    field("z",8,4,"f32")
     proof="crates/hooking/guest-layout/src/global.rs:117, 00137bd0 signed low 16-bit index"
     o="RenderTagTable";owner(o,"",4,"global","",proof,"sim-tags","simulation")
     base=hex("004e3b44");global("entries",0,4,"TagEntry","pointer")
@@ -158,8 +216,15 @@ END {
         if(oldkey[t]!=r[2]||(oldsize[t]!="" && oldsize[t]!=sizes[t]))fail("owner conflict " t)
     }
     for(i=1;i<=m;i++){
-        if(!(fieldtype[i] in definition)){print data[i] > fields;continue}
         split(data[i],r,FS)
+        t=r[1]; name=r[2]
+        if(t=="RenderRecord" && name=="render_model" && r[3]==4 && r[4]==4 && r[5]=="u32" && r[6]=="RenderModelDefinition")r[6]=""
+        if((t,name) in blocks && r[3]==blocks[t,name] && r[4]==8 && r[5]=="[u8; 8]" && !r[6] && !r[8] && !r[9])continue
+        if(!(t in definition) && !((t,name) in generated)){
+            if(t in sizes)for(j=r[3];j<r[3]+r[4];j++)if((t,j) in used)fail("overlap " t "." name)
+            print data[i] > fields
+            continue
+        }
         if(generated[r[1],r[2]]!=(r[3] OFS r[4] OFS r[5] OFS r[6])||r[8]!=""||r[9]!="") fail("field conflict " r[1] "." r[2])
     }
     for(t in definition)print definition[t] > owners

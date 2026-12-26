@@ -358,8 +358,14 @@ The optional third argument selects another private directory.
 
 For the retail render-submit signature at `00041040`, `tables/render.awk`
 adds camera vectors, LOD scales, 850 render records, particle interfaces,
-tag lookup, primitive lists
-and transparent queue. `globals.tsv` maps each fixed image address to an
+tag lookup, primitive lists and the transparent queue. Model sections,
+clusters, instance definitions and placements each have a signed block
+count and a pointer to the element type. A render record holds a model
+tag index. Its low 16 bits select a tag entry whose group determines the
+payload type. Shader and template fields lead to packed 10-byte LOD levels.
+The placement definition uses a signed 16-bit index in the image.
+
+`globals.tsv` maps each fixed image address to an
 owner and field with a byte extent, kind, array stride and count, Rust type
 and evidence. A pointer row covers the pointer slot only. The three list
 headers point to separate item allocations. Their capacities in list order

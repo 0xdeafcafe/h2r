@@ -201,13 +201,36 @@ func TestRenderOwners(t *testing.T) {
 		}
 		return string(b)
 	}
-	write("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\nRenderPrimitiveList\tc_render_primitive_list\t\t\t\tsymbol\t\t\n")
-	write("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\n")
+	write("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"+
+		"RenderPrimitiveList\tc_render_primitive_list\t\t\t\tsymbol\t\t\n"+
+		"RenderModelDefinition\trender_model_definition\t132\tsim-tags\tshared\ttag\t\t\n"+
+		"GeometryPart\tgeometry_part\t72\tlevel-geo\trenderer\tlayout\tembedded\t\n")
+	write("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\n"+
+		"RenderModelDefinition\tsections\t36\t8\t[u8; 8]\t\ttag\t\t\n"+
+		"RenderRecord\trender_model\t4\t4\tu32\tRenderModelDefinition\tlegacy\t\t\n"+
+		"GeometryPart\tfirst_index\t6\t2\tu32\t\toverride:widen layout\tlevel-geo\tGeometryLimits::Index\n")
 	run := func() ([]byte, error) { return exec.Command("bash", "tables/render.sh", dir).CombinedOutput() }
 	if log, err := run(); err != nil {
 		t.Fatalf("%v: %s", err, log)
 	}
 	owners, fields, globals := read("owners"), read("fields"), read("globals")
+	for _, row := range []string{
+		"RenderRecord\trender_model\t4\t4\tu32\t\t",
+		"RenderModelDefinition\tsections_count\t36\t4\ti32\t\t",
+		"RenderModelDefinition\tsections\t40\t4\tu32\tRenderModelSection\t",
+		"GeometryPart\tkind\t0\t2\tu16\t\t",
+		"GeometryPart\tfirst_index\t6\t2\tu32\t\toverride:widen layout\tlevel-geo\tGeometryLimits::Index",
+		"TagEntry\tpayload\t8\t4\tu32\tTagPayload\t",
+		"LodLevel\tthreshold\t6\t4\tf32\t\t",
+		"RenderPartInfo\tplane\t24\t16\t[f32; 4]\t\t",
+	} {
+		if strings.Count(fields, "\n"+row) != 1 {
+			t.Fatalf("expected one field matching %q", row)
+		}
+	}
+	if strings.Contains(fields, "RenderModelDefinition\tsections\t36\t8\t") {
+		t.Fatal("opaque block overlaps the count and pointer")
+	}
 	if strings.Count(owners, "\nc_render_primitive_list\t") != 0 || strings.Count(owners, "\nRenderPrimitiveList\tc_render_primitive_list\t24\t") != 1 ||
 		!strings.Contains(fields, "RenderPrimitiveList\titems\t20\t4\tu32\tRenderPrimitive\t") ||
 		!strings.Contains(globals, "004ba138\t27200\tRenderRecords\trecords\tarray\t32\t850\tRenderRecord\t") ||

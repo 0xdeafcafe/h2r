@@ -47,7 +47,7 @@ BEGIN {
     field("WideEdge","edge",4,4,bsp 277,"[u32; 2]")
     field("WideEdge","surface",8,4,bsp 277,"[u32; 2]")
     alias("WidePlacement","tag_sbsp_instanced_geometry_instances",88,"simulation",bsp 321)
-    field("WidePlacement","definition",52,2,bsp 321 " negative-is-none")
+    field("WidePlacement","definition",52,2,bsp 321 " signed load 000410c5 negative-is-none","i16")
     alias("LeafRun","tag_sbsp_structure_leaves",8,"renderer",lit 66)
     alias("LeafRun","tag_sbsp_instanced_geometry_definitions_surface_references",8,"renderer",lit 66)
     field("LeafRun","cluster",0,2,lit 70 " ClusterId")
