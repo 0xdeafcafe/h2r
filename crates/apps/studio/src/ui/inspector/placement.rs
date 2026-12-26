@@ -72,7 +72,7 @@ pub(super) fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut Ins
         selection: &selection,
         step: app.tool_options.nudge,
         angle: app.tool_options.angle_nudge,
-        game: crate::viewport::mirror::edited_game_type(app),
+        game: crate::viewport::mirror::edited_game_type(),
         pasted,
     };
     let mut fields = app.session.shared_fields();

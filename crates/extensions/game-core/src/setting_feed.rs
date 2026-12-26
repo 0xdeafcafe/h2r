@@ -44,6 +44,12 @@ pub enum Field {
     /// Our weapon id for the starting weapon (`ext_weapons`).
     Primary,
     Secondary,
+    /// The match's hour, 0 the map's own light (`crate::match_sun`).
+    TimeOfDay,
+    /// Whether the sun moves.
+    DayNight,
+    /// The minutes a whole day takes, 0 the map's own.
+    DayLength,
 }
 
 impl Field {
@@ -58,6 +64,9 @@ impl Field {
             "team_size" => Self::TeamSize,
             "primary" => Self::Primary,
             "secondary" => Self::Secondary,
+            "time_of_day" => Self::TimeOfDay,
+            "day_night" => Self::DayNight,
+            "day_length" => Self::DayLength,
             _ => return None,
         })
     }
@@ -73,6 +82,9 @@ impl Field {
             Self::TeamSize => e.team_size.into(),
             Self::Primary => e.primary.into(),
             Self::Secondary => e.secondary.into(),
+            Self::TimeOfDay => e.time_of_day.into(),
+            Self::DayNight => e.day_night.into(),
+            Self::DayLength => e.day_length.into(),
         }
     }
 
@@ -80,6 +92,7 @@ impl Field {
     /// ([`Ext::out_of_range`]).
     pub fn set(self, e: &mut Ext, v: i32) -> Result<(), String> {
         let word = |v: i32| u16::try_from(v).map_err(|_| format!("{v} does not fit a percent"));
+        let byte = |v: i32, what: &str| u8::try_from(v).map_err(|_| format!("{v} does not fit {what}"));
         let mut next = *e;
         match self {
             Self::Gravity => next.gravity = word(v)?,
@@ -93,10 +106,13 @@ impl Field {
             },
             Self::Primary => next.primary = word(v)?,
             Self::Secondary => next.secondary = word(v)?,
-            Self::TeamSize => {
-                next.team_size =
-                    u8::try_from(v).map_err(|_| format!("{v} does not fit a team size"))?
-            }
+            Self::TeamSize => next.team_size = byte(v, "a team size")?,
+            Self::TimeOfDay => next.time_of_day = byte(v, "an hour")?,
+            Self::DayLength => next.day_length = byte(v, "a day's minutes")?,
+            Self::DayNight => match v {
+                0 | 1 => next.day_night = v == 1,
+                _ => return Err(format!("{v}: 0 or 1")),
+            },
         }
         if let Some(what) = next.out_of_range() {
             return Err(format!("{v} is out of range for {what}"));

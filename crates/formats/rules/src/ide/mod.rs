@@ -26,11 +26,12 @@ mod format;
 mod hints;
 mod info;
 mod model;
-mod scan;
+pub(crate) mod scan;
 #[cfg(test)]
 mod tests;
 
 pub use format::{format, format_range};
+
 pub use hints::{CodeLens, InlayHint, LensCommand, PARAMETER_HINT, command as lens_command};
 
 /// A place in the source: a 0-based line and a UTF-16 column.

@@ -102,6 +102,8 @@ starts lowers itself.
 | Thread | Code | Work |
 |---|---|---|
 | `bots-nav` and its build workers | `crates/extensions/game-core/src/bots_nav_auto.rs`, `bots::vis::Threads::background` | nav meshes and visibility grids requested for boot, lobby selection or play ([bots.md](../../live/bots/bots.md) section 10) |
+| `bots-live-nav` | `crates/live/bots/src/live_nav.rs` (`start`) | an `every` job that rebuilds the nav mesh of live ground when the published collision changes |
+| `bots-walls` | `crates/live/bots/src/autonav.rs` (`collision_edited`) | a load job that rebuilds the bots' walls after a live collision edit |
 | `bots-map-data` | `crates/extensions/game-core/src/bot_glue.rs` (`load_map_data`) | a service that releases retired meshes and reads manually built or sim maps, the newest request of each batch |
 | `native-map retire` | `crates/extensions/game-core/src/native_map.rs` | a service releasing world and object resources, including first-person models, after their last queued pass finishes; a map load's fence (`begin_load`) waits on it with `background::recv` |
 | `native-world load` | `crates/extensions/game-render/src/native_world_glue.rs` | retiring BSP resources, reading and uploading world, lights, fog, water, scene layers and decorator looks; a failed load sends its reason down the stage channel, so the frame that finds no world stops with it ([web-runtime.md](../../apps/web-runtime/web-runtime.md)) |

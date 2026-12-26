@@ -158,7 +158,7 @@ fn a_paired_game_is_sent_a_hills_strip_and_a_simple_one_is_not() {
     app.layers.set_mark(scenario_edit::layers::LayerId::Flags, true);
     let camera = *app.session.camera();
     let mut marks = crate::viewport::picture_marks::PictureMarks::default();
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     let sent = marks.placed().expect("the hill is packed").clone();
     assert!(sent.geometry.check().is_ok());
     let [strip] = &sent.geometry.strips[..] else { panic!("one hill, one strip: {:?}", sent.geometry.strips) };
@@ -170,7 +170,7 @@ fn a_paired_game_is_sent_a_hills_strip_and_a_simple_one_is_not() {
     assert!(marks.projected().batches.hill.is_empty(), "the picture's own drawing binds no shader");
 
     app.layers.area_style = Style::Simple;
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     let simple = marks.placed().unwrap();
     assert_ne!(simple.rev, sent.rev);
     assert!(simple.geometry.strips.is_empty() && !simple.geometry.wires.is_empty());

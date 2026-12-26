@@ -371,6 +371,9 @@ impl Game for GuestGame<'_> {
             // The VM keeps the music in its state; the boundary plays it
             // (`Runtime::pre_tick`).
             id::MUSIC | id::MUSIC_STOP => None,
+            // The VM keeps the clock in its state; the sun goes by it
+            // (`Runtime::publish_sun`).
+            id::SET_TIME_OF_DAY | id::RESET_TIME_OF_DAY => None,
             // The VM keeps the shown areas and markers in its state; both
             // are drawn from it (`crate::rules::world::walls`).
             id::SHOW_AREA | id::HIDE_AREA | id::SHOW_MARKER | id::HIDE_MARKER => None,

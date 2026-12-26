@@ -82,7 +82,7 @@ and warnings and changes nothing.
 | `kept` | fields that keep the old name, because the rename was limited or their tag cannot be written here: they no longer match the ones renamed |
 | `clash` | two entries of one list end with the same name; the game takes the first |
 | `built` | longer names with this one as a word in them (`warthog_d_enter`), which stay as they are |
-| `code` | a marker the game's own code looks for by name (`h1_assets::models::mode::ENGINE_MARKERS`) |
+| `code` | a marker the game's own code looks for by name (`tags::engine_markers::ENGINE_MARKERS`) |
 
 The game finds an animation graph's modes, weapon classes, types, actions,
 overlays and damage entries, and the damage groups and armour modifiers of

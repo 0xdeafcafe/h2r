@@ -4910,6 +4910,7 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "game-registry",
+ "ground-edit",
  "h1-game",
  "h2-game",
  "h3-game",
@@ -4958,6 +4959,7 @@ dependencies = [
  "infinitier_bik_decoder",
  "level-geo",
  "map",
+ "scenario-edit",
  "serde",
  "serde_json",
  "studio-proto",
@@ -10067,6 +10069,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "shader-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "map",
+ "naga",
+ "serde",
+ "serde_json",
+ "shaders",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

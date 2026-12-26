@@ -6,6 +6,7 @@ use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::{self, Placed, game_markers::Palette};
 use scenario_edit::{BlockKind, Session, geometry};
 
+use super::desk::Desk;
 use crate::app::tag_doc::{TagDoc, TagEntry};
 
 type Row = (BlockKind, usize);
@@ -73,12 +74,12 @@ impl Sources {
     }
 }
 
-/// The annotations the outliner's filter names (`App::filter`, matched
+/// The annotations the outliner's filter names (`Desk::filter`, matched
 /// as the outliner matches a row): each with a member row the filter
 /// names. Empty with no filter or no map; a trigger volume has no row.
-pub(super) fn filtered(app: &crate::app::App, index: &[Annotation]) -> BTreeSet<Target> {
-    let query = app.filter.trim();
-    let Some(scenario) = app.session.scenario().filter(|_| !query.is_empty()) else {
+pub(super) fn filtered(desk: &Desk<'_>, index: &[Annotation]) -> BTreeSet<Target> {
+    let query = desk.filter.trim();
+    let Some(scenario) = desk.session.scenario().filter(|_| !query.is_empty()) else {
         return BTreeSet::new();
     };
     index

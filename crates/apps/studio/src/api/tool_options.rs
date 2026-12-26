@@ -179,9 +179,9 @@ fn selected(app: &App) -> Result<(scenario_edit::BlockKind, usize), agent_proto:
         .ok_or_else(|| err(code::REFUSED, "nothing is selected: scenario.select a placement first"))
 }
 
-fn apply(app: &mut App, actions: Vec<Action>) -> Result<(), agent_proto::RpcError> {
+fn apply<A: Into<Action>>(app: &mut App, actions: Vec<A>) -> Result<(), agent_proto::RpcError> {
     for action in actions {
-        app.perform(action, false).map_err(super::scenario::refused)?;
+        app.perform(action.into(), false).map_err(super::scenario::refused)?;
     }
     Ok(())
 }

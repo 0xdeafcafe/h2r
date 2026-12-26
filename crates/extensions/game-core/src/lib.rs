@@ -185,6 +185,7 @@ pub mod live_notice;
 pub mod lobby_options;
 pub mod intro_hold;
 pub mod menu_music;
+pub mod match_sun;
 pub mod loaded_map;
 pub mod lockstep_glue;
 pub mod map_bases;

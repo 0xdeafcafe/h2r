@@ -1688,7 +1688,7 @@ and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 the game's live sun for a look that is not saved with the map. Under
 Dynamic, once the strip is set, Studio's own drawing takes the same sun
 (its time, or its yaw and pitch, and its strength) in place of the bar's
-(`viewport::level::Inputs::of`, `level_frame::Look::sun_scale`), so the
+(`app::environment::level_inputs`, `level_frame::Look::sun_scale`), so the
 Draft and the game stand under one clock.
 
 Dynamic draws the live sun and the sky term at once; it never waits on a bake.
