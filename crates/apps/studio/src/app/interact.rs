@@ -1758,6 +1758,7 @@ impl App {
                     .apply(Command { label: format!("place {name}"), ops, merge: None })
                     .map_err(|e| e.to_string())?;
                 self.session.select(Some((kind, index)));
+                self.palette_placed(&[asset.strip_prefix("tag:").unwrap_or(asset).to_owned()]);
                 Ok(format!(
                     "placed {name} as {kind:?} {index} at {:.2}, {:.2}, {:.2}",
                     at[0], at[1], at[2]

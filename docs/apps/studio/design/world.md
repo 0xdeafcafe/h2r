@@ -1,8 +1,10 @@
 # The World
 
-Status: Planned. The level's document: one 3D view, one tool in hand, and the
-panes that go with it.
-Code: `crates/apps/studio/src/viewport.rs` (`ViewportView`), `crates/apps/studio/src/ui/toolbar.rs`, `crates/apps/studio/src/ui/inspector.rs`, `crates/apps/studio/src/ui/outliner.rs`.
+Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
+Place, Path, Volume, Ground, Paint, Water, Sky and Light are in; Water has no
+pane yet, and those of Sky and Light show the older lists. [What each tool adds](../screens.md#the-worlds-tools)
+is where the next one goes.
+Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
 
 ```text
@@ -209,5 +211,8 @@ Xbox, or the level is over it.
 
 ## Not verified
 
+- Not built: the box drag on nothing, the pictures' ghost of a carried piece,
+  Group and Mirror, a row of a group's own, One, Along a path and Scatter in
+  Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
 - Building and events have no Studio calls. The crates named above do
   the work; the app's side is to be made with the screens.

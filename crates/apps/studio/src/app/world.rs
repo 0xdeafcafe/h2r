@@ -131,6 +131,21 @@ impl super::App {
         }
     }
 
+    /// Look at the camera's own focus point from `axis` (`camera::axis_pose`).
+    pub fn look_from(&mut self, axis: &str) {
+        if let Some((yaw, pitch)) = crate::camera::axis_pose(axis) {
+            let camera = self.session.camera_mut();
+            (camera.yaw, camera.pitch) = (yaw, pitch);
+        }
+    }
+
+    /// The frames a second the World's picture comes at, while a game
+    /// draws it.
+    pub fn picture_fps(&self) -> Option<f64> {
+        let picture = self.pairing.picture.as_ref().filter(|p| !p.dead())?;
+        Some(picture.stats(std::time::Instant::now()).fps).filter(|fps| *fps > 0.0)
+    }
+
     /// Start a test in the preview that booted with simulation held.
     /// Rendering options leave simulation in its current state.
     pub fn world_release(&mut self) {
