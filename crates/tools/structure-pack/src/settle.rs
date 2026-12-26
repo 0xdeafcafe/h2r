@@ -1,9 +1,12 @@
 //! What is done to each structure once it is chosen: its cut moved to the
-//! level's own edges, its ground line measured and its holes closed.
+//! level's own edges, its ground line measured, its holes closed, and its
+//! collision and the things on it brought along.
 
 use building_kit::Library;
 
+use crate::along::{Along, along};
 use crate::close::{Closed, close};
+use crate::collide::{Collided, collide};
 use crate::foot::{Foot, foot};
 use crate::level::Level;
 use crate::matter::Words;
@@ -21,6 +24,8 @@ pub struct Settled {
     pub edges: Vec<OpenEdge>,
     pub foot: Foot,
     pub closed: Closed,
+    pub collided: Collided,
+    pub along: Along,
 }
 
 /// Takes a structure out and closes it, just as its recipe says.
@@ -34,10 +39,14 @@ pub fn settle(
     let edges = rim(level, &taken, words);
     let foot = foot(level, recipe, &taken, &edges, words);
     let closed = close(level, &taken, &edges, &foot, library);
+    let collided = collide(level, recipe, &taken, &closed, words);
+    let along = along(level, recipe, &taken, words);
     let settled = Settled {
         edges,
         foot,
         closed,
+        collided,
+        along,
     };
     (taken, settled)
 }

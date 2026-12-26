@@ -12,17 +12,24 @@
 //! - [`foot`]: the line where it met the ground.
 //! - [`close`]: its holes closed with the level's own pieces, or listed.
 //! - [`snap`]: a cut moved to the level's own corners and doorways.
-//! - [`settle`]: those four done to a chosen structure.
+//! - [`collide`]: what of the level's collision is the structure's.
+//! - [`along`]: the doors, lights, scenery and the like that come with it.
+//! - [`settle`]: all of that done to a chosen structure.
+//! - [`pieces`]: a structure split into walls, floors and roofs.
 //!
 //! No face is ever made up: a structure is faces of the level, some of them
 //! split where the volume ends.
 #![forbid(unsafe_code)]
 
+pub mod along;
 pub mod close;
+pub mod collide;
 pub mod find;
 pub mod foot;
 pub mod level;
 pub mod matter;
+mod near;
+pub mod pieces;
 mod plan;
 pub mod recipe;
 pub mod rim;
@@ -35,7 +42,9 @@ pub mod volume;
 #[cfg(test)]
 mod fixtures;
 
+pub use along::{Along, Field, Thing, ThingKind, along};
 pub use close::{Closed, Hole, Patch, PatchFace, Unclosed, Was, close};
+pub use collide::{Collided, Collision, Solid, collide};
 pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number};
 pub use foot::{Foot, Loose, Rim, foot};
 pub use level::{Cluster, Level, Light};

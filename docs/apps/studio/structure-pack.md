@@ -1,7 +1,7 @@
 # Ready-made structures
 
-Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes and the picture sheets are built; collision, the things that come along (doors, lifts, ladders, lights), the split into pieces, the pack itself, placing a structure in a level by its key and marking a map built with one are not. The refusals that keep the pack on the player's machine are built.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
+Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces and the picture sheets are built; the pack itself, placing a structure in a level by its key and marking a map built with one are not. The refusals that keep the pack on the player's machine are built.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -15,13 +15,15 @@ be placed in another map. Four rules hold everywhere:
   open already.
 
 ```
-disc map ─► level-read decodes it ─► Level: faces, rooms, portals, every placed object
+disc map ─► level-read decodes it ─► Level: faces, rooms, collision, everything placed
                                      │
              find ─► proposed.toml and picture sheets ─► a person keeps, names, corrects
                                      │
      recipes/structures.toml ─► take ─► faces, cut edges, placed objects
                                   │
                       rim, foot, close ─► open edges, ground line, holes closed and left
+                                  │
+                collide, along, pieces ─► what is solid, what comes with it, its walls and roofs
 ```
 
 ## The recipe file
@@ -146,7 +148,7 @@ geometry.
 | `proposed.toml` | The proposals as recipe rows, to copy into the committed file (`find`) |
 | `<level>-<bsp>.png` | The level from above with every volume outlined and numbered, then two pictures of each structure |
 | `each/<key>.png` | The same two pictures, larger |
-| `report.txt` | Each level's proposals with their sizes and holes, and each one left out |
+| `report.txt` | Each level's proposals with their sizes, holes, collision, pieces and what comes along, and each one left out |
 | `holes.txt` | Each hole left open: where, how long, what was there and why nothing closes it |
 | `materials.txt` | What each material was taken for, by area (`find`) |
 
@@ -164,7 +166,7 @@ check a volume that was changed by hand.
 
 | Face | What happens |
 |---|---|
-| In a room, across a side of the volume | Split there. Position, normal, texture and lightmap coordinates are interpolated |
+| In a room, across a side of the volume | Split there. Position, normal, texture and lightmap coordinates are interpolated (`Taken::lightmap`, for a level read with `building::lit`) |
 | Of a placed object | The object comes whole or not at all. One partly inside is listed in `straddling` |
 | Ground, plants, water, sky | Left behind. Ground is counted, and comes along with `keep_ground` |
 
@@ -201,6 +203,51 @@ A proposal's `ground` is the middle height of the line.
 `close` closes a hole with whole pieces of the same level, as `building_kit`
 fits them. A hole counts as closed only when nothing is open round it. Any
 other is left and listed, with what was there and why nothing fits.
+
+## Collision
+
+A structure keeps the level's own collision, not one made from its picture,
+so the ramp over a stair, the ladder and the low rail stay as they are.
+
+| Solid face of the level | What happens |
+|---|---|
+| Of a placed object that comes along | It comes whole |
+| Inside the volume, near a face of the structure | Kept, split at the volume's sides |
+| Of ground, plants or water | Left behind and counted, unless `keep_ground` |
+| Inside the volume, near nothing of the structure | Left behind and listed in `apart`: most are the walls that keep players in the level |
+
+Each keeps its shader and its flags (two-sided, invisible, ladder, breakable).
+A piece that closes a hole is solid as it is drawn: a piece has no collision
+of its own.
+
+| Problem | What |
+|---|---|
+| `open` | How much of what is drawn has nothing solid behind it |
+| `open_objects` | The placed objects that are not solid at all |
+
+## What comes along
+
+Something placed in the level comes along when it is inside the volume, or
+just past a side of it, and near a face of the structure.
+
+| Comes along | Stays |
+|---|---|
+| Doors, lifts and switches | Where players start, flags, hills and bomb places |
+| Teleporters | Weapons, equipment and vehicles |
+| Scenery, crates, sounds and lights | Trees, bushes and rocks, listed in `nature`, unless `keep_ground` |
+| Decals on a face of the structure | Decals on anything else |
+
+Ladders are in the collision. Each thing keeps its tag, place, turn, size and
+the other fields of its row. Two problems are listed: a teleporter whose
+other end is somewhere else (`one_ended`), and a door, lift or switch in a
+device group with one that is left behind (`parted`).
+
+## Pieces
+
+`pieces` splits a structure into walls, floors, roofs, stairs and the rest,
+each with its role and its open edges, as
+[the building tool](building-tool.md) reads a whole level. Each piece says
+which faces of the structure it is made of, and `loose` counts those in none.
 
 ## Built from your disc
 
@@ -254,6 +301,7 @@ or sends one by a program of their own. A `git push` is not looked at.
 
 - How well the default lengths fit the disc's levels.
 - That each level's materials are told apart rightly.
+- How near a solid face must be to be the structure's (`collide::ITS_OWN`).
 
 ## Related
 

@@ -80,14 +80,14 @@ fn mix<const N: usize>(of: &Vec3, values: &[[f32; N]; 3]) -> [f32; N] {
 }
 
 /// The volumes of one of a recipe's lists, and the rooms it names.
-struct Volumes {
+pub(crate) struct Volumes {
     shapes: Vec<(u16, Convex)>,
     rooms: BTreeSet<u32>,
     leave: bool,
 }
 
 impl Volumes {
-    fn new(volumes: &[Volume], leave: bool) -> Volumes {
+    pub fn new(volumes: &[Volume], leave: bool) -> Volumes {
         let mut out = Volumes {
             shapes: Vec::new(),
             rooms: BTreeSet::new(),
@@ -102,8 +102,22 @@ impl Volumes {
         out
     }
 
+    /// Whether `p` is in one of the rooms.
+    pub fn in_a_room(&self, level: &Level, p: Vec3) -> bool {
+        let mut rooms = self.rooms.iter();
+        rooms.any(|r| {
+            let room = level.clusters.get(*r as usize);
+            room.is_some_and(|c| c.holds(p, 0.0))
+        })
+    }
+
+    /// Whether `p` is in any of them, or no more than `slack` outside.
+    pub fn nearly_hold(&self, level: &Level, p: Vec3, slack: f32) -> bool {
+        self.in_a_room(level, p) || self.shapes.iter().any(|(_, s)| s.nearly_holds(p, slack))
+    }
+
     /// What of `polygon` is inside any of them, and what is in none.
-    fn split(&self, polygon: Vec<Node>) -> (Vec<Vec<Node>>, Vec<Vec<Node>>) {
+    pub fn split(&self, polygon: Vec<Node>) -> (Vec<Vec<Node>>, Vec<Vec<Node>>) {
         let (mut inside, mut rest) = (Vec::new(), vec![polygon]);
         for (volume, shape) in &self.shapes {
             let side = |plane| Side {

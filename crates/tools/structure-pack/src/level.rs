@@ -4,6 +4,9 @@ use building_kit::{Face, Part, Structure};
 use mesh_edit::math::Vec3;
 use pathfind::interior::Portal;
 
+use crate::along::Thing;
+use crate::collide::Collision;
+
 /// A room as the disc divides the level.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct Cluster {
@@ -41,6 +44,10 @@ pub struct Level {
     /// How each face is lit, `None` where it is not, or empty when the
     /// caller did not read it.
     pub lightmap: Vec<Option<Light>>,
+    /// What stops things in it, or empty when the caller did not read it.
+    pub collision: Collision,
+    /// What is placed in it that a structure may bring.
+    pub things: Vec<Thing>,
     /// Places players start at and things they pick up lie at.
     pub played: Vec<Vec3>,
 }

@@ -431,6 +431,19 @@ pub fn structure_collision(bytes: &[u8], base: u32) -> crate::Result<Option<Bsp>
     Ok(Some(Bsp::decode_structure(bytes, base, at)?))
 }
 
+/// The shader of each collision material of a structure BSP payload loaded
+/// at `base`: what [`CollisionSurface::material`] numbers, for the
+/// structure's own surfaces and for its instances' alike. `sbsp +0x0c`,
+/// `0x14` bytes, the shader's tag at `+0x10`.
+pub fn collision_shaders(bytes: &[u8], base: u32) -> Result<Vec<TagId>, tags::Error> {
+    let view = TagView::new(bytes, base);
+    let rows = view.block(view.bytes(), 0x0c, 0x14)?;
+    Ok(rows
+        .iter()
+        .map(|r| TagId(u32::from_le_bytes([r[0x10], r[0x11], r[0x12], r[0x13]])))
+        .collect())
+}
+
 /// Every instanced geometry placement's collision surfaces of a structure
 /// BSP payload loaded at `base`, in world space: each definition's
 /// collision BSP moved by the placement's scale, basis and position
