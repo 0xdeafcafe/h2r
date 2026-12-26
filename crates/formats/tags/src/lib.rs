@@ -10,6 +10,7 @@
 //! decoder in [`lighting`], extending the shared [`structure`] lightmap reader.
 #![forbid(unsafe_code)]
 
+pub mod engine_markers;
 /// Little-endian slice readers and writers shared by the tag decoders and tools.
 pub mod bytes;
 /// Exporting a cache for another engine: what this one added is taken out.
