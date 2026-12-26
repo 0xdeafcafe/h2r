@@ -260,6 +260,11 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
     if p.has("all_labels") {
         next.all_labels = p.bool("all_labels")?;
     }
+    if let Some(name) = p.opt_str("areas")? {
+        next.area_style = scenario_edit::marker_view::game_markers::Style::of_name(name).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("areas must be in_game or simple, not {name:?}"))
+        })?;
+    }
     // The outliner's filter, which also picks the placements the view marks.
     if let Some(filter) = p.opt_str("filter")? {
         app.filter = filter.to_owned();
@@ -309,7 +314,7 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
     Ok(json!({
         "layers": rows, "solo": app.layers.solo().map(LayerId::id), "function": app.layers.function,
         "transparent_geometry": app.layers.transparent_geometry, "xray": app.layers.xray,
-        "all_labels": app.layers.all_labels, "filter": app.filter, "diff": diff,
+        "all_labels": app.layers.all_labels, "areas": app.layers.area_style.name(), "filter": app.filter, "diff": diff,
     }))
 }
 

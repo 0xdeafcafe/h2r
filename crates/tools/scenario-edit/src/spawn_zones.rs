@@ -34,10 +34,14 @@ pub struct SpawnZone {
     /// The game types it counts in, a bit a type.
     pub games: u32,
     pub position: Vec3,
-    /// How far it reaches under and over its position: its own heights, else
-    /// the spawn data's, else a zone's default.
+    /// How far it reaches under and over its position (`0x0023b3f0`): its own
+    /// heights, else the spawn data's shared ones, either way signed.
     pub below: f32,
     pub above: f32,
+    /// Neither the zone nor the spawn data gives one of the heights, so the
+    /// game takes the multiplayer globals' (`+0x154` lower, `+0x150` upper of
+    /// the constants). Here that height is a marker zone's default.
+    pub globals_height: bool,
     pub inner: f32,
     pub outer: f32,
     pub weight: f32,
@@ -99,14 +103,10 @@ impl SpawnZones {
         }
         // A scenario has one spawn data element, and the game reads the first.
         let data = read(pointer, size as u32)?;
-        // A height of its own, else the spawn data's, else a zone's default
-        // (the game's last resort is the player's height in the globals).
-        let height = |own: f32, shared: f32, default: f32| {
-            [own, shared]
-                .into_iter()
-                .map(f32::abs)
-                .find(|h| h.is_finite() && *h > 0.0)
-                .unwrap_or(default)
+        // The lower one is shared at `+0x0` and the upper at `+0x4`
+        // (`0x0023b43b`, `0x0023b49a`).
+        let height = |own: f32, shared: f32| {
+            [own, shared].into_iter().map(f32::abs).find(|h| h.is_finite() && *h > 0.0)
         };
         let shared = [f32_at(&data, 0), f32_at(&data, 4)];
         let mut out = Vec::new();
@@ -121,6 +121,8 @@ impl SpawnZones {
             let rows = read(pointer, count * ZONE as u32)?;
             out.extend(rows.chunks_exact(ZONE).enumerate().map(|(row, b)| {
                 let (inner, outer) = (f32_at(b, 0x24), f32_at(b, 0x28));
+                let below = height(f32_at(b, 0x1c), shared[0]);
+                let above = height(f32_at(b, 0x20), shared[1]);
                 SpawnZone {
                     spawn,
                     row,
@@ -129,8 +131,9 @@ impl SpawnZones {
                     teams: u32_at(b, 4),
                     games: u32_at(b, 8),
                     position: [0x10, 0x14, 0x18].map(|at| f32_at(b, at)),
-                    below: height(f32_at(b, 0x1c), shared[0], area::DEFAULT_BELOW),
-                    above: height(f32_at(b, 0x20), shared[1], area::DEFAULT_ABOVE),
+                    below: below.unwrap_or(area::DEFAULT_BELOW),
+                    above: above.unwrap_or(area::DEFAULT_ABOVE),
+                    globals_height: below.is_none() || above.is_none(),
                     inner: if inner.is_finite() { inner.clamp(0.0, outer.max(0.0)) } else { 0.0 },
                     outer,
                     weight: f32_at(b, 0x2c),
@@ -197,6 +200,18 @@ mod tests {
         let scenario = open(b);
         assert!(scenario.spawn_zones().zones.is_empty());
         assert!(scenario.spawn_zones().error.is_some());
+    }
+
+    /// With no height in the zone or the spawn data the game asks the
+    /// multiplayer globals, which the scenario does not hold.
+    #[test]
+    fn a_zone_with_no_height_says_it_is_the_globals() {
+        let mut b = fixture::fixture_with_spawn_zones();
+        assert!(open(b.clone()).spawn_zones().zones.iter().all(|z| !z.globals_height));
+        fixture::putf(&mut b, fixture::sfile(fixture::SPAWN_DATA_AT) + 4, 0.0);
+        let zones = open(b).spawn_zones().zones.clone();
+        assert_eq!(zones.iter().map(|z| z.globals_height).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!((zones[1].below, zones[1].above), (0.25, area::DEFAULT_ABOVE));
     }
 
     #[test]

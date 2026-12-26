@@ -5,13 +5,18 @@ use std::sync::Arc;
 use timeline::host_clock::Instant;
 
 use agent::editor::{EditorLink, Emphasis, MarkFrame, Placed};
-use agent_proto::editor::MarkStyle;
+use agent_proto::editor::{MarkStyle, PlacementVertex};
+use game_markers::hill_strip::{self, StripVertex};
 use guest_layout::GuestMemory;
 use gfx::world_lines::{Glow, ImageMarks, ImageValidity, LineStyle, TrisLayer, WorldLine, WorldTris};
+use native_render::markers::HillVertex;
+
+use crate::markers_world;
 
 pub fn capture(link: &EditorLink, guest: &dyn GuestMemory) -> Option<Arc<dyn ImageMarks>> {
     let Some(frame) = link.capture_marks(guest, Instant::now) else {
         native_render::markers::publish_editor(None);
+        markers_world::publish_editor_strips(None);
         return None;
     };
     // The placement markers go to the frame graph, which draws them in each
@@ -20,8 +25,8 @@ pub fn capture(link: &EditorLink, guest: &dyn GuestMemory) -> Option<Arc<dyn Ima
     // pass leaves them out, so none is drawn twice and none without depth;
     // with the native renderer off, or before the graph has drawn, the
     // window draws them over the picture.
-    let placed_in_graph = publish_placed(link, &frame);
-    Some(Arc::new(EditorSample { link: link.clone(), frame, placed_in_graph }))
+    let (placed_in_graph, glow) = publish_placed(link, guest, &frame);
+    Some(Arc::new(EditorSample { link: link.clone(), frame, placed_in_graph, glow }))
 }
 
 #[derive(Debug)]
@@ -30,40 +35,94 @@ struct EditorSample {
     frame: MarkFrame,
     /// The frame graph draws the placements: the window does not.
     placed_in_graph: bool,
+    /// The areas' boundaries as the window draws them.
+    glow: Arc<Vec<PlacementVertex>>,
+}
+
+/// The placements as the frame graph takes them.
+struct Converted {
+    placed: Arc<Placed>,
+    /// Whether the running map has a hill look, which the strips draw in.
+    shader: bool,
+    editor: Arc<native_render::markers::Editor>,
+    /// The areas' strips, for the map's hill look; empty with none.
+    strips: Arc<Vec<HillVertex>>,
+    /// The upright glow of those areas, in a drawer with no hill look: the
+    /// window always, and the frame graph on a map with no hill shader.
+    glow: Arc<Vec<PlacementVertex>>,
+}
+
+impl Converted {
+    fn of(placed: &Arc<Placed>, shader: bool) -> Self {
+        let vertices = strip_vertices(placed);
+        let glow: Vec<PlacementVertex> = vertices.iter().map(glow_vertex).collect();
+        let strips = if shader { vertices.iter().map(markers_world::hill_vertex).collect() } else { Vec::new() };
+        Self {
+            placed: Arc::clone(placed),
+            shader,
+            editor: Arc::new(editor_of(placed, if shader { &[][..] } else { &glow[..] })),
+            strips: Arc::new(strips),
+            glow: Arc::new(glow),
+        }
+    }
+}
+
+/// The areas' strips as a triangle list.
+fn strip_vertices(placed: &Placed) -> Vec<StripVertex> {
+    placed
+        .geometry
+        .strips
+        .iter()
+        .flat_map(|s| {
+            let colour = [s.color[0], s.color[1], s.color[2], s.alpha];
+            let strip: Vec<StripVertex> = s
+                .vertices
+                .iter()
+                .map(|&[x, y, z, u, v]| StripVertex { position: [x, y, z], uv: [u, v], colour })
+                .collect();
+            hill_strip::triangles(&strip)
+        })
+        .collect()
+}
+
+/// A strip's vertex as a fill's, which keeps its size.
+fn glow_vertex(v: &StripVertex) -> PlacementVertex {
+    let ([x, y, z], [r, g, b, a]) = (v.position, hill_strip::glow_colour(v));
+    [x, y, z, x, y, z, r, g, b, a]
 }
 
 /// The last placements converted for the frame graph, by the geometry the
-/// game holds: a camera move or a renewal converts nothing.
-static CONVERTED: std::sync::Mutex<Option<(Arc<Placed>, Arc<native_render::markers::Editor>)>> =
-    std::sync::Mutex::new(None);
+/// game holds and whether the map has a hill look: a camera move or a
+/// renewal converts nothing.
+static CONVERTED: std::sync::Mutex<Option<Converted>> = std::sync::Mutex::new(None);
 
 /// Hands the frame's placements to the frame graph for as long as the
-/// lease holds, or clears them. Whether the graph is drawing them.
-fn publish_placed(link: &EditorLink, frame: &MarkFrame) -> bool {
+/// lease holds, or clears them. Whether the graph is drawing them, and the
+/// areas' glow for the window while it is not.
+fn publish_placed(link: &EditorLink, guest: &dyn GuestMemory, frame: &MarkFrame) -> (bool, Arc<Vec<PlacementVertex>>) {
     use native_render::markers;
     let expires = link.frame_mark_deadline(frame, Instant::now);
     let (Some(placed), Some(expires)) = (&frame.placed, expires) else {
         markers::publish_editor(None);
-        return false;
+        markers_world::publish_editor_strips(None);
+        return (false, Arc::default());
     };
-    let editor = {
-        let mut held = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
-        match held.as_ref().filter(|(was, _)| Arc::ptr_eq(was, placed)) {
-            Some((_, editor)) => Arc::clone(editor),
-            None => {
-                let editor = Arc::new(editor_of(placed));
-                *held = Some((Arc::clone(placed), Arc::clone(&editor)));
-                editor
-            }
-        }
-    };
-    markers::publish_editor(Some((editor, expires)));
-    markers::editor_drawn_recently()
+    // The map's look is read once a map load, and only for an area.
+    let shader = !placed.geometry.strips.is_empty() && markers_world::hill_look(guest).is_some();
+    let mut held = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
+    if held.as_ref().is_none_or(|c| !Arc::ptr_eq(&c.placed, placed) || c.shader != shader) {
+        *held = Some(Converted::of(placed, shader));
+    }
+    let converted = held.as_ref().expect("converted above");
+    markers::publish_editor(Some((Arc::clone(&converted.editor), expires)));
+    markers_world::publish_editor_strips(Some(Arc::clone(&converted.strips)));
+    (markers::editor_drawn_recently(), Arc::clone(&converted.glow))
 }
 
 /// The placements as the frame graph takes them: each triangle vertex with
-/// its centre and RGBA, each wire segment two coloured points.
-fn editor_of(placed: &Placed) -> native_render::markers::Editor {
+/// its centre and RGBA, each wire segment two coloured points. `glow` goes
+/// with the fills.
+fn editor_of(placed: &Placed, glow: &[PlacementVertex]) -> native_render::markers::Editor {
     use native_render::markers::{Editor, EditorVertex, Vertex};
     let vertex = |v: &[f32; 10]| EditorVertex {
         position: [v[0], v[1], v[2]],
@@ -77,7 +136,7 @@ fn editor_of(placed: &Placed) -> native_render::markers::Editor {
         .flat_map(|group| std::iter::repeat_n(group.width, group.segments.len()))
         .collect();
     Editor {
-        tris: geometry.fills.iter().chain(&geometry.glyphs).map(vertex).collect(),
+        tris: geometry.fills.iter().chain(glow).chain(&geometry.glyphs).map(vertex).collect(),
         lines: geometry
             .wires
             .iter()
@@ -132,6 +191,7 @@ impl ImageMarks for EditorSample {
         let Some(placed) = self.frame.placed.as_ref().filter(|_| !self.placed_in_graph) else { return };
         for (vertices, layer) in [
             (&placed.geometry.fills, TrisLayer::Fill),
+            (&*self.glow, TrisLayer::Fill),
             (&placed.geometry.glyphs, TrisLayer::Glyph),
         ] {
             if !vertices.is_empty() {
@@ -234,6 +294,40 @@ mod tests {
         assert_eq!((lines, faces), (0, 0));
         let held_again = native_render::markers::published_editor(Instant::now()).unwrap();
         assert!(Arc::ptr_eq(&held, &held_again));
+    }
+
+    /// An area's strip draws in the map's hill shader, and never twice: a
+    /// map with none has an upright glow among the fills in its place,
+    /// brightest at the ground.
+    #[test]
+    fn an_areas_strip_is_the_maps_material_or_an_upright_glow() {
+        use agent_proto::editor::{PlacementGeometry, PlacementStrip};
+        let column = |x: f32, u: f32| [[x, 0.0, 1.0, u, 1.0], [x, 0.0, 1.5, u, 0.0]];
+        let geometry = PlacementGeometry {
+            fills: vec![[0.5; 10]; 3],
+            strips: vec![PlacementStrip {
+                color: [1.0, 1.0, 1.0],
+                alpha: 1.0,
+                vertices: [column(0.0, 0.0), column(1.0, -1.0), column(2.0, -2.0)].concat(),
+            }],
+            ..Default::default()
+        };
+        let placed = Arc::new(Placed { rev: 1, geometry });
+
+        let lit = Converted::of(&placed, true);
+        assert_eq!(lit.strips.len(), 4 * 3, "two quads");
+        assert_eq!((lit.strips[2].position, lit.strips[2].uv), ([1.0, 0.0, 1.0], [-1.0, 1.0]));
+        assert_eq!(lit.strips[0].colour, [1.0; 4]);
+        assert_eq!(lit.editor.tris.len(), 3, "the fills alone");
+
+        let plain = Converted::of(&placed, false);
+        assert!(plain.strips.is_empty());
+        assert_eq!(plain.editor.tris.len(), 3 + 12);
+        let (ground, top) = (plain.editor.tris[3], plain.editor.tris[4]);
+        assert_eq!(ground.colour, [1.0, 1.0, 1.0, game_markers::look::BOUNDARY_WALL_OF_STRIP]);
+        assert_eq!(top.colour, [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(ground.center, ground.position, "it keeps its size");
+        assert_eq!(plain.glow, lit.glow, "the window has no shader on either map");
     }
 
     #[test]

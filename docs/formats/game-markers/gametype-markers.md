@@ -184,7 +184,7 @@ pub struct Area { pub shape: Shape, pub below: f32, pub above: f32 }
   dropped and closed back to the first. It may be concave and may not
   cross itself.
 - **`Area::of_goal`** is a goal's as Halo 2 sizes it: half a unit, grown to
-  the farthest of the goal's size flags (its type and team, identifier 1).
+  the farthest of the goal's size flags (its type and team, identifier 1, or 2 for a team's second goal).
 - **`Area::validate`** refuses what a tool must not store, each with a
   sentence (`AreaError`): a number that is not finite; a radius outside
   0.25 to 64 (a sphere's too); a box's half length outside 0.25 to 64
