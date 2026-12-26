@@ -359,6 +359,11 @@ pub struct World {
     /// Escape this frame, with no popup open and no game holding the keys:
     /// the armed tool is put down.
     pub cancel: bool,
+    /// The marks are in the picture already: the game drew them, and the
+    /// captions and handles alone go over it.
+    pub marks_by_game: bool,
+    /// The gizmo is in the picture already: ImGuizmo's handles are clear.
+    pub gizmo_by_game: bool,
 }
 
 /// The viewport's GPU state and camera interaction.
@@ -440,6 +445,8 @@ pub struct ViewportView {
     /// The placement or volume gizmo being run is the World's: `decorate`
     /// leaves it in `gizmo_seen` for the game to draw.
     world_gizmo: bool,
+    /// [`World::gizmo_by_game`] of the picture being drawn over.
+    gizmo_by_game: bool,
     /// The game draws the gizmo being run: ImGuizmo's handles are clear.
     game_draws_gizmo: bool,
     /// The World's gizmo this frame, as `editor.marks` takes it.
@@ -506,6 +513,7 @@ impl ViewportView {
             handle: [MoveType::NONE; 2],
             gizmo_disc: None,
             world_gizmo: false,
+            gizmo_by_game: false,
             game_draws_gizmo: false,
             gizmo_seen: None,
             selection_chip: None,
@@ -583,7 +591,8 @@ impl ViewportView {
     /// input on it. The actions it asks for go to `actions`.
     pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, world: &World, actions: &mut Vec<StageAction>) {
         app.sync_map_text();
-        let World { origin, size, camera: drawn_by, steer, cancel } = *world;
+        let World { origin, size, camera: drawn_by, steer, cancel, marks_by_game: by_game, gizmo_by_game } = *world;
+        self.gizmo_by_game = gizmo_by_game;
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
         // A click on the picture gives this window the keys: the
@@ -648,7 +657,6 @@ impl ViewportView {
             // world marks, once it holds them (`play::presence::placements`):
             // until then these are Studio's, and after it only the captions
             // and handles stay (`world_marks`).
-            let by_game = app.pairing.placements.drawn_by_game();
             self.picture_marks.set_game_draws(by_game);
             let focus = self.focus(app, ui.frame_count());
             self.picture_marks.set_focus(focus);
@@ -691,7 +699,6 @@ impl ViewportView {
         let (over_whole, using_whole) = self.whole.run(ui, app, origin, size, &drawn_by, hovered && !over_gizmo && !using_gizmo);
         let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
         // Edit mode's wire, selection and normals over the level.
-        let by_game = app.pairing.placements.drawn_by_game();
         self.mesh_overlay(ui, &app.desk(), GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, &app.desk(), &drawn_by, origin, size, by_game);
@@ -1249,7 +1256,7 @@ impl ViewportView {
             })
             && let Some(mut model) = before.matrix()
         {
-            self.world_gizmo_begin(app, at, &gizmo);
+            self.world_gizmo_begin(at, &gizmo);
             let start = model;
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
@@ -1267,7 +1274,7 @@ impl ViewportView {
             }
         }
         if shown && let Some(t) = app.session.selected_transform() {
-            self.world_gizmo_begin(app, at, &gizmo);
+            self.world_gizmo_begin(at, &gizmo);
             let scale = app.session.selected_scale();
             let mut model = t.matrix();
             if self.op == GizmoOp::Scale
@@ -1333,9 +1340,9 @@ impl ViewportView {
     /// `decorate` leaves it for the game to draw, and while the game does
     /// (`play::presence::gizmo`) ImGuizmo's handles are clear, so the one
     /// the game draws is the only one in the picture.
-    fn world_gizmo_begin(&mut self, app: &App, at: &GizmoAt, gizmo: &GizmoUi<'_>) {
+    fn world_gizmo_begin(&mut self, at: &GizmoAt, gizmo: &GizmoUi<'_>) {
         self.world_gizmo = at.surface == GizmoSurface::Viewport;
-        self.game_draws_gizmo = self.world_gizmo && app.pairing.gizmo.drawn_by_game();
+        self.game_draws_gizmo = self.world_gizmo && self.gizmo_by_game;
         if self.game_draws_gizmo {
             gizmo_look::hide(gizmo);
         }
