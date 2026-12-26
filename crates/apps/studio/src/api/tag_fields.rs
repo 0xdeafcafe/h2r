@@ -17,7 +17,7 @@ use super::scenario::refused;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
-use crate::app::interact::{ClipAction, Source};
+use crate::app::tag_rows;
 use crate::app::tag_structure::{self as structure, Op};
 use crate::app::{Action, BlockOp, NavAction, TagAction, ToolKind};
 use crate::fields as panel;
@@ -689,57 +689,44 @@ fn reset(app: &mut App, p: &P) -> Reply {
 
 const ELEMENTS: MethodDef = def(
     m::TAG_ELEMENTS,
-    "A list's indexed elements with readable titles and field paths. Titles use names, string IDs, reference or palette names, then the element type. All filter words must match the row; offset and limit page it.",
-    r#"{"tag":"string|integer","path":"string (a list, parts or parts[0].bones)","filter?":"string","offset?":"integer","limit?":"integer"}"#,
-    r#"{"count":"integer","capacity":"integer","elements":"[{index,title,path}]","truncated":"boolean"}"#,
+    "A list's entries as rows to read: each with its index, a readable title (a name, string ID, reference or palette name, else the element type), its field path and the two `facts` that tell it from the others (app::tag_rows: the choices, switches, names and numbers that vary most across the list, `text` as the row reads it: `Magazine 1`, `Automatic`). `filter` keeps the rows whose index, title or facts hold all its words. `offset` and `limit` page them, or `around` puts that entry in the middle of the page (without a filter); `offset` in the reply is where the page starts. A page reads its own rows only, however long the list",
+    r#"{"tag":"string|integer","path":"string (a list, parts or parts[0].bones)","filter?":"string","offset?":"integer","limit?":"integer","around?":"integer (an entry's index)"}"#,
+    r#"{"count":"integer","capacity":"integer","offset":"integer","elements":"[{index,title,path,facts:[{field,label,text}]}]","truncated":"boolean"}"#,
     r#"{"tag":"itmc","path":"entries"}"#,
 );
+
+/// Rows a page around an entry has when no `limit` says.
+const PAGE: usize = 50;
 
 fn elements(app: &mut App, p: &P) -> Reply {
     let tag = resolve(app, p)?;
     let path = p.str("path")?;
     let filter = p.opt_str("filter")?.unwrap_or_default();
-    let offset = p.opt_usize("offset")?.unwrap_or(0);
     let limit = p.opt_usize("limit")?;
     let doc = app.shown_tags();
     let bad = |e: String| err(code::INVALID_PARAMS, format!("{path}: {e}"));
-    let (at, _, f) = tag_api::resolve(doc, tag, path).map_err(bad)?;
-    let Kind::Block(child) = &f.kind else {
-        return Err(bad("not a list".into()));
-    };
-    let a = at + f.offset;
-    let (count, address) = doc
-        .block(tag, a, child)
-        .ok_or_else(|| bad("the list is outside the tag's address space".into()))?;
+    let list = structure::list(doc, tag, path).map_err(bad)?;
     let named = tag_api::named_path(doc, tag, path).map_err(bad)?;
-    let words: Vec<_> = filter.split_whitespace().map(str::to_lowercase).collect();
-    let limit = limit.unwrap_or(usize::MAX);
-    // Jump straight to an unfiltered page. A filtered page skips only
-    // matches, so it must read names from the beginning.
-    let (first, skip) = if words.is_empty() {
-        (offset.min(count as usize) as u32, 0)
-    } else {
-        (0, offset)
-    };
-    let mut hits = (first..count).filter_map(|i| {
-        let title = tag_api::element_name(doc, tag, address + i * child.size, child);
-        if !words.is_empty() {
-            let row = format!("{i} {title}").to_lowercase();
-            if !words.iter().all(|word| row.contains(word.as_str())) {
-                return None;
-            }
+    let (offset, limit) = match p.opt_usize("around")? {
+        None => (p.opt_usize("offset")?.unwrap_or(0), limit.unwrap_or(usize::MAX)),
+        Some(_) if !filter.trim().is_empty() || p.has("offset") => {
+            return Err(bad("around: finds an entry in the whole list, without a filter or an offset".into()));
         }
-        Some((i, title))
-    }).skip(skip);
-    let listed: Vec<_> = hits.by_ref().take(limit).map(|(i, title)| {
-        json!({ "index": i, "title": title, "path": format!("{named}[{i}]") })
-    }).collect();
-    let truncated = hits.next().is_some();
+        Some(i) if i >= list.count as usize => {
+            return Err(bad(format!("around: the list has {} entries", list.count)));
+        }
+        Some(i) => {
+            let limit = limit.unwrap_or(PAGE);
+            (tag_rows::offset_around(list.count, i as u32, limit), limit)
+        }
+    };
+    let page = tag_rows::page(doc, tag, &list, filter, offset, limit);
     Ok(json!({
-        "count": count,
-        "capacity": doc.capacity(tag, a),
-        "elements": listed,
-        "truncated": truncated,
+        "count": list.count,
+        "capacity": list.capacity,
+        "offset": offset,
+        "elements": tag_rows::rows_json(&page, &named),
+        "truncated": page.more,
     }))
 }
 
@@ -813,11 +800,14 @@ pub(super) fn sync_open_tags(app: &mut App) -> Result<(), agent_proto::RpcError>
     Ok(())
 }
 
+/// The most blank elements one `tag.block.insert` makes.
+const MOST_INSERTED: usize = 4096;
+
 const BLOCK_INSERT: MethodDef = def(
     m::TAG_BLOCK_INSERT,
-    "Insert a blank element into a tag block at `index`, as the form's Insert does before the element shown: the element there and the later ones move up one, and `index` equal to the count appends. One undo step. Refused with the reason where the block has no room in its source (and growth is off), past the count, and on the scenario's placement lists (scenario.add)",
-    r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","index":"integer"}"#,
-    r#"{"count":"integer|null (the block's elements now)","index":"integer (the new element)"}"#,
+    "Insert a blank element into a tag block at `index`, or `count` of them (up to 4096), as the form's Insert does before the element shown: the element there and the later ones move up, and `index` equal to the count appends. One undo step with the index fields into the list (`renumbered`). Refused with the reason where the block has no room in its source (and growth is off), past the count, and on the scenario's placement lists (scenario.add)",
+    r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","index":"integer","count?":"integer (default 1)"}"#,
+    r#"{"count":"integer|null (the block's elements now)","index":"integer (the first new element)"}"#,
     r#"{"tag":"weap","path":"parts","index":0}"#,
 );
 
@@ -831,9 +821,9 @@ const BLOCK_CLEAR: MethodDef = def(
 
 const BLOCK_MOVE: MethodDef = def(
     m::TAG_BLOCK_MOVE,
-    "Move an element of a tag block to another index, as dragging it in the form's element strip does (and its Move up and Move down): the elements between move one slot towards where it was, nothing is added or removed, one undo step, the index fields into the list following their elements (`renumbered`). Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
-    r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","from":"integer","to":"integer"}"#,
-    r#"{"count":"integer|null (the block's elements)","index":"integer (where the element is now)"}"#,
+    "Move an element of a tag block to another index, or a chunk of it (`indices` in place of `from`: they go together in the list's order, the first to `to`), as dragging it in the form's element strip does (and its Move up and Move down): the others keep their order, nothing is added or removed, one undo step, the index fields into the list following their elements (`renumbered`). Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
+    r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","from?":"integer","indices?":"[integer]","to":"integer"}"#,
+    r#"{"count":"integer|null (the block's elements)","index":"integer (where the element, or the chunk's first, is now)"}"#,
     r#"{"tag":"weap","path":"parts","from":0,"to":1}"#,
 );
 
@@ -929,11 +919,15 @@ fn list_command(app: &mut App, tag: TagId, path: &str, op: Op) -> Result<structu
         .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))
 }
 
-/// A block method's reply with what the command did besides: `renumbered`
-/// index fields and what a copy `copied`, each only when there was any.
-fn with_outcome(mut reply: Value, done: &structure::Outcome) -> Value {
+/// A list command's reply with what it did besides: the index fields it
+/// `renumbered`, the index numbers in pasted elements left `unchecked` and
+/// what a copy `copied`, each only when there was any.
+pub(super) fn with_outcome(mut reply: Value, done: &structure::Outcome) -> Value {
     if done.renumbered > 0 {
         reply["renumbered"] = json!(done.renumbered);
+    }
+    if done.unchecked > 0 {
+        reply["unchecked"] = json!(done.unchecked);
     }
     if !done.copied.is_empty() {
         reply["copied"] = json!({
@@ -1117,14 +1111,14 @@ impl Provider for TagFields {
             ),
             block_def(
                 m::TAG_BLOCK_REMOVE,
-                "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`); one `index` renumbers the index fields into the list in the same step (`renumbered`), a signed one that named it set to -1",
+                "Remove an element of a tag block, or a chunk of it (`indices`, in any order, or the range `from` to `to`, in place of `index`), as one undo step with the index fields into the list (`renumbered` counts them); a signed one that named a removed element is set to -1",
                 r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
                 r#"{"tag":"scnr","path":"netgame_flags","index":0}"#,
             ),
             block_def(
                 m::TAG_BLOCK_DUPLICATE,
-                "Duplicate an element of a tag block: a deep copy, its nested lists and data copied into new room of its own (the reply's `copied` counts them; refused with the reason where they cannot be), the index fields into the list renumbered in the same undo step (`renumbered`)",
-                r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
+                "Duplicate an element of a tag block, or a chunk of it (`indices` or the range `from` to `to`, in place of `index`), whose copies go together after its last element, from `index` in the reply on: deep copies, their nested lists and data copied into new room of their own (the reply's `copied` counts them; refused with the reason where they cannot be), the index fields into the list renumbered in the same undo step (`renumbered`)",
+                r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
                 r#"{"tag":"scnr","path":"starting_locations","index":0}"#,
             ),
             BLOCK_INSERT,
@@ -1261,26 +1255,41 @@ impl TagFields {
             }
             m::TAG_BLOCK_MOVE => {
                 let path = p.str("path")?;
-                let (from, to) = (p.usize("from")? as u32, p.usize("to")? as u32);
+                let to = p.usize("to")? as u32;
+                let chunk = match p.has("indices") {
+                    true => structure::picked(&super::interact::indices(p)?),
+                    false => vec![p.usize("from")? as u32],
+                };
                 let n = block_count(app, id, path).unwrap_or(0) as u32;
-                if from >= n || to >= n {
-                    return Err(err(
-                        code::REFUSED,
-                        format!("{path}: no element {} in a list of {n}", from.max(to)),
-                    ));
+                if let Some(past) = chunk.iter().chain([&to]).find(|&&i| i >= n) {
+                    return Err(err(code::REFUSED, format!("{path}: no element {past} in a list of {n}")));
                 }
-                let order = panel::form::moved_order(n, &[from], to);
+                let first = chunk.first().copied().ok_or_else(|| err(code::INVALID_PARAMS, "indices: name an element"))?;
+                let order = panel::form::moved_order(n, &chunk, to);
+                let index = order.iter().position(|&i| i == first);
                 let done = list_command(app, id, path, Op::Move(order))?;
-                Ok(with_outcome(json!({ "count": block_count(app, id, path), "index": to }), &done))
+                Ok(with_outcome(json!({ "count": block_count(app, id, path), "index": index }), &done))
             }
             m::TAG_BLOCK_REMOVE if p.has("indices") || p.has("from") => {
                 let path = p.str("path")?;
-                let indices = super::interact::indices(p)?;
-                let before = block_count(app, id, path);
-                let source = Source::Elements { tag: id, path: path.to_owned(), indices };
-                act(app, Action::Clipboard(ClipAction::Delete(source)))?;
-                let count = block_count(app, id, path);
-                Ok(json!({ "count": count, "removed": before.zip(count).map(|(b, c)| b - c) }))
+                let gone = structure::picked(&super::interact::indices(p)?);
+                let removed = gone.len();
+                let done = list_command(app, id, path, Op::Remove(gone))?;
+                Ok(with_outcome(json!({ "count": done.count, "removed": removed }), &done))
+            }
+            m::TAG_BLOCK_DUPLICATE if p.has("indices") || p.has("from") => {
+                let path = p.str("path")?;
+                let done = list_command(app, id, path, Op::Duplicate(super::interact::indices(p)?))?;
+                Ok(with_outcome(json!({ "count": done.count, "index": done.index }), &done))
+            }
+            m::TAG_BLOCK_INSERT if p.has("count") => {
+                let path = p.str("path")?;
+                let (at, count) = (p.usize("index")? as u32, p.usize("count")?);
+                if count == 0 || count > MOST_INSERTED {
+                    return Err(err(code::INVALID_PARAMS, format!("count: 1 to {MOST_INSERTED}")));
+                }
+                let done = list_command(app, id, path, Op::Insert { at, count: count as u32 })?;
+                Ok(with_outcome(json!({ "count": done.count, "index": at }), &done))
             }
             _ => {
                 let path = p.str("path")?;
@@ -1320,20 +1329,6 @@ fn block_count(app: &App, id: TagId, path: &str) -> Option<usize> {
         return None;
     };
     app.shown_tags().block(id, at + f.offset, child).map(|(n, _)| n as usize)
-}
-
-/// Run a window command that edits the tag, one undo step; a refusal is
-/// `REFUSED` with its reason and leaves the tags as they were.
-fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
-    let (of, mark) = (app.shown_of(), app.shown_tags().undo_len());
-    app.perform(action, false).map_err(|r| {
-        app.roll_back_tags_of(of, mark);
-        match r {
-            crate::app::Refused::Failed(e) => err(code::REFUSED, e),
-            other => refused(other),
-        }
-    })?;
-    Ok(())
 }
 
 /// Applies a Tags tool command the way the window does, with its outcome.

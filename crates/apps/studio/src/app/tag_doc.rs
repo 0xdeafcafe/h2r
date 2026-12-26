@@ -88,6 +88,10 @@ pub const BSP_GROWTH_REFUSAL: &str =
 /// Why a block inside a grown block's elements does not grow.
 pub const NESTED_GROWTH: &str = "the block lies in elements that were grown and not yet saved: \
      save, reopen the map, then grow it";
+/// Why a full block does not grow while a list inside one of its elements
+/// has grown.
+pub const HOLDS_GROWTH: &str = "one of its elements holds a list or data that grew and is not yet \
+     saved: save, reopen the map, then add";
 /// Why an element with child arrays is not duplicated.
 pub const SHARED_CHILDREN: &str = "the element has nonempty child blocks or data: a copy would \
      share those arrays with it";
@@ -1340,6 +1344,7 @@ impl TagDoc {
                     .collect(),
             ));
         }
+        self.follow_grown(tag, pair, layout);
         step.origins = self.reorigin(tag, a, a, size, n, op);
         self.changed_tag_step(tag, &step);
         self.push_step(tag, step);
@@ -1576,6 +1581,60 @@ impl TagDoc {
         Ok(())
     }
 
+    /// Why the block at `pair` may not hold more elements than it has room
+    /// for, if it may not.
+    pub fn growth_refusal(&self, tag: TagId, pair: u32, layout: &Layout) -> Option<&'static str> {
+        if self.tag(tag).is_some_and(|t| t.bsp.is_some()) {
+            Some(BSP_GROWTH_REFUSAL)
+        } else if !self.allow_growth {
+            Some(GROWTH_REFUSAL)
+        } else if self.is_grown_room(pair) {
+            Some(NESTED_GROWTH)
+        } else if !self.grown_in(tag, pair, layout).is_empty() {
+            Some(HOLDS_GROWTH)
+        } else {
+            None
+        }
+    }
+
+    /// The nested lists and data of the elements of the block at `pair`
+    /// that lie in grown room: each its `(count, address)` pair and the
+    /// size of one of its elements.
+    fn grown_in(&self, tag: TagId, pair: u32, layout: &Layout) -> Vec<(u32, u32)> {
+        if self.loaded.as_ref().is_none_or(|l| l.grown.is_empty()) {
+            return Vec::new();
+        }
+        let nested: Vec<(u32, u32)> = layout
+            .fields
+            .iter()
+            .filter_map(|f| match &f.kind {
+                Kind::Block(child) => Some((f.offset, child.size)),
+                Kind::Data => Some((f.offset, 1)),
+                _ => None,
+            })
+            .collect();
+        if nested.is_empty() {
+            return Vec::new();
+        }
+        let Some((n, first)) = self.block(tag, pair, layout) else {
+            return Vec::new();
+        };
+        (0..n)
+            .flat_map(|i| nested.iter().map(move |&(at, size)| (first + i * layout.size + at, size)))
+            .filter(|&(p, _)| self.pair(tag, p).is_some_and(|(count, a)| count > 0 && self.is_grown_room(a)))
+            .collect()
+    }
+
+    /// The elements of the block at `pair` changed places, their nested
+    /// lists with them: one that lies in grown room is written at the save
+    /// through the pair it has here ([`Self::grown`]).
+    fn follow_grown(&mut self, tag: TagId, pair: u32, layout: &Layout) {
+        let moved = self.grown_in(tag, pair, layout);
+        if let Some(l) = self.loaded.as_mut() {
+            l.grown.extend(moved);
+        }
+    }
+
     /// Why `op` may not be done to the block at `pair`, if it may not.
     pub fn block_refusal(
         &self,
@@ -1596,20 +1655,13 @@ impl TagDoc {
             BlockOp::Add | BlockOp::Duplicate(_) | BlockOp::Insert(_)
                 if n >= self.capacity(tag, pair) =>
             {
-                if self.tag(tag).is_some_and(|t| t.bsp.is_some()) {
-                    Some(BSP_GROWTH_REFUSAL)
-                } else if !self.allow_growth {
-                    Some(GROWTH_REFUSAL)
-                } else if self.is_grown_room(pair) {
-                    Some(NESTED_GROWTH)
-                } else {
-                    match *op {
-                        BlockOp::Duplicate(i) if i >= n => Some("no such element"),
-                        BlockOp::Duplicate(i) if self.has_children(tag, pair, layout, i) => {
-                            Some(SHARED_CHILDREN)
-                        }
-                        _ => None,
-                    }
+                if let Some(why) = self.growth_refusal(tag, pair, layout) {
+                    return Some(why);
+                }
+                match *op {
+                    BlockOp::Duplicate(i) if i >= n => Some("no such element"),
+                    BlockOp::Duplicate(i) if self.has_children(tag, pair, layout, i) => Some(SHARED_CHILDREN),
+                    _ => None,
                 }
             }
             BlockOp::Duplicate(i) | BlockOp::Remove(i) if i >= n => Some("no such element"),
@@ -2341,6 +2393,7 @@ impl TagDoc {
         list.resize(n as usize, None);
         let new = Origins { size, from: order.iter().map(|&i| list[i as usize]).collect() };
         self.put((region, at), &after);
+        self.follow_grown(tag, pair, layout);
         self.origins.insert((tag, first), new.clone());
         let step = Step {
             label: label.to_owned(),

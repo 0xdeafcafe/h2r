@@ -222,28 +222,31 @@ Notes on some:
   `reserved_fields: [{path, offset, type, size, evidence}]` in layout
   order. Offsets are relative to the containing element. A code that is not a
   group is refused with `INVALID_PARAMS`.
-- **List elements.** `tag.elements {tag, path, filter?, offset?, limit?}`
-  returns a list's elements as the panel's rows show them (`1  scope`):
-  `{count, capacity, elements: [{index, title, path}], truncated}`. The
-  title is the value of the block's `title=` field, else of its first
-  named name or tag reference, else null (the row shows the index
-  alone; `fields::row::element_title`). `filter` keeps the elements whose
-  row words have every word of it, as the list's filter box does (a list
-  of more than 12 elements has one); `offset` and `limit` page the hits
-  and `truncated` says more follow. `path` that is not a list is refused
-  with `INVALID_PARAMS`.
+- **List elements.** `tag.elements {tag, path, filter?, offset?, limit?,
+  around?}` returns a list's entries as rows to read: `{count, capacity,
+  offset, elements: [{index, title, path, facts: [{field, label, text}]}],
+  truncated}`. The title is a name, string ID, reference or palette name,
+  else the element's type. `facts` is up to two things that tell the entry
+  from the others ([Lists of entries](../tag-form-actions.md#lists-of-entries)).
+  `filter` keeps the entries whose index, title and facts hold every word
+  of it; `offset` and `limit` page the hits and `truncated` says more
+  follow. `around` is an entry's index: the page holds it in the middle
+  (`limit` 50 by default, no filter). A page reads its own rows only. A
+  `path` that is not a list is refused with `INVALID_PARAMS`.
 - **The form.** The Tags tool's one-page form
   ([editor-tags.md](../editor-tags.md), "The form") has five methods of its
   own; Add, Duplicate and Delete are `tag.block.add`, `.duplicate` and
-  `.remove`. `tag.block.remove` takes a chunk in place of `index`:
-  `indices` (in any order) or the range `from` to `to`, removed as one
-  undo step, all of it or none, and answers `{count, removed}`.
+  `.remove`. `.duplicate`, `.remove` and `.move` take a chunk in place of
+  one element: `indices` (in any order) or, but for `.move`, the range
+  `from` to `to`, as one undo step, all of it or none. A removed chunk
+  answers `{count, removed}`; a copied one `{count, index}`, its copies
+  together after its last element, from `index` on.
 
   | Method | Params | Result |
   |---|---|---|
-  | `tag.block.insert` | `{tag, path, index}` | `{count, index}`: a blank element at `index`, the later ones moved up; `index` equal to the count appends |
+  | `tag.block.insert` | `{tag, path, index, count?}` | `{count, index}`: `count` blank elements (1 by default, 4096 at most) from `index` on, the later ones moved up; `index` equal to the count appends |
   | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
-  | `tag.block.move` | `{tag, path, from, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; one undo step |
+  | `tag.block.move` | `{tag, path, from, to}` or `{tag, path, indices, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; a chunk goes together in the list's order, its first to `to`; one undo step |
   | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
   | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, blocks, notes}` |
   | `tag.table` | `{tag, path, columns?, filter?, changed?, sort?, from?, count?, at?, compare?}` | `{count, capacity, matched, opens, columns, rows, head, destination, full, commands, index_fields, compare?}` |
@@ -259,13 +262,16 @@ Notes on some:
   needs Export map (`App::notice`).
 
   `tag.block.add`, `.insert`, `.duplicate`, `.clear`, `.move` and
-  `.remove` with `index` run as one list command
-  (`app::tag_structure`): one undo step, the same refusals as the
-  form's list commands. Duplicate copies the element's nested lists and data
-  as new storage; the reply's `copied` is `{lists, elements, data}`
-  when it copied any. A delete, insert or move renumbers the fields
-  whose definition note says `index into <list>`; `renumbered` lists
-  their paths when any changed.
+  `.remove` run as one list command (`app::tag_structure`): one undo
+  step, the same refusals as the form's list commands. Duplicate copies
+  an element's nested lists and data as new storage; the reply's `copied`
+  is `{lists, elements, data}` when it copied any. Every one of them, and
+  `clipboard.cut`, `.paste` and `.duplicate` of elements, renumbers the
+  fields that name an entry of the list by its number
+  ([Numbers that point at entries](../tag-form-actions.md#numbers-that-point-at-entries));
+  `renumbered` counts them when any changed. A paste answers `unchecked`,
+  the numbers in the pasted elements left as copied, when they counted
+  another tag's or list's entries.
 
   `tag.table` reads a page of the element table
   ([editor-tags.md](../editor-tags.md), "The form") without drawing

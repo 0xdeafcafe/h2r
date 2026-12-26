@@ -163,6 +163,8 @@ pub mod tag_changes;
 pub mod tag_checkpoint;
 pub mod tag_shared;
 pub mod tag_structure;
+pub mod index_links;
+pub mod tag_rows;
 pub mod tag_view;
 pub mod assets;
 pub mod content_tree;

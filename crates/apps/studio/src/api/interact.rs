@@ -26,7 +26,7 @@ use crate::app::{Action, Refused};
 pub struct Interact;
 
 const CLIP: &str = r#"{"kind":"placements|element|block|field|tag|text|null","summary":"string|null","text":"string|null (what the system clipboard holds)","clip":"object|null (the clip as JSON: placements carry their entries' bytes as hex)"}"#;
-const DID: &str = r#"{"did":"[string] (the status lines)","clipboard":"the clipboard.get reply"}"#;
+const DID: &str = r#"{"did":"[string] (the status lines)","index?":"integer (the first element a paste or a copy made)","renumbered?":"integer (index fields into the list that followed their elements)","unchecked?":"integer (index numbers in pasted elements left as copied: they counted another tag's or list's entries)","copied?":"{lists,elements,data}","clipboard":"the clipboard.get reply"}"#;
 const SOURCE: &str = r#"{"what":"selection|placements|field|fields|element|elements|tag|text","placements?":"[{block,index}]","tag?":"string (a tag of the open map; for what=tag, tag:<group>:<path>)","path?":"string (a field's path, or an element's: parts[1]; for what=fields the element's, empty for the root; for what=elements the list's: parts)","names?":"[string] (what=fields: the field names to copy)","indices?":"[integer] (what=elements: the elements of the list, in any order)","from?":"integer (what=elements: the first of a range)","to?":"integer (what=elements: the last of the range)","text?":"string"}"#;
 const DROP: &str = r#"{"payload":"{tag: \"tag:<group>:<path>\"} | {files: [path]} | {element: {tag,path}} | {placements: [{block,index}]}","target":"{field: {tag,path}} | {viewport: [x,y,z]} | {surface: {origin: [x,y,z], dir: [x,y,z], narrow?: boolean}} | {list: {tag,path}} | {element: {tag,path}} | {placement: {block,index}} | {layer: id} | {window: {package?}}","discard?":"boolean (a dropped map or variant may replace unsaved edits)"}"#;
 
@@ -75,9 +75,9 @@ impl Provider for Interact {
             ),
             def(
                 m::CLIPBOARD_DUPLICATE,
-                "Duplicate (Cmd+D) in place, one undo step: the selected or named placements (the copies become the selection), or a list element (its copy follows it). The clipboard is not changed",
+                "Duplicate (Cmd+D) in place, one undo step: the selected or named placements (the copies become the selection), a list element (its copy follows it), or a chunk of a list (`what: elements`: the copies follow its last). A copy of an element is deep, and the fields that name an entry of the list by its number follow in the same step (`renumbered`). The clipboard is not changed",
                 SOURCE,
-                r#"{"did":"[string]"}"#,
+                r#"{"did":"[string]","index?":"integer","renumbered?":"integer","copied?":"{lists,elements,data}"}"#,
                 r#"{"what":"placements","placements":[{"block":"starting_locations","index":0}]}"#,
             ),
             def(m::CLIPBOARD_CLEAR, "Empty the clipboard", "{}", CLIP, "{}"),
@@ -156,14 +156,21 @@ fn perform(app: &mut App, action: Action, discard: bool) -> Result<Vec<String>, 
 
 fn clip(app: &mut App, action: ClipAction, with_clipboard: bool) -> Reply {
     let did = perform(app, Action::Clipboard(action), false)?;
+    let done = app.interact.take_done();
     // The API has no window to put the text on the system clipboard:
     // `clipboard.get` hands it over.
     app.take_clipboard_text();
-    Ok(if with_clipboard {
-        json!({"did": did, "clipboard": clipboard(app)})
-    } else {
-        json!({"did": did})
-    })
+    let mut reply = json!({"did": did});
+    if let Some(done) = &done {
+        if done.index.is_some() {
+            reply["index"] = json!(done.index);
+        }
+        reply = super::tag_fields::with_outcome(reply, done);
+    }
+    if with_clipboard {
+        reply["clipboard"] = clipboard(app);
+    }
+    Ok(reply)
 }
 
 /// `[{block, index}]` as placements.
