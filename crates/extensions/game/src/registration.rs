@@ -32,7 +32,7 @@ use crate::{
     agent_glue, agent_methods, aim_assist, bot_glue, campaign_menu, cheats, clankers, coop_probe, custom_games,
     game_setup_help, h1_options, h1_options_row, head_look_glue, health, hud, hud_swap, layout_glue, level_boot, lockstep_glue,
     intro_hold, map_copy, map_select, map_slots, precision, signin_screen, skulls, skulls_custom, skulls_menu,
-    skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_weapons, xapi_glue,
+    skulls_mp, snapshot_probe, telemetry, touch_glue, ui, ui_back, ui_watch, variant_ext, variant_page, variant_teams, variant_weapons, xapi_glue,
 };
 
 /// Registers the leaf features' screens with the kit's registry
@@ -597,6 +597,10 @@ pub fn register_core_film(
     features
         .add(&variant_ext::Speed)
         .map_err(|e| anyhow::anyhow!("variant options speed: {e}"))?;
+    // Its team size, on the host's own pass over the lobby's players.
+    features
+        .add(&variant_teams::Teams)
+        .map_err(|e| anyhow::anyhow!("variant options team size: {e}"))?;
     // Our own skulls (from 15): hidden in campaign levels, their effects
     // ours on the tick (docs/extensions/game/skulls.md "Our skulls"). The skull weapon's
     // tag comes from the loaded map's file, found through the VFS.

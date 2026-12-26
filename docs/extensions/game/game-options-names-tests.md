@@ -230,6 +230,7 @@ The page and the game rules (`boot`):
   `the_row_and_the_page_are_on_the_plan`,
   `the_grenades_row_toggles_the_flag`,
   `the_team_count_row_edits_the_records_field`,
+  `the_team_size_row_edits_the_block`,
   `the_scale_rows_step_their_percents`,
   `option_rows_read_and_write_their_own_bits`,
   `a_row_per_option_after_the_fixed_rows`,
@@ -240,6 +241,12 @@ The page and the game rules (`boot`):
   `reads_the_active_records_block_in_multiplayer_only`,
   `grenades_are_topped_by_a_lone_machine_or_the_host_never_a_guest`,
   `damage_shield_and_health_scale_the_amount`;
+- `variant_teams::{a_full_team_sends_the_next_player_to_the_smallest_with_room,
+  a_placed_player_stays_until_they_ask_again,
+  more_players_than_the_teams_hold_go_over_evenly,
+  the_requests_change_for_the_pass_only,
+  only_a_hosts_lobby_team_game_with_a_size_is_limited,
+  the_pass_is_hooked_on_both_sides}`;
 - `skulls_custom::a_variants_gravity_composes_with_low_gravity_on_physics_memory`,
   `skulls_custom::tests::a_variants_unlimited_grenades_reach_every_players_unit`.
 
@@ -278,6 +285,9 @@ Only a game run shows these.
   with the host.
 - Team count 3 on a Team Slayer on a map with more teams: what the lobby's
   team switch offers, and whether guests see three teams.
+- Team size 2 with three players on red: the lobby moves the third to
+  blue on every console, their own team choice still works, and nobody's
+  row flickers between two teams.
 - Weapons 15, 16 and 20: picking each in Studio, saving and playing spawns
   with it.
 - Our weapons: each path of `ext_weapons::TABLE` exists as a `weap` tag on

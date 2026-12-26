@@ -28,8 +28,9 @@
 //! script this machine lacks, has the fixed rows only.
 //!
 //! **Which options.** Only those the game applies: gravity (slice 3),
-//! unlimited grenades and the team count (slice 5). The others join the
-//! page with their slices. The team count is a retail field with no
+//! unlimited grenades and the team count (slice 5), the damage, shield,
+//! health and speed scales, the two other weapons and the team size
+//! (`crate::variant_teams`). The team count is a retail field with no
 //! retail row (setting 93, [`variants::record::TEAM_COUNT`]), so its row
 //! writes the record's `+0xb4` rather than the block.
 
@@ -94,7 +95,10 @@ const TEAMS_LABELS: u32 = GRENADES_LABELS + 3;
 pub const TEAMS_DESCRIPTION: &str = "How many teams a team game makes, at most the map's. \
      Every build plays it.";
 
-/// The damage, shield, health and speed scales: their rows, after the team count.
+pub const TEAM_SIZE_DESCRIPTION: &str = "The most players on a team. The host moves a player whose team is full to one with \
+     room. Not on System Link.";
+
+/// The damage, shield, health and speed scales: their rows, after the team size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scale {
     Damage,
@@ -107,7 +111,7 @@ impl Scale {
     pub const ALL: [Scale; 4] = [Scale::Damage, Scale::Shield, Scale::Health, Scale::Speed];
 
     pub fn row(self) -> i16 {
-        TEAMS_ROW + 1 + self as i16
+        TEAM_SIZE_ROW + 1 + self as i16
     }
 
     pub fn of_row(row: i16) -> Option<Scale> {
@@ -181,7 +185,8 @@ impl Scale {
 pub const GRAVITY_ROW: i16 = 0;
 pub const GRENADES_ROW: i16 = 1;
 pub const TEAMS_ROW: i16 = 2;
-pub const ROWS: usize = 9;
+pub const TEAM_SIZE_ROW: i16 = 3;
+pub const ROWS: usize = 10;
 
 /// The other-weapon rows, after the scales: the weapon the block names
 /// for the starting and the secondary weapon ([`variants::ext_weapons`],
@@ -196,7 +201,7 @@ impl Slot {
     pub const ALL: [Slot; 2] = [Slot::Primary, Slot::Secondary];
 
     pub fn row(self) -> i16 {
-        TEAMS_ROW + 1 + Scale::ALL.len() as i16 + self as i16
+        TEAM_SIZE_ROW + 1 + Scale::ALL.len() as i16 + self as i16
     }
 
     pub fn of_row(row: i16) -> Option<Slot> {
@@ -283,9 +288,34 @@ pub const OPTION_ROOM: usize = 128;
 /// The weapon rows' ids: per slot a description, then a label per step.
 const WEAPON_IDS: u32 = OPTION_IDS + 2 * MAX_OPTION_ROWS as u32;
 
-const _: () = assert!(
-    WEAPON_IDS + Slot::ALL.len() as u32 * (1 + MAX_WEAPON_CHOICES as u32) <= IDS.len
-);
+/// The team size row's ids: its description, then a label per size.
+const TEAM_SIZE_IDS: u32 = WEAPON_IDS + Slot::ALL.len() as u32 * (1 + MAX_WEAPON_CHOICES as u32);
+pub const TEAM_SIZE_DESCRIPTION_ID: u32 = IDS.id(TEAM_SIZE_IDS);
+/// The team sizes offered: any (0), then 1 to 16.
+pub const TEAM_SIZES: usize = *ext::TEAM_SIZE.end() as usize + 1;
+
+const _: () = assert!(TEAM_SIZE_IDS + 1 + TEAM_SIZES as u32 <= IDS.len);
+
+/// The label id of team size `n`.
+pub fn team_size_label_id(n: u8) -> u32 {
+    IDS.id(TEAM_SIZE_IDS + 1 + u32::from(n))
+}
+
+fn team_size_choice(n: u8) -> String {
+    match n {
+        0 => "Any".into(),
+        n => n.to_string(),
+    }
+}
+
+/// Team size `n`'s label, such as "Team Size: 4".
+pub fn team_size_label(n: u8) -> String {
+    format!("Team Size: {}", team_size_choice(n))
+}
+
+fn team_size_choices() -> Vec<String> {
+    ext::TEAM_SIZE.map(team_size_choice).collect()
+}
 
 /// The label id of script option row `i`.
 pub fn option_label_id(i: usize) -> u32 {
@@ -545,6 +575,10 @@ pub fn strings() -> Vec<(u32, String)> {
     v.push((TEAMS_DESCRIPTION_ID, TEAMS_DESCRIPTION.to_string()));
     for i in 0..TEAM_COUNTS.len() {
         v.push((teams_label_id(i), teams_label(i)));
+    }
+    v.push((TEAM_SIZE_DESCRIPTION_ID, TEAM_SIZE_DESCRIPTION.to_string()));
+    for n in ext::TEAM_SIZE {
+        v.push((team_size_label_id(n), team_size_label(n)));
     }
     for sc in Scale::ALL {
         v.push((sc.description_id(), sc.description().to_string()));
@@ -984,6 +1018,29 @@ impl Page {
         format!("variant options: team count {was} -> {value}")
     }
 
+    /// Sets the team size to the one `pick` makes of the current one. What
+    /// to log.
+    fn choose_team_size(&self, pick: impl FnOnce(usize) -> usize) -> String {
+        let mut b = self.edit.block.lock().unwrap_or_else(|e| e.into_inner());
+        let mut e = Ext::in_effect(&b);
+        let was = e.team_size;
+        let i = pick(usize::from(was));
+        let Some(value) = u8::try_from(i).ok().filter(|n| ext::TEAM_SIZE.contains(n)) else {
+            return format!("variant options: no team size choice at {i}");
+        };
+        if value == was {
+            return format!("variant options: team size stays {}", team_size_choice(was));
+        }
+        e.team_size = value;
+        *b = e.encode();
+        self.edit.dirty.store(true, Ordering::SeqCst);
+        format!(
+            "variant options: team size {} -> {}",
+            team_size_choice(was),
+            team_size_choice(value)
+        )
+    }
+
     /// Turns unlimited grenades on or off. What to log.
     pub fn toggle_grenades(&self) -> String {
         let mut b = self.edit.block.lock().unwrap_or_else(|e| e.into_inner());
@@ -1025,6 +1082,17 @@ impl Page {
                         .press(picker())
                         .describe(TEAMS_DESCRIPTION)
                         .ids(&[teams_label_id(i), TEAMS_DESCRIPTION_ID]),
+                )
+            }
+            TEAM_SIZE_ROW => {
+                let choices = team_size_choices();
+                let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+                let n = self.ext().team_size;
+                Some(
+                    RowSpec::value("Team Size", &choices, usize::from(n))
+                        .press(picker())
+                        .describe(TEAM_SIZE_DESCRIPTION)
+                        .ids(&[team_size_label_id(n), TEAM_SIZE_DESCRIPTION_ID]),
                 )
             }
             r if r >= ROWS as i16 => {
@@ -1085,6 +1153,7 @@ impl Page {
             }),
             GRAVITY_ROW => page.choose_gravity(|_| index),
             TEAMS_ROW => page.choose_teams(|_| index),
+            TEAM_SIZE_ROW => page.choose_team_size(|_| index),
             r if Slot::of_row(r).is_some() => {
                 page.choose_weapon(Slot::of_row(r).expect("weapon picker row"), |_| index)
             }
@@ -1142,6 +1211,7 @@ impl Rows for Page {
             )],
             GRENADES_ROW => vec![(LABEL_SLOT, grenades_label_id(self.ext().unlimited_grenades))],
             TEAMS_ROW => vec![(LABEL_SLOT, teams_label_id(teams_step(self.teams())))],
+            TEAM_SIZE_ROW => vec![(LABEL_SLOT, team_size_label_id(self.ext().team_size))],
             r => match (Scale::of_row(r), Slot::of_row(r)) {
                 (Some(sc), _) => {
                     vec![(LABEL_SLOT, sc.label_id(nearest_step(sc.get(&self.ext()))))]
@@ -1178,6 +1248,7 @@ impl Rows for Page {
             GRAVITY_ROW => Some(self.choose_gravity(percent)),
             GRENADES_ROW => Some(self.toggle_grenades()),
             TEAMS_ROW => Some(self.choose_teams(|i| next_step(i, TEAM_COUNTS.len(), right))),
+            TEAM_SIZE_ROW => Some(self.choose_team_size(|i| next_step(i, TEAM_SIZES, right))),
             r => match (Scale::of_row(r), Slot::of_row(r)) {
                 (Some(s), _) => Some(self.choose_scale(s, percent)),
                 (_, Some(sl)) => Some(self.choose_weapon(sl, |i| {
@@ -1195,6 +1266,7 @@ impl Rows for Page {
             GRAVITY_ROW => Some(GRAVITY_DESCRIPTION_ID),
             GRENADES_ROW => Some(GRENADES_DESCRIPTION_ID),
             TEAMS_ROW => Some(TEAMS_DESCRIPTION_ID),
+            TEAM_SIZE_ROW => Some(TEAM_SIZE_DESCRIPTION_ID),
             r => Scale::of_row(r)
                 .map(Scale::description_id)
                 .or_else(|| Slot::of_row(r).map(Slot::description_id)),
@@ -1247,10 +1319,11 @@ impl Rows for Page {
     fn describe(&self, _count: usize) -> Option<String> {
         let e = self.ext();
         let mut d = format!(
-            "\"{TITLE}\"; rows: [0] \"{}\", [1] \"{}\", [2] \"{}\"",
+            "\"{TITLE}\"; rows: [0] \"{}\", [1] \"{}\", [2] \"{}\", [3] \"{}\"",
             gravity_label(nearest_step(e.gravity)),
             grenades_label(e.unlimited_grenades),
-            teams_label(teams_step(self.teams()))
+            teams_label(teams_step(self.teams())),
+            team_size_label(e.team_size)
         );
         for sc in Scale::ALL {
             d.push_str(&format!(
@@ -1288,8 +1361,8 @@ impl Describe for Page {
         s.description = Some(crate::skulls_menu::DESCRIPTION_TEXT.into());
         s.content.row_help = true;
         s.footer = true;
-        // Nine fixed rows (gravity, grenades, teams, the four scales and the
-        // two other weapons)
+        // Ten fixed rows (gravity, grenades, the team count and size, the
+        // four scales and the two other weapons)
         // and a row per script option: the list scrolls where its room is
         // shorter.
         s.scrolls = true;
@@ -1520,15 +1593,34 @@ mod tests {
         assert_eq!(teams_label(3), "Team Count: 4");
     }
 
-    /// The damage, shield and health rows step their percents in the
-    /// block, each on its own.
+    /// The team size row writes the block's size, from any (0) to 16.
+    #[test]
+    fn the_team_size_row_edits_the_block() {
+        let p = Page::new();
+        p.read([0; ext::LEN]);
+        assert_eq!(p.texts(TEAM_SIZE_ROW), [(LABEL_SLOT, team_size_label_id(0))]);
+        assert_eq!(p.description(TEAM_SIZE_ROW), Some(TEAM_SIZE_DESCRIPTION_ID));
+        assert!(p.sideways(TEAM_SIZE_ROW, false).unwrap().contains("stays Any"));
+        assert!(p.sideways(TEAM_SIZE_ROW, true).unwrap().contains("Any -> 1"));
+        assert_eq!(Ext::in_effect(&p.pending().unwrap()).team_size, 1);
+        assert_eq!(p.press(TEAM_SIZE_ROW), Chosen::Open(picker::NAME));
+        let pick = picker::current().expect("team size picker");
+        assert_eq!((pick.values.len(), pick.current), (17, 1));
+        assert!((pick.set)(16).contains("1 -> 16"));
+        assert!(p.sideways(TEAM_SIZE_ROW, true).unwrap().contains("stays 16"));
+        assert_eq!(p.ext().team_size, 16);
+        assert!(p.describe(ROWS).unwrap().contains("[3] \"Team Size: 16\""));
+        assert!(p.choose_team_size(|_| 17).contains("no team size choice at 17"));
+        assert_eq!(p.pending_teams(), None, "the team count is untouched");
+    }
+
     #[test]
     fn the_weapon_rows_pick_from_the_table_and_write_the_block() {
         let p = Page::default();
         p.read([0; ext::LEN]);
-        assert_eq!(Slot::of_row(7), Some(Slot::Primary));
-        assert_eq!(Slot::of_row(8), Some(Slot::Secondary));
-        assert_eq!(Slot::of_row(9), None);
+        assert_eq!(Slot::of_row(8), Some(Slot::Primary));
+        assert_eq!(Slot::of_row(9), Some(Slot::Secondary));
+        assert_eq!(Slot::of_row(10), None);
         assert_eq!(Slot::Secondary.row() as usize, ROWS - 1);
         for sl in Slot::ALL {
             assert_eq!(p.texts(sl.row()), [(LABEL_SLOT, sl.label_id(0))]);
@@ -1559,7 +1651,7 @@ mod tests {
         assert!(p.choose_weapon(Slot::Secondary, |_| 2).contains("Gravity Hammer"));
         assert_eq!(p.ext().secondary, hammer.id);
         assert!(p.choose_weapon(Slot::Secondary, |_| 99).contains("no secondary choice at 99"));
-        assert!(p.describe(ROWS).unwrap().contains(&format!("[8] \"Secondary: {}\"", hammer.label)));
+        assert!(p.describe(ROWS).unwrap().contains(&format!("[9] \"Secondary: {}\"", hammer.label)));
         // Every label and description is served.
         let served = strings();
         for sl in Slot::ALL {
@@ -1576,14 +1668,17 @@ mod tests {
         assert_eq!(ids.len(), n);
     }
 
+    /// The damage, shield and health rows step their percents in the
+    /// block, each on its own.
     #[test]
     fn the_scale_rows_step_their_percents() {
         let p = Page::new();
         p.read([0; ext::LEN]);
-        assert_eq!(Scale::of_row(3), Some(Scale::Damage));
-        assert_eq!(Scale::of_row(5), Some(Scale::Health));
-        assert_eq!(Scale::of_row(6), Some(Scale::Speed));
-        assert_eq!(Scale::of_row(7), None);
+        assert_eq!(Scale::of_row(TEAM_SIZE_ROW), None);
+        assert_eq!(Scale::of_row(4), Some(Scale::Damage));
+        assert_eq!(Scale::of_row(6), Some(Scale::Health));
+        assert_eq!(Scale::of_row(7), Some(Scale::Speed));
+        assert_eq!(Scale::of_row(8), None);
         for sc in Scale::ALL {
             assert_eq!(p.texts(sc.row()), [(LABEL_SLOT, sc.label_id(4))]);
             assert_eq!(p.description(sc.row()), Some(sc.description_id()));
@@ -1623,7 +1718,7 @@ mod tests {
         );
         assert_eq!(Scale::Shield.label(4), "Shields: Normal");
         assert_eq!(Scale::Damage.label(7), "Damage: 200%");
-        assert!(p.describe(ROWS).unwrap().contains("[5] \"Health: 10%\""));
+        assert!(p.describe(ROWS).unwrap().contains("[6] \"Health: 10%\""));
     }
 
     #[test]
@@ -1640,6 +1735,7 @@ mod tests {
         assert!(GRAVITY_DESCRIPTION.encode_utf16().count() <= 120);
         assert!(GRENADES_DESCRIPTION.encode_utf16().count() <= 120);
         assert!(TEAMS_DESCRIPTION.encode_utf16().count() <= 120);
+        assert!(TEAM_SIZE_DESCRIPTION.encode_utf16().count() <= 120);
         for sc in Scale::ALL {
             assert!(sc.description().encode_utf16().count() <= 120, "{sc:?}");
         }
