@@ -102,6 +102,30 @@ pub fn weapon_slots(
         .collect()
 }
 
+/// The [`UNOFFERED_WEAPONS`] values a main menu map's weapon list has,
+/// each with its weapon's name ([`weapon_label`]). Empty without the list.
+pub fn named_weapon_slots<R: Read + Seek>(map: &mut Map<R>) -> Vec<(i32, String)> {
+    let mulg = map
+        .tags()
+        .iter()
+        .find(|t| t.group == MULTIPLAYER_GLOBALS)
+        .cloned();
+    let Some(mulg) = mulg.and_then(|t| tag_bytes(map, &t).ok()) else {
+        return Vec::new();
+    };
+    let slots = weapon_slots(&mulg, &mut |a, n| {
+        let at = map.file_offset(a, n).ok()?;
+        map.read_file_range(at, n.into()).ok()
+    });
+    slots
+        .into_iter()
+        .filter_map(|(value, datum)| {
+            let name = map.tag(TagId(datum)).ok()?.name.clone()?;
+            Some((value, weapon_label(&name)))
+        })
+        .collect()
+}
+
 /// A weapon tag's path as a label: its last part, words capitalised
 /// (`objects\weapons\rifle\smg\smg` is "Smg").
 pub fn weapon_label(path: &str) -> String {
@@ -332,25 +356,7 @@ impl Schema {
         };
         let mut s = Self::from_goof(&goof, &mut src)?;
         s.source = format!("{} ({language:?})", tag.name.as_deref().unwrap_or("goof"));
-        let mulg = map
-            .tags()
-            .iter()
-            .find(|t| t.group == MULTIPLAYER_GLOBALS)
-            .cloned();
-        if let Some(mulg) = mulg.and_then(|t| tag_bytes(map, &t).ok()) {
-            let slots = weapon_slots(&mulg, &mut |a, n| {
-                let at = map.file_offset(a, n).ok()?;
-                map.read_file_range(at, n.into()).ok()
-            });
-            let named: Vec<(i32, String)> = slots
-                .into_iter()
-                .filter_map(|(value, datum)| {
-                    let name = map.tag(TagId(datum)).ok()?.name.clone()?;
-                    Some((value, weapon_label(&name)))
-                })
-                .collect();
-            s.add_weapon_slots(&named);
-        }
+        s.add_weapon_slots(&named_weapon_slots(map));
         Ok(s)
     }
 

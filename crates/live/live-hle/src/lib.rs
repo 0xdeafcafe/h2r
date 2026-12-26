@@ -18,6 +18,7 @@ pub mod join_link;
 pub mod maps;
 pub mod map_variants;
 pub mod mods;
+pub mod playlist_variants;
 mod messages;
 mod mutes;
 pub use client::{HostPublisher, Retry, ServerOptions, ServerStatus};
@@ -752,6 +753,12 @@ impl Hle {
     /// add-on entry in the guest's weighted map picker.
     pub fn allow_hopper_addons(&self, hopper: u32) -> bool {
         self.lock().allow_hopper_addons(hopper)
+    }
+    /// The entries of `hopper` that play a map variant and where each stands
+    /// here, as last read; `None` before the first search or join of it.
+    /// Never waits on the server.
+    pub fn playlist_variants(&self, hopper: u32) -> Option<Vec<playlist_variants::Entry>> {
+        self.lock().playlist_variants(hopper)
     }
     /// The clanker hoppers the server served last (docs/live/bots/bots.md §8):
     /// the playlists the Clankermatch row lists and OptiMatch does not.

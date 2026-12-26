@@ -1,6 +1,7 @@
 //! Signalling over Live: `POST` and `GET /v1/sessions/{id}/rtc`, each with
 //! a fresh `sessions.rtc` token (a token is good once), and the notice
-//! socket's address and auth message (`/v1/stream?only=rtc`, notices.rs).
+//! socket's address and auth message (`/v1/stream?only=rtc`, notices.rs);
+//! and the gamertag of an account that signalled.
 
 use std::{sync::Arc, time::Duration};
 
@@ -8,6 +9,7 @@ use live_proto::{
     Author, Xuid, lxm,
     rtc::{Inbox, Outgoing},
     sign::{KeyPair, issue_token},
+    team::Identity,
 };
 
 /// How long one signalling request may take.
@@ -96,6 +98,18 @@ impl Signer {
             .set("content-type", "application/json")
             .send_string(&body)
             .map(drop)
+            .map_err(|e| e.to_string())
+    }
+
+    /// The gamertag of `xuid`, a player who signalled this account.
+    pub(crate) fn gamertag(&self, xuid: Xuid) -> Result<String, String> {
+        Self::agent()
+            .get(&format!("{}/accounts/by-xuid/{xuid}", self.api))
+            .set("authorization", &format!("Bearer {}", self.token(lxm::READ)))
+            .call()
+            .map_err(|e| e.to_string())?
+            .into_json::<Identity>()
+            .map(|who| who.gamertag)
             .map_err(|e| e.to_string())
     }
 

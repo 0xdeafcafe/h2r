@@ -189,6 +189,8 @@ Our added choices:
 - `extra::every_added_choice_is_one_the_game_keeps`,
   `added_choices_go_in_value_order_and_never_twice`,
   `the_schema_shows_ours_beside_the_discs`;
+- `variant_options::the_weapon_slots_join_the_two_weapon_lists`,
+  `variant_weapons::a_missing_locator_says_why_and_reads_nothing`;
 - `variant_options::our_choices_join_the_retail_lists_in_value_order`,
   `a_list_the_page_cannot_hold_stays_retail`,
   `every_added_choice_has_a_label_id_of_ours`;
@@ -230,6 +232,7 @@ The page and the game rules (`boot`):
   `the_row_and_the_page_are_on_the_plan`,
   `the_grenades_row_toggles_the_flag`,
   `the_team_count_row_edits_the_records_field`,
+  `the_team_size_row_edits_the_block`,
   `the_scale_rows_step_their_percents`,
   `option_rows_read_and_write_their_own_bits`,
   `a_row_per_option_after_the_fixed_rows`,
@@ -240,8 +243,20 @@ The page and the game rules (`boot`):
   `reads_the_active_records_block_in_multiplayer_only`,
   `grenades_are_topped_by_a_lone_machine_or_the_host_never_a_guest`,
   `damage_shield_and_health_scale_the_amount`;
+- `variant_teams::{a_full_team_sends_the_next_player_to_the_smallest_with_room,
+  a_placed_player_stays_until_they_ask_again,
+  more_players_than_the_teams_hold_go_over_evenly,
+  the_requests_change_for_the_pass_only,
+  only_a_hosts_lobby_team_game_with_a_size_is_limited,
+  the_pass_is_hooked_on_both_sides}`;
 - `skulls_custom::a_variants_gravity_composes_with_low_gravity_on_physics_memory`,
   `skulls_custom::tests::a_variants_unlimited_grenades_reach_every_players_unit`.
+
+- `variant_lobby::{a_retail_variant_has_no_lines,
+  two_options_are_named_and_more_are_counted,
+  system_link_and_older_guests_are_said_first,
+  the_server_is_asked_once_at_a_time_and_at_a_change,
+  the_lobbys_record_is_read_with_its_block}`.
 
 Live transport:
 
@@ -278,8 +293,14 @@ Only a game run shows these.
   with the host.
 - Team count 3 on a Team Slayer on a map with more teams: what the lobby's
   team switch offers, and whether guests see three teams.
-- Weapons 15, 16 and 20: picking each in Studio, saving and playing spawns
-  with it.
+- Team size 2 with three players on red: the lobby moves the third to
+  blue on every console, their own team choice still works, and nobody's
+  row flickers between two teams.
+- The lobby's lines: a variant with gravity 50% shows it on the host and,
+  within about five seconds, on a Live guest; System Link with a second
+  console shows "No extras on System Link".
+- Weapons 15, 16 and 20: picking each in Studio or in the game's editor,
+  saving and playing spawns with it, and the editor's rows show their names.
 - Our weapons: each path of `ext_weapons::TABLE` exists as a `weap` tag on
   the multiplayer maps that should have it (a map without one says so in the
   log and spawns the record's weapon); a Live host's guests see the unit

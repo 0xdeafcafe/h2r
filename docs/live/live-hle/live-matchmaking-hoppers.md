@@ -270,24 +270,53 @@ tool (`hopper_edit::model`) work the same way:
   section says, for each pinned map, whether the playlist has an entry on
   its base map and offers to add one.
 
-What a playlist cannot do yet: **make a game play a custom map.** An
-entry is a map id and a variant; the format has no room for a `MapId`, and
-session setup (`0x00192e60`/`0x00192eb0`) picks an entry and loads
-`maps\<base>.map`. A pin permits a custom content ID in the session
-advertisement. Custom games pick the package's separate slot under Mods.
+An entry is a map id and a game variant; the format has no room for a
+`MapId`, and session setup (`0x00192e60`/`0x00192eb0`) picks an entry and
+loads that map. A pin only permits a custom content ID in the session
+advertisement: no entry can choose a mod. Custom games pick the package's
+separate slot under Mods.
 
-An entry can name a **Forge map variant** of its map: the server keeps the
-binding beside the file (`HopperVariantsSet`,
+An entry can name a **Forge map variant** of its map, and a matchmade game
+on that entry plays it. The server keeps the binding beside the file
+(`HopperVariantsSet`,
 [live-admin-api.md](../live-server/admin/live-admin-api.md#map-variants-on-entries))
-and serves it with the pins, and a ranked session on it is accepted. The
-builder names the variant on its entry and can take it off; Studio's
-playlist editor and `hopper import` give one. For a matchmade game to load
-it, or for an entry to choose a mod, two pieces are missing:
+and serves it with the pins, with the entry's map and the SHA-256 of its
+game variant's 0x130 bytes. The builder names the variant on its entry and
+can take it off; Studio's playlist editor and `hopper import` give one.
 
-1. **Runtime:** a hook at the host's entry pick (after `0x00192eb0`
-   chooses the entry, before the map load) that reads the binding, makes
-   the package ready through `MapGate` (download, base check) and selects
-   its content offer for that game.
-2. **Fallback:** what a host that cannot get the package does (play the
-   base, or skip to another entry), and that every peer agrees before the
-   load, since lockstep diverges on any byte.
+```
+search or join ─► GET /v1/hoppers/pins ─► fetch and build every map
+                                          variant of the playlist
+host's draw    ─► the block's entries ─► the entry's map id becomes its
+                                          package's list id ─► match session
+members        ◄─ the same list id, the same package
+```
+
+1. **Before the match** (`live_hle::playlist_variants`): the host draws an
+   entry once the players are in, too late to build a map, and no one knows
+   which it will be. So every map variant of the playlist is made ready
+   through `MapGate` first. A search waits out of the queue while a thread
+   builds them ("Preparing this playlist's maps…"), and stops with the
+   refusal's sentence when this console cannot have one. A join of a session
+   of the playlist builds what is missing and is refused the same way. A
+   party searches without the queue; one that cannot have a map joins no
+   one and hosts. A console without the Map Pack skips the variants of its
+   maps, which it is never matched on. The server's answer stands for a
+   minute.
+2. **At the draw** (`game::map_variant::playlist`, feature
+   `live-playlist-map-variants`): session setup reads the block through
+   `0x001943d0`, and after the rotation filter (§6.5) each entry whose map
+   and game variant hash match a binding gets its package's list id. That
+   id comes from the package's `MapId` (`content::map_list`), so it names
+   the same bytes on every console. Session setup copies it into the
+   match's session as it does any map id.
+3. **An entry that is not ready is left out of the draw.** It never plays
+   the original map. With no entry left the read fails, as an unreadable
+   file does. An entry of a file other than the served one matches no
+   binding and plays its own map.
+4. **The advertisement** names the drawn map's `MapId`
+   (`map_override::lobby_map_id`), which the server takes from a ranked
+   session of that playlist only.
+
+A dedicated host's map is its launch setting, not a draw
+(`LIVE_DEDICATED_HOPPERS`), so it does not play an entry's variant.

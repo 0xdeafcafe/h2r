@@ -71,6 +71,14 @@ pub fn lobby_map_id(
     g: &runtime::Guest,
     binding: Option<&vfs::MapRebind>,
 ) -> Option<content::MapId> {
+    // A match this console hosts plays the map its playlist entry drew,
+    // whatever the party's own session has.
+    if let Some(id) = crate::map_variant::playlist::hosted_match(g)
+        .and_then(crate::map_select::selected_path)
+        .and_then(|path| vfs.map_id(&path))
+    {
+        return Some(id);
+    }
     if let Some(session) = crate::coop_probe::read_session(g).filter(|s| s.live()) {
         if !session.is_host() || session.is_campaign() {
             return None;

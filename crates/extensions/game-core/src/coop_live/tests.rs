@@ -313,6 +313,7 @@ fn the_host_arms_co_op_and_advertises_its_campaign_and_skulls() {
         name: Some("First Level".into()),
         difficulty: 0,
         fingerprint: None,
+        skull_strengths: None,
     };
     assert_eq!(
         live.coop.lock().unwrap().last().cloned(),
@@ -477,6 +478,7 @@ fn coop_session(skulls: Option<Vec<u8>>) -> live_proto::session::Session {
                 name: Some("Outskirts".into()),
                 difficulty: 2,
                 fingerprint: None,
+                skull_strengths: None,
             }),
             ping_ms: None,
             variant_ext: None,
@@ -1606,6 +1608,7 @@ fn a_guest_resolves_an_imported_level_by_key_and_stem_and_refuses_otherwise() {
         name: None,
         difficulty: 1,
         fingerprint: None,
+        skull_strengths: None,
     };
     assert!(lobby.resolve_level(&c(Some("zeta"), "zeta_a30")).is_ok());
     assert!(lobby.resolve_level(&c(None, "03a_oldmombasa")).is_ok());
@@ -1625,6 +1628,7 @@ fn a_guest_without_the_hosts_campaign_does_not_join_and_says_why() {
         name: None,
         difficulty: 1,
         fingerprint: None,
+        skull_strengths: None,
     });
     let j = live_hle::Joined::Known { session: Box::new(session), refreshed: true };
     assert!(!lobby.joined(&j), "no join: the campaign is not installed here");
@@ -1687,6 +1691,7 @@ fn zeta_campaign(stem: &str, print: Option<&str>) -> Campaign {
         name: None,
         difficulty: 1,
         fingerprint: print.map(Into::into),
+        skull_strengths: None,
     }
 }
 
@@ -1882,4 +1887,34 @@ fn a_guest_with_other_installed_ids_arms_its_own_for_the_hosts_level() {
     // Leaving drops them.
     assert!(!guest.joined(&live_hle::Joined::NotJoined));
     assert_eq!(arm.local(), None);
+}
+
+/// The host's strengths are on the session with its skulls, and the host
+/// plays what it said there; a guest reads them from the session. System
+/// Link carries none.
+#[test]
+fn the_hosts_skull_strengths_reach_its_guests() {
+    let strengths = crate::skulls_custom::Dials { gravity_scale: 0.25, ..Default::default() }.to_wire();
+    let live = Arc::new(FakeLive::default());
+    let (lobby, _arm) = lobby_with(Arc::clone(&live));
+    assert_eq!(lobby.start_strengths(), None, "in no co-op");
+    lobby.set_strengths(Box::new(move |p| p.iter().any(|p| p == "Chief").then_some(strengths)));
+    lobby.set_profiles(vec!["Chief".into()]);
+    lobby.open_from_menu();
+    let (campaign, _) = live.coop.lock().unwrap().last().cloned().unwrap();
+    let campaign = campaign.unwrap();
+    assert_eq!(campaign.skull_strengths, Some(strengths));
+    assert_eq!(lobby.start_strengths(), None, "not a Live lobby");
+    lobby.observe_network(Some(session(2, 2)), true);
+    assert_eq!(lobby.start_strengths(), Some(Some(strengths)));
+
+    let guest = Lobby::new(levels_fixture(), None, None, Box::new(|_| Vec::new()));
+    guest.lock().role = Role::Guest(Guest {
+        session: "s".into(),
+        host: "Chief".into(),
+        campaign,
+        skulls: vec![],
+        endpoint: None,
+    });
+    assert_eq!(guest.start_strengths(), Some(Some(strengths)));
 }

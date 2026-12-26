@@ -199,3 +199,35 @@ func TestDeadClientReturnsAllSeats(t *testing.T) {
 		t.Fatal("stale FIFO", err)
 	}
 }
+
+func TestAQueuedCommandOutlastsALateHeartbeat(t *testing.T) {
+	t.Setenv("H2_CACHE_DIR", t.TempDir())
+	if err := os.MkdirAll(dir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := snapshot{Queue: t.TempDir()}
+	b, _ := json.Marshal(s)
+	status := filepath.Join(dir(), "adaptive.json")
+	late := time.Now().Add(-time.Minute)
+	if err := writeFile(status, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(status, late, late); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		jobs, _ := filepath.Glob(filepath.Join(s.Queue, "job-*"))
+		for _, j := range jobs {
+			writeFile(filepath.Join(j, "grant"), []byte("1"))
+		}
+	}()
+	if _, err := register(s, 1); err != nil {
+		t.Fatal("dropped on a late heartbeat:", err)
+	}
+	defer func(d time.Duration) { patience = d }(patience)
+	patience = 200 * time.Millisecond
+	if _, err := register(s, 1); err == nil {
+		t.Fatal("waited for a dead service")
+	}
+}

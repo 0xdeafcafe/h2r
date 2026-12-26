@@ -2548,6 +2548,13 @@ points! { ALL;
     /// Stops QoS and unregisters the session's key. The key id is in the
     /// session at +0x1c while +0x24 is set.
     SESSION_RELEASE_KEY @ 0x0005_fb60: [fn(session: esi) ret 0]; "docs/extensions/agent/agent-api.md";
+    /// The host's configuration pass over the squad session's players: each
+    /// one's requested configuration becomes the effective one (in a team
+    /// game the requested team, held to 0..7), and what changed bumps the
+    /// membership the session sends to every console. It returns at once
+    /// off the host (session `+0x741c` not 5), and while neither the
+    /// membership nor the variant changed since it last ran.
+    SESSION_PLAYER_CONFIGS @ 0x0006_5cb0: [fn(session: stack 0) ret 4], Optional; "docs/extensions/game/game-options-extension.md";
     /// The network session's game start: builds game options from the
     /// session in EDX and starts the game (`0x18e8b0`); AL 1 when it
     /// started. Refuses a campaign session with more than one peer

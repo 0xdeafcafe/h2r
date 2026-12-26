@@ -519,7 +519,8 @@ and no access to process listings.
 
 The service publishes status in
 `~/Library/Caches/h2recomp/jobpool/adaptive.json`. A stale service leaves
-the launcher in single-worker mode. The agent Bash hook wraps direct
+the launcher in single-worker mode. A command already in the queue waits a
+minute for the service to come back before it gives up. The agent Bash hook wraps direct
 compile commands. The launcher works independently of the hook.
 
 The scheduler counts each command's implicit worker, interleaves requests

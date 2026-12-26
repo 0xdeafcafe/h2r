@@ -171,7 +171,7 @@ describe("the mock's packages", async () => {
     const named = picks.filter(Boolean);
     expect(named.length).toBeGreaterThan(60);
     expect(named.length).toBeLessThan(140);
-    expect(new Set(named).size).toBe(2); // the teacup package and the unknown id
+    expect(new Set(named).size).toBe(3); // the teacup package, the Forge map variant on it and the unknown id
     expect(customFor("g1", "teacup")).toBe(customFor("g1", "teacup"));
   });
 });

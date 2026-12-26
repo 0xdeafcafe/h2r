@@ -91,7 +91,7 @@ sequenceDiagram
 | `POST /v1/sessions/{id}/rtc` | one `rtc::Outgoing` (`to`: none for the host; `link`; `signal`); a `sessions.rtc` token ([WebRTC signalling](../live-server/api/live-api-social.md#webrtc-signalling)) |
 | `GET /v1/sessions/{id}/rtc?after=` | the caller's `rtc::Inbox`; each request mints a fresh token (`rtc::Signer`) |
 | `GET /v1/stream?only=rtc` | the notice socket: `{"kind":"auth"}` with a `read` token, then `caught_up` and `{"kind":"rtc","session","seq"}` per signal held for this account ([Streams](../live-server/api/live-api-social.md#streams-websocket)) |
-| `Signal` | `offer {sdp}`, `answer {sdp}`, `candidate {candidate, mid}`, `bye` |
+| `Signal` | `offer {sdp}`, `answer {sdp}`, `candidate {candidate, mid}`, `bye`, and `refused {map_id, code}`, which opens no link: a player who cannot have the session's map tells its host why it does not join (`rtc::refusals`, [forge-map-variants-files.md](../../extensions/forge/forge-map-variants-files.md#the-lobby)) |
 | Data channel | label `h2`, `ordered: false`, `maxRetransmits: 0`; one datagram per message |
 | `net_rtc_open(id, ptr, len)` | the worker's import: `{"role": "offer"|"answer", "ice": [urls]}`; `net_ws_send` and `net_ws_close` take the link |
 | Worker and page | `{kind:"rtc", msg}` replies and `{op:"rtc", msg}` requests (`rtcProxy.ts`): `open`, `text`, `data` (transferred), `close` / `closed` |

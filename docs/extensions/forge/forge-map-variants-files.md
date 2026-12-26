@@ -142,9 +142,15 @@ names it, and the format 2 `MapId`.
   for as long as the entry has it
   ([maps.md](../../formats/content/maps.md) section 5). Two records of one hopper with the
   same level id and the same variant record must name the same map
-  variant, so the host can tell which record matchmaking drew from the
-  map and variant it was handed (**S**: the drawn record's index is
-  not read at any named point).
+  variant, so the host can tell a record in the block it draws from by
+  its map and the hash of its game variant.
+- **A matchmade game plays its entry's variant.** Every map variant of a
+  playlist is built before a search queues or a join goes on
+  (`live_hle::playlist_variants`), and the host's draw gives the entry its
+  package's list id (`map_variant::playlist`). An entry whose variant is
+  not ready is left out of the draw; it never plays the original map
+  ([live-matchmaking-hoppers.md](../../live/live-hle/live-matchmaking-hoppers.md#610-building-playlists-and-custom-maps-in-them)).
+  A pick left from a custom game's lobby is not used there.
 - **A game variant only suggests.** Picking a game variant never
   changes the lobby's map or map variant. When the lobby's map has a
   suggested variant on this machine (`map_variant::suggest`: the
@@ -177,7 +183,12 @@ the map variant the session opens.
    **Original**, then this map's variants by name. The description
    gives the author, the counts by kind and the game types it has
    goals for (`forge_screens::variants::detail` writes the author and the
-   counts by kind; the game types are not in it yet). A variant that cannot
+   counts by kind; `map_variant::goals::describe` writes the game types
+   from the base map's netgame flags with the variant's edits,
+   `forge_doc::games::goal_games`). A variant with goals for all five game
+   types that use them says "Goals for every game type.", and one with none
+   says "No goals.". While the base map is not ready to read, the line
+   leaves the game types out. A variant that cannot
    be used is listed with its reason as its description and cannot be chosen.
 3. The lobby's panel shows the variant's name on the line under the
    map's (`lobby_mode::panel_lines`).
@@ -201,9 +212,16 @@ the map variant the session opens.
    ([forge-editing.md](forge-editing.md), "The object menu").
    Without a builder in the game (`game::map_variant::install`) a pick
    is `variant_build`. A member whose machine refuses the variant prints
-   the sentence there (`live_hle::client`, `map_ready`) and does not join;
-   nothing carries it to the host, so `variant_member`
-   (`Refusal::member`) is not shown.
+   the sentence there (`live_hle::client`, `map_ready`) and does not join.
+   It tells the host why with one signal through the session's
+   [signalling mailbox](../../live/live-server/api/live-api-social.md#webrtc-signalling)
+   (`live_hle::rtc::refusals`): the map and the refusal's name, never a
+   sentence. The host's status line then says `<gamertag>: ` and the
+   table's sentence for its own pick (`variant_member`,
+   `map_variant::members`) for 20 seconds, while that is still its map.
+   A countdown stays in view, and Start Game is not held: that player
+   never joined. A failed download is not told, and neither is a refusal
+   in a matchmade session. System Link has no mailbox.
 
 The row is absent when the `forge` feature is off. Only the party
 leader picks, as for the map.

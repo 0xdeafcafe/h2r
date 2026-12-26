@@ -40,6 +40,7 @@ fn coop(visibility: session::Visibility) -> NewSession {
             name: Some("Outskirts".into()),
             difficulty: 2,
             fingerprint: None,
+            skull_strengths: None,
         }),
         ping_ms: None,
         variant_ext: None,

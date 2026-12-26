@@ -127,6 +127,18 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
       ? fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${token}` } })
       : fetch(url, init);
   };
+  /** A public read as status and body, for a route whose 404 and 410 are
+   *  answers. It goes without a token: an authenticated manifest fetch
+   *  counts a download, so one is used only when a private server
+   *  specifically asks us to sign in. */
+  async function answer(url: string, s?: AbortSignal): Promise<{ status: number; body?: unknown }> {
+    const init = { signal: s, headers: { accept: "application/json" } };
+    let r = await fetch(url, init);
+    if (r.status === 401 || r.status === 403) r = await reading(url, init);
+    let body: unknown;
+    try { body = await r.json(); } catch { /* not JSON */ }
+    return { status: r.status, body };
+  }
   async function chunks(id: string, s?: AbortSignal, revision?: number): Promise<ChunkIndex | null> {
     try {
       return chunkIndex(await getJson<unknown>(u("/games/" + encodeURIComponent(id) + "/chunks", { format: "archive", revision }), s, await who()));
@@ -229,17 +241,10 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
     allMaps: (q: { base?: string; author?: string } = {}, s?: AbortSignal) => all<unknown>("/maps", { ...q, limit: 100 }, s, 20),
     /** One package by map_id, as status and body: 404 (not a package) and
      *  410 (taken down) are answers, not errors (lib/maps.ts reads them). */
-    mapPackage: async (id: string, s?: AbortSignal): Promise<{ status: number; body?: unknown }> => {
-      const url = u("/maps/" + encodeURIComponent(id));
-      const init = { signal: s, headers: { accept: "application/json" } };
-      // An authenticated manifest fetch counts a download. Use it only
-      // when a private server specifically asks us to sign in.
-      let r = await fetch(url, init);
-      if (r.status === 401 || r.status === 403) r = await reading(url, init);
-      let body: unknown;
-      try { body = await r.json(); } catch { /* not JSON */ }
-      return { status: r.status, body };
-    },
+    mapPackage: (id: string, s?: AbortSignal) => answer(u("/maps/" + encodeURIComponent(id)), s),
+    /** The Forge map variant that builds a map_id, the same way
+     *  (lib/mapVariants.ts reads it). */
+    mapVariantOf: (id: string, s?: AbortSignal) => answer(u("/map-variants/by-map/" + encodeURIComponent(id)), s),
     /** A package's preview image (only when its summary has `image`). */
     mapImageUrl: (id: string) => u("/maps/" + encodeURIComponent(id) + "/image"),
     /** Open session advertisements (docs/live/live-server/api/live-api.md "Sessions"), following cursors.

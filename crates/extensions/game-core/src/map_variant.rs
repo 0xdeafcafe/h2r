@@ -25,6 +25,9 @@
 //! **Suggestions.** [`suggest`] marks the variants a game variant's `maps`
 //! name; the picker opens on the first.
 //!
+//! **Goals.** [`goals`] says in the picker which game types a variant has
+//! goals for.
+//!
 //! **The hold.** Start Game is held while the pick builds, and while it is
 //! refused: [`hold`] is the status line's sentence, which
 //! `crate::lobby_mode::start_refused` and `crate::lobby_status` use. Every
@@ -35,11 +38,15 @@
 //! [`playing`] is the map the lobby's Live session names, which is how a
 //! member learns the pick.
 //!
+//! **Matchmaking.** The game's map variant is its playlist entry's, given to
+//! the host's draw ([`playlist`]); no pick is made or used.
+//!
 //! **Other machines.** A member that joins on a variant builds it from the
 //! document Live names, ground and all ([`build_document`], which
 //! `live_hle::maps::MapGate` calls) and keeps the id it loaded
-//! ([`set_loaded`]). A replica and a film's playback have no pick: their
-//! running pick is made from that package's own document
+//! ([`set_loaded`]). One that cannot does not join, and the host's lobby
+//! says who and why ([`members`]). A replica and a film's playback have no
+//! pick: their running pick is made from that package's own document
 //! ([`begin_run_replica`]), so Map Waves plays the set the host's document
 //! holds and the log's genesis is the host's.
 
@@ -51,6 +58,10 @@ use content::{MapId};
 use content_hash::Sha256;
 use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
+
+pub mod goals;
+pub mod members;
+pub mod playlist;
 
 // Both hosts supply the active packages before the lobby reads the store.
 pub use forge::files::variants::install_packaged;
@@ -662,6 +673,11 @@ fn loads(pick: &Picked, mode: crate::lobby_start::Mode) -> bool {
 /// start takes the pick's installed offer, leaving later play copies alone.
 pub fn queue_pick<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
     use crate::level_boot::{MODE_MULTIPLAYER, OPT_MAP, OPT_MODE, OPT_PATH, OPT_PATH_LEN};
+    // A matchmade game plays its playlist entry's map ([`playlist`]), not a
+    // pick left from a custom game's lobby.
+    if playlist::matchmade(&*memory) {
+        return;
+    }
     let Some(pick) = picked().filter(|p| loads(p, crate::lobby_start::mode())) else { return };
     let Some(base) = pick.lobby_map else { return }; // direct boots have their own request
     if options.checked_add(OPT_PATH + OPT_PATH_LEN).is_none()

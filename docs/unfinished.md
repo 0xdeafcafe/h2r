@@ -35,8 +35,8 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
-| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, a message for a set's strengths in co-op, a settings check on System Link, Studio's own play button sending the settings | M | game |
-| [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size (stored, not enforced), slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character | L | game |
+| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, Studio's own play button sending the settings | M | game |
+| [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, team size, extra weapons, every weapon slot in the game's editor, lobby texts | names with any character | L | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |
 | [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | applying `map-variant` packs (M), Serenity deltas (refused by name, L) | L | |
 | [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed (S); running the title update is [its own design](formats/map/title-updates.md) | S | game |
@@ -50,8 +50,8 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [Forge editing](extensions/forge/forge-editing.md) | moving, snapping, undo, the object menu, Properties, the Objects, Links, Nav and AI tools | the Volumes, Emitters, Shape and Paint tools ([Forge features](extensions/forge/forge-features.md)) | L | owner, game |
-| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground, joining on a variant, Live upload and listing, playlist entries, the site's pages, Studio's side | a member's refusal at the host, a matchmade game loading its entry's variant, a check in a running game | M | game |
-| [Map variant screens](extensions/forge/forge-map-variants-ui.md) | most of the Forge screens | goal game types in the map picker | S | |
+| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground, joining on a variant, Live upload and listing, playlist entries, the site's pages, Studio's side | a dedicated host playing an entry's variant, a check in a running game | M | game |
+| [Map variant screens](extensions/forge/forge-map-variants-ui.md) | the Forge screens, the map picker with its goal game types | the readout's ring feed, a check in a running game | S | game |
 | [Forge block-out pieces](extensions/forge/forge-blockout.md) | shapes, natural pieces, dev textures, barrier rows | tag slots and live writes (BO10), the barrier's enable input, collision group options | L | game |
 | [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime, stats, skulls, two player teams | the 16-player playlist (FF13): no cap to publish until probe P5 passes with 16 seats on the chosen host class, and a 16-player match with no actors is already at the host's CPU target. The playlist itself is then S | L | hardware, game, owner |
 | [Rules engine](formats/rules/rules-engine.md) | the language, the VM, the workbench, the host runtime | its page records the host runtime as run on invented memory only | S | game |

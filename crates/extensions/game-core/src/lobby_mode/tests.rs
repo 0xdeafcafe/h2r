@@ -526,6 +526,32 @@ fn firefight_without_a_kit_map_refuses_the_start_and_says_why() {
     assert_eq!(start_state(READY_STATE, true), REFUSED_STATE);
 }
 
+/// Two players on one console pass the game's own co-op check, so a
+/// mission with one seat is held here. Over Live the co-op lobby's limit
+/// holds it, with its own line.
+#[test]
+fn a_one_seat_mission_does_not_start_with_two_players() {
+    let campaign = |peers, players| crate::coop_probe::Session {
+        state: 3,
+        peers,
+        players,
+        campaign: 1,
+        difficulty: 1,
+        ..Default::default()
+    };
+    assert_eq!(seats_refusal(&campaign(1, 2), Some(1)), Some(Reason::OneSeat));
+    assert_eq!(seats_refusal(&campaign(1, 1), Some(1)), None, "alone");
+    assert_eq!(seats_refusal(&campaign(1, 2), Some(2)), None);
+    assert_eq!(seats_refusal(&campaign(1, 2), None), None, "the campaign sets no seats");
+    assert_eq!(seats_refusal(&campaign(2, 2), Some(1)), None, "over Live");
+    let custom = crate::coop_probe::Session {
+        difficulty: u16::MAX,
+        ..campaign(1, 2)
+    };
+    assert_eq!(seats_refusal(&custom, Some(1)), None, "a custom game");
+    assert_eq!(start_state(READY_STATE, true), REFUSED_STATE);
+}
+
 #[test]
 fn the_start_is_refused_only_in_a_forge_lobby() {
     let g = session(1, true);

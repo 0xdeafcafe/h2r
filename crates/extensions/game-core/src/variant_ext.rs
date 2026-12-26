@@ -388,6 +388,21 @@ pub fn part(session: Option<(&Session, u32)>) -> Part {
     }
 }
 
+/// This machine's [`Part`] in the squad session it is in now, and for a
+/// Live host its guests' XUIDs. What the lobby shows goes by it.
+pub fn part_now<M: Gm + ?Sized>(m: &M) -> (Part, Vec<live_proto::Xuid>) {
+    let s = coop_probe::read_session(m).filter(|_| with_other_consoles(m));
+    let class = s
+        .as_ref()
+        .and_then(|s| m.u32(s.addr.wrapping_add(SESSION_NETWORK_CLASS)));
+    let part = part(s.as_ref().zip(class));
+    let guests = match (&s, part) {
+        (Some(s), Part::LiveHost) => session_guests(m, s),
+        _ => Vec::new(),
+    };
+    (part, guests)
+}
+
 /// Asks `ask` (the HLE, waiting at most its argument) until the host's
 /// options are for this variant, for at most `budget`.
 ///

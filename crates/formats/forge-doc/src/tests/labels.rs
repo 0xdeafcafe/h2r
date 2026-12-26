@@ -511,3 +511,35 @@ fn a_race_checkpoint_is_numbered_by_its_team_field() {
         ]
     );
 }
+
+/// The game types with goals are the built map's: the base map's flags
+/// with the document's removes, adds and type writes. A teleporter and a
+/// race checkpoint are no game type's goal.
+#[test]
+fn the_goal_games_are_the_flags_after_the_document() {
+    use games::{GameSet, goal_games};
+    let row = |kind| FlagRow { kind, team: 0, identifier: 0 };
+    let rows = MapRows {
+        counts: BTreeMap::from([(FLAGS, 4)]),
+        flags: vec![row(4), row(0), row(TELEPORTER_SENDER), row(RACE_CHECKPOINT)],
+        ..MapRows::default()
+    };
+    assert_eq!(goal_games(&rows, None).unwrap(), GameSet::of(&[3, 1]));
+
+    // Remove the ball, add a territory, and turn the flag stand into a hill.
+    let mut territory = add(2, FLAGS);
+    if let Edit::Placement(Placement::Add { fields, .. }) = &mut territory.edit {
+        fields.push(FieldWrite { field: "type".into(), value: Value::Int(10) });
+    }
+    let hill = Op {
+        id: OpId(3),
+        edit: Edit::Placement(Placement::Set {
+            block: FLAGS,
+            index: 1,
+            write: FieldWrite { field: "type".into(), value: Value::Int(11) },
+        }),
+    };
+    let doc = with(vec![remove(1, FLAGS, 0), territory, hill]);
+    assert_eq!(goal_games(&rows, Some(&doc)).unwrap(), GameSet::of(&[8, 4]));
+    assert_eq!(goal_games(&MapRows::default(), None).unwrap(), GameSet::NONE);
+}

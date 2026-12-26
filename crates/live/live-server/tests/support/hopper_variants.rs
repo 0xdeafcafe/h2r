@@ -131,9 +131,11 @@ pub async fn exercise(live: Arc<Live>, admin: impl Fn(&str) -> String) {
     let (status, pins) = call(&live, "GET", "/v1/hoppers/pins", None, vec![]).await;
     assert_eq!(status, 200, "{pins}");
     assert_eq!(pins["pins"], json!([]));
-    let rows: Vec<_> = pins["variants"]
-        .as_array()
-        .unwrap()
+    let served = pins["variants"].as_array().unwrap();
+    // Both play Rumble Slayer, so their records' game variants are one.
+    assert_eq!(served[0]["record"].as_str().map(str::len), Some(64), "{pins}");
+    assert_eq!(served[0]["record"], served[1]["record"]);
+    let rows: Vec<_> = served
         .iter()
         .map(|v| (v["hopper_id"].clone(), v["entry"].clone(), v["map"].clone(), v["map_id"].clone()))
         .collect();

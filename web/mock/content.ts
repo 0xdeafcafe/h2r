@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { encodePng } from "./gameart";
 import { parseJws } from "../src/state/verify";
 import type { Admin, Reply } from "./admin";
+import { mockVariantMap } from "./mapVariants";
 import type { World } from "./world";
 
 const ok = (body: unknown, status = 200): Reply => ({ status, body });
@@ -94,11 +95,13 @@ const BASES: Array<[id: string, base: string]> = [[IDS.crates, "teacup"], [IDS.t
 
 /** The package a session or game on `map` plays, if any: picked from its
  *  id so the mock's dice don't move. About a third name one; now and then
- *  it is an id no package has. */
+ *  it is an id no package has, and some on Teacup play a Forge map variant
+ *  (mock/mapVariants.ts). */
 export function customFor(key: string, map: string): string | undefined {
   const n = parseInt(sha(key).slice(0, 4), 16);
   if (n % 3) return undefined;
   if (n % 7 === 0) return UNKNOWN_MAP_ID;
+  if (map === "teacup" && n % 2) return mockVariantMap("Storm Teacup");
   return BASES.find(([, base]) => base === map)?.[0];
 }
 

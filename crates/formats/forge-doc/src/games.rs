@@ -192,3 +192,17 @@ pub fn flag_games(ty: i64) -> Option<GameSet> {
         _ => return None,
     })
 }
+
+/// The game types with goals on the map `rows` describes after `doc`: the
+/// union of [`flag_games`] over its netgame flags, each flag an op adds,
+/// removes or retypes counted as the built map has it. Slayer and
+/// Juggernaut have no goals, so they are never in the set.
+pub fn goal_games(rows: &crate::MapRows, doc: Option<&crate::ForgeDoc>) -> crate::Result<GameSet> {
+    let flags = crate::labels::flags_after(rows, doc)?;
+    Ok(GameSet(
+        flags
+            .iter()
+            .filter_map(|f| flag_games(i64::from(f.kind)))
+            .fold(0, |bits, set| bits | set.0),
+    ))
+}

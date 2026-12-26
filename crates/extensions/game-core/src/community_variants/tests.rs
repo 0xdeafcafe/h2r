@@ -284,7 +284,7 @@ fn bumper_cars_needs_our_none_and_bounce_practice_has_a_magnum() {
 
     // With our choices merged into the same lists, it is kept.
     use crate::variant_options as vo;
-    let done = vo::extend(&mut m, GOOF, TAGS, vo::BASE, vo::SIZE).unwrap();
+    let done = vo::extend(&mut m, GOOF, TAGS, vo::BASE, vo::SIZE, &Vec::new()).unwrap();
     assert!(done.lists >= 1);
     let (ours, lines) = entries(&offered(&m, GOOF, TAGS).unwrap());
     assert!(lines.is_empty(), "{lines:?}");
