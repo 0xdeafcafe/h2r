@@ -26,6 +26,7 @@ use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NOD
 use crate::players_phases::{PLAYER_SIZE, PLAYERS, UNIT};
 use guest_layout::datum::DatumArray;
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_script::natives::cinematic::BlurSide;
 use sim_script::natives::{
     Fault, HostResult, NONE, ai::{AiHost, Counts}, camera::CameraHost, cinematic::CinematicHost, game::GameHost,
     object::{Access, ObjectHost, Vitality, Width}, player::PlayerHost, sound::SoundHost, unit::{ActionWord, UnitHost},
@@ -697,6 +698,51 @@ impl CameraHost for GuestHost<'_> {
 }
 
 impl CinematicHost for GuestHost<'_> {
+    fn title_index(&mut self, slot: u8) -> HostResult<i16> {
+        self.at(|m| Ok(m.u16(record(m, CINEMATIC, 8 + 4 * u32::from(slot))?)? as i16))
+    }
+    fn set_title_index(&mut self, slot: u8, title: i16) -> HostResult<()> {
+        self.at(|m| m.set_u16(record(m, CINEMATIC, 8 + 4 * u32::from(slot))?, title as u16))
+    }
+    fn set_title_elapsed(&mut self, slot: u8, ticks: i16) -> HostResult<()> {
+        self.at(|m| m.set_u16(record(m, CINEMATIC, 10 + 4 * u32::from(slot))?, ticks as u16))
+    }
+    fn frame_time(&mut self) -> HostResult<f64> {
+        self.at(|m| {
+            let mut clock = [0; 8];
+            m.read(CROSSFADE_BASE, &mut clock)?;
+            Ok(f64::from_le_bytes(clock))
+        })
+    }
+    fn set_focus(&mut self, focus: f32) -> HostResult<()> {
+        self.at(|m| m.set_f32(record(m, CAMERA_SETTINGS, 0xd8)?, focus))
+    }
+    fn set_blur(&mut self, side: BlurSide, from: f32, to: f32, start: f32, end: f32) -> HostResult<()> {
+        self.at(|m| {
+            let offset = match side {
+                BlurSide::Near => 0xdc,
+                BlurSide::Far => 0xec,
+            };
+            let at = record(m, CAMERA_SETTINGS, offset)?;
+            m.set_f32(at.wrapping_add(8), start)?;
+            m.set_f32(at, from)?;
+            m.set_f32(at.wrapping_add(4), to)?;
+            m.set_f32(at.wrapping_add(12), end)
+        })
+    }
+    fn bitmap_type(&mut self, bitmap: u32) -> HostResult<u16> {
+        self.at(|m| m.u16(guest_layout::tags::tag_data_raw(m, bitmap)?))
+    }
+    fn bitmap_count(&mut self, bitmap: u32) -> HostResult<i32> {
+        self.at(|m| m.i32(guest_layout::tags::tag_data_raw(m, bitmap)?.wrapping_add(0x44)))
+    }
+    fn set_environment_map_bitmap(&mut self, bitmap: u32) -> HostResult<()> {
+        self.at(|m| {
+            let settings = m.u32(CAMERA_SETTINGS)?;
+            m.set_u8(settings.wrapping_add(0x1ac), 1)?;
+            m.set_u32(settings.wrapping_add(0x1b0), bitmap)
+        })
+    }
     fn kill_recording(&mut self, unit: u32) -> HostResult<()> {
         self.at(|m| crate::tick_phases::recording_playback::kill(m, unit))
     }

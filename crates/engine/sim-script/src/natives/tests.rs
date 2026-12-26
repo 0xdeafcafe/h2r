@@ -44,6 +44,12 @@ pub(super) struct Mock {
     clock: i32,
     tick_seconds: f32,
     camera_settings: bool,
+    titles: [(i16, i16); 4],
+    frame_time: f64,
+    focus: Option<f32>,
+    blurs: Vec<(cinematic::BlurSide, [f32; 4])>,
+    bitmaps: BTreeMap<u32, (u16, i32)>,
+    environment_bitmap: Option<u32>,
     units: Vec<u32>,
     inside: Vec<(i32, u32)>,
     positions: BTreeMap<u32, [f32; 3]>,
@@ -409,6 +415,38 @@ impl camera::CameraHost for Mock {
 }
 
 impl cinematic::CinematicHost for Mock {
+    fn title_index(&mut self, slot: u8) -> HostResult<i16> {
+        Ok(self.titles[usize::from(slot)].0)
+    }
+    fn set_title_index(&mut self, slot: u8, title: i16) -> HostResult<()> {
+        self.titles[usize::from(slot)].0 = title;
+        Ok(())
+    }
+    fn set_title_elapsed(&mut self, slot: u8, ticks: i16) -> HostResult<()> {
+        self.titles[usize::from(slot)].1 = ticks;
+        Ok(())
+    }
+    fn frame_time(&mut self) -> HostResult<f64> {
+        Ok(self.frame_time)
+    }
+    fn set_focus(&mut self, focus: f32) -> HostResult<()> {
+        self.focus = Some(focus);
+        Ok(())
+    }
+    fn set_blur(&mut self, side: cinematic::BlurSide, from: f32, to: f32, start: f32, end: f32) -> HostResult<()> {
+        self.blurs.push((side, [from, to, start, end]));
+        Ok(())
+    }
+    fn bitmap_type(&mut self, bitmap: u32) -> HostResult<u16> {
+        Ok(self.bitmaps[&bitmap].0)
+    }
+    fn bitmap_count(&mut self, bitmap: u32) -> HostResult<i32> {
+        Ok(self.bitmaps[&bitmap].1)
+    }
+    fn set_environment_map_bitmap(&mut self, bitmap: u32) -> HostResult<()> {
+        self.environment_bitmap = Some(bitmap);
+        Ok(())
+    }
     fn kill_recording(&mut self, unit: u32) -> HostResult<()> {
         self.note(format!("kill recording {unit:#x}"));
         Ok(())
