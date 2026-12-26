@@ -21,6 +21,7 @@ use ::workspace::patches::Patch;
 use scenario_edit::{BlockKind, Command};
 
 use super::{App, level_patches, package_doc};
+use crate::viewport::desk::ToolStore as _;
 
 /// Where the open level is kept.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
