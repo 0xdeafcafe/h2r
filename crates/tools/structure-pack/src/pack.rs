@@ -482,6 +482,7 @@ impl Packed {
             },
             things: words.things,
             rims: words.rims,
+            joints: words.joints,
         })
     }
 }
