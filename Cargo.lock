@@ -5420,6 +5420,7 @@ dependencies = [
  "assets",
  "font",
  "frame-scene",
+ "hostfs",
  "hud-edit",
  "hud-kit-core",
  "map",
