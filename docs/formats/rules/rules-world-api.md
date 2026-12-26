@@ -129,7 +129,7 @@ engine does not replicate, is one of two things:
   Firefight or Siege round-start line (the declared type byte), a sound
   (tag-table index, an entity or a point or an audience) and a
   medal line. A cue is not state: a machine that joins later does not
-  get it. Four cues are the exceptions, since they carry state. The walls
+  get it. Five cues are the exceptions, since they carry state. The walls
   cue (`rules::show::Cue::Walls`, kind 2) holds the whole list of areas
   the script shows (`show_area`; at most 8, each a netgame flag's index
   in 12 bits and a team in 4, 17 bytes at most). The authority sends it
@@ -152,6 +152,17 @@ engine does not replicate, is one of two things:
   at the cue's tick and its pace, or that it has none, under the same
   repeat ([Time of day](#time-of-day)). A client works the hour out from
   there, and a repeat that agrees with it writes nothing (`present_sun`).
+  The objective cue (`rules::show::Cue::Objective`, kind 11) holds one
+  team's line, marks, gauge and the ticks left on its clock, 23 bytes at
+  most, under the same repeat; a gauge or clock that only moves is sent
+  every 10 ticks. A client counts the clock from its own tick and draws the
+  HUD the host draws (`take_objective`, `draw_objectives`).
+  Three cues carry an event of their own. A title's (kind 9) is its text's
+  index, and a checkpoint's (kind 10) is empty: the client shows the line,
+  and the spawns are the host's. A cinematic's (kind 12) is the index of its
+  script's name, which the client plays from its own copy of the map, or
+  empty to end the one that is on
+  ([rules-engine-host.md](rules-engine-host.md), "Cinematics").
   A script that goes, at the game's end or because it stopped in the middle
   of one, sends each of these cues it had sent once more, empty
   (`Runtime::clear_viewers`), so no client keeps drawing or playing for it.

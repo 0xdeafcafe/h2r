@@ -36,7 +36,9 @@
 //! "Not verified".
 //!
 //! A body is a living player's unit ([`bodies`]): its roster slot, team,
-//! unit datum and place. A unit in a vehicle holds its position relative to
+//! unit datum and place. A labelled object of the map enters and leaves a
+//! zone too ([`Zones::objects_in`]), as its own handle, and holds none: only
+//! players do. A unit in a vehicle holds its position relative to
 //! the seat, so its place is the vehicle's
 //! ([`super::objects::position`]). [`Zones::occupancy`] is who is in which zone
 //! now; [`Seen`] is what the VM was last told, and [`events`] is the
@@ -373,6 +375,19 @@ impl Zones {
             for b in bodies.iter().filter(|b| z.holds(b)) {
                 out.insert((handle, b.unit));
             }
+        }
+        out
+    }
+}
+
+impl Zones {
+    /// Which of the map's labelled objects are in which zone, as
+    /// `(zone, object)` pairs, by where each object is
+    /// (`super::objects::labelled_places`).
+    pub fn objects_in(&self, objects: &[(u32, [f32; 3])], reports: impl Fn(u32) -> bool) -> BTreeSet<(u32, u32)> {
+        let mut out = BTreeSet::new();
+        for (&handle, z) in self.zones.iter().filter(|(h, z)| z.reporter == **h && reports(**h)) {
+            out.extend(objects.iter().filter(|(_, at)| z.shape.contains(*at)).map(|(object, _)| (handle, *object)));
         }
         out
     }
