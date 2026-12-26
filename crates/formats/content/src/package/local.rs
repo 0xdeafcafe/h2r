@@ -118,6 +118,14 @@ pub fn data_files(data_root: &Path, want: &dyn Fn(&str) -> bool) -> DataFiles {
     out
 }
 
+/// A parse error as one line for a list: the words, without the quoted
+/// source lines a TOML error draws.
+pub fn plain(why: &str) -> String {
+    let quoted = |l: &str| l.split_once('|').is_some_and(|(n, _)| n.trim().bytes().all(|b| b.is_ascii_digit()));
+    let words: Vec<&str> = why.lines().map(str::trim).filter(|l| !l.is_empty() && !quoted(l)).collect();
+    words.join(": ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,6 +176,13 @@ mod tests {
         assert_eq!(read.files[0].text.as_deref(), Ok("beta:notes/three.txt"));
         assert_eq!(read.problems.len(), 1, "{:?}", read.problems);
         assert!(read.problems[0].contains("needs") && read.problems[0].contains("gone"));
+    }
+
+    #[test]
+    fn a_toml_error_is_one_plain_line() {
+        let why = "campaign manifest: TOML parse error at line 3, column 1\n  |\n3 | colour = 1\n  | ^^^^^^\nunknown field `colour`\n";
+        assert_eq!(plain(why), "campaign manifest: TOML parse error at line 3, column 1: unknown field `colour`");
+        assert_eq!(plain("no skull \"x\""), "no skull \"x\"");
     }
 
     #[test]

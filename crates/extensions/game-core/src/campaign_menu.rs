@@ -109,7 +109,9 @@ pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> 
     let placeholder: &'static str = Box::leak(" ".repeat(INFO_ROOM - 1).into_boxed_str());
     home::strings(&mut strings, &picker, placeholder);
     rally_screen::strings(&mut strings, " ");
-    for (i, (_, name)) in picker.rows.iter().enumerate().take(MAX_ROWS) {
+    let refused = state.selection.refused.iter().map(|r| &r.name);
+    let names = picker.rows.iter().map(|(_, name)| name).chain(refused);
+    for (i, name) in names.enumerate().take(MAX_ROWS) {
         strings.push((
             ID_BASE + 1 + i as u32,
             Box::leak(name.clone().into_boxed_str()),
@@ -190,6 +192,17 @@ impl PickerRows {
             written: Default::default(),
         }
     }
+    /// The campaign row `row` shows but does not start: they follow the
+    /// ones it does.
+    fn refused(&self, row: i16) -> Option<&campaigns::Refused> {
+        let row = usize::try_from(row).ok()?.checked_sub(self.picker.rows.len())?;
+        self.state.selection.refused.get(row)
+    }
+    /// Each row's detail text, in order.
+    fn captions(&self) -> Vec<String> {
+        let refused = self.state.selection.refused.iter().map(refusal);
+        self.infos().iter().map(stats::caption).chain(refused).collect()
+    }
     /// Each row's detail, for the profiles seen as the picker opened.
     pub fn infos(&self) -> Vec<crate::campaign_info::Info> {
         let seen = self.state.selection.seen();
@@ -202,6 +215,13 @@ impl PickerRows {
             self.store.as_deref(),
         )
     }
+}
+
+/// A refused campaign's detail: why, in the room the caption has.
+fn refusal(r: &campaigns::Refused) -> String {
+    use crate::ui_kit::text_fit;
+    // The game skips a bare line feed here and wraps the words itself.
+    text_fit::paragraph(&format!("Cannot be played: {}.", r.why), text_fit::SUMMARY, 5).replace('\n', " ")
 }
 
 /// The bitmap datum selected for this campaign's row.
@@ -266,7 +286,7 @@ impl Rows for PickerRows {
         if confirm_coop() { home::COOP } else { TITLE_ID }
     }
     fn count(&self) -> usize {
-        self.picker.rows.len().min(MAX_ROWS)
+        (self.picker.rows.len() + self.state.selection.refused.len()).min(MAX_ROWS)
     }
     fn texts(&self, row: i16) -> Vec<(u32, u32)> {
         match usize::try_from(row) {
@@ -279,17 +299,23 @@ impl Rows for PickerRows {
         (r < INFO_IDS.len && (r as usize) < self.count()).then(|| INFO_IDS.id(r))
     }
     fn picture(&self, row: i16) -> Option<u32> {
+        if self.refused(row).is_some() {
+            return Some(u32::MAX);
+        }
         let id = self.picker.campaign(row)?;
         // A valid row with no art clears the previous row's picture.
         Some(card_picture(&self.state, id).unwrap_or(u32::MAX))
     }
     fn focused_panel(&self, row: i16) -> Option<Vec<String>> {
+        if self.refused(row).is_some() {
+            return Some(stats::refused());
+        }
         self.infos()
             .get(usize::try_from(row).ok()?)
             .map(stats::campaign)
     }
     fn live_text(&self) -> LiveText {
-        let texts: Vec<String> = self.infos().iter().map(stats::caption).collect();
+        let texts = self.captions();
         let mut written = self.written.lock().unwrap_or_else(|e| e.into_inner());
         let mut live = LiveText::default();
         for (row, text) in texts.iter().enumerate().take(INFO_IDS.len as usize) {
@@ -306,6 +332,9 @@ impl Rows for PickerRows {
         live
     }
     fn press(&self, row: i16) -> Chosen {
+        if let Some(r) = self.refused(row) {
+            return Chosen::Stepped(format!("campaigns: {} cannot be played: {}", r.name, r.why));
+        }
         let Some(id) = self.picker.campaign(row) else {
             return Chosen::Nothing;
         };
@@ -402,6 +431,18 @@ impl crate::ui_kit::spec::Describe for PickerRows {
                         .into(),
                     ))
                     .describe(&stats::caption(info))
+                    .ids(&ids),
+            );
+        }
+        for r in s.rows.len()..self.count() {
+            let row = r as i16;
+            let Some(refused) = self.refused(row) else { continue };
+            let mut ids: Vec<u32> = self.texts(row).into_iter().map(|(_, id)| id).collect();
+            ids.extend(self.description(row));
+            s.rows.push(
+                RowSpec::action(&refused.name)
+                    .press(Press::Nothing)
+                    .describe(&refusal(refused))
                     .ids(&ids),
             );
         }
@@ -742,6 +783,36 @@ pub mod tests {
         let b = served(&long);
         assert!(b.len() <= INFO_ROOM && b.ends_with(&[0]));
         assert!(std::str::from_utf8(&b[..b.len() - 1]).is_ok());
+    }
+
+    /// A campaign that does not parse is a row with its name and why, after
+    /// the ones that play. Pressing it starts nothing.
+    #[test]
+    fn a_refused_campaign_is_a_row_that_does_not_start() {
+        use crate::ui_kit::spec::{Describe, Press};
+        let mut st = state();
+        st.selection.refused = vec![campaigns::Refused {
+            name: "Night Shift".into(),
+            why: "levels: no skull \"moon\" (package Mine)".into(),
+        }];
+        let rows = PickerRows::new(Arc::new(st), None);
+        assert_eq!(rows.count(), 4);
+        assert_eq!(rows.texts(3), [(0, ID_BASE + 4)]);
+        assert_eq!(rows.description(3), Some(INFO_IDS.id(3)));
+        assert_eq!(rows.picture(3), Some(u32::MAX));
+        assert_eq!(rows.focused_panel(3).unwrap()[..2], ["Status", "Cannot be played"]);
+        rows.live_text();
+        let why = rows.text(INFO_IDS.id(3)).unwrap();
+        assert!(why.starts_with("Cannot be played: levels: no skull") && !why.contains('\n'), "{why}");
+        let before = rows.state.selection.campaign();
+        match rows.press(3) {
+            Chosen::Stepped(line) => assert!(line.contains("Night Shift") && line.contains("moon"), "{line}"),
+            _ => panic!("a refused campaign opened a screen"),
+        }
+        assert_eq!(rows.state.selection.campaign(), before);
+        let spec = rows.spec();
+        assert_eq!(spec.rows[3].label, "Night Shift");
+        assert_eq!(spec.rows[3].press, Press::Nothing);
     }
 
     #[test]

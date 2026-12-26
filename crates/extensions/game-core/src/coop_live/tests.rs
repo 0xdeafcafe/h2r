@@ -1549,6 +1549,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 names: names("Pillar of Autumn"),
                 descriptions: names(""),
                 picture: None,
+                setup: Default::default(),
             },
             content::campaign_list::BuiltLevel {
                 map: "a30".into(),
@@ -1557,6 +1558,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 names: names(" "),
                 descriptions: names(""),
                 picture: None,
+                setup: Default::default(),
             },
         ],
     }]

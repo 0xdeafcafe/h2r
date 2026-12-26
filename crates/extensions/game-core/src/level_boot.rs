@@ -867,11 +867,13 @@ pub fn resolve_from(
 /// [`crate::campaigns`] builds them, so the game opens
 /// `d:\maps\<basename of the scenario>.map` (`halo1_a30.map` for a Halo 1
 /// level), which the VFS's level backend builds from the store
-/// (`vfs::level_map`). The request's name is that file's.
+/// (`vfs::level_map`). The request's name is that file's. A level several
+/// campaigns list is the game's own campaign's, else the first one's.
 pub fn campaign_request(built: &[cl::Built], name: &str, difficulty: Difficulty) -> Option<Request> {
     let n = name.trim().trim_end_matches(".map");
     let file = |l: &cl::BuiltLevel| short(&l.scenario).to_owned();
-    built.iter().find_map(|b| {
+    let own = |b: &&cl::Built| cl::GAMES.contains(&b.key.as_str());
+    built.iter().filter(own).chain(built.iter().filter(|b| !own(b))).find_map(|b| {
         b.levels
             .iter()
             .find(|l| {
