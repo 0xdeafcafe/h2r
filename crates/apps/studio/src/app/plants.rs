@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use ::content::package::{Kind, Maps};
 use ::content::plants_doc::{self, PlantRow, Plants, PlantsDoc};
 use map::TagId;
-use scenario_edit::BlockKind;
 use scenario_edit::geometry::{self, Vec3};
 
 use super::place_tools::Item;
@@ -145,11 +144,12 @@ impl App {
         if s.plant_set(id).is_some() {
             return match self.plants_refusal() {
                 Some(why) => Err(why),
-                None => Ok(Item { block: BlockKind::Scenery, palette: None, like: None, tag: Some(id) }),
+                None => Ok(Item { palette: None, tag: Some(id), ..Item::default() }),
             };
         }
         let slot = self.palette_slot(id).ok_or("no level places this")?;
-        Ok(Item { block: slot.kind, palette: usize::try_from(slot.index).ok(), like: None, tag: slot.add.map(|_| id) })
+        let palette = usize::try_from(slot.index).ok();
+        Ok(Item { block: slot.kind, palette, tag: slot.add.map(|_| id), ..Item::default() })
     }
 
     /// Why no plants can be laid on the open level, if none can.

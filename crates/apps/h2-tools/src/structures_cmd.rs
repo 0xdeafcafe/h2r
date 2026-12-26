@@ -14,6 +14,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use building_kit::{Library, Style};
 use cli_help::Help;
 use editor_core::MapSource;
+use level_read::looks::Looks;
 use level_read::structures;
 use map::TagId;
 use structure_pack::pieces::{loose, pieces};
@@ -22,7 +23,6 @@ use structure_pack::{
     Found, Level, Proposal, Recipes, Settings, Taken, choose, find, number, stand_alone, take,
 };
 
-use super::structures_look::Looks;
 use super::structures_sheet::{self, Drawn, counted};
 
 /// Proposals a level unless `--most` says otherwise.

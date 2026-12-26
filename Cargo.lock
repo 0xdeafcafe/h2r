@@ -4924,7 +4924,6 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "asf",
- "assets",
  "audio",
  "building-chunks",
  "building-kit",
@@ -4963,7 +4962,6 @@ dependencies = [
  "shaders",
  "sim-collision-bridge",
  "sound-clips",
- "structure-import",
  "structure-pack",
  "studio-director",
  "studio-proto",
@@ -6396,15 +6394,20 @@ name = "level-read"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "assets",
  "building-kit",
+ "content",
+ "content-hash",
  "editor-core",
  "level-geo",
  "level-palettes",
  "map",
  "pathfind",
  "scenario-core",
+ "structure-import",
  "structure-pack",
  "tags",
+ "tempfile",
 ]
 
 [[package]]

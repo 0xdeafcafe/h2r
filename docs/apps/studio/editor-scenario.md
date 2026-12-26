@@ -913,6 +913,31 @@ the level is not opened again: it names the tag as one to come
   wide, or its `radius` when given. With no catalogue
   ([level-palettes.md](level-palettes.md)) it takes none.
 
+### Rocks
+
+A rock of the palettes (a `level:` id) is a loose piece of a disc level's own
+ground, not an object. It goes into this level's ground, and only a map made by
+New map can be built again with it (`app/rocks.rs`). Anywhere else Paint lists
+it off, with that as the reason.
+
+```text
+ stroke ─► rings where they stand ─► Build them in ─► save ─► cut what the pack lacks ─► build ─► open again
+               (they wait)                                      (level_read::pack::add)       (same camera and selection)
+```
+
+| | How |
+|---|---|
+| Lay | With the brush or `place.scatter`, alone or mixed with other things. A rock stands upright and turns; it keeps its size and its lean |
+| Undo | One step a stroke, while laying it was the last thing done to the level. A mixed stroke is two: its rocks first |
+| Build them in | In Paint, or `place.rocks {build: true}`. All that wait go in with one build, up to 200 |
+| Take back | In Paint, or `place.rocks {clear: true}`: takes up every one that waits |
+
+- The level takes no edit while it is built. When the build fails the level and
+  the rocks that wait are as they were.
+- Rocks that wait are not saved. Opening another level drops them, and says so.
+- A built rock is a structure of the map ([structure-pack.md](structure-pack.md),
+  "In a level"): `structure.place` moves it and takes it away.
+
 ### Paths
 
 **Path** (the World toolbar's More menu, Alt+L) repeats palette items along
@@ -970,6 +995,7 @@ surface it meets before the landing. A flight past 10 s is refused.
 | `place.brush` `{item\|items, radius, density, slope, height, on}` | Puts a brush in the person's hand for [Painting](#painting), or away. It places nothing |
 | `place.plants` | How many [plants](#plants) of each decorator set are laid, the package that has them, and why none can be laid, if none can |
 | `place.unplant` `{area, tag?}` | Takes the laid plants off a box, a circle or a stroke, as one undo step |
+| `place.rocks` `{build?, clear?}` | The [rocks](#rocks) that wait. Builds them into the level, or takes them up |
 | `place.launcher` `{block, index, target, apex, axis, gravity, preview}` | The launch, its path, its first hit and the phantom type; unless `preview`, the turn and the speed |
 
 Tests: `viewport::scatter::tests` (spacing, count and density, seed,
@@ -983,6 +1009,8 @@ a painted stroke that is what was shown, Escape,
 the speed in the phantom of `fixture::fixture_with_launcher`) and
 `api::tests::place_bring_tests` (refused until asked for, placed at once,
 saved with its takes and opened again, a map file of its own).
+Rocks: `app::rocks::tests` (where one can be laid, undo, the most that wait, a
+build that ends either way) and one of `api::tests::palettes_tests`.
 Plants: `app::plants::tests` (undo steps, saved and opened again, a document
 that does not open) and two of `place_tests` (counted and taken off, painted
 and erased).

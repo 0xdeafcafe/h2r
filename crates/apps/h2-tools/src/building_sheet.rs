@@ -21,7 +21,7 @@ pub(super) const FINE: usize = 2;
 /// Nothing nearer than this is drawn in a view from where someone stands.
 const NEAREST: f32 = 0.05;
 
-pub(super) type Rgb = [u8; 3];
+pub(super) use level_read::looks::Rgb;
 const PAPER: Rgb = [30, 32, 36];
 const PAPER_AMONG: Rgb = [22, 24, 27];
 const INK: Rgb = [236, 236, 232];

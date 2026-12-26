@@ -17,12 +17,12 @@ use building_chunks::{Axis, Chunk, Judged, Made, Mass, Palette, Source, Study, S
 use building_kit::geom::Vec3;
 use building_kit::{Library, Plan, Style};
 use editor_core::MapSource;
+use level_read::looks::Looks;
 use level_read::{side_by_side, structures};
 use structure_pack::{Kind, Proposal, Recipes, Settings, choose, find, number};
 
 use super::building_cmd::{self, HELP};
 use super::building_sheet::{Paint, Pane, Rgb, Sheet, View};
-use super::structures_look::Looks;
 
 /// Buildings kept, and tried, unless asked otherwise.
 const COUNT: usize = 12;

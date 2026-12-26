@@ -186,7 +186,7 @@ impl App {
     /// Start `work` on package `name` on its own thread, saying `doing`. It
     /// is given the data directory, the name and a reader of the open
     /// source's shared caches.
-    fn start_map_work(
+    pub(super) fn start_map_work(
         &mut self,
         name: &str,
         kind: Kind,
@@ -270,6 +270,9 @@ impl App {
 
     /// Pick up a finished new map (each frame).
     pub fn poll_new_map(&mut self) {
+        if let Err(why) = self.poll_rocks() {
+            self.error(why);
+        }
         let Some(r) = self.new_map.as_ref() else {
             return;
         };
@@ -309,6 +312,7 @@ impl App {
             return;
         };
         let secs = r.started.elapsed().as_secs_f32();
+        self.rocks_built(result.is_ok());
         match result {
             Ok(w) => {
                 self.info(format!(

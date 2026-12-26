@@ -306,8 +306,11 @@ h2 structures pack [LEVEL...] [--only <KEY>] [--data <DIR>] [--disc <ISO>]
 ```
 
 `pack` cuts every structure of the recipe file, proposed or named, and writes
-them as one package of the data directory. Studio lists it with the player's
-other packages.
+them as one package of the data directory (`level_read::pack`). Studio lists it
+with the player's other packages, and adds to it by itself: a rock laid with
+the brush is cut when it is built in ([editor-scenario.md](editor-scenario.md#rocks)).
+One that Studio cut has no picture until `pack` builds it again. The two hold
+`<data>/packages/disc-structures.lock` while they write.
 
 | File of `<data>/packages/disc-structures/` | What |
 |---|---|

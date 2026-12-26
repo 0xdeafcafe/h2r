@@ -891,6 +891,8 @@ pub mod method {
     // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
     pub const PLACE_PLANTS: &str = "place.plants";
     pub const PLACE_UNPLANT: &str = "place.unplant";
+    // A level's own rocks (app/rocks.rs; editor-scenario.md, "Rocks").
+    pub const PLACE_ROCKS: &str = "place.rocks";
     // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
     pub const PALETTES_LIST: &str = "palettes.list";
     pub const PALETTES_SIMILAR: &str = "palettes.similar";

@@ -42,6 +42,11 @@ impl Picked {
     }
 }
 
+/// Whether `id` of the palettes is a level's own rock, not a tag.
+pub fn is_rock(id: &str) -> bool {
+    id.starts_with("level:")
+}
+
 /// How many a brush lays in every [`DENSITY_FLOOR`](crate::viewport::scatter::DENSITY_FLOOR)
 /// of ground and how far apart they stand, until it is told: plants are
 /// thick.
@@ -203,7 +208,8 @@ impl App {
     }
 
     /// Picks `id` of the palettes for the brush, or takes it out. A thing
-    /// of another map comes in with what it needs (`App::bring_named`).
+    /// of another map comes in with what it needs (`App::bring_named`); a
+    /// rock is cut from its level when it is built in (`app::rocks`).
     pub fn paint_pick(&mut self, id: &str, on: bool) -> Result<(), String> {
         if !on {
             self.terrain.picked.ids.retain(|have| have != id);
@@ -216,15 +222,17 @@ impl App {
         if self.terrain.picked.ids.len() >= THINGS {
             return Err(format!("the brush lays up to {THINGS} things at once"));
         }
-        self.bring_named(id)?;
+        if !is_rock(id) {
+            self.bring_named(id)?;
+        }
         self.paint_piece(id)?;
         self.terrain.picked.ids.push(id.to_owned());
         self.terrain.picked.found = None;
         Ok(())
     }
 
-    fn paint_piece(&self, id: &str) -> Result<(Item, Piece), String> {
-        let item = self.brush_item(self.placing_tag(id)?)?;
+    fn paint_piece(&mut self, id: &str) -> Result<(Item, Piece), String> {
+        let item = if is_rock(id) { self.rock_item(id)? } else { self.brush_item(self.placing_tag(id)?)? };
         let radius = self.thing_radius(&item);
         Ok((item, Piece { radius, ..Piece::default() }))
     }

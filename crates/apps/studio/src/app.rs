@@ -134,6 +134,7 @@ pub mod brush_tool;
 pub mod place_bring;
 pub mod place_tools;
 pub mod plants;
+pub mod rocks;
 pub mod water;
 pub mod mesh_tool;
 pub mod model_damage;

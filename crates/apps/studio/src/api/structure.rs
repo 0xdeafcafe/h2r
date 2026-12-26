@@ -207,7 +207,7 @@ pub(super) fn timed(mut answer: Value, rows: &[Timing]) -> Value {
 }
 
 /// Waits for the build started and gives its receipt.
-fn built(app: &mut App) -> Reply {
+pub(super) fn built(app: &mut App) -> Reply {
     app.wait_new_map();
     if let Some(e) = app.new_map_error() {
         let refused = e.contains("already exists")
