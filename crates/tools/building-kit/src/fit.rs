@@ -157,7 +157,7 @@ pub enum Refusal {
         from: String,
         style: String,
     },
-    /// It carries a glowing strip.
+    /// More of it glows than a trim.
     Glows,
     OtherRole {
         role: Role,
@@ -215,7 +215,7 @@ impl Refusal {
     pub fn key(&self) -> &'static str {
         match self {
             Refusal::OtherStyle { .. } => "another style",
-            Refusal::Glows => "a glowing strip",
+            Refusal::Glows => "glows",
             Refusal::OtherRole { .. } => "another role",
             Refusal::Closed => "no join",
             Refusal::Longer { .. } => "too long",
@@ -234,7 +234,7 @@ impl fmt::Display for Refusal {
             Refusal::OtherStyle { from, style } => {
                 write!(f, "It is not {style}: it comes from {from}.")
             }
-            Refusal::Glows => f.write_str("It has a glowing strip on it."),
+            Refusal::Glows => f.write_str("It is a light: more of it glows than a trim."),
             Refusal::OtherRole { role } => write!(
                 f,
                 "It is not what was asked for: {}.",
@@ -329,7 +329,7 @@ pub fn fit(
     if !style.has_material(&module.materials[0].name) {
         return Err(other(&module.materials[0].name));
     }
-    if module.light == Light::Strip {
+    if module.light == Light::Panel {
         return Err(Refusal::Glows);
     }
     if !ask.roles.is_empty() && !ask.roles.contains(&module.role) {

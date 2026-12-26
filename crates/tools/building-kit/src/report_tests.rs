@@ -1,5 +1,5 @@
 use super::*;
-use crate::fixtures::{OTHER_STONE, ROCK, STONE, Sketch, drawn};
+use crate::fixtures::{LAMP, OTHER_STONE, ROCK, STONE, Sketch, drawn};
 
 fn room() -> Library {
     drawn(|s| s.room([0.0, 8.0], [0.0, 6.0], [0.0, 3.0]))
@@ -14,7 +14,7 @@ fn report(library: &Library) -> Report {
 #[test]
 fn a_room_knows_and_finds_every_neighbour() {
     let r = report(&room());
-    assert_eq!((r.surfaces, r.modules, r.strips), (6, 6, 0));
+    assert_eq!((r.surfaces, r.modules, r.unlit, r.glows), (6, 6, 0, 0));
     let known = Sides {
         known: 24,
         ..Sides::default()
@@ -88,6 +88,18 @@ fn t_junctions_are_found_far_from_the_origin_and_millimetres_off() {
     // Two thousandths of a unit is 6 mm.
     assert_eq!(far(0.002), 2);
     assert_eq!(far(0.2), 0);
+}
+
+#[test]
+fn strips_and_panels_are_counted_apart() {
+    let r = report(&drawn(|s| {
+        s.wall_y(0.0, [0.0, 8.0], [0.0, 3.0], true, STONE);
+        s.wall_y(0.0, [0.0, 8.0], [3.0, 3.2], true, LAMP);
+        s.floor([20.0, 26.0], [0.0, 2.0], 0.0, LAMP);
+    }));
+    assert_eq!((r.modules, r.unlit, r.glows), (2, 1, 1));
+    let text = r.to_string();
+    assert!(text.contains("  unlit strip     1\n") && text.contains("  refused, glows  1\n"));
 }
 
 /// Walls 4 long in a row, each at an angle of 3-4-5 to the last.

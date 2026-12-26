@@ -313,8 +313,9 @@ fn inside(placed: &Transform, p: Vec3) -> Vec3 {
 fn alone(module: &Module) -> Pane {
     let mut pane = Pane::new(SQUARE, PAPER);
     let view = View::new(eye(module), module.bounds, SQUARE);
-    for f in &module.faces {
-        let colour = match module.materials[usize::from(f.material)].kind {
+    for (i, f) in module.faces.iter().enumerate() {
+        // As it is built: a glowing strip unlit.
+        let colour = match module.material(i, false).kind {
             MaterialKind::Natural => ROCK,
             MaterialKind::Light => LAMP,
             MaterialKind::Metal => METAL,

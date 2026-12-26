@@ -229,10 +229,9 @@ fn a_join_turns_by_the_angles_the_style_uses_and_no_others() {
 }
 
 #[test]
-fn style_strips_and_roles_are_refused_first() {
+fn style_panels_and_roles_are_refused_first() {
     let library = drawn(|s| {
-        s.wall_y(0.0, [0.0, 8.0], [0.0, 3.0], true, STONE);
-        s.wall_y(0.0, [0.0, 8.0], [3.0, 3.2], true, LAMP);
+        s.wall_y(0.0, [0.0, 8.0], [0.0, 3.0], true, LAMP);
         s.floor([20.0, 24.0], [0.0, 4.0], 0.0, STONE);
     });
     let target = floor_side(8.0);
@@ -254,6 +253,24 @@ fn style_strips_and_roles_are_refused_first() {
         one(&target, &library, Role::Floor, &walls),
         Err(Refusal::OtherRole { role: Role::Floor })
     );
+}
+
+#[test]
+fn a_wall_with_a_glowing_strip_still_fits() {
+    let library = drawn(|s| {
+        s.wall_y(0.0, [0.0, 8.0], [0.0, 3.0], true, STONE);
+        s.wall_y(0.0, [0.0, 8.0], [3.0, 3.2], true, LAMP);
+        s.wall_x(8.0, [0.0, 6.0], [0.0, 3.0], false, STONE);
+    });
+    let short = library.modules.iter().find(|m| m.unlit.is_empty()).unwrap();
+    let join = short
+        .joins
+        .iter()
+        .position(|j| matches!(j.across, Across::Module { .. }))
+        .unwrap();
+    let target = Target::of(short, join, &short.placed).unwrap();
+    let best = &fits(&target, &library, &Ask::default()).ranked[0];
+    assert_eq!(library.module(&best.module).unwrap().light, Light::Strip);
 }
 
 #[test]

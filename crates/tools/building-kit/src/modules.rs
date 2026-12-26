@@ -143,6 +143,9 @@ pub struct Module {
     pub area: f32,
     pub joins: Vec<Join>,
     pub light: Light,
+    /// Faces of glowing strips, by their place in `faces`, with the material
+    /// they are built in: the unlit one they touch most.
+    pub unlit: BTreeMap<u32, u16>,
     /// Whether it may be mirrored: not with writing or symbols on it.
     pub mirrors: bool,
     /// Where it stood in the level.
@@ -157,6 +160,14 @@ impl Module {
     /// Width, depth and height.
     pub fn size(&self) -> Vec3 {
         geom::extent(&self.bounds)
+    }
+
+    /// What a face is built in: its own material, or for a glowing strip
+    /// the unlit one beside it, unless a person turned the strips on.
+    pub fn material(&self, face: usize, lit: bool) -> &Material {
+        let own = self.faces[face].material;
+        let unlit = self.unlit.get(&(face as u32)).filter(|_| !lit);
+        &self.materials[usize::from(*unlit.unwrap_or(&own))]
     }
 }
 
@@ -434,8 +445,18 @@ fn module(
         })
         .collect();
 
-    let (joins, with) = joins(soup, g, owner, &inside, turn, &slot);
-    let glows = |t: &u32| soup.tris[*t as usize].kind == MaterialKind::Light;
+    let role = role(soup, cut, g, owner, geom::extent(&turned), s);
+    let (light, dark) = lights(soup, cut, &order, &slot, role);
+    let shown = |t: u32| {
+        *dark
+            .get(&t)
+            .unwrap_or(&slot[&soup.tris[t as usize].material])
+    };
+    let (joins, with) = joins(soup, g, owner, &inside, turn, &shown);
+    let unlit = (0u32..)
+        .zip(&order)
+        .filter_map(|(i, t)| dark.get(t).map(|&m| (i, m)))
+        .collect();
     let part = soup.tris[g.tris[0] as usize].part;
     let times = match part {
         Part::Object(o) => structure.times.get(&o).map_or(1, |&n| n as usize),
@@ -445,7 +466,7 @@ fn module(
         id: ModuleId(pieces::name(structure, soup, &g.tris, "m")),
         level: structure.level.clone(),
         bsp: structure.bsp,
-        role: role(soup, cut, g, owner, geom::extent(&turned), s),
+        role,
         solid: g.solid,
         surfaces,
         faces,
@@ -454,18 +475,99 @@ fn module(
         bounds: [sub(turned[0], base), sub(turned[1], base)],
         area: used.iter().map(|u| u.1).sum(),
         joins,
-        light: if g.tris.iter().any(|&t| cut.strip[t as usize]) {
-            Light::Strip
-        } else if g.tris.iter().any(glows) {
-            Light::Fixture
-        } else {
-            Light::None
-        },
+        light,
+        unlit,
         placed,
         times,
         kind: 0,
     };
     (module, with)
+}
+
+/// What of a module glows, and per triangle of a strip the material to build
+/// it in. A strip is trim: one wider than trim is a panel, and so is a lamp
+/// too large to be a fitting or one that is the whole module.
+fn lights(
+    soup: &Soup,
+    cut: &Cut,
+    tris: &[u32],
+    slot: &BTreeMap<u16, u16>,
+    role: Role,
+) -> (Light, BTreeMap<u32, u16>) {
+    let glows = |t: u32| soup.tris[t as usize].kind == MaterialKind::Light;
+    let at: BTreeMap<u32, u32> = tris.iter().copied().zip(0..).collect();
+    let mut sets = Sets::new(tris.len());
+    for (&t, &i) in at.iter().filter(|(t, _)| glows(**t)) {
+        for &o in soup.tris[t as usize].edges.iter().flat_map(|&e| soup.on(e)) {
+            if let Some(&j) = at.get(&o).filter(|_| glows(o)) {
+                sets.join(i, j);
+            }
+        }
+    }
+    let mut patches: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for (&t, &i) in at.iter().filter(|(t, _)| glows(**t)) {
+        patches.entry(sets.of(i)).or_default().push(t);
+    }
+    if patches.is_empty() {
+        return (Light::None, BTreeMap::new());
+    }
+    let panel = (Light::Panel, BTreeMap::new());
+    let area = |tris: &[u32]| {
+        tris.iter()
+            .map(|&t| soup.tris[t as usize].area)
+            .sum::<f32>()
+    };
+    let lit: f32 = patches.values().map(|p| area(p)).sum();
+    if role == Role::Lamp || lit >= 0.5 * area(tris) {
+        return panel;
+    }
+    let most = |areas: BTreeMap<u16, f32>| {
+        areas
+            .into_iter()
+            .reduce(|a, b| if b.1 > a.1 { b } else { a })
+            .map(|(material, _)| material)
+    };
+    let mut areas: BTreeMap<u16, f32> = BTreeMap::new();
+    for t in tris.iter().filter(|&&t| !glows(t)) {
+        let tri = &soup.tris[*t as usize];
+        *areas.entry(slot[&tri.material]).or_insert(0.0) += tri.area;
+    }
+    let widest = most(areas);
+    let mut light = Light::Fixture;
+    let mut dark = BTreeMap::new();
+    for patch in patches.values() {
+        let (mut rim, mut touches) = (0.0, BTreeMap::new());
+        for &t in patch {
+            for &e in &soup.tris[t as usize].edges {
+                let (on, long) = (soup.on(e), soup.edges[e as usize].length);
+                if on
+                    .iter()
+                    .any(|&o| o != t && glows(o) && at.contains_key(&o))
+                {
+                    continue;
+                }
+                rim += long;
+                for o in on.iter().filter(|&&o| !glows(o) && at.contains_key(&o)) {
+                    let material = slot[&soup.tris[*o as usize].material];
+                    *touches.entry(material).or_insert(0.0) += long;
+                }
+            }
+        }
+        let area = area(patch);
+        if !cut.strip[patch[0] as usize] {
+            if area > group::TRIM_AREA {
+                return panel;
+            }
+            continue;
+        }
+        let beside = most(touches).or(widest);
+        let (true, Some(material)) = (2.0 * area <= group::TRIM_WIDTH * rim, beside) else {
+            return panel;
+        };
+        light = Light::Strip;
+        dark.extend(patch.iter().map(|&t| (t, material)));
+    }
+    (light, dark)
 }
 
 /// Where a module stops, by what is on the other side.
@@ -475,7 +577,7 @@ fn joins(
     owner: &[Result<u32, Away>],
     inside: &dyn Fn(Vec3) -> Vec3,
     turn: [f32; 2],
-    slot: &BTreeMap<u16, u16>,
+    shown: &dyn Fn(u32) -> u16,
 ) -> (Vec<Join>, Vec<With>) {
     let me = owner[g.tris[0] as usize];
     let mut sides: BTreeMap<With, Vec<([u32; 2], Segment)>> = BTreeMap::new();
@@ -507,7 +609,7 @@ fn joins(
                 uvs: [tri.uv[k], tri.uv[(k + 1) % 3]],
                 normal: geom::unturn(turn, tri.normal),
                 met: met.map(|o| geom::unturn(turn, soup.tris[o as usize].normal)),
-                material: slot[&tri.material],
+                material: shown(t),
             };
             sides.entry(with).or_default().push((ends, segment));
         }

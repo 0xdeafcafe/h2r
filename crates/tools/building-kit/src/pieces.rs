@@ -46,8 +46,11 @@ pub enum Light {
     None,
     /// A lamp.
     Fixture,
-    /// A glowing strip. No building uses one.
+    /// A glowing strip. A building shows it unlit.
     Strip,
+    /// More than a trim glows: a panel, or a lamp that is all there is.
+    /// Only a module is one, and nothing is built with it.
+    Panel,
 }
 
 /// Part of a level, ready to stand somewhere else.

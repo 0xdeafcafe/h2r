@@ -113,8 +113,10 @@ pub struct Report {
     /// The surfaces the levels were cut into first.
     pub surfaces: usize,
     pub modules: usize,
-    /// Modules with a glowing strip, which no building uses.
-    pub strips: usize,
+    /// Modules with a glowing strip, which a building shows unlit.
+    pub unlit: usize,
+    /// Modules no building uses: more of them glows than a trim.
+    pub glows: usize,
     /// Every role that has a module.
     pub roles: Vec<RoleRow>,
     pub solids: Vec<SolidRow>,
@@ -147,7 +149,8 @@ impl Report {
             levels: library.style.levels.clone(),
             surfaces: library.pieces.len(),
             modules: modules.len(),
-            strips: modules.iter().filter(|m| m.light == Light::Strip).count(),
+            unlit: modules.iter().filter(|m| m.light == Light::Strip).count(),
+            glows: modules.iter().filter(|m| m.light == Light::Panel).count(),
             roles: Role::ALL.iter().filter_map(|&r| row(library, r)).collect(),
             solids: solids(library),
             repeats: repeats(library),
@@ -451,13 +454,14 @@ impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             f,
-            "{} ({}): {} modules made of {} surfaces, {} with a glowing strip",
+            "{} ({}): {} modules made of {} surfaces",
             self.style,
             self.levels.join(", "),
             self.modules,
-            self.surfaces,
-            self.strips
+            self.surfaces
         )?;
+        writeln!(f, "  unlit strip     {}", self.unlit)?;
+        writeln!(f, "  refused, glows  {}", self.glows)?;
         writeln!(f, "\nModules, sizes in units (width x depth x height)")?;
         writeln!(
             f,

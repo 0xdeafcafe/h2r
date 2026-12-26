@@ -241,6 +241,55 @@ fn a_strip_joins_what_it_touches_or_is_counted() {
 }
 
 #[test]
+fn a_glowing_strip_is_built_in_what_it_touches_most() {
+    // The strip runs along the plain wall; a cap of the wall's other
+    // material only touches the strip's end.
+    let library = drawn(|s| {
+        s.wall_y(0.0, [0.0, 8.0], [0.0, 3.0], true, STONE);
+        s.wall_y(0.0, [0.0, 8.0], [3.0, 3.2], true, LAMP);
+        s.wall_x(8.0, [-0.4, 0.0], [3.0, 3.2], true, OTHER_STONE);
+    });
+    let m = only(&library);
+    assert_eq!((m.light, m.unlit.len()), (Light::Strip, 2));
+    let named = |lit: bool| -> usize {
+        (0..m.faces.len())
+            .filter(|&f| m.material(f, lit).name == "lamp")
+            .count()
+    };
+    assert_eq!((named(false), named(true)), (0, 2));
+    for &face in m.unlit.keys() {
+        assert_eq!(m.material(face as usize, false).name, "plain_stone");
+    }
+    // A join over the strip shows what is built.
+    let lamp = m.materials.iter().position(|m| m.name == "lamp").unwrap();
+    let mut segments = m.joins.iter().flat_map(|j| &j.segments);
+    assert!(segments.all(|s| usize::from(s.material) != lamp));
+}
+
+#[test]
+fn a_wide_strip_and_a_lamp_alone_are_panels_and_a_small_lamp_is_not() {
+    let light = |high: f32| {
+        let library = drawn(move |s| {
+            s.wall_y(0.0, [0.0, 12.0], [0.0, 3.0], true, STONE);
+            s.wall_y(0.0, [0.0, 12.0], [3.0, 3.0 + high], true, LAMP);
+        });
+        only(&library).light
+    };
+    assert_eq!((light(0.2), light(1.0)), (Light::Strip, Light::Panel));
+    let alone = drawn(|s| s.floor([0.0, 1.5], [0.0, 1.5], 0.0, LAMP));
+    assert_eq!(only(&alone).light, Light::Panel);
+
+    let fitted = drawn(|s| {
+        for (x, low) in [([0.0, 4.0], STONE), ([4.0, 5.0], LAMP), ([5.0, 9.0], STONE)] {
+            s.wall_y(0.0, x, [0.0, 1.0], true, low);
+            s.wall_y(0.0, x, [1.0, 3.0], true, STONE);
+        }
+    });
+    let m = only(&fitted);
+    assert_eq!((m.light, m.unlit.len()), (Light::Fixture, 0));
+}
+
+#[test]
 fn an_object_is_one_module_as_often_as_it_is_placed() {
     let mut sketch = Sketch::new();
     sketch.part = Part::Object(5);

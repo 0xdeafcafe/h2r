@@ -21,8 +21,8 @@ use crate::structure::{MaterialKind, Part, Structure};
 ///
 /// A patch narrower than this, or smaller, is trim. The width is twice the
 /// area over the rim: a long strip's own width, half a square's side.
-const TRIM_WIDTH: f32 = 0.45;
-const TRIM_AREA: f32 = 2.0;
+pub(crate) const TRIM_WIDTH: f32 = 0.45;
+pub(crate) const TRIM_AREA: f32 = 2.0;
 /// The thickest wall, front to back.
 const THICK: f32 = 2.0;
 /// The thickest slab.

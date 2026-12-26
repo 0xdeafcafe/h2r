@@ -13,8 +13,8 @@ everywhere:
 - Only the game's own faces. No box, slab or cap is ever made up; a join
   nothing fits stays marked as a gap.
 - One style a building, from one level or levels built by the same hands.
-- Light comes through openings, roof gaps and real lamps. A module with
-  a glowing strip on it is never used.
+- Light comes through openings, roof gaps and real lamps. A glowing strip
+  is built unlit.
 - The geometry is read from the owner's disc each time. Nothing of it is
   stored or committed, and the tests use invented meshes.
 
@@ -135,6 +135,12 @@ A module's role is measured as a piece's is. Trim, broken and ground join
 are not roles of a module, and a small thing that is mostly light is a
 lamp.
 
+A glowing strip on a module is built in the unlit material it touches
+most (`Module::unlit`, `Module::material`), and a person can turn it back
+on for one placed module. A small lamp stays lit. When more glows than a
+trim (a strip over 0.45 wide, a lamp over 2 square units, or a lamp that is
+the whole module) `Module::light` is `Panel` and `fit` refuses it.
+
 `Library::kinds` groups the modules that are the same shape in the same
 materials, turned or mirrored. A good cut finds the artists' own repeats.
 
@@ -187,6 +193,7 @@ does one.
 | Number | Read it as |
 |---|---|
 | Modules by role, with sizes and the size half the area is in | walls cut too small show here first |
+| Unlit strip; refused, glows | how many walls lose a strip, and how many modules are lost to a panel |
 | Modules with a body, by count and by area, and why the others have none | how much can stand free |
 | Repeats: different modules, how many come more than once, the most repeated | whether the cut found the artists' own repeats |
 | What was put together: backs, piers, cuts at doorways and bays, strips | which rule did the work |
