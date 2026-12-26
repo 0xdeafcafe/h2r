@@ -230,6 +230,7 @@ mod tests {
                         size: c.len() as u64,
                         modified: *m,
                         damaged: false,
+                        from_disc: false,
                     },
                 )
             })
