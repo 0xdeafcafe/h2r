@@ -44,6 +44,8 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Dialog button | 24 high, 80 wide or more |
 | Tool button | 24 square, 16 icon |
 | Tool strip | 32 wide |
+| Tile of a pane's grid of tools | 50 high, four across, 20 icon over its name |
+| Layer | 42 high: its eye, a 32 picture, its name over what lays it, its share |
 | Tick box | 14, and the whole row takes the click |
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
@@ -204,7 +206,10 @@ short shows its whole name.
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
 | Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
 | Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
-| Tree and list row | Selects. The triangle only folds | Moves or carries | Arrows, Space, Return, F2 |
+| Tile | Takes the tool | | Space |
+| Layer | Selects. The eye only hides it | | Space |
+| Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
+| What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |

@@ -216,7 +216,7 @@ pub fn dialog_rows_with(
         label: "Day-night cycle".into(),
         value: i32::from(enabled),
         text: if enabled { "On" } else { "Map default" }.into(),
-        help: Some("Run the map clock for this match. Use Dynamic lighting to see the sky change.".into()),
+        help: Some("Run the map clock for this match. Use Evolve lighting to see the sky change.".into()),
         values: vec![(0, "Map default".into()), (1, "On".into())],
     });
     if ir.header.game_type != ::rules::types::Type::Incursion {
@@ -239,7 +239,7 @@ fn time_of_day_row(hour: u8) -> QuickRow {
         value: i32::from(hour),
         text: text(hour),
         help: Some(
-            "The hour this match is lit for. Use Dynamic lighting to see it: Retail lighting keeps the map's baked \
+            "The hour this match is lit for. Use Evolve lighting to see it: Retail lighting keeps the map's baked \
              light."
                 .into(),
         ),

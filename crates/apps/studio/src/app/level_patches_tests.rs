@@ -8,7 +8,7 @@ use super::super::level_file::tests::{Temp, said};
 use super::super::{Action, App, lighting, package_doc};
 use super::*;
 
-const LAMP: &str = r"ligh:objects\test\spare_kit";
+const LAMP: &str = r"ligh:objects\test\kit";
 
 /// The map's scenario, as a patch names it.
 fn scnr(app: &App) -> String {

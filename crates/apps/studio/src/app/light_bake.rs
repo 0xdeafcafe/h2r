@@ -857,6 +857,7 @@ impl App {
             if recipe_saves == self.light_bake.recipe_saves {
                 self.light_bake.rebake_needed = false;
             }
+            self.light_bake.auto.look_again();
             self.light_bake.reload_outbox = true;
             self.light_bake.reload_for = Some(job);
             // A bake of another map leaves the open level's World as it is.

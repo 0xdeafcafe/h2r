@@ -38,6 +38,9 @@ const PALETTE_STRIDE: usize = 0x28;
 /// (+0x78, +0x90, +0x9c, +0xdc) and block headers (+0xc4, +0xcc, +0xd4).
 const LIGHT_VALUES: [(usize, usize); 4] = [(0, 0x78), (0x80, 0x90), (0x98, 0x9c), (0xa4, 0xc4)];
 
+/// How the part of a tag that does not read starts.
+const UNREADABLE: &str = "unreadable: ";
+
 /// One named part of the light state: what it is and its bytes.
 pub type Part = (String, Vec<u8>);
 
@@ -83,6 +86,23 @@ fn light_part(light: &Light) -> Vec<u8> {
     out
 }
 
+/// The `ligh` record a `ligh <path>` part was made from, its references and
+/// block headers zero: what an editor reads a light's shape from without the
+/// tag. `None` for a part that says why the tag did not read.
+pub fn light_record(part: &[u8]) -> Option<[u8; LIGHT_SIZE]> {
+    if part.starts_with(UNREADABLE.as_bytes()) {
+        return None;
+    }
+    let mut out = [0; LIGHT_SIZE];
+    let mut at = 0;
+    for (from, to) in LIGHT_VALUES {
+        let len = to.min(LIGHT_SIZE) - from;
+        out[from..from + len].copy_from_slice(part.get(at..at + len)?);
+        at += len;
+    }
+    Some(out)
+}
+
 /// The map's light state, in the map's order: `sky[i] <path>` for each of
 /// the scenario's skies, `fixture[i] <ligh path>` for each light fixture
 /// placement (its row's bytes), then `ligh <path>` for each `ligh` the
@@ -113,7 +133,7 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<Part>> {
             match Atmosphere::read(map, id) {
                 Ok(Atmosphere::Sky(sky)) => sky_part(&sky),
                 Ok(_) => b"not a sky".to_vec(),
-                Err(e) => format!("unreadable: {e}").into_bytes(),
+                Err(e) => format!("{UNREADABLE}{e}").into_bytes(),
             }
         };
         parts.push((format!("sky[{i}] {name}"), bytes));
@@ -138,7 +158,7 @@ pub fn read<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<Part>> {
     for (name, id) in placed {
         let bytes = match effects::read::<Light, R>(map, id) {
             Ok(light) => light_part(&light),
-            Err(e) => format!("unreadable: {e}").into_bytes(),
+            Err(e) => format!("{UNREADABLE}{e}").into_bytes(),
         };
         parts.push((format!("ligh {name}"), bytes));
     }
@@ -179,6 +199,22 @@ mod tests {
             functions_d4: Vec::new(),
             raw,
         }
+    }
+
+    #[test]
+    fn a_lights_record_comes_back_from_its_part_without_its_references() {
+        let mut from = light(1);
+        for (i, b) in from.raw.iter_mut().enumerate() {
+            *b = i as u8 | 1;
+        }
+        from.functions_c4.push(vec![1, 2]);
+        let back = light_record(&light_part(&from)).unwrap();
+        for (i, (b, was)) in back.iter().zip(&from.raw).enumerate() {
+            let held = LIGHT_VALUES.iter().any(|(a, z)| (*a..*z).contains(&i));
+            assert_eq!(*b, if held { *was } else { 0 }, "+{i:#x}");
+        }
+        assert_eq!(light_record(&[0; 8]), None, "too short to be one");
+        assert_eq!(light_record(format!("{UNREADABLE}{}", "why ".repeat(80)).as_bytes()), None);
     }
 
     #[test]

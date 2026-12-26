@@ -26,6 +26,7 @@ pub mod names;
 mod names_tests;
 pub mod object_ids;
 pub mod palette;
+pub mod play_tags;
 #[cfg(test)]
 mod palette_tests;
 
@@ -525,6 +526,11 @@ pub struct Scenario {
     /// The tags of [`Self::tags`] the map does not hold: a build adds them
     /// ([`Self::expect_tag`]).
     expected: std::collections::BTreeSet<TagId>,
+    /// What builds them for a play copy ([`Self::set_play_tags`]).
+    play_tags: Option<play_tags::PlayTags>,
+    /// The slots of the map's tag index, null ones too: tags added to a copy
+    /// go after them.
+    index_slots: u32,
     /// Patches to other tags' bytes (the tag editor's field edits, kept
     /// outside this tag): `(ordinary metadata virtual address, bytes)`,
     /// saved with the scenario's own. See [`Self::set_tag_patches`].
@@ -639,6 +645,7 @@ impl Scenario {
         scenario.encounters.resolve_names(map.strings());
         scenario.spawn_zones.resolve_names(map.strings());
         scenario.strings = Some(map.strings().into());
+        scenario.index_slots = map.index_slots();
         scenario.volume_names = scenario
             .volumes
             .triggers
@@ -821,6 +828,8 @@ impl Scenario {
             sound: GeometryChanges::default(),
             art_rev: 0,
             expected: std::collections::BTreeSet::new(),
+            play_tags: None,
+            index_slots: 0,
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
             labels: std::collections::BTreeMap::new(),

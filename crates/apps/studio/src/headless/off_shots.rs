@@ -36,25 +36,20 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
     }
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
 
-    // The World toolbar's More > Delete with nothing selected.
+    // Drop to the ground on the World's bar, with nothing selected.
     app.dispatch(Action::OpenSource(t.map("example")));
     let _world = super::tests::world_picture(&mut h, &mut app, "off-shots");
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();
-    h.step(&mut app, &Step::Click("###toolbar-more".into(), Button::Left)).unwrap();
-    // More lists every group (~840 pt of rich rows), so on a 900 pt window
-    // Delete sits below the fold until the popup scrolls to it.
-    h.step(&mut app, &Step::Move("###more-volume".into())).unwrap();
-    h.step(&mut app, &Step::Wheel(-4.0)).unwrap();
-    h.step(&mut app, &Step::Hover("###more-delete".into())).unwrap();
-    h.screenshot(&mut app, 4, &dir.join("off-toolbar-delete.png")).unwrap();
-    assert!(tooltips(&h) > 0, "the off Delete tool shows no tooltip");
+    h.step(&mut app, &Step::Hover("tools-world>##world-drop".into())).unwrap();
+    h.screenshot(&mut app, 4, &dir.join("off-world-drop.png")).unwrap();
+    assert!(tooltips(&h) > 0, "the off Drop tool shows no tooltip");
     drop(turn);
 }
 
 /// The menus draw the shared row with their keys and open beside what
 /// opened them: a document tab's menu (Close ⌘W, Close others ⌥⌘W,
-/// Reopen closed tab ⇧⌘T), an Outliner row's and the World toolbar's More.
+/// Reopen closed tab ⇧⌘T) and a row's of the Level pane.
 #[test]
 fn the_menus_draw_the_shared_rows_beside_their_item() {
     use crate::app::level_tab::LevelTab;
@@ -90,21 +85,16 @@ fn the_menus_draw_the_shared_rows_beside_their_item() {
     menu_below(&h, "the tab menu", tab);
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
 
-    // An Outliner row's menu.
+    // A row of the Level pane.
     app.dispatch(Action::OpenPage("world".into()));
     app.choose_level_tab(LevelTab::Outliner);
     h.frames(&mut app, 4).unwrap();
-    let (row, _) = h.scene.find("Scenery-0").unwrap();
-    h.step(&mut app, &Step::Click("Scenery-0".into(), Button::Right)).unwrap();
+    let (row, _) = h.scene.find("pane-world-level>###place:scenery:0").unwrap();
+    h.step(&mut app, &Step::Click("pane-world-level>###place:scenery:0".into(), Button::Right)).unwrap();
     h.screenshot(&mut app, 4, &dir.join("menu-outliner-row.png")).unwrap();
     menu_below(&h, "the row menu", row);
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
 
-    // The World toolbar's More.
-    if h.scene.find("###toolbar-more").is_ok() {
-        h.step(&mut app, &Step::Click("###toolbar-more".into(), Button::Left)).unwrap();
-        h.screenshot(&mut app, 4, &dir.join("menu-toolbar-more.png")).unwrap();
-    }
     drop(turn);
 }
 

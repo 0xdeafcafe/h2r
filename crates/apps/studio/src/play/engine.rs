@@ -186,10 +186,11 @@ impl Lighting {
         }
     }
 
+    /// What a person reads: the live light is Evolve wherever it is offered.
     pub fn label(self) -> &'static str {
         match self {
             Self::Retail => "Retail",
-            Self::Dynamic => "Dynamic",
+            Self::Dynamic => "Evolve",
         }
     }
 
@@ -203,8 +204,10 @@ impl Lighting {
 
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
-        // The removed Evolved value's names read as Dynamic.
-        let text = if text.eq_ignore_ascii_case("evolved") || text.eq_ignore_ascii_case("vibey") { "dynamic" } else { text };
+        // The label, and the removed Evolved value's names.
+        if ["evolve", "evolved", "vibey"].iter().any(|n| text.eq_ignore_ascii_case(n)) {
+            return Some(Self::Dynamic);
+        }
         Self::ALL.into_iter().find(|l| l.name().eq_ignore_ascii_case(text))
     }
 }
@@ -816,15 +819,16 @@ mod tests {
     }
 
     #[test]
-    fn the_lighting_menu_offers_retail_and_dynamic_each_with_a_line() {
+    fn the_lighting_menu_offers_retail_and_evolve_each_with_a_line() {
         let names: Vec<_> = Lighting::ALL.iter().map(|l| (l.label(), l.name())).collect();
-        assert_eq!(names, [("Retail", "retail"), ("Dynamic", "dynamic")]);
+        assert_eq!(names, [("Retail", "retail"), ("Evolve", "dynamic")]);
         for l in Lighting::ALL {
             assert!(!l.blurb().is_empty() && !l.blurb().contains('\n'));
             assert_eq!(Lighting::parse(l.name()), Some(l));
+            assert_eq!(Lighting::parse(l.label()), Some(l));
         }
         assert_eq!(Lighting::parse("e3"), None);
-        assert_eq!(Lighting::parse("Evolved"), Some(Lighting::Dynamic), "the removed name reads as Dynamic");
+        assert_eq!(Lighting::parse("Evolved"), Some(Lighting::Dynamic), "the removed name reads as the live light");
     }
 
     #[test]

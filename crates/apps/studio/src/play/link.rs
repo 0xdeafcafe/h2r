@@ -83,6 +83,8 @@ pub enum Purpose {
     WaterReload,
     /// The Water tool's `water.state`: the looks the level's water has.
     WaterState,
+    /// The level's ground (`play::terrain`).
+    Terrain(super::terrain::Asked),
     /// The rendered BSP's `sim.bsp.switch` to this index (`play::rendered_bsp`).
     RenderBsp(u16),
     WaterPick(u64, u64, Option<f32>),

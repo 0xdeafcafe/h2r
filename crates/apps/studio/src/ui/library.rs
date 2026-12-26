@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use super::kit::button::{Button, Tone};
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
-use super::kit::row::Row;
+use super::kit::row::{self, Row};
 use super::kit::tips::Tip;
 use super::kit::tokens::{self as t, size, space};
 use super::kit::drag::{self, Cargo, Carried};
@@ -40,6 +40,7 @@ use crate::app::{Action, App};
 use crate::theme;
 
 pub(super) mod converted;
+mod row_menu;
 
 const TYPES: [(&str, &str); 9] = [
     ("", "All types"),
@@ -54,6 +55,16 @@ const TYPES: [(&str, &str); 9] = [
 ];
 const ORIGINS: [(&str, &str); 3] = [("", "All origins"), ("disc", "Disc"), ("map pack", "Map pack")];
 
+
+/// What the enabled packages do to the tags, of one reading of them.
+struct PackageMarks {
+    set: Arc<::workspace::GameSet>,
+    /// Your own packages: how each tag is changed.
+    own: BTreeMap<String, &'static str>,
+    /// The packages that ship with the game: the name of the one that
+    /// changes each tag. Their tags do not count as changed.
+    shipped: BTreeMap<String, String>,
+}
 
 enum View {
     /// The tree, and while words filter it in folder order, how many tags
@@ -78,10 +89,10 @@ pub struct LibraryUi {
     /// Only visible rows ask the live document about changed bytes.
     level_tags: HashMap<String, map::TagId>,
     level_rev: Option<u64>,
-    /// The repository marks track the same immutable snapshot as package history.
-    package_marks: Option<(Arc<::workspace::GameSet>, BTreeMap<String, &'static str>)>,
-    /// The changed tags: those a package changes or adds and those edited
-    /// in the open level; how often they were read, and at what revision.
+    package_marks: Option<PackageMarks>,
+    /// The changed tags: those your own packages change or add and those
+    /// edited in the open level; how often they were read, and at what
+    /// revision.
     changed: Vec<Tag>,
     changed_reads: u64,
     changed_rev: Option<u64>,
@@ -108,6 +119,9 @@ pub struct LibraryUi {
     /// mode can be on while the list is not offered).
     bible_shown: bool,
     bible_state: super::reference::BibleUi,
+    /// A row's **What uses it**: the tag that opens shows that pane in
+    /// front, once.
+    pub(super) show_uses: bool,
 }
 
 impl LibraryUi {
@@ -165,7 +179,12 @@ impl LibraryUi {
     }
 
     fn package_mark(&self, address: &str) -> Option<&'static str> {
-        self.package_marks.as_ref().and_then(|(_, marks)| marks.get(address).copied())
+        self.package_marks.as_ref().and_then(|m| m.own.get(address).copied())
+    }
+
+    /// The package of the game's own that changes the tag.
+    fn shipped_by(&self, address: &str) -> Option<&str> {
+        self.package_marks.as_ref().and_then(|m| m.shipped.get(address)).map(String::as_str)
     }
 
     /// Read what marks the rows again when the level or the packages
@@ -179,15 +198,15 @@ impl LibraryUi {
             self.level_rev = Some(app.session.world_rev());
         }
         let set = app.package_set();
-        if self.package_marks.as_ref().is_none_or(|(old, _)| !Arc::ptr_eq(old, &set)) {
-            let marks = crate::app::assets::package_tag_marks(&set);
-            self.package_marks = Some((set, marks));
+        if self.package_marks.as_ref().is_none_or(|m| !Arc::ptr_eq(&m.set, &set)) {
+            let (own, shipped) = (crate::app::assets::package_tag_marks(&set), crate::app::assets::shipped_tag_marks(&set));
+            self.package_marks = Some(PackageMarks { set, own, shipped });
             self.changed_rev = None;
         }
         let rev = app.tags.rev();
         if self.changed_rev != Some(rev) && !(held && self.changed_rev.is_some()) {
             self.changed_rev = Some(rev);
-            let mut found: BTreeSet<String> = self.package_marks.iter().flat_map(|(_, marks)| marks.keys().cloned()).collect();
+            let mut found: BTreeSet<String> = self.package_marks.iter().flat_map(|m| m.own.keys().cloned()).collect();
             found.extend(app.tags.tags().iter().filter(|t| app.tags.is_changed(t.id)).map(name));
             if self.changed.iter().map(|t| &t.address).ne(found.iter()) {
                 self.changed = found.into_iter().filter_map(tag_at).collect();
@@ -638,7 +657,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
         st.show_all(app);
     }
     let height = tag_explorer::list_height(ui, foot);
-    let (picked, opened) = match &st.read {
+    let asked = match &st.read {
         None => return,
         Some((_, Err(why))) => {
             let why = why.clone();
@@ -647,8 +666,14 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
         Some((_, Ok(View::Search { .. }))) => results(ui, app, st, height),
         Some((_, Ok(View::Tree(..)))) => tree(ui, app, st, &home, height),
     };
+    let mut opened = asked.opened;
+    if let Some((address, ask)) = asked.menu
+        && row_menu::run(ui, app, st, &address, ask, actions)
+    {
+        opened = Some(address);
+    }
     let keep = opened.is_some();
-    if let Some(address) = opened.or(picked) {
+    if let Some(address) = opened.or(asked.picked) {
         pick_tag(app, &address, None, st.level_tags.get(&address).copied(), keep, ui.io().key_alt());
         st.selected = Some(address);
     }
@@ -788,11 +813,19 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
 }
 
 /// What was asked of the rows: a tag to show, and one to open and keep.
-type Asked = (Option<String>, Option<String>);
+#[derive(Default)]
+struct Asked {
+    /// Clicked: shown.
+    picked: Option<String>,
+    /// Double clicked, or Return: kept.
+    opened: Option<String>,
+    /// Picked in its menu.
+    menu: Option<(String, row_menu::Do)>,
+}
 
 /// The matches, the best first.
 fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
-    let Some((_, Ok(View::Search { tags, .. }))) = &st.read else { return (None, None) };
+    let Some((_, Ok(View::Search { tags, .. }))) = &st.read else { return Asked::default() };
     let mut cursor = st.selected.as_ref().and_then(|address| tags.iter().position(|tag| tag.address == *address));
     let mut moved = false;
     // Up, Down and Return go through the matches from the search too;
@@ -811,10 +844,10 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
         st.keyboard = false;
     }
     let inside = app.frame.library.inside;
-    let (mut picked, mut opened) = (None, None);
+    let mut asked = Asked::default();
     scroll(ui, "##library-results-here", [0.0, height], || {
         if tags.is_empty() {
-            tag_explorer::heading(ui, "No tags match");
+            row::group(ui, "No tags match");
         }
         let mut clipper = ListClipper::new(tags.len()).items_height(size::ROW).begin(ui);
         if let (true, Some(at)) = (moved, cursor) {
@@ -828,11 +861,15 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let folder = end_of(ui, folder, ui.content_region_avail()[0] * 0.4);
             let on = cursor == Some(i);
             let (id, name) = (format!("library-result-{}", tag.address), kinds::file_name(name, group));
-            let row = Row::new(&id, &name).list().icon(class::icon(group)).note(&folder).selected(on, inside);
+            let shipped = st.shipped_by(&tag.address).filter(|_| mark.is_none());
+            let row = Row::new(&id, &name).list().icon(class::icon(group)).note(shipped.unwrap_or(&folder)).selected(on, inside);
             let hit = row.changed(mark.is_some()).dim(dim).show(ui);
+            if let Some(ask) = row_menu::show(ui, app, &hit.at, &tag.address, st.level_tags.get(&tag.address).copied()) {
+                asked.menu = Some((tag.address.clone(), ask));
+            }
             // A tag drags to a reference field, the viewport or a palette.
             carried(ui, st.kit_drag, &hit.at, &name, tag.group.as_str(), &tag.address);
-            row_peek(ui, app, &tag.address, mark);
+            row_peek(ui, app, &tag.address, mark, shipped);
             if on && st.keyboard {
                 keyboard_peek(ui, &tag.address);
             }
@@ -840,16 +877,16 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
                 ui.set_scroll_here_y(0.5);
             }
             if hit.opened {
-                opened = Some(tag.address.clone());
+                asked.opened = Some(tag.address.clone());
             } else if hit.clicked {
-                picked = Some(tag.address.clone());
+                asked.picked = Some(tag.address.clone());
             }
         }
     });
     if keyed && ui.is_key_pressed(Key::Enter) {
-        opened = opened.or_else(|| cursor.or((!tags.is_empty()).then_some(0)).map(|i| tags[i].address.clone()));
+        asked.opened = asked.opened.or_else(|| cursor.or((!tags.is_empty()).then_some(0)).map(|i| tags[i].address.clone()));
     }
-    (picked, opened)
+    asked
 }
 
 /// The end of a folder's path that fits `room`: `...\weapons\rifle`.
@@ -871,7 +908,7 @@ fn end_of(ui: &Ui, path: &str, room: f32) -> String {
 
 /// The tags in their folders.
 fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32) -> Asked {
-    let Some((_, Ok(View::Tree(tree, _)))) = &st.read else { return (None, None) };
+    let Some((_, Ok(View::Tree(tree, _)))) = &st.read else { return Asked::default() };
     let rows = st.folds.rows(tree);
     let by_type = home.by_type && !st.folds.filtering();
     // Folder selection is also available through tags.side.
@@ -880,13 +917,13 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
     let inside = app.frame.library.inside;
     // Scroll to a tag the chain brought to the front.
     let target = st.reveal.take().and_then(|address| tree.position(&rows, &address));
-    let (mut picked, mut opened, mut toggle) = (None, None, None);
+    let (mut asked, mut toggle) = (Asked::default(), None);
     scroll(ui, "##library-tree-here", [0.0, height], || {
         if let Some(at) = target {
             tag_explorer::scroll_to(ui, at);
         }
         if rows.is_empty() {
-            tag_explorer::heading(ui, if st.folds.filtering() { "No tags match" } else { "No tags" });
+            row::group(ui, if st.folds.filtering() { "No tags match" } else { "No tags" });
         }
         for i in ListClipper::new(rows.len()).items_height(size::ROW).begin(ui).iter() {
             let row = rows[i];
@@ -915,14 +952,18 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     // The folder of a class says it already.
                     let class_code = if by_type { String::new() } else { kinds::group_code_text(code) };
                     let on = st.selected.as_deref() == Some(address.as_str());
-                    let shown = Row::new(&id, &words).icon(class::icon(code)).note(&class_code).tree(row.depth, None).selected(on, inside);
+                    let shipped = st.shipped_by(address).filter(|_| mark.is_none());
+                    let shown = Row::new(&id, &words).icon(class::icon(code)).note(shipped.unwrap_or(&class_code)).tree(row.depth, None).selected(on, inside);
                     let hit = shown.changed(mark.is_some()).dim(dim).show(ui);
+                    if let Some(ask) = row_menu::show(ui, app, &hit.at, address, st.level_tags.get(address).copied()) {
+                        asked.menu = Some((address.clone(), ask));
+                    }
                     carried(ui, st.kit_drag, &hit.at, &words, group, address);
-                    row_peek(ui, app, address, mark);
+                    row_peek(ui, app, address, mark, shipped);
                     if hit.opened {
-                        opened = Some(address.clone());
+                        asked.opened = Some(address.clone());
                     } else if hit.clicked {
-                        picked = Some(address.clone());
+                        asked.picked = Some(address.clone());
                     }
                 }
             }
@@ -934,9 +975,9 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
     }
     let keyed = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && !ui.io().want_text_input() && !keys::steering();
     if keyed && ui.is_key_pressed(Key::Enter) {
-        opened = opened.or_else(|| st.selected.clone());
+        asked.opened = asked.opened.or_else(|| st.selected.clone());
     }
-    (picked, opened)
+    asked
 }
 
 /// A tag's row drags to a field, the World or a package: as the kit's
@@ -1017,13 +1058,17 @@ pub(crate) fn grouped(n: usize) -> String {
 
 /// The row just drawn is under the pointer: it is what Space peeks (a sound
 /// auditions instead) and it offers the hover card, with how it is changed.
-fn row_peek(ui: &Ui, app: &mut App, raw: &str, mark: Option<&'static str>) {
+fn row_peek(ui: &Ui, app: &mut App, raw: &str, mark: Option<&'static str>, shipped: Option<&str>) {
     if !ui.is_item_hovered() {
         return;
     }
     let Ok(a) = Address::parse(raw) else { return };
     let Address::Tag { key, .. } = &a else { return };
-    let mark = mark.map_or(String::new(), |m| format!("{m} \u{b7} "));
+    let mark = match (mark, shipped) {
+        (Some(mark), _) => format!("{mark} \u{b7} "),
+        (None, Some(package)) => format!("Changed by {package}, which comes with the game \u{b7} "),
+        (None, None) => String::new(),
+    };
     preview::offer(ui, key, &format!("{mark}Click shows it \u{b7} Double click keeps the tab \u{b7} Alt+click for its fields \u{b7} Drag to use it"));
     if !matches!(preview::peek_kind(key.group), preview::PeekKind::Sound { .. }) {
         app.frame.hovered = Some(a);
@@ -1107,19 +1152,22 @@ mod tests {
         assert_eq!(edit_mark(&app, None, None), (true, None));
         assert_eq!(edit_mark(&app, Some(id), None), (false, None));
         let mut library = LibraryUi::default();
-        // The packages in the build change tags of their own.
-        let packaged = library.read_marks(&mut app, false);
+        // What the packages in the build change is theirs, not the user's.
+        assert_eq!(library.read_marks(&mut app, false), 0);
+        let set = app.package_set();
+        let theirs = crate::app::assets::shipped_tag_marks(&set);
+        assert!(theirs.keys().all(|tag| library.shipped_by(tag).is_some() && library.package_mark(tag).is_none()));
         let edit = crate::app::tag_api::set_field(&app.tags, id, "speed", &json!(3.0)).unwrap();
         app.dispatch(Action::Tag(edit));
         assert_eq!(edit_mark(&app, Some(id), None), (false, Some("Edited")));
-        assert_eq!(library.read_marks(&mut app, true), packaged, "they wait while the mouse is down");
-        assert_eq!(library.read_marks(&mut app, false), packaged + 1);
+        assert_eq!(library.read_marks(&mut app, true), 0, "they wait while the mouse is down");
+        assert_eq!(library.read_marks(&mut app, false), 1);
         let home = TagsHome::default();
         library.answer(&mut app, &home, &Tokens::default(), LibraryScope::Changed, None);
-        assert!(library.shown().iter().any(|t| *t == "tag:weap:objects\\test\\blaster"), "the Changed scope lists it");
+        assert_eq!(library.shown(), ["tag:weap:objects\\test\\blaster"], "the Changed scope lists it");
         app.tags.undo().unwrap();
         assert_eq!(edit_mark(&app, Some(id), None), (false, None));
-        assert_eq!(library.read_marks(&mut app, false), packaged);
+        assert_eq!(library.read_marks(&mut app, false), 0);
         assert_eq!(edit_mark(&app, None, Some("Edited")), (false, Some("Edited")));
     }
 

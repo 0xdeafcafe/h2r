@@ -7,6 +7,7 @@ use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::geometry::{Camera, Ortho};
+use scenario_edit::native_view::Lighting;
 use scenario_edit::native_view::preview::{MaterialPreview, MaterialSurface, Shape, material_draws};
 use shader_edit::canvas::Rect;
 use shader_edit::instance::{self, SlotKind};
@@ -48,11 +49,14 @@ fn moved(view: &instance::View, n: usize) -> String {
 struct Face {
     surface: MaterialSurface,
     size: [u32; 2],
+    lit: bool,
     drawn: Option<([f32; 2], f32)>,
 }
 
 #[derive(Default)]
 pub(super) struct Disc {
+    /// The 3D views show no light (`App::lit`).
+    pub flat: bool,
     of: Option<(TagId, MapKey)>,
     rev: Option<u64>,
     /// The tag as a document, or why it does not open.
@@ -159,12 +163,14 @@ impl Disc {
     /// nothing is `moving`.
     pub(super) fn paint(&mut self, gpu: &mut Gpu<'_>, size: [u32; 2], moving: bool, turn: [f32; 2], near: f32, seconds: f64) -> Option<TextureId> {
         let (Some(Ok(look)), Some(base)) = (&mut self.look, &self.base) else { return None };
-        if self.face.as_ref().is_none_or(|f| f.size != size && !moving) {
+        let lit = !self.flat;
+        if self.face.as_ref().is_none_or(|f| f.lit != lit || f.size != size && !moving) {
+            look.lighting = if lit { Lighting::Game } else { Lighting::Flat };
             let surface = MaterialSurface::new(gpu.device, gpu.queue, look, size);
             let view = surface.color().create_view(&Default::default());
             let kept = self.id.filter(|id| gpu.renderer.update_external_texture(*id, &view).is_ok());
             self.id = kept.or_else(|| gpu.renderer.register_external_texture(&view).ok());
-            self.face = Some(Face { surface, size, drawn: None });
+            self.face = Some(Face { surface, size, lit, drawn: None });
         }
         let face = self.face.as_mut()?;
         if face.drawn != Some((turn, near)) {

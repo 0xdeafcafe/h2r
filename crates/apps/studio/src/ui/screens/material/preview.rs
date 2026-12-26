@@ -340,6 +340,7 @@ impl Preview {
     /// The pane for a material of the disc.
     pub(super) fn disc(&mut self, cx: &mut Cx<'_, '_>, disc: &mut Disc) {
         let ui = cx.ui;
+        disc.flat = !cx.app.lit();
         let users = disc.users(cx.app);
         let plays = disc.plays();
         let room = self.head(cx, &users, false, false);

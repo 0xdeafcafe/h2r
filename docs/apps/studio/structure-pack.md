@@ -1,7 +1,7 @@
 # Ready-made structures
 
-Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack and the refusals that keep it on the player's machine are built; placing a structure in a level by its key and marking a map built with one are not.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
+Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack, placing its structures in a level and the refusals that keep all of it on the player's machine are built; a window to place them from is not.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/tools/structure-pack/src/placed.rs` (`Placements`), `crates/tools/starter-map/src/placed.rs` (`Pack`, `load_placed`), `crates/tools/starter-map/src/build.rs` (`place_structures`, `write_again`), `crates/apps/studio/src/api/structure.rs`, `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -26,6 +26,8 @@ disc map ─► level-read decodes it ─► Level: faces, rooms, collision, eve
                 collide, along, pieces ─► what is solid, what comes with it, its walls and roofs
                                   │
              h2 structures pack ─► <data>/packages/disc-structures, marked
+                                  │
+  sources/<map>/placed.toml ─► structure.place ─► the map built with them, marked
 ```
 
 ## The recipe file
@@ -331,6 +333,53 @@ the pack was built. The command prints each structure's size, triangles, holes
 closed and left, joints, materials with no picture, and what is wrong with its
 collision. A folder inside a Git checkout is refused.
 
+## In a level
+
+A map made by New map keeps which structures stand in it and where. Its own
+structure is built again with them each time that changes.
+
+```
+sources/<map>/placed.toml   which, where, and the recipe of each
+        │
+the pack ─► its faces and collision, stood in place ─┐
+the map's own brushes or mesh ──────────────────────┴─► one structure BSP ─► marked map
+        │
+its doors, lights and the like ─► rows of the map's scenario
+```
+
+| Call | What it does |
+|---|---|
+| `structure.pack` | Lists the pack: key, name, size, triangles, holes left, what comes along, a picture |
+| `structure.placed` | Lists what stands in a map, and what the last build left out |
+| `structure.place` | Adds, moves and removes any number of them in one build. `renew` takes the pack's cut of those that stand there |
+
+`placed.toml` has a `[[placed]]` row for each one (`id`, `key`, `at`, `turn`
+and the things it brought) and the `[[structure]]` recipe of each key. `at` is
+the middle of the structure at the height of the ground, in world units; `turn`
+is the way its front faces, in degrees from +x towards +y.
+
+| In the built map | How |
+|---|---|
+| Faces | Joined to the map's own as one scene, and built as [an imported mesh](structure-import.md#structures-of-the-pack) is |
+| Materials | The base map's shader of the same path, else the pack's picture |
+| Collision | The structure's own, not its drawn faces |
+| Things | Added once. They move with the structure and go with it. One the map maker has moved or deleted is theirs and is left alone |
+| A thing whose tag the map does not have | Left out, and listed in `report.json` under `placed_structures` |
+| Doors and switches | In a device group of the map's with its power on. A lift's group begins at 0 |
+| Teleporters | Each structure's pair has a channel of its own |
+| Light | Flat until the lighting is baked |
+
+`blockout.build` and `structure.import` with its placements kept build the map
+with them too. A new map written over a package of the same name has none. A
+structure that the pack has cut another way than the map is refused, so a map
+never changes shape by itself.
+
+A structure is in a map only once the map has been built, marked and saved:
+`structure.place` refuses a package with unsaved edits, writes the marked map,
+then `placed.toml`. There is no unsaved map with one in it for a way out to
+miss. Taking the last one away builds a map with nothing of the disc's
+geometry in it, and no mark.
+
 ## Built from your disc
 
 A pack of structures is the disc's own geometry, so it stays with the player
@@ -362,9 +411,10 @@ to look for the mark is not sent. The mark is found in the middle of a file,
 and in a PPF or IPS patch that cuts it into records.
 
 **What a player can share** is the recipe: which structure, and where it
-stands. A level stores a placed structure by its `key` and its place, never as
-a copy, so the level can be published as it is. Whoever opens it builds the
-structure from their own disc.
+stands (`sources/<map>/placed.toml`), with the map's own brushes or mesh. They
+are words, numbers and the player's own work. The built map is not: it has the
+geometry in it, so it is refused as the pack is. Whoever is given the recipe
+builds the pack from their own disc and the map from both.
 
 **What the mark does not stop.** It stops accidents and normal use. It does
 not stop someone who edits the bytes on purpose, packs a file into a zip first
@@ -385,9 +435,11 @@ or sends one by a program of their own. A `git push` is not looked at.
 - How well the default lengths fit the disc's levels.
 - That each level's materials are told apart rightly.
 - How near a solid face must be to be the structure's (`collide::ITS_OWN`).
+- How a door or a lift that a structure brought behaves in a running game.
 
 ## Related
 
 [Buildings from the game's own pieces](building-tool.md),
+[Structure import and export](structure-import.md),
 [Retail interiors](../studio-director/retail-interiors.md),
 [Retail ground](../studio-director/retail-ground.md).

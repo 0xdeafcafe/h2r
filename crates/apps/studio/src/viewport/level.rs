@@ -26,6 +26,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
 use level_frame::{SceneLayer, SharedScene, Sun};
 use level_picture::{Level, LevelLook, LevelPicture};
@@ -71,6 +72,7 @@ impl Inputs {
             transparent: layers.transparent_geometry,
             objects: layers.visible(LayerId::Objects),
             fog: layers.visible(LayerId::Fog),
+            sky: layers.visible(LayerId::Sky),
         }
     }
 }
@@ -119,7 +121,7 @@ pub(crate) struct LevelView {
 }
 
 /// The placed objects as the game's object stage draws them (game-render
-/// `native_objects_glue::host::HostObjects`): each placement at rest in
+/// `level_objects::host::HostObjects`): each placement at rest in
 /// the frame's scene, its layer-3 parts planned by the game's planner and
 /// drawn by its objects stage in the `Opaque` slot, after the world.
 pub(crate) struct ObjectsLayer {
@@ -171,21 +173,15 @@ impl ObjectsLayer {
     }
 }
 
-/// World space is the stage frame at zero facing. Pose's level rig stays
-/// fixed when the camera turns. A map with no vector uses its own sun,
-/// which also lights placements outside the lightmapped floor.
+/// The light of the floor under `position`, or of the sky's own sun
+/// (`host::floor_light`, which `level-view` lights its objects by too).
 fn placement_light(
     loads: &[scenario_edit::native_view::NativeLoad],
     position: [f32; 3],
     sun: Option<scenario_edit::scene::Sun>,
 ) -> Option<game_render::native_objects_glue::host::ObjectLight> {
-    let (colour, mut way) = scenario_edit::native_view::NativeLoad::level_light(loads, position)
-        .or_else(|| sun.map(|s| (s.color.map(|c| c * s.power), s.direction)))?;
-    if way.iter().all(|v| v.abs() < 1e-3) && let Some(s) = sun {
-        way = s.direction;
-    }
-    let rig = crate::app::stage_light::Rig::level(colour, way);
-    Some(rig.object_light(&scenario_edit::geometry::Camera::default()))
+    let floor = scenario_edit::native_view::NativeLoad::level_light(loads, position);
+    game_render::native_objects_glue::host::floor_light(floor, sun.map(|s| s.light()))
 }
 
 impl SceneLayer for ObjectsLayer {
@@ -268,7 +264,7 @@ fn objects_load(
         }
         let wanted: Vec<map::TagId> = definitions.values().flatten().copied().collect();
         let files = scenario_edit::scene::resource_files(&source);
-        let objects = HostObjects::load(map, files, palettes, formats, &wanted, &device, &queue)?;
+        let objects = HostObjects::load(map, files, palettes, formats, &wanted, &device, &queue, SEAMS)?;
         Ok(ObjectsLayer {
             objects,
             definitions,
@@ -320,7 +316,7 @@ impl<T: Send + 'static> Loading<T> {
 }
 
 /// The scenario's sky model as the game's sky stage draws it
-/// (game-render `native_objects_glue::host::HostSky`): its layer-15 parts
+/// (`level_objects::host::HostSky`): its layer-15 parts
 /// in the frame's scene, drawn by the objects' late run in the
 /// `AfterLights` slot, after the world's layers.
 pub(crate) struct SkyLayer {
@@ -397,7 +393,7 @@ fn sky_load(
         let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
         let sky = *scenario_edit::scene::scenario_skies(&mut map).first().ok_or("the scenario names no sky")?;
         let files = scenario_edit::scene::resource_files(&source);
-        let sky = HostSky::load(map, files, palettes, formats, sky, constants, &device, &queue)?;
+        let sky = HostSky::load(map, files, palettes, formats, sky, constants, &device, &queue, SEAMS)?;
         Ok(SkyLayer::new(sky, &device, defaults))
     })
 }
@@ -524,7 +520,7 @@ impl LevelView {
 
         // The sky model, by the game's sky stage, behind the level.
         let mut sky = None;
-        if layers.visible(LayerId::Sky) {
+        if look.sky {
             let key = session.source().map(sky_key).unwrap_or_default();
             if self.sky.as_ref().is_none_or(|(k, _)| *k != key) {
                 let load = sky_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
@@ -609,6 +605,27 @@ mod tests {
         assert_eq!(placement_light(&[], [0.0; 3], None), None);
     }
 
+    /// An object of the World and the Pose stage's character on the same
+    /// floor are lit alike.
+    #[test]
+    fn a_placed_object_is_lit_as_the_pose_stages_level_rig_lights_one() {
+        use crate::app::stage_light::Rig;
+        use game_render::native_objects_glue::host::floor_light;
+        let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
+        for (light, way) in [
+            ([1.3, 1.1, 0.8], [0.3, -0.6, 0.7]),
+            ([0.2, 0.25, 0.1], [0.0; 3]),
+            ([0.4, 0.4, 0.5], [0.9, 0.1, -0.05]),
+            ([0.01, 0.01, 0.012], [0.0, 1.0, 1.0]),
+        ] {
+            let rig = Rig::level(light, way).object_light(&scenario_edit::geometry::Camera::default());
+            let own = floor_light(Some((light, way)), None).unwrap();
+            assert!(near(rig.ambient, own.ambient), "{rig:?} {own:?}");
+            assert!(near(rig.primary, own.primary) && near(rig.primary_direction, own.primary_direction), "{rig:?} {own:?}");
+            assert!(near(rig.secondary, own.secondary) && near(rig.secondary_direction, own.secondary_direction), "{rig:?} {own:?}");
+        }
+    }
+
     /// A BSP the game's world cannot draw is a gap in the Game look only
     /// (the debug views draw the same world through the debug pass). The
     /// sky model and the objects are no gap: the game's stages draw them.
@@ -660,6 +677,7 @@ mod tests {
             scenario_edit::native_view::sky_constants(&xbe).unwrap(),
             &ctx.device,
             &ctx.queue,
+            SEAMS,
         )
         .unwrap();
         assert!(host.gaps().is_empty(), "{:?}", host.gaps());

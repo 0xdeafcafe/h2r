@@ -1,11 +1,11 @@
 # Placed objects with no guest
 
 Status: World and Pose draw placed models with level lighting, overlays, sorted parts and shadows. Studio estimates the light from the BSP and sky tags.
-Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `native_objects_glue::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
+Code: `crates/extensions/level-objects/src/host.rs` (`HostObjects`, `RestModel`), `src/loading.rs` and `src/models.rs` (`load_definition`), `src/casters.rs` (`CasterSet`), `src/plan.rs` (`opaque`, `held_objects`, `issue`), `src/seams.rs` (`Seams`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `level_objects::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
 Switch: none.
 
 A host with no game (Studio's own drawing) draws a scenario's placed objects
-with the game's own object code. `native_objects_glue::host::HostObjects`
+with the game's own object code. `level_objects::host::HostObjects`
 loads each placed definition through the map load's own step
 (`load_definition`, which `load_objects` calls for every definition of the
 map): the render model once per model (`preload_model`: its programs,
@@ -25,6 +25,15 @@ the variant picks at their highest detail, each with its rigid node, and the
 pose their node rows are made from (`sky_rows::TagPose`: each node's rest
 matrix the inverse of its inverse bind, the drawn level's blend rows), which
 the game reads from the object's records instead.
+
+The load, the plans and the stages are the crate `level-objects`, which links
+no game crate: `game-render` runs it over the guest's records, Studio and
+`level-view` over a document's placements. What the running game answers
+(the player's data folder, the cinematics' reflection tint, another map's
+files, the built light, the display's lens) is passed to each load as
+`Seams`: `game_render::native_objects_glue::SEAMS` in a process with the
+game, `Seams::ALONE` in one without. Alone, Halo 3 parts have no texture
+packs and Forge's hologram material does not resolve.
 
 | Input | Game | Host |
 |---|---|---|
@@ -144,7 +153,7 @@ the clear, layer 1 draws over what the last frame left there.
 
 The game's frame issues layers 1 and 2 from `frame.rs`'s candidates
 (`plan.rs`, `layered`). The stage issues the same ops
-(`native_layers_glue::object_layer_ops`): for layer 1 the accumulation
+(`level_objects::layers::object_layer_ops`): for layer 1 the accumulation
 target bound over the scene's depth, the layer's pass, then the scene's
 colour bound again; for layer 2 the pass alone.
 

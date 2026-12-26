@@ -45,7 +45,6 @@ pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
 pub(in crate::ui) mod receipt;
-pub(crate) mod search;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -60,10 +59,9 @@ pub struct TagsUi {
     browser: disc::Browser,
     pub panel: PanelState,
     pub(super) data_active: bool,
-    pub(in crate::ui) shortcut_sheet: bool,
-    pub(in crate::ui) jump: super::screens::tag::bar::Jump,
-    /// The crumb whose list's entries are open to pick from.
-    pub(in crate::ui) picking: Option<usize>,
+    pub(in crate::ui) jump: super::screens::tag::jump::Jump,
+    /// The list a step of the bar's path opened.
+    pub(in crate::ui) beside: super::screens::tag::path::Beside,
     reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
@@ -111,8 +109,8 @@ pub struct TagsUi {
     pub(in crate::ui) changes: changes::Cache,
     /// The Changes lens's and drawer's choices.
     pub(in crate::ui) changes_view: changes::View,
-    /// Where the field search drew its results (`search::Drawn`).
-    pub search_drawn: search::Drawn,
+    /// What the search of the form found (`screens::tag::find`).
+    pub(in crate::ui) found: super::screens::tag::find::Found,
     /// The bands over the form: the receipt closed, the shared answer
     /// asked (`receipt`).
     pub(in crate::ui) bands: receipt::Bands,
@@ -1157,7 +1155,7 @@ pub(crate) fn coverage(doc: &TagDoc, id: TagId) -> Option<String> {
 /// The words of the bar's crumbs for the row at `path` of `tag`.
 #[cfg(test)]
 pub(crate) fn path_bar_trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<String> {
-    super::screens::tag::bar::trail(doc, tag, path, selected).into_iter().map(|c| c.text).collect()
+    super::screens::tag::path::trail(doc, tag, path, selected).into_iter().map(|c| c.text).collect()
 }
 
 /// The header's facts for `tag.view`.

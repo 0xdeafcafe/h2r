@@ -1,16 +1,17 @@
 //! The Library pane (docs/apps/studio/design/tags.md, "Library"): the tags
 //! of every level or of the open one, and the pieces the World places.
 
+use super::world;
 use crate::app::App;
 use crate::app::frame::LibraryScope;
 use crate::app::shell::Page;
 use crate::ui::kit::feedback;
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::{end_at, mid};
+use crate::ui::kit::touch::{end_at, mid, scroll};
 use crate::ui::shell::{Cx, Pane, Place, SharedPane};
 use crate::ui::{interact, library};
 
@@ -29,6 +30,8 @@ const SCOPES: [(LibraryScope, &str); 4] = [
 pub(super) struct Library {
     /// Pieces are in front, not the tags.
     pieces: bool,
+    /// The words in the pieces' search.
+    find: String,
 }
 
 /// The scopes there are now.
@@ -52,8 +55,9 @@ impl SharedPane for Library {
         if interact::find_asked(interact::Panel::Library) {
             cx.app.frame.library.focus = true;
         }
-        // Cmd+L is the search of the tags.
-        self.pieces &= !cx.app.frame.library.focus;
+        // Place asks for the pieces; Cmd+L is the search of the tags.
+        let place = std::mem::take(&mut cx.app.world.pieces_asked);
+        self.pieces = (self.pieces || place) && !cx.app.frame.library.focus;
 
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
@@ -68,7 +72,7 @@ impl SharedPane for Library {
         }
         end_at(ui, [x, y + size::PANE_TOOLS]);
         if self.pieces {
-            pieces(cx, [w, (h - size::PANE_TOOLS).max(1.0)]);
+            pieces(cx, &mut self.find, place, [w, (h - size::PANE_TOOLS).max(1.0)]);
         } else {
             library::pane(ui, cx.app, &mut cx.studio.library, cx.actions);
         }
@@ -87,18 +91,24 @@ fn scope(cx: &mut Cx<'_, '_>, width: f32) {
     }
 }
 
-/// The pieces are the World's to place: from here, the way there.
-fn pieces(cx: &mut Cx<'_, '_>, room: [f32; 2]) {
+/// What Place can put down, under a search of its own. `ask` puts the
+/// keyboard in it.
+fn pieces(cx: &mut Cx<'_, '_>, find: &mut String, ask: bool, room: [f32; 2]) {
+    let ui = cx.ui;
     if !cx.app.session.is_open() {
-        feedback::empty(cx.ui, "library-pieces", Icon::Scenery, "Open a level to see its pieces", "", None, room);
+        feedback::empty(ui, "library-pieces", Icon::Scenery, "Open a level to see its pieces", "", None, room);
         return;
     }
-    let act = Some(("Open the World", "Shows the level, where pieces are placed"));
-    if feedback::empty(cx.ui, "library-pieces", Icon::Scenery, "Pieces are placed in the World", "", act, room)
-        && let Err(why) = cx.app.open_world()
-    {
-        cx.app.error(why);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::ICON, y]);
+    if ask {
+        ui.set_keyboard_focus_here();
     }
+    let tip = Tip::new("Find a piece", "Lists only the pieces with these words in their name, their tag or what they are");
+    field::search(ui, "library-pieces-find", tip, "Find a piece", find, room[0] - 2.0 * space::ICON);
+    let top = y + size::SEARCH + space::ICON;
+    end_at(ui, [x, top]);
+    scroll(ui, "##library-pieces-list", [room[0], (y + room[1] - top).max(1.0)], || world::pieces::draw(cx, find));
 }
 
 #[cfg(test)]

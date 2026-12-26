@@ -39,6 +39,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, MapReader, NativeMap, ObjectLight};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::TagId;
@@ -235,7 +236,7 @@ fn sky_load(app: &App, map: &str, ctx: &gfx::GfxContext) -> Result<impl FnOnce()
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     Ok(move || {
         let sky = *scenario_edit::scene::scenario_skies(&mut native).first().ok_or("its scenario names no sky")?;
-        let host = HostSky::load(native, files, palettes, formats, sky, constants, &device, &queue)?;
+        let host = HostSky::load(native, files, palettes, formats, sky, constants, &device, &queue, SEAMS)?;
         Ok(SkyLayer::new(host, &device, defaults))
     })
 }
@@ -1020,7 +1021,7 @@ fn character_load(
     let emblem = app.pose.host_emblem;
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     Ok(move || {
-        let mut objects = HostObjects::load(map, files, palettes, formats, &[object], &device, &queue)?;
+        let mut objects = HostObjects::load(map, files, palettes, formats, &[object], &device, &queue, SEAMS)?;
         objects.set_emblem(emblem);
         if let Some(gap) = objects.gaps().first() {
             return Err(format!("the game's loader: {gap}"));

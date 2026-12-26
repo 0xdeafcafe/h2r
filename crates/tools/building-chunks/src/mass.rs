@@ -164,7 +164,7 @@ fn crossing(a: &Corner, b: &Corner, k: usize, at: f32) -> Corner {
 }
 
 /// The part of a face on one side of a cut, as a polygon.
-fn half(corners: &[Corner; 3], k: usize, at: f32, side: Side) -> Vec<Corner> {
+pub(crate) fn half(corners: &[Corner; 3], k: usize, at: f32, side: Side) -> Vec<Corner> {
     let off = |c: &Corner| match side {
         Side::Low => c.position[k] - at,
         Side::High => at - c.position[k],
@@ -210,7 +210,7 @@ impl Mass {
     }
 
     /// How far each placed object reaches along `axis`.
-    fn spans(&self, axis: Axis) -> BTreeMap<u32, [f32; 2]> {
+    pub(crate) fn spans(&self, axis: Axis) -> BTreeMap<u32, [f32; 2]> {
         let k = axis.index();
         let mut out: BTreeMap<u32, [f32; 2]> = BTreeMap::new();
         for s in &self.skins {
@@ -252,16 +252,7 @@ impl Mass {
                 }
                 continue;
             }
-            let polygon = half(&s.corners, k, at, side);
-            for i in 1..polygon.len().saturating_sub(1) {
-                let skin = Skin {
-                    corners: [polygon[0], polygon[i], polygon[i + 1]],
-                    ..*s
-                };
-                if length(skin.normal()) > 1e-9 {
-                    out.skins.push(skin);
-                }
-            }
+            out.fan(&half(&s.corners, k, at, side), s);
         }
         let clip = |edges: &[[Vec3; 2]]| -> Vec<[Vec3; 2]> {
             let half = |[a, b]: &[Vec3; 2]| {
@@ -278,6 +269,19 @@ impl Mass {
         out.open = clip(&self.open);
         out.foot = clip(&self.foot);
         out
+    }
+
+    /// Adds a polygon that is part of the face `of`.
+    pub(crate) fn fan(&mut self, polygon: &[Corner], of: &Skin) {
+        for i in 1..polygon.len().saturating_sub(1) {
+            let skin = Skin {
+                corners: [polygon[0], polygon[i], polygon[i + 1]],
+                ..*of
+            };
+            if length(skin.normal()) > 1e-9 {
+                self.skins.push(skin);
+            }
+        }
     }
 
     pub fn moved(&self, at: &Transform) -> Mass {

@@ -1,11 +1,16 @@
 //! A tag open as a document (docs/apps/studio/design/tags.md): its bar
-//! ([`bar`]) and its form ([`form`]), with its preview, its changes, its
+//! ([`bar`], [`path`]), its form ([`form`]) and what its search found
+//! ([`find`]), with its preview, its changes, its
 //! links and its history in the panes beside it ([`side`]). An editor of a
 //! tag's kind that has no screen yet stays the old panel's; the switch in
 //! the bar goes there and back.
 
-pub(in crate::ui) mod bar;
+mod bar;
+mod copy_to;
+pub(in crate::ui) mod find;
 mod form;
+pub(in crate::ui) mod jump;
+pub(in crate::ui) mod path;
 mod side;
 
 pub(super) use form::missing;
@@ -181,8 +186,15 @@ impl Screen for Tag {
         let Some(t) = self.ready(cx) else { return form::missing(cx) };
         form::draw(cx, &t);
         let panel = &cx.studio.tags.panel;
-        self.help.push_str(&panel.help_line);
-        let curve = fields::curve::is_open(panel);
+        // While the keys walk what the search found, that is the hint.
+        self.help.push_str(cx.studio.tags.found.said.as_deref().unwrap_or(&panel.help_line));
+        // The Library's **What uses it** opened the tag.
+        let uses = std::mem::take(&mut cx.studio.library.show_uses);
+        let curve = fields::curve::is_open(&cx.studio.tags.panel);
+        if uses {
+            cx.app.frame.aside_folded = false;
+            cx.show_pane("links");
+        }
         // Its pane is there from the frame after it opens.
         if curve && self.curve && !self.curve_shown {
             cx.app.frame.aside_folded = false;

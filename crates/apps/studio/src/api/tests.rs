@@ -108,6 +108,7 @@ mod path_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod terrain_tests;
 mod water_tests;
 mod update_tests;
 mod gate1_tests;
@@ -327,6 +328,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
+        // A ground with two layers, and materials to look like something with
+        // (api/tests/terrain_tests.rs).
+        m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A stroke that waits, to take back (api/tests/place_bring_tests.rs).
@@ -2616,7 +2620,15 @@ fn every_method_in_methods_has_a_test() {
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))
-                if matches!(d.name, m::STRUCTURE_IMPORT | m::STRUCTURE_GET | m::STRUCTURE_EXPORT)
+                if matches!(
+                    d.name,
+                    m::STRUCTURE_IMPORT
+                        | m::STRUCTURE_GET
+                        | m::STRUCTURE_EXPORT
+                        | m::STRUCTURE_PACK
+                        | m::STRUCTURE_PLACED
+                        | m::STRUCTURE_PLACE
+                )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).
@@ -3219,10 +3231,17 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
         assert_eq!(set["mode"].as_str(), Some(look));
         assert_eq!(app.lighting, want);
     }
+    // Lit or not is one switch over them all.
+    for (lit, look) in [(false, "flat"), (true, "game")] {
+        let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"lit": lit}));
+        assert_eq!((set["lit"].clone(), set["mode"].clone()), (json!(lit), json!(look)));
+        assert_eq!(app.lit(), lit);
+    }
+    call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "collision"}));
     let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "game"}));
     assert_eq!(code_of(reply), code::INVALID_PARAMS, "no view to choose");
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::Collision);
-    for invalid in [json!({"mode": "bright"}), json!({"mode": 3})] {
+    for invalid in [json!({"mode": "bright"}), json!({"mode": 3}), json!({"lit": "no"}), json!({"lit": true, "mode": "game"})] {
         let reply = api.call(&mut app, m::VIEW_LIGHTING, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }

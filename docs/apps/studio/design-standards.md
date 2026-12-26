@@ -345,7 +345,7 @@ has a lighter face.
 
 Start each title 12 pt in and centre it in a 56 pt head. Align the rules
 under neighbouring heads and leave 8 pt before the body. The Imports
-page and [Outliner](frame.md#the-outliner) share these rows.
+page and [Level pane](frame.md#the-level-pane) share these rows.
 
 ```text
 ⚠ Problems (3)  3 errors          [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
