@@ -1080,15 +1080,19 @@ impl super::Play {
             let after_reload = app.pairing.pending.iter().any(|r| {
                 Class::of_row(r) == Class::Shape && Effect::is_reload(r)
             });
-            // A layout reload starts play. Leave it pending after Stop.
+            // After Stop a layout reload places the player again. Leave it
+            // pending for Play.
             if after_reload
                 && app.pairing.play_state != super::warm::PlayState::Warm
                 && target == Target::Own
                 && self.waiting == Waiting::Idle
                 && self.reload_copy.is_none()
-                && let Err(why) = self.reload_for_play(app, playtest::Reload::Method)
             {
-                app.error(format!("the layout change stays in Patches: {why}"));
+                match self.reload_for_play(app, playtest::Reload::Method) {
+                    // Nobody pressed Play.
+                    Ok(()) => self.reload_at_rest = app.pairing.held,
+                    Err(why) => app.error(format!("the layout change stays in Patches: {why}")),
+                }
             }
         }
         publish_held(app);

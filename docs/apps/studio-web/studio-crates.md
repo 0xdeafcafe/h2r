@@ -1,17 +1,19 @@
 # Studio's crates in the browser
 
 Status: Partly built. The crates behind Studio's documents take their files and clocks from the browser's layers and have a CI check; the tools' panels, the viewport and the crates under "No check" stay native.
-Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`.
+Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
 Switch: none.
 
 Studio's native build links 216 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 142 | in the graph of a CI step that must pass |
-| advisory | 29 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
-| none | 38 | no check compiles it for wasm32, and no dependency is known to stop it |
+| required | 151 | in the graph of a CI step that must pass |
+| advisory | 27 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
+| none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
+
+The required check also names `building-kit` and `shader-edit`, which Studio does not link.
 
 ## What a document stands on
 
@@ -48,10 +50,11 @@ flowchart TD
 
 | Part | In the browser |
 |---|---|
-| `content::Library` (`crates/formats/content/src/resolve.rs`, `patch/mod.rs`) | reads `std::fs`, so it finds no package folder. `editor_core::packages::read_map` lists packages through `hostfs` and reads only a map kept whole |
 | `tag_repo_build::compile` | starts no build |
 | `workspace::history` | runs `git`: answers the spawn error |
 | `content_kit::generate` | runs other programs to make pictures and sounds: answers the spawn error |
+
+The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers that serve them) are read through `hostfs`, so a package the page puts there opens in a document. The browser game lists none of them: `new_maps::install` (`game-core`) gives it an empty library, and its maps are the tag store's levels.
 
 ## Blocked by a dependency
 
@@ -97,19 +100,11 @@ flowchart TD
 | `games/h1-sim` | none |
 | `games/h1-view` | files 3 |
 | `games/h3-sim` | none |
-| `platform/voice` | threads 1 |
+| `crates/platform/voice` | threads 1 |
 | `runtime/lifted` | files 1 |
-| `tools/firefight-kit` | files 3 |
-| `tools/forge-build` | none |
-| `tools/forge-nav` | none |
 | `tools/hud-kit` | files 3 |
 | `tools/light-bake` | files 8, clock 87, threads 8 |
-| `tools/path-array` | none |
-| `tools/plan-gen` | none |
 | `tools/reference-kit` | files 8 |
-| `tools/starter-map` | none |
-| `tools/starter-templates` | none |
-| `tools/structure-import` | files 3 |
 
 `light-bake` needs the GPU without a wait as the viewport does ("The viewport"). `boot`, `lifted`, `incursion-live`, `live-mirror` and `studio-director` run or watch a game on this machine; the browser has its own game in `web-runtime`.
 
@@ -136,7 +131,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `extensions/game-theater` | advisory | files 38, threads 5, process 2 |
 | `extensions/game-vr` | advisory | files 17, clock 1, threads 11, process 3, sockets 8 |
 | `extensions/game` | advisory | files 5 |
-| `formats/content` | required | files 40 |
+| `formats/content` | required | files 30 |
 | `formats/host-dirs` | required | files 42, clock 2, threads 1, process 1, process id 1, sockets 1 |
 | `formats/hostfs` | required | files 1, process id 1 |
 | `formats/settings` | required | files 4 |
@@ -145,7 +140,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `formats/ui-raster` | required | files 1 |
 | `games/h1-assets` | required | files 1 |
 | `games/h1-import` | advisory | threads 6 |
-| `games/h3-convert` | advisory | files 1 |
+| `games/h3-convert` | advisory | files 3 |
 | `games/h3-map` | advisory | files 5 |
 | `games/h3-render` | advisory | files 1 |
 | `hooking/guest-layout` | required | files 1 |
@@ -157,14 +152,14 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `live/live-proto` | required | clock 4, sockets 6 |
 | `live/live-telemetry` | required | files 5, threads 2, sockets 2 |
 | `live/sim-bench` | required | files 4 |
-| `platform/audio` | required | clock 5, threads 2 |
-| `platform/bink-hle` | required | files 2 |
-| `platform/dsound` | required | files 1, threads 2 |
-| `platform/gfx` | required | files 7, threads 3 |
-| `platform/hot-render` | required | files 5, threads 1 |
-| `platform/input` | required | threads 2 |
-| `platform/sky-light` | required | files 3 |
-| `platform/sound-clips` | required | threads 1 |
+| `crates/platform/audio` | required | clock 5, threads 2 |
+| `crates/platform/bink-hle` | required | files 2 |
+| `crates/platform/dsound` | required | files 1, threads 2 |
+| `crates/platform/gfx` | required | files 7, threads 3 |
+| `crates/platform/hot-render` | required | files 5, threads 1 |
+| `crates/platform/input` | required | threads 2 |
+| `crates/platform/sky-light` | required | files 3 |
+| `crates/platform/sound-clips` | required | threads 1 |
 | `recompiler/emit` | required | files 47, threads 4, process 10, process id 1 |
 | `recompiler/locate` | required | files 1, clock 2 |
 | `runtime/logging` | required | files 2 |
@@ -173,7 +168,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `runtime/runtime` | required | files 7 |
 | `runtime/snapshot` | required | files 8 |
 | `runtime/timeline` | required | files 4, clock 4, process id 1 |
-| `runtime/vfs` | required | files 118, clock 4, threads 5, mmap 7 |
+| `runtime/vfs` | required | files 115, clock 4, threads 5, mmap 8 |
 | `tools/content-kit` | required | files 9, process 2 |
 | `tools/level-sources` | required | files 5 |
 | `tools/workspace` | required | process 1 |
@@ -186,34 +181,36 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | engine | `engine`, `frame-scene`, `game-registry`, `hud-kit-core`, `level-geo`, `scene-extract`, `sim-ai`, `sim-anim`, `sim-collision-bridge`, `sim-core`, `sim-effects`, `sim-game`, `sim-havok`, `sim-net`, `sim-objects`, `sim-players`, `sim-script`, `sim-section`, `sim-sound`, `sim-state`, `sim-tags`, `sim-world`, `ui-prim` |
 | extensions | `debug-menu`, `hot-tags`, `lockstep` |
 | formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shaders`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
-| games | `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
+| games | `h1-campaign`, `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
 | hooking | `hooks` |
 | live | `actor-net`, `live-net`, `superbounce` |
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
-| tools | `anim-edit`, `bitmap-edit`, `collision-build`, `editor-core`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `scenario-edit`, `shader-edit`, `sound-edit`, `weapon-glyph` |
+| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `shader-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
 
 | Group | Advisory |
 |---|---|
 | extensions | `agent-proto-vr` |
 | formats | `host-log`, `mappack-layout`, `xenos-ucode`, `xma` |
-| games | `campaign-evolved-game`, `h1-campaign`, `h1-game`, `h1-render`, `h1-runtime`, `h2-game`, `h3-assets`, `h3-game`, `h3-import` |
+| games | `campaign-evolved-game`, `h1-game`, `h1-render`, `h1-runtime`, `h2-game`, `h3-assets`, `h3-game`, `h3-import` |
 | live | `theater-state` |
 | platform | `xr-projection` |
-| tools | `blockout-build` |
 
 ## Opening a map in a document
 
-Design. The documents open a `scenario_edit::MapSource` (a path or bytes) or an `editor_core::MapSource` (a disc or a folder). The browser has neither until the page gives it one.
+Partly built: the open map is the file `/maps/<name>.map`, and the tag document opens it. The other documents take the same path, and wait for the worker to send the bytes they read.
 
-| Step | Where | What |
-|---|---|---|
-| 1 | `web/src/halo2/studio/host.ts`, `worker.ts` | the worker loads the document over a `Recorder` and sends the ranges it read, as `doc.open` does for `WebDoc` |
-| 2 | `studio-web` at start | `hostfs::install` an `Overlay` over a `MemFs`, and `host_clock::install` with the page's `performance.now()` and `Date.now()` |
-| 3 | the page's `Opened` event | `Overlay::add` the ranges at `/maps/<name>.map` as a `ReadOnly`; a read outside them is an error, not zeroes |
-| 4 | `editor_core::MapSource`, `scenario_edit::Session::open` | open that path as natively |
-| 5 | Save | the document writes to `hostfs`; the page downloads the file or hands the patches to `doc.save` |
+| Step | Where | What | State |
+|---|---|---|---|
+| 1 | `web/src/halo2/worker.ts`, `h2_web::ranges::record` | the worker loads the document over a `Recorder` and sends the ranges it read | built for the tag document |
+| 2 | `run::start`, `page::install_clock` | the page's `performance.now()` and `Date.now()` are the `host_clock` | built |
+| 3 | `WebStudio::open_ranges`, `crates/apps/studio/src/web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
+| 4 | `shell::open_doc` | the document opens the path | built for the tag document |
+| 5 | `scenario_edit::Session::open`, `editor_core::MapSource` | open the same path. `h2-web` needs a recorded load for each: the scenario document reads the BSP regions and their raw geometry too | design |
+| 6 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+
+What the tools write in the `MemFs` stays from one map to the next. The map's own file is read only, and there is one at a time.
 
 Packages and projects need files that outlive the page. OPFS sync access handles exist only in a worker and Studio runs on the main thread, so the worker owns the `PackFs` and Studio works on a `MemFs` copy of the open package, sent back on Save.
 
@@ -294,22 +291,31 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 
 ### Memory
 
-Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. A level's decoded textures pass through it on the way to the GPU. `NativeLoad::read` has to decode and upload one image at a time, dropping each, or the provider's memory has to grow (`scripts/studio-web.sh`, `--max-memory`).
+Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. The first 64 MiB are below the provider's `GLOBAL_BASE`. Measured natively ([document-memory.md](notes/document-memory.md)):
+
+| Document | Largest level needs | Limit |
+|---|---|---|
+| tags | 8.5 MiB sent, about twice that held | 256 MiB |
+| scenario, multiplayer | about 100 MiB in all | 256 MiB |
+| scenario, campaign | about 375 MiB in all, before Dear ImGui's heap | 512 MiB, with the map before closed first |
+| the viewport's level | not measured | set from a measurement |
+
+The provider owns the memory, so its build and `--max-memory` in `scripts/studio-web.sh` change together.
+
+A level's decoded textures pass through it on the way to the GPU. `NativeLoad::read` has to decode and upload one image at a time, dropping each, or the provider's memory has to grow (`scripts/studio-web.sh`, `--max-memory`).
 
 ## Next crates
 
 | Batch | Crates | Work |
 |---|---|---|
-| documents over packages | `content` (`Library`, `patch`), `vfs` | `content::Library`'s public `File` reaches `vfs::content_maps` (`Region`, `Served::new`), `vfs::packages`, `vfs::film_map`, `vfs::disc` and `vfs::map_override`; they change together, and what the browser game finds under `/data/maps` changes with them |
-| new maps and block-outs | `starter-map`, `starter-templates`, `forge-build`, `forge-nav`, `path-array`, `plan-gen`, `blockout-build` | none found: add them to the check |
-| imports | `structure-import`, `hud-kit`, `firefight-kit`, `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
+| imports | `hud-kit`, `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
 | the viewport's crates | `level-frame`, `scenario-edit` with `native-preview`, `game-render` | "The viewport" |
 
 ## Not verified
 
 - The step's crates have not been compiled for wasm32 with these layers; the states are read from the manifests, the lock file and the sources.
-- A document opened over an `Overlay` in a browser.
-- How long a level's pipelines take to build on the page's thread, and how much memory a level's load needs.
+- A document opened from `/maps/<name>.map` in a browser; the host tests open the tag document so.
+- How long a level's pipelines take to build on the page's thread, and how much memory a level's textures and meshes need.
 - `wgpu` 30's limits on the browsers Studio supports: `native-render` asks for more than the WebGPU defaults where the adapter offers it.
 
 ## Related

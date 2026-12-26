@@ -1337,7 +1337,7 @@ impl PlayUi {
             app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
             let waiting = app.pairing.pending.sorted().count();
             let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);

@@ -85,6 +85,35 @@ group weap 0x10
     })
 }
 
+/// The weapon as names join things: its label, a marker and a part's name
+/// each a string ID, and the kit with one of its own.
+pub(crate) fn names_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse(
+            "group scnr 0x10 align 4\ngroup itmc 0xc align 4\n  0x8 string\ngroup weap 0x10 align 4\n  0x0 string\n  0x4 string\n  0x8 block 0xc align 4\n    0x0 string\n    0x4 string\n",
+        )
+        .unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "test",
+            "\
+group itmc 0xc
+  0x8 string label
+group weap 0x10
+  0x0 string label
+  0x4 string marker
+  0x8 block parts 0xc align 4
+    0x0 string name
+    0x4 string attach_to
+    0x8 u32 value
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
+}
+
 /// [`registry`] with the weapon's `mode` left unnamed: the two bytes at
 /// `+0x6` fall in its Unnamed fields group.
 pub(crate) fn partial_registry() -> &'static Registry {

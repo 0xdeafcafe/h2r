@@ -7,7 +7,8 @@ Switch: `H2_STUDIO` (the socket path).
 
 | Namespace | Methods |
 |---|---|
-| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
+| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `units {group, query?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
+| `string_id` | `list {query, from, used, sort, offset, limit}`, `uses {name}`, `new {name}`, `rename {from, to, tag, path, preview}`, `merge {from, into, preview}`: the names that join tags |
 
 Notes on some:
 
@@ -222,28 +223,31 @@ Notes on some:
   `reserved_fields: [{path, offset, type, size, evidence}]` in layout
   order. Offsets are relative to the containing element. A code that is not a
   group is refused with `INVALID_PARAMS`.
-- **List elements.** `tag.elements {tag, path, filter?, offset?, limit?}`
-  returns a list's elements as the panel's rows show them (`1  scope`):
-  `{count, capacity, elements: [{index, title, path}], truncated}`. The
-  title is the value of the block's `title=` field, else of its first
-  named name or tag reference, else null (the row shows the index
-  alone; `fields::row::element_title`). `filter` keeps the elements whose
-  row words have every word of it, as the list's filter box does (a list
-  of more than 12 elements has one); `offset` and `limit` page the hits
-  and `truncated` says more follow. `path` that is not a list is refused
-  with `INVALID_PARAMS`.
+- **List elements.** `tag.elements {tag, path, filter?, offset?, limit?,
+  around?}` returns a list's entries as rows to read: `{count, capacity,
+  offset, elements: [{index, title, path, facts: [{field, label, text}]}],
+  truncated}`. The title is a name, string ID, reference or palette name,
+  else the element's type. `facts` is up to two things that tell the entry
+  from the others ([Lists of entries](../tag-form-actions.md#lists-of-entries)).
+  `filter` keeps the entries whose index, title and facts hold every word
+  of it; `offset` and `limit` page the hits and `truncated` says more
+  follow. `around` is an entry's index: the page holds it in the middle
+  (`limit` 50 by default, no filter). A page reads its own rows only. A
+  `path` that is not a list is refused with `INVALID_PARAMS`.
 - **The form.** The Tags tool's one-page form
   ([editor-tags.md](../editor-tags.md), "The form") has five methods of its
   own; Add, Duplicate and Delete are `tag.block.add`, `.duplicate` and
-  `.remove`. `tag.block.remove` takes a chunk in place of `index`:
-  `indices` (in any order) or the range `from` to `to`, removed as one
-  undo step, all of it or none, and answers `{count, removed}`.
+  `.remove`. `.duplicate`, `.remove` and `.move` take a chunk in place of
+  one element: `indices` (in any order) or, but for `.move`, the range
+  `from` to `to`, as one undo step, all of it or none. A removed chunk
+  answers `{count, removed}`; a copied one `{count, index}`, its copies
+  together after its last element, from `index` on.
 
   | Method | Params | Result |
   |---|---|---|
-  | `tag.block.insert` | `{tag, path, index}` | `{count, index}`: a blank element at `index`, the later ones moved up; `index` equal to the count appends |
+  | `tag.block.insert` | `{tag, path, index, count?}` | `{count, index}`: `count` blank elements (1 by default, 4096 at most) from `index` on, the later ones moved up; `index` equal to the count appends |
   | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
-  | `tag.block.move` | `{tag, path, from, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; one undo step |
+  | `tag.block.move` | `{tag, path, from, to}` or `{tag, path, indices, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; a chunk goes together in the list's order, its first to `to`; one undo step |
   | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
   | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, blocks, notes}` |
   | `tag.table` | `{tag, path, columns?, filter?, changed?, sort?, from?, count?, at?, compare?}` | `{count, capacity, matched, opens, columns, rows, head, destination, full, commands, index_fields, compare?}` |
@@ -259,13 +263,16 @@ Notes on some:
   needs Export map (`App::notice`).
 
   `tag.block.add`, `.insert`, `.duplicate`, `.clear`, `.move` and
-  `.remove` with `index` run as one list command
-  (`app::tag_structure`): one undo step, the same refusals as the
-  form's list commands. Duplicate copies the element's nested lists and data
-  as new storage; the reply's `copied` is `{lists, elements, data}`
-  when it copied any. A delete, insert or move renumbers the fields
-  whose definition note says `index into <list>`; `renumbered` lists
-  their paths when any changed.
+  `.remove` run as one list command (`app::tag_structure`): one undo
+  step, the same refusals as the form's list commands. Duplicate copies
+  an element's nested lists and data as new storage; the reply's `copied`
+  is `{lists, elements, data}` when it copied any. Every one of them, and
+  `clipboard.cut`, `.paste` and `.duplicate` of elements, renumbers the
+  fields that name an entry of the list by its number
+  ([Numbers that point at entries](../tag-form-actions.md#numbers-that-point-at-entries));
+  `renumbered` counts them when any changed. A paste answers `unchecked`,
+  the numbers in the pasted elements left as copied, when they counted
+  another tag's or list's entries.
 
   `tag.table` reads a page of the element table
   ([editor-tags.md](../editor-tags.md), "The form") without drawing
@@ -364,6 +371,19 @@ Notes on some:
   `{text, value}` when `tag.set` would add it, or `{text, refused}` with
   why it cannot (docs/apps/studio/string-ids.md). Any
   other field is refused with `INVALID_PARAMS`.
+- **Names.** `string_id.*` (`api/string_ids.rs`) is about the string IDs
+  that join tags to each other; `strings.*` is the text players read.
+  `string_id.list {query?, from?, used?, sort?, offset?, limit?}` answers
+  `{game, yours, matched, names: [{name, value, from, uses}], truncated}`.
+  `string_id.uses {name}` answers each field that holds it (`tag`, `path`,
+  the `place` in words, `read_only` with why) and `joins`, the kinds of
+  field it ties together. `string_id.new {name}` adds one.
+  `string_id.rename {from, to, tag?, path?, preview?}` and
+  `string_id.merge {from: [name], into, preview?}` change every use in one
+  undo step and answer `{changed, tags, added, uses, kept, sorted,
+  warnings, unread}`; a rename to a name the map has is `REFUSED`, and so
+  is a merge into one it lacks
+  ([string-ids.md](../string-ids.md#every-name-and-what-uses-it)).
 - **Scenario tree.** `tag.tree {"root":"scenario","depth":2}` reads the
   open scenario and returns `{root, unreachable, incomplete, truncated}`.
   The root's children are Structure (BSPs with their lightmaps), Skies,
@@ -377,6 +397,15 @@ Notes on some:
   scenario reference edits. `incomplete` marks a partial reachability
   walk and leaves `unreachable` empty. `truncated` indicates that an
   object chain hit its display walk budget.
+- **Units.** `tag.units {group, query?}` lists a kind's number fields with
+  no map open: `{path, label, unit, word, from, scale, min, max,
+  range_from, fills, step}`. `from` and `range_from` say whether the
+  definition gives it, the table of sensible ranges, or only the field's
+  name or the unit; `min`, `max` and `step` are for sliding and refuse
+  nothing. A `tag.data` row has the same as `drag`, null when it is not a
+  number. `tag.set` of an angle to the degrees a row shows keeps the
+  stored radians as they are
+  ([tag-fields.md](../tag-fields.md#units-sliders-and-drags)).
 - **Kinds.** `tag.kinds {group?}` reads the kind registry
   ([live-editors.md](../live-editors.md), "The registry";
   `app::kinds::KINDS`). It returns `{kinds, default, groups, target}`:

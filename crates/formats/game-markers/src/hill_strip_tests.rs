@@ -247,3 +247,17 @@ fn a_hills_area_is_its_ring_round_the_flags_mean() {
     assert_eq!(Area::of_hill(&p[..3]), Area::of_corners(&p[..3]));
     assert!(Area::of_hill(&p[..2]).is_none());
 }
+
+/// The glow in a strip's place is brightest at the floor, gone at the top
+/// and in the strip's colour, near the upright glow's strength.
+#[test]
+fn a_strip_without_its_shader_is_an_upright_glow() {
+    use crate::look::{BOUNDARY_STRIP, BOUNDARY_WALL};
+    for (strip_alpha, wall) in BOUNDARY_STRIP.into_iter().zip(BOUNDARY_WALL) {
+        let v = strip(&box_ring(), None, C, strip_alpha);
+        let (floor, top) = (glow_colour(&v[0]), glow_colour(&v[1]));
+        assert_eq!((floor[0], floor[1], floor[2]), (C[0], C[1], C[2]));
+        assert!((floor[3] - wall).abs() < 0.05, "{} for {wall}", floor[3]);
+        assert_eq!(top[3], 0.0);
+    }
+}

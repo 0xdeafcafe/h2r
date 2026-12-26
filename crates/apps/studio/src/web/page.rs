@@ -107,6 +107,18 @@ pub fn ask(request: Request) -> Option<Incoming> {
     sent.err().map(|e| Incoming::Failed(format!("the page's host: {}", text(e))))
 }
 
+/// Make the page's `performance.now()` and `Date.now()` the host clock
+/// (`timeline::host_clock`), which the documents time and stamp with.
+pub fn install_clock() {
+    timeline::host_clock::install(timeline::host_clock::Source {
+        monotonic_ns: || {
+            let ms = web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now());
+            (ms * 1e6) as u64
+        },
+        wall_unix_ns: || (js_sys::Date::now() * 1e6) as u64,
+    });
+}
+
 /// Show `message` over the canvas, or hide the status line (`None`).
 pub fn status(message: Option<&str>) {
     let Some(el) = web_sys::window()

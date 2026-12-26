@@ -7,7 +7,7 @@
 //!
 //! A flag of an unread type keeps its glyph. A modelled item spawner
 //! keeps its model and draws its pad underneath.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use game_markers::form::icon_scale;
 use game_markers::{Area, AreaState, Boundary, Form, Item, Kind, Mesh, Palette, Part, Place, Solid, SpawnUse, Volume};
@@ -55,9 +55,8 @@ pub struct Placed {
     pub volume: Option<usize>,
     /// The spawn zone it draws, by its place in `SpawnZones::zones`.
     pub zone: Option<usize>,
-    /// The flag only sizes a goal ([`Area::of_goal`]): it has no ring of its
-    /// own.
-    pub sizes_goal: bool,
+    /// What a flag return or a bomb goal does in Halo 2.
+    pub goal: GoalRole,
     /// Where its area came from: `corners` of a hill, the size `flags` of a
     /// goal, the `rules` of Race, the `scenario`'s spawn zone, else `default`.
     pub area_from: Option<&'static str>,
@@ -69,6 +68,19 @@ pub struct Placed {
     /// selected); the rest form stays the area's quiet outline. Empty for
     /// anything else.
     pub corners: Vec<Vec3>,
+}
+
+/// What the game makes of a flag return or a bomb goal flag
+/// (`0x00243b10`, `0x00243c00`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GoalRole {
+    /// A goal of its own, or not a goal flag at all.
+    #[default]
+    Own,
+    /// It sizes a goal's ring and has none.
+    Sizes,
+    /// No flag or bomb rule reaches it, so the game never makes its ring.
+    Unused,
 }
 
 /// The half size of the point each flag of a hill made of flags draws
@@ -174,7 +186,7 @@ impl Placed {
     /// unlike [`Placed::shown_area`] it leaves out only a flag that sizes
     /// another's.
     pub fn boundary(&self) -> Option<Boundary> {
-        if self.sizes_goal { None } else { self.marker.kind.boundary() }
+        if self.goal == GoalRole::Sizes { None } else { self.marker.kind.boundary() }
     }
 
     /// Where its boundary stands: upright at the marker, on its heading, as
@@ -446,41 +458,56 @@ pub(crate) fn soften(p: &Placed, faces: &mut [Vertex]) {
 }
 
 /// The flag returns and bomb goals of a map and the flags that size them, as
-/// Halo 2 pairs them (`0x00243c00`): a goal has identifier 0, and the flags
-/// of its type and team with identifier 1 stand on its rim. Identifier 2
-/// sizes a team's second goal, whose own flag is not read, so those are
-/// known only as size flags. The bomb types some size flags are limited to
-/// (`+0x16`) are the variant's and are not applied.
+/// Halo 2 pairs them. For each team `0x00243b10` takes the first eight flags
+/// of the goal's type and team with identifier 0 and keeps, in block order,
+/// the first two the rule being played admits: the team's goal and its
+/// second goal (`0x002401b3`, `0x002401c9`). `0x00243c00` sizes the first by
+/// the flags with identifier 1 and the second by those with identifier 2,
+/// the rule admitting each. The rule is the variant's, so a flag takes its
+/// part in the first rule that uses it.
 #[derive(Default)]
 struct Goals {
     /// Each goal's size flags' positions, in block order.
     flags: BTreeMap<usize, Vec<Vec3>>,
-    sizing: BTreeSet<usize>,
+    roles: BTreeMap<usize, GoalRole>,
 }
+
+/// The flag and bomb rules of a variant (`+0x240`): several, one, a neutral
+/// one. Rule `n` uses the flags with bit `n` of [`Gameplay::rules`].
+const GOAL_RULES: u16 = 3;
 
 impl Goals {
     fn of(markers: &[Marker], data: &[Gameplay], unshaped: impl Fn(&Marker) -> bool) -> Self {
         let mut out = Self::default();
-        let key = |i: usize| {
-            let d = data[i];
-            let goal = matches!(d.flag_type, Some(1 | 3));
-            (markers[i].block == BlockKind::NetgameFlags && goal && unshaped(&markers[i]))
-                .then_some((d.flag_type, d.team))
-        };
         let mut groups = BTreeMap::<(Option<i64>, Option<i64>), Vec<usize>>::new();
-        for i in 0..markers.len() {
-            if let Some(k) = key(i) {
-                groups.entry(k).or_default().push(i);
+        for (i, (m, d)) in markers.iter().zip(data).enumerate() {
+            if m.block == BlockKind::NetgameFlags && matches!(d.flag_type, Some(1 | 3)) && unshaped(m) {
+                groups.entry((d.flag_type, d.team)).or_default().push(i);
+                out.roles.insert(i, GoalRole::Unused);
             }
         }
         for group in groups.values() {
-            let named = |n: i64| group.iter().copied().filter(move |&i| data[i].identifier == Some(n));
-            let Some(goal) = named(0).next() else { continue };
-            let flags: Vec<Vec3> = named(1).map(|i| markers[i].position).collect();
-            if !flags.is_empty() {
-                out.flags.insert(goal, flags);
+            for rule in 0..GOAL_RULES {
+                let admitted = |identifier: i64| -> Vec<usize> {
+                    group
+                        .iter()
+                        .copied()
+                        .filter(|&i| data[i].identifier == Some(identifier))
+                        .take(game_markers::area::MAX_GOAL_FLAGS)
+                        .filter(|&i| data[i].rules.is_none_or(|bits| bits & (1 << rule) != 0))
+                        .collect()
+                };
+                for (goal, identifier) in admitted(0).into_iter().zip([1, 2]) {
+                    out.roles.insert(goal, GoalRole::Own);
+                    let sizes = admitted(identifier);
+                    out.roles.extend(sizes.iter().map(|&i| (i, GoalRole::Sizes)));
+                    if !sizes.is_empty() {
+                        out.flags
+                            .entry(goal)
+                            .or_insert_with(|| sizes.iter().map(|&i| markers[i].position).collect());
+                    }
+                }
             }
-            out.sizing.extend(named(1).chain(named(2)));
         }
         out
     }
@@ -490,8 +517,8 @@ impl Goals {
         self.flags.get(&i).map_or(&[], Vec::as_slice)
     }
 
-    fn sizes(&self, i: usize) -> bool {
-        self.sizing.contains(&i)
+    fn role(&self, i: usize) -> GoalRole {
+        self.roles.get(&i).copied().unwrap_or_default()
     }
 }
 
@@ -512,7 +539,7 @@ pub fn placed_zones(zones: &[SpawnZone]) -> Vec<Placed> {
                 members: Vec::new(),
                 volume: None,
                 zone: Some(i),
-                sizes_goal: false,
+                goal: GoalRole::Own,
                 area_from: Some("scenario"),
                 label: z.name.clone(),
                 number: None,
@@ -583,7 +610,7 @@ pub fn placed_with(
                 members: vec![(m.block, m.index)],
                 volume: None,
                 zone: None,
-                sizes_goal: false,
+                goal: GoalRole::Own,
                 area_from: None,
                 label: d.label(),
                 number: None,
@@ -598,7 +625,7 @@ pub fn placed_with(
                 members: vec![(m.block, m.index)],
                 volume: None,
                 zone: None,
-                sizes_goal: false,
+                goal: GoalRole::Own,
                 area_from: None,
                 label: d.label(),
                 number: None,
@@ -620,7 +647,7 @@ pub fn placed_with(
                         members: vec![(m.block, m.index)],
                         volume: None,
                         zone: None,
-                        sizes_goal: false,
+                        goal: GoalRole::Own,
                         area_from: None,
                         label: d.label(),
                         number: d.identifier,
@@ -649,7 +676,7 @@ pub fn placed_with(
                                 .collect(),
                             volume: None,
                             zone: None,
-                            sizes_goal: false,
+                            goal: GoalRole::Own,
                             area_from: Some("corners"),
                             label: d.label(),
                             number: d.identifier,
@@ -685,7 +712,7 @@ pub fn placed_with(
                     members: vec![(m.block, m.index)],
                     volume: None,
                     zone: None,
-                    sizes_goal: goals.sizes(i),
+                    goal: goals.role(i),
                     area_from,
                     label: d.label(),
                     number: if lap { d.team } else { d.identifier },
@@ -725,7 +752,7 @@ pub fn placed_with(
                     members: Vec::new(),
                     volume: Some(i),
                     zone: None,
-                    sizes_goal: false,
+                    goal: GoalRole::Own,
                     area_from: None,
                     label: Some(volumes.label(i)),
                     number: None,
@@ -1119,14 +1146,55 @@ mod tests {
         assert_eq!(area.shape, game_markers::Shape::Radius(3.0));
         assert!((area.above - 1.4).abs() < 1e-6);
         assert!((out[0].boundary().unwrap().radius() - 3.0).abs() < 1e-4);
-        for size in &out[1..4] {
-            assert!(size.sizes_goal && size.boundary().is_none(), "{}", size.id);
+        for size in &out[1..3] {
+            assert!(size.goal == GoalRole::Sizes && size.boundary().is_none(), "{}", size.id);
         }
+        // Identifier 2 sizes a second goal, and team 0 has none.
+        assert_eq!(out[3].goal, GoalRole::Unused);
         // Team 1's goal has no size flag: the plate, still a ring in play.
         assert_eq!(out[4].area_from, Some("default"));
         assert!(out[4].shown_area().is_none() && out[4].boundary().is_some());
         // A lone return with identifier 1 sizes nothing.
-        assert!(!out[5].sizes_goal && out[5].boundary().is_some());
+        assert!(out[5].goal == GoalRole::Unused && out[5].boundary().is_some());
+    }
+
+    /// A team's second goal is its second flag with identifier 0, sized by
+    /// identifier 2; a third is never used, nor a flag no rule names.
+    #[test]
+    fn a_teams_second_goal_is_its_second_flag_and_takes_identifier_two() {
+        let at = [[0.0; 3], [20.0, 0.0, 0.0], [40.0, 0.0, 0.0], [3.0, 0.0, 0.0], [20.0, 5.0, 0.0]];
+        let out = flags(&at, &[(3, 0, 0), (3, 0, 0), (3, 0, 0), (3, 0, 1), (3, 0, 2)]);
+        let radius = |p: &Placed| p.boundary().map(|b| b.radius());
+        assert!((radius(&out[0]).unwrap() - 3.0).abs() < 1e-4);
+        assert!((radius(&out[1]).unwrap() - 5.0).abs() < 1e-4);
+        use GoalRole::{Own, Sizes, Unused};
+        assert_eq!(out.iter().map(|p| p.goal).collect::<Vec<_>>(), [Own, Own, Unused, Sizes, Sizes]);
+    }
+
+    /// Each rule picks its own goals: a goal for a neutral bomb is not the
+    /// second goal of the goals for several.
+    #[test]
+    fn a_goal_counts_only_in_the_rules_its_bits_name() {
+        let at = [[0.0; 3], [20.0, 0.0, 0.0], [40.0, 0.0, 0.0], [24.0, 0.0, 0.0]];
+        let markers: Vec<_> = at.iter().enumerate().map(|(i, p)| flag(i, *p)).collect();
+        let (bits, ids) = ([1, 4, 0, 4], [0, 0, 0, 1]);
+        let out = placed(
+            &markers,
+            |m| Gameplay {
+                flag_type: Some(3),
+                team: Some(0),
+                identifier: Some(ids[m.index]),
+                rules: Some(bits[m.index]),
+                ..Gameplay::default()
+            },
+            |_| Item::Weapon,
+            |_| false,
+            None,
+        );
+        use GoalRole::{Own, Sizes, Unused};
+        assert_eq!(out.iter().map(|p| p.goal).collect::<Vec<_>>(), [Own, Own, Unused, Sizes]);
+        assert!((out[0].boundary().unwrap().radius() - 0.5).abs() < 1e-4, "no size flag for several bombs");
+        assert!((out[1].boundary().unwrap().radius() - 4.0).abs() < 1e-4);
     }
 
     /// A race checkpoint is the rules' ball, numbered by its team field and

@@ -1,0 +1,141 @@
+# The structures the pack is built from (docs/apps/studio/structure-pack.md).
+#
+# Our own words and numbers only: no geometry, pictures or text of the game.
+# `h2 structures find` proposes rows; a person names and keeps them here.
+format = 1
+
+[[level]]
+name = "ascension"
+title = "Ascension"
+style = "forerunner"
+
+[[level]]
+name = "beavercreek"
+title = "Beaver Creek"
+style = "forerunner"
+
+[[level]]
+name = "burial_mounds"
+title = "Burial Mounds"
+style = "covenant"
+
+[[level]]
+name = "coagulation"
+title = "Coagulation"
+style = "forerunner"
+ground = ["slide"]
+
+[[level]]
+name = "colossus"
+title = "Colossus"
+style = "forerunner"
+
+[[level]]
+name = "cyclotron"
+title = "Ivory Tower"
+style = "human"
+
+[[level]]
+name = "foundation"
+title = "Foundation"
+style = "human"
+
+[[level]]
+name = "headlong"
+title = "Headlong"
+style = "human"
+
+[[level]]
+name = "lockout"
+title = "Lockout"
+style = "forerunner"
+
+[[level]]
+name = "midship"
+title = "Midship"
+style = "covenant"
+
+[[level]]
+name = "waterworks"
+title = "Waterworks"
+style = "forerunner"
+
+[[level]]
+name = "zanzibar"
+title = "Zanzibar"
+style = "human"
+
+[[level]]
+name = "00a_introduction"
+title = "The Heretic"
+style = "covenant"
+
+[[level]]
+name = "01a_tutorial"
+title = "The Armory"
+style = "human"
+
+[[level]]
+name = "01b_spacestation"
+title = "Cairo Station"
+style = "human"
+
+[[level]]
+name = "03a_oldmombasa"
+title = "Outskirts"
+style = "human"
+
+[[level]]
+name = "03b_newmombasa"
+title = "Metropolis"
+style = "human"
+
+[[level]]
+name = "04a_gasgiant"
+title = "The Arbiter"
+style = "forerunner"
+
+[[level]]
+name = "04b_floodlab"
+title = "The Oracle"
+style = "forerunner"
+
+[[level]]
+name = "05a_deltaapproach"
+title = "Delta Halo"
+style = "forerunner"
+
+[[level]]
+name = "05b_deltatowers"
+title = "Regret"
+style = "forerunner"
+
+[[level]]
+name = "06a_sentinelwalls"
+title = "Sacred Icon"
+style = "forerunner"
+
+[[level]]
+name = "06b_floodzone"
+title = "Quarantine Zone"
+style = "forerunner"
+
+[[level]]
+name = "07a_highcharity"
+title = "Gravemind"
+style = "covenant"
+
+[[level]]
+name = "07b_forerunnership"
+title = "High Charity"
+style = "covenant"
+
+[[level]]
+name = "08a_deltacliffs"
+title = "Uprising"
+style = "forerunner"
+
+[[level]]
+name = "08b_deltacontrol"
+title = "The Great Journey"
+style = "forerunner"

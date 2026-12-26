@@ -421,7 +421,7 @@ impl Chip<'_> {
 /// The soft fill of a kind's ink: the tile's and the kind chip's.
 fn soft(ink: [f32; 4]) -> [f32; 4] {
     let t = 0.2;
-    let [r, g, b, _] = theme::FRONT_PANE;
+    let [r, g, b, _] = theme::PANE;
     [r + (ink[0] - r) * t, g + (ink[1] - g) * t, b + (ink[2] - b) * t, 1.0]
 }
 
@@ -549,7 +549,7 @@ impl Studio {
         let tile = [sx + EDGE, sy + TILE_TOP];
         {
             let dl = theme::paint();
-            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::FRONT_PANE).rounding(theme::PANE_R).filled(true).build();
+            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::PANE).rounding(theme::PANE_R).filled(true).build();
             dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(theme::CONTAINER_R).filled(true).build();
         }
         {

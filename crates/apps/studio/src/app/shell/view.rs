@@ -101,10 +101,12 @@ pub enum LinkPage {
     NewPicture,
     /// Generate lightmaps: the bake queue's setup and progress (`tool:generate-lightmaps`).
     GenerateLightmaps,
+    /// The component kit, every part in every state (`tool:kit`).
+    Kit,
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 23] = [
+    pub const ALL: [LinkPage; 24] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -128,6 +130,7 @@ impl LinkPage {
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
+        LinkPage::Kit,
     ];
 
     /// The page a link to `address` opens, if it opens one. A face of the
@@ -160,6 +163,7 @@ impl LinkPage {
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
+            ("tool", "kit") => LinkPage::Kit,
             (k, _) if crate::app::films::is_kind(k) => LinkPage::Films,
             _ => return None,
         })
@@ -191,6 +195,7 @@ impl LinkPage {
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
+            LinkPage::Kit => "kit",
         }
     }
 
@@ -229,6 +234,7 @@ impl LinkPage {
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",
+            LinkPage::Kit => "Component kit",
         }
     }
 
@@ -256,7 +262,8 @@ impl LinkPage {
             | LinkPage::Clouds
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
-            | LinkPage::GenerateLightmaps => Body::Page(self),
+            | LinkPage::GenerateLightmaps
+            | LinkPage::Kit => Body::Page(self),
             LinkPage::Vr
             | LinkPage::Films
             | LinkPage::Packages
@@ -294,6 +301,7 @@ impl LinkPage {
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
+            LinkPage::Kit => other("tool", "kit"),
         }
     }
 }
@@ -333,6 +341,7 @@ impl Body {
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
+            Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",

@@ -30,7 +30,7 @@ stop at its first file open or clock read.
 
 | Host call | On wasm32-unknown-unknown | Seen in |
 |---|---|---|
-| `std::fs`, `std::net` | compile; every call returns `Unsupported` | `tags`, `content`, `assets`, `sim-collision`, `mem-watch` |
+| `std::fs`, `std::net` | compile; every call returns `Unsupported` | `assets`, `sim-collision`, `mem-watch` |
 | `std::process::id` | compiles; panics | `content`, `sim-collision` |
 | `std::env::var` | compiles; always unset | `native-render` (`RenderOptions::from_env`: unset is the defaults), `host-dirs`; `gfx` takes `GfxOptions` from the caller |
 | `thread::spawn`, `thread::sleep`, `Condvar::wait` | compile; panic (`thread::Builder::spawn` answers an error) | `audio::mix_thread`, `native_render::frame_owner`, `frame_scene::mailbox` |
@@ -90,7 +90,7 @@ Per crate. "Build" is what stops `cargo check --target wasm32-unknown-unknown`;
 | `sim-script` | none found: `hs` pulls `map`, `xbe`, `iced-x86` (pure Rust), `serde_json` | none | wave 2 |
 | `sim-collision` | `memmap2` builds its stub off unix and Windows (**S**: the check shows it) | `store.rs` maps and writes a cache file under `host-dirs` | a cache that lives in memory on wasm32, or in OPFS through the page |
 | `map`, `xbe`, `xiso` | none: `h2-web` builds them | `Map::open` opens a path through `hostfs` | callers with a stream use `from_reader`, as `h2-web`'s `PageFile` does |
-| `tags`, `content` | none found; `tags/build.rs` runs on the build host; `flate2` uses `miniz_oxide`, pure Rust | `content::Library` and its patches read `std::fs`; the rest goes through `hostfs`, and temporary names through `hostfs::tmp_id` | `Library` over `hostfs` with `vfs` ([studio-crates.md](../studio-web/studio-crates.md#next-crates)). The boot load's reads (`StructureRender`, `Lightmap`, `DecodedTag`) already take a `Map` over any `Read + Seek` |
+| `tags`, `content` | none found; `tags/build.rs` runs on the build host; `flate2` uses `miniz_oxide`, pure Rust | files go through `hostfs`, and temporary names through `timeline::process_id` | none. The boot load's reads (`StructureRender`, `Lightmap`, `DecodedTag`) already take a `Map` over any `Read + Seek` |
 | `h1-import`, `h1-store`, `h1-map`, `h1-convert`, `h1-campaign`, `level-store`, `weapon-glyph` | none found in their sources; `h1-campaign` pulls `engine`; **U**: the check has not run | none: their reads and writes go through `hostfs`; the clock through `timeline::host_clock`; `h1_import::workers` runs in order on `wasm32`. Left: `h1-objects`, `h1-assets`, `h1-convert` have `std::fs`/`std::env` only under `cfg(test)` | the browser import of Halo 1 ([web-content.md](web-content.md), "Halo 1") |
 | `assets` | none found (`gfx` without `gpu`, `tags`, `map`, `png`) | `resource.rs` opens a `Region` by path through `hostfs` | `ReaderSource` (`ResourceFiles::set_reader`): a selector read from a region of a `Read + Seek` stream, which `h2-web`'s boot load feeds from the worker's `read_at`. In the check |
 | `font` | none | none outside tests: `Font::parse` takes bytes | in the check; the boot load reads each font file whole |

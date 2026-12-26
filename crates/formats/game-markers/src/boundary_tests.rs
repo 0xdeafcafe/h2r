@@ -53,7 +53,6 @@ fn a_boundary_keeps_its_retail_height_and_tiles_by_it() {
         let z = |pick: fn(f32, f32) -> f32, start| strip.iter().map(|v| v.position[2]).fold(start, pick);
         assert_eq!(z(f32::min, f32::INFINITY), 2.0);
         assert!(close(z(f32::max, 0.0), 2.0 + height), "{}", kind.name());
-        assert!(strip.iter().all(|v| v.colour == [C[0], C[1], C[2], 1.0]));
         let turns = -strip.iter().map(|v| v.uv[0]).fold(0.0, f32::min);
         let round = Ring::of(&area, &floor()).unwrap().perimeter;
         assert!((turns - hill_strip::tiles_of(round, height) as f32).abs() < 0.01, "{turns}");
@@ -67,8 +66,25 @@ fn a_boundary_brightens_from_rest_to_active() {
     let levels = AreaState::ALL.map(intensity);
     assert!(levels[0] >= 0.7 && levels[3] == 1.0);
     assert!(levels.windows(2).all(|w| w[0] <= w[1]));
-    let strip = Kind::Hill(Area::default()).boundary().unwrap().strip(&floor(), C, AreaState::Rest);
-    assert!(strip.iter().all(|v| v.colour[3] == levels[0]));
+    let strip = Kind::Territory(Area::default()).boundary().unwrap().strip(&floor(), C, AreaState::Rest);
+    assert!(strip.iter().all(|v| v.colour == [C[0], C[1], C[2], levels[0]]));
+}
+
+/// Where Halo 2 draws the boundary itself, the strip and its light keep the
+/// game's colour and strength in every state: a goal white, a hill nobody
+/// holds grey. The edge on the ground says whose it is.
+#[test]
+fn the_games_own_strips_keep_its_colours() {
+    let area = Area::radius(3.0);
+    for (kind, own) in [(Kind::BombGoal(area.clone()), [1.0; 3]), (Kind::Hill(area.clone()), [0.5; 3])] {
+        let b = kind.boundary().unwrap();
+        for state in AreaState::ALL {
+            assert!(b.strip(&floor(), C, state).iter().all(|v| v.colour == [own[0], own[1], own[2], 1.0]));
+            assert!(b.glow(C, state).tris.iter().chain(&b.wall(C, state).tris).all(|t| t.colours[0][..3] == own));
+            assert!(b.edge(C, state).lines.iter().all(|l| l.colour[..3] == C));
+        }
+    }
+    assert_eq!(Kind::FlagReturn(area).boundary().unwrap().paint(C), C);
 }
 
 /// The glow lies on the ground both sides of the outline, brightest at it

@@ -70,7 +70,7 @@ pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()
         let _pane = ui.push_style_var(StyleVar::ChildRounding(theme::PANE_R));
         let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, theme::GAP]));
         crate::theme::scroll_region(ui, id, [inner[0], body_h], dear_imgui_rs::WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the dock's body, which scrolls", || {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             let _wells = ui.push_style_var(StyleVar::ChildRounding(theme::CONTROL_R));
             body();
             let overflows = ui.scroll_max_y() > 1.0;
@@ -130,7 +130,7 @@ pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option
         let _pane = ui.push_style_var(StyleVar::ChildRounding(theme::PANE_R));
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         crate::theme::scroll_region(ui, id, [theme::RAIL_W - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
-                let _face = theme::panel_face(ui, false);
+                let _face = theme::panel_face(ui);
                 let left = ((theme::RAIL_W - 1.0 - theme::RAIL_ICON) * 0.5).round();
                 for (i, item) in items.iter().enumerate() {
                     ui.set_cursor_pos([left, theme::RAIL_INSET + i as f32 * theme::RAIL_STEP]);
@@ -178,7 +178,7 @@ pub fn corner_at(ui: &Ui, id: &str, host: [f32; 4], anchor: Anchor, offset: [f32
         },
         |_, _| {
             if size[0] > 0.0 && size[1] > 0.0 {
-                theme::panel_rect([x, y], size, true);
+                theme::panel_rect([x, y], size);
             }
         },
     );

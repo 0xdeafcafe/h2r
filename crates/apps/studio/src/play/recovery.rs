@@ -98,6 +98,8 @@ pub struct Starting {
     /// A reload Studio asked for, not a first start: what the edit changed
     /// that the game takes only at a load (`Play::reload_why`).
     pub reload: Option<String>,
+    /// Why the game before this one ended, when it ended on its own.
+    pub after: Option<String>,
 }
 
 /// The game that ended and was not started again.
@@ -111,7 +113,7 @@ pub struct Crashed {
     pub report: Option<CrashReport>,
     pub restarts: u32,
     /// The restarts on its own are spent ([`exit::MAX_RESTARTS`]), or the
-    /// game was playing and is never restarted on its own.
+    /// start was for Play and never reached its level.
     pub gave_up: bool,
 }
 
@@ -161,7 +163,9 @@ pub struct Inputs<'a> {
     pub level: Option<&'a str>,
     pub exited: Option<&'a Exited>,
     pub restarts: u32,
-    /// How long until the game at rest is started again after an exit.
+    /// No later game has shown its picture since that exit.
+    pub follows_exit: bool,
+    /// How long until the game is started again after an exit.
     pub restart_in: Option<Duration>,
     pub start_failure: Option<&'a str>,
     pub link: LinkPhase,
@@ -258,6 +262,7 @@ pub fn state(i: &Inputs<'_>) -> Recovery {
             slow: (elapsed >= SLOW).then(|| step.waiting_on(i.load.as_deref())),
             load: i.load.clone(),
             reload: i.reloading.map(|(what, _)| what.to_owned()),
+            after: i.exited.filter(|_| i.follows_exit).map(|e| e.why.clone()),
         });
     }
     Recovery::None
@@ -306,7 +311,7 @@ impl Recovery {
         match self {
             Recovery::None | Recovery::Stopped => None,
             Recovery::Starting(Starting { reload: Some(what), .. }) => Some(format!("reloading because you changed {what}")),
-            Recovery::Starting(s) => s.slow.as_ref().map(|w| format!("waiting for {w}")),
+            Recovery::Starting(s) => s.slow.as_ref().map(|w| format!("waiting for {w}")).or_else(|| s.after.clone()),
             Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Waiting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why }
             | Recovery::LoadFailed { why } | Recovery::Retrying { why, .. } => Some(why.clone()),
             Recovery::Crashed(c) => Some(c.why.clone()),
@@ -329,6 +334,7 @@ impl Recovery {
                 "slow": s.slow,
                 "load": s.load,
                 "reload": s.reload,
+                "after": s.after,
             }),
             Recovery::Restarting { why, restarts, max, backoff, due_in } => json!({
                 "why": why,
@@ -595,6 +601,22 @@ mod tests {
         assert_eq!(v["steps"][2]["state"], "done");
         assert_eq!(v["steps"][3]["state"], "active");
         assert_eq!(v["elapsed_ms"], 8000);
+    }
+
+    /// The start after an exit says why the last game ended until this one
+    /// shows its picture.
+    #[test]
+    fn the_start_after_an_exit_keeps_its_reason() {
+        let e = exited();
+        let mut i = Inputs { exited: Some(&e), follows_exit: true, restarts: 1, child: true, link: LinkPhase::Connecting, ..Default::default() };
+        assert_eq!(state(&i).name(), "starting");
+        assert_eq!(state(&i).reason(), Some(e.why.clone()));
+        assert_eq!(state(&i).json()["after"], e.why.as_str());
+        (i.paired, i.shown, i.link) = (true, true, LinkPhase::Connected);
+        assert_eq!(state(&i), Recovery::None);
+        // A reload hours later is no start after that exit.
+        (i.shown, i.follows_exit) = (false, false);
+        assert_eq!(state(&i).json()["after"], Value::Null);
     }
 
     #[test]
