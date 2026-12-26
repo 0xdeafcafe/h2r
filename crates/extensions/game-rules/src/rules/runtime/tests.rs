@@ -12,7 +12,7 @@ use guest_layout::view::fake;
 use guest_layout::view::players::Player;
 use variants::ext::{LEN, Script};
 
-use super::publish::{music_due, walls_due};
+use super::publish::{music_due, parting_cues, walls_due};
 use super::*;
 use crate::rules::feature::Shared;
 

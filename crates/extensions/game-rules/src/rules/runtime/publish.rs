@@ -70,6 +70,35 @@ pub fn music_due(last: Option<(Option<u16>, u32)>, music: Option<u16>, tick: u32
     }
 }
 
+/// The cues that take a script's shows off the clients when it goes, for the
+/// kinds it sent any of, and each of the pickers `picks` it last offered.
+pub fn parting_cues(
+    walls: bool,
+    markers: bool,
+    music: bool,
+    picks: &[::rules::vm::PickOffer],
+) -> Vec<::rules::show::Cue> {
+    use ::rules::show::{Cue, marker_cues};
+    let mut out = Vec::new();
+    if walls {
+        out.push(Cue::Walls(Vec::new()));
+    }
+    if markers {
+        out.extend(marker_cues(&[]));
+    }
+    if music {
+        out.push(Cue::Music(None));
+    }
+    out.extend(picks.iter().map(|old| {
+        Cue::Pick(::rules::vm::PickOffer {
+            slot: old.slot,
+            title: old.title,
+            rows: Vec::new(),
+        })
+    }));
+    out
+}
+
 impl Runtime {
     /// Offers the running script's show state to the actor channel's
     /// `Show` record (`crate::rules::world::show::offer_state`), from the
@@ -152,11 +181,16 @@ impl Runtime {
         }
     }
 
-    /// Before the running script goes: the clients hear of the silence,
-    /// which no later tick would send.
-    pub fn silence_viewers(&mut self) {
-        if let (Some((Some(_), _)), Status::Running(r)) = (self.music_cue.take(), &self.status) {
-            crate::rules::world::show::push(r.vm.ext().tick, ::rules::show::Cue::Music(None));
+    /// Before the running script goes: the clients hear that its walls,
+    /// markers, music and pickers went, which no later tick would send.
+    pub fn clear_viewers(&mut self) {
+        let walls = self.wall_cue.take().is_some();
+        let markers = self.marker_cue.take().is_some();
+        let music = self.music_cue.take().is_some();
+        let picks = self.pick_cue.take().map_or(Vec::new(), |(offers, _)| offers);
+        let Status::Running(r) = &self.status else { return };
+        for cue in parting_cues(walls, markers, music, &picks) {
+            crate::rules::world::show::push(r.vm.ext().tick, cue);
         }
     }
 

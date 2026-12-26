@@ -1489,9 +1489,11 @@ impl Runtime {
         logging::info!(target: "rules", "stopped: {why}");
         self.store.remove();
         ::bots::objective::script::clear(None);
-        self.silence_viewers();
+        self.clear_viewers();
         self.status = Status::Refused { hash, why };
         self.show_cue.forget();
+        self.publish_walls();
+        self.publish_markers();
     }
 
     /// Before the game tick: the VM's tick begins and its queued calls join
@@ -1921,11 +1923,8 @@ impl Runtime {
         self.store.remove();
         // The script's bot goals end with it (`bots::objective::script`).
         ::bots::objective::script::clear(None);
-        self.silence_viewers();
+        self.clear_viewers();
         self.status = Status::Idle("the game ended");
-        self.wall_cue = None;
-        self.marker_cue = None;
-        self.pick_cue = None;
         self.show_cue.forget();
         self.publish_walls();
         self.publish_markers();

@@ -790,6 +790,46 @@ fn a_shown_marker_is_the_flags_play_form_on_the_host_and_a_client() {
     assert!(walls::client_markers(&m, &over_the_wire(&shown)).is_empty());
 }
 
+/// A script that stops in the middle of a game (a full restore clears its
+/// record) takes its markers off the host's window, and its last cues take
+/// everything it sent off the clients.
+#[test]
+fn a_stopped_script_takes_its_shows_off_the_host_and_the_clients() {
+    use ::rules::show::{Cue, MARKER_PARTS};
+    use ::rules::vm::PickOffer;
+    let ir = ::rules::compile(PLATES).unwrap();
+    let flags = [([4.0, 5.0, 0.0], engine::objectives::kind::CTF_RETURN, 0)];
+    let (mut m, s, _) = world(&ir, &flags, [[0.2, 0.0, 0.5], [10.0, 0.0, 0.0]]);
+    s.lock().start(&m, false);
+    m.put_u32(GAME_TIME + 8, TICK + 1);
+    s.lock().pre_tick(&m);
+    s.lock().finish(TICK + 1, Some(true), Vec::new());
+    s.lock().post_tick(&m, &[]);
+    assert!(s.lock().marked, "the window has the marker");
+    assert!(s.lock().marker_cue.is_some(), "the clients have it");
+    s.lock().store.remove();
+    tick(&s, &mut m, 2);
+    let r = s.lock();
+    assert!(r.state().refused.unwrap().contains("RULES record was cleared"));
+    assert!(!r.marked, "the window was handed an empty list");
+    assert!(r.marker_cue.is_none(), "the clients were told");
+    drop(r);
+
+    assert!(parting_cues(false, false, false, &[]).is_empty(), "nothing sent is nothing to say");
+    let offer = PickOffer { slot: 1, title: 2, rows: vec![3] };
+    let cues = parting_cues(true, true, true, &[offer]);
+    assert_eq!(cues.len(), 3 + MARKER_PARTS);
+    for cue in cues {
+        let empty = match &cue {
+            Cue::Walls(shown) | Cue::Markers { shown, .. } => shown.is_empty(),
+            Cue::Music(music) => music.is_none(),
+            Cue::Pick(offer) => offer.slot == 1 && offer.rows.is_empty(),
+            _ => false,
+        };
+        assert!(empty, "{cue:?}");
+    }
+}
+
 #[test]
 fn the_authority_sends_the_walls_when_they_change_and_repeats_them() {
     let shown = vec![(::rules::show::ZONE_BASE | 1, Some(0))];

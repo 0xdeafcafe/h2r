@@ -148,6 +148,9 @@ engine does not replicate, is one of two things:
   The pickers' offer cue (`rules::show::Cue::Pick`, kind 4) holds each
   picker's offer the same way, for the players a client would ask
   ([Pickers](#pickers)).
+  A script that goes, at the game's end or because it stopped in the middle
+  of one, sends each of these cues it had sent once more, empty
+  (`Runtime::clear_viewers`), so no client keeps drawing or playing for it.
 
 An audience is a 16-bit mask of player slots. A text is an index into
 the blob's string table and a sound an index into its tag table, so a
