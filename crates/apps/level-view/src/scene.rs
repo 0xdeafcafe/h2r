@@ -158,7 +158,8 @@ impl SceneLayer for Sky {
     }
 }
 
-/// The placed objects with their lights, casting into the sun's shadows.
+/// The placed objects with their lights, casting into the sun's shadows:
+/// their depth layer, main layer, emblems and glass.
 pub struct Lit {
     objects: HostObjects,
     /// Each object tag's definition (a collection's first entry), or none
@@ -299,7 +300,7 @@ impl SceneLayer for Lit {
         _: &RenderCamera,
     ) -> Vec<(Slot, FrameOp)> {
         let time = Some(self.started.elapsed().as_secs_f64());
-        let drawn = self.objects.stage(
+        let drawn = self.objects.stage_sorted(
             scene,
             &self.placements,
             self.defaults,

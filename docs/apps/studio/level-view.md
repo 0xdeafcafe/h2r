@@ -99,6 +99,7 @@ game (`Seams::ALONE`).
 |---|---|---|
 | From | the scenario's first `sky ` tag | the open document's placements (`level.place`), else the map's |
 | Drawn in | every look | the Game look; the debug views have the model pass's |
+| Layers | its transparent layer | depth, main, emblems and glass (`HostObjects::stage_sorted`) |
 | Light | its own materials | the lightmap of the floor under each, else the sky's sun (`host::floor_light`, which Studio's viewport uses too) |
 | Moves | with the camera, as the game's | with an edit, at once: its light is looked up where it stands |
 
@@ -221,7 +222,7 @@ picture; they follow in the first copy.
 | Missing at rest | Cause | What closes it |
 |---|---|---|
 | Halo 3 parts of a sky model, and the texture packs of Halo 3 objects | the family's sky stage and the player's data folder are the game's | the family's stage in `level-objects`, the folder in `level.open` |
-| The objects' glass, emblems and depth layer | the process draws their main layer (`HostObjects::stage`) | `HostObjects::stage_sorted` |
+| A player's emblem on an object | the profile is the game's: the emblem's layer draws with no emblem names answered | a profile in `level.open` |
 | Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | functions at rest values |
 | Animated objects | poses come from the simulation's animation graphs | the idle animation's first frame, or its clock, without a simulation |
 | Cloth | its points are simulated | the rest shape from the model |
