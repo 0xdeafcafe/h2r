@@ -19,11 +19,13 @@ use content_kit::stage::map::{
     keys_free_with, lost_block,
 };
 use tags::repo::{Body, TagKey, TagSource};
+use structure_pack::Placements;
 use tag_repo_build::{MapSource, SharedFiles};
 use tags::schema::Schema;
 
 use crate::ai;
 use crate::coverage::Census;
+use crate::placed::{self, load_placed};
 use crate::template::{Kind, Mode, Template, map_name};
 use crate::{Error, Result};
 
@@ -881,6 +883,8 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         }
     }
     crate::sky::keep(&sources, built.worn.as_ref()).map_err(io)?;
+    // Nor are the structures that stood in it ([`write_again`] keeps them).
+    remove_if_there(&sources.join(structure_pack::placed::FILE)).map_err(io)?;
     Ok(Written {
         name: req.name.clone(),
         kind: req.kind,
@@ -893,6 +897,50 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
 
 /// The note [`restructure`] adds to `report.json`.
 pub const RESTRUCTURED: &str = "structure replaced; the scenario kept";
+
+/// What a rebuild changes of a map ([`rebuild`]).
+#[derive(Default)]
+struct Change<'a> {
+    /// A new mesh in place of the structure the package keeps.
+    mesh: Option<&'a Mesh>,
+    /// The structures of the pack that stand in it from here on.
+    placed: Option<&'a Placements>,
+}
+
+/// Stands exactly the structures of `placed` in package `name`, a map
+/// [`write`] made (docs/apps/studio/structure-pack.md, "In a level"): its
+/// own mesh or brushes and the structures, read from the player's pack, are
+/// built as one structure BSP, and the scenario stays but for what the
+/// structures bring. The package keeps which and where, never the geometry,
+/// and the built map has the mark of what comes from the player's disc.
+pub fn place_structures(
+    data_root: &Path,
+    name: &str,
+    placed: &Placements,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+) -> Result<Written> {
+    rebuild(data_root, name, Change { placed: Some(placed), ..Change::default() }, disc)
+}
+
+/// [`write`] over the package `built` was built from, with the structures that
+/// stand in it. Nothing is written when the pack does not have them. They are
+/// the package's before they are built, so a build that fails loses none of
+/// them and the next one stands them.
+pub fn write_again(
+    built: &Built,
+    data_root: &Path,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+) -> Result<Written> {
+    let name = &built.request.name;
+    let placed = load_placed(&content::store::maps_dir(data_root).join(name), name)?;
+    placed::in_the_pack(data_root, &placed)?;
+    let written = write(built, data_root, true)?;
+    if placed.placed.is_empty() {
+        return Ok(written);
+    }
+    placed::keep_placed(&written.dir, name, &placed)?;
+    rebuild(data_root, name, Change::default(), disc)
+}
 
 /// Replaces the structure of package `name` under `<data>/maps/`, a map
 /// [`write`] made, with `mesh`, and keeps its scenario as the user left it:
@@ -912,11 +960,21 @@ pub const RESTRUCTURED: &str = "structure replaced; the scenario kept";
 /// `report.json` gets the import report as `imported`, `structure` null,
 /// the new build's `stage` report, and the note [`RESTRUCTURED`]. A
 /// package with no `report.json`, or not a derived map, is
-/// [`Error::Package`].
+/// [`Error::Package`]. The structures placed in the map stand in the new
+/// structure too.
 pub fn restructure(
     data_root: &Path,
     name: &str,
     mesh: &Mesh,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+) -> Result<Written> {
+    rebuild(data_root, name, Change { mesh: Some(mesh), ..Change::default() }, disc)
+}
+
+fn rebuild(
+    data_root: &Path,
+    name: &str,
+    change: Change,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
     let started = timeline::host_clock::Instant::now();
@@ -965,6 +1023,15 @@ pub fn restructure(
     let worn = crate::sky::from_package(&package.dir.join("sources").join(name), eye)?;
     let template = template.with_sky(worn);
 
+    let had = load_placed(&package.dir, name)?;
+    let mut standing = change.placed.unwrap_or(&had).clone();
+    let structures = placed::read_all(data_root, &standing)?;
+    let loaded = match change.mesh {
+        Some(_) => None,
+        None => load_mesh(&package.dir, name)?,
+    };
+    let own = own_structure(change.mesh.or(loaded.as_ref()), &template)?;
+
     // The package's map as the user left it: the derived map's layers need
     // no disc map.
     let mut none: &[u8] = &[];
@@ -976,10 +1043,26 @@ pub fn restructure(
     text.extend_from_slice(&content_kit::stage::version().to_le_bytes());
     text.extend_from_slice(&bytes);
     // The source the package keeps, made once: the key and the package share it.
-    let kept = mesh.source()?;
-    text.extend_from_slice(&kept);
-    text.extend_from_slice(format!("{:?}", mesh.options).as_bytes());
     text.extend_from_slice(template.worn.as_ref().map_or("", |w| w.worn.key.as_str()).as_bytes());
+    let kept = match &own {
+        Own::Mesh(mesh) => Some(mesh.source()?),
+        Own::Brushes(_) => None,
+    };
+    match &own {
+        Own::Mesh(mesh) => {
+            text.extend_from_slice(kept.as_deref().unwrap_or_default());
+            text.extend_from_slice(format!("{:?}", mesh.options).as_bytes());
+        }
+        Own::Brushes(_) => {
+            let doc = template.structure.as_ref().map(blockout_build::build::key).transpose();
+            let doc = doc.map_err(|e| Error::Structure(e.to_string()))?.unwrap_or_default();
+            text.extend_from_slice(doc.as_bytes());
+        }
+    }
+    text.extend_from_slice(standing.to_toml().as_bytes());
+    for structure in &structures {
+        text.extend_from_slice(&structure.encode());
+    }
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     drop(text);
 
@@ -993,10 +1076,31 @@ pub fn restructure(
     // names them so) takes the file's picture: that shader goes with the
     // old structure.
     let hidden = content_kit::stage::map::rebuild_hidden(&keys, &base.keys);
-    let imported = structure_import::build(&mesh.scene, &mesh.options, &|n| {
-        shader_among(&base, n, &hidden)
-    })
-    .map_err(|e| Error::Structure(e.to_string()))?;
+    let import = |scene: &structure_import::Scene, options: &structure_import::Options| {
+        structure_import::build(scene, options, &|n| shader_among(&base, n, &hidden))
+            .map_err(|e| Error::Structure(e.to_string()))
+    };
+    let (own_scene, options) = match &own {
+        Own::Mesh(mesh) => (Some(mesh.scene.clone()), mesh.options.clone()),
+        Own::Brushes(built) => {
+            let scene = (!structures.is_empty()).then(|| structure_import::join::of_brushed(&built.brushed));
+            (scene, structure_import::Options::default())
+        }
+    };
+    let (brushed, imported) = match (own_scene, &own) {
+        (Some(scene), _) => {
+            let scene = if structures.is_empty() {
+                scene
+            } else {
+                placed::stand_in(data_root, scene, &options, &standing, &structures)?
+            };
+            let built = import(&scene, &options)?;
+            (built.brushed, Some(built.report))
+        }
+        // The last structure is gone: the brushes as the block-out has them.
+        (None, Own::Brushes(built)) => (built.brushed.clone(), None),
+        (None, Own::Mesh(_)) => unreachable!("a mesh has its scene"),
+    };
     let facts = Facts::read_for(&mut src, &base.globals, template.common(kind).biped)?;
     let layout = template.lit_layout(facts.player)?;
     let project = Project {
@@ -1015,18 +1119,21 @@ pub fn restructure(
             facts,
             keys,
             key,
-            brushed: imported.brushed,
+            brushed,
             sky: None,
         },
     )?;
-    let timings = run_timings(Some(&imported.report), &floor.report, started);
+    let timings = run_timings(imported.as_ref(), &floor.report, started);
 
-    // The package saved in place: the new map its first layer, no edits.
+    let floor_bytes = if structures.is_empty() { floor.bytes } else { placed::marked(&floor.bytes)? };
+
+    // The package saved in place: the new map its first layer, and what the
+    // structures bring its only edits.
     let source = scenario_edit::MapSource {
         path: PathBuf::from(format!("{name}.map")),
         region: None,
         store: None,
-        bytes: Some(Arc::from(floor.bytes)),
+        bytes: Some(Arc::from(floor_bytes)),
         shared: None,
     };
     let mut s = Session::new();
@@ -1034,25 +1141,44 @@ pub fn restructure(
     s.set_data_root(data_root);
     s.open_derived(source, name, Some(name.to_owned()), "")
         .map_err(|e| Error::Package(format!("opening the rebuilt map: {e}")))?;
+    let mut stands = placed::Report {
+        structures: structures.len(),
+        triangles: structures.iter().map(|p| p.faces.len()).sum(),
+        ..placed::Report::default()
+    };
+    // A map just made anew has no such report, and nothing they brought.
+    let before = if report["placed_structures"].is_null() { Placements::default() } else { had };
+    placed::bring(&mut s, &before, &mut standing, &structures, &mut stands)?;
     let saved = s
         .rewrite_package()
         .map_err(|e| Error::Package(e.to_string()))?;
 
     let io = |e: std::io::Error| Error::Package(format!("{}: {e}", saved.dir.display()));
     let sources = saved.dir.join("sources").join(name);
-    keep_mesh(&sources, mesh, &kept, &io)?;
     crate::sky::keep(&sources, template.worn.as_ref().map(|w| &w.worn)).map_err(io)?;
+    if let (Some(mesh), Some(kept)) = (change.mesh, &kept) {
+        keep_mesh(&sources, mesh, kept, &io)?;
+    }
+    placed::keep_placed(&saved.dir, name, &standing)?;
 
     let json = |e: serde_json::Error| Error::Package(format!("the report: {e}"));
-    report["imported"] = serde_json::to_value(&imported.report).map_err(json)?;
-    report["structure"] = serde_json::Value::Null;
+    report["imported"] = serde_json::to_value(&imported).map_err(json)?;
+    report["structure"] = match &own {
+        Own::Brushes(built) => serde_json::to_value(&built.report).map_err(json)?,
+        Own::Mesh(_) => serde_json::Value::Null,
+    };
+    report["placed_structures"] = serde_json::to_value(&stands).map_err(json)?;
     report["stage"] = serde_json::to_value(&floor.report).map_err(json)?;
     report["timings"] = serde_json::to_value(&timings).map_err(json)?;
     if !report["notes"].is_array() {
         report["notes"] = serde_json::json!([]);
     }
-    if let Some(notes) = report["notes"].as_array_mut() {
-        notes.push(RESTRUCTURED.into());
+    if let Some(notes) = report["notes"].as_array_mut()
+    {
+        if change.mesh.is_some() {
+            notes.push(RESTRUCTURED.into());
+        }
+        notes.retain(|n| !n.as_str().is_some_and(|n| n.starts_with("sky: ")));
         notes.extend(template.worn.iter().flat_map(|w| w.notes.iter().map(|n| serde_json::Value::from(format!("sky: {n}")))));
     }
     let out = serde_json::to_vec_pretty(&report)
@@ -1066,6 +1192,24 @@ pub fn restructure(
         scenario: base.scenario.path.clone(),
         timings,
     })
+}
+
+/// The structure a map has of its own.
+enum Own {
+    Mesh(Mesh),
+    Brushes(Box<blockout_build::Built>),
+}
+
+fn own_structure(mesh: Option<&Mesh>, template: &Template) -> Result<Own> {
+    if let Some(mesh) = mesh {
+        return Ok(Own::Mesh(mesh.clone()));
+    }
+    let doc = template.structure.as_ref().filter(|d| d.has_structure()).ok_or_else(|| {
+        Error::Structure("the map has no brushes and no mesh of its own to stand a structure in".into())
+    })?;
+    let starter = blockout_build::Starter::builtin().map_err(|e| Error::Structure(e.to_string()))?;
+    let built = blockout_build::build(doc, &starter).map_err(|e| Error::Structure(e.to_string()))?;
+    Ok(Own::Brushes(Box::new(built)))
 }
 
 /// The rows of a build's `timings`: the import's, the stage's, then `total`,

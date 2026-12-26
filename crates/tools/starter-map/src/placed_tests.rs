@@ -1,0 +1,422 @@
+//! Structures of a pack that is made up here, in invented maps. No disc.
+
+use std::sync::Arc;
+
+use building_kit::{Face, MaterialKind, Part};
+use scenario_edit::fixture;
+use structure_pack::along::TELEPORTER;
+use structure_pack::pack::{Look, Row, Summary};
+use structure_pack::{Collision, Kind, Recipe, Solid, State, Style, Volume};
+
+use super::*;
+
+/// What the spare tag of the invented map is called.
+const KIT: &str = "objects\\test\\kit";
+
+fn recipe(key: &str) -> Recipe {
+    Recipe {
+        key: key.into(),
+        name: "Tower".into(),
+        part_of: None,
+        level: "invented".into(),
+        bsp: 0,
+        style: Style::Human,
+        kind: Kind::Tower,
+        state: State::Proposed,
+        ground: 0.0,
+        front: 0.0,
+        keep_ground: false,
+        placements: None,
+        cut: vec![Volume::Rooms { rooms: vec![0] }],
+        leave: Default::default(),
+        note: String::new(),
+    }
+}
+
+/// One upright wall two wide and three high, solid with nothing drawn a unit
+/// before it.
+fn tower(key: &str, things: Vec<Thing>) -> Packed {
+    let corner = |y: f32, z: f32| building_kit::Corner {
+        position: [0.0, y, z],
+        normal: [1.0, 0.0, 0.0],
+        uv: [y, z],
+    };
+    let [a, b, c, d] = [
+        corner(0.0, 0.0),
+        corner(2.0, 0.0),
+        corner(2.0, 3.0),
+        corner(0.0, 3.0),
+    ];
+    let face = |corners| Face {
+        corners,
+        material: 0,
+        part: Part::Room(0),
+    };
+    Packed {
+        summary: Summary {
+            recipe: recipe(key),
+            from: "Invented".into(),
+            size: [0.0, 2.0, 3.0],
+            triangles: 2,
+            objects: 0,
+            holes_closed: 0,
+            holes_left: 0,
+            joints: 0,
+            rims: 0,
+            solid_faces: 1,
+            ladders: 0,
+            open: 0.0,
+            open_objects: 0,
+            things: Vec::new(),
+            parted: 0,
+            missing: Vec::new(),
+        },
+        materials: vec![Look {
+            shader: "shaders\\stone".into(),
+            kind: MaterialKind::Built,
+            picture: None,
+        }],
+        faces: vec![face([a, b, c]), face([a, c, d])],
+        openings: Vec::new(),
+        collision: Collision {
+            materials: vec!["shaders\\stone".into()],
+            solids: vec![Solid {
+                ring: vec![
+                    [1.0, 0.0, 0.0],
+                    [1.0, 2.0, 0.0],
+                    [1.0, 2.0, 3.0],
+                    [1.0, 0.0, 3.0],
+                ],
+                material: Some(0),
+                flags: 0x02,
+                placement: None,
+            }],
+        },
+        things,
+        rims: Vec::new(),
+        joints: Vec::new(),
+    }
+}
+
+fn thing(kind: ThingKind, index: u32, tag: &str, at: [f32; 3]) -> Thing {
+    Thing {
+        kind,
+        index,
+        tag: tag.into(),
+        at,
+        turn: [0.0; 3],
+        scale: 1.0,
+        fields: Vec::new(),
+    }
+}
+
+fn end(index: u32, is: i64) -> Thing {
+    Thing {
+        fields: vec![
+            (FLAG_TYPE.into(), Field::Whole(is)),
+            (CHANNEL.into(), Field::Whole(3)),
+        ],
+        ..thing(ThingKind::Teleporter, index, "", [0.0, index as f32, 0.0])
+    }
+}
+
+/// The pack's folder with `structures` in it, as the command writes it.
+fn write_pack(data: &Path, structures: &[Packed]) {
+    let dir = data.join(FOLDER);
+    let rows: Vec<Row> = structures.iter().map(Packed::row).collect();
+    let mut index = Index::default();
+    index.renew(rows);
+    std::fs::create_dir_all(dir.join("structures")).unwrap();
+    std::fs::write(dir.join(INDEX), disc_mark::seal(&index.encode())).unwrap();
+    for s in structures {
+        let at = dir.join(file_of(&s.summary.recipe.key));
+        std::fs::write(at, disc_mark::seal(&s.encode())).unwrap();
+    }
+}
+
+fn open(bytes: Vec<u8>) -> Session {
+    let source = scenario_edit::MapSource {
+        path: "invented.map".into(),
+        region: None,
+        store: None,
+        bytes: Some(Arc::from(bytes)),
+        shared: None,
+    };
+    let mut s = Session::new();
+    s.build_scenes = false;
+    s.open_derived(source, "invented", None, "").unwrap();
+    s
+}
+
+fn placed(at: [f32; 3], turn: f32) -> Placements {
+    let mut out = Placements::default();
+    out.add(&recipe("tower"), Stand { at, turn });
+    out
+}
+
+#[test]
+fn only_the_pack_that_cut_it_the_same_way_is_read() {
+    let data = tempfile::tempdir().unwrap();
+    let mut want = placed([0.0; 3], 0.0);
+    let why = read_all(data.path(), &want).unwrap_err().to_string();
+    assert!(why.contains("h2 structures pack"), "{why}");
+    assert!(
+        read_all(data.path(), &Placements::default())
+            .unwrap()
+            .is_empty()
+    );
+
+    write_pack(data.path(), &[tower("tower", Vec::new())]);
+    want.recipes[0].name = "The watchtower".into();
+    assert_eq!(
+        read_all(data.path(), &want).unwrap(),
+        [tower("tower", Vec::new())]
+    );
+    want.recipes[0].ground = 2.0;
+    let why = read_all(data.path(), &want).unwrap_err().to_string();
+    assert!(why.contains("cut another way"), "{why}");
+    want.recipes[0].key = "bridge".into();
+    want.placed[0].key = "bridge".into();
+    assert!(
+        read_all(data.path(), &want)
+            .unwrap_err()
+            .to_string()
+            .contains("no structure bridge")
+    );
+}
+
+#[test]
+fn a_structure_is_a_scene_where_it_stands_with_its_own_collision() {
+    let stand = Stand {
+        at: [10.0, 20.0, 1.0],
+        turn: 90.0,
+    };
+    let scene = scene_of(&tower("tower", Vec::new()), &stand, &|_| None);
+    assert_eq!(scene.check(), Ok(()));
+    let names: Vec<&str> = scene.materials.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["shaders\\stone", "shaders\\stone@"]);
+    let [drawn, solid] = scene.meshes.as_slice() else {
+        panic!("{}", scene.meshes.len())
+    };
+    assert_eq!(
+        (drawn.name.as_str(), solid.name.as_str()),
+        ("structure tower", "collision")
+    );
+    // Four corners for two triangles, facing +y a quarter turn on.
+    assert_eq!(
+        drawn.positions,
+        [
+            [10.0, 20.0, 1.0],
+            [8.0, 20.0, 1.0],
+            [8.0, 20.0, 4.0],
+            [10.0, 20.0, 4.0]
+        ]
+    );
+    assert_eq!(drawn.normals[0], [0.0, 1.0, 0.0]);
+    assert_eq!(solid.positions[0], [10.0, 21.0, 1.0]);
+}
+
+#[test]
+fn a_map_with_a_structure_in_it_is_marked_and_still_reads() {
+    let map = fixture::fixture_at_end();
+    assert!(!disc_mark::holds(&map));
+    let out = marked(&map).unwrap();
+    assert!(disc_mark::holds(&out));
+    let s = open(out);
+    let rows = |s: &Session| s.scenario().unwrap().block(BlockKind::Weapons).len();
+    assert_eq!(rows(&s), rows(&open(map)));
+
+    // The package's first layer is the map as it is, so it has the mark.
+    let maps = tempfile::tempdir().unwrap();
+    let form = scenario_edit::PackageForm {
+        name: "Invented".into(),
+        dir: "invented".into(),
+        ..Default::default()
+    };
+    let (source, scenario) = (s.source().unwrap(), s.scenario().unwrap());
+    let saved = scenario_edit::package::save_package(
+        maps.path(),
+        "invented",
+        source,
+        scenario,
+        &form,
+        None,
+        true,
+    )
+    .unwrap();
+    assert!(disc_mark::holds(
+        &std::fs::read(saved.dir.join("invented.map")).unwrap()
+    ));
+
+    // One with no room for it is not written without.
+    let mut full = fixture::fixture_at_end();
+    full.extend([0; 16]);
+    assert!(marked(&full).is_err());
+}
+
+#[test]
+fn things_come_move_and_go_with_their_structure() {
+    let things = vec![
+        thing(ThingKind::Scenery, 0, KIT, [1.0, 0.0, 0.0]),
+        thing(ThingKind::Scenery, 1, KIT, [2.0, 0.0, 0.0]),
+        thing(
+            ThingKind::Scenery,
+            2,
+            "objects\\test\\none",
+            [3.0, 0.0, 0.0],
+        ),
+    ];
+    let structures = [tower("tower", things)];
+    let mut s = open(fixture::fixture_with_spare(*b"scen"));
+    let count = |s: &Session| s.scenario().unwrap().block(BlockKind::Scenery).len();
+    let at = |s: &Session, i: usize| {
+        let place = s
+            .scenario()
+            .unwrap()
+            .get(BlockKind::Scenery, i, "position")
+            .unwrap();
+        place.as_vec3().unwrap()
+    };
+    let first = count(&s);
+
+    let mut one = placed([10.0, 0.0, 0.0], 0.0);
+    let mut report = Report::default();
+    bring(
+        &mut s,
+        &Placements::default(),
+        &mut one,
+        &structures,
+        &mut report,
+    )
+    .unwrap();
+    assert_eq!((count(&s), report.things), (first + 2, 2));
+    assert_eq!(
+        report.left_out,
+        ["Tower: the map does not have the scenery none"]
+    );
+    assert_eq!(
+        (at(&s, first), at(&s, first + 1)),
+        ([11.0, 0.0, 0.0], [12.0, 0.0, 0.0])
+    );
+
+    // The map maker moves the second: it is theirs from here on.
+    let ops = vec![set(
+        BlockKind::Scenery,
+        first + 1,
+        "position",
+        Value::Vec3([50.0; 3]),
+    )];
+    apply(&mut s, "Move", ops).unwrap();
+    let mut two = one.clone();
+    two.get_mut(1).unwrap().turn = 90.0;
+    bring(&mut s, &one, &mut two, &structures, &mut report).unwrap();
+    assert_eq!((count(&s), two.placed[0].things.len()), (first + 2, 1));
+    assert_eq!(
+        (at(&s, first), at(&s, first + 1)),
+        ([10.0, 1.0, 0.0], [50.0; 3])
+    );
+
+    bring(&mut s, &two, &mut Placements::default(), &[], &mut report).unwrap();
+    assert_eq!(count(&s), first + 1);
+    assert_eq!(at(&s, first), [50.0; 3]);
+}
+
+#[test]
+fn a_teleporters_two_ends_get_a_channel_of_their_own() {
+    let structures = [tower(
+        "tower",
+        vec![end(0, TELEPORTER[0]), end(1, TELEPORTER[1])],
+    )];
+    let mut s = open(fixture::fixture_at_end());
+    let first = s.scenario().unwrap().block(BlockKind::NetgameFlags).len();
+    let mut both = Placements::default();
+    for x in [0.0, 20.0] {
+        both.add(
+            &recipe("tower"),
+            Stand {
+                at: [x, 5.0, 0.0],
+                turn: 0.0,
+            },
+        );
+    }
+    let all = [structures[0].clone(), structures[0].clone()];
+    let mut report = Report::default();
+    bring(&mut s, &Placements::default(), &mut both, &all, &mut report).unwrap();
+    assert_eq!(report.left_out, [""; 0]);
+    let channel = |i: usize| {
+        let sc = s.scenario().unwrap();
+        sc.get(BlockKind::NetgameFlags, first + i, CHANNEL)
+            .unwrap()
+            .as_int()
+            .unwrap()
+    };
+    assert_eq!([0, 1, 2, 3].map(channel), [0, 0, 1, 1]);
+}
+
+#[test]
+fn a_door_is_in_a_powered_group_of_the_maps() {
+    let door = Thing {
+        fields: vec![
+            (GROUPS[0].into(), Field::Whole(12)),
+            (GROUPS[1].into(), Field::Whole(-1)),
+        ],
+        ..thing(ThingKind::Machine, 0, KIT, [0.0; 3])
+    };
+    let switch = Thing {
+        index: 1,
+        at: [1.0, 0.0, 0.0],
+        ..door.clone()
+    };
+    let mut s = open(fixture::fixture_with_spare(*b"mach"));
+    let mut one = placed([0.0; 3], 0.0);
+    let mut report = Report::default();
+    let structures = [tower("tower", vec![door, switch])];
+    let (doors, groups) = {
+        let sc = s.scenario().unwrap();
+        (
+            sc.block(BlockKind::Machines).len(),
+            sc.block(BlockKind::DeviceGroups).len(),
+        )
+    };
+    bring(
+        &mut s,
+        &Placements::default(),
+        &mut one,
+        &structures,
+        &mut report,
+    )
+    .unwrap();
+    assert_eq!((report.things, report.left_out.len()), (2, 0));
+    let sc = s.scenario().unwrap();
+    assert_eq!(sc.block(BlockKind::DeviceGroups).len(), groups + 1);
+    let get = |i: usize, field: &str| {
+        sc.get(BlockKind::Machines, doors + i, field)
+            .unwrap()
+            .as_int()
+            .unwrap()
+    };
+    for i in 0..2 {
+        assert_eq!((get(i, GROUPS[0]), get(i, GROUPS[1])), (groups as i64, -1));
+    }
+    let on = sc
+        .get(BlockKind::DeviceGroups, groups, "initial value")
+        .unwrap()
+        .as_f32();
+    assert_eq!(on, Some(1.0));
+}
+
+#[test]
+fn a_map_keeps_the_recipe_and_nothing_of_the_disc() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        load_placed(dir.path(), "yard").unwrap(),
+        Placements::default()
+    );
+    let want = placed([1.0, 2.0, 3.0], 45.0);
+    keep_placed(dir.path(), "yard", &want).unwrap();
+    assert_eq!(load_placed(dir.path(), "yard").unwrap(), want);
+    let file = std::fs::read(file_in(dir.path(), "yard")).unwrap();
+    assert!(!disc_mark::holds(&file));
+    keep_placed(dir.path(), "yard", &Placements::default()).unwrap();
+    assert!(!file_in(dir.path(), "yard").exists());
+}

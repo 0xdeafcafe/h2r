@@ -3,7 +3,7 @@
 
 use building_kit::Material;
 use building_kit::geom::{Transform, Vec2, Vec3, dot, length, sub};
-use structure_pack::{Level, Matter, Proposal, Recipe, Words, matter};
+use structure_pack::{Joint, Level, Matter, Proposal, Recipe, Words, matter};
 
 use crate::mass::{Mass, Palette, Skin, level};
 
@@ -33,6 +33,9 @@ pub struct Source {
     pub hangs: bool,
     /// Only made to be seen from afar.
     pub backdrop: bool,
+    /// Where it was parted from something larger, or a doorway leads out of
+    /// it. Each is open until another structure stands against it.
+    pub joints: Vec<Joint>,
 }
 
 /// The turn that lays the way most of the walls face along an axis.
@@ -95,6 +98,7 @@ impl Source {
         palette: &mut Palette,
     ) -> Option<Source> {
         let materials: &[Material] = &level.structure.materials;
+        let words = &words.of(proposal.recipe.kind);
         let ids: Vec<u16> = materials.iter().map(|m| palette.id(m)).collect();
         let belongs: Vec<bool> = materials
             .iter()
@@ -140,13 +144,15 @@ impl Source {
         if skins.is_empty() {
             return None;
         }
-        // Doorways into rooms left behind are holes in a whole building.
-        let open = settled
+        // What was cut open is a hole in a whole building: what no piece
+        // closed, the joints, and doorways into rooms left behind.
+        let holes = settled
             .closed
             .left
             .iter()
             .flat_map(|(hole, _)| &hole.edges)
             .map(|i| settled.edges[*i as usize].ends);
+        let joints = settled.joints.iter().flat_map(|j| j.edges.iter().copied());
         let doors = settled.edges.iter().filter(|e| {
             let left = match e.across {
                 structure_pack::Across::Cut(_) => true,
@@ -155,15 +161,31 @@ impl Source {
             };
             left && e.door.is_some()
         });
+        let mut open: Vec<[Vec3; 2]> = Vec::new();
+        for e in holes.chain(joints).chain(doors.map(|e| e.ends)) {
+            // A doorway is a joint as well.
+            if !open.contains(&e) {
+                open.push(e);
+            }
+        }
         let mass = Mass {
             skins,
-            open: open.chain(doors.map(|e| e.ends)).collect(),
+            open,
             foot: settled.foot.line.clone(),
             objects,
         };
         let backdrop = proposal.backdrop.is_some();
         let (s, c) = proposal.recipe.front.to_radians().sin_cos();
-        Some(Source::of(proposal.recipe.clone(), mass, [c, s], backdrop))
+        let mut out = Source::of(proposal.recipe.clone(), mass, [c, s], backdrop);
+        out.joints = settled.joints.clone();
+        for joint in &mut out.joints {
+            joint.at = out.moved.point(joint.at);
+            joint.out = out.moved.vector(joint.out);
+            for e in &mut joint.edges {
+                *e = e.map(|p| out.moved.point(p));
+            }
+        }
+        Some(out)
     }
 
     /// Squares a building up and sets it on the ground.
@@ -199,6 +221,7 @@ impl Source {
             moved,
             front: [way[0], way[1]],
             backdrop,
+            joints: Vec::new(),
         }
     }
 }

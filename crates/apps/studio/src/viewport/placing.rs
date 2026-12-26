@@ -237,14 +237,16 @@ pub fn resolve(
 /// turned (selected by the add, so the gesture reaches it).
 pub fn place_actions(kind: BlockKind, like: Option<usize>, placed: Placed) -> Vec<StageAction> {
     let mut actions = vec![StageAction::PlaceAt(kind, like, placed.at)];
-    if placed.turned {
-        actions.push(StageAction::GestureSet {
-            position: placed.at,
-            ypr: placed.ypr,
-        });
-        actions.push(StageAction::EndGesture);
-    }
+    actions.extend(turn_actions(placed));
     actions
+}
+
+/// The turn of an entry just added, when the tool options give it one.
+pub fn turn_actions(placed: Placed) -> Vec<StageAction> {
+    if !placed.turned {
+        return Vec::new();
+    }
+    vec![StageAction::GestureSet { position: placed.at, ypr: placed.ypr }, StageAction::EndGesture]
 }
 
 /// One nudge key.

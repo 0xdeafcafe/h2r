@@ -217,6 +217,19 @@ impl Span {
         (self.from, self.wide) = (0.0, 0.0);
     }
 
+    /// The first and the last second in sight; none while all of it is.
+    pub(crate) fn sight(&self) -> Option<[f32; 2]> {
+        (self.wide > 0.0).then_some([self.from, self.from + self.wide])
+    }
+
+    /// Show from one second to another, or all of it.
+    pub(crate) fn look(&mut self, sight: Option<[f32; 2]>) {
+        match sight.map(|[a, b]| (a.min(b).max(0.0), a.max(b))) {
+            Some((from, to)) if to - from > 0.0 && to.is_finite() => (self.from, self.wide) = (from, to - from),
+            _ => self.fit(),
+        }
+    }
+
     /// Pick one thing alone.
     pub(crate) fn pick(&mut self, item: Item) {
         self.picked = BTreeSet::from([item]);
@@ -1304,6 +1317,20 @@ mod tests {
         let now = across(&span);
         t.nearer(&mut span, &now, 700.0, 800.0, 0.01);
         assert_eq!((span.from, span.wide), (0.0, 0.0), "all of it, and no further");
+    }
+
+    #[test]
+    fn the_time_in_sight_is_read_and_set() {
+        let mut span = Span::default();
+        assert_eq!(span.sight(), None);
+        for (asked, seen) in [([1.0, 1.5], Some([1.0, 1.5])), ([1.5, 1.0], Some([1.0, 1.5])), ([-1.0, 2.0], Some([0.0, 2.0])), ([1.0, 1.0], None), ([f32::NAN; 2], None)] {
+            span.look(Some(asked));
+            assert_eq!(span.sight(), seen, "{asked:?}");
+        }
+        span.look(Some([1.0, 1.5]));
+        assert_eq!(Across::new(&span, 100.0, 500.0, 9.0).at(350.0), 1.25);
+        span.look(None);
+        assert_eq!(span, Span::default());
     }
 
     #[test]

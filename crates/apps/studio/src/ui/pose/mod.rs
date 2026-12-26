@@ -133,6 +133,8 @@ struct Drawn {
     /// 0 for none.
     level: usize,
     light: crate::app::stage_light::Rig,
+    /// Whether the 3D views show light (`App::lit`).
+    lit: bool,
     /// Drawn by the game's renderer, not the preview.
     game: bool,
 }

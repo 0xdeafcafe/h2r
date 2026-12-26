@@ -200,7 +200,7 @@ fn dismiss(h: &mut Headless, app: &mut App) -> Result<()> {
         .scene
         .windows
         .iter()
-        .filter(|w| w.name.starts_with("##Popup") || w.name.contains("tag-shortcuts"))
+        .filter(|w| w.name.starts_with("##Popup"))
         .map(|w| {
             let first: Vec<String> = h.scene.items.iter().filter(|i| i.window == w.name && !i.label.starts_with("##Popup") && !i.label.is_empty()).map(|i| i.label.clone()).take(3).collect();
             format!("{} at {:?} {:?}", w.name, w.rect, first)
@@ -274,7 +274,7 @@ fn cursor_help_menus_and_shortcuts_at_1440_and_1100() -> Result<()> {
         h.step(&mut app, &Step::Key(Key::DownArrow, 1))?;
         h.screenshot(&mut app, 2, &file("cursor-help"))?;
         assert!(h.studio.tags.panel.help_line.contains("Saved "));
-        for name in ["page", "section", "row", "shortcuts", "list", "element"] {
+        for name in ["page", "section", "row", "list", "element", "shortcuts"] {
             if name == "list" {
                 list(&mut h, &mut app, tag, "first_person")?;
             }
@@ -283,7 +283,9 @@ fn cursor_help_menus_and_shortcuts_at_1440_and_1100() -> Result<()> {
                 h.step(&mut app, &Step::Key(Key::Slash, 1))?;
                 h.ctx.io_mut().add_key_event(Key::ModShift, false);
                 h.frames(&mut app, 3)?;
-                assert!(h.scene.windows.iter().any(|w| w.name.contains("tag-shortcuts")));
+                assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Shortcuts));
+                h.screenshot(&mut app, 4, &file(name))?;
+                continue;
             } else {
                 let (_, at, button) = menus(&h, &app).into_iter().find(|(kind, ..)| *kind == name)
                     .ok_or_else(|| anyhow!("{w}: no {name} menu"))?;

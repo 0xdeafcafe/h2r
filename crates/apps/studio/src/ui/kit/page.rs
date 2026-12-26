@@ -20,6 +20,7 @@ use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
 use super::row::{self, Column, Row};
 use super::tabs::{self, DocTab};
+use super::tile::{Layer, Tile};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{busy, end_at, fill, line, scroll, text};
@@ -303,6 +304,10 @@ fn buttons(ui: &Ui, s: &mut Sample) {
                     }
                 });
             }
+        });
+        row("Tile of a grid", &mut |state| {
+            let tip = Tip::new("Raise", "Raises the ground under the pointer");
+            Tile { id: "tile", icon: Icon::Raise, tip, on: state.on(), off: state.off() }.show(ui, 64.0);
         });
         row("Split button", &mut |state| {
             button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.on(), state.off());
@@ -606,6 +611,17 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("With an eye", &mut |state| {
             Row::new("eye", "Spawns").icon(Icon::Players).list().does("A layer of the level").trail(Icon::Show, "Hide", "Hides the layer in the 3D view").dim(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("Whose it is", &mut |state| {
+            Row::new("of", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").changed(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
+        });
+        row("An eye on hover", &mut |state| {
+            Row::new("eye-waits", "Crates").icon(Icon::Crate).note("61").list().does("A group of the level").trail_on_hover(Icon::Show, "Hide", "Hides them in the 3D view").selected(state.on(), true).off(state.off()).show(ui);
+        });
+        row("Layer", &mut |state| {
+            let tip = Tip::new("Dirt", "The layer a stroke paints");
+            let shown = Some(state != State::Changed);
+            Layer { id: "layer", tip, note: "Painted by hand", share: "18%", picture: None, icon: Icon::Material, selected: state.on(), focused: true, shown }.show(ui);
+        });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");
             Card { id: "level", tip, note: "multiplayer", picture: None, icon: Icon::Level, selected: state.on(), off: state.off() }.row(ui, COLUMN - 8.0);
@@ -641,6 +657,13 @@ fn rows(ui: &Ui, s: &mut Sample) {
     tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
+    heading(ui, "What a search found");
+    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 3.0 * size::ROW], || {
+        row::found(ui, "kit-found-close", "2 fields with", "spread");
+        row::group(ui, "Barrels");
+        Row::new("kit-found-0", "Minimum error").of("primary").note("0\u{b0}").list().does("Goes to the field").show(ui);
+        Row::new("kit-found-1", "Error angle").of("primary").note("0.1\u{b0} to 0.65\u{b0}").list().does("Goes to the field").selected(true, true).show(ui);
+    });
     heading(ui, "Table");
     let columns = [
         Column { title: "Where", width: 260.0, right: false },
@@ -679,6 +702,19 @@ fn panes(ui: &Ui, s: &mut Sample) {
         s.choice = n;
     }
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    heading(ui, "Options of the tool in hand");
+    let from = ui.cursor_screen_pos();
+    bar::ground(ui, 900.0, size::TOOLBAR);
+    bar::ends(ui, 900.0, size::TOOL, |end| match end {
+        bar::End::Left => {
+            bar::word(ui, "Axes");
+            Combo::new("kit-axes", Tip::new("Axes", "The arrows follow the world, or the thing"), "World", 68.0).bar().choose(ui, &["World", "Its own"], 0);
+        }
+        bar::End::Right => {
+            Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);
+        }
+    });
+    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();
     for (n, focused) in [true, false].into_iter().enumerate() {
@@ -715,6 +751,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     }
     ui.set_cursor_screen_pos([gx + 10.0, gy + 84.0]);
     bar::steer_note(ui, "Camera");
+    bar::facts(ui, [gx + 400.0, gy + 108.0], 280.0, "warthog", "4.6 × 2.9 × 2.4 units");
     end_at(ui, [gx, gy + 120.0 + space::EDGE]);
     heading(ui, "Status bar");
     for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {

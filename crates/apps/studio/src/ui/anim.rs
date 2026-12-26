@@ -39,6 +39,7 @@ struct PictureKey {
     base: Option<(usize, Option<u64>)>,
     /// The picture's pixel size: the room the view has.
     size: [u32; 2],
+    lit: bool,
 }
 
 /// A posed model drawn to a texture the window shows.
@@ -48,8 +49,8 @@ pub(crate) struct Preview {
 }
 
 impl Preview {
-    pub(crate) fn render(gpu: &mut Gpu<'_>, model: &PoseModel, size: [u32; 2]) -> Option<Self> {
-        let texture = crate::app::anim::texture(gpu.device, gpu.queue, model, size);
+    pub(crate) fn render(gpu: &mut Gpu<'_>, model: &PoseModel, size: [u32; 2], lit: bool) -> Option<Self> {
+        let texture = crate::app::anim::texture(gpu.device, gpu.queue, model, size, lit);
         let view = texture.create_view(&Default::default());
         let id = gpu.renderer.register_external_texture(&view).ok()?;
         Some(Self { id, _texture: texture })
@@ -913,8 +914,10 @@ fn picture(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagI
         (view[0] * scale[0]).round().max(1.0) as u32,
         (view[1] * scale[1]).round().max(1.0) as u32,
     ];
+    let lit = app.lit();
     let key = PictureKey {
         size,
+        lit,
         clip: st.clip,
         model: st.model,
         frame: at,
@@ -944,7 +947,7 @@ fn picture(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagI
                     0.88,
                 );
             }
-            main = Preview::render(gpu, posed, size);
+            main = Preview::render(gpu, posed, size, lit);
             if let Some(index) = st.base {
                 let comparison = match app.anim_opened(tag, index) {
                     Some(base) => app.anim_doc_pose(base, at as f32, None, model),
@@ -954,7 +957,7 @@ fn picture(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagI
                     && let Some(mut reference) = answer.model
                 {
                     reference.camera = posed.camera;
-                    base = Preview::render(gpu, &reference, size);
+                    base = Preview::render(gpu, &reference, size, lit);
                 }
             }
         }

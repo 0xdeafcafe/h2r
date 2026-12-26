@@ -685,12 +685,10 @@ impl Studio {
         // The tab row under the head (band B).
         self.tag_view_row(ui, app, l, key, id, [EDGE, head.height], width - 2.0 * EDGE, unsaved);
 
-        // The scope menu, hung from the chip, and the actions' dialogs.
+        // The scope menu, hung from the chip.
         if editable {
             self.scope_menu(ui, app, &package_id);
         }
-        crate::ui::bring::dialog(ui, app);
-        self.tag_action_dialogs(ui, app, entry.as_ref(), actions);
         self.tags.drawn.top = sy;
         self.tags.drawn.bottom = sy + head.height;
     }

@@ -51,6 +51,16 @@ any other slot is its kind and number, and the wire says what reads it:
 `set_template` changes the template. Each edit is one undo step, and
 `apply_run` makes one step of a drag.
 
+### A graph from one
+
+`ShaderTag::as_graph` starts a shader of our own that comes as near as the
+nodes can: the pictures the shader names (base, self-illumination, alpha test,
+specular) joined to what they are for, with the shader's own colours, and those
+whose file name says `bump`, `normal` or `detail`. It answers a line for each
+thing it leaves out: a picture nothing places, the colours and numbers a
+template reads by number, what moves, and how the template lays its passes over
+each other. `shader.graph.new {tag}` is the call.
+
 ### The same bytes
 
 - `write` answers the tag that was opened, unchanged, when no field
@@ -112,6 +122,7 @@ was refused. `Op::label` names a step.
 
 | `Op` | What happens to the wires |
 |---|---|
+| `Start` | all go, and a template's come, with new numbers |
 | `Remove` | they go with the nodes |
 | `TakeOut` | what fed a node is joined to what it gave, through its first input of the same type (`Kind::passes`) |
 | `Off` | they stay; the program reads past the node the same way |
@@ -151,7 +162,8 @@ fog.
 
 `Graph` is what Studio saves and opens; `Document::open` refuses a damaged
 one with the reason. Studio keeps it as JSON in a `.h2shader` file
-(`ShaderGraphs::save`). `Graph::cook` makes a `shader_program::Cooked`: the program, the values
+(`ShaderGraphs::save`), in a package as a `material` item
+(`workspace::material` checks that it reads). `Graph::cook` makes a `shader_program::Cooked`: the program, the values
 and whether it glows, for a renderer that knows nothing of graphs. Both are
 plain serde types.
 
@@ -180,8 +192,8 @@ plain serde types.
 - `parameter_bitmaps`' second index is left as it is when a curve is
   removed. Nothing the game draws reads it.
 - A shader with an animation added here has not been drawn by the game.
-- No graph has been drawn. The tests check the WGSL with naga, not the
-  picture.
+- No graph has been drawn by the game. Studio draws one with `HOST_PREVIEW`
+  (`app/graph_picture.rs`, `shader.graph.render`), lit by a plain room.
 
 ## Related
 

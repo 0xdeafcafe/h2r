@@ -27,6 +27,8 @@ blockout-build = { path = "../blockout-build" }
 sky-edit = { path = "../sky-edit" }
 # The structure from a mesh file: the scene, its build and its record.
 structure-import = { path = "../structure-import" }
+# The player's pack of structures, and which of them stand in a map.
+structure-pack = { path = "../structure-pack" }
 forge-build = { path = "../forge-build" }
 # The placements and the derived package.
 scenario-edit = { path = "../scenario-edit", default-features = false }
@@ -45,6 +47,8 @@ tag-defs-data.workspace = true
 # The flood over a structure's portals, and the leaf a point is in.
 h1-convert = { path = "../../games/h1-convert" }
 collision-build = { path = "../collision-build" }
+# An invented structure of the pack.
+building-kit = { path = "../building-kit" }
 # The disc test reads the ISO's maps and writes a package to a temporary
 # directory.
 xiso.workspace = true

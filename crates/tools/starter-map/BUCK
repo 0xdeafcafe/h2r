@@ -58,6 +58,7 @@ workspace_library(
         "//crates/tools/sky-edit:sky-edit",
         "//crates/tools/starter-templates:starter-templates",
         "//crates/tools/structure-import:structure-import",
+        "//crates/tools/structure-pack:structure-pack",
     ],
 )
 
@@ -91,6 +92,7 @@ workspace_test(
         "//crates/games/h1-convert:h1-convert",
         "//crates/runtime/timeline:timeline",
         "//crates/tools/blockout-build:blockout-build",
+        "//crates/tools/building-kit:building-kit",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/forge-build:forge-build",
@@ -98,6 +100,7 @@ workspace_test(
         "//crates/tools/sky-edit:sky-edit",
         "//crates/tools/starter-templates:starter-templates",
         "//crates/tools/structure-import:structure-import",
+        "//crates/tools/structure-pack:structure-pack",
     ],
 )
 
@@ -131,6 +134,7 @@ workspace_test(
         "//crates/games/h1-convert:h1-convert",
         "//crates/runtime/timeline:timeline",
         "//crates/tools/blockout-build:blockout-build",
+        "//crates/tools/building-kit:building-kit",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/forge-build:forge-build",
@@ -138,6 +142,7 @@ workspace_test(
         "//crates/tools/sky-edit:sky-edit",
         "//crates/tools/starter-templates:starter-templates",
         "//crates/tools/structure-import:structure-import",
+        "//crates/tools/structure-pack:structure-pack",
         ":starter-map",
     ],
 )

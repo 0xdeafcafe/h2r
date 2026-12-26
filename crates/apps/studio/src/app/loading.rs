@@ -449,6 +449,7 @@ fn work(
     let Some(plan) = tags else {
         let read = read_map_offering(source, &name, cache_key, options, &mut progress, offer)
             .map_err(|e| e.to_string())?;
+        log_times(&read);
         return Ok(Landed::Level { read, package, tags: None, copy: early });
     };
     // The tag document reads beside the level, from its own cursor over
@@ -459,7 +460,12 @@ fn work(
         let plan = &plan;
         let tags = std::thread::Builder::new()
             .name("studio-open-tags".into())
-            .spawn_scoped(s, move || plan.read(tag_source, own, cancel));
+            .spawn_scoped(s, move || {
+                let began = std::time::Instant::now();
+                let tags = plan.read(tag_source, own, cancel);
+                eprintln!("studio: {own} read: the tags {} ms", began.elapsed().as_millis());
+                tags
+            });
         let read = read_map_offering(source, &name, cache_key, options, &mut progress, offer);
         // A tag read that did not start or panicked is left to the
         // landing's own `App::sync_tags`.
@@ -467,7 +473,14 @@ fn work(
         (read, tags)
     });
     let read = read.map_err(|e| e.to_string())?;
+    log_times(&read);
     Ok(Landed::Level { read, package, tags, copy: early })
+}
+
+/// One line of Studio's log: what each part of a level's read took. The
+/// tags are read beside them, with a line of their own.
+fn log_times(read: &ReadMap) {
+    eprintln!("studio: {} read: {}", read.name(), read.times());
 }
 
 impl App {

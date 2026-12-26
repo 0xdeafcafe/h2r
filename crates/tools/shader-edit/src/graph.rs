@@ -20,7 +20,7 @@ pub use find::{Found, Loose, find};
 pub use kinds::{Combine, Kind, ObjectColour, Out, Port, Sum, Type, Unwired, Value, Wave};
 pub use shader_program::{
     Cooked, Cover, Look, MAX_FUNCTIONS, MAX_TEXTURES, MAX_VALUES, ObjectBlock, Picture, Program,
-    sampler_binding, texture_binding,
+    material_bytes, sampler_binding, texture_binding,
 };
 pub use templates::Template;
 

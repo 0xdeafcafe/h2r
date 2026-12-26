@@ -50,14 +50,16 @@ pub mod incursion;
 pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
+pub mod placed;
 pub mod sky;
 pub mod template;
 
 pub use build::{
     BLOCKOUT_FILE, Built, Mesh, RESTRUCTURED, Request, Written, build, build_over_with, build_with,
-    load_mesh, open, package_map, restructure, shader_of, write,
+    load_mesh, open, package_map, place_structures, restructure, shader_of, write, write_again,
 };
 pub use coverage::Census;
+pub use placed::load_placed;
 pub use template::{FlagKind, Kind, Mode, Template, Volume};
 
 /// The starter map's build version: part of every build key.

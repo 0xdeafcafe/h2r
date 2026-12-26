@@ -146,7 +146,7 @@ switch goes to Bytes, and to the editor of the tag's kind where it has one.
 |---|---|---|
 | Bar | [The path bar](#the-path-bar) | `screens/tag/bar.rs` |
 | Form | The rows, editable as soon as the tag opens, up to 792 wide. Over them, only when due: why it is read only, a draft of a run that did not end, what the last Save did, a tag that is not in the open level (**Bring it in**), an edit that was not made | `screens/tag/form.rs`, `tags::form` |
-| Search results | At the form's left while a search or **Changed fields only** is on, 200 to 480 wide; under 560 in the form's place | `tags::search::results` |
+| Search results | At the form's left while a search or **Changed fields only** is on, 200 to 480 wide; under 560 in the form's place | `screens/tag/find.rs` |
 | Library | The tags of every level, of this level, those changed or the favourites; a row drags to a reference | `screens/library.rs`, `ui/library.rs` |
 | Preview | The picture or the sound's player; none for a tag with nothing to preview | `screens/tag/side.rs`, `tags::aside::preview` |
 | Curve | The curve that is open | `fields::curve::panel` |
@@ -179,7 +179,7 @@ fold `⟩` is on the aside's head; the rail's `⟨` and its tabs open it again.
 | Identity | From the grid's edge, on the title's centre line: the kind tile (the group's glyph on its colour), the title, the kind chip (the group code; `· Halo 1` for another game's tag), then the package chip and **3 unsaved**. Under them the path, cut in its middle (whole on hover), and **Copy**, which takes `group:path` |
 | Package chip | Where saves go and which maps they affect, for example `● Package: Unsorted · Lockout only ▾` ([Saves to](frame.md#saves-to)). The chip shortens the package name first to keep the scope visible. The dot is amber while the draft holds unsaved changes and green once a package holds the tag's changes. Click to choose a package, or hover over **Read only** to see why **Save** is off |
 | Commands | At the right: Back and Forward (a right-click lists the chain's links, newest first, `tag_header::history_menu`), a divider, [Ask Agent](studio-chat.md), **Tag actions** and **Save** (`Action::Save`; the primary button while something is unsaved, off saying **Nothing to save** otherwise). Under 900 wide Ask and Tag actions are icons; under 560 the commands take a second row |
-| Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`), on the Tag screen's bar too: **Open** (in a new tab, reveal in the tag tree, the tag in the World, [World beside](frame.md#docking) from a kind's editor), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Export…**, **Import over this tag…**, off with the reason on a read-only tag), **Draft** (**New checkpoint…**, off with **No changes to keep**, and each checkpoint's **Restore**), then the tag's facts: its size, BSP and a shared map's note. A row that needs more opens a dialog |
+| Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`), on the Tag screen's bar too: **Open** (in a new tab, shown in the Library, the tag in the World, [World beside](frame.md#docking) from a kind's editor), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Take out as a file…**, **Read over this tag…**, off with the reason on a read-only tag), **Draft** (**Keep it as it is…**, off with no changes to keep, and the way back to each kept one), then the tag's facts: its size, BSP, number and a shared map's note. A row that needs more opens a dialog, which is the window's, not the page's (`Studio::tag_action_dialogs`, `ui/bring.rs`) |
 | Read only | Only when the tag cannot be edited here (`tags::access_band`): a line with the reason and, when the reason is the layout (`tag_doc::TOO_SHORT`), up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no line |
 | Drawer | On a narrow page, **Preview** and **Links 67** open drawers on the editor's right edge (`ui/tags/drawer.rs`). **Preview** also holds History and Resources. The same button or Escape closes the drawer |
 | Status bar | the window's own ([frame.md](frame.md#the-status-bar)): what the row the keys are on is, the problems' count, and what the game does with an edit (a press opens Live) |
@@ -254,8 +254,8 @@ column of it: its own folds are the tree.
 
 ### The path bar
 
-The bar over the form (`screens::tag::bar::draw`). At its left the class's
-icon and the way down to where the form is (`bar::trail`):
+The bar over the form (`screens::tag::bar::draw`, `screens/tag/path.rs`). At its left the class's
+icon and the way down to where the form is (`path::trail`):
 
 | State | Shows |
 |---|---|
@@ -264,7 +264,8 @@ icon and the way down to where the form is (`bar::trail`):
 
 Each level has the colour of its rail in the form. A press goes there: the
 tag's name to the top of the form, a list's to the list, an element's opens
-that list's element picker. Too long, the middle crumbs fold to `…`, which
+that list's element picker. A right click lists what stands beside a step: the
+tag's sections, a section's lists, a list's entries. Too long, the middle crumbs fold to `…`, which
 names them in its tooltip and goes to the last of them.
 
 At its right:
@@ -337,9 +338,9 @@ row.
 | ⌘F, ⌘G, ⇧⌘G | Find a field, next hit, previous hit | |
 | +, ⌫, ⌘D | Add, delete or duplicate on a list or element | |
 | ⌥↑, ⌥↓ | Move the element up or down | |
-| ? | Show the three-column shortcut sheet. Esc closes it | Type a question mark in text |
+| ? | Open the page of every key | Type a question mark in text |
 
-Use Ctrl for ⌘ and Alt for ⌥ outside macOS. The sheet, buttons and
+Use Ctrl for ⌘ and Alt for ⌥ outside macOS. Buttons and
 menus use `ui/tags/keys.rs` (`TAG_PAGE`). The bindings come from
 `app/shortcuts.rs`, also read by `shortcut.list` with context `data`.
 

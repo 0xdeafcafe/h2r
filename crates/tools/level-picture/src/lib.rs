@@ -9,8 +9,9 @@
 //!   the caller's layers ───┘                 Drawn: HostedFrame, gaps <┘
 //! ```
 //!
-//! The caller reads the level and adds what a crate of the game draws (the
-//! sky model, the lit objects) as [`Level::scene`] layers.
+//! The caller reads the level and adds the stages of `level-objects` (the
+//! sky model, the lit objects) as [`Level::scene`] layers: that crate does
+//! not build for wasm32.
 
 use std::sync::{Arc, Mutex};
 
@@ -32,19 +33,19 @@ pub use look::LevelLook;
 use dress::{DressStage, Dressing};
 use layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
 
-/// What every level lacks here with no layer of the caller's, each with its
-/// cause: the page's table (docs/apps/studio/level-view.md, "What the
-/// renderer alone does not draw").
+/// What a level lacks with no sky layer of the caller's.
+pub const NO_SKY_GAP: &str = "sky model: it is not loaded";
+/// What a level lacks with no layer of lit objects.
+pub const NO_OBJECTS_GAP: &str =
+    "lit objects and their shadows: they are not loaded; the model pass draws the objects";
+/// What every level lacks here, each with its cause: the page's table
+/// (docs/apps/studio/level-view.md, "What the renderer alone does not
+/// draw").
 pub const GAPS: &[&str] = &[
-    SKY_GAP,
-    "lit objects and their shadows: their stage is in a game crate; the model pass draws the objects",
     "animated objects and cloth: the simulation poses them",
     "effects, particles and weather: the simulation spawns them",
     "dynamic lights, decals, decorators and the map's own water: read from the game's memory",
 ];
-
-/// [`GAPS`]' first, which a [`Dressing`] with a sky fills.
-pub const SKY_GAP: &str = "sky model: its stage is in a game crate";
 
 /// The level a frame is drawn of.
 pub struct Level<'a> {

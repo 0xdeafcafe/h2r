@@ -29,8 +29,9 @@ pub struct LevelLook {
     pub transparent: bool,
     pub objects: bool,
     pub fog: bool,
-    /// The dressing's sky ([`crate::dress`]); the level's own is a layer of
-    /// the caller's.
+    /// The sky model, for a caller that has it among its layers, and the sky
+    /// a dressing has ([`crate::dress`]).
+    #[serde(skip_serializing_if = "Clone::clone")]
     pub sky: bool,
 }
 
@@ -117,7 +118,7 @@ mod tests {
     fn a_look_left_out_is_the_games_picture_with_every_layer() {
         let look: LevelLook = serde_json::from_str("{}").unwrap();
         assert_eq!(look, LevelLook::default());
-        assert!(look.world && look.objects && look.dynamic);
+        assert!(look.world && look.objects && look.sky && look.dynamic);
         assert_eq!((look.sun, look.view), (Sun::Own, View::Game));
     }
 
@@ -129,6 +130,7 @@ mod tests {
                 tag_sun: Some([0.0, 0.0, 1.0]),
                 view: View::Flat,
                 objects: false,
+                sky: false,
                 ..Default::default()
             };
             let sent = serde_json::to_string(&look).unwrap();
