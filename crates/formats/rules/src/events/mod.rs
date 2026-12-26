@@ -155,6 +155,9 @@ pub enum Trigger {
     /// Another event set the objective of this text.
     ObjectiveSet { text: String },
     RoundStart,
+    /// Another event started this one ([`Action::Start`]), and nothing else
+    /// does.
+    Started,
 }
 
 /// What must hold for an event to happen.
@@ -259,6 +262,17 @@ pub enum Action {
     TimeOfDay { hour: Decimal, pace: Decimal },
     /// The game type's hour again, or the map's own light.
     ResetTimeOfDay,
+    /// Starts another event, one of [`Trigger::Started`], this long from
+    /// now: at once, on the next tick, for 0. Started again before then, it
+    /// waits from the later time.
+    Start {
+        event: String,
+        #[serde(default, skip_serializing_if = "Ticks::is_zero")]
+        after: Ticks,
+    },
+    /// The actions under it come this long after those over it. The trigger
+    /// is not heard again until the last of them.
+    Wait { time: Ticks },
     /// Statements in the rules language, a line each.
     Script { lines: String },
 }
@@ -469,6 +483,8 @@ pub enum Problem {
     UnknownEvent(String),
     #[error("an event cannot wait on itself: say it happens once")]
     Itself,
+    #[error("\"{0}\" does not wait for another event to start it. Say it happens when another event starts it")]
+    NotStarted(String),
     #[error("no event sets the objective \"{0}\"")]
     NeverSet(String),
     /// The compiler's own message, at a line of the source.

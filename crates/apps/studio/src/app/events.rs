@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ::rules::events::{
-    self as doc, Condition, Event, EventList, Finding, Known, Repeat, Thing, Ticks, Trigger, check, read, write,
+    self as doc, Action as Does, Condition, Event, EventList, Finding, Known, Repeat, Thing, Ticks, Trigger, check, read, write,
 };
 use agent_proto::rules::ReloadMode;
 use scenario_edit::NameKind;
@@ -615,7 +615,8 @@ impl App {
     }
 }
 
-/// `to` in place of event `i`, with the others' conditions on its name.
+/// `to` in place of event `i`, under its name wherever an event asks about
+/// it or starts it.
 fn set(list: &mut EventList, i: usize, to: Event) {
     let was = std::mem::replace(&mut list.events[i], to).name;
     let name = list.events[i].name.clone();
@@ -629,11 +630,44 @@ fn set(list: &mut EventList, i: usize, to: Event) {
             event.clone_from(&name);
         }
     }
+    for a in list.events.iter_mut().flat_map(|e| &mut e.actions) {
+        if let Does::Start { event, .. } = a
+            && *event == was
+        {
+            event.clone_from(&name);
+        }
+    }
 }
 
-/// The script with event `i` alone, which goes once, a second into the
-/// round and whatever its conditions. One that needs the player who sets it
-/// off keeps its own trigger, given in words.
+/// `first` and every event it starts, those started by them among them,
+/// whatever their conditions. Nothing in it starts the event `first` is
+/// again.
+fn chain(list: &EventList, first: Event) -> EventList {
+    let mut out = vec![first];
+    let mut at = 0;
+    while at < out.len() {
+        let own = out[0].name.clone();
+        out[at].actions.retain(|a| !matches!(a, Does::Start { event, .. } if *event == own));
+        let starts: Vec<String> = out[at]
+            .actions
+            .iter()
+            .filter_map(|a| if let Does::Start { event, .. } = a { Some(event.clone()) } else { None })
+            .collect();
+        for name in starts {
+            if !out.iter().any(|e| e.name == name)
+                && let Some(e) = list.events.iter().find(|e| e.name == name)
+            {
+                out.push(Event { conditions: Vec::new(), ..e.clone() });
+            }
+        }
+        at += 1;
+    }
+    EventList { events: out }
+}
+
+/// The script with event `i` and those it starts alone. It goes once, a
+/// second into the round and whatever its conditions. One that needs the
+/// player who sets it off keeps its own trigger, given in words.
 fn alone(now: &EventsNow, i: usize) -> Result<(String, Option<String>), Vec<Finding>> {
     let event = &now.list.events[i];
     let soon = Event {
@@ -646,7 +680,7 @@ fn alone(now: &EventsNow, i: usize) -> Result<(String, Option<String>), Vec<Find
     let own = Event { when: event.when.clone(), ..soon.clone() };
     let known = Known { level: &now.level.names, script: &now.things };
     let built = |e: Event| {
-        let list = EventList { events: vec![e] };
+        let list = chain(&now.list, e);
         doc::build(&now.base, &list, &known)?;
         now.written(&list)
     };
