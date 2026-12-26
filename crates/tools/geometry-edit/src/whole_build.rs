@@ -1,0 +1,277 @@
+//! Building on the whole BSP (docs/apps/studio/bsp-editing.md, "The whole
+//! BSP"): a piece picked from one of its faces, a pull, a slice, a mirror
+//! and a half copied over, each over every cluster it touches.
+//!
+//! Clusters meet edge to edge at their seams, each with its own copy of the
+//! edge. So a pull makes no wall along a seam both sides of which go up,
+//! and a slice cuts the copies of its edges in the clusters next door, or
+//! the surface would open there.
+
+use std::collections::{BTreeSet, HashMap, VecDeque};
+
+use mesh_edit::connected::Connected;
+use mesh_edit::math;
+use mesh_edit::{Affine, EdgeId, FaceId, Mesh, MeshOp, SelectHow, SliceKeep};
+
+use super::{Key, Steps, Vec3, Whole, key};
+use crate::target::{Target, TargetKind};
+
+/// An edge by its welded ends, and the space it is in: 0 for the level,
+/// where clusters meet, and one of its own for each instanced definition.
+type EdgeKey = (usize, Key, Key);
+
+/// How near the slicing plane a corner is on it, as the slice has it.
+const ON: f32 = 1e-4;
+
+/// A pull of the selected faces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pull {
+    /// How far, in world units; below zero pushes in.
+    pub distance: f32,
+    /// How much narrower the far end is, as a share: 0 straight, 1 a
+    /// point, below 0 wider.
+    pub taper: f32,
+    /// The way it goes; the selected faces' mean normal by default.
+    pub axis: Option<Vec3>,
+    /// Each face alone along its own normal, and not the region as one.
+    pub alone: bool,
+}
+
+/// What [`Whole::slice`] leaves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    pub point: Vec3,
+    pub normal: Vec3,
+    pub keep: SliceKeep,
+    /// Cap the cut of the half that stays.
+    pub fill: bool,
+}
+
+impl Whole<'_> {
+    fn edge_key(&self, mi: usize, e: EdgeId) -> EdgeKey {
+        let (t, m) = &self.meshes[mi];
+        let [a, b] = m.edge_verts(e).map(|v| key(m.position(v)));
+        let space = if t.kind == TargetKind::Cluster { 0 } else { mi + 1 };
+        if a <= b { (space, a, b) } else { (space, b, a) }
+    }
+
+    /// The faces on each welded edge, of those `keep` takes.
+    fn edge_index(&self, keep: impl Fn(usize, FaceId) -> bool) -> HashMap<EdgeKey, Vec<(usize, FaceId)>> {
+        let mut by: HashMap<EdgeKey, Vec<(usize, FaceId)>> = HashMap::new();
+        for (mi, (_, m)) in self.meshes.iter().enumerate() {
+            for f in m.face_ids().filter(|&f| keep(mi, f)) {
+                for e in m.face_edges(f) {
+                    by.entry(self.edge_key(mi, e)).or_default().push((mi, f));
+                }
+            }
+        }
+        by
+    }
+
+    /// The piece `seed` belongs to: every face reached from it over shared
+    /// edges and cluster seams, stopped where `within` stops, set as the
+    /// selection, added to it or taken from it.
+    pub fn select_piece(&self, seed: (Target, FaceId), within: Connected, how: SelectHow) -> Steps {
+        let Some(start) = self.meshes.iter().position(|(t, m)| *t == seed.0 && m.is_face(seed.1)) else {
+            return Steps::new();
+        };
+        let by = self.edge_index(|_, _| true);
+        let mut piece = BTreeSet::from([(start, seed.1)]);
+        let mut queue = VecDeque::from([(start, seed.1)]);
+        while let Some((mi, f)) = queue.pop_front() {
+            let m = self.meshes[mi].1;
+            for e in m.face_edges(f) {
+                for &(mj, g) in by.get(&self.edge_key(mi, e)).into_iter().flatten() {
+                    if !piece.contains(&(mj, g)) && within.joins((m, f), (self.meshes[mj].1, g)) {
+                        piece.insert((mj, g));
+                        queue.push_back((mj, g));
+                    }
+                }
+            }
+        }
+        let now = self.selected_faces();
+        let out: BTreeSet<(usize, FaceId)> = match how {
+            SelectHow::Set => piece,
+            SelectHow::Add => now.union(&piece).copied().collect(),
+            SelectHow::Remove => now.difference(&piece).copied().collect(),
+            // A piece that is all selected goes; any other joins.
+            SelectHow::Toggle if piece.is_subset(&now) => now.difference(&piece).copied().collect(),
+            SelectHow::Toggle => now.union(&piece).copied().collect(),
+        };
+        self.select_faces(&out)
+    }
+
+    /// Per cluster with a selected face, those faces.
+    fn chosen(&self) -> Vec<(usize, Target, &Mesh, BTreeSet<FaceId>)> {
+        self.meshes
+            .iter()
+            .enumerate()
+            .map(|(mi, (t, m))| (mi, *t, *m, m.selection().faces().filter(|&f| m.is_face(f)).collect::<BTreeSet<_>>()))
+            .filter(|(.., faces)| !faces.is_empty())
+            .collect()
+    }
+
+    /// The selected faces pulled out ([`Pull`]).
+    pub fn pull(&self, pull: Pull) -> Steps {
+        let n = pull.axis.map_or_else(|| self.mean_normal(), math::normalize);
+        if pull.alone {
+            return self.pull_alone(pull);
+        }
+        let offset = math::scale(n, pull.distance);
+        let chosen = self.selected_faces();
+        let by = self.edge_index(|mi, f| chosen.contains(&(mi, f)));
+        // Narrowed across the pull, about the middle of the far end.
+        let k = 1.0 - pull.taper;
+        let mut narrow = Affine::scale([k; 3]);
+        for i in 0..3 {
+            for j in 0..3 {
+                narrow.rows[i][j] += (1.0 - k) * n[i] * n[j];
+            }
+        }
+        let pivot = self.centre().map(|c| math::add(c, offset));
+        self.chosen()
+            .into_iter()
+            .map(|(mi, t, m, faces)| {
+                let edges: BTreeSet<EdgeId> = faces.iter().flat_map(|&f| m.face_edges(f)).collect();
+                let seam: Vec<EdgeId> = edges
+                    .into_iter()
+                    .filter(|&e| by[&self.edge_key(mi, e)].iter().any(|&(mj, _)| mj != mi))
+                    .collect();
+                let mut ops = vec![if seam.is_empty() {
+                    MeshOp::ExtrudeFaces { offset }
+                } else {
+                    MeshOp::ExtrudeAcross { offset, seam }
+                }];
+                if pull.taper != 0.0 {
+                    ops.push(MeshOp::Transform { matrix: narrow.rows, pivot });
+                }
+                (t, ops)
+            })
+            .collect()
+    }
+
+    /// Each selected face pulled along its own normal (or `axis`), with
+    /// sides of its own.
+    fn pull_alone(&self, pull: Pull) -> Steps {
+        let how = SelectHow::Set;
+        self.chosen()
+            .into_iter()
+            .map(|(_, t, m, faces)| {
+                let mut ops = vec![MeshOp::Inset { thickness: 0.0, depth: pull.distance, individual: true }];
+                if pull.taper == 0.0 && pull.axis.is_none() {
+                    return (t, ops);
+                }
+                for &f in &faces {
+                    // The inset went along the face's own normal: what is
+                    // left is the narrowing, and the axis's difference.
+                    let out = m.face_normal(f);
+                    let gone = math::scale(out, pull.distance);
+                    let wanted = pull.axis.map_or(gone, |a| math::scale(math::normalize(a), pull.distance));
+                    let mut matrix = Affine::translate(math::sub(wanted, gone)).rows;
+                    let k = 1.0 - pull.taper;
+                    for (i, row) in matrix.iter_mut().enumerate() {
+                        for j in 0..3 {
+                            row[j] = if i == j { k } else { 0.0 } + (1.0 - k) * out[i] * out[j];
+                        }
+                    }
+                    ops.push(MeshOp::Select { ids: vec![f.0], how });
+                    ops.push(MeshOp::Transform { matrix, pivot: Some(math::add(m.face_center(f), gone)) });
+                }
+                ops.push(MeshOp::Select { ids: faces.iter().map(|f| f.0).collect(), how });
+                (t, ops)
+            })
+            .collect()
+    }
+
+    /// The selected faces cut by a plane ([`Cut`]), with the copies of the
+    /// cut edges in the clusters next door cut at the same points.
+    pub fn slice(&self, cut: Cut) -> Result<Steps, String> {
+        let Cut { point, normal, keep, fill } = cut;
+        let n = math::normalize(normal);
+        if n == [0.0; 3] {
+            return Err("the plane has no direction".into());
+        }
+        let side = |p: Vec3| {
+            let h = math::dot(n, math::sub(p, point));
+            if h.abs() <= ON { 0 } else { h.signum() as i32 }
+        };
+        let chosen = self.chosen();
+        if chosen.is_empty() {
+            return Err("select the faces to slice first".into());
+        }
+        let crosses = |m: &Mesh, e: EdgeId| {
+            let [a, b] = m.edge_verts(e).map(|v| side(m.position(v)));
+            a * b < 0
+        };
+        let sides: BTreeSet<i32> =
+            chosen.iter().flat_map(|(_, _, m, faces)| faces.iter().flat_map(|&f| m.face_positions(f))).map(side).collect();
+        if !(sides.contains(&1) && sides.contains(&-1)) {
+            return Err("the plane does not cross the selection: move it, or choose another axis".into());
+        }
+        let mut cut_keys: BTreeSet<EdgeKey> = BTreeSet::new();
+        let mut own: Vec<BTreeSet<EdgeId>> = vec![BTreeSet::new(); self.meshes.len()];
+        for (mi, _, m, faces) in &chosen {
+            for &f in faces {
+                for e in m.face_edges(f).into_iter().filter(|&e| crosses(m, e)) {
+                    own[*mi].insert(e);
+                    cut_keys.insert(self.edge_key(*mi, e));
+                }
+            }
+        }
+        let mut steps = Steps::new();
+        for (mi, (t, m)) in self.meshes.iter().enumerate() {
+            let edges: Vec<EdgeId> = m
+                .edge_ids()
+                .filter(|&e| !own[mi].contains(&e) && crosses(m, e) && cut_keys.contains(&self.edge_key(mi, e)))
+                .collect();
+            let mut ops = Vec::new();
+            if !edges.is_empty() {
+                ops.push(MeshOp::CutEdges { edges, point, normal: n });
+            }
+            if chosen.iter().any(|(mj, ..)| *mj == mi) {
+                ops.push(MeshOp::Slice { point, normal: n, keep, fill });
+            }
+            if !ops.is_empty() {
+                steps.push((*t, ops));
+            }
+        }
+        Ok(steps)
+    }
+
+    /// The selection turned over a plane, or with `copy` a mirrored copy
+    /// of the selected faces joined to them along it.
+    pub fn mirror(&self, point: Vec3, normal: Vec3, copy: bool) -> Result<Steps, String> {
+        if math::normalize(normal) == [0.0; 3] {
+            return Err("the plane has no direction".into());
+        }
+        let steps: Steps = self
+            .meshes
+            .iter()
+            .filter(|(_, m)| if copy { m.selection().faces().next().is_some() } else { !m.selection().is_empty() })
+            .map(|(t, _)| (*t, vec![MeshOp::Mirror { point, normal, copy }]))
+            .collect();
+        if steps.is_empty() {
+            return Err("select what to mirror first".into());
+        }
+        Ok(steps)
+    }
+
+    /// The half of the selection in front of the plane kept, and copied
+    /// over in place of the half behind it.
+    pub fn copy_half(&self, point: Vec3, normal: Vec3) -> Result<Steps, String> {
+        let mut steps = self.slice(Cut { point, normal, keep: SliceKeep::Front, fill: false })?;
+        let side = math::normalize(normal);
+        for (t, ops) in &mut steps {
+            // A cluster with nothing left in front has nothing to copy.
+            let left = self.meshes.iter().find(|(u, _)| u == t).is_some_and(|(_, m)| {
+                m.selection().faces().filter(|&f| m.is_face(f)).any(|f| {
+                    m.face_positions(f).into_iter().any(|p| math::dot(side, math::sub(p, point)) > ON)
+                })
+            });
+            if left && ops.iter().any(|o| matches!(o, MeshOp::Slice { .. })) {
+                ops.push(MeshOp::Mirror { point, normal, copy: true });
+            }
+        }
+        Ok(steps)
+    }
+}

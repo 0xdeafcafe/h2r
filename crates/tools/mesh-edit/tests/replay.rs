@@ -112,7 +112,7 @@ fn random_op(rng: &mut Rng, m: &Mesh) -> MeshOp {
     };
     let vert_ids: Vec<u32> = verts.iter().map(|v| v.0).collect();
     let edge_ids: Vec<u32> = edges.iter().map(|e| e.0).collect();
-    match rng.below(30) {
+    match rng.below(33) {
         0 => MeshOp::Mode { mode: [SelectMode::Vert, SelectMode::Edge, SelectMode::Face][rng.below(3)] },
         1 | 2 => {
             let ids = match m.selection().mode() {
@@ -172,6 +172,14 @@ fn random_op(rng: &mut Rng, m: &Mesh) -> MeshOp {
         }
         26 | 27 => MeshOp::TrisToQuads { angle: 1.0 + rng.unit() * 60.0 },
         28 => MeshOp::Inset { thickness: rng.unit() * 0.2, depth: rng.unit() - 0.5, individual: rng.below(2) == 0 },
+        29 => MeshOp::Slice {
+            point: rng.offset(),
+            normal: rng.offset(),
+            keep: [mesh_edit::SliceKeep::Both, mesh_edit::SliceKeep::Front, mesh_edit::SliceKeep::Back][rng.below(3)],
+            fill: rng.below(2) == 0,
+        },
+        30 => MeshOp::Mirror { point: rng.offset(), normal: rng.offset(), copy: rng.below(2) == 0 },
+        31 => MeshOp::CutEdges { edges: rng.pick(&edges).into_iter().collect(), point: rng.offset(), normal: rng.offset() },
         _ => MeshOp::Bevel { width: 0.02 + rng.unit() * 0.2 },
     }
 }

@@ -285,3 +285,115 @@ fn a_copy_just_duplicated_moves_without_the_faces_it_lies_on() {
     assert_eq!(zs.first(), Some(&0.0), "the ground under the copy stays: {zs:?}");
     assert_eq!(zs.last(), Some(&1.0), "the copy moved: {zs:?}");
 }
+
+fn select_ids(m: &mut Mesh, ids: Vec<u32>) {
+    m.apply(&MeshOp::Mode { mode: SelectMode::Face }).unwrap();
+    m.apply(&MeshOp::Select { ids, how: SelectHow::Set }).unwrap();
+}
+
+/// The open edges the terrain has more than its own border.
+fn opened(m: &[Mesh; 2], before: &mesh_edit::seal::Seal) -> usize {
+    let now = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    let added = now.added_since(before, 0);
+    added.open.len() + added.non_manifold.len()
+}
+
+#[test]
+fn a_pull_over_a_seam_leaves_no_wall_inside() {
+    let mut m = terrain();
+    let before = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    select_plateau(&mut m);
+    let faces = m[0].face_count() + m[1].face_count();
+    let pull = Pull { distance: 1.0, taper: 0.0, axis: None, alone: false };
+    let steps = Whole::new(&refs(&m)).pull(pull);
+    run(&mut m, steps);
+    // Round a two by two block: eight sides, and none along the seam.
+    assert_eq!(m[0].face_count() + m[1].face_count(), faces + 8);
+    assert_eq!(opened(&m, &before), 0);
+    assert_eq!(z_at(&m, 5.0, 5.0), vec![1.0, 1.0]);
+}
+
+#[test]
+fn a_tapered_pull_narrows_the_far_end_about_the_middle_of_both_clusters() {
+    let mut m = terrain();
+    select_plateau(&mut m);
+    let pull = Pull { distance: 2.0, taper: 0.5, axis: None, alone: false };
+    let steps = Whole::new(&refs(&m)).pull(pull);
+    run(&mut m, steps);
+    for (x, y) in [(4.5, 4.5), (5.5, 5.5), (4.5, 5.5)] {
+        assert_eq!(z_at(&m, x, y), vec![2.0], "({x}, {y})");
+    }
+    // The foot stays where it was.
+    assert_eq!(z_at(&m, 4.0, 4.0), vec![0.0]);
+}
+
+#[test]
+fn faces_pulled_alone_stand_apart() {
+    let mut m = terrain();
+    select_plateau(&mut m);
+    let faces = m[0].face_count() + m[1].face_count();
+    let pull = Pull { distance: 1.0, taper: 0.2, axis: None, alone: true };
+    let steps = Whole::new(&refs(&m)).pull(pull);
+    run(&mut m, steps);
+    assert_eq!(m[0].face_count() + m[1].face_count(), faces + 16);
+    // Each top is 0.8 wide about its own cell's middle.
+    assert_eq!(z_at(&m, 4.9, 4.9), vec![1.0]);
+    assert_eq!(z_at(&m, 5.1, 4.9), vec![1.0]);
+    assert_eq!(m.iter().map(|x| x.selection().faces().count()).sum::<usize>(), 4);
+}
+
+#[test]
+fn a_slice_cuts_the_edge_next_door_too() {
+    let mut m = terrain();
+    let before = mesh_edit::seal::seal(&[&m[0], &m[1]]);
+    // One cell of the left cluster, on the seam.
+    let ids = faces_in(&m[0], [4.0, 4.0], [5.0, 5.0]);
+    select_ids(&mut m[0], ids);
+    let cut = Cut { point: [0.0, 4.5, 0.0], normal: [0.0, 1.0, 0.0], keep: SliceKeep::Both, fill: false };
+    let steps = Whole::new(&refs(&m)).slice(cut).unwrap();
+    assert_eq!(steps.len(), 2, "the cluster next door has its edge cut");
+    run(&mut m, steps);
+    assert_eq!(opened(&m, &before), 0);
+    assert_eq!(z_at(&m, 5.0, 4.5).len(), 2);
+    // A plane that misses the selection says so.
+    let miss = Cut { point: [0.0, 9.5, 0.0], ..cut };
+    assert!(Whole::new(&refs(&m)).slice(miss).unwrap_err().contains("does not cross"));
+}
+
+#[test]
+fn a_half_is_copied_over_the_other_across_the_seam() {
+    let mut m = terrain();
+    select_plateau(&mut m);
+    // Raise the row in front of y = 5 alone, then copy it over the other.
+    for v in m[0].vert_ids().collect::<Vec<_>>() {
+        let p = m[0].position(v);
+        if p == [4.0, 6.0, 0.0] {
+            m[0].apply(&MeshOp::MoveVerts { moves: vec![(v.0, [4.0, 6.0, 3.0])] }).unwrap();
+        }
+    }
+    let steps = Whole::new(&refs(&m)).copy_half([0.0, 5.0, 0.0], [0.0, 1.0, 0.0]).unwrap();
+    run(&mut m, steps);
+    assert!(z_at(&m, 4.0, 4.0).contains(&3.0), "the corner is mirrored");
+}
+
+#[test]
+fn a_piece_goes_over_the_seam_and_stops_at_a_valley() {
+    let mut m = terrain();
+    select_plateau(&mut m);
+    let steps = Whole::new(&refs(&m)).pull(Pull { distance: 1.0, taper: 0.0, axis: None, alone: false });
+    run(&mut m, steps);
+    let top = m[0].face_ids().find(|&f| m[0].face_center(f)[2] > 0.9).unwrap();
+    let within = mesh_edit::connected::Connected::default();
+    let steps = Whole::new(&refs(&m)).select_piece((cl(0), top), within, SelectHow::Set);
+    run(&mut m, steps);
+    let count = |m: &[Mesh; 2]| m.iter().map(|x| x.selection().faces().count()).sum::<usize>();
+    assert_eq!(count(&m), 12, "four tops and eight sides, over both clusters");
+    // Picked again it goes, and the ground is the rest of the level.
+    let steps = Whole::new(&refs(&m)).select_piece((cl(0), top), within, SelectHow::Toggle);
+    run(&mut m, steps);
+    assert_eq!(count(&m), 0);
+    let ground = m[1].face_ids().find(|&f| m[1].face_center(f)[2] == 0.0).unwrap();
+    let steps = Whole::new(&refs(&m)).select_piece((cl(1), ground), within, SelectHow::Set);
+    run(&mut m, steps);
+    assert_eq!(count(&m), 96);
+}

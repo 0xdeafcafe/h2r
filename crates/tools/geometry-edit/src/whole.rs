@@ -601,6 +601,10 @@ pub fn in_shape(p: [f32; 2], shape: &[[f32; 2]]) -> bool {
     }
 }
 
+#[path = "whole_build.rs"]
+mod build;
+pub use build::{Cut, Pull};
+
 #[cfg(test)]
 #[path = "whole_tests.rs"]
 mod tests;
