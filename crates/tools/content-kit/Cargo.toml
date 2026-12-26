@@ -39,7 +39,6 @@ tag-writers.workspace = true
 thiserror.workspace = true
 # The stage's project file and build report.
 toml.workspace = true
-vfs.workspace = true
 
 [features]
 # The invented multiplayer map (`content_kit::fixture`) for other crates' tests.

@@ -38,9 +38,7 @@ sim-objects.workspace = true
 # The tick table `h2 graph` reads (registration::tick_edges).
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 film = { path = "../../live/film" }
-rustc-hash = { workspace = true }
 xbe.workspace = true
-xiso.workspace = true
 analyze.workspace = true
 emit.workspace = true
 runtime.workspace = true
@@ -67,22 +65,15 @@ settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
 guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"] }
 toml = { workspace = true }
-chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 font = { path = "../../formats/font" }
 # Our added game variant choices (variant_options, docs/extensions/game/game-options.md).
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
-png = { workspace = true }
 # The native post's A/B readback (native_post_glue).
 wgpu = { version = "30", optional = true }
-# New maps' list previews from mainmenu.map's level pictures (new_maps).
-assets = { path = "../../platform/assets" }
 native-render = { path = "../../engine/native-render", optional = true }
-# The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
-frame-scene = { path = "../../engine/frame-scene" }
 shaders = { path = "../../formats/shaders", optional = true }
-serde.workspace = true
 dsound = { path = "../../platform/dsound", default-features = false }
 # Voice chat's media objects (voice_glue); devices come from the host.
 voice = { workspace = true, optional = true }
@@ -92,7 +83,6 @@ bink-hle = { path = "../../platform/bink-hle", default-features = false }
 movies = { workspace = true, optional = true }
 xapi = { path = "../../platform/xapi" }
 live-hle = { path = "../../live/live-hle" }
-live-telemetry = { path = "../../live/live-telemetry" }
 live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
 # Phantom bots (docs/live/bots/bots.md).
@@ -121,7 +111,6 @@ incursion-live = { path = "../incursion-live", optional = true }
 debug-menu = { path = "../../extensions/debug-menu" }
 # Hot iteration on the agent (src/hot_glue.rs, docs/platform/hot-render/hot-iteration.md).
 hot-render = { path = "../../platform/hot-render", optional = true }
-hot-tags = { path = "../../extensions/hot-tags" }
 # The agent glue's host methods (input.pad, profile.sample.*).
 serde_json.workspace = true
 # `H2_PERF_FROM`: a profiler/timeline session over part of a run.

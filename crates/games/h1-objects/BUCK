@@ -91,7 +91,6 @@ workspace_test(
         "//crates/games/h1-store:h1-store",
         "//crates/games/h1-tags:h1-tags",
         "//crates/platform/assets:assets",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
 )
 
@@ -127,7 +126,6 @@ workspace_test(
         "//crates/games/h1-store:h1-store",
         "//crates/games/h1-tags:h1-tags",
         "//crates/platform/assets:assets",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-objects",
     ],
 )

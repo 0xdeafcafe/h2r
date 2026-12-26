@@ -51,7 +51,6 @@ workspace_library(
         "//crates/apps/cmd:cmd",
         "//crates/apps/studio-proto:studio-proto",
         "//crates/extensions/agent-proto:agent-proto",
-        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
@@ -67,21 +66,8 @@ workspace_library(
         "//crates/games/h3-convert:h3-convert",
         "//crates/games/h3-import:h3-import",
         "//crates/platform/assets:assets",
-        "//crates/runtime/timeline:timeline",
-        "//crates/runtime/vfs:vfs",
         "//crates/tools/workspace:workspace",
-    ] + select({
-        "config//os:linux": [
-            "//build/third-party/rust:libc",
-        ],
-        "config//os:macos": [
-            "//build/third-party/rust:libc",
-        ],
-        "config//os:windows": [
-            "//build/third-party/rust:windows-sys",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )
 
 workspace_test(
@@ -109,7 +95,6 @@ workspace_test(
         "//crates/apps/cmd:cmd",
         "//crates/apps/studio-proto:studio-proto",
         "//crates/extensions/agent-proto:agent-proto",
-        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
@@ -126,19 +111,6 @@ workspace_test(
         "//crates/games/h3-convert:h3-convert",
         "//crates/games/h3-import:h3-import",
         "//crates/platform/assets:assets",
-        "//crates/runtime/timeline:timeline",
-        "//crates/runtime/vfs:vfs",
         "//crates/tools/workspace:workspace",
-    ] + select({
-        "config//os:linux": [
-            "//build/third-party/rust:libc",
-        ],
-        "config//os:macos": [
-            "//build/third-party/rust:libc",
-        ],
-        "config//os:windows": [
-            "//build/third-party/rust:windows-sys",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )

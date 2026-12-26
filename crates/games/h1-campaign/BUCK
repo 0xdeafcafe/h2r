@@ -57,7 +57,6 @@ workspace_library(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
 )
 
@@ -91,7 +90,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
 )
 
@@ -125,7 +123,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -160,7 +157,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -195,7 +191,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -230,7 +225,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -265,7 +259,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -300,7 +293,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -335,7 +327,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -370,7 +361,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -405,7 +395,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -440,7 +429,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )
@@ -475,7 +463,6 @@ workspace_test(
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
         "//crates/games/h1-tags:h1-tags",
-        "//crates/tools/scenario-edit:scenario-edit",
         ":h1-campaign",
     ],
 )

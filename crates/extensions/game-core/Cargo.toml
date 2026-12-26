@@ -170,11 +170,8 @@ rules = ["dep:rules"]
 [dev-dependencies]
 # The tag definitions a store level's picture reads (new_maps tests).
 tag-defs-data.workspace = true
-# hot_glue tests: the live bounce mode.
-level-packs.workspace = true
 # The fixture generated module, for hooks run through the real Runner.
 runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
-
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

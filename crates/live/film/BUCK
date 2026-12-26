@@ -48,12 +48,7 @@ workspace_library(
         "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//crates/runtime/timeline:timeline",
-    ] + select({
-        "config//os:windows": [
-            "//build/third-party/rust:windows-sys",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )
 
 workspace_test(
@@ -76,10 +71,5 @@ workspace_test(
         "//crates/live/live-net:live-net",
         "//crates/live/live-proto:live-proto",
         "//crates/runtime/timeline:timeline",
-    ] + select({
-        "config//os:windows": [
-            "//build/third-party/rust:windows-sys",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )

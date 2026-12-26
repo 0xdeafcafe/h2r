@@ -14,7 +14,6 @@ cli-common = { path = "../cli-common", optional = true }
 # The lower command crate whose modules answer to `crate::x` here.
 cmd = { path = "../cmd", default-features = false }
 # The default data root (`content::store::default_data_root`).
-content-hash.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 assets = { workspace = true, optional = true }
@@ -47,16 +46,10 @@ sha2 = { workspace = true, optional = true }
 # `h2 package prepare`: the convert items of the game's packages, run with
 # the Halo 1 and Map Pack converters (docs/apps/studio/studio-redesign.md).
 workspace = { path = "../../tools/workspace" }
-timeline = { path = "../../runtime/timeline" }
-vfs.workspace = true
 # Sim configuration and `h2 live maps import` read TOML.
 toml = { workspace = true }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading"] }
-
 [target.'cfg(unix)'.dependencies]
-libc = { workspace = true }
 # Enable runtime-detected ARM SHA instructions for full-image cache
 # validation. sha2-asm has no MSVC build; Windows uses the portable code.
 sha2 = { workspace = true, features = ["asm"], optional = true }

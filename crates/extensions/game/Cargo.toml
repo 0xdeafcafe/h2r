@@ -20,16 +20,12 @@ game-forge = { path = "../game-forge", default-features = false }
 game-render = { path = "../game-render", default-features = false }
 # Theater's modules (docs/dev/crate-structure.md); they answer to `game::x` through `pub use game_theater::*`.
 game-theater = { path = "../game-theater", default-features = false }
-mem-watch.workspace = true
 forge.workspace = true
 forge-doc.workspace = true
-# The block-out shapes the monitor places and draws (forge_glue/pieces_world.rs).
-forge-shapes = { path = "../../formats/forge-shapes" }
 # The shapes Forge draws for a game type's parts (markers_world.rs).
 game-markers = { path = "../../formats/game-markers" }
 # The Firefight director and its host log (firefight/host.rs).
 firefight = { path = "../../formats/firefight" }
-host-log.workspace = true
 # Rules scripts: the verifier and VM the host runtime runs (rules/).
 rules = { workspace = true, optional = true }
 # The RULES record the rules runtime keeps in the SimExt blob.
@@ -41,19 +37,10 @@ recomp = { path = "../../runtime/recomp" }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
 render-bridge = { path = "../../engine/render-bridge", default-features = false }
-# The data-point registry and the UI primitives (docs/engine/ui-prim/ui-primitives.md).
-ui-prim = { path = "../../engine/ui-prim" }
-canvas-fit = { path = "../../platform/canvas-fit" }
-xr-projection = { path = "../../platform/xr-projection" }
 sim-bridge = { path = "../../engine/sim-bridge" }
 # The loop pool `audio.loops` reads (audio_loops.rs).
 sim-sound.workspace = true
 film = { path = "../../live/film" }
-# Start points: the stored arena frames (theater/start_point.rs).
-zstd = "0.11"
-rustc-hash = { workspace = true }
-xbe.workspace = true
-xiso.workspace = true
 runtime.workspace = true
 kernel.workspace = true
 vfs.workspace = true
@@ -63,37 +50,25 @@ content.workspace = true
 tags.workspace = true
 hs.workspace = true
 sim-state.workspace = true
-sim-effects.workspace = true
 # The Grunt carry's machine (grunt_carry_glue.rs, sim_objects::biped::carry).
 sim-objects.workspace = true
-# The state track Theater plays: captured each tick into the film file.
-theater-state.workspace = true
 coop = { path = "../../live/coop" }
 map.workspace = true
 # Our settings (setting_defs, the ui model).
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
 engine = { path = "../../engine/engine", features = ["runtime-glue"] }
-toml = { workspace = true }
-chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 font = { path = "../../formats/font" }
-ui-raster = { path = "../../formats/ui-raster" }
 # Our added game variant choices (variant_options, docs/extensions/game/game-options.md).
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
 native-render = { path = "../../engine/native-render", optional = true }
 serde.workspace = true
-# Screens' presentation in YAML (ui_kit::data).
-serde_yaml_ng.workspace = true
-indexmap.workspace = true
 dsound = { path = "../../platform/dsound", default-features = false }
 # Voice chat's media objects (voice_glue); devices come from the host.
 voice = { workspace = true, optional = true }
 audio = { path = "../../platform/audio", default-features = false }
-# The sound table's clips (sound_feed.rs).
-sound-clips = { path = "../../platform/sound-clips" }
-wma = { path = "../../platform/wma" }
 bink-hle = { path = "../../platform/bink-hle", default-features = false }
 # Where `h2 movies` installs (movies_glue's transcode fallback).
 movies = { workspace = true, optional = true }
@@ -112,12 +87,6 @@ live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
 # Phantom bots (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
-# Threads below the game's priority for background work
-# (docs/runtime/background/background-work.md).
-background.workspace = true
-# Sim mode's match, tuning and report files (docs/live/sim-bench/sim.md).
-sim-bench = { path = "../../live/sim-bench" }
-iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "instr_info"] }
 timeline = { path = "../../runtime/timeline" }
 # Structured logging (docs/runtime/logging/logging.md).
 logging.workspace = true
@@ -130,11 +99,8 @@ agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
 # The render.* method names agent_methods.rs registers.
 agent-proto-render = { path = "../agent-proto-render" }
-# Our debug menu (debug_menu_glue.rs, docs/extensions/debug-menu/debug-menu.md).
-debug-menu = { path = "../debug-menu" }
 # Hot iteration on the agent (src/hot_glue.rs, docs/platform/hot-render/hot-iteration.md).
 hot-render = { path = "../../platform/hot-render", optional = true }
-hot-tags = { path = "../hot-tags" }
 # The agent glue's host methods (input.pad, profile.sample.*).
 serde_json.workspace = true
 # `H2_PERF_FROM`: a profiler/timeline session over part of a run.
@@ -173,14 +139,6 @@ head-eyes = ["game-vr/head-eyes"]
 [dev-dependencies]
 # Core's shared test helpers for the leaf modules' tests.
 game-core = { path = "../game-core", default-features = false, features = ["testing"] }
-# The fixture generated module, for hooks run through the real Runner.
-runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-libloading = { workspace = true }
-
-[target.'cfg(unix)'.dependencies]
-libc = { workspace = true }
 
 [lints]
 workspace = true

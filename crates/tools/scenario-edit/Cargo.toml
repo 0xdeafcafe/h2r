@@ -52,8 +52,5 @@ mopp = { path = "../../formats/mopp" }
 # The sun's one angles-to-direction conversion (scene.rs).
 sky-light = { path = "../../platform/sky-light" }
 
-[dev-dependencies]
-pollster = "1"
-
 [lints]
 workspace = true

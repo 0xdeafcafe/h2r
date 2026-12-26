@@ -41,7 +41,6 @@ workspace_library(
     deps = [
         "//build/third-party/rust:naga",
         "//build/third-party/rust:serde",
-        "//build/third-party/rust:serde_json",
         "//crates/formats/shaders:shaders",
     ],
 )
@@ -59,7 +58,6 @@ workspace_test(
     deps = [
         "//build/third-party/rust:naga",
         "//build/third-party/rust:serde",
-        "//build/third-party/rust:serde_json",
         "//crates/formats/shaders:shaders",
     ],
 )

@@ -25,8 +25,6 @@ mopp = { path = "../../formats/mopp" }
 hs.workspace = true
 # Halo 1's and Halo 2's builtin tables, for the scripts layer.
 xbe.workspace = true
-# The base's shader templates, for the shader choice; without its egui panel.
-scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 thiserror.workspace = true
 h1-contract.workspace = true
 h1-tags.workspace = true

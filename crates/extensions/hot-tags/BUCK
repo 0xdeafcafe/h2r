@@ -41,7 +41,6 @@ workspace_library(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
-        "//crates/engine/engine:engine",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
@@ -63,7 +62,6 @@ workspace_test(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
-        "//crates/engine/engine:engine",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/formats/map:map",
         "//crates/formats/tag-defs-data:tag-defs-data",

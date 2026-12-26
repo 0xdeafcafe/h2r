@@ -19,7 +19,6 @@ sim-world.workspace = true
 sim-bridge = { path = "../../engine/sim-bridge" }
 guest-layout = { path = "../../hooking/guest-layout" }
 actor-net = { path = "../../live/actor-net" }
-recomp = { path = "../../runtime/recomp" }
 film = { path = "../../live/film" }
 runtime.workspace = true
 vfs.workspace = true

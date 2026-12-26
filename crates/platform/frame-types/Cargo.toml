@@ -14,4 +14,3 @@ doc = ["engine/frame-scene/frame-scene.md"]
 [dependencies]
 # The camera and the keys serialize into `render.scene` (camera.rs, keys.rs).
 serde.workspace = true
-serde_yaml_ng.workspace = true

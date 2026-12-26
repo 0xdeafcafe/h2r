@@ -15,7 +15,6 @@ anyhow.workspace = true
 # The bundle the bake builds and the hash it is named by.
 content-hash.workspace = true
 level-packs.workspace = true
-content.workspace = true
 serde.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30"

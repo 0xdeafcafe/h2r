@@ -38,8 +38,6 @@ agent-proto = { path = "../../extensions/agent-proto" }
 rules.workspace = true
 # Our settings (play --set, h2 settings).
 settings = { path = "../../formats/settings" }
-# Structured logging (docs/runtime/logging/logging.md).
-logging.workspace = true
 app = { path = "../app", optional = true }
 lockstep = { path = "../../extensions/lockstep", optional = true }
 live-hle = { path = "../../live/live-hle", optional = true }

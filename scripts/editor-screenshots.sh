@@ -29,7 +29,6 @@ Usage: scripts/editor-screenshots.sh [--disc <iso>] [--only <name>] [--out <dir>
   --disc <iso>    the disc image (default: $H2_DISC, else disc/halo2.iso)
   --only <name>   render only this shot (e.g. scenario-weapon); several,
                   comma-separated, share one scratch data root
-                  (halo1-converted,halo1-overlay)
   --out <dir>     where to write (default: docs/images/editor)
   -h, --help      show this help
 EOF
@@ -134,8 +133,6 @@ render "$scratch/setup.png" --pick ascension --dialog package --do "click Save p
 
 ## Starting and the layout
 
-# The first run: no disc found.
-shot first-run --no-disc --data empty
 # A disc open: its maps listed, none picked yet.
 detail maps-list --crop 'win:###maps'
 # The window: a multiplayer map framed, nothing selected.
@@ -190,8 +187,6 @@ shot move-after "${near[@]}" --nudge 2,0,0 --crop 'win:###viewport'
 detail undo-menu "${asc[@]}" --nudge 2,0,0 --do 'click Edit; hover Undo' $(menu Edit)
 detail undo-log "${asc[@]}" --nudge 2,0,0 --do 'click Edit; click Undo' \
   --crop 'win:###log' --crop-height 100
-# Open package once one is saved.
-detail package-open --pick ascension --do 'click File; click Open package' --crop 'win:###open-package'
 # Unsaved changes, asked on quit.
 shot unsaved-prompt "${asc[@]}" --dialog unsaved
 # A weapon spawn selected, with the move gizmo.
@@ -214,20 +209,6 @@ if [[ -f "$h1" ]]; then
   # A Halo 1 map, read-only.
   shot halo1-map --halo1 "$h1" --halo1-map bloodgulch --select startinglocations:0 --focus --camera 40,35,40
   detail halo1-banner --halo1 "$h1" --halo1-map bloodgulch --crop 'win:###outliner' --crop-height 260
-  # Blood Gulch converted to Halo 2 (written into the scratch data root),
-  # then the same view with its Halo 1 source over it.
-  shot halo1-converted --halo1 "$h1" --halo1-map bloodgulch --convert h2 --overlay off \
-    --select startinglocations:0 --focus --camera 40,35,40
-  shot halo1-overlay --halo1 "$h1" --package 'h1_bloodgulch#H2' --overlay on \
-    --select startinglocations:0 --focus --camera 40,35,40
-  detail halo1-compare --halo1 "$h1" --package 'h1_bloodgulch#H2' --select startinglocations:0 \
-    --crop 'win:###inspector' --crop-height 120
-  # Convert to Halo 2: the controls, a conversion running, and a refusal.
-  detail convert-controls --halo1 "$h1" --halo1-map bloodgulch --crop 'win:###inspector' --crop-height 300
-  detail convert-running --halo1 "$h1" --halo1-map bloodgulch --do 'click Convert to Halo 2; move 1500,900; sleep 150' \
-    --crop 'win:###inspector' --crop-height 300
-  detail convert-error --halo1 "$h1" --halo1-map bloodgulch \
-    --do 'click Halo 1 (its own; click Convert to Halo 2; move 1500,900; sleep 3000' --crop 'win:###inspector' --crop-height 330
 fi
 
 ## Playlists
@@ -235,10 +216,8 @@ fi
 detail hopper-list --tool playlists --hopper default --playlist 2 --crop 'win:###playlists-list'
 shot hopper-playlist --hopper default --playlist 2
 detail hopper-entries --hopper default --playlist 2 --crop 'win:###playlists-entries' --crop-height 372
-# The map and variant pickers open.
+# The map picker, open.
 detail hopper-map-picker --hopper default --playlist 2 --do 'click ##map#1' \
-  --crop 'win:###playlists-entries' --crop 'win:##Combo' --crop-height 300
-detail hopper-variant-picker --hopper default --playlist 2 --do 'click ##variant#0' \
   --crop 'win:###playlists-entries' --crop 'win:##Combo' --crop-height 300
 # Edit hands the entry's variant to the variant tool as a copy.
 shot hopper-edit --hopper default --playlist 2 --do 'click ###playlists-entries>Edit#0'
@@ -249,7 +228,6 @@ detail hopper-raw --hopper default --playlist 2 --do 'click Advanced: raw fields
   --crop 'win:###playlists-inspector'
 detail hopper-error --hopper default --playlist 2 --do 'click ##hopper-title; key end; key backspace*40' \
   --crop 'win:###playlists-entries' --crop-height 430
-detail hopper-file-menu --tool playlists --hopper default --playlist 2 --do 'click File; hover Save as' $(menu File)
 
 ## HUD
 

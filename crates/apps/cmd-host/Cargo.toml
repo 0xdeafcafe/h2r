@@ -28,8 +28,6 @@ recomp = { path = "../../runtime/recomp" }
 host-data = { path = "../../live/host-data" }
 # Bots for sim runs and `h2 bots nav` (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
-# h2 sim: match, batch and report files, the comparison (docs/live/sim-bench/sim.md).
-sim-bench = { path = "../../live/sim-bench" }
 # `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
 agent-proto = { path = "../../extensions/agent-proto" }
 vfs.workspace = true

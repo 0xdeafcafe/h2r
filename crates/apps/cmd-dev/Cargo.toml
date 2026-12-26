@@ -23,8 +23,6 @@ mem-watch.workspace = true
 film = { path = "../../live/film" }
 # The default data root (`content::store::default_data_root`).
 content.workspace = true
-# The app data, cache and config directories (coop, Live, follow).
-host-dirs.workspace = true
 tags = { workspace = true, optional = true }
 tag-repo-build = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
@@ -45,8 +43,6 @@ anyhow.workspace = true
 sha2 = { workspace = true, optional = true }
 # Bots for sim runs and `h2 bots nav` (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
-# h2 sim: match, batch and report files, the comparison (docs/live/sim-bench/sim.md).
-sim-bench = { path = "../../live/sim-bench" }
 # `h2 agent` and `h2 serve` (docs/extensions/agent/agent-api.md).
 agent-proto = { path = "../../extensions/agent-proto" }
 # The render.* types, and render.compare over files with no game (src/agent_cmd.rs).

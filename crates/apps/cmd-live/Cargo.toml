@@ -34,7 +34,6 @@ native-render = { path = "../../engine/native-render", optional = true }
 # A wide map's structure sections for the lightmap bake's scene (`level_geo::store`, docs/engine/wide-geometry.md).
 level-geo = { path = "../../engine/level-geo", optional = true }
 xiso = { workspace = true, optional = true }
-mappack-layout.workspace = true
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
 # `h2 lighting bake` and `h2 lighting rays`: the light bake's core and GPU tracer.

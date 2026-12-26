@@ -86,7 +86,6 @@ content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
 tags-material.workspace = true
-hs.workspace = true
 sim-state.workspace = true
 map.workspace = true
 anyhow.workspace = true
@@ -117,8 +116,6 @@ xbe.workspace = true
 tag-defs-data.workspace = true
 # Core's shared test helpers for the render modules' tests.
 game-core = { path = "../game-core", default-features = false, features = ["testing"] }
-# The Halo 1 AI slot names the cinematics test reads.
-h1-tags.workspace = true
 # The content/sky package's edits files (sky_tags tests).
 serde_yaml_ng.workspace = true
 

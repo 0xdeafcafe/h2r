@@ -41,7 +41,6 @@ frame-scene = { path = "../../engine/frame-scene" }
 live-hle = { path = "../../live/live-hle" }
 live-telemetry = { path = "../../live/live-telemetry" }
 hud-kit-core.workspace = true
-live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
 bots = { path = "../../live/bots" }
 background.workspace = true

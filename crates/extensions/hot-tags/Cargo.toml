@@ -9,8 +9,6 @@ license.workspace = true
 tags.workspace = true
 map.workspace = true
 runtime.workspace = true
-# The tag-index globals (engine::points::TAG_INDEX, TAG_ENTRIES).
-engine = { path = "../../engine/engine" }
 # The collision layout constants (sim_collision::layout::BSP_INDEX).
 sim-collision.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }

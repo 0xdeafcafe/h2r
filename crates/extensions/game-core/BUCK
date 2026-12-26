@@ -236,7 +236,6 @@ workspace_test(
         "//crates/formats/game-markers:game-markers",
         "//crates/formats/hostfs:hostfs",
         "//crates/formats/hs:hs",
-        "//crates/formats/level-packs:level-packs",
         "//crates/formats/level-store:level-store",
         "//crates/formats/map:map",
         "//crates/formats/movies:movies",

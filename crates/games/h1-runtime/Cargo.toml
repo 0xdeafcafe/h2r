@@ -37,7 +37,6 @@ map.workspace = true
 render-bridge = { path = "../../engine/render-bridge", default-features = false }
 runtime.workspace = true
 sim-bridge = { path = "../../engine/sim-bridge" }
-sim-world.workspace = true
 tags.workspace = true
 
 # The cinematic pass parameters (h1_cinematics.rs, behind `gpu`).
