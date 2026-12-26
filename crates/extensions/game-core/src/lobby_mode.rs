@@ -48,6 +48,11 @@
 //! the lobby switches to FIREFIGHT with no such map installed, and the status line
 //! and the panel ([`firefight_map_lines`]) say why it cannot start.
 //!
+//! **Start Game on a one-seat mission.** The same `after` holds a campaign
+//! lobby with two players on this console whose campaign gives the mission
+//! one seat ([`seats_refusal`]): the game's own co-op check wants exactly
+//! those two players, so it passes.
+//!
 //! **Start Game on a blocked pair.** The same `after` holds the start
 //! while the lobby's start gate (`crate::rules_gate`) finds the map lacks
 //! what the variant's script needs, outside Forge mode; the status line
@@ -697,6 +702,14 @@ pub fn refusal(mode: Mode, remote: Option<u32>, kit: KitMaps) -> Option<Reason> 
     }
 }
 
+/// Why a campaign lobby's Start Game is refused: its campaign gives the
+/// mission one seat (`seats`, `content::campaign_list::Setup::coop`) and
+/// more play on this console. Consoles over Live are held by the co-op
+/// lobby's own limit (`crate::coop_live::Lobby::max_players`).
+pub fn seats_refusal(s: &crate::coop_probe::Session, seats: Option<u8>) -> Option<Reason> {
+    (s.live() && s.is_campaign() && s.peers == 1 && seats == Some(1) && s.players > 1).then_some(Reason::OneSeat)
+}
+
 /// The problems the lobby's start gate holds Start Game on
 /// (`crate::rules_gate::blocked`); none in Forge mode, and none without
 /// the rules runtime compiled in.
@@ -721,7 +734,10 @@ pub fn start_refusal(m: &dyn GuestMemory) -> Option<Reason> {
     let variant = crate::pause_change_map::lobby_variant(m);
     let mode = crate::map_select::variant_mode(state.mode, variant.as_ref());
     match mode {
-        Mode::Multiplayer => None,
+        Mode::Multiplayer => {
+            let s = crate::coop_probe::read_session(&crate::layout_glue::ReadGm(m))?;
+            seats_refusal(&s, crate::campaign_menu::setup_of(s.map).and_then(|set| set.coop))
+        }
         Mode::Forge => refusal(state.mode, remote_members(m), KitMaps::default()),
         Mode::Firefight => {
             let catalogue = crate::map_select::current();
@@ -1138,12 +1154,13 @@ impl hooks::Feature for LobbyMode {
             move |c| row_chosen(c, &me, request_at),
         ));
 
-        // Start Game in a Forge lobby with a member on another console, or
-        // on a pair the start gate blocks.
+        // Start Game in a Forge lobby with a member on another console, on
+        // a one-seat mission with two players, or on a pair the start gate
+        // blocks.
         b.raw()
             .after(
                 &points::LOBBY_START_STATE,
-                "refuse Forge across consoles and blocked pairs",
+                "refuse Forge across consoles, one-seat missions and blocked pairs",
                 |c| {
                     let refused = start_refused(&*c.ctx.runtime().memory());
                     let out = start_state(c.cpu.eax, refused);

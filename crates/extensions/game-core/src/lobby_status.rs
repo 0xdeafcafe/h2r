@@ -2,8 +2,8 @@
 //! bringing up its phantoms, why Start Game is refused (the start gate's
 //! first problem, `crate::lobby_mode::gate_text_id`, or the lobby's own
 //! refusal, `crate::lobby_mode::start_refusal`: a Forge lobby with a member
-//! on another console, a Firefight lobby on a map without the kit), and
-//! the lobby modes' reason line (`crate::lobby_tabs::notice_now`): why a
+//! on another console, a Firefight lobby on a map without the kit, a
+//! one-seat mission with two players), and the lobby modes' reason line (`crate::lobby_tabs::notice_now`): why a
 //! mode picked in the GAME MODE picker did not switch, for four seconds.
 
 use bots::{lobby, phantom};
@@ -40,10 +40,10 @@ pub fn custom_game_text(m: &mut dyn GuestMemory, return_pc: u32, id: u32) -> Opt
     if let Some(gate) = crate::lobby_mode::gate_text_id(m) {
         return Some(gate);
     }
-    // A Forge lobby with a member on another console, or a Firefight lobby
-    // on a map without the kit: its start state is held off ready, and the
-    // line says why in place of retail's text (the lobby modes' reasons,
-    // `crate::lobby_tabs::strings`).
+    // A Forge lobby with a member on another console, a Firefight lobby on a
+    // map without the kit, or a one-seat mission with two players: its start
+    // state is held off ready, and the line says why in place of retail's
+    // text (the lobby modes' reasons, `crate::lobby_tabs::strings`).
     if let Some(reason) = crate::lobby_mode::start_refusal(m) {
         return Some(reason.id());
     }

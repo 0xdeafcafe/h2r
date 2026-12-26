@@ -35,7 +35,7 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
-| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, a set's strengths and a settings check on System Link, Studio's own play button sending the settings | M | game |
+| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, Studio's own play button sending the settings | M | game |
 | [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, team size, extra weapons, every weapon slot in the game's editor, lobby texts | names with any character | L | game |
 | [Party lobby](extensions/game/party-lobby.md) | the GAME MODE picker, the prompt line and its tag edit | the host's mode on Xbox Live (T6: the session record has no mode field) | S | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |

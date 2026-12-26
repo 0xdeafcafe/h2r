@@ -178,8 +178,8 @@ opens and as a campaign starts.
   the constants), and every console plays them as the session says them:
   the host too, so a set picked after the lobby was advertised waits for
   the next one and the log says so (`coop_live::Lobby::start_strengths`).
-  System Link has no message for them, so its co-op plays the constants
-  and the log says that.
+  System Link offers no co-op campaign; the developer's probe there
+  (`H2_COOP_PROBE`) plays the constants and the log says that.
 
 A resumed run turns on the skulls saved with it, at the strength of the
 set picked at that moment.
