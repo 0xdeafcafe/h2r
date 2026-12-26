@@ -1,14 +1,13 @@
-//! Running effects: most take a signal block by block and give the same
-//! samples whatever the blocks; the few that must hear all of it first
-//! (normalise, reverse, speed, pitch) take it whole.
+//! Effects that run as the sound plays: they take a signal block by block and
+//! give the same samples whatever the blocks. The few that must hear all of it
+//! first (normalise, reverse, speed, pitch) are [`super::whole`]'s.
+use super::Effect;
 use super::denoise::Denoise;
 use super::dynamics::{Compressor, Drive, Limiter};
 use super::filters::{Biquads, Gain};
 use super::space::{Echo, Room};
-use super::stretch;
-use super::{Chain, Effect};
 use crate::envelope::gain_of;
-use crate::pool::{BUS, Pool};
+use crate::pool::Pool;
 
 /// An effect that runs as the sound plays, over interleaved left and right.
 pub(crate) trait Processor: Send + Copied {
@@ -149,50 +148,6 @@ impl Effect {
         };
         Ok(stage)
     }
-
-    /// The whole of a signal through one of the effects that need it.
-    fn whole(&self, mut buf: Vec<f32>, rate: u32) -> Vec<f32> {
-        match self {
-            Effect::NormalisePeak { dbfs } => {
-                let peak = buf.iter().fold(0f32, |m, s| m.max(s.abs()));
-                if peak > 0.0 {
-                    let k = gain_of(*dbfs) / f64::from(peak);
-                    buf.iter_mut().for_each(|s| *s = (f64::from(*s) * k) as f32);
-                }
-                buf
-            }
-            Effect::NormaliseLoudness { lufs, ceiling_dbfs } => {
-                let silent = audio::meter::SILENCE_DB + 1.0;
-                let l = levels(&buf, rate);
-                if l.lufs > silent && l.peak_dbfs > silent {
-                    let db = (lufs - l.lufs).min(ceiling_dbfs - l.peak_dbfs);
-                    let k = 10f64.powf(db / 20.0);
-                    buf.iter_mut().for_each(|s| *s = (f64::from(*s) * k) as f32);
-                }
-                buf
-            }
-            Effect::Pitch { semitones } => stretch::pitch(&buf, *semitones, rate),
-            Effect::Speed { factor } => stretch::speed(&buf, *factor, rate),
-            Effect::Reverse => {
-                let (frames, _) = buf.as_chunks_mut::<BUS>();
-                frames.reverse();
-                buf
-            }
-            _ => buf,
-        }
-    }
-}
-
-/// The meter's levels of a stereo signal. One that is the same on both sides
-/// reads as the mono sound it is, as its own file would.
-pub(crate) fn levels(buf: &[f32], rate: u32) -> audio::meter::Levels {
-    let (frames, _) = buf.as_chunks::<BUS>();
-    if frames.iter().all(|[l, r]| l == r) {
-        let mono: Vec<f32> = frames.iter().map(|f| f[0]).collect();
-        audio::meter::measure_f32(&mono, 1, rate)
-    } else {
-        audio::meter::measure_f32(buf, BUS as u16, rate)
-    }
 }
 
 /// Effects running one after another as the sound plays.
@@ -225,53 +180,35 @@ impl Stream {
     }
 }
 
+/// Where the effects start that move nothing in time: only their tails have a
+/// place after the sound.
+pub(super) fn settled(effects: &[Effect]) -> usize {
+    effects
+        .iter()
+        .rposition(Effect::reshapes)
+        .map_or(0, |i| i + 1)
+}
+
+/// Whether each of `effects` can start: the one that learns has enough to
+/// learn from.
+pub(crate) fn playable<'a>(
+    effects: impl Iterator<Item = &'a Effect>,
+    rate: u32,
+) -> Result<(), String> {
+    for effect in effects {
+        if let Effect::NoiseRemoval { sample, .. } = effect {
+            Denoise::enough(sample.len, rate).map_err(|m| format!("{}: {m}", effect.name()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Frames the chain rings on for after its input ends.
 pub(crate) fn tail(effects: &[Effect], rate: u32) -> usize {
-    let after = effects
-        .iter()
-        .rposition(Effect::reshapes)
-        .map_or(0, |i| i + 1);
     let longest = (LONGEST_TAIL_S * f64::from(rate)) as usize;
-    let ring: usize = effects[after..].iter().map(|e| e.tail(rate)).sum();
-    ring.min(longest)
-}
-
-/// A whole signal through `effects`, one after another, with the tail they
-/// leave after it. An effect that holds frames back is run on so that
-/// nothing moves.
-pub(crate) fn run(
-    effects: &[Effect],
-    mut buf: Vec<f32>,
-    rate: u32,
-    pool: &Pool,
-) -> Result<Vec<f32>, String> {
-    let ring = tail(effects, rate);
-    let after = effects
+    let ring: usize = effects[settled(effects)..]
         .iter()
-        .rposition(Effect::reshapes)
-        .map_or(0, |i| i + 1);
-    for (i, effect) in effects.iter().enumerate() {
-        if i == after {
-            buf.resize(buf.len() + ring * BUS, 0.0);
-        }
-        if effect.is_whole() {
-            buf = effect.whole(buf, rate);
-        } else {
-            let mut stream = Stream::new(std::slice::from_ref(effect), rate, pool)?;
-            let late = stream.latency() * BUS;
-            buf.resize(buf.len() + late, 0.0);
-            stream.process(&mut buf);
-            buf.drain(..late);
-        }
-    }
-    Ok(buf)
-}
-
-impl Chain {
-    /// Interleaved left and right `samples` at `rate` Hz through the
-    /// effects that are on, with the tail they leave.
-    pub fn render(&self, samples: Vec<f32>, rate: u32, pool: &Pool) -> Result<Vec<f32>, String> {
-        let effects: Vec<Effect> = self.active().cloned().collect();
-        run(&effects, samples, rate, pool)
-    }
+        .map(|e| e.tail(rate))
+        .sum();
+    ring.min(longest)
 }

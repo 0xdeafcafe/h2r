@@ -5,10 +5,10 @@ use crate::envelope::{Fade, Shape};
 use crate::fx::{Band, BandShape, SourceRange};
 use crate::project::Ripple;
 
-const RATE: u32 = 8_000;
+pub(super) const RATE: u32 = 8_000;
 
 /// Noise that is the same every time.
-fn hiss(channels: u16, frames: usize, mut seed: u32) -> Wave {
+pub(super) fn hiss(channels: u16, frames: usize, mut seed: u32) -> Wave {
     let pcm = (0..frames * usize::from(channels))
         .map(|_| {
             seed ^= seed << 13;
@@ -26,7 +26,7 @@ fn hiss(channels: u16, frames: usize, mut seed: u32) -> Wave {
 
 /// A mono clip "a" of 4000 frames at 1000 on the first track, a stereo clip
 /// "b" of 3000 at 2000 on the second.
-fn setup() -> (Project, Pool, [u64; 2], [u64; 2]) {
+pub(super) fn setup() -> (Project, Pool, [u64; 2], [u64; 2]) {
     let (mut p, mut pool) = (Project::new(RATE), Pool::new());
     pool.add(&mut p, "a", "a.wav", &hiss(1, 4000, 1), &[])
         .unwrap();
@@ -40,17 +40,17 @@ fn setup() -> (Project, Pool, [u64; 2], [u64; 2]) {
     (p, pool, tracks, clips)
 }
 
-fn play(p: &Project, pool: &Pool, frames: usize) -> Vec<f32> {
+pub(super) fn play(p: &Project, pool: &Pool, frames: usize) -> Vec<f32> {
     let mut out = vec![0.0; frames * 2];
     Mixer::new(p, pool).unwrap().render(&mut out);
     out
 }
 
-fn near(a: &[f32], b: &[f32], by: f32) -> bool {
+pub(super) fn near(a: &[f32], b: &[f32], by: f32) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= by)
 }
 
-fn echo() -> Effect {
+pub(super) fn echo() -> Effect {
     Effect::Echo {
         delay_ms: 50.0,
         feedback: 0.5,
@@ -58,7 +58,7 @@ fn echo() -> Effect {
     }
 }
 
-fn limiter() -> Effect {
+pub(super) fn limiter() -> Effect {
     Effect::Limiter {
         ceiling_dbfs: 0.0,
         release_ms: 20.0,
@@ -66,7 +66,7 @@ fn limiter() -> Effect {
 }
 
 /// Every kind of thing at once.
-fn busy() -> (Project, Pool) {
+pub(super) fn busy() -> (Project, Pool) {
     let (mut p, pool, tracks, clips) = setup();
     let noise = SourceRange {
         source: "a".into(),
@@ -351,7 +351,7 @@ fn a_whole_signal_effect_on_a_track_follows_its_clips() {
 }
 
 /// A 100 Hz tone of 2000 frames, whole periods, on a track with `effects`.
-fn low_tone(effects: Vec<Effect>) -> (Project, Pool) {
+pub(super) fn low_tone(effects: Vec<Effect>) -> (Project, Pool) {
     let wave = Wave {
         channels: 1,
         rate: RATE,
@@ -365,17 +365,17 @@ fn low_tone(effects: Vec<Effect>) -> (Project, Pool) {
 }
 
 /// The largest step from one frame to the next on the left.
-fn steepest(buf: &[f32]) -> f32 {
+pub(super) fn steepest(buf: &[f32]) -> f32 {
     let left: Vec<f32> = buf.iter().step_by(2).copied().collect();
     left.windows(2).fold(0.0, |m, w| m.max((w[1] - w[0]).abs()))
 }
 
-fn loudest(buf: &[f32]) -> f32 {
+pub(super) fn loudest(buf: &[f32]) -> f32 {
     buf.iter().fold(0.0, |m, s| m.max(s.abs()))
 }
 
 /// Frames an edit is faded over at `RATE`.
-const OVER: f32 = 160.0;
+pub(super) const OVER: f32 = 160.0;
 
 fn long_echo() -> Effect {
     Effect::Echo {
