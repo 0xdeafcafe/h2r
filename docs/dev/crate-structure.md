@@ -269,11 +269,13 @@ The pre-commit hook keeps the generated files with the manifests:
 
 | Commit stages | The hook |
 |---|---|
-| a `Cargo.toml`, `Cargo.lock` or a `game*` crate's `src/lib.rs` | regenerates and stages the crate table and the Buck rules, then runs `layers --check` and `game-split --check`; a finding refuses the commit |
+| a `Cargo.toml` or `Cargo.lock` | regenerates and stages the Buck rules, and the crate table with the `xtask` already built |
 | anything else | nothing |
 
-A finding needs a hand edit: an exception in `scripts/crate-domains.toml`
-or the module in `game-split`'s table. The hook is
+It never runs cargo, which would wait for any build in the worktree, and
+Reindeer runs only when an external package changed. CI refuses a stale
+file and a broken layer rule; a finding needs a hand edit, an exception in
+`scripts/crate-domains.toml` or the module in `game-split`'s table. The hook is
 [scripts/git-hooks/pre-commit](../../scripts/git-hooks/pre-commit); a clone
 turns it on once with `scripts/git-hooks/install`, which adds it beside the
 hooks already in `.git/hooks` (`core.hooksPath` would replace them).

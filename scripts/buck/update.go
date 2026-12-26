@@ -207,7 +207,7 @@ func updateMain(args []string) int {
 	}
 	ws := newWorkspace(repo, metadata(repo, rulesWeb))
 	if !firstParty {
-		updateThirdParty(ws)
+		updateThirdParty(ws, check)
 	}
 	updateFirstParty(ws)
 	if !check {

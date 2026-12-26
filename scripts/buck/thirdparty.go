@@ -280,12 +280,44 @@ func flattenMultilineEnv(buck string) {
 	writeFile(buck, []byte(normalizeGitRules(strings.Join(kept, "\n"))))
 }
 
-func updateThirdParty(ws *Workspace) {
+// thirdPartyCurrent reports whether the generated third-party rules still
+// match the workspace: the manifest came out the same, every package they
+// lock is still in Cargo.lock and no fixup is edited. Reindeer takes seconds,
+// and a commit that only moves first-party crates cannot change its output.
+// `--check` never asks: CI always runs Reindeer.
+func thirdPartyCurrent(repo string, oldManifest []byte) bool {
+	thirdParty := filepath.Join(repo, "build", "third-party", "rust")
+	manifest, err := os.ReadFile(filepath.Join(thirdParty, "Cargo.toml"))
+	if err != nil || len(oldManifest) == 0 || string(manifest) != string(oldManifest) {
+		return false
+	}
+	for _, f := range []string{"BUCK", "Cargo.lock"} {
+		if _, err := os.Stat(filepath.Join(thirdParty, f)); err != nil {
+			return false
+		}
+	}
+	have := lockPackages(filepath.Join(repo, "Cargo.lock"))
+	for p := range lockPackages(filepath.Join(thirdParty, "Cargo.lock")) {
+		if !have[p] {
+			return false
+		}
+	}
+	cmd := exec.Command("git", "status", "--porcelain", "--", "reindeer.toml", "build/third-party/rust/fixups")
+	cmd.Dir = repo
+	out, err := cmd.Output()
+	return err == nil && len(out) == 0
+}
+
+func updateThirdParty(ws *Workspace, full bool) {
 	thirdParty := filepath.Join(ws.repo, "build", "third-party", "rust")
 	if err := os.MkdirAll(thirdParty, 0o755); err != nil {
 		fatalf("%v", err)
 	}
+	oldManifest, _ := os.ReadFile(filepath.Join(thirdParty, "Cargo.toml"))
 	writeThirdPartyManifest(ws)
+	if !full && thirdPartyCurrent(ws.repo, oldManifest) {
+		return
+	}
 	lock, err := os.ReadFile(filepath.Join(ws.repo, "Cargo.lock"))
 	if err != nil {
 		fatalf("%v", err)
