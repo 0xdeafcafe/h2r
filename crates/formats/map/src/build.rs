@@ -1630,6 +1630,12 @@ impl<'a> Builder<'a> {
             if bsp_addr != bsp_base + 16 {
                 return Err(Error::Invalid("BSP root must follow its region header"));
             }
+            if let Some(l) = s.lightmap {
+                // The reader sizes the BSP as lightmap address minus BSP
+                // address: the bytes that align the lightmap are the BSP's.
+                let root = built(l);
+                region.alloc(0, root.align, root.phase)?;
+            }
             let bsp_end = bsp_base + region.bytes.len() as u32;
             bsp_tags.insert(s.bsp, (bsp_addr, bsp_end - bsp_addr));
             let light_addr = match s.lightmap {
@@ -1640,10 +1646,8 @@ impl<'a> Builder<'a> {
                     region.shared.clear();
                     let a = region.emit(built(l), &resolve_pre)?;
                     let end = bsp_base + region.bytes.len() as u32;
-                    // The reader sizes the BSP as lightmap address minus BSP
-                    // address, so no padding may sit between them.
                     if a != bsp_end {
-                        return Err(Error::Invalid("lightmap must follow its BSP unpadded"));
+                        return Err(Error::Invalid("lightmap must follow its BSP"));
                     }
                     bsp_tags.insert(l, (a, end - a));
                     a

@@ -9,6 +9,7 @@ use scenario_edit::geometry::{Camera, Gameplay, Tri};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::{
     self, Area, Form, Kind, Marker, Mesh, Palette, Part, Place, Shape, SpawnUse, Tint,
+    boundary::TELEPORTER_SHADER,
 };
 use scenario_edit::marker_view::{self, Placed};
 use scenario_edit::render::{self, Viewport};
@@ -31,15 +32,15 @@ pub struct Markers {
 const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::MARKERS_LIST,
-        summary: "Every game type marker of the open map as it appears at rest in the level view (`icon` names the detailed plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), item spawners and trigger volumes. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
+        summary: "Every game type marker of the open map as it appears at rest in the level view (`icon` names the detailed plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), race checkpoints, item spawners, the scenario's respawn and initial spawn zones, and trigger volumes. `area_from` says where an area came from: corners (a hill's flags), flags (the flags that size a goal), rules (a race checkpoint), scenario (a spawn zone), default, or null for one the document stores. `material` is what the level view draws the area's boundary with as in the game: the map's `shader` (null when it holds none, and a plain glow stands in), `source` game when Halo 2 draws this marker so itself and nearest when it is a stand-in, the strip's `height` and a `note` in words. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
         params: r#"{"kind?":"string","layer?":"string"}"#,
-        result: r#"{"markers":"[{id,kind,layer,team,icon,use,position,facing,label,number,area,area_from,members,bounds,lines,triangles}]","counts":"{kind: integer}"}"#,
+        result: r#"{"markers":"[{id,kind,layer,team,icon,use,position,facing,label,number,area,area_from,material:{shader,source,height,note},members,bounds,lines,triangles}]","counts":"{kind: integer}"}"#,
         example: r#"{"kind":"spawn"}"#,
         planned: None,
     },
     MethodDef {
         name: m::MARKERS_RENDER,
-        summary: "Draw the marker shapes offscreen with the viewport's renderer to a PNG, on a floor grid at the scale of a 0.7 figure (default: the cache directory's studio/markers/; never into a Git checkout). With no `kind`, the contact sheet of every kind in red, blue and neutral (a kind with one fixed colour once); `team` (0 to 7) draws one team; `teams: \"all\"` draws every team and neutral. The edit form carries the team pips (team n draws n + 1). `background` (dark, the default, or bright) is the floor, to check a marker reads on both. `form` (edit or play) draws that form alone; with none, the sheet has a block of rows a form, edit then play (a kind with no play form is an empty cell). `use` (respawn or start) keeps one use of a spawn. Plates turn about the upright to the camera and grow with its distance. `area` ({radius, below?, above?}, {box: {half: [x,y]}, below?, above?}, {sphere: radius} or {path: [[x,y],...], below?, above?}, numbers) replaces the area of a flag return, bomb goal, hill, territory, site or siege goal. `view`: angled (default), top or front, with +x to the right. Needs no map and no disc",
+        summary: "Draw the marker shapes offscreen with the viewport's renderer to a PNG, on a floor grid at the scale of a 0.7 figure (default: the cache directory's studio/markers/; never into a Git checkout). With no `kind`, the contact sheet of every kind in red, blue and neutral (a kind with one fixed colour once); `team` (0 to 7) draws one team; `teams: \"all\"` draws every team and neutral. The edit form carries the team pips (team n draws n + 1). `background` (dark, the default, or bright) is the floor, to check a marker reads on both. `form` (edit or play) draws that form alone; with none, the sheet has a block of rows a form, edit then play (a kind with no play form is an empty cell). `use` (respawn or start) keeps one use of a spawn. Plates turn about the upright to the camera and grow with its distance. `area` ({radius, below?, above?}, {box: {half: [x,y]}, below?, above?}, {sphere: radius} or {path: [[x,y],...], below?, above?}, numbers) replaces the area of a flag return, bomb goal, hill, territory, site, siege goal, race checkpoint or spawn zone. `view`: angled (default), top or front, with +x to the right. Needs no map and no disc",
         params: r#"{"kind?":"string","team?":"integer (0 to 7)","form?":"edit|play","use?":"respawn|start","area?":"object","view?":"angled|top|front","teams?":"all","background?":"dark|bright","size?":"[w,h] (default [1280,720])","out?":"string"}"#,
         result: r#"{"path":"string","width":"integer","height":"integer","view":"string","background":"dark|bright","forms":"[string]","covered":"integer (pixels off the floor's background)","kinds":"[{kind,team,form,icon,cell:[col,row],center:[x,y] (pixels),lines,triangles,bounds,pixels (pixels in its projected box the marker changed)}]"}"#,
         example: r#"{"kind":"spawn","form":"edit","out":"$OUT/markers.png","size":[64,48]}"#,
@@ -187,6 +188,8 @@ fn list(app: &App, p: &P) -> Reply {
     let placed = placed_now(app, scenario);
     // The map's team colours, as the viewport draws them (GO2).
     let palette = crate::viewport::gameplay::map_palette(&app.tags);
+    let shader = crate::viewport::gameplay::hill_shader(&app.tags);
+    let plasma = app.tags.tags().iter().any(|t| t.name == TELEPORTER_SHADER);
     let mut counts = serde_json::Map::new();
     let rows: Vec<Value> = placed
         .iter()
@@ -198,6 +201,7 @@ fn list(app: &App, p: &P) -> Reply {
             *n = json!(n.as_u64().unwrap_or(0) + 1);
             let mut r = row(x, &mesh);
             r["colour"] = json!(x.rest_colour(&palette));
+            r["material"] = material(x, shader, plasma);
             r
         })
         .collect();
@@ -205,10 +209,10 @@ fn list(app: &App, p: &P) -> Reply {
 }
 
 /// Every marker of the open map as the viewport draws it: the document's
-/// areas included.
+/// areas and the scenario's spawn zones included.
 pub(crate) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<Placed> {
     let session = &app.session;
-    marker_view::placed_with(
+    let mut placed = marker_view::placed_with(
         session.markers(),
         |m| Gameplay::of(Some(scenario), m),
         |m| {
@@ -221,7 +225,29 @@ pub(crate) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<P
         |m| session.has_placement_model(m),
         session.volumes(),
         |m| session.marker_area(m),
-    )
+    );
+    placed.extend(marker_view::placed_zones(&scenario.spawn_zones().zones));
+    placed
+}
+
+/// What a marker's area is drawn with as in the game (`markers.list`'s
+/// `material`): the map's shader, or null when it holds none, whether Halo 2
+/// draws this marker that way itself, and both in words. Null for a marker
+/// with no boundary.
+fn material(x: &Placed, shader: Option<&str>, plasma: bool) -> Value {
+    let Some(b) = x.boundary() else { return Value::Null };
+    let mut note = b.note.to_owned();
+    if matches!(x.marker.kind, Kind::TeleporterSender | Kind::TeleporterReceiver) {
+        note += if plasma {
+            " The map holds teleporter_plasma, whose several textures the strip cannot bind."
+        } else {
+            " The map holds no teleporter_plasma."
+        };
+    }
+    if shader.is_none() {
+        note += " The map holds no hill shader, so a plain glow stands in the strip's place.";
+    }
+    json!({"shader": shader, "source": b.source.name(), "height": b.height, "note": note})
 }
 
 fn row(x: &Placed, mesh: &Mesh) -> Value {

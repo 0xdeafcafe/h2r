@@ -1,4 +1,5 @@
-//! The brush and the eraser: a round stamp, repeated along a stroke. A
+//! The Textures tool's brush and eraser, a round stamp repeated along a
+//! stroke, with the shape and the spacing [`crate::PaintBrush`] shares. A
 //! clone stamp is the same stamp reading its colour from another place
 //! of a layer ([`stamp_with`]).
 
@@ -71,22 +72,47 @@ impl Brush {
     /// Coverage 0 to 1 at `dist` pixels from the stamp's centre, before
     /// `opacity`.
     pub fn coverage(&self, dist: f32) -> f32 {
-        let r = self.size * 0.5;
-        let edge = (r - dist + 0.5).clamp(0.0, 1.0);
-        if self.hardness >= 1.0 {
-            return edge;
-        }
-        let inner = r * self.hardness;
-        if dist <= inner {
-            return edge;
-        }
-        let t = ((r - dist) / (r - inner)).clamp(0.0, 1.0);
-        edge.min(t * t * (3.0 - 2.0 * t))
+        round_cover(Falloff::Smooth, self.size * 0.5, self.hardness, dist)
     }
 
     /// Distance between stamps, in pixels (at least one).
     pub fn step(&self) -> f32 {
         (self.size * self.spacing).max(1.0)
+    }
+}
+
+/// How a round tip fades from its hard core to its rim.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Falloff {
+    /// A smoothstep, with a pixel of anti-aliasing at the rim.
+    #[default]
+    Smooth,
+    /// A straight line, and no anti-aliasing: a pixel is in by its centre.
+    Linear,
+}
+
+/// Coverage 0 to 1 of a round tip of radius `r` at `dist` from its centre.
+pub(crate) fn round_cover(falloff: Falloff, r: f32, hardness: f32, dist: f32) -> f32 {
+    let inner = r * hardness;
+    match falloff {
+        Falloff::Linear => {
+            if dist <= inner {
+                1.0
+            } else if dist >= r {
+                0.0
+            } else {
+                (r - dist) / (r - inner)
+            }
+        }
+        Falloff::Smooth => {
+            let edge = (r - dist + 0.5).clamp(0.0, 1.0);
+            if hardness >= 1.0 || dist <= inner {
+                return edge;
+            }
+            let t = ((r - dist) / (r - inner)).clamp(0.0, 1.0);
+            edge.min(t * t * (3.0 - 2.0 * t))
+        }
     }
 }
 
@@ -132,13 +158,53 @@ pub fn stamp_with(
     Rect::new(x0, y0, x1 - x0, y1 - y0)
 }
 
-/// A stroke in progress: the last point and how far the next stamp is.
+/// Where a stroke's stamps go: the last point (`x`, `y`, pressure) and how
+/// far the next stamp is. Every brush walks by it.
 #[derive(Clone, Debug, Default)]
-pub struct Stroke {
-    last: Option<(f32, f32)>,
+pub(crate) struct Walker {
+    last: Option<[f32; 3]>,
     /// Distance walked since the last stamp.
     walked: f32,
 }
+
+impl Walker {
+    /// Extends the walk to (`x`, `y`) at the pressure `p`: a stamp at the
+    /// first point, then stamps along the line, each `step` of the pressure
+    /// there after the one before.
+    pub fn to(
+        &mut self,
+        [x, y, p]: [f32; 3],
+        step: &dyn Fn(f32) -> f32,
+        stamp: &mut dyn FnMut([f32; 3]),
+    ) {
+        let Some([lx, ly, lp]) = self.last else {
+            self.last = Some([x, y, p]);
+            self.walked = 0.0;
+            stamp([x, y, p]);
+            return;
+        };
+        let (dx, dy) = (x - lx, y - ly);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len > 0.0 {
+            let mut gap = step(lp);
+            let mut at = (gap - self.walked).max(0.0);
+            while at <= len {
+                let t = at / len;
+                let here = lp + (p - lp) * t;
+                stamp([lx + dx * t, ly + dy * t, here]);
+                gap = step(here);
+                at += gap;
+            }
+            // `at` is the next stamp's distance along this segment.
+            self.walked = len - (at - gap);
+        }
+        self.last = Some([x, y, p]);
+    }
+}
+
+/// A stroke of a [`Brush`] in progress.
+#[derive(Clone, Debug, Default)]
+pub struct Stroke(Walker);
 
 impl Stroke {
     pub fn new() -> Stroke {
@@ -162,32 +228,10 @@ impl Stroke {
         y: f32,
         colour_at: &dyn Fn(u32, u32) -> [u8; 4],
     ) -> Rect {
-        let Some((lx, ly)) = self.last else {
-            self.last = Some((x, y));
-            self.walked = 0.0;
-            return stamp_with(canvas, brush, x, y, colour_at);
-        };
-        let (dx, dy) = (x - lx, y - ly);
-        let len = (dx * dx + dy * dy).sqrt();
-        let step = brush.step();
         let mut dirty = Rect::default();
-        if len > 0.0 {
-            let mut at = step - self.walked;
-            while at <= len {
-                let t = at / len;
-                dirty = dirty.union(stamp_with(
-                    canvas,
-                    brush,
-                    lx + dx * t,
-                    ly + dy * t,
-                    colour_at,
-                ));
-                at += step;
-            }
-            // `at` is the next stamp's distance along this segment.
-            self.walked = len - (at - step);
-        }
-        self.last = Some((x, y));
+        self.0.to([x, y, 1.0], &|_| brush.step(), &mut |[x, y, _]| {
+            dirty = dirty.union(stamp_with(canvas, brush, x, y, colour_at));
+        });
         dirty
     }
 }

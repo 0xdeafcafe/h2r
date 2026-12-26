@@ -31,6 +31,7 @@
 //! generator is above this crate. The ground file and the builder's
 //! version are in the key, so a map whose labels did not change is not
 //! built again.
+use hostfs::PathExt;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -814,7 +815,7 @@ fn marker(m: &MapPackage) -> String {
 /// A Studio tree fork keeps its identity when its map item moves.
 pub fn held_in(maps: &Path, dir: &str, package: &str, item: usize, key: &str) -> Option<MapId> {
     let path = maps.join(dir);
-    let text = std::fs::read_to_string(path.join(BUILT_FILE)).ok()?;
+    let text = hostfs::read_to_string(path.join(BUILT_FILE)).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let [p, i, id, k] = lines.as_slice() else {
         return None;
@@ -826,14 +827,14 @@ pub fn held_in(maps: &Path, dir: &str, package: &str, item: usize, key: &str) ->
     {
         return None;
     }
-    if !path.join(format!("{dir}.map")).is_file() {
+    if !path.join(format!("{dir}.map")).fs_is_file() {
         return None;
     }
     id.strip_prefix("id = \"")?.strip_suffix('"')?.parse().ok()
 }
 
 fn studio_package(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE))
+    hostfs::read_to_string(dir.join(content::manifest::MANIFEST_FILE))
         .ok()
         .and_then(|text| MapManifest::from_toml(&text).ok())
         .is_some_and(|m| m.package.studio_made())
@@ -845,7 +846,7 @@ pub fn why_built(maps: &Path, m: &MapPackage) -> String {
     if m.key.is_empty() {
         return "its item has no key (a map-patch builds each boot)".into();
     }
-    let Ok(text) = std::fs::read_to_string(maps.join(&m.dir).join(BUILT_FILE)) else {
+    let Ok(text) = hostfs::read_to_string(maps.join(&m.dir).join(BUILT_FILE)) else {
         return format!("no {BUILT_FILE}");
     };
     let lines: Vec<&str> = text.lines().collect();
@@ -855,7 +856,7 @@ pub fn why_built(maps: &Path, m: &MapPackage) -> String {
                 "another package item built it".into()
             } else if *k != format!("key = \"{}\"", m.key) {
                 format!("its inputs changed ({}, now key = \"{}\")", k, m.key)
-            } else if !maps.join(&m.dir).join(format!("{}.map", m.dir)).is_file() {
+            } else if !maps.join(&m.dir).join(format!("{}.map", m.dir)).fs_is_file() {
                 format!("no {}.map", m.dir)
             } else {
                 "held, but its id did not read".into()
@@ -872,8 +873,8 @@ pub fn why_built(maps: &Path, m: &MapPackage) -> String {
 pub fn write(maps: &Path, m: &MapPackage) -> Result<Wrote, String> {
     let target = maps.join(&m.dir);
     let want = marker(m);
-    if target.exists() {
-        let have = std::fs::read_to_string(target.join(BUILT_FILE)).ok();
+    if target.fs_exists() {
+        let have = hostfs::read_to_string(target.join(BUILT_FILE)).ok();
         let Some(have) = have else {
             return Err(format!(
                 "{} exists and was not built from a package",
@@ -893,7 +894,7 @@ pub fn write(maps: &Path, m: &MapPackage) -> Result<Wrote, String> {
             ));
         }
         let files_ok = m.files.iter().all(|(n, b)| {
-            std::fs::read(target.join(n)).is_ok_and(|have| Sha256::of(&have) == Sha256::of(b))
+            hostfs::read(target.join(n)).is_ok_and(|have| Sha256::of(&have) == Sha256::of(b))
         });
         if have == want && files_ok {
             return Ok(Wrote::Unchanged);

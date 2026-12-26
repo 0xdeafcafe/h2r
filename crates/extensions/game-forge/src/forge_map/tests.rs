@@ -256,6 +256,13 @@ fn a_palette_entry_must_be_a_visible_object_of_its_own_group() {
     assert_eq!((extent.radius, model), (1.5, TagId(0xe001_0002)));
     let refusal = |block, group, def: &[u8]| placeable(block, group, def).unwrap_err();
     assert!(refusal(BlockKind::SoundScenery, FourCC(*b"ssce"), &def).contains("sound scenery"));
+    for (block, group, name) in [
+        (BlockKind::Controls, b"ctrl", "a control"),
+        (BlockKind::LightFixtures, b"ligh", "a light"),
+        (BlockKind::Decals, b"deca", "a decal"),
+    ] {
+        assert!(refusal(block, FourCC(*group), &def).contains(name));
+    }
     assert!(refusal(BlockKind::Scenery, scen, &def[..0x20]).contains("too short"));
     let mut bad = def.clone();
     bad[4..8].copy_from_slice(&f32::NAN.to_le_bytes());

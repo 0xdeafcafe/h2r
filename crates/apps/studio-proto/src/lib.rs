@@ -566,6 +566,8 @@ pub mod method {
     pub const VOLUME_ADD: &str = "volume.add";
     pub const VOLUME_LINK_BSP: &str = "volume.link_bsp";
     pub const VOLUME_REMOVE: &str = "volume.remove";
+    pub const NAMES_LIST: &str = "names.list";
+    pub const NAMES_SET: &str = "names.set";
     pub const COLLISION_SURFACES: &str = "collision.surfaces";
     pub const COLLISION_AT: &str = "collision.at";
     pub const COLLISION_SELECT: &str = "collision.select";

@@ -37,17 +37,17 @@ The native editor frame and the paired game picture are separate surfaces. The p
 | State or mode | In the view | Interaction |
 |---|---|---|
 | Off | A hidden layer draws nothing: its annotations never reach the index (`gameplay_view::index`). | The layer switch turns it back on. |
-| Rest | One compact glyph per placement. A start has a flat arrow and facing tick, an objective has a small solid pennant, a pad has one ground outline, an area one 0.3-alpha hairline (`look::AREA_REST_EDGE`), a volume its quiet zone ("Zones"), and ordinary models have thin wire boxes. Outlines are one pixel wide at up to 0.55 alpha. Only a zone's faint face rims use the fill batch. | Shapes carry the meaning at a distance. |
-| Filtered | A row the outliner's filter names (`App::filter`, matched as the outliner matches it). An area draws a firm 0.85 outline and a narrow glow band inside it; anything else draws its rest shape with its wires at full alpha. Wires are 1.5 pixels (`MARKED_WIDTH`). Drawn at any distance, never in a counted dot. | The outliner and the view agree on what the filter found. |
-| Active | An area live in the paired game, such as the current hill: what the game draws for it, the wall over the widest band (`area_look::live`), unlifted, 1.5-pixel wires. No paired game reports its live areas yet, so `Marks::active` stays empty. | Shows where play is now without pointing at it. |
-| Hover | The detailed edit mesh adds its pad, plate, team pips, zone walls and an area's edit floor where applicable. Outlines widen to two pixels and lighten toward white. A model's full box shows 1.5-pixel corner brackets in its family colour, lifted toward white (`bracket_edges`). | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
-| Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. A model's box shows two-pixel white corner brackets over a 0.3-alpha hairline of the whole box ([The gizmo](editor-scenario.md#the-gizmo)). | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
-| Hill strip | A hill also draws Halo 2's own boundary, the retail hill strip, in every state above, its intensity the state's (0.35 at rest, 0.6 filtered, 0.85 hovered or selected, 1 active), every column whole and scrolling by the viewport's clock, with the shown map's hill shader and bitmap (`Viewport::set_hill_look`, [gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md), "The retail hill strip"). A map with no hill shader draws none. | The hill reads as the game's hill. |
+| Rest | One compact glyph per placement. A start has a flat arrow and facing tick, an objective has a small solid pennant, a pad has one ground outline, an area its boundary ("Area states"), a volume its quiet zone ("Zones"), and ordinary models have thin wire boxes. Outlines are one pixel wide at up to 0.55 alpha. Only a zone's faint face rims use the fill batch. | Shapes carry the meaning at a distance. |
+| Filtered | A row the outliner's filter names (`App::filter`, matched as the outliner matches it). An area draws its boundary brighter; anything else draws its rest shape with its wires at full alpha. Wires are 1.5 pixels (`MARKED_WIDTH`). Drawn at any distance, never in a counted dot. | The outliner and the view agree on what the filter found. |
+| Active | An area live in the paired game, such as the current hill: its boundary at full strength, 1.5-pixel wires. No paired game reports its live areas yet, so `Marks::active` stays empty. | Shows where play is now without pointing at it. |
+| Hover | The detailed edit mesh adds its pad, plate, team pips and zone walls where applicable. An area keeps its boundary, a little brighter, inside a thin outline in its own colour lifted toward white, with no plate ("Area states"). Outlines widen to two pixels and lighten toward white. A model's full box shows 1.5-pixel corner brackets in its family colour, lifted toward white (`bracket_edges`). | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
+| Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. An area keeps its boundary in its own colour inside a thin white outline, under its plate. A model's box shows two-pixel white corner brackets over a 0.3-alpha hairline of the whole box ([The gizmo](editor-scenario.md#the-gizmo)). | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
+| Boundary | An area draws Halo 2's strip in the open map's hill shader, a glow on the ground and an edge, in every state above ([gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md), "Boundaries as in the game"). The strip scrolls by the viewport's clock. A map with no hill shader draws an upright glow in its place, and the caption says so. | The area reads as the game's. |
 | Function | A preset of its own, **Function**, beside Art, Gameplay and the others. Near objects also draw their function. | Selection already shows its own function in every preset. Keep the scene shortcut F for Frame selection (`app/shortcuts.rs`). |
 
 `gameplay_view::Projected::repack` draws a visible annotation as selected when the selection includes any member row or its volume. The pointer can hover any member.
 
-Selection wins over hover, hover over active and active over filtered (`gameplay_view::Marks::state`); Studio's `viewport/placements.rs` fills `Projected::marks` when the index or the filter changes. A resting annotation takes its compact shape from `Kind::rest_mesh`, a filtered or active area its floor from `Placed::area_mesh`, while hover and selection use `Placed::focused_mesh`. A volume takes its zone in every state from `Placed::zone_mesh` ("Zones"). The area looks are those of [game type marker forms](../../formats/game-markers/gametype-marker-forms.md), "Area states", where the retail hill shader is cited.
+Selection wins over hover, hover over active and active over filtered (`gameplay_view::Marks::state`); Studio's `viewport/placements.rs` fills `Projected::marks` when the index or the filter changes. A resting annotation takes its compact shape from `Kind::rest_mesh`, an area its boundary from `Placed::boundary`, while hover and selection use `Placed::focused_mesh`, and for an area its boundary again under `Boundary::outline` and, selected, `Placed::sign_mesh`. A volume takes its zone in every state from `Placed::zone_mesh` ("Zones"). The area looks are those of [game type marker forms](../../formats/game-markers/gametype-marker-forms.md), "Area states", where the retail hill shader is cited.
 
 #### Zones
 
@@ -69,6 +69,18 @@ Collision-only surfaces (the **Collision only** layer: invisible walls, floors a
 #### Area states
 
 A hill, a territory and a siege zone draw in the neutral or siege colour whatever their flag's team field holds: whoever holds one in a match owns it (`Kind::area_owned`, `Placed::drawn_team`). A flag return and a bomb goal draw in their team's colour. The edit form's pips still count the authored team.
+
+`AreaDress` says how a view draws them: `Style::InGame` with the strips or the upright glow in their place, or `Style::Simple`, the outline and band of the shared set's "Area states" (`Placed::area_mesh`) and the full edit form on hover and selection.
+
+Pointed at or selected, an area as in the game draws nothing over its material:
+
+| Piece | Hover | Selected |
+|---|---|---|
+| Strip and ground glow | the edit state's, in the area's colour | the same |
+| Outline, 1.5 pixels: the foot full over a dark fringe, the strip's top at `look::BOUNDARY_TOP` 0.4, a spawn zone's inner edge | the area's colour, lifted | white |
+| Plate, post, team pips, hill corners | none | white |
+| Hairlines at the area's highest and lowest, where the strip does not show them | none | white, `look::BOUNDARY_REACH` 0.3 |
+| Handles and gizmo | none | drawn |
 
 ### Bounds
 
@@ -94,7 +106,7 @@ Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout so
 |---|---|---|
 | Player start | A flat 0.24-unit arrow and a 0.08-unit tick on the floor point along the authored yaw. Hover or selection shows Halo 3 Forge's full respawn disc with its rings and team pips. | First look draws a 60-degree floor wedge clipped against static blockers and lines to visible opposing starts. Reuse the eye height (0.6), sight range (40) and blocker test from Studio's `app/playtest_static.rs::sight`. Share structured start pairs with that check. **Look through** sets the editor camera to that eye and yaw. |
 | Start use | Both uses share the resting arrow. The detailed initial-spawn form adds three plasma rings and a column above the disc. | `starting_locations` at +0x100 has position, facing +0x0c and team +0x10. The schema names four mode words at +0x14 and four use words at +0x1c. `placed_with` emits `SpawnUse::Respawn`. The retail equipment matcher has no verified start-location caller. Show authored/imported use with its source. |
-| Spawn influence and starting loadout | A source zone with known transform and extents draws its boundary. Map-wide settings and loadouts belong in the inspector. | Root +0x318, row +0x48 contains influence type, inner and outer radii and weight, with no centre or start index. Root +0x128 holds starting equipment, mode slots and five collection references beginning at row +0x3c. A matching loadout lists its choices beside the start. |
+| Spawn influence and starting loadout | Each respawn and initial zone draws its boundary at its outer radius, a fainter edge at its inner one and its weight in the caption, on the Spawn points layer. It is read only. Map-wide settings and loadouts belong in the inspector. | Zones: root +0x318, rows +0x50 and +0x58 (`scenario_edit::spawn_zones`). Row +0x48 contains influence type, inner and outer radii and weight, with no centre or start index. Root +0x128 holds starting equipment, mode slots and five collection references beginning at row +0x3c. A matching loadout lists its choices beside the start. |
 
 `viewport/playtest.rs::build` draws spawn fairness as diamonds and posts, with crosses for spawn kills. Reuse its per-start measure for the selected start marker when that layer is visible. Preserve unused/stale states and the separate kill locations.
 
@@ -102,13 +114,14 @@ Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout so
 
 | H2 netgame flag type | Rest | Function |
 |---|---|---|
-| 0 / 1, CTF stand / return | Solid pennant, 0.24 units wide by 0.18 high. A return with a stored area draws its ground outline. | Join a stand to same-team returns. Label the displayed boundary's source. Route distance requires a connected navigation path. |
-| 2 / 3, Assault spawn / goal | Solid pennant. A goal with a stored area draws its ground outline. | Show the authored bomb flags and goal area. Candidate goals carry their compatibility rule when known. |
+| 0 / 1, CTF stand / return | Solid pennant, 0.24 units wide by 0.18 high. A return draws the goal ring. | Join a stand to same-team returns. Label the displayed boundary's source. Route distance requires a connected navigation path. |
+| 2 / 3, Assault spawn / goal | Solid pennant. A goal draws the game's goal ring, sized by its identifier-1 flags. | Show the authored bomb flags and goal area. Candidate goals carry their compatibility rule when known. |
 | 4, Oddball | Team pennant | Show the map's reset-height setting (+0x318 row +0x08) when available. It is shared across the map. |
-| 7 / 8, teleporter | Small tilted triangle pointing up for a sender and down for a receiver | Show the channel links below. |
-| 10, territory | One hairline outline of the territory in the neutral colour | Show its stored area or the labelled editor default. |
-| 11 through 18, hill | One hairline outline for the hill in the neutral colour | Draw its boundary. With sequential rules, connect known successive hills. Runtime ownership and random order need variant or live evidence. |
-| Other, including 5, 6 and 9 | Team-coloured pennant. Hover or selection restores the generic flag glyph. | No inferred race route. Script-defined objectives need an explicit binding. |
+| 7 / 8, teleporter | Small tilted triangle pointing up for a sender and down for a receiver, in the portal's boundary | Show the channel links below. |
+| 10, territory | The territory's boundary in the neutral colour | Show its stored area or the labelled editor default. |
+| 11 through 18, hill | The hill's boundary in the neutral colour | Draw its boundary. With sequential rules, connect known successive hills. Runtime ownership and random order need variant or live evidence. |
+| 6, race checkpoint | Pennant in a boundary of radius 1.5, numbered by its team field | Show its reach. |
+| Other, including 5 and 9 | Team-coloured pennant. Hover or selection restores the generic flag glyph. | No inferred race route. Script-defined objectives need an explicit binding. |
 
 Root +0x118 names the flags. Row +0x10 is type, +0x12 team, +0x14 identifier and +0x16 flags. `marker_view::flag_kind` assigns default plate/area geometry. `placed_with` prefers a document area, else groups at least three eligible corners with the same **(type, identifier)** and a valid hull. Keep stored, inferred hull and editor default distinct in the inspector. An identifier alone establishes neither play order nor a scoring radius.
 
@@ -209,7 +222,7 @@ A dark fringe (`look::FRINGE` at 0.45 alpha, one pixel past each side) runs unde
 | Rule | Design default |
 |---|---|
 | Game type | All modes show (decision 3). The owner narrows the filter to a game type; then proven nonmatches fade to quarter alpha with no fill, and Hide others removes them from overlay picking too. Shared or unknown objects stay visible. |
-| Tiers | Under 48 world units, keep the compact resting glyph or ground outline. Under 24, nearby captions and Function details are eligible. From 48, three-pixel dot. Near captions and Function details fade from 18 to 24 units. The resting shape fades into its dot from 42 to 48. Hover and selection keep near detail when visible. These are new annotation distances. `PLATE_MAX_SCALE` caps plate scale and `PLATE_HIDE` hides the plate only. |
+| Tiers | Under 48 world units, keep the compact resting glyph or ground outline. Under 24, nearby captions and Function details are eligible. From 48, three-pixel dot. Near captions and Function details fade from 18 to 24 units. The resting shape fades into its dot from 42 to 48. An area whose boundary covers more than 4 to 8 pixels keeps its shape at any distance, with a firmer, wider edge and no dot. Hover and selection keep near detail when visible. These are new annotation distances. `PLATE_MAX_SCALE` caps plate scale and `PLATE_HIDE` hides the plate only. |
 | Clusters | Group far dots of the same kind and team in 40-pixel screen cells. Show a count, click to frame member bounds, resolve ties by stable row order. Disable clustering in a top view narrower than 60 world units. |
 | Budget and priority | Selected, hovered, then nearest visible, with row ID as tie-break. At most 64 flight arcs and 128 relation lines per frame including selection. The inspector still lists every relation and reports omitted draws. A camera inside a volume sees its floor outline. |
 | Legend and labels | Solo a kind while preserving the scene and restore the preceding visibility on exit. All labels makes near captions eligible. Keep Studio's occlusion, overlap and count caps (`viewport/mirror.rs::mark_occluded`, `declutter`). |
@@ -271,6 +284,7 @@ The tests below specify acceptance for each proposed slice. A missing capability
 | Claim | Code or existing test |
 |---|---|
 | GO1: one hill outline, a dual-role volume once, an unknown flag's glyph, bounds at rest and on hover | **Test** `gameplay_view::tests::{three_corners_of_a_hill_make_one_outline,a_dual_role_volume_draws_once,an_unknown_flag_keeps_its_glyph,model_bounds_rest_small_and_muted_and_grow_on_hover,batch_classes_count_the_draws}` |
+| Areas as in the game: strip, glow and edge, the glow in the strip's place, colours, far reading, goal size flags, spawn zones, the focused outline | **Test** scenario-edit `gameplay_view::tests::{a_focused_area_keeps_its_material_under_a_thin_outline,a_focused_teleporter_keeps_its_arrow,a_hill_as_in_the_game_is_its_strip_its_glow_and_its_edge,a_view_with_no_strips_stands_a_glow_in_their_place,every_area_flag_draws_a_strip_in_its_colour,a_spawn_zone_hovers_and_is_never_selected,density::a_wide_area_reads_from_far_away}`, `marker_view::tests::{a_goal_takes_its_ring_from_its_size_flags,a_race_checkpoint_is_numbered_by_its_team_field}`, `game_markers` `boundary::tests`, Studio `api::tests::markers_tests::markers_list_gives_the_spawn_zones_and_each_areas_material` |
 | GO1: off/on scene pixels, x-ray, batch counts, both depth paths | **Test** `render::gameplay_batches::tests::{annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray,annotations_test_depth_against_the_native_floor}` |
 | Zones: per-kind tint, per-state edges and faces, no opaque face, hatch on kill alone, the muted kill | **Test** `game_markers` `volume_look::tests::{each_kind_has_its_tint_from_the_shared_colours,each_state_has_its_edges_and_faces,no_state_draws_an_opaque_face,a_box_face_glows_only_round_its_rim,only_a_kill_zone_is_hatched,a_kill_zone_is_muted}` |
 | Zones in the level view: rest, filtered, hover and selected edges, fringes and faces; hidden edges dashed without x-ray | **Test** `gameplay_view::tests::a_dual_role_volume_draws_once`, `render::gameplay_batches::tests::{a_zone_edge_behind_the_scene_draws_dashed_without_xray,the_wire_shader_with_zone_dashes_validates}` |

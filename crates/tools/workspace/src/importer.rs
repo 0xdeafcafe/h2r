@@ -11,6 +11,7 @@
 //! the map's sound gestalt and a `bitm`'s pixels are raw resources, neither
 //! of which has a loose form yet. What an importer checks is what that
 //! build will write, and its [`Imported::summary`] says so.
+use hostfs::PathExt;
 use std::path::Path;
 
 use content::package::{Item, Kind as ItemKind, LOCK_FILE, MANIFEST_FILE, Manifest, Maps};
@@ -244,7 +245,7 @@ pub fn into_package(
 ) -> Result<usize, ImportRefusal> {
     use ImportRefusal::{Failed, Refused};
     let manifest_path = dir.join(MANIFEST_FILE);
-    let text = std::fs::read_to_string(&manifest_path)
+    let text = hostfs::read_to_string(&manifest_path)
         .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
     let mut manifest = Manifest::from_toml(&text)
         .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
@@ -259,13 +260,13 @@ pub fn into_package(
         )));
     }
     let target = dir.join(&imported.source);
-    if target.exists() {
+    if target.fs_exists() {
         return Err(Refused(format!("{} exists", target.display())));
     }
     let mut written: Vec<std::path::PathBuf> = Vec::new();
     let undo = |written: &[std::path::PathBuf], e: String| {
         for f in written {
-            let _ = std::fs::remove_file(f);
+            let _ = hostfs::remove_file(f);
         }
         Failed(e)
     };
@@ -274,9 +275,9 @@ pub fn into_package(
                bytes: &[u8]|
      -> Result<(), ImportRefusal> {
         if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d).map_err(|e| Failed(format!("{}: {e}", d.display())))?;
+            hostfs::create_dir_all(d).map_err(|e| Failed(format!("{}: {e}", d.display())))?;
         }
-        std::fs::write(&path, bytes).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
+        hostfs::write(&path, bytes).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
         written.push(path);
         Ok(())
     };
@@ -311,11 +312,11 @@ pub fn into_package(
     manifest
         .validate()
         .map_err(|e| undo(&written, e.to_string()))?;
-    std::fs::write(&manifest_path, manifest.to_toml())
+    hostfs::write(&manifest_path, manifest.to_toml())
         .map_err(|e| undo(&written, format!("{}: {e}", manifest_path.display())))?;
     // The lock follows the files, as `package.check` expects.
     let loaded = crate::Loaded::from_dir(dir).map_err(|e| Failed(e.to_string()))?;
-    std::fs::write(dir.join(LOCK_FILE), loaded.package.lock.to_toml())
+    hostfs::write(dir.join(LOCK_FILE), loaded.package.lock.to_toml())
         .map_err(|e| Failed(format!("{LOCK_FILE}: {e}")))?;
     Ok(item)
 }

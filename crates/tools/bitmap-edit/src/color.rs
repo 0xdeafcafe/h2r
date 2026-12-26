@@ -185,3 +185,45 @@ pub fn replace(dst: [u8; 4], src: [u8; 4], ch: Channels) -> [u8; 4] {
     }
     out
 }
+
+/// Hue (degrees), saturation and lightness of a colour of 0 to 1.
+pub(crate) fn rgb_to_hsl(c: [f32; 3]) -> [f32; 3] {
+    let [r, g, b] = c;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let (d, l) = (max - min, (max + min) * 0.5);
+    if d <= 0.0 {
+        return [0.0, 0.0, l];
+    }
+    let s = if l > 0.5 {
+        d / (2.0 - max - min)
+    } else {
+        d / (max + min)
+    };
+    let h = if max == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    [h, s.min(1.0), l]
+}
+
+/// The colour of a hue (any number of degrees), saturation and lightness.
+pub(crate) fn hsl_to_rgb(c: [f32; 3]) -> [f32; 3] {
+    let [h, s, l] = c;
+    let h = h.rem_euclid(360.0) / 60.0;
+    let chroma = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = chroma * (1.0 - (h % 2.0 - 1.0).abs());
+    let m = l - chroma * 0.5;
+    let rgb = match h as u32 {
+        0 => [chroma, x, 0.0],
+        1 => [x, chroma, 0.0],
+        2 => [0.0, chroma, x],
+        3 => [0.0, x, chroma],
+        4 => [x, 0.0, chroma],
+        _ => [chroma, 0.0, x],
+    };
+    rgb.map(|v| (v + m).clamp(0.0, 1.0))
+}

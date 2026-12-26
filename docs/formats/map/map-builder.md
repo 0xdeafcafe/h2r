@@ -141,9 +141,9 @@ The builder writes, in order:
    offsets must stay below 2^30;
 4. built BSP regions, page aligned: a 16-byte header (used size, BSP
    address, lightmap address, `sbsp`), the BSP tree at base + 16, the
-   lightmap tree straight after it (the reader sizes the BSP as lightmap
-   address minus BSP address, so no padding may sit between), padded to a
-   page. Identical children can share space within each tree. Lightmap
+   lightmap tree after it (the reader sizes the BSP as lightmap address
+   minus BSP address, so the bytes that align the lightmap count as the
+   BSP's), padded to a page. Identical children can share space within each tree. Lightmap
    children stay inside the lightmap payload so the tag reader can follow
    every offset. Every region uses the same virtual base, `0x80061000 + D`;
 5. the 128-byte string slots, string offsets, string blob, name blob and

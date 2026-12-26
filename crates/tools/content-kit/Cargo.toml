@@ -10,6 +10,9 @@ doc = ["apps/studio/content-stage.md", "extensions/forge/forge-blockout.md"]
 status = "in progress"
 
 [dependencies]
+hostfs.workspace = true
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 anyhow.workspace = true
 content-hash.workspace = true
 content.workspace = true

@@ -10,9 +10,10 @@
 //! Every step has a number from a counter that can be shared with the
 //! map's other documents ([`History::share_steps`]), and keeps it through
 //! undo and redo: whoever holds the documents steps them in one order.
-use crate::Result;
+use crate::{Error, Result};
 use crate::layout::BlockKind;
-use crate::scenario::{LayoutChange, Removed, Scenario, Value, VolumeRemoved};
+use crate::scenario::names::ObjectNamed;
+use crate::scenario::{LayoutChange, Removed, Scenario, TagRef, Value, VolumeRemoved};
 use crate::volumes::VolumeKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,6 +40,23 @@ pub enum Op {
     Add {
         block: BlockKind,
         entry: Vec<u8>,
+    },
+    /// Append `tag` to a block's palette ([`crate::scenario::palette`]).
+    PaletteAdd {
+        block: BlockKind,
+        tag: TagRef,
+    },
+    /// Give placement or device group `index` the script name `name`, or
+    /// take its name off ([`crate::scenario::names`]).
+    ObjectName {
+        block: BlockKind,
+        index: usize,
+        name: Option<String>,
+    },
+    /// The same for trigger volume `index`.
+    VolumeName {
+        index: usize,
+        name: Option<String>,
     },
     /// Replace entry `index` of a volume block with `entry`.
     VolumeSet {
@@ -81,18 +99,21 @@ pub enum Op {
 }
 
 impl Op {
-    /// Whether the op can need tag memory a save appends: an add, a
+    /// Whether the op can need tag memory a save appends: an add (of a
+    /// placement, a palette entry or a volume), a name, a
     /// resize or an encounters rewrite. Sets, removals, areas and labels
     /// never do.
     pub fn can_grow(&self) -> bool {
         matches!(
             self,
             Op::Add { .. }
+                | Op::PaletteAdd { .. }
+                | Op::VolumeName { .. }
                 | Op::VolumeAdd { .. }
                 | Op::BspLink(_)
                 | Op::Data { .. }
                 | Op::Encounters(_)
-        )
+        ) || matches!(self, Op::ObjectName { block, .. } if *block != BlockKind::DeviceGroups)
     }
 }
 
@@ -185,6 +206,11 @@ enum Undo {
         entry: Vec<u8>,
         layout: LayoutChange,
     },
+    PaletteAdded {
+        block: BlockKind,
+        tag: TagRef,
+    },
+    ObjectNamed(ObjectNamed),
     /// The volume entry's old bytes.
     VolumeSet {
         kind: VolumeKind,
@@ -285,8 +311,61 @@ impl History {
         Ok(())
     }
 
-    /// Undo the last command. Returns its label.
+    /// Why the next undo (else redo) is not taken: it would take a volume,
+    /// a squad or an object's name that a compiled script holds by its
+    /// index, or move one to another. The scripts keep their own steps, so
+    /// the order the two are undone in is the user's to choose.
+    pub fn step_refusal(&self, scenario: &Scenario, undo: bool) -> Option<String> {
+        let held = if undo {
+            let before = &self.done.last()?.before;
+            let is_volume = |u: &&Undo| {
+                matches!(u, Undo::VolumeAdded { kind: VolumeKind::Trigger, .. })
+            };
+            let is_group = |u: &&Undo| {
+                matches!(u, Undo::Added { block: BlockKind::DeviceGroups, .. })
+            };
+            let added = before.iter().filter(is_volume).count();
+            let groups = before.iter().filter(is_group).count();
+            if added > 0 && scenario.script_holds_last_volumes(added) {
+                Some("a trigger volume")
+            } else if groups > 0 && scenario.script_holds_last_groups(groups) {
+                Some("a device group")
+            } else {
+                before.iter().find_map(|u| match u {
+                    Undo::VolumeRemoved(r)
+                        if r.kind == VolumeKind::Trigger && scenario.script_holds_volume(r.index) =>
+                    {
+                        Some("a trigger volume")
+                    }
+                    Undo::Removed(r)
+                        if r.kind == BlockKind::DeviceGroups && scenario.script_holds_group(r.index) =>
+                    {
+                        Some("a device group")
+                    }
+                    Undo::ObjectNamed(n) if scenario.script_holds_naming(n) => Some("an object"),
+                    Undo::Encounters(e) if scenario.encounters().moves_script_squad(e) => Some("a squad"),
+                    _ => None,
+                })
+            }
+        } else {
+            self.undone.last()?.0.ops.iter().find_map(|op| match op {
+                Op::Encounters(e) if scenario.encounters().moves_script_squad(e) => Some("a squad"),
+                _ => None,
+            })
+        };
+        held.map(|what| {
+            format!(
+                "a compiled script names {what} this would take or move: undo or change the script first"
+            )
+        })
+    }
+
+    /// Undo the last command. Returns its label. Refused as
+    /// [`Self::step_refusal`] says.
     pub fn undo(&mut self, scenario: &mut Scenario) -> Result<Option<String>> {
+        if let Some(why) = self.step_refusal(scenario, true) {
+            return Err(Error::Declined(why));
+        }
         let Some(applied) = self.done.pop() else {
             return Ok(None);
         };
@@ -310,8 +389,12 @@ impl History {
         Ok(Some(label))
     }
 
-    /// Redo the last undone command. Returns its label.
+    /// Redo the last undone command. Returns its label. Refused as
+    /// [`Self::step_refusal`] says.
     pub fn redo(&mut self, scenario: &mut Scenario) -> Result<Option<String>> {
+        if let Some(why) = self.step_refusal(scenario, false) {
+            return Err(Error::Declined(why));
+        }
         let Some((command, revisions, serial)) = self.undone.pop() else {
             return Ok(None);
         };
@@ -402,6 +485,19 @@ fn apply_all(
                     entry: entry.clone(),
                     layout,
                 }),
+            Op::PaletteAdd { block, tag } => scenario
+                .add_palette(*block, *tag)
+                .map(|_| Undo::PaletteAdded { block: *block, tag: *tag }),
+            Op::ObjectName { block, index, name } => scenario
+                .name_object(*block, *index, name.as_deref())
+                .map(Undo::ObjectNamed),
+            Op::VolumeName { index, name } => scenario
+                .name_volume(*index, name.as_deref())
+                .map(|entry| Undo::VolumeSet {
+                    kind: VolumeKind::Trigger,
+                    index: *index,
+                    entry,
+                }),
             Op::VolumeSet { kind, index, entry } => scenario
                 .set_volume(*kind, *index, entry.clone())
                 .map(|old| Undo::VolumeSet {
@@ -468,6 +564,8 @@ fn revert(scenario: &mut Scenario, before: &[Undo]) -> Result<()> {
             }
             Undo::Removed(r) => scenario.unremove(r)?,
             Undo::Added { block, entry, .. } => scenario.unadd(*block, entry)?,
+            Undo::PaletteAdded { block, tag } => scenario.unadd_palette(*block, *tag)?,
+            Undo::ObjectNamed(named) => scenario.unname_object(named)?,
             Undo::VolumeSet { kind, index, entry } => {
                 scenario.write_volume(*kind, *index, entry.clone())?;
             }

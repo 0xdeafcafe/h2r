@@ -143,7 +143,13 @@ fn the_kept_tags_are_the_vehicles_the_sky_and_the_role_shaders() {
     let t = incursion();
     let mp = &t.multiplayer;
     let kept = t.kept(Kind::Multiplayer).unwrap();
-    assert_eq!(kept.len(), mp.keep.len() + mp.roles.len(), "each once");
+    // A role's shader comes from another map or is kept, never both.
+    let imported: Vec<TagKey> = mp.imported().unwrap().into_iter().flat_map(|(_, keys)| keys).collect();
+    let shader = |path: &String| TagKey::new(FourCC(*b"shad"), path.clone());
+    let from_base = mp.roles.values().filter(|path| !imported.contains(&shader(path))).count();
+    assert!(from_base > 0 && from_base < mp.roles.len(), "the base has some of the roles' shaders");
+    assert_eq!(kept.len(), mp.keep.len() + from_base, "each once");
+    assert!(!kept.iter().any(|k| imported.contains(k)), "an imported tag is not kept too");
     let has = |group: &[u8; 4], end: &str| kept.iter().any(|k| k.group == FourCC(*group) && k.path.ends_with(end));
     assert!(has(b"vehi", "\\scorpion"));
     assert!(has(b"vehi", r"\banshee\banshee"));
@@ -167,9 +173,8 @@ fn the_kept_tags_are_the_vehicles_the_sky_and_the_role_shaders() {
     assert!(!mp.roles.is_empty());
     for (role, path) in &mp.roles {
         assert!(ROLES.contains(&role.as_str()), "{role} is not a ground role");
-        let shader = |k: &TagKey| k.group == FourCC(*b"shad") && &k.path == path;
-        let imported = mp.imported().unwrap().into_iter().flat_map(|(_, keys)| keys).any(|k| shader(&k));
-        assert!(imported || kept.iter().any(shader), "{role}'s shader is kept or imported");
+        let shader = shader(path);
+        assert!(imported.contains(&shader) || kept.contains(&shader), "{role}'s shader is kept or imported");
         assert_eq!(mp.role(role), Some(path.as_str()));
     }
     assert!(mp.role("ground.grass").is_some());

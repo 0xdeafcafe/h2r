@@ -20,6 +20,7 @@
 //! does not hold are [`Problem`]s with the file and line; [`Edited::check`]
 //! lists every one, and a read of an edited tag with one fails. No edit is
 //! dropped.
+use hostfs::PathExt;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -218,7 +219,7 @@ impl EditFile {
 
     /// The file at `path`.
     pub fn read(name: &str, origin: Origin, path: &Path) -> Result<Self, Vec<Problem>> {
-        let text = std::fs::read_to_string(path).map_err(|e| {
+        let text = hostfs::read_to_string(path).map_err(|e| {
             vec![Problem::new(
                 name,
                 0,
@@ -270,12 +271,12 @@ fn check_entry(origin: Origin, e: &TagEdit) -> Result<(), String> {
 
 /// The `*.yaml` files of `dir`, sorted by name; none when `dir` is not there.
 pub fn files_in(dir: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+    let mut out: Vec<PathBuf> = hostfs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == EXT))
+        .filter(|p| p.fs_is_file() && p.extension().is_some_and(|x| x == EXT))
         .collect();
     out.sort();
     out
@@ -392,7 +393,7 @@ pub fn set_line(
         change(def, &mut rec, &[], &[(path, &line.value)])?;
     }
     let file = local_path(workspace, name)?;
-    let mut entries: Vec<TagEdit> = if file.exists() {
+    let mut entries: Vec<TagEdit> = if file.fs_exists() {
         EditFile::read(name, Origin::Local, &file)
             .map_err(|p| problems_text(&p))?
             .entries
@@ -448,9 +449,9 @@ pub fn set_line(
         .map_err(|p| problems_text(&p))?;
     let line_no = parsed.entries.get(at).map_or(1, |(_, l)| *l);
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        hostfs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    std::fs::write(&file, body).map_err(|e| format!("{}: {e}", file.display()))?;
+    hostfs::write(&file, body).map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(Written {
         file: name.to_owned(),
         path: file.display().to_string(),

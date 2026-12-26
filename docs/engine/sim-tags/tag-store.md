@@ -149,6 +149,7 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
 | `engine::fog_layers` and `fog_fans` | `Fpch` supplies the wind, projection and bitmap. `Bitm` supplies the live image count. |
 | `engine::particle_walk` | The walk follows `Effe`, `Bsdt`, `Prt3` and `PRTM` records. `ScnrSkies` selects the sky for `Sky::MODEL_SCALE`. |
 | `engine::players_phases` | First-person slots, poses and predictions read `MatgPlayerRepresentations`, `Weap`, `ModeNodes`, `BitmImages`, `SbspClusters` and `Effe`. `events::tag_event` reloads the list after each request. Bitmap requests leave the accumulated result unchanged (`0x16e67b`). |
+| `sim_sound::scalars` | `Matg`, `MatgSoundGlobals` and `Sncl` locate the sound class row, `Snd` its class, flags and row indices. `Lsnd` tracks, `Sfx` labels and the `Snmx` fade-out are read in place, each from the instance table its caller loaded. |
 | `engine::animation_manager` | `Jmad` views supply graph nodes, modes, preloads and clip events. The dispatcher rereads each event array pointer inside the loop because callbacks can replace it. |
 | `.map` file `TagBytes` | Open |
 

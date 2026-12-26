@@ -1149,6 +1149,10 @@ fn the_inert_row_is_the_kits_spare_form_for_every_block() {
         (NetgameFlags, &[0x10..0x12]),
         (NetgameEquipment, &[0x58..0x60]),
         (StartingEquipment, &[]),
+        (DeviceGroups, &[]),
+        (Controls, &[0..4]),
+        (LightFixtures, &[0..4]),
+        (Decals, &[0..4]),
     ];
     assert_eq!(marks.len(), map::scenario_layout::BLOCKS.len());
     for (block, ranges) in marks {

@@ -1,0 +1,22 @@
+[package]
+name = "building-kit"
+description = "Studio's building tool, UI-free: a level's own geometry cut into pieces with roles and measured open edges, and which pieces close an open edge (docs/apps/studio/building-tool.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/building-tool.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads or native libraries here. The
+# caller decodes the disc's map and hands in a `Structure`.
+[dependencies]
+# The vector helpers the geometry tools share.
+mesh-edit = { path = "../mesh-edit" }
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

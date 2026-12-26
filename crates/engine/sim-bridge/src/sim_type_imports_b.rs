@@ -1,6 +1,6 @@
 //! Typed entries for the type function imports, part B: four slot `+4c`
 //! handlers as typed entries marked `replaces_guest`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Type function imports"):
+//! (docs/engine/sim-bridge/object-callouts.md, "Type function imports"):
 //!
 //! | Entry | Kernel | Guest calls |
 //! |---|---|---|
