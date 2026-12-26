@@ -61,6 +61,7 @@ mod toolbar;
 mod viewport_menus;
 mod blockout;
 pub(crate) mod tool_options;
+pub(crate) mod path_tool;
 mod place_tools;
 pub(crate) mod inspector;
 mod props;

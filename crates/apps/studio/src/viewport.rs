@@ -26,6 +26,7 @@ pub(crate) mod mirror;
 pub(crate) mod modal;
 pub(crate) mod nav;
 pub(crate) mod placing;
+pub(crate) mod path_tool;
 pub(crate) mod place_tools;
 pub(crate) mod water_tool;
 mod world_pick;
@@ -663,6 +664,10 @@ impl ViewportView {
         water_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
         water_tool::panel(ui, app, origin, size);
         water_tool::looks_popup(ui, app);
+        // The Path tool's curves and points, its panel and its piece picker.
+        path_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
+        crate::ui::path_tool::panel(ui, app, origin, size);
+        crate::ui::path_tool::pieces_dialog(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.no_daylight { (false, false) } else { self.daylight.run(ui, app, origin, size, &drawn_by) };
@@ -782,6 +787,11 @@ impl ViewportView {
         if alt_click {
             press.pressed = true;
             self.cycle_next = true;
+        }
+        // The Path tool takes the pointer while it is in hand
+        // (viewport/path_tool.rs).
+        if self.placing_text.is_none() && path_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+            return;
         }
         // The Water tool takes the pointer while it is in hand
         // (viewport/water_tool.rs).
