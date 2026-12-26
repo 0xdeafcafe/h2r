@@ -32,10 +32,6 @@ const TREE_MIN: f32 = 3.0 * theme::ROW_H_COMPACT;
 const GRIP: f32 = theme::GAP;
 const FILTER: f32 = theme::CONTROL_H_COMPACT + theme::GAP;
 
-/// Leave this much above the drawer for the Outliner and a selection.
-pub(super) const SELECTED_MIN: f32 = theme::PANE_HEAD_H + 2.0 * theme::WINDOW_PADDING[1]
-    + FILTER + TREE_MIN + GRIP + PROPS_MIN;
-
 /// Keep the usual five rows until they would crowd out the six field rows.
 fn split_height(avail: f32, share: f32) -> f32 {
     let tree = (avail - PROPS_MIN).clamp(TREE_MIN, TREE_ROWS * theme::ROW_H_COMPACT);
@@ -518,7 +514,7 @@ mod tests {
 
     #[test]
     fn properties_keep_a_readable_height_and_the_tree_its_rows() {
-        assert_eq!((TREE_MIN, PROPS_MIN, SELECTED_MIN), (54.0, 193.0, 353.0));
+        assert_eq!((TREE_MIN, PROPS_MIN), (54.0, 193.0));
         // The default share, with room for both.
         assert_eq!(split_height(1000.0, 0.38), 380.0);
         // Dragged down: Properties keep their least.

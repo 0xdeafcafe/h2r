@@ -52,12 +52,10 @@ impl Stage {
 }
 
 impl Studio {
-    /// The Encounters editor (docs/apps/studio/encounters.md).
-    pub(super) fn level_encounters(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        if reference_tags(ui, app, "Characters", &[b"actv"]) {
-            return;
-        }
-        super::encounters::draw(ui, app, actions);
+    /// The characters of a map of another game. A level of Halo 2 has the
+    /// Squad tool of the World (`ui::screens::world::squads`).
+    pub(super) fn level_encounters(&mut self, ui: &Ui, app: &mut App) {
+        reference_tags(ui, app, "Characters", &[b"actv"]);
     }
 
     /// Cinematics owns the space above the drawer. The upper pane is the

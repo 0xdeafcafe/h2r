@@ -133,6 +133,7 @@ pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
 pub mod place_tools;
+pub mod plants;
 pub mod water;
 pub mod mesh_tool;
 pub mod model_damage;
@@ -154,6 +155,7 @@ pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
+pub mod events;
 pub mod game_setup;
 pub mod encounters_live;
 pub mod recording_check;
@@ -255,6 +257,7 @@ pub mod dock;
 pub mod frame;
 pub mod level_tab;
 pub mod map_tags;
+pub mod panes;
 pub mod places;
 pub mod props;
 pub mod world;
@@ -269,6 +272,7 @@ pub use library::{Compare, block_of, kind_of, markers as library_markers, tris a
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
 pub use encounters::{EncounterAction, EncountersTool};
+pub use events::{EventAction, EventsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::{Doc, Surface, Tab};
 pub use navigation::{NavAction, NavHistory, NavLocation};
@@ -440,6 +444,12 @@ pub enum Action {
     /// The Path tool in hand or away, on the open level (`path.tool {on}`;
     /// docs/tools/path-array/studio-path-tool.md).
     PathTool(bool),
+    /// Brings the level in front and takes a tool of the World in hand
+    /// (`app::world_tool`): the Level menu's rows.
+    TakeTool(world_tool::WorldTool),
+    /// Builds the game from its source and carries on where it was
+    /// (`app::rebuild`), or stops the build under way.
+    RebuildGame,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -857,6 +867,9 @@ pub enum Action {
     /// An Encounters editor command: select, set fields, add or remove a
     /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
     Encounter(EncounterAction),
+    /// A command of the level's events: pick, add, change, order or try one
+    /// (docs/apps/studio/events.md).
+    Event(EventAction),
     /// A game setup edit: a skull set, a campaign, the Firefight or Siege
     /// tool (docs/apps/studio/game-setup.md).
     GameSetup(game_setup::SetupAction),
@@ -1172,6 +1185,7 @@ pub struct App {
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
+    pub events: EventsTool,
     /// Skull sets, campaigns and the Firefight and Siege tools
     /// (docs/apps/studio/game-setup.md).
     pub game_setup: game_setup::GameSetup,
@@ -1495,6 +1509,7 @@ impl App {
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
+            events: EventsTool::default(),
             game_setup: game_setup::GameSetup::default(),
             // Studio's game starts under the game's own lighting
             // (`Engine::lighting` is `None` until one is chosen); an
@@ -2098,6 +2113,18 @@ impl App {
                 Ok(()) => {}
                 Err(why) => self.error(why),
             },
+            Action::TakeTool(tool) => {
+                let shown = if self.front_page() == shell::Page::World { Ok(()) } else { self.open_page("world") };
+                if let Err(why) = shown.and_then(|()| self.take_world_tool(tool)) {
+                    self.error(why);
+                }
+            }
+            Action::RebuildGame => {
+                let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
+                if let Err(why) = done {
+                    self.error(format!("Rebuild: {why}"));
+                }
+            }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
@@ -2423,6 +2450,7 @@ impl App {
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
+            Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
             Action::InspectorTag(action) => {
@@ -3095,7 +3123,8 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`). The other edits ([`App::edits_beyond_lines`])
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`). The
+    /// other edits ([`App::edits_beyond_lines`])
     /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -3148,12 +3177,21 @@ impl App {
         } else {
             None
         };
+        let plants = if self.level_goes_to_package() {
+            self.save_plants(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
         }
         said.extend(level);
+        said.extend(plants);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();

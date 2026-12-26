@@ -10,8 +10,11 @@ use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Combo;
-use crate::ui::kit::icon::Icon;
+use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::end_at;
+use crate::ui::kit::words::paragraph;
 use crate::ui::outliner;
 use crate::ui::shell::Cx;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS};
@@ -107,6 +110,18 @@ pub(super) fn selected(app: &App) -> Option<(String, String)> {
     };
     let (name, what) = called(app, kind, index);
     Some((name, format!("{what}, {}", scenario_edit::layout::block(kind).label)))
+}
+
+/// Words in a pane as long as they are, with an icon before them.
+pub(super) fn lines(ui: &Ui, icon: Icon, ink: [f32; 4], words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let left = x + space::EDGE + size::ICON + space::WORD;
+    icon::draw(ui, icon, [x + space::EDGE, y + space::ICON]);
+    ui.set_cursor_screen_pos([left, y + space::ICON]);
+    paragraph(ui, words, ink, (x + w - space::EDGE - left).max(1.0));
+    let foot = ui.item_rect_max()[1].max(y + size::ROW);
+    end_at(ui, [x, foot + space::ICON]);
 }
 
 /// How many things are selected.

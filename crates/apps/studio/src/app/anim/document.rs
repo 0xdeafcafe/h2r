@@ -13,6 +13,8 @@ pub(super) mod transfer;
 pub(super) mod rig;
 #[path = "clip.rs"]
 pub(super) mod clip;
+#[path = "mouth.rs"]
+pub(super) mod mouth;
 
 use super::{
     Anim, AnimError, AnimRead, AnimSummary, App, GraphKey, Loaded, PoseAnswer, Raw, model_defaults,

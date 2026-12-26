@@ -108,7 +108,7 @@ What each waits for:
 
 | Part | Waits for |
 |---|---|
-| the shell's rows | the title, the menus, the toolbar, the document tabs and the drawers (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s |
+| the shell's rows | the title, the menus, the toolbar, the document tabs and the panes at the foot (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,window_panes,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s |
 | keys | the browser's `Studio::keys` runs the level's rows of `shortcuts::TABLE`; the nudge keys, copy and paste and the rest are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | World | the screen itself (`ui/screens/world`, which has the `Hand` trait and no tool yet); each pane needs its document (the outliner and the inspector read `TagDoc`, the library reads packages) |

@@ -25,6 +25,7 @@ mod ground;
 mod level;
 mod multi;
 mod names;
+mod plants;
 mod nav;
 mod props;
 mod read;
@@ -53,6 +54,8 @@ struct Doc {
     history: History,
     /// Changes at the last save (or the source's, empty), for `is_dirty`.
     saved: Changes,
+    /// The plants at the last save to a package: no map file has them.
+    saved_plants: content::plants_doc::Plants,
     world: Vec<Tri>,
     /// How many BSP sections failed to load.
     world_failed: usize,
@@ -1120,7 +1123,7 @@ impl Session {
     pub fn is_dirty(&self) -> bool {
         self.doc
             .as_ref()
-            .is_some_and(|d| d.scenario.changes() != d.saved)
+            .is_some_and(|d| *d.scenario.plants() != d.saved_plants || d.scenario.changes() != d.saved)
     }
 
     /// [`Scenario::edits_beyond_lines`] of the open map; none with no map.
@@ -1137,6 +1140,7 @@ impl Session {
     pub fn mark_saved(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
+            doc.saved_plants = doc.scenario.plants().clone();
             doc.history.seal();
         }
     }
@@ -1347,7 +1351,7 @@ impl Session {
 
     /// Resolve a character tag on this map and append it once. Existing
     /// indices stay stable, including when the same edit is replayed.
-    pub fn add_encounter_character(&mut self, tag: &str) -> Result<usize> {
+    pub fn add_encounter_character(&mut self, tag: &str, merge: Option<u64>) -> Result<usize> {
         let scenario = self.scenario().ok_or(Error::Save("no map is open"))?;
         let mut matches = scenario.tags.iter().filter(|(_, t)| {
             t.group.0 == *b"char" && t.name.as_deref() == Some(tag)
@@ -1359,7 +1363,7 @@ impl Session {
             return Err(Error::Value("tag", "ambiguous character path on the open map"));
         }
         let reference = crate::TagRef { group: info.group, id };
-        self.edit_encounters("Add character to palette", None, |e, _| {
+        self.edit_encounters("Add character to palette", merge, |e, _| {
             if let Some(i) = e.characters.iter().position(|&r| r == reference) {
                 return Ok(i);
             }

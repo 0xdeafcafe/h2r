@@ -812,7 +812,7 @@ impl PlayUi {
     ) {
         // One home per control (docs/apps/studio/frame.md, "One World"):
         // Shading and Lighting are in View, the camera in Camera, and the
-        // game's details in the Jobs drawer (`PlayUi::game_details`).
+        // game's details in the Changes pane (`PlayUi::game_details`).
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
         self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
@@ -826,7 +826,7 @@ impl PlayUi {
         }
     }
 
-    /// The game's details, in the Jobs drawer beside the edits waiting for
+    /// The game's details, in the Changes pane beside the edits waiting for
     /// it: what Play starts in, the game's own overlays, the session, bots,
     /// player and VR bench.
     fn game_details(&mut self, ui: &Ui, app: &mut App) {
@@ -1378,7 +1378,7 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
 }
 
 impl PlayUi {
-    /// The Game sync drawer (docs/apps/studio/frame-content.md, "Drawer"):
+    /// The Changes pane (docs/apps/studio/frame-content.md, "The panes at the foot"):
     /// the drawer's head (the mark, what waits for the game, **Send**,
     /// **Reload map**, **Respawn now**), then the game's settings, one line
     /// to the Changes page while anything is unsaved, what the game already
@@ -1389,15 +1389,12 @@ impl PlayUi {
         use super::controls::drawer;
         use crate::play::Apply;
         let mut action = None;
-        if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
-        }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
             let _face = theme::panel_face(ui);
             let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
             let waiting = app.pairing.pending.sorted().count();
             let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);
-            let mut head = drawer::head(ui, "Game sync", Some(&mark));
+            let mut head = drawer::head(ui, "Changes", Some(&mark));
             if waiting > 0 {
                 head.summary(&[(format!("{waiting} waiting for the game"), theme::ACCENT)]);
             }

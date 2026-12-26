@@ -407,6 +407,19 @@ and with the tag's unsaved edits.
   `move` and `flatten`. A weight is a number or a curve. `anim.pose`, a
   build and `anim.save` play them. Answers `{doc, revision, changed,
   layers}`.
+- `anim.mouth.shapes {tag, set?}` lists a character's mouth shapes
+  (closed, open, round, teeth, wide): where each comes from, its bones
+  and how far it opens the jaw. `set {shape, doc, frame?, bones?,
+  model?}` keeps what a document shows as one, an overlay clip
+  `mouth_<shape>` of the graph. `anim.mouth.auto {line, gain?,
+  smoothing?, tolerance?}` hears the shapes in a line and answers keys,
+  writing nothing. `anim.mouth.keys {line, mouth?, graph?}` reads or
+  writes a line's keys. `anim.mouth.clip {tag, name, mouth, ticks?}`
+  makes the overlay clip of a line on a character. A line is `tag` with
+  `range?` and `permutation?`, `package` with `source` and
+  `permutation?`, or, for `auto`, a `file`. A sound of the map keeps the
+  jaw's curve alone
+  ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-mouth)).
 - `rig.read {tag?, target?}` gives a render model's bones at rest, its
   markers with their unsaved edits, and how much of the section in edit
   mode (`mesh.open`) follows each bone. `rig.bind {bones?, sharpness?,
@@ -486,8 +499,10 @@ Code: `api/anim/player.rs`.
 | Method | Params | Reply |
 |---|---|---|
 | `model.setup.read` | `{tag}` | `{tag, hlmt, mode, graph, variant, default_variant, variants, regions, nodes}` |
-| `model.setup.set` | `{tag}` and one of `variant`, `pick`, `show`, `reset`, `save`, `new`, `copy`, `chance`, `delete`, `rename` | `{said, setup}` |
-| `model.damage.read` | `{tag, variant?}` | `{tag, hlmt, health, shields, sections, variant, words, notes}` |
+| `model.setup.set` | `{tag}` and one of `variant`, `pick`, `show`, `reset`, `save`, `new`, `copy`, `keep`, `wear`, `chance`, `delete`, `rename` | `{said, setup}` |
+| `model.damage.read` | `{tag, variant?}` | `{tag, hlmt, parts, warnings, health, shields, sections, variant, words, notes}` |
+| `model.damage.set` | `{tag, edits, variant?, every_look?}` | `{tag, hlmt, done, parts, warnings}` |
+| `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
 | `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, camera?, root_motion?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, png, width, height, covered, notes}` |
 | `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes}` |
@@ -510,7 +525,11 @@ Code: `api/anim/player.rs`.
   nothing picked nothing is written. `new` (a name) adds a variant that
   draws exactly the picture. `copy {index, name}` copies a variant with
   every choice, chance, damage state and child object, or is `REFUSED`
-  with nothing changed. `chance {index, region, permutation,
+  with nothing changed. `keep` (a name) copies the variant shown and writes
+  what the picture shows into the copy: the picks, and the versions its
+  damage brought. `wear {index, region, permutation}` makes one permutation,
+  or `null` for nothing, what the variant always draws for the region.
+  `chance {index, region, permutation,
   probability}` sets one choice's probability (0 to 1) beside the others,
   listing it when it is not; `permutation: null` is the choice that draws
   nothing. `delete` (an index) removes a variant;
@@ -518,7 +537,13 @@ Code: `api/anim/player.rs`.
   Tags tool (`doc.undo {doc: "tags"}`). Two changes in one call, or none,
   are `INVALID_PARAMS`; a browsed map, a taken name and a full block
   are `REFUSED`.
-- `model.damage.read`: `sections` are the damage sections in order, each
+- `model.damage.read`: `parts` is the table: the whole (`part: null`),
+  then each part as `{part, section, share, points, versions, states}`.
+  `states` has `new`, `minor`, `medium`, `major` and `destroyed` where
+  there is something to say: the version shown, what keeps playing and the
+  `steps` that bring it, each `{section, path, left, when, does}`.
+  `warnings` are `{part, states, words, fix: {name, edits}}`, the edits
+  being `model.damage.set`'s. `sections` are the damage sections in order, each
   `{index, name, path, share, vitality, flags, stun_time, recharge_time,
   materials, responses}`. A response is `{index, path, left, damage,
   needs, region, state, does, delay, skip, words}`: it runs when `left`
@@ -529,6 +554,22 @@ Code: `api/anim/player.rs`.
   `states` the permutation of each damage state. `words` is the health,
   the shields and one line a response. Every `path` is `tag.set`'s on the
   `hlmt`.
+- `model.damage.set`: each edit has `do`, and a list is one undo step, every
+  edit or none ([the model tab](../model-tab.md), "The table"):
+
+  | `do` | Takes | Does |
+  |---|---|---|
+  | `step` | `part` (none: the whole), `state`, and any of `left`, `shows`, `plays`, `at`, `keeps_playing`, `keeps_at`, `hurts`, `hurts_at`, `waits`, `waits_plays`, `waits_at`, `skip`, `needs`, `hit_by`, `throws_out`, `breaks`, `breaks_group`, `breaks_off`, `kills`, `flags`, `section` | Makes or changes a step and the version it shows. `null` empties a name; `section: "whole"` is a step that comes when all the health is gone; `state: "new"` takes only `shows` |
+  | `remove` | `part`, `state`, `section?` | Takes a step out |
+  | `part` | `part`, `share` or `points`, `mends_after`, `all_back_in`, `hit_by` (materials) | A part's health |
+  | `whole` | `health`, `shield`, `mends_after`, `all_back_in` | The whole's |
+  | `order` | `part` | Its steps in order, the least damage first |
+  | `even` | | Every part the same share |
+  | `fill` | `part?` | A step for each version named for a state |
+  | `seat` | `seat`, `takes` | How much of a hit reaches whoever sits there |
+- `model.damage.hit`: hits the model in the picture and changes no tag. With
+  nothing given it says how hurt the model is. `came` is what the last hit
+  brought; `anim.sample` draws the model as it is.
 - `anim.play`: the list is the model's graph's animations, then those of
   the graphs it inherits (`parent` and `inheritance`, nearest first, a
   name once), then the graph's session documents. `animation` is a
@@ -649,6 +690,9 @@ on the invented graph and an invented glTF file.
 `api/anim/graph_tests.rs` covers `anim.graph.*` on the same graph: the
 sets, a lookup that falls back to `any`, a batch as one undo step, a bad
 batch refused whole, and a state added with and without room.
+`api/anim/mouth_tests.rs` covers a shape kept from a pose and a line's
+clip; the lines themselves are in `api/lipsync/tests.rs` and
+`api/tests/sound_edit_tests.rs`.
 `api/geometry/rig_tests.rs` covers `rig.*` on the biped map: the read, a
 bind and a stroke undone a step at a time, a section saved with a bone it
 lacked, and markers edited by name.

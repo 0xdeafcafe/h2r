@@ -231,7 +231,7 @@ strip the first time; `{open: false}` closes it. `shell.open {page:
 "imports"}`, `shell.panel {panel: "imports"}`, File →
 **Imports...**, a Halo 1 map's **Show Imports** card and the status bar's
 activity element reach the same page. `chain.layout {drawer: "imports"}`
-is refused: Imports is not a drawer tab.
+is refused: Imports is a page, not a pane.
 
 Convert is refused while another install runs, for a source up to date
 without `force`, and for a game the disc folder holds no source of. An

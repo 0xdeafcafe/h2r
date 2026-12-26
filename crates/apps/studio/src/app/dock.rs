@@ -1,5 +1,7 @@
-//! The dock (docs/apps/studio/frame.md, "Docking"): the window's four
-//! fixed regions and the panels each one holds.
+//! The World's dock (docs/apps/studio/frame.md, "The World's dock"): the
+//! fixed regions of a page with no screen of its own, and the panels each
+//! one holds. The window's own panes at the foot are named here too
+//! ([`Region::Drawer`]), but `ui::shell` places them, on every page alike.
 //!
 //! ```text
 //! +-------+---------------------+-+--------------+
@@ -7,15 +9,12 @@
 //! | the tag|                    ||| Inspector    |
 //! | sidebar|                    ||| or a tool    |
 //! +-------+---------------------+-+--------------+
-//! | drawer: Console, Problems, Jobs, Pending       |
-//! | edits or Review                                |
-//! +------------------------------------------------+
 //! ```
 //!
 //! A panel's region is fixed ([`Panel::region`]): nothing floats, nothing
 //! is dragged from one region to another, and there are no layout presets.
 //! What changes is the side panel's edge (left or right), whether it is
-//! hidden, and where the two dividers sit. [`Dock::place`] turns that into
+//! hidden, and where the dividers sit. [`Dock::place`] turns that into
 //! rectangles (`ui::frame::docking`); `layout.set`, View → Layout and Panels, and a
 //! drag of a divider all change the same [`Dock`], and the session keeps it
 //! ([`Dock::snapshot`], [`Dock::restore`]).
@@ -95,8 +94,8 @@ impl Panel {
             Panel::Bench => "Inspector",
             Panel::Console => "Console",
             Panel::Problems => "Problems",
-            Panel::Jobs => "Jobs",
-            Panel::Patches => "Game sync",
+            Panel::Jobs => "Output",
+            Panel::Patches => "Changes",
             Panel::Review => "Review",
             other => other.tool().map_or("", LevelTab::label),
         }
@@ -151,7 +150,7 @@ impl Panel {
         Self::ALL.into_iter().find(|p| p.tool() == Some(tab)).unwrap_or(Panel::Outliner)
     }
 
-    /// The drawer tab this panel is.
+    /// The window's own pane this panel is.
     pub fn drawer(self) -> Option<Drawer> {
         match self {
             Panel::Console => Some(Drawer::Console),
@@ -174,7 +173,7 @@ impl Panel {
     }
 }
 
-/// One of the window's three fixed regions.
+/// A part of the window the panels sit in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Region {
     /// The tag library sidebar, at the window's left edge beside every page.
@@ -183,7 +182,7 @@ pub enum Region {
     Main,
     /// The Inspector, or a World tool with the rail of their icons.
     Side,
-    /// The drawer under both: one of its six panels, chosen by the footer row.
+    /// The window's own panes at the foot, which `ui::shell` places.
     Drawer,
 }
 
@@ -242,15 +241,6 @@ impl Area {
     }
 }
 
-/// The way a divider runs between two regions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Axis {
-    /// Side by side: a vertical divider.
-    Across,
-    /// One over the other: a horizontal divider.
-    Down,
-}
-
 /// The window edge the side panel sits at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Side {
@@ -276,14 +266,13 @@ impl Side {
     }
 }
 
-/// The two dividers: between the main region and the side panel, and
-/// over the drawer.
+/// The two dividers, both upright.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cut {
     /// Between the tag library sidebar and the page.
     Library,
+    /// Between the main region and the side panel.
     Side,
-    Drawer,
 }
 
 impl Cut {
@@ -291,7 +280,6 @@ impl Cut {
         match self {
             Cut::Library => "library",
             Cut::Side => "side",
-            Cut::Drawer => "drawer",
         }
     }
 }
@@ -308,8 +296,7 @@ pub const DIVIDER_W: f32 = 7.0;
 pub struct Leaf {
     pub region: Region,
     pub rect: Area,
-    /// The region's panels that can show now, in rail order (the drawer's
-    /// one in front only).
+    /// The region's panels that can show now, in rail order.
     pub panels: Vec<Panel>,
     pub active: Panel,
 }
@@ -318,7 +305,6 @@ pub struct Leaf {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Divider {
     pub cut: Cut,
-    pub axis: Axis,
     /// The rectangle the two regions share.
     pub parent: Area,
     /// The hit area, centred on the gap.
@@ -332,8 +318,7 @@ pub struct Placed {
 }
 
 /// One workspace's layout: where the side panel sits, whether it shows,
-/// and its width when a drag pinned it. The drawer's panel and height are
-/// the frame's (`Frame::drawer`, `Widths::drawer`).
+/// and its width when a drag pinned it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dock {
     pub side: Side,
@@ -382,18 +367,16 @@ impl Dock {
 
     /// The regions' rectangles in `area`. `vis` says which panels have
     /// something to draw now (a region with none takes no room); `front`
-    /// names the panel each region wants in front (the drawer shows only
-    /// when it names one); `main_share` is the main region's share of the
-    /// width while the side panel follows the window; `drawer_h` is the
-    /// drawer's height; `library_w` is the width of the tag library sidebar
-    /// (0 for none), which takes the left of everything above the drawer.
+    /// names the panel each region wants in front; `main_share` is the main
+    /// region's share of the width while the side panel follows the window;
+    /// `library_w` is the width of the tag library sidebar (0 for none),
+    /// which takes the left edge.
     pub fn place(
         &self,
         area: Area,
         vis: &dyn Fn(Panel) -> bool,
         front: &dyn Fn(Region) -> Option<Panel>,
         main_share: f32,
-        drawer_h: f32,
         library_w: f32,
     ) -> Placed {
         let region = |region: Region| -> Option<(Vec<Panel>, Panel)> {
@@ -402,44 +385,18 @@ impl Dock {
             }
             let panels: Vec<Panel> = region.panels().iter().copied().filter(|p| vis(*p)).collect();
             let want = front(region).filter(|p| panels.contains(p));
-            match region {
-                Region::Drawer => want.map(|p| (vec![p], p)),
-                _ => {
-                    let active = want.or_else(|| panels.first().copied())?;
-                    Some((panels, active))
-                }
-            }
+            let active = want.or_else(|| panels.first().copied())?;
+            Some((panels, active))
         };
-        let (main, side, drawer) = (region(Region::Main), region(Region::Side), region(Region::Drawer));
+        let (main, side) = (region(Region::Main), region(Region::Side));
         let mut out = Placed::default();
         let mut top = area;
-        let mut drawer_leaf = None;
-        if let Some((panels, active)) = drawer {
-            if main.is_none() && side.is_none() {
-                drawer_leaf = Some(Leaf { region: Region::Drawer, rect: area, panels, active });
-                top = Area::new(area.x, area.y, area.w, 0.0);
-            } else {
-                let total = area.h - GAP;
-                let h = bounded(drawer_h, total);
-                let above = total - h;
-                top = Area::new(area.x, area.y, area.w, above);
-                out.dividers.push(Divider {
-                    cut: Cut::Drawer,
-                    axis: Axis::Down,
-                    parent: area,
-                    rect: Area::new(area.x, area.y + above + GAP * 0.5 - DIVIDER_W * 0.5, area.w, DIVIDER_W),
-                });
-                let rect = Area::new(area.x, area.y + above + GAP, area.w, h);
-                drawer_leaf = Some(Leaf { region: Region::Drawer, rect, panels, active });
-            }
-        }
         if library_w > 0.0 && top.w > library_w + GAP {
             let rect = Area::new(top.x, top.y, library_w, top.h);
             out.leaves.push(Leaf { region: Region::Library, rect, panels: vec![Panel::Library], active: Panel::Library });
             if library_w > super::frame::LibraryState::STRIP {
                 out.dividers.push(Divider {
                     cut: Cut::Library,
-                    axis: Axis::Across,
                     parent: top,
                     rect: Area::new(top.x + library_w + GAP * 0.5 - DIVIDER_W * 0.5, top.y, DIVIDER_W, top.h),
                 });
@@ -457,7 +414,6 @@ impl Dock {
                 };
                 out.dividers.push(Divider {
                     cut: Cut::Side,
-                    axis: Axis::Across,
                     parent: top,
                     rect: Area::new(cut_x + GAP * 0.5 - DIVIDER_W * 0.5, top.y, DIVIDER_W, top.h),
                 });
@@ -468,7 +424,6 @@ impl Dock {
             (None, Some((panels, active))) => out.leaves.push(Leaf { region: Region::Side, rect: top, panels, active }),
             (None, None) => {}
         }
-        out.leaves.extend(drawer_leaf);
         out
     }
 
@@ -505,7 +460,8 @@ impl super::App {
     }
 
     /// Whether `panel` is open: the main region always is, a side panel
-    /// while the side panel shows, a drawer panel while the drawer shows it.
+    /// while the side panel shows, one of the window's own while it is the
+    /// one docked at the foot.
     pub fn panel_open(&self, panel: Panel) -> bool {
         match panel.region() {
             Region::Library => self.frame.library.showing(),
@@ -515,10 +471,12 @@ impl super::App {
         }
     }
 
-    /// Both workspaces back to the default layout, the widths back to what
-    /// the window gives them and the tag page's side panel open (View →
-    /// Layout → Reset layout). The lock stays.
+    /// Both workspaces back to the default layout, every pane back where it
+    /// starts, the widths back to what the window gives them and the tag
+    /// page's side panel open (View → Layout → Reset layout). The lock
+    /// stays.
     pub fn reset_layout(&mut self) {
+        self.frame.panes.reset();
         self.frame.dock = Default::default();
         self.frame.library = Default::default();
         self.frame.widths = Default::default();
@@ -529,8 +487,8 @@ impl super::App {
 
     /// A View → Panels row. A side panel shows the side panel (a tool also
     /// becomes the World's tool), or hides it when it is already showing
-    /// that panel; a drawer panel opens or closes the drawer on it. The
-    /// main region's panels do not hide.
+    /// that panel; one of the window's own docks at the foot, or is put
+    /// away. The main region's panels do not hide.
     pub fn toggle_panel(&mut self, panel: Panel) {
         match panel.region() {
             Region::Library => {

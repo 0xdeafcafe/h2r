@@ -161,6 +161,11 @@ fn through(clip: Clip, edits: &[sound_edit::Edit]) -> Result<Clip, String> {
     })
 }
 
+/// How many mouth ticks `clip` lasts.
+fn ticks(clip: &Clip) -> usize {
+    sound_edit::lipsync::ticks(clip.pcm.len() / usize::from(clip.channels.max(1)), clip.rate)
+}
+
 /// The file name of `path` without its folder and extension.
 fn stem(path: &str) -> String {
     let leaf = path.rsplit('/').next().unwrap_or(path);
@@ -178,10 +183,10 @@ fn parts_of(
     let source = job.item.source.as_deref().unwrap_or_default();
     let mut parts = vec![crate::import::Part {
         name: stem(source),
+        mouth: doc.mouth.bytes(ticks(&first)),
         clip: first,
         gain_db: 0.0,
         skip_fraction: 0.0,
-        mouth: doc.mouth.clone(),
     }];
     for p in &doc.permutations {
         let bytes = job
@@ -189,12 +194,13 @@ fn parts_of(
             .get(&p.file)
             .ok_or_else(|| format!("permutation {}: the file is not an item of the package", p.file))?;
         let clip = read_clip(bytes).map_err(|e| format!("{}: {e}", p.file))?;
+        let clip = through(clip, &p.edits).map_err(|e| format!("{}: {e}", p.file))?;
         parts.push(crate::import::Part {
             name: stem(&p.file),
-            clip: through(clip, &p.edits).map_err(|e| format!("{}: {e}", p.file))?,
+            mouth: p.mouth.bytes(ticks(&clip)),
+            clip,
             gain_db: p.gain_db,
             skip_fraction: p.skip_fraction,
-            mouth: p.mouth.clone(),
         });
     }
     Ok(parts)
@@ -238,7 +244,8 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
                 let class = doc.class.is_some().then_some(class);
                 return crate::import::replace(cx, path, &parts, class).map_err(Failure::from);
             }
-            crate::import::install(cx, path, &clip, class).map_err(Failure::from)
+            let mouth = doc.mouth.bytes(ticks(&clip));
+            crate::import::install(cx, path, &clip, class, mouth).map_err(Failure::from)
         }
     }
 }

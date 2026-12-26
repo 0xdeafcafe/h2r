@@ -1,16 +1,18 @@
 //! `layout.*` (docs/apps/studio/agent-api/agent-api-workspace.md, "Layout"):
-//! the window's four fixed regions (library, main, side panel, drawer), read and
-//! set. View → Layout and Panels, a drag of a divider and these calls all change
-//! the same `app::dock::Dock` and frame widths, so a layout an agent sets
-//! is the one the window draws.
+//! the panes round the page in front (`app::panes`) and the World's fixed
+//! regions (library, main, side panel), read and set. The panes' titles and
+//! menus, View → Layout and Panels, a drag of a splitter and these calls all
+//! change the same state, so a layout an agent sets is the one the window
+//! draws.
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::{P, Reply, err};
 use crate::app::App;
-use crate::app::dock::{Panel, Region, Side};
+use crate::app::dock::{Area, Panel, Region, Side};
 use crate::app::frame::Drawer;
 use crate::app::level_tab::LevelTab;
+use crate::app::panes::{Place, Seen, WINDOW};
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
@@ -21,19 +23,50 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
 }
 
 /// The keys `layout.set` takes.
-const KEYS: [&str; 9] = ["side", "side_open", "side_width", "drawer", "drawer_height", "world_mode", "world_beside", "library_open", "library_width"];
+const KEYS: [&str; 12] = [
+    "side",
+    "side_open",
+    "side_width",
+    "drawer",
+    "drawer_height",
+    "world_mode",
+    "world_beside",
+    "library_open",
+    "library_width",
+    "panes",
+    "pane_sizes",
+    "put_away",
+];
 
-fn rect(a: crate::app::dock::Area) -> Value {
+fn rect(a: Area) -> Value {
     json!([a.x, a.y, a.w, a.h])
+}
+
+/// The panels the last frame drew: the dock's, and the panes of the page
+/// that are panels too (the library, and the window's own; the Chat is the
+/// Console's).
+pub(super) fn drawn(app: &App) -> Vec<(Panel, Area)> {
+    let mut out = app.frame.dock_seen.clone();
+    for pane in &app.frame.panes.seen {
+        let panel = match pane.home {
+            None => Some(Panel::of_drawer(Drawer::parse(pane.id).unwrap_or(Drawer::Console))),
+            Some(_) => (pane.id == "library").then_some(Panel::Library),
+        };
+        if let (Some([x, y, w, h]), Some(panel)) = (pane.rect, panel) {
+            out.push((panel, Area::new(x, y, w, h)));
+        }
+    }
+    out
 }
 
 fn get(app: &App) -> Value {
     let dock = &app.frame.dock;
-    let seen = |panel: Panel| app.frame.dock_seen.iter().find(|(p, _)| *p == panel).map(|(_, r)| *r);
+    let drawn = drawn(app);
+    let seen = |panel: Panel| drawn.iter().find(|(p, _)| *p == panel).map(|(_, r)| *r);
     let regions: Vec<Value> = Region::ALL
         .into_iter()
         .map(|r| {
-            let shown = app.frame.dock_seen.iter().find(|(p, _)| p.region() == r);
+            let shown = drawn.iter().find(|(p, _)| p.region() == r);
             json!({
                 "id": r.id(),
                 "panel": shown.map(|(p, _)| p.id()),
@@ -41,6 +74,30 @@ fn get(app: &App) -> Value {
             })
         })
         .collect();
+    let panes: Vec<Value> = app
+        .frame
+        .panes
+        .seen
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "label": p.words,
+                "place": p.place.id(),
+                "moves": p.home.is_some(),
+                "open": p.open,
+                "docked": p.docked,
+                "shown": p.rect.is_some(),
+                "rect": p.rect,
+            })
+        })
+        .collect();
+    let layout = app.frame.panes.layout(app.frame.panes.screen);
+    let sizes = Place::ALL.map(|place| {
+        let kept = if place == Place::Foot { app.frame.widths.drawer } else { layout.sizes.get(&place).copied() };
+        (place.id().to_owned(), json!(kept))
+    });
+    let away: Vec<&str> = layout.away.iter().map(|p| p.id()).collect();
     let panels: Vec<Value> = Panel::ALL
         .into_iter()
         .map(|p| {
@@ -67,6 +124,10 @@ fn get(app: &App) -> Value {
         "world_beside": app.frame.world_beside,
         "regions": regions,
         "panels": panels,
+        "screen": app.frame.panes.screen,
+        "panes": panes,
+        "pane_sizes": serde_json::Map::from_iter(sizes),
+        "put_away": away,
     })
 }
 
@@ -83,6 +144,120 @@ pub(super) fn size(p: &P, key: &str) -> Result<Option<Option<f32>>, super::RpcEr
             Some(n) => Ok(Some(Some(n))),
             None => Err(invalid(format!("{key}: points above 0, or null to follow the window, not {v}"))),
         },
+    }
+}
+
+/// What is asked of a pane.
+#[derive(Clone, Copy)]
+enum PaneAsk {
+    Dock(Place),
+    Open,
+    Close,
+}
+
+/// What `layout.set` asks of the panes round the page in front.
+#[derive(Default)]
+struct PaneAsks {
+    panes: Vec<(Seen, PaneAsk)>,
+    sizes: Vec<(Place, Option<f32>)>,
+    away: Vec<(Place, bool)>,
+}
+
+impl PaneAsks {
+    fn read(app: &App, p: &P) -> Result<Self, super::RpcError> {
+        let rows = |key: &str| match p.0.get(key) {
+            None => Ok(Vec::new()),
+            Some(Value::Object(rows)) => Ok(rows.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
+            Some(v) => Err(invalid(format!("{key}: an object, not {v}"))),
+        };
+        let place = |key: &str, id: &str| {
+            Place::parse(id).ok_or_else(|| invalid(format!("{key}: a place is one of {}, not {id:?}", Place::ALL.map(Place::id).join(", "))))
+        };
+        let mut asks = Self::default();
+        for (id, to) in rows("panes")? {
+            let seen = &app.frame.panes.seen;
+            let Some(pane) = seen.iter().find(|p| p.id == id) else {
+                let ids: Vec<&str> = seen.iter().map(|p| p.id).collect();
+                return Err(invalid(format!("panes: the page in front has {}, not {id:?}", ids.join(", "))));
+            };
+            let ask = match to.as_str() {
+                Some("open") => PaneAsk::Open,
+                Some("closed") => PaneAsk::Close,
+                Some(to) => PaneAsk::Dock(place("panes", to)?),
+                None => return Err(invalid(format!("panes: {id} takes a place, \"open\" or \"closed\", not {to}"))),
+            };
+            if matches!(ask, PaneAsk::Dock(_)) && pane.home.is_none() {
+                return Err(err(code::REFUSED, format!("panes: {id} is the window's own, and stays at the foot of every page")));
+            }
+            asks.panes.push((pane.clone(), ask));
+        }
+        let given = json!(p.0.get("pane_sizes"));
+        let sizes = P(&given);
+        for (id, _) in rows("pane_sizes")? {
+            let at = place("pane_sizes", &id)?;
+            asks.sizes.extend(size(&sizes, &id)?.map(|to| (at, to)));
+        }
+        for (id, away) in rows("put_away")? {
+            let at = place("put_away", &id)?;
+            let away = away.as_bool().ok_or_else(|| invalid(format!("put_away: {id} takes true or false, not {away}")))?;
+            asks.away.push((at, away));
+        }
+        Ok(asks)
+    }
+
+    /// Something a locked layout keeps as it is.
+    fn moves(&self) -> bool {
+        !self.sizes.is_empty() || self.panes.iter().any(|(_, ask)| matches!(ask, PaneAsk::Dock(_)))
+    }
+
+    fn apply(self, app: &mut App) {
+        let screen = app.frame.panes.screen;
+        for (pane, ask) in self.panes {
+            let Some(home) = pane.home else {
+                let own = Drawer::parse(pane.id).unwrap_or(Drawer::Console);
+                let shut = &mut app.frame.panes.edit(WINDOW).shut;
+                if matches!(ask, PaneAsk::Close) {
+                    shut.insert(pane.id.to_owned());
+                    if app.frame.drawer == Some(own) {
+                        app.frame.drawer = None;
+                    }
+                } else {
+                    shut.remove(pane.id);
+                    // The window opens it: the Chat is a view of the Console's.
+                    app.command_panel = Some(pane.id.to_owned());
+                }
+                continue;
+            };
+            let layout = app.frame.panes.edit(screen);
+            match ask {
+                PaneAsk::Dock(to) => layout.dock(pane.id, to, home),
+                PaneAsk::Open => layout.show(pane.id, pane.place),
+                PaneAsk::Close => {
+                    layout.shut.insert(pane.id.to_owned());
+                }
+            }
+            if matches!(ask, PaneAsk::Dock(Place::Foot)) || matches!(ask, PaneAsk::Open) && pane.place == Place::Foot {
+                app.frame.drawer = None;
+            }
+        }
+        for (place, to) in self.sizes {
+            if place == Place::Foot {
+                app.frame.widths.drawer = to;
+            } else {
+                app.frame.panes.edit(screen).resize(place, to);
+            }
+        }
+        for (place, away) in self.away {
+            let kept = &mut app.frame.panes.edit(screen).away;
+            if away {
+                kept.insert(place);
+            } else {
+                kept.remove(&place);
+            }
+            if place == Place::Foot && away {
+                app.frame.drawer = None;
+            }
+        }
     }
 }
 
@@ -131,7 +306,9 @@ fn set(app: &mut App, p: &P) -> Reply {
         .map(|v| v.as_bool().ok_or_else(|| invalid("library_open: true or false")))
         .transpose()?;
     let library_width = size(p, "library_width")?;
-    let moves = side.is_some() || side_open == Some(false) || side_width.is_some() || drawer_height.is_some() || library_width.is_some();
+    let panes = PaneAsks::read(app, p)?;
+    let moves =
+        side.is_some() || side_open == Some(false) || side_width.is_some() || drawer_height.is_some() || library_width.is_some() || panes.moves();
     if app.frame.panel.locked && moves {
         return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
     }
@@ -157,6 +334,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     if let Some(d) = drawer {
         app.frame.drawer = d;
     }
+    panes.apply(app);
     if let Some(beside) = world_beside {
         app.frame.world_beside = beside;
     }

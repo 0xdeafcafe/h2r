@@ -135,6 +135,55 @@ fn adds_and_fill_grow_the_blocks_once_growth_is_on() {
     assert_eq!(v["zones"][0]["areas"][0]["positions"].as_array().unwrap().len(), 2, "fill is one step");
 }
 
+#[test]
+fn a_squad_with_a_place_comes_with_its_first_member_as_one_step() {
+    let t = Temp::new("encounters-place-squad");
+    let (mut api, mut app) = open(&t, true);
+    app.session.set_allow_growth(true);
+    let add = |more: Value| {
+        let mut p = json!({"op": "add", "kind": "squad", "position": [19.0, 8.0, 0.0], "facing": 0.5});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    // With none selected it is of the map's first character.
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_EDIT, add(json!({"name": "hall"})));
+    assert_eq!(v["target"], json!({"kind": "start", "squad": 2, "index": 0}));
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIST, json!({}));
+    let hall = &v["squads"][2];
+    assert_eq!((&hall["name"], &hall["zone"]), (&json!("hall"), &json!(0)), "the zone nearest to it");
+    assert_eq!(hall["starts"][0]["position"], json!([19.0, 8.0, 0.0]));
+    assert_eq!(hall["character"], v["characters"][0]["tag"]);
+    app.dispatch(Action::Undo);
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIST, json!({}));
+    assert_eq!(v["squads"].as_array().unwrap().len(), 2, "one step");
+    // With one selected it is like that one.
+    call(&mut api, &mut app, m::ENCOUNTERS_SELECT, json!({"target": {"kind": "squad", "index": 1}}));
+    call(&mut api, &mut app, m::ENCOUNTERS_EDIT, add(json!({})));
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIST, json!({}));
+    let (like, new) = (&v["squads"][1], &v["squads"][2]);
+    for field in ["group", "team", "character", "order"] {
+        assert_eq!(new[field], like[field], "{field}");
+    }
+    assert_eq!(new["name"], "squad_0");
+}
+
+#[test]
+fn a_squad_that_uses_all_its_members_goes_on_to() {
+    let t = Temp::new("encounters-counts");
+    let (mut api, mut app) = open(&t, true);
+    app.session.set_allow_growth(true);
+    let counts = |api: &mut Api, app: &mut App| {
+        let v = call(api, app, m::ENCOUNTERS_LIST, json!({}));
+        (v["squads"][0]["normal"].clone(), v["squads"][0]["legendary"].clone())
+    };
+    assert_eq!(counts(&mut api, &mut app), (json!(2), json!(2)));
+    call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "set", "target": {"kind": "squad", "index": 0}, "fields": {"normal_count": 1}}));
+    call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "add", "kind": "start", "squad": 0, "position": [1.0, 2.0, 3.0]}));
+    assert_eq!(counts(&mut api, &mut app), (json!(1), json!(3)), "one that holds some back is left");
+    call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "remove", "target": {"kind": "start", "squad": 0, "index": 2}}));
+    assert_eq!(counts(&mut api, &mut app), (json!(1), json!(2)));
+}
+
 /// One floor sector from -50 to 50 across, at z 0, as the level's AI
 /// pathfinding.
 fn floor() -> scenario_edit::nav_view::LevelPathfinding {

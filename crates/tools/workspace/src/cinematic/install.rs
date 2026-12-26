@@ -928,7 +928,7 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     drop(names);
 
     for sound in &made {
-        crate::import::install(cx, &sound.tag, &sound.clip, sound.class)?;
+        crate::import::install(cx, &sound.tag, &sound.clip, sound.class, Vec::new())?;
     }
     walks::install(cx, &walked)?;
     let names = level.names(cx.set);

@@ -1,7 +1,6 @@
-//! The foot of the window: the panes put away along its edge, one word
-//! each, and the status bar (docs/apps/studio/activity.md): what the
-//! pointer would do at the left; at the right the work under way, an error
-//! nobody has seen, the screen's own cells and the game.
+//! The status bar (docs/apps/studio/activity.md): what the pointer would do
+//! at the left; at the right the work under way, an error nobody has seen,
+//! the screen's own cells and the game.
 
 use dear_imgui_rs::Ui;
 
@@ -11,18 +10,12 @@ use crate::app::activity::Task;
 use crate::app::frame::Drawer;
 use crate::play::LinkTone;
 use crate::theme;
-use crate::ui::controls::drawer;
 use crate::ui::frame::Rect;
 use crate::ui::kit::bar::{self, Mode, Status};
 use crate::ui::kit::icon::Icon;
-use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::{tabs, touch};
+use crate::ui::kit::tokens::space;
 use crate::ui::{Studio, console};
 
-/// The row of the panes put away: their words over their bars.
-const EDGE_TABS: f32 = 24.0;
-/// How tall the foot is.
-pub(in crate::ui) const HEIGHT: f32 = EDGE_TABS + size::STATUS;
 /// The widest the work's words and an error's are drawn.
 const WORDS_MAX: f32 = 320.0;
 
@@ -99,56 +92,12 @@ fn one_line(text: &str) -> String {
 }
 
 impl Studio {
-    /// Draw the foot over `r`, [`HEIGHT`] tall.
-    pub(in crate::ui) fn foot(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        let (edge, status) = r.cut_top(r.size[1] - size::STATUS);
-        row(ui, "##drawer-row", edge, || self.edge_tabs(ui, app, edge));
-        row(ui, "##status-row", status, || self.status_bar(ui, app, status));
-    }
-
-    fn edge_tabs(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        let ([x, y], [w, h]) = (r.pos, r.size);
-        touch::fill(&theme::paint(), r.pos, [x + w, y + h], t::WINDOW);
-        ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let mut words: Vec<(&str, String)> = Drawer::ALL
-            .into_iter()
-            .map(|d| {
-                let count = drawer::mark(app, d).count;
-                (d.id(), if count.is_empty() { d.label().to_owned() } else { format!("{} {count}", d.label()) })
-            })
-            .collect();
-        words.push(("chat", "Chat".to_owned()));
-        let shown: Vec<(&str, &str)> = words.iter().map(|(id, words)| (*id, words.as_str())).collect();
-        let chat = app.frame.drawer == Some(Drawer::Console) && self.console.chat_open();
-        let on = if chat { Some(Drawer::ALL.len()) } else { app.frame.drawer.and_then(|d| Drawer::ALL.iter().position(|a| *a == d)) };
-        let Some(n) = tabs::edge_tabs(ui, "drawer", &shown, on) else { return };
-        // The Chat is a view of the Console's pane: leaving it for the
-        // Console, or putting it away, closes that view.
-        match Drawer::ALL.get(n) {
-            _ if on == Some(n) => {
-                if chat {
-                    self.console.close_chat();
-                }
-                app.frame.drawer = None;
-            }
-            Some(d) => {
-                if chat {
-                    self.console.close_chat();
-                }
-                app.frame.drawer = Some(*d);
-            }
-            None => {
-                self.console.open_chat();
-                app.frame.drawer = Some(Drawer::Console);
-            }
-        }
+    /// Draw the status bar over `r`.
+    pub(super) fn status_row(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        row(ui, "##status-row", r, || self.status_bar(ui, app, r));
     }
 
     fn status_bar(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        // The Console in front shows the newest error: it is seen.
-        if app.frame.drawer == Some(Drawer::Console) {
-            app.error_seen();
-        }
         let tasks = app.activity();
         let mut cells = work_cells(&tasks);
         cells.extend(error_cells(app.unseen_error()));
@@ -272,8 +221,8 @@ mod tests {
         assert!(h.scene.find("##status-row>###status-error").is_err());
     }
 
-    /// The game's cell and the edge tabs stay in the window however narrow
-    /// it is, and never overlap one another.
+    /// The game's cell and the words of the panes put away stay in the
+    /// window however narrow it is, and never overlap one another.
     #[test]
     fn the_foot_stays_in_the_window() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -285,7 +234,7 @@ mod tests {
                 h.frame(&mut app, 1.0 / 60.0).unwrap();
             }
             assert!(h.scene.find("##status-row>###link-pill").is_ok(), "at {width}");
-            for name in ["##drawer-row", "##status-row"] {
+            for name in ["##edge-row", "##status-row"] {
                 let mut rects: Vec<[f32; 4]> = h.scene.items.iter().filter(|i| i.window == name && i.rect[2] > i.rect[0]).map(|i| i.rect).collect();
                 rects.sort_by(|a, b| a[0].total_cmp(&b[0]));
                 assert!(rects.iter().all(|r| r[0] >= 0.0 && r[2] <= width), "{name} at {width}: {rects:?}");

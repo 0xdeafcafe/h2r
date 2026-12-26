@@ -249,7 +249,7 @@ const REPLACE_POPUP: &str = "Unsaved script###rules-replace";
 /// the script has unsaved edits ([`App::rules_replace`]): Save, Discard or
 /// Cancel. Closing it is Cancel; a failed Save keeps the script and asks
 /// again.
-fn replace_dialog(ui: &Ui, app: &mut App) {
+pub(in crate::ui) fn replace_dialog(ui: &Ui, app: &mut App) {
     let mut want = app.rules.replacing.is_some();
     if !want && !ui.is_popup_open(REPLACE_POPUP) {
         return;
@@ -323,6 +323,25 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     pane(ui, app, fonts, pane_h);
     status_row(ui, app);
     for note in notes {
+        app.info(note);
+    }
+}
+
+/// The script's text alone, `height` tall, for the World's Events pane: the
+/// same text, cursor and undo as this window's.
+pub(in crate::ui) fn text(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
+    sync_tags(app);
+    let mut said = (Vec::new(), None);
+    crate::theme::code_pane(ui, "##rules-body", height, || said = editor(ui, &mut app.rules, fonts));
+    match said.1 {
+        Some(rules_edit::LensAction::Check) => {
+            app.rules.pane = Pane::Check;
+            app.dispatch(Action::FocusDoc(crate::app::Doc::Rules));
+        }
+        Some(rules_edit::LensAction::Run) => reload(app),
+        None => {}
+    }
+    for note in said.0 {
         app.info(note);
     }
 }

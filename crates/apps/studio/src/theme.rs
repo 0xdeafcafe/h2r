@@ -188,8 +188,14 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
 /// Inter, the icons and the arrows.
 fn text_font(face: &[u8], size: f32) -> [FontSource<'static>; 4] {
     let inter = source(INTER_REGULAR, size).with_config(FontConfig::new().merge_mode(true));
-    [source(face, size), inter, icons(size), arrows(size)]
+    let face = source(face, size).with_config(FontConfig::new().glyph_exclude_ranges(&CUT_IN_SELAWIK));
+    [face, inter, icons(size), arrows(size)]
 }
+
+/// The characters Selawik puts together from several marks under the box of
+/// one of them: drawn from it, only that one shows, and an ellipsis is a full
+/// stop. Inter has them.
+const CUT_IN_SELAWIK: [(u32, u32); 2] = [(0x201e, 0x201e), (0x2026, 0x2026)];
 
 /// The icons as a font entry of their own, with the text face merged in after them.
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {

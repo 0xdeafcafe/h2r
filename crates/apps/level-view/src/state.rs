@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
+use level_picture::dress::{Dome, Dressing};
 use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::sketch::View;
 
-use crate::wire::{ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, State, Status};
+use crate::wire::{DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, State, Status};
 
 /// The picture's size before a client gives one.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -75,6 +76,24 @@ impl Image {
     }
 }
 
+fn dressing(params: &DressParams) -> Result<Dressing, String> {
+    let water = match &params.water {
+        Some(file) => {
+            let text = std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
+            serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?
+        }
+        None => Vec::new(),
+    };
+    let sky = params.sky.as_ref().map(Image::read).transpose()?;
+    let dressing = Dressing {
+        sky: sky.map(|Image { width, height, rgba }| Dome { width, height, rgba }),
+        fog: params.fog,
+        water,
+    };
+    dressing.check()?;
+    Ok(dressing)
+}
+
 /// The newest value of each thing asked for.
 #[derive(Clone, Debug)]
 pub struct Wanted {
@@ -88,6 +107,8 @@ pub struct Wanted {
     pub placements: Option<Arc<Vec<Marker>>>,
     /// The level's bitmaps being painted, by tag.
     pub images: Arc<BTreeMap<u32, Arc<Image>>>,
+    /// What the map wears over its own picture.
+    pub dressing: Option<Arc<Dressing>>,
     /// None draws from the level's opening camera.
     pub pose: Option<Pose>,
     pub size: (u32, u32),
@@ -126,6 +147,7 @@ impl Default for Shared {
                     look: LevelLook::default(),
                     placements: None,
                     images: Arc::default(),
+                    dressing: None,
                     pose: None,
                     size: DEFAULT_SIZE,
                     rev: 0,
@@ -198,6 +220,7 @@ impl Shared {
             w.base = w.serial;
             w.placements = None;
             w.images = Arc::default();
+            w.dressing = None;
             w.pose = None;
             *status = Status {
                 serial: w.serial,
@@ -243,6 +266,23 @@ impl Shared {
             Some(image) => images.insert(params.tag, Arc::new(image)),
             None => images.remove(&params.tag),
         };
+        inner.wanted.rev += 1;
+        drop(inner);
+        self.changed.notify_all();
+        Ok(())
+    }
+
+    /// `level.dress`: refused, as the placements are, for another open.
+    pub fn dress(&self, params: &DressParams) -> Result<(), RpcError> {
+        let dressing = dressing(params).map_err(invalid)?;
+        let mut inner = self.lock();
+        if params.serial != inner.wanted.serial {
+            return Err(invalid(format!(
+                "the dressing is of open {}, and open {} is the level",
+                params.serial, inner.wanted.serial
+            )));
+        }
+        inner.wanted.dressing = (!dressing.is_empty()).then(|| Arc::new(dressing));
         inner.wanted.rev += 1;
         drop(inner);
         self.changed.notify_all();
@@ -483,6 +523,41 @@ mod tests {
         assert_eq!(s.open(open("first")), Ok(3));
         let w = s.wait(0, None).wanted;
         assert_eq!((w.base, w.pose, w.placements.is_none()), (3, None, true));
+    }
+
+    /// The sky's picture and the water come as files, whole or not at all.
+    #[test]
+    fn a_level_wears_what_it_is_given_until_another_opens() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let dir = std::env::temp_dir();
+        let own = |what: &str| dir.join(format!("level-view-dress-{}.{what}", std::process::id()));
+        let (sky, water) = (own("rgba"), own("json"));
+        std::fs::write(&sky, [9; 8]).unwrap();
+        let pool = |corner| {
+            format!(r#"[{{"colour":[0.1,0.2,0.3],"clarity":2,"ripples":0.5,"shine":0.02,"corners":[[0,0,1,2,0]],"triangles":[[0,0,{corner}]]}}]"#)
+        };
+        let params = |serial, height| DressParams {
+            serial,
+            sky: Some(Pixels { width: 2, height, file: sky.clone() }),
+            fog: None,
+            water: Some(water.clone()),
+        };
+        std::fs::write(&water, pool(1)).unwrap();
+        assert!(s.dress(&params(1, 1)).is_err(), "a corner that is not there");
+        std::fs::write(&water, pool(0)).unwrap();
+        assert!(s.dress(&params(1, 2)).is_err(), "a square sky");
+        assert!(s.dress(&params(2, 1)).is_err(), "another open");
+        s.dress(&params(1, 1)).unwrap();
+        let worn = s.wait(0, None).wanted.dressing.unwrap();
+        assert_eq!((worn.sky.as_ref().unwrap().width, worn.water.len()), (2, 1));
+        std::fs::remove_file(&sky).unwrap();
+        std::fs::remove_file(&water).unwrap();
+
+        s.open(OpenParams { keep: true, ..open("first") }).unwrap();
+        assert!(s.wait(0, None).wanted.dressing.is_some(), "its edited copy wears it too");
+        s.dress(&DressParams { serial: 2, ..Default::default() }).unwrap();
+        assert!(s.wait(0, None).wanted.dressing.is_none());
     }
 
     #[test]
