@@ -1,0 +1,784 @@
+//! A timeline as a script the game runs today.
+//!
+//! | Track | Calls |
+//! |---|---|
+//! | Camera | `camera_set`, `camera_set_field_of_view`, `cinematic_screen_effect_set_depth_of_field` |
+//! | Body | `custom_animation`, `custom_animation_loop`, `unit_custom_animation_at_frame`, `unit_stop_custom_animation`, `recording_play`, `recording_kill` |
+//! | Movement | `object_teleport` to its first place |
+//! | Face | `unit_set_emotional_state` |
+//! | Dialogue | `sound_impulse_start` |
+//! | Sound | `sound_impulse_start`, `sound_looping_start`, `sound_looping_set_scale`, `sound_looping_stop` |
+//! | Effects | `effect_new`, `effect_new_on_object_marker` |
+//! | Titles | `cinematic_set_title` |
+//! | Fade | `fade_out`, `fade_in` |
+//! | Time of day | `time_of_day_speed`, `time_of_day_set` |
+//! | Script | the call itself |
+//!
+//! What moves in between ticks the script can name is sampled every
+//! [`SAMPLE`] ticks. [`LIMITS`] says what the game can't do for each kind of
+//! track, and [`Compiled::limits`](crate::doc::Compiled) where a document
+//! runs into it.
+
+use std::collections::BTreeSet;
+use std::fmt::Write;
+
+use crate::doc::{Cinematic, Compiled, Flag, NAME_MAX, Point, SAMPLE, Title, script_of};
+use crate::play::{Flat, Player, View};
+use crate::timeline::{Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What};
+use key_curves::{Ease, Keyed};
+
+/// The game's own field of view across, degrees.
+const FOV: f64 = 70.0;
+
+/// Something of a timeline the game doesn't play as the editor shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limit {
+    /// The clip, or none when it is the whole timeline.
+    pub clip: Option<u64>,
+    /// The clip's track.
+    pub kind: Option<Kind>,
+    /// Not played at all. Otherwise it is played, but not quite the same.
+    pub lost: bool,
+    pub why: String,
+}
+
+/// What the game can't do yet, by kind of track.
+pub const LIMITS: [(Kind, &str); 15] = [
+    (Kind::Folder, "Nothing: a folder is only for the editor."),
+    (
+        Kind::Camera,
+        "A path, keys, a shake or a moving target become a camera point every 5 ticks, and the game eases each short move, so a fast one is less even than the editor's. The blur outside the focus changes in the same steps.",
+    ),
+    (
+        Kind::Body,
+        "Animations play at their own speed and blend over their own time. A recording plays from its start.",
+    ),
+    (
+        Kind::Move,
+        "No call walks an actor along a path. The actor is put at the start of it. Record the walk, or use an animation that moves.",
+    ),
+    (
+        Kind::Face,
+        "No call opens the mouth: a line's sound tag brings its own lip sync. An expression is set and cleared.",
+    ),
+    (
+        Kind::Weapon,
+        "No call puts a weapon tag in somebody's hands. The scenario's starting profile does.",
+    ),
+    (
+        Kind::Dialogue,
+        "A line plays whole, at its own volume. Subtitles written here need a place in the map's strings, which the build doesn't fill yet.",
+    ),
+    (
+        Kind::Sound,
+        "A mix has to be made into a sound tag first, which the build doesn't do yet. A sound that doesn't loop plays whole, at the volume it starts with.",
+    ),
+    (Kind::Light, "No call makes or moves a light."),
+    (
+        Kind::Effect,
+        "An effect starts where it is told and ends by itself. It can't be moved by keys, faded, slowed, or started part way in.",
+    ),
+    (
+        Kind::Title,
+        "Nothing, once the build puts the titles in the map.",
+    ),
+    (
+        Kind::Fade,
+        "The game fades the whole picture in a straight line, to one colour at a time. It can't stop part way.",
+    ),
+    (Kind::TimeOfDay, "The sun moves every 5 ticks."),
+    (
+        Kind::Event,
+        "A call that waits holds up everything after it.",
+    ),
+    (
+        Kind::Sequence,
+        "Nothing: nested clips are laid out in the one script.",
+    ),
+];
+
+/// The whole tick nearest a main time.
+fn tick(t: f64) -> u32 {
+    t.round().max(0.0) as u32
+}
+
+/// A number as a script has it, to a ten-thousandth.
+fn num(v: f64) -> String {
+    let v = (v * 1e4).round() / 1e4;
+    // Not "-0".
+    format!("{}", if v == 0.0 { 0.0 } else { v })
+}
+
+/// A tag path or a name in quotes.
+fn quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// What goes first of the calls at one tick.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Turn {
+    /// What a clip that ends undoes, before another starts.
+    End,
+    Camera,
+    Start,
+}
+
+struct Writer<'a> {
+    doc: &'a Cinematic,
+    player: &'a Player,
+    end: u32,
+    calls: Vec<(u32, Turn, String)>,
+    points: Vec<Point>,
+    flags: Vec<Flag>,
+    titles: Vec<Title>,
+    shot_of: Vec<usize>,
+    limits: Vec<Limit>,
+}
+
+pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
+    let player = match Player::new(doc) {
+        Ok(player) => player,
+        // Only a document `check` refuses comes here.
+        Err(why) => {
+            return Compiled {
+                source: script_of(&doc.script, &[], doc.ticks()),
+                points: doc.points.clone(),
+                shot_of: Vec::new(),
+                flags: doc.flags.clone(),
+                titles: Vec::new(),
+                limits: vec![Limit {
+                    clip: None,
+                    kind: None,
+                    lost: true,
+                    why,
+                }],
+            };
+        }
+    };
+    let mut w = Writer {
+        doc,
+        player: &player,
+        end: player.ticks(),
+        calls: Vec::new(),
+        points: doc.points.clone(),
+        flags: doc.flags.clone(),
+        titles: Vec::new(),
+        shot_of: Vec::new(),
+        limits: Vec::new(),
+    };
+    w.cast();
+    w.camera();
+    for f in player.flat() {
+        w.clip(f);
+    }
+    // Stable: calls of one tick and turn stay in the order of their rows.
+    w.calls.sort_by_key(|(tick, turn, _)| (*tick, *turn));
+    let calls: Vec<_> = w
+        .calls
+        .into_iter()
+        .map(|(tick, _, call)| (tick, call))
+        .collect();
+    Compiled {
+        source: script_of(&doc.script, &calls, w.end),
+        points: w.points,
+        shot_of: w.shot_of,
+        flags: w.flags,
+        titles: w.titles,
+        limits: w.limits,
+    }
+}
+
+impl Writer<'_> {
+    fn call(&mut self, tick: u32, turn: Turn, call: String) {
+        self.calls.push((tick, turn, call));
+    }
+
+    /// Notes a limit, once for a clip that is laid out twice.
+    fn limit(&mut self, clip: &Clip, lost: bool, why: &str) {
+        let limit = Limit {
+            clip: Some(clip.id),
+            kind: Some(clip.what.kind()),
+            lost,
+            why: why.to_owned(),
+        };
+        if !self.limits.contains(&limit) {
+            self.limits.push(limit);
+        }
+    }
+
+    /// `end` after the script's name, as short as a name has to be, and
+    /// with a number when something has that name.
+    fn free_name(&self, end: &str, taken: impl Fn(&str) -> bool) -> String {
+        let mut n = 1;
+        loop {
+            let end = if n == 1 {
+                end.to_owned()
+            } else {
+                format!("{end}_{n}")
+            };
+            let stem: String = self
+                .doc
+                .script
+                .chars()
+                .take(NAME_MAX.saturating_sub(end.len()))
+                .collect();
+            let name = stem + &end;
+            if !taken(&name) {
+                return name;
+            }
+            n += 1;
+        }
+    }
+
+    /// The name of a flag at a place, one that is there or a new one.
+    fn flag(&mut self, position: Vec3, yaw: f64, pitch: f64) -> String {
+        let position = position.map(|v| v as f32);
+        let facing = [yaw as f32, pitch as f32];
+        if let Some(f) = self
+            .flags
+            .iter()
+            .find(|f| f.position == position && f.facing == facing)
+        {
+            return f.name.clone();
+        }
+        let name = self.free_name(&format!("_f{}", self.flags.len()), |name| {
+            self.flags.iter().any(|f| f.name.eq_ignore_ascii_case(name))
+        });
+        self.flags.push(Flag {
+            name: name.clone(),
+            position,
+            facing,
+        });
+        name
+    }
+
+    fn object(&self, f: &Flat) -> Option<String> {
+        let actor = f.actor.as_deref()?;
+        self.player
+            .cast()
+            .iter()
+            .find(|a| a.name == actor)
+            .map(|a| a.object.clone())
+    }
+
+    /// Whoever acts is made, and put where the cast has them.
+    fn cast(&mut self) {
+        let acting: BTreeSet<&str> = self
+            .player
+            .flat()
+            .iter()
+            .filter_map(|f| f.actor.as_deref())
+            .collect();
+        for a in self.player.cast() {
+            if acting.contains(a.name.as_str()) {
+                self.call(0, Turn::End, format!("(object_create {})", a.object));
+                let flag = self.flag(a.position, a.yaw, 0.0);
+                self.call(
+                    0,
+                    Turn::End,
+                    format!("(object_teleport {} {flag})", a.object),
+                );
+            }
+        }
+    }
+
+    // The camera.
+
+    /// The stretches one shot shows for: its place in the flat list, from
+    /// where and up to where.
+    fn stretches(&self) -> Vec<(usize, u32, u32)> {
+        let mut found: Vec<(usize, u32, u32)> = Vec::new();
+        for t in 0..self.end {
+            let Some((shot, _)) = self.player.shot_at(f64::from(t)) else {
+                continue;
+            };
+            match found.last_mut() {
+                Some((last, _, to)) if *last == shot && *to == t => *to = t + 1,
+                _ => found.push((shot, t, t + 1)),
+            }
+        }
+        found
+    }
+
+    fn camera(&mut self) {
+        let player = self.player;
+        // What the lens and the focus are set to: the game's own at first.
+        let (mut fov, mut focus): (Option<f64>, Option<[f64; 2]>) = (None, None);
+        for (n, (shot, from, to)) in self.stretches().into_iter().enumerate() {
+            let f = &player.flat()[shot];
+            let What::Camera(camera) = &f.clip.what else {
+                continue;
+            };
+            let mut ticks: Vec<u32> = (from..to).step_by(SAMPLE as usize).collect();
+            if ticks.last() != Some(&(to - 1)) {
+                ticks.push(to - 1);
+            }
+            let views: Vec<View> = ticks
+                .iter()
+                .filter_map(|t| player.shot_at(f64::from(*t)).map(|(_, view)| view))
+                .collect();
+            if views.len() != ticks.len() {
+                continue;
+            }
+            self.stand(n, f, camera, from, &ticks, &views);
+            self.lens(&ticks, &views, &mut fov);
+            self.focus(&ticks, &views, &mut focus);
+        }
+        if fov.is_some() {
+            self.call(
+                self.end,
+                Turn::Camera,
+                format!("(camera_set_field_of_view {} 0)", num(FOV)),
+            );
+        }
+        if focus.is_some() {
+            self.call(
+                self.end,
+                Turn::Camera,
+                "(cinematic_screen_effect_stop)".into(),
+            );
+        }
+    }
+
+    /// The camera's place over one stretch.
+    fn stand(
+        &mut self,
+        n: usize,
+        f: &Flat,
+        camera: &Camera,
+        from: u32,
+        ticks: &[u32],
+        views: &[View],
+    ) {
+        // A plain shot is the call the game has for it, its move included.
+        let plain = camera.look.is_none() && camera.roll.is_none() && camera.shake.is_none();
+        let whole = f64::from(from) == f.origin && f.scale == 1.0;
+        let fade = f.clip.fade_in;
+        if let Stand::Point { point } = &camera.stand
+            && plain
+            && whole
+            && (fade.ticks == 0 || fade.ease == Ease::EaseInOut)
+        {
+            self.call(
+                from,
+                Turn::Camera,
+                format!("(camera_set {point} {})", fade.ticks),
+            );
+            self.shot_of.push(n);
+            return;
+        }
+        let still = views
+            .iter()
+            .all(|v| v.position == views[0].position && v.turn == views[0].turn);
+        let count = if still { 1 } else { ticks.len() };
+        for (j, view) in views[..count].iter().enumerate() {
+            let name = self.free_name(&format!("_{n}_{j}"), |name| {
+                self.points
+                    .iter()
+                    .any(|p| p.name.eq_ignore_ascii_case(name))
+            });
+            self.points.push(Point {
+                name: name.clone(),
+                position: view.position.map(|v| v as f32),
+                orientation: view.turn.map(|v| v as f32),
+            });
+            // A cut to the first, then a move to each from the one before.
+            let before = j.checked_sub(1).map_or(ticks[j], |b| ticks[b]);
+            self.call(
+                before,
+                Turn::Camera,
+                format!("(camera_set {name} {})", ticks[j] - before),
+            );
+            self.shot_of.push(n);
+        }
+        if !still {
+            self.limit(
+                &f.clip,
+                false,
+                "the camera moves through a point every 5 ticks, and the game eases each move",
+            );
+        }
+    }
+
+    fn lens(&mut self, ticks: &[u32], views: &[View], now: &mut Option<f64>) {
+        let set = |v: f64, over: u32| format!("(camera_set_field_of_view {} {over})", num(v));
+        if views[0].fov != *now {
+            self.call(ticks[0], Turn::Camera, set(views[0].fov.unwrap_or(FOV), 0));
+            *now = views[0].fov;
+        }
+        for (t, v) in ticks.windows(2).zip(views.windows(2)) {
+            if v[1].fov != *now {
+                self.call(
+                    t[0],
+                    Turn::Camera,
+                    set(v[1].fov.unwrap_or(FOV), t[1] - t[0]),
+                );
+                *now = v[1].fov;
+            }
+        }
+    }
+
+    fn focus(&mut self, ticks: &[u32], views: &[View], now: &mut Option<[f64; 2]>) {
+        for (t, view) in ticks.iter().zip(views) {
+            if view.focus == *now {
+                continue;
+            }
+            match view.focus {
+                None => self.call(*t, Turn::Camera, "(cinematic_screen_effect_stop)".into()),
+                Some([distance, blur]) => {
+                    if now.is_none() {
+                        self.call(
+                            *t,
+                            Turn::Camera,
+                            "(cinematic_screen_effect_start true)".into(),
+                        );
+                    }
+                    // The distance, then from, to and seconds for the blur
+                    // nearer than it, and the same for farther.
+                    let (d, b) = (num(distance), num(blur));
+                    let call = format!(
+                        "(cinematic_screen_effect_set_depth_of_field {d} {b} {b} 0 {b} {b} 0)"
+                    );
+                    self.call(*t, Turn::Camera, call);
+                }
+            }
+            *now = view.focus;
+        }
+    }
+
+    // The rest.
+
+    fn clip(&mut self, f: &Flat) {
+        let (from, to) = (tick(f.start), tick(f.end));
+        let object = self.object(f);
+        // The content time it starts at.
+        let begins = f.content(f.start);
+        let clip = &f.clip;
+        let own_speed = clip.speed == 1.0 && f.scale == 1.0;
+        let who = object.as_deref().unwrap_or("none");
+        match &clip.what {
+            What::Camera(_) | What::Sequence(_) => {}
+            What::Body(body) => {
+                if !own_speed {
+                    self.limit(clip, false, "it plays at its own speed");
+                }
+                self.body(f, body, who, from, to, begins);
+            }
+            What::Move(_) => {
+                if let Some((position, yaw)) = f
+                    .actor
+                    .as_deref()
+                    .and_then(|a| self.player.place_of(a, f.start))
+                {
+                    let flag = self.flag(position, yaw, 0.0);
+                    self.call(from, Turn::Start, format!("(object_teleport {who} {flag})"));
+                }
+                self.limit(
+                    clip,
+                    true,
+                    "no call walks an actor along a path: it is put at the start",
+                );
+            }
+            What::Face(face) => {
+                if let Some(expression) = &face.expression {
+                    let set = |weight: u32, over: u32| {
+                        format!(
+                            "(unit_set_emotional_state {who} {} {weight} {over})",
+                            quoted(expression)
+                        )
+                    };
+                    self.call(from, Turn::Start, set(1, clip.fade_in.ticks));
+                    let go = clip.fade_out.ticks.min(to - from);
+                    self.call(to - go, Turn::End, set(0, go));
+                }
+                if face.mouth.is_some() {
+                    self.limit(
+                        clip,
+                        true,
+                        "no call opens the mouth: the line's sound brings its own lip sync",
+                    );
+                }
+            }
+            What::Weapon(_) => {
+                self.limit(clip, true, "no call puts a weapon tag in somebody's hands")
+            }
+            What::Dialogue(l) => {
+                let speaker = l.speaker.as_deref().or(f.actor.as_deref());
+                let cast = self.player.cast().iter();
+                let object = speaker
+                    .and_then(|s| cast.clone().find(|a| a.name == s))
+                    .map_or("none", |a| a.object.as_str());
+                self.call(
+                    from,
+                    Turn::Start,
+                    format!("(sound_impulse_start {} {object} 1)", quoted(&l.sound)),
+                );
+                self.whole_sound(f, begins, own_speed);
+                if !l.subtitle.is_empty() {
+                    self.limit(
+                        clip,
+                        true,
+                        "the subtitle has no place in the map's strings yet",
+                    );
+                }
+            }
+            What::Sound(s) => match &s.source {
+                SoundSource::Mix { .. } => {
+                    self.limit(clip, true, "the mix has to be made into a sound tag first");
+                }
+                SoundSource::Tag {
+                    sound,
+                    looped: false,
+                } => {
+                    let scale = num(gain(s.volume_db.at(begins)));
+                    self.call(
+                        from,
+                        Turn::Start,
+                        format!("(sound_impulse_start {} none {scale})", quoted(sound)),
+                    );
+                    self.whole_sound(f, begins, own_speed);
+                    if s.volume_db.is_keyed() {
+                        self.limit(clip, false, "it keeps the volume it starts with");
+                    }
+                }
+                SoundSource::Tag {
+                    sound,
+                    looped: true,
+                } => self.looped(f, sound, from, to),
+            },
+            What::Light(_) => self.limit(clip, true, "no call makes a light"),
+            What::Effect(e) => {
+                let call = match &e.spot {
+                    Spot::Actor { actor, marker } => {
+                        let object = self
+                            .player
+                            .cast()
+                            .iter()
+                            .find(|a| a.name == *actor)
+                            .map_or("none", |a| a.object.as_str());
+                        format!(
+                            "(effect_new_on_object_marker {} {object} {})",
+                            quoted(&e.effect),
+                            quoted(marker)
+                        )
+                    }
+                    Spot::Flag { flag } => format!("(effect_new {} {flag})", quoted(&e.effect)),
+                    Spot::Place { position, turn } => {
+                        if position.is_keyed() || turn.is_keyed() {
+                            self.limit(clip, false, "it stays where it starts");
+                        }
+                        let [yaw, pitch, _] = turn.at(begins);
+                        let flag = self.flag(position.at(begins), yaw, pitch);
+                        format!("(effect_new {} {flag})", quoted(&e.effect))
+                    }
+                };
+                self.call(from, Turn::Start, call);
+                if clip.fade_in.ticks > 0 || clip.fade_out.ticks > 0 {
+                    self.limit(clip, false, "it isn't faded");
+                }
+                if !own_speed || begins != 0.0 {
+                    self.limit(clip, false, "it plays from its start, at its own speed");
+                }
+            }
+            What::Title(t) => {
+                self.call(
+                    from,
+                    Turn::Start,
+                    format!("(cinematic_set_title {})", t.title),
+                );
+                if self
+                    .titles
+                    .iter()
+                    .any(|other| other.name.eq_ignore_ascii_case(&t.title))
+                {
+                    return;
+                }
+                // Its own length, which may run past the last shot.
+                let long = |ticks: f64| (ticks * f.scale / f64::from(RATE)) as f32;
+                let (come, go) = (
+                    f64::from(clip.fade_in.ticks),
+                    f64::from(clip.fade_out.ticks),
+                );
+                self.titles.push(Title {
+                    name: t.title.clone(),
+                    text: t.text.clone(),
+                    tick: from,
+                    seconds: [
+                        long(come),
+                        long((f64::from(clip.len) - come - go).max(0.0)),
+                        long(go),
+                    ],
+                });
+            }
+            What::Fade(c) => {
+                let [r, g, b] = c.colour.map(num);
+                let (come, go) = (clip.fade_in.ticks, clip.fade_out.ticks.min(to - from));
+                self.call(from, Turn::Start, format!("(fade_out {r} {g} {b} {come})"));
+                self.call(to - go, Turn::End, format!("(fade_in {r} {g} {b} {go})"));
+                if c.amount != Keyed::Fixed(1.0) {
+                    self.limit(clip, false, "it goes all the way to the colour");
+                }
+            }
+            What::TimeOfDay(d) => {
+                self.call(from, Turn::Start, "(time_of_day_speed 0)".into());
+                self.steps(
+                    from,
+                    to,
+                    |t| num(d.hour.at(f.content(f64::from(t))).rem_euclid(24.0)),
+                    |hour| format!("(time_of_day_set {hour})"),
+                );
+            }
+            What::Event(e) => {
+                // A nested one that starts part way in has passed its call.
+                if f.start == f.origin {
+                    self.call(from, Turn::Start, e.call.trim().to_owned());
+                }
+                if e.call.contains("(sleep") {
+                    self.limit(clip, false, "everything after it waits for it");
+                }
+            }
+        }
+    }
+
+    /// Notes what a sound that plays whole loses.
+    fn whole_sound(&mut self, f: &Flat, begins: f64, own_speed: bool) {
+        if begins != 0.0 || !own_speed {
+            self.limit(&f.clip, false, "it plays from its start, at its own speed");
+        }
+        if f.clip.fade_in.ticks > 0 || f.clip.fade_out.ticks > 0 {
+            self.limit(&f.clip, false, "it isn't faded, and plays to its own end");
+        }
+    }
+
+    /// A call at the start and each time a sampled value changes.
+    fn steps(
+        &mut self,
+        from: u32,
+        to: u32,
+        value: impl Fn(u32) -> String,
+        call: impl Fn(&str) -> String,
+    ) {
+        let mut last = None;
+        for t in (from..to).step_by(SAMPLE as usize) {
+            let now = value(t);
+            if last.as_ref() != Some(&now) {
+                self.call(t, Turn::Start, call(&now));
+                last = Some(now);
+            }
+        }
+    }
+
+    fn looped(&mut self, f: &Flat, sound: &str, from: u32, to: u32) {
+        let What::Sound(s) = &f.clip.what else { return };
+        let sound = quoted(sound);
+        let scale = |t: u32| {
+            let t = f64::from(t).clamp(f.start, f.end);
+            num(gain(s.volume_db.at(f.content(t))) * f.weight(t))
+        };
+        let mut started = false;
+        for t in (from..to).step_by(SAMPLE as usize) {
+            let now = scale(t);
+            if !started {
+                self.call(
+                    t,
+                    Turn::Start,
+                    format!("(sound_looping_start {sound} none {now})"),
+                );
+                started = true;
+            } else if now != scale(t - SAMPLE) {
+                self.call(
+                    t,
+                    Turn::Start,
+                    format!("(sound_looping_set_scale {sound} {now})"),
+                );
+            }
+        }
+        self.call(to, Turn::End, format!("(sound_looping_stop {sound})"));
+        if f.clip.speed != 1.0 || f.scale != 1.0 {
+            self.limit(&f.clip, false, "it plays at its own speed");
+        }
+    }
+
+    fn body(&mut self, f: &Flat, body: &Body, who: &str, from: u32, to: u32, begins: f64) {
+        // Another clip that takes the body over stops this one by itself.
+        let taken_over = self.player.flat().iter().any(|o| {
+            o.kind == Kind::Body
+                && o.actor == f.actor
+                && !std::ptr::eq(o, f)
+                && o.start <= f.end
+                && o.end > f.end
+        });
+        match body {
+            Body::Animation {
+                graph,
+                animation,
+                looped,
+            } => {
+                let blend = f.clip.fade_in.ticks > 0;
+                let (graph, animation) = (quoted(graph), quoted(animation));
+                let frame = tick(begins);
+                let call = match (*looped, frame) {
+                    (true, _) => {
+                        format!("(custom_animation_loop {who} {graph} {animation} {blend})")
+                    }
+                    (false, 0) => format!("(custom_animation {who} {graph} {animation} {blend})"),
+                    (false, _) => {
+                        format!(
+                            "(unit_custom_animation_at_frame {who} {graph} {animation} {blend} {frame})"
+                        )
+                    }
+                };
+                self.call(from, Turn::Start, call);
+                if *looped && frame > 0 {
+                    self.limit(&f.clip, false, "a looped animation starts at its start");
+                }
+                if blend || f.clip.fade_out.ticks > 0 {
+                    self.limit(&f.clip, false, "the game blends it over its own time");
+                }
+                if !taken_over {
+                    self.call(to, Turn::End, format!("(unit_stop_custom_animation {who})"));
+                }
+            }
+            Body::Recording { recording } => {
+                self.call(
+                    from,
+                    Turn::Start,
+                    format!("(recording_play {who} {recording})"),
+                );
+                if begins != 0.0 {
+                    self.limit(&f.clip, false, "a recording plays from its start");
+                }
+                self.call(to, Turn::End, format!("(recording_kill {who})"));
+            }
+        }
+    }
+}
+
+/// Decibels as the factor a sound call takes, 1 at its own volume.
+fn gain(db: f64) -> f64 {
+    if db.is_finite() {
+        libm::pow(10.0, db / 20.0)
+    } else {
+        0.0
+    }
+}
+
+impl Compiled {
+    /// The limits as lines for a person, the lost ones first.
+    pub fn limits_text(&self) -> String {
+        let mut text = String::new();
+        for lost in [true, false] {
+            for l in self.limits.iter().filter(|l| l.lost == lost) {
+                let kind = l.kind.map_or("Timeline", Kind::name);
+                let how = if lost {
+                    "not played"
+                } else {
+                    "not quite the same"
+                };
+                // Writing to a string can't fail.
+                let _ = writeln!(text, "{kind}: {how}: {}", l.why);
+            }
+        }
+        text
+    }
+}

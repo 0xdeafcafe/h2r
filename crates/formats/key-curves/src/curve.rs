@@ -292,10 +292,7 @@ impl<V: Value> Curve<V> {
         };
         match key.ease {
             Ease::Step => key.value,
-            Ease::Linear => mix(u),
-            Ease::EaseIn => mix(u * u),
-            Ease::EaseOut => mix(u * (2.0 - u)),
-            Ease::EaseInOut => mix(u * u * (3.0 - 2.0 * u)),
+            Ease::Linear | Ease::EaseIn | Ease::EaseOut | Ease::EaseInOut => mix(key.ease.of(u)),
             Ease::Smooth | Ease::Free => {
                 let s = self.along(i, u);
                 V::from_parts(|p| key.value.part(p) + cubic(self.controls(i, p), s))

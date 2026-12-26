@@ -1395,6 +1395,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cine-edit"
+version = "0.1.0"
+dependencies = [
+ "key-curves",
+ "libm",
+ "path-array",
+ "serde",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -13853,6 +13864,7 @@ dependencies = [
  "bitmap-edit",
  "campaign-cards",
  "campaign-evolved-game",
+ "cine-edit",
  "content",
  "content-hash",
  "content-kit",
