@@ -30,6 +30,7 @@ use crate::theme::{self, Fonts, Pose};
 use crate::ui::controls::popup_anchor;
 
 mod boards;
+mod bytes;
 pub(super) mod cells;
 
 /// The page's parts, in the order of its tabs.
@@ -115,6 +116,7 @@ struct Sample {
     split: f32,
     boards: boards::Boards,
     cells: cells::Table,
+    bytes: bytes::Bytes,
     command: CommandPane,
     said: String,
 }
@@ -146,6 +148,7 @@ impl Default for Sample {
             split: 200.0,
             boards: boards::Boards::default(),
             cells: cells::Table::default(),
+            bytes: bytes::Bytes::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -166,6 +169,12 @@ pub(crate) fn show_part(n: usize) {
 #[cfg(test)]
 pub(super) fn sample_cells<T>(on: impl FnOnce(&mut cells::Table) -> T) -> T {
     SAMPLE.with(|s| on(&mut s.borrow_mut().cells))
+}
+
+/// What the page's bytes hold.
+#[cfg(test)]
+pub(super) fn sample_bytes<T>(on: impl FnOnce(&bytes::Bytes) -> T) -> T {
+    SAMPLE.with(|s| on(&s.borrow().bytes))
 }
 
 /// The page's body.
@@ -696,6 +705,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
     });
     ui.dummy([1.0, space::EDGE]);
     cells::draw(ui, &mut s.cells);
+    ui.dummy([1.0, space::EDGE]);
+    bytes::draw(ui, &mut s.bytes);
 }
 
 fn panes(ui: &Ui, s: &mut Sample) {

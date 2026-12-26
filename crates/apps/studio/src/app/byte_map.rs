@@ -1,8 +1,8 @@
 //! A tag's bytes as the Bytes lens reads them (docs/apps/studio/bytes-lens.md):
 //! the field map laid over them from the tag's definition, the values a
 //! selection reads as, finding, copying and the bytes changed from the
-//! file. Nothing here draws: the lens (`ui::bytes_view`) and `tag.bytes`
-//! share it.
+//! file. Nothing here draws: the Tag screen's bytes
+//! (`ui::screens::tag::bytes`) and `tag.bytes` share it.
 //!
 //! The map walks the tag's root layout as the Tag data tab does
 //! (`tag_api::resolve` paths): every field is a node, a block's pair has
@@ -184,8 +184,6 @@ pub struct ByteMap {
     pub nodes: Vec<Node>,
     /// Field and payload nodes by address (the bytes they own).
     leaves: Vec<usize>,
-    /// Element nodes by address, for marking where each element starts.
-    elements: Vec<usize>,
     pub truncated: bool,
 }
 
@@ -204,8 +202,6 @@ impl ByteMap {
             .filter(|&i| m.nodes[i].kind != NodeKind::Element && m.nodes[i].len > 0)
             .collect();
         m.leaves.sort_by_key(|&i| (m.nodes[i].address, i));
-        m.elements = (0..m.nodes.len()).filter(|&i| m.nodes[i].kind == NodeKind::Element).collect();
-        m.elements.sort_by_key(|&i| (m.nodes[i].address, i));
         m
     }
 
@@ -306,12 +302,6 @@ impl ByteMap {
         self.leaves[..k].iter().rev().take(8).copied().find(|&i| self.nodes[i].contains(address))
     }
 
-    /// Whether an element starts at `address`.
-    pub fn element_starts(&self, address: u32) -> bool {
-        let k = self.elements.partition_point(|&i| self.nodes[i].address < address);
-        self.elements.get(k).is_some_and(|&i| self.nodes[i].address == address)
-    }
-
     /// The leaves that overlap `[address, address + len)`, by address.
     pub fn leaves_in(&self, address: u32, len: u32) -> impl Iterator<Item = usize> + '_ {
         let end = u64::from(address) + u64::from(len);
@@ -391,29 +381,6 @@ pub fn value_text(doc: &TagDoc, tag: TagId, node: &Node) -> String {
             }
         }
     }
-}
-
-/// Structure formats floats at their stored precision. Serialising the
-/// `f32` directly gives the shortest round-trip digits, including for arrays.
-pub(crate) fn structure_value_text(doc: &TagDoc, tag: TagId, node: &Node) -> String {
-    if !node.field().is_some_and(|field| matches!(field.kind, Kind::Float { .. })) {
-        return value_text(doc, tag, node);
-    }
-    let Some(bytes) = doc.read(tag, node.address, node.len) else {
-        return "none".into();
-    };
-    let (words, _) = bytes.as_chunks::<4>();
-    let text = if let [word] = words {
-        let value = f32::from_le_bytes(*word);
-        if !value.is_finite() {
-            return "none".into();
-        }
-        serde_json::to_string(&value)
-    } else {
-        let values: Vec<_> = words.iter().copied().map(f32::from_le_bytes).collect();
-        serde_json::to_string(&values)
-    };
-    text.expect("floats serialise to JSON")
 }
 
 fn json_line(v: &Value) -> String {
@@ -920,7 +887,7 @@ pub fn diff_runs(now: &[u8], file: &[u8]) -> Vec<(u32, u32)> {
 
 // ---- Writes ----
 
-/// The lens's write of `bytes` at `address`, through the tag editor's own
+/// A write of `bytes` at `address`, through the tag editor's own
 /// command (one undo step, or merged into the last one by `merge`: the
 /// two nibbles of one typed byte).
 pub fn write(tag: TagId, address: u32, bytes: Vec<u8>, label: String, merge: Option<u64>) -> TagAction {
@@ -940,20 +907,12 @@ pub fn refusal(doc: &TagDoc, tag: TagId) -> Option<&'static str> {
     doc.refusal(tag)
 }
 
-// ---- One address, the path bar and the three values ----
+// ---- One address ----
 
 /// The storage region of `tag`'s bytes: a structure BSP's own, else the
 /// map's metadata.
 pub fn region_of(doc: &TagDoc, tag: TagId) -> Region {
     doc.tag(tag).and_then(|t| t.bsp).map_or(Region::Metadata, |b| Region::Bsp(b.space))
-}
-
-/// One crumb of the path bar: the node it selects and its words
-/// (`Sequences 59`, `12 reticle_sniper`, `First bitmap index`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Crumb {
-    pub node: usize,
-    pub text: String,
 }
 
 impl ByteMap {
@@ -992,18 +951,7 @@ impl ByteMap {
         }
     }
 
-    /// The path bar's crumbs down to node `i`: a list reads its name and
-    /// count, an element its index and title, a field its name in words.
-    /// A data reference's bytes end on the field's crumb.
-    pub fn crumbs(&self, doc: &TagDoc, tag: TagId, i: usize) -> Vec<Crumb> {
-        self.ancestors(i)
-            .into_iter()
-            .filter(|&k| self.nodes[k].kind != NodeKind::Payload)
-            .map(|k| Crumb { node: k, text: self.words(doc, tag, k) })
-            .collect()
-    }
-
-    /// Node `k` in words, as the tree and the path bar name it.
+    /// Node `k` in words, as the list of fields names it.
     pub fn words(&self, doc: &TagDoc, tag: TagId, k: usize) -> String {
         let n = &self.nodes[k];
         match n.kind {
@@ -1025,7 +973,7 @@ pub fn element_words(index: usize, title: &str) -> String {
     if title.is_empty() { index.to_string() } else { format!("{index} {title}") }
 }
 
-/// The change run **change ›** (`forward`) or **‹ change** goes to from
+/// The run the next difference (`forward`) or the one before it is, from
 /// the cursor: the first run starting past it, or the last ending at or
 /// before it. None at either end. `runs` are `(offset, len)` by offset.
 pub fn step_change(runs: &[(u32, u32)], cursor: u32, forward: bool) -> Option<(u32, u32)> {
@@ -1034,41 +982,6 @@ pub fn step_change(runs: &[(u32, u32)], cursor: u32, forward: bool) -> Option<(u
     } else {
         runs.iter().copied().rev().find(|&(o, n)| o.saturating_add(n) <= cursor)
     }
-}
-
-/// A field's three values (docs/apps/studio/bytes-lens.md, "How it
-/// works"): Disc, the map as shipped; Saved, with the enabled packages;
-/// Draft, what the tab shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Values {
-    pub disc: Option<String>,
-    pub saved: Option<String>,
-    pub draft: String,
-}
-
-/// The three values of a field node; none for an element, a payload, a
-/// list, a data reference or padding.
-pub fn values(doc: &TagDoc, tag: TagId, node: &Node) -> Option<Values> {
-    let f = node.field()?;
-    if matches!(f.kind, Kind::Block(_) | Kind::Data | Kind::Pad { .. }) {
-        return None;
-    }
-    let w = f.kind.width();
-    let element = node.element;
-    let line = |b: &[u8]| json_line(&tag_api::value_of(doc, tag, element, f, b));
-    // The map as shipped, under the packages' patches.
-    let disc = doc.element_origin(tag, element).ok().and_then(|from| doc.read_disc(tag, from + f.offset, w)).map(|b| line(&b));
-    let saved = saved_bytes(doc, tag, element, f.offset, w).map(|b| line(&b));
-    let draft = doc.read(tag, node.address, w)?;
-    Some(Values { disc, saved, draft: line(draft.as_slice()) })
-}
-
-/// The Saved bytes of a field: the disc's with the enabled packages'
-/// patches. The loaded file is the baseline a tag's draft is compared
-/// with (`fields::row::unsaved`), so it is Saved here; lane A's change
-/// records (`tag_changes::Record::saved`) answer it per field.
-fn saved_bytes(doc: &TagDoc, tag: TagId, element: u32, offset: u32, len: u32) -> Option<Vec<u8>> {
-    doc.read_origin(tag, element, offset, len).ok().flatten().map(<[u8]>::to_vec)
 }
 
 /// The change runs of a tag's bytes, `(offset, len)` from its start: the

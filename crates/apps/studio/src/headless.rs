@@ -1547,7 +1547,9 @@ mod tests {
             "##tag-form",
             "##tag-kind",
             "##tag-vr",
-            "##tag-bytes",
+            "##tag-bytes-tree",
+            "##tag-bytes-rows",
+            "##tag-bytes-side",
             "##tag-live",
             "##instances",
             // The script editor's text scrolls on its own, as an editor does.
@@ -1563,7 +1565,6 @@ mod tests {
             "##command-pane-facts",
             "##command-pane-fields",
             "##empty-card",
-            "##bsp-bytes",
             "##browser-rows",
             // The Playtest lens's readiness report (`ui/playtest.rs`).
             "##playtest-readiness",

@@ -32,6 +32,15 @@ pub(in crate::ui) fn panes(group: FourCC, curve: bool) -> Vec<Pane> {
     panes
 }
 
+/// The panes beside a tag's bytes: what they mean has the whole height, and
+/// the rest are its tabs.
+pub(super) fn beside_bytes(curve: bool) -> Vec<Pane> {
+    let mut all = vec![Pane::new("bytes", "Bytes", Icon::Bytes, Place::Right)];
+    // A tag of no class has no preview.
+    all.extend(panes(FourCC([0; 4]), curve));
+    all.into_iter().map(|p| Pane { place: Place::Right, size: size::RIGHT.0, ..p }).collect()
+}
+
 /// What the panes keep between frames.
 #[derive(Default)]
 pub(in crate::ui) struct Panes {
@@ -94,6 +103,13 @@ mod tests {
     fn a_tag_with_nothing_to_preview_has_no_preview_pane() {
         assert_eq!(ids(b"bitm", false), ["preview", "changes", "used-by", "uses", "history"]);
         assert_eq!(ids(b"matg", false), ["changes", "used-by", "uses", "history"]);
+    }
+
+    #[test]
+    fn the_bytes_have_every_pane_in_one_place() {
+        let all = beside_bytes(true);
+        assert_eq!(all.iter().map(|p| p.id).collect::<Vec<_>>(), ["bytes", "curve", "changes", "used-by", "uses", "history"]);
+        assert!(all.iter().all(|p| p.place == Place::Right));
     }
 
     #[test]

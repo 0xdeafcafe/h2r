@@ -488,13 +488,11 @@ through tags and elements.
 
 ## Details and bytes
 
-The **Bytes** lens follows the selected row, not the mouse. A
-click on a row's label selects it. The pane shows the label, the
-description, type words and unit, the value in the file when it differs
-with **Reset to file value**, the effect sentence, the read-only reason,
-then, under **Developer details**, the path for `tag.set`, the offset,
-the address, the bytes and the evidence text. With no row selected it
-shows the tag's resources as built.
+**Bytes** follows the selected row, not the mouse. A click on a row's label
+selects it. The Bytes pane says where the field is, how long it is, what its
+bytes read as and what the disc's are, and lists the tag's resources
+([bytes-lens.md](bytes-lens.md)). The menu beside **Find bytes** copies the
+path for `tag.set`.
 
 ## Save and live
 

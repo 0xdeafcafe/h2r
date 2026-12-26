@@ -1,10 +1,11 @@
 //! A tag open as a document (docs/apps/studio/design/tags.md): its bar
 //! ([`bar`], [`path`]), its form ([`form`]) and what its search found
 //! ([`find`]), with its preview, its changes, its links and its history in
-//! the panes beside it ([`side`]). The switch in the bar goes to the tag's
-//! other views ([`views`]) and back.
+//! the panes beside it ([`side`]). The switch in the bar goes to its bytes
+//! ([`bytes`]) and to the tag's other views ([`views`]), and back.
 
 pub(in crate::ui::screens) mod bar;
+mod bytes;
 pub(in crate::ui) mod changes;
 mod copy_to;
 pub(in crate::ui) mod find;
@@ -65,6 +66,7 @@ pub(in crate::ui) struct Tag {
     /// What the row the keys are on is, and how it is typed.
     help: String,
     panes: side::Panes,
+    bytes: bytes::Bytes,
     /// A curve is open beside the form, and its pane was brought in front.
     curve: bool,
     curve_shown: bool,
@@ -91,6 +93,13 @@ impl Tag {
             cx.app.tag_fields.tab = tab.to_owned();
         }
         self.panes.sync(cx, &t);
+        // **Show in Bytes**, on a row of the form.
+        if view_of(cx.app) == Some(View::Form) && cx.studio.tags.panel.open_bytes.get() {
+            show(cx.app, View::Bytes.id());
+        }
+        if view_of(cx.app) == Some(View::Bytes) {
+            self.bytes.sync(cx.app.shown_tags(), t.id, &mut cx.studio.tags.panel);
+        }
         Some(t)
     }
 }
@@ -179,8 +188,10 @@ impl Screen for Tag {
 
     fn panes(&self, app: &App) -> Vec<Pane> {
         match entry(app) {
-            Some(t) if !app.frame.aside_folded => side::panes(t.group, self.curve),
-            _ => Vec::new(),
+            _ if app.frame.aside_folded => Vec::new(),
+            Some(_) if view_of(app) == Some(View::Bytes) => side::beside_bytes(self.curve),
+            Some(t) => side::panes(t.group, self.curve),
+            None => Vec::new(),
         }
     }
 
@@ -189,8 +200,10 @@ impl Screen for Tag {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if let Some(t) = self.ready(cx) {
-            self.panes.draw(id, cx, &t);
+        match self.ready(cx) {
+            Some(t) if id == "bytes" => bytes::meaning::draw(cx, &mut self.bytes, &t),
+            Some(t) => self.panes.draw(id, cx, &t),
+            None => {}
         }
     }
 
@@ -206,7 +219,7 @@ impl Screen for Tag {
         let id = self.ready(cx).map(|t| t.id);
         let view = view_of(cx.app).unwrap_or(View::Form);
         if let Some(link) = front(cx.app).map(|(link, _)| link.clone()) {
-            bar::draw(cx, &link, id, view);
+            bar::draw(cx, &link, id, view, &mut self.bytes);
         }
     }
 
@@ -224,6 +237,12 @@ impl Screen for Tag {
                 // While the keys walk what the search found, that is the hint.
                 let st = &cx.studio.tags;
                 self.help.push_str(st.found.said.as_deref().unwrap_or(&st.panel.help_line));
+            }
+            View::Bytes => {
+                // Its keys are not the form's.
+                cx.studio.tags.data_active = false;
+                self.bytes.draw(cx, &t);
+                self.help = self.bytes.hint();
             }
             view => views::draw(cx, &t, view),
         }
@@ -243,13 +262,20 @@ impl Screen for Tag {
     }
 
     fn status(&self, app: &App) -> Status {
-        let cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
+        let mut cells = entry(app).map(|t| cells(app, t.id)).unwrap_or_default();
+        if view_of(app) == Some(View::Bytes) {
+            cells.extend(self.bytes.cells());
+        }
         Status { hint: self.help.clone(), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         match id {
             "live" => show(cx.app, "live"),
+            "bytes-changes" => {
+                cx.app.frame.aside_folded = false;
+                cx.show_pane("changes");
+            }
             "problems" => cx.app.frame.drawer = Some(frame::Drawer::Problems),
             _ => {}
         }

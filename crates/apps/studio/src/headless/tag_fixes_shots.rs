@@ -151,13 +151,13 @@ fn the_tag_page_fixes_at_two_windows() {
         step(&mut h, &mut app, Step::Click("Name###name-name".into(), Button::Left), "select Name", &mut missing);
         shot(&mut h, &mut app, "status-data", size, &mut missing);
         selected(&app, "status on Tag data", false, size, &mut missing);
-        step(&mut h, &mut app, Step::Click("###tag-lens-2".into(), Button::Left), "the Bytes tab", &mut missing);
+        step(&mut h, &mut app, Step::Click("###tag-lens-3".into(), Button::Left), "the bytes", &mut missing);
         shot(&mut h, &mut app, "status-bytes", size, &mut missing);
         selected(&app, "status on Bytes", true, size, &mut missing);
 
         // Space with the pointer on the Name row peeks the tag in front;
         // the card stands beside the pointer.
-        step(&mut h, &mut app, Step::Click("##tag-tab-data".into(), Button::Left), "the Tag data tab", &mut missing);
+        step(&mut h, &mut app, Step::Click("###tag-lens-0".into(), Button::Left), "the form", &mut missing);
         step(&mut h, &mut app, Step::Hover("Name###name-name".into()), "hover Name", &mut missing);
         step(&mut h, &mut app, Step::Key(dear_imgui_rs::Key::Space, 1), "Space", &mut missing);
         if app.frame.peek.is_none() {

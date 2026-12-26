@@ -1,13 +1,12 @@
 //! What the Tag screen (`ui::screens::tag`) draws with: a tag's form rows
-//! ([`form`]), its facts, its bytes ([`hex`]) and the editors of the kinds
-//! that have no screen yet ([`kind_view`]). Actions go through the same
-//! navigation and editing commands as the scene inspector.
+//! ([`form`]), its facts and the editors of the kinds that have no screen yet
+//! ([`kind_view`]). Actions go through the same navigation and editing
+//! commands as the scene inspector.
 use std::{collections::HashMap, path::PathBuf};
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::Ui;
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
-use serde_json::Value;
 use tags::repo::TagKey;
 
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
@@ -15,13 +14,12 @@ use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
-use crate::app::{Action, App, NavAction, TagAction, tag_api};
+use crate::app::{Action, App, NavAction, tag_api};
 use crate::fields::{self, PanelState};
 use crate::play::issues::IssueIndex;
 use crate::play::pair::Request;
 use super::inspector;
-use crate::ui::states;
-use crate::theme::{self, Fonts, icon};
+use crate::theme;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form as kit_form;
 use crate::ui::kit::row::Row;
@@ -39,9 +37,6 @@ pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
 pub(in crate::ui) mod receipt;
-
-/// Resources the bytes list at most.
-const RESOURCES_SHOWN: usize = 200;
 
 /// The tool's UI-only state.
 #[derive(Default)]
@@ -69,8 +64,6 @@ pub struct TagsUi {
     /// The Clouds editor's state: the `clds` tab's and its window's
     /// (`super::clouds_editor`).
     pub clouds: super::clouds_editor::CloudsEditorUi,
-    /// The Bytes lens's state (`super::bytes_view`).
-    pub bytes: super::bytes_view::BytesView,
     pub(in crate::ui) visual: preview::Visual,
     pub(in crate::ui) sound: preview::Sound,
     scopes: HashMap<(TagKey, String), Scope>,
@@ -147,12 +140,6 @@ impl TagsUi {
 
 fn group_text(g: FourCC) -> String {
     tags::defs::fourcc_text(g)
-}
-
-fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
-    for i in ListClipper::new(len).begin(ui).iter() {
-        draw(i);
-    }
 }
 
 /// Frames a view brought back to the front sets its panes' scroll for:
@@ -542,206 +529,6 @@ pub(crate) fn import_dialog(dialogs: bool) -> Option<PathBuf> {
         .set_title("Import a tag bundle")
         .add_filter("Tag bundle", &[tag_bundle::EXTENSION])
         .pick_file()
-}
-
-/// The selected tag's data and raw resources, a bitmap's preview, and a
-/// sound's permutations.
-fn data(
-    ui: &Ui,
-    app: &App,
-    id: TagId,
-    gpu: &mut Gpu<'_>,
-    pictures: &mut MapListUi,
-    actions: &mut Vec<Action>,
-) {
-    let doc = app.shown_tags();
-    let Some(t) = doc.tag(id) else { return };
-    let Ok(res) = tag_api::resources(doc, id) else {
-        return;
-    };
-    let data = res["data"].as_array().cloned().unwrap_or_default();
-    let raw = res["raw"].as_array().cloned().unwrap_or_default();
-    let is_bitmap = &t.group.0 == b"bitm";
-    if data.is_empty() && raw.is_empty() && !is_bitmap {
-        return;
-    }
-    if !theme::fold(ui, format!("{} Data and resources##tag-data", icon::LAYERS), true) {
-        return;
-    }
-    if is_bitmap {
-        match app.tag_picture(id) {
-            Some(Ok(pic)) => {
-                if let Some(tex) = pictures.picture(gpu, &format!("tag-{:x}", id.0), pic) {
-                    let w = ui.content_region_avail()[0].max(64.0);
-                    let scale = (w / pic.width.max(1) as f32).min(1.0);
-                    super::controls::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
-                }
-                ui.text_disabled(format!("image 0: {} x {}", pic.width, pic.height));
-            }
-            Some(Err(e)) => ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT)),
-            None => {
-                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Preview##tag-preview", icon::EYE)) {
-                    actions.push(Action::TagPreview(id));
-                }
-            }
-        }
-    }
-    for d in data.iter().take(RESOURCES_SHOWN) {
-        ui.text_disabled(format!(
-            "data  {}  {} bytes",
-            d["path"].as_str().unwrap_or_default(),
-            d["size"]
-        ));
-    }
-    for r in raw.iter().take(RESOURCES_SHOWN) {
-        let size = match r["size"].as_u64() {
-            Some(n) => format!("{n} bytes"),
-            None => "size not in the tag".to_owned(),
-        };
-        ui.text_disabled(format!(
-            "raw  {}  {} +{:#x}  {size}",
-            r["path"].as_str().unwrap_or_default(),
-            r["file"].as_str().unwrap_or_default(),
-            r["offset"].as_u64().unwrap_or_default(),
-        ));
-    }
-    if data.len() > RESOURCES_SHOWN || raw.len() > RESOURCES_SHOWN || res["truncated"] == true {
-        ui.text_disabled("More are not listed here");
-    }
-    ui.separator();
-}
-
-/// The Bytes lens (docs/apps/studio/bytes-lens.md): the field tree, the
-/// hex grid and the inspector (`super::bytes_view`), sharing the selected
-/// row with Tag data; below the inspector the row's details and the tag's
-/// data and resources, each a folding header.
-pub fn hex(
-    ui: &Ui,
-    app: &App,
-    st: &mut TagsUi,
-    fonts: &Fonts,
-    gpu: &mut Gpu<'_>,
-    pictures: &mut MapListUi,
-    actions: &mut Vec<Action>,
-) {
-    let doc = app.shown_tags();
-    let Some(id) = doc.selected else {
-        states::stale_line(ui, "Select a tag to see its bytes");
-        return;
-    };
-    if let Some(t) = doc.tag(id)
-        && t.bsp.is_some()
-        && doc.layout(id).is_none()
-        && let Some(bytes) = doc.read_source(id, t.address, t.size)
-    {
-        bsp_hex(ui, fonts, bytes);
-        return;
-    }
-    st.bytes.sync(doc, id, &mut st.panel);
-    let panel = &st.panel;
-    super::bytes_view::draw(ui, app, &mut st.bytes, id, fonts, actions, |actions| {
-        if let Some(r) = panel.selected_row(doc, id) {
-            field_details(ui, doc, id, &r, fonts, actions);
-        }
-        data(ui, app, id, gpu, pictures, actions);
-    });
-}
-
-/// Field details: the label, description, type and unit, the file's
-/// value with **Reset to file value** when it differs, when a change takes
-/// effect and why it is read-only; then, folded, the developer facts.
-fn field_details(
-    ui: &Ui,
-    doc: &TagDoc,
-    id: TagId,
-    r: &fields::Row,
-    fonts: &Fonts,
-    actions: &mut Vec<Action>,
-) {
-    if !theme::fold(ui, "Field details##tag-field", true) {
-        return;
-    }
-    let f = r.field;
-    let width = f.kind.width();
-    let bold = ui.push_font(fonts.bold);
-    ui.text(&r.label);
-    bold.pop();
-    if let Some(text) = f.doc.as_deref().filter(|s| !s.is_empty()) {
-        ui.text_wrapped(text);
-    }
-    ui.text_disabled(match r.unit {
-        Some(unit) => format!("{}, in {unit}", r.type_words),
-        None => r.type_words.to_owned(),
-    });
-    if r.edited
-        && let Some(file) = file_value(doc, id, r)
-    {
-        ui.text(format!("In the file: {file}"));
-        if r.read_only.is_none() {
-            ui.same_line();
-            if crate::ui::controls::ghost(ui, "Reset to file value", "reset")
-                && let Ok(Some(write)) = tag_api::reset(doc, id, &r.path)
-            {
-                actions.push(Action::Tag(write));
-                actions.push(Action::Tag(TagAction::Seal));
-            }
-        }
-    }
-    // A new element has no file value to go back to.
-    if r.edited
-        && let Err(why) = doc.element_origin(id, r.address - r.field.offset)
-    {
-        ui.text_disabled(why);
-    }
-    ui.text_wrapped(format!("{} {}", r.effect.sentence(), r.why));
-    if let Some(why) = r.read_only {
-        ui.text_colored(theme::WARN, why);
-    }
-    let Some(_dev) = crate::theme::tree_node(ui, "tag-field-dev", "Developer details", dear_imgui_rs::TreeNodeFlags::empty())
-    else {
-        return;
-    };
-    ui.text_disabled(format!("Field path: {}", r.path));
-    ui.text_disabled(format!(
-        "Offset +{:#x}, {width} bytes, {}",
-        f.offset,
-        f.kind.label()
-    ));
-    ui.text_disabled(format!("Address {:#010x}", r.address));
-    if let Some(b) = doc.read(id, r.address, width.min(64)) {
-        ui.text_disabled(format!("Bytes {}", fields::hex(&b)));
-    }
-    if !f.meaning.is_empty() {
-        ui.text_wrapped(format!("Evidence: {}", f.meaning));
-    }
-}
-
-/// A changed field's value in the loaded file, as tag.read writes it.
-fn file_value(doc: &TagDoc, id: TagId, r: &fields::Row) -> Option<String> {
-    let f = r.field;
-    if matches!(f.kind, tags::registry::Kind::Block(_) | tags::registry::Kind::Data) {
-        return None;
-    }
-    // Its own element's, wherever list edits moved it
-    // (`TagDoc::element_origin`).
-    let at = r.address - f.offset;
-    let file = doc.read_origin(id, at, f.offset, f.kind.width()).ok().flatten()?;
-    if let Some((name, _)) = crate::app::disc_values::reference_display(doc, &f.kind, file) {
-        return Some(name);
-    }
-    Some(match tag_api::value_of(doc, id, at, f, file) {
-        serde_json::Value::String(text) => text,
-        other => other.to_string(),
-    })
-}
-
-fn bsp_hex(ui: &Ui, fonts: &Fonts, bytes: &[u8]) {
-    let _mono = ui.push_font(fonts.code);
-    clipped_rows(ui, bytes.len().div_ceil(16), |i| {
-        let at = i * 16;
-        let row = &bytes[at..(at + 16).min(bytes.len())];
-        ui.text(format!("{at:08x}  {}", fields::hex(row)));
-    });
 }
 
 #[cfg(test)]

@@ -214,6 +214,7 @@ short shows its whole name.
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
+| [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
@@ -248,6 +249,23 @@ changes nothing.
 | Held columns | The first ones stay while the rest go along |
 | Tab | One stop, the cursor's cell. Up from the first row is the headings |
 | Keys | The page leaves its own bare keys alone while `Cells::has_keys` |
+
+## The bytes
+
+The bytes of anything, each in an ink its page gives. Code:
+`crates/apps/studio/src/ui/kit/hex.rs`. The page keeps a `Caret` (the byte it
+is on, the range picked, which digit is next) and gives a `HexGrid` a way to
+read bytes and to say how one looks; the grid answers one `HexHit` and
+writes nothing.
+
+| Part | Rule |
+|---|---|
+| Row | An offset of six digits or more, 16 bytes or 8, then their letters |
+| Ground | Picked, then found (gold), then changed (blue) |
+| Caret | The outlined byte. The line under it is the digit typed next |
+| Tab | Goes by field while there is one, then on to the next part of the window |
+| `hex::width` | How wide it is, for a page that shares its room out |
+| `hex::colours` | What each ink is, two to a row |
 
 ## Over a picture
 

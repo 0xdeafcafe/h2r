@@ -8,7 +8,7 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 use tags::repo::TagKey;
 
-use super::{View, path};
+use super::{View, bytes::Bytes, path};
 use crate::app::frame::{self, Link, Scope};
 use crate::app::graph::Address;
 use crate::app::level_values::Reach;
@@ -68,7 +68,7 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
 }
 
 /// Draw the bar for tag `id` of `link`, at the cursor a tool sits at.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: View) {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: View, bytes: &mut Bytes) {
     let ui = cx.ui;
     let [x0, y0] = ui.cursor_screen_pos();
     let width = cx.room[0] - 2.0 * space::ICON;
@@ -100,14 +100,20 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: Vi
     }
     let Some(id) = id else { return };
     let (app, st) = (&mut *cx.app, &mut cx.studio.tags);
-    if view == View::Form {
+    if matches!(view, View::Form | View::Bytes) {
         right -= space::ICON + size::TOOL;
         ui.set_cursor_screen_pos([right, y0]);
-        view_menu(ui, app, st, id);
+        match view {
+            View::Bytes => bytes.find_menu(ui, app),
+            _ => view_menu(ui, app, st, id),
+        }
         let find_w = if narrow { NARROW_FIND_W } else { FIND_W.min(width * 0.2) };
         right -= space::ICON + find_w;
         ui.set_cursor_screen_pos([right, level(size::SEARCH)]);
-        find(ui, st, find_w);
+        match view {
+            View::Bytes => bytes.find_box(ui, app.shown_tags(), id, find_w),
+            _ => find(ui, st, find_w),
+        }
     }
     let reach_w = if narrow { NARROW_REACH_W } else { REACH_W.min(width * 0.2) };
     right -= space::WORD + reach_w;

@@ -290,13 +290,11 @@ Here on the tag library. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
 A tag's data lives in its Bench: the Tag data tab (the head with its path and
-**Tag actions** (export, import), the fields and a **Resources** list), the Bytes lens (the
-selected row's details, its element's bytes and the **Data and resources**
-fold with each data and raw resource's size) and, in the sheet, **Tag actions**
+**Tag actions** (export, import), the fields and a **Resources** list), its bytes
+([bytes-lens.md](bytes-lens.md)), with the data and raw resources and their sizes, and, in the sheet, **Tag actions**
 (size) and **Links** (**Uses** and **Used by** with their fields). There is
 no panel of tags by type and none of data and bytes (`Panel::Tags` and
-`Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
-lens is the window `bench-bytes`).
+`Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`).
 
 ## Types and destinations
 

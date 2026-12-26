@@ -538,13 +538,13 @@ names the other tag and waits for **Edit both** or **Cancel**.
 
 ### Bytes
 
-**Bytes** follows the field you selected, not the mouse. Beside the bytes,
-**Field details** says what the field is, its unit, its value in the map
-file with **Reset to file value**, and when the game sees a change.
-**Developer details** inside it has the path for scripts, the offset, the
-address and the evidence. **Data and resources** lists the raw data inside
-the tag and each resource (pixels, model geometry, sound) with the file
-that holds it and its size.
+**Bytes** follows the field you selected, not the mouse. Type over a byte to
+change it; Tab goes to the next field. The **Bytes** pane beside it says what
+the bytes are and what they read as: type a number there and it is written.
+**Compare with** shows the same bytes on the disc, in a kept point or in
+another tag, and **Put this back** takes them. **Data and resources** lists
+the raw data inside the tag and each resource (pixels, model geometry, sound)
+with the file that holds it and its size.
 
 ### Export and import a tag
 

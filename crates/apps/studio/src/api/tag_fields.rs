@@ -639,7 +639,7 @@ const BYTES: MethodDef = def(
 
 const RESET: MethodDef = def(
     m::TAG_RESET,
-    "Put a field back to its value in the loaded file, as the Bytes lens's Reset to file value does: one undo step, none when it already has that value. Lists and data are refused (put back their elements or bytes)",
+    "Put a field back to its value in the loaded file, as a press on what a changed field was does: one undo step, none when it already has that value. Lists and data are refused (put back their elements or bytes)",
     r#"{"tag":"string|integer","path":"string (a tag.set path)"}"#,
     r#"{"value":"any (the field's value now)","path?":"string (the entry went elsewhere in a list the game searches by name)"}"#,
     r#"{"tag":"itmc","path":"respawn_time"}"#,

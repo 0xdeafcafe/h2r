@@ -2272,8 +2272,8 @@ group weap 0x10
             h.step(&mut app, &Step::Wait(4)).unwrap();
             app.go(Dest::Key(key(&app, weap))).unwrap();
             h.step(&mut app, &Step::Wait(4)).unwrap();
-            // A weapon opens on its kind tab: Tag data holds the form.
-            h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
+            // Its form, whichever view it opens on.
+            h.step(&mut app, &Step::Click("###tag-lens-0".into(), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
 
             let form = app.tag_views.live.drawn.form.expect("the form");

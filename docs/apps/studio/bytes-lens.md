@@ -1,147 +1,101 @@
-# The Bytes lens
+# A tag's bytes
 
 Status: Built. Not yet seen in a window: no build or run checked it.
-Code: `crates/apps/studio/src/app/byte_map.rs` (the model, `ByteMap::build`, `bytes_json`), `crates/apps/studio/src/app/field_addr.rs` (`FieldAddr`), `crates/apps/studio/src/ui/bytes_view.rs` (the lens, `draw`), `crates/apps/studio/src/ui/tags.rs` (`hex`). Tests: `crates/apps/studio/src/app/byte_map_tests.rs`, `crates/apps/studio/src/app/tag_data_tests.rs` (`hash_data_*`), `bytes_view.rs`'s `tests`, `crates/apps/studio/src/api/tests.rs` (`tag_bytes_*`).
+Code: `crates/apps/studio/src/app/byte_map.rs` (the model, `ByteMap::build`, `bytes_json`), `crates/apps/studio/src/app/field_addr.rs` (`FieldAddr`), `crates/apps/studio/src/ui/screens/tag/bytes/` (the page: `Bytes`, `tree`, `find`, and `meaning`, its pane), `crates/apps/studio/src/ui/kit/hex.rs` (the grid). Tests: `crates/apps/studio/src/app/byte_map_tests.rs`, `crates/apps/studio/src/ui/screens/tag/bytes/tests.rs`, `crates/apps/studio/src/headless/tag_page.rs`, `crates/apps/studio/src/api/tests.rs` (`tag_bytes_*`).
 Switch: none.
 
-A tag's Bytes lens is a hex editor that knows the tag's fields. The bytes
-are tinted by the field they belong to, a field tree stands beside them,
-and the inspector reads the cursor as every type. The selection is the
-Tag data tab's selected row, both ways. Every edit is the tag editor's own
-write (`TagAction::Write`), so it is an undo step, it is saved, and it goes
-to a paired game like any field edit.
+**Bytes** in the Tag screen's switch ([design/tags.md](design/tags.md)) shows
+the tag as the bytes the game reads, each in the colour of the kind of field
+it belongs to. The field picked is the form's own, both ways. An edit is the
+tag editor's own write (`TagAction::Write`), so it is an undo step, it is
+saved, and it goes to a paired game like any field's.
 
 ## Layout
 
 ```
- [Go to 0x40, +10 or a path] │ [as hex ▾][⌕ Find…      ][˄][˅] 3 of 12 │ [± Changes 2][‹][›] │ [Big-endian][⊕]
- Parts 2 › 1 › Value  ⎘                                   Showing ( Descriptor │ Data 20 bytes )
-┌ Structure ────────────┬┬─ 00 01 02 03 … 0f   0123…f ─────────────┬┬ Inspector ─────────────────┐
-│ ■ speed  2.5          ││ 0000 │ 00 00 20 40 01 00 … │ ..@..      ││ ▾ Field                    │
-│ ■ flags  ["loud"]     ││ 0010 │ 63 6d 74 69 03 00 … │ cmti.      ││   parts[1].value           │
-│ ▾ parts  2 elements   ││ 0020 │ ff ff ff ff 09 00 … │ ....       ││   u32 · +0x24 · 4 bytes    │
-│   ▸ 0                 ││      (a quiet tint per kind, a      ││   Value              9  ⎘  │
-│   ▾ 1                 ││       hairline where a field        ││   Disc / Saved / Draft  ⎘  │
-│     ■ item  none      ││       starts, an accent rule where  ││   [Copy value][Show in …]  │
-│     ■ value 9         ││       an element starts)            ││ ▾ Interpretations          │
-│                       ││                                     ││   i8 … string    value  ⎘  │
-└───────────────────────┴┴─────────────────────────────────────┴┴────────────────────────────┘
- 64 bytes · +0x24..+0x27, 4 bytes       <note>            ■ number ■ reference ■ block, data
+ Weapon > blaster > Parts > 1 > Value        Edits apply to [Every level] [Find bytes] [as] [Form|Bytes]
+┌ fields ──────────────┬─ 00 01 02 03 … 0F ─────────────────┬ Bytes  Changes  Used by  Uses  History ┐
+│ blaster         0x40 │ 000000  00 00 20 40 01 00 …  .. @.. │ Field    Value                          │
+│   Speed         0x00 │ 000010  63 6D 74 69 03 00 …  cmti.. │ At       [0x24        ]                 │
+│   Flags         0x04 │ 000020  FF FF FF FF 09 00 …  ...... │ Length   4 bytes                        │
+│   Mode          0x06 │                                     │ v Reads as                              │
+│ v Parts, 2      0x08 │                                     │   Number        [0             ]        │
+│   > 0           0x10 │                                     │   Whole number  [9             ]        │
+│   v 1           0x1C │                                     │   Bytes         [09 00 00 00   ]        │
+│       Item      0x1C │                                     │ v Compare with            1 difference  │
+│       Value     0x24 │                                     │   Copy  [The disc v]                    │
+│                      │                                     │   There 04 00 00 00  4                  │
+│                      │                                     │       [Put this back] [Next difference] │
+│                      │                                     │ v Colours                               │
+│                      │                                     │ > Data and resources                    │
+└──────────────────────┴─────────────────────────────────────┴─────────────────────────────────────────┘
+ Type to overwrite. Tab goes to the next field …          0x24 to 0x27   4 of 64 bytes   1 change
 ```
 
-- **Toolbar.** One row of equal-height controls in groups a hairline
-  apart, a group that would cross the edge on a line of its own
-  (`bytes_view::toolbar`, `Flow`): navigate (**Go to**), find (what the
-  query is, the query, previous and next match, the count), and the
-  display: **Changes** with its count and the change steps, **Big-endian**
-  and the bookmark button. Changes and Big-endian are toggle buttons with
-  the word inside, lit while on (`controls::toggle_button`).
-- **Path row.** The crumbs, **Copy path**, and for a data reference the
-  Descriptor / Data switch at the right (on its own line where it would
-  crowd the crumbs). Middle crumbs fold into `…` where the row is short.
-- **Panes** (`fit_panes`). Each pane has a head strip and a body that
-  scrolls on its own; their tops line up. The grid keeps its own width;
-  the field tree (240 pt until its splitter is dragged, 160 to 420) and
-  the inspector (260 to 440) share the rest. Where both do not fit, one
-  side pane shows beside the grid with a **Structure │ Inspector** switch in
-  its head; narrower still the grid shows 8 bytes a row, then stands
-  over the side pane.
-- **Grid.** The code font, every row the same height with a faint
-  stripe on every other row, the offset column as wide as the tag needs
-  (`offset_digits`, at least four digits), the column heads (`00` to `0f`
-  over the cells, `0` to `f` over the text) with the column under the
-  pointer lit. Rules part the offset, the cells and the text.
-- **Status strip.** The size and the selection, a note in amber (a
-  refused edit, a bad Go to, a cut map), and at the right the legend: a
-  swatch and a word for each kind of field this tag has
-  (`tones_of`), the ones that do not fit counted as `+N`, named on
-  hover. Read-only is the header's to say.
+| Part | Is |
+|---|---|
+| Fields (`tree`) | The tag, then a row for each field with how far in it starts. A list's entries stand under it. A row picks its bytes; a double click goes to what it points at |
+| Bytes (`kit::hex`) | Offsets, 16 bytes to a row, their letters. Only the rows in sight are read and drawn |
+| Bytes pane (`meaning`) | What the bytes picked are and read as, the same bytes of another copy, the colours, and the tag's data and resources |
+| Bar (`find`) | **Find bytes**, and what it looks for: bytes, text, a number, a whole number, a name or a tag |
+| Status bar | What the keys do, or why something was not done; where the bytes picked are, how many, and how many runs differ from the saved tag |
+
+The fields are 264 points wide until their edge is dragged. Where both do not
+fit they shrink to 160, then the grid has 8 bytes to a row, then the grid
+stands alone (`bytes::share`).
+
+## Keys and pointer
+
+| Do | What happens |
+|---|---|
+| Click a byte | Picks its whole field, with the caret on the byte. In data it picks the byte |
+| Shift and click, or drag | Picks a range |
+| Arrows, Page Up and Down, Home, End | Move the caret; with Shift they pick |
+| Hex digits | Overwrite, one digit at a time |
+| Tab, Shift Tab | The next field and the one before, past padding |
+| Return, or a double click | Goes to a list's entries or to data, or opens the tag that is named |
+| Command C, Command V | Copies as hex, and writes hex from the first byte picked |
+| Command A | Picks every byte |
+| Right click | Copy, **Copy as C**, Paste, **Put back**, and where it points |
+| Command F, then Return, Up and Down | Finds as you type, then walks what was found |
 
 ## How it works
 
-- **The map.** `ByteMap::build` walks the tag's root layout as the Tag data
-  tab does: every field is a node; a block's pair has its elements as
-  children and each element its fields; a data reference has its bytes
-  as a child. Fields and data bytes are the leaves a byte belongs to
-  (`leaf_at`). A map holds at most `MAX_NODES` nodes and stops blocks
-  `MAX_DEPTH` deep; past that the rest is unclaimed and the status strip
-  says so. A tag with no layout shows every byte unclaimed; a structure BSP
-  with no layout keeps its plain dump (`tags::bsp_hex`).
-- **Tints.** Each leaf takes a quiet tint of its kind (`Tone`),
-  neighbouring fields alternating in strength. Bytes nothing claims are
-  faint, zero bytes dim. The selection is an accent fill, the cursor an
-  accent outline (its nibble underlined while the grid has the keys), the
-  byte under the pointer a light outline in both columns.
-- **One selection.** The selection is one address, a `FieldAddr`
-  (`app/field_addr.rs`: tag, path, region, byte range), the same the
-  Tag data row, search, Changes and Back use (`BytesView::selected_addr`,
-  `ByteMap::addr`). A path picks it (`BytesView::select_path`); a data
-  reference's bytes are `path#data` (`ByteMap::by_field_path`).
-- **Path bar.** The crumbs down to the selection (`ByteMap::crumbs`): a
-  list by its name and count (`Sequences 59`), an element by its index and
-  title (`12 reticle_sniper`), the field by its label. A crumb selects its
-  node; the copy button copies the `FieldAddr` path. The tree names
-  elements the same way (`ByteMap::words`).
-- **Float values.** Structure shows the shortest decimal that reads
-  back to the stored float, for example `0.4125` for a radius. The
-  Inspector shows the full-precision value and copies it in full.
-- **Descriptor / Data.** A data reference has two places: its descriptor
-  (size and pointer) and its bytes. **Showing ( Descriptor │ Data N
-  bytes )** moves the selection between them (`ByteMap::data_pair`).
-- **Change steps.** The **‹** and **›** after **Changes** go to the change
-  run before or after the cursor and select its field
-  (`byte_map::step_change` over `byte_map::change_runs`); the count on
-  **Changes** is the runs'.
-- **Selection.** A click selects a byte, Shift+click or a drag extends,
-  and arrows, Page Up/Down, Home and End move (Shift extends). A tree row
-  selects its field's bytes. Either one selects that row in Tag data
-  (`select_in_fields`, opening its lists with `PanelState::focus_field`);
-  a row selected in Tag data moves the cursor and the tree to its bytes
-  (`BytesView::sync`). **Show bytes** on a list goes to its shown element.
-- **Jumps.** A double click on a block or data pair, or **Go to the N
-  elements**, goes to where they start. A double click on a reference, or
-  **Open <name>**, opens the tag it names (`TagAction::Select`).
-- **Disc, Saved and Draft.** The inspector reads the field under the cursor
-  three ways (`byte_map::values`): **Disc**, the map as shipped (the
-  element's own file bytes, `TagDoc::read_origin`); **Saved**, with the
-  enabled packages (the loaded file until change records give it per
-  field); **Draft**, what the tab shows. Saved is in the accent where it
-  differs from Disc, Draft in amber where it differs from Saved. The
-  field's whole value, Disc, Saved and Draft are rows of one key/value
-  table, each value wrapped where long, never cut, with a copy button;
-  **Copy value** copies all of it and **Show in Tag data** selects its row
-  there.
-- **Interpretations.** The cursor read as i8, u8, i16, u16, i32, u32, i64, u64,
-  f32, angle (radians shown in degrees), string ID (the map's string),
-  tag reference (`group:name`), tag datum, fourcc and text, little-endian
-  unless **Big-endian** is on (`byte_map::read_in`), a key/value row
-  each, the value right-aligned in the code font with a copy button. A
-  click on a value opens it for typing; Enter writes it (`byte_map::write_in`: a string ID
-  by its string, a reference by `group:name` or `none`).
-- **Edits.** Hex digits typed in the grid write the cursor's nibble; the
-  digits typed without moving the cursor are one undo step (`TagWrite`'s
-  `merge`). Cmd+C copies the selection as hex, Cmd+V writes hex at the
-  cursor, **Copy as C** copies a C array. A tag that may not be written
-  (a read-only tag) says why and takes no edit; a browsed map's tag is
-  edited as the open map's is.
-- **Find and Go to.** Find looks through the whole tag for hex, text or a
-  value (i32, u32, f32, string ID, tag reference, datum), as the menu
-  before the query says; Enter finds, hits are highlighted, and the up
-  and down buttons step through them (finding first when nothing is
-  found yet), at most 10,000. Go to
-  takes a hex offset (`40`, `0x40`), a move (`+10`, `-10`), an address in
-  the tag or a field path (`parts[1].value`).
-- **Bookmarks.** The bookmark button marks the selection for the
-  session; a click on its row in the inspector goes back.
-- **Changes.** **Changes** marks each byte that differs from the loaded
-  file and lists the changed runs by field, each with **Revert**, which
-  writes the file's bytes back as one undo step.
+- **The map.** `ByteMap::build` walks the tag's root layout as the form
+  does: every field is a node; a list has its entries as children and each
+  entry its fields; a data reference has its bytes as a child. Fields and
+  data are the leaves a byte belongs to (`leaf_at`). A map holds at most
+  `MAX_NODES` nodes and stops lists `MAX_DEPTH` deep; the fields say when
+  the rest are not listed. A tag with no layout has its bytes and no fields.
+- **Colours.** Each leaf's bytes are in its kind's ink (`Tone`,
+  `theme::BYTES_*`), a zero dim. The bytes picked have the selection's
+  ground, those found a gold one and those that differ from the saved tag a
+  blue one, as numbers are blue ink.
+- **One selection.** `Bytes::sync` follows the row selected in the form, and
+  `select_in_fields` selects the field picked here, with its lists open.
+  **Show in Bytes** on a row of the form comes here. A data reference's
+  bytes are `path#data` (`ByteMap::by_field_path`).
+- **Edits.** Digits typed without moving away are one undo step
+  (`TagWrite`'s `merge`). A pointer or a count can be read and not typed
+  over (`Bytes::refusal`), nor can a tag that may not be written.
+- **Reads as.** The bytes as the field's own kind first (a name, a tag, an
+  angle in degrees), then as a number and a whole number, as bytes and as
+  text. In a field of several numbers it is the one the caret is in
+  (`meaning::part`). What is typed is written on Return or on leaving the
+  box (`byte_map::write_in`); a name goes through `TagAction::SetString`.
+- **Compare with.** The disc (`TagDoc::read_disc`), the saved tag, a kept
+  point (`App::checkpoint_bytes`) or another tag of the class, from the same
+  offset. **Next difference** walks the runs that differ
+  (`byte_map::diff_runs`) and starts again at the end.
+- **At.** Takes a hex offset (`40`, `0x40`), a move (`+10`, `-10`), an
+  address in the tag or a field path (`byte_map::go_to`).
+- **Find.** Looks through the whole tag, at most 10,000 places.
 
 ## Interfaces
 
-`tag.bytes` gives an agent what the lens shows
+`tag.bytes` gives an agent what the page shows
 ([Bytes and reset](agent-api/agent-api-methods-tags.md#bytes-and-reset)).
-The method and the lens share `app::byte_map`.
+The method and the page share `app::byte_map`.
 
 | Param | What it adds |
 |---|---|
@@ -157,21 +111,16 @@ and `changed: [{offset, len}]`.
 
 ## Rules and limits
 
-- A write through the lens is refused where `TagDoc::refusal` refuses it
-  and on a browsed map.
-- The grid shows the tag's own bytes (`address` to `address + size`); a
-  block or data target outside them is listed in the tree but not jumped
-  to.
-- A map with more than 4096 nodes is rebuilt when the tag's shape changes
-  (`TagDoc::shape_rev`) or this lens writes a pair, not on every edit.
-- Bookmarks last for the session only.
-
-## Not verified
-
-No window has drawn the lens yet: the layout, the tint colours and the
-keys are unchecked by eye.
+- The grid shows the tag's own bytes (`address` to `address + size`). A list
+  or data kept outside them is listed and not gone to.
+- A map with more than 4096 nodes is made again when the tag's shape changes
+  (`TagDoc::shape_rev`), a smaller one on every edit.
+- Another copy is read at the same place in the tag. After entries were added
+  or taken away, what stands there can be another entry's.
+- Numbers are little-endian, as the game reads them. `tag.bytes` with `big`
+  reads the other way.
 
 ## Related
 
-[editor-tags.md](editor-tags.md) (the Tags tool and its lenses),
-[tag-editing.md](tag-editing.md) (the field panel and its selected row).
+[design/tags.md](design/tags.md) (the Tag screen),
+[tag-editing.md](tag-editing.md) (the form and its selected row).
