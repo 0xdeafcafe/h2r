@@ -1275,14 +1275,22 @@ impl Grid<'_> {
         };
         ui.close_current_popup();
         state.refocus = true;
-        picked.map(GridHit::Chose)
+        picked
     }
 
     /// The open list: a search, and the choices with its words. Return
-    /// picks the first. Answers when it is over, with the choice picked.
-    fn list(&self, ui: &Ui, state: &mut Cells, find: &mut Typing, w: f32) -> Option<Option<usize>> {
+    /// picks the first, or in a cell with a number stores the number
+    /// typed. Answers when it is over, with what was asked.
+    fn list(
+        &self,
+        ui: &Ui,
+        state: &mut Cells,
+        find: &mut Typing,
+        w: f32,
+    ) -> Option<Option<GridHit>> {
         let opening = !find.drawn;
-        let on = (self.cell)(state.at).words;
+        let cell = (self.cell)(state.at);
+        let (on, numbers) = (cell.words, cell.slides.is_some());
         let tip = Tip::new("Find a choice", "Shows only the choices with these words");
         let enter =
             !opening && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
@@ -1295,6 +1303,13 @@ impl Grid<'_> {
             w,
         );
         let words = find.text.trim();
+        if numbers && is_number(words) {
+            field::note(ui, "Return sets the number");
+            if enter {
+                return Some(Some(GridHit::Typed(words.to_owned())));
+            }
+            return (ended == Some(Ended::Dropped)).then_some(None);
+        }
         let choices = (self.choices)(state.at);
         let hits: Vec<usize> = (0..choices.len())
             .filter(|n| words.is_empty() || find::fits(&choices[*n], words).is_some())
@@ -1322,8 +1337,14 @@ impl Grid<'_> {
             }
         });
         let over = ended == Some(Ended::Dropped) || (ended.is_some() && enter);
-        (picked.is_some() || over).then_some(picked)
+        (picked.is_some() || over).then_some(picked.map(GridHit::Chose))
     }
+}
+
+/// `25`, `25%`, `.5`.
+fn is_number(words: &str) -> bool {
+    let words = words.trim_end_matches('%').trim();
+    words.starts_with(|c: char| c.is_ascii_digit() || c == '.') && words.parse::<f32>().is_ok()
 }
 
 #[cfg(test)]
