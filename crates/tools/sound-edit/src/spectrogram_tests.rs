@@ -45,6 +45,11 @@ fn loudest(p: &Picture, x: usize) -> (usize, f64) {
     (y, level_db(level))
 }
 
+fn reads(level: f64, want: f64, limit: f64) {
+    let off = (level - want).abs();
+    assert!(off <= limit, "{level} dB, not {want} within {limit}");
+}
+
 #[test]
 fn a_tone_is_a_line_at_its_pitch_and_level() {
     // The middle of a bin: 40 of 1024 at 48 kHz.
@@ -60,11 +65,67 @@ fn a_tone_is_a_line_at_its_pitch_and_level() {
             let (y, level) = loudest(&p, x);
             // 100 Hz a row, from the top.
             assert!(y.abs_diff(99 - (hz / 100.0) as usize) <= 1, "row {y}");
-            assert!((level + 6.0).abs() <= 1.0, "{level}");
+            // Half of full scale: 20 log10(0.5) = -6.02 dB.
+            reads(level, -6.02, 1.0);
         }
         // Far from it there is next to nothing.
-        assert!(level_db(p.levels[10 * width + width / 2]) < -60.0);
+        let far = level_db(p.levels[10 * width + width / 2]);
+        assert!(far < -60.0, "{far} dB, not under -60");
     }
+}
+
+#[test]
+fn a_tone_reads_its_level_between_two_bins_and_at_any_zoom() {
+    // A sine of amplitude a gives a sum(w) / 2 in the middle of its bin, so
+    // (2 / sum(w))^2 times the power is a^2: 0 dB at full scale, -6.02 at half
+    // of it. Half way between two bins a Hann window gives sinc(0.5) / 0.75 =
+    // 0.849 of that, -1.42 dB, which is put back. Values are 0.5 dB apart.
+    let bin = 48_000.0 / 1024.0;
+    for (amp, want) in [(1.0, 0.0), (0.5, -6.02)] {
+        for along in [40.0, 40.25, 40.5, 40.9] {
+            let mut s = open(tone(along * bin, amp, 48_000), 1024);
+            for (from, to) in [(0.0, 48_000.0), (20_000.0, 28_000.0), (24_000.0, 24_050.0)] {
+                // Rows of 100 Hz, of 10 Hz (a fifth of a bin) and of octaves.
+                for (low_hz, high_hz, scale) in [
+                    (0.0, 10_000.0, Scale::Linear),
+                    (1500.0, 2500.0, Scale::Linear),
+                    (100.0, 20_000.0, Scale::Log),
+                ] {
+                    let v = View {
+                        low_hz,
+                        high_hz,
+                        scale,
+                        ..view(from, to, 20)
+                    };
+                    reads(loudest(&finished(&mut s, &v), 10).1, want, 0.3);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tone_reads_the_same_on_one_side_or_both() {
+    let hz = 40.0 * 48_000.0 / 1024.0;
+    let mono = tone(hz, 0.5, 24_000);
+    let v = view(8000.0, 16_000.0, 10);
+    for (left, right) in [(1.0, 1.0), (1.0, 0.0), (0.0, 1.0), (1.0, -1.0), (1.0, 0.5)] {
+        let sides = mono.iter().flat_map(|s| [s * left, s * right]).collect();
+        let audio = Audio::new(2, RATE, sides).unwrap();
+        let mut s = Spectrogram::new(&audio, 1024).unwrap();
+        // Not 3 dB more for being on both.
+        reads(loudest(&finished(&mut s, &v), 5).1, -6.02, 0.3);
+    }
+}
+
+#[test]
+fn a_level_that_never_moves_reads_as_it_is() {
+    // 0 Hz has no mirror image, so its bin is all of it: 0.5 is -6.02 dB.
+    let mut s = open(vec![0.5; 24_000], 1024);
+    let p = finished(&mut s, &view(8000.0, 16_000.0, 10));
+    let (y, level) = loudest(&p, 5);
+    assert_eq!(y, 99, "the lowest row");
+    reads(level, -6.02, 0.3);
 }
 
 #[test]
@@ -131,7 +192,8 @@ fn closing_in_shows_the_further_view_until_there_has_been_time() {
     s.want(&near);
     let p = s.picture(&near);
     assert_eq!(p.missing, 10);
-    assert!((loudest(&p, 5).1 + 6.0).abs() <= 2.0);
+    // Half of full scale, in the middle of bin 32 of 512.
+    reads(loudest(&p, 5).1, -6.02, 2.0);
 }
 
 #[test]

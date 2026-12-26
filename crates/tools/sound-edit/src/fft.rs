@@ -75,6 +75,18 @@ pub(crate) fn powers(re: &[f64], im: &[f64], power: &mut [f64]) {
     }
 }
 
+/// The power of the louder side in each bin, from the same transform. Real
+/// signals mirror their bins, which is what tells the two sides apart.
+pub(crate) fn louder(re: &[f64], im: &[f64], power: &mut [f64]) {
+    let n = re.len();
+    for (k, p) in power.iter_mut().enumerate() {
+        let m = (n - k) % n;
+        let left = (re[k] + re[m]).powi(2) + (im[k] - im[m]).powi(2);
+        let right = (re[k] - re[m]).powi(2) + (im[k] + im[m]).powi(2);
+        *p = 0.25 * left.max(right);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,6 +121,29 @@ mod tests {
         let mut im: Vec<f64> = (0..16).map(|i| angle(i).sin()).collect();
         fft.forward(&mut re, &mut im);
         assert!((re[3] - 16.0).abs() < 1e-9 && re[13].abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_louder_side_is_told_from_the_other() {
+        let n = 64;
+        let fft = Fft::new(n);
+        let wave = |bin: f64, amp: f64| -> Vec<f64> {
+            (0..n)
+                .map(|i| amp * (TAU * bin * i as f64 / n as f64).sin())
+                .collect()
+        };
+        let (mut re, mut im) = (wave(5.0, 1.0), wave(9.0, 0.5));
+        im.iter_mut()
+            .zip(wave(5.0, 0.25))
+            .for_each(|(v, w)| *v += w);
+        fft.forward(&mut re, &mut im);
+        let mut power = vec![0.0; n / 2 + 1];
+        louder(&re, &im, &mut power);
+        // A sine of amplitude a is a n / 2 in its bin: 32 and 16.
+        for (bin, want) in [(5, 32.0f64), (9, 16.0), (7, 0.0)] {
+            let got = power[bin].sqrt();
+            assert!((got - want).abs() < 1e-9, "bin {bin}: {got}, not {want}");
+        }
     }
 
     #[test]

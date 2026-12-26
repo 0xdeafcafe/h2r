@@ -5,9 +5,12 @@
 //! A tile is of one zoom: at each the columns are twice as far apart as at
 //! the one before. Far out a column is the mean of a few spectra spread over
 //! its stretch, so it costs no more than one close in.
+//!
+//! A steady tone reads its own level at every zoom, whichever side it is on
+//! and wherever it falls between two bins: a bin holds the louder side.
 use std::collections::BTreeMap;
 
-use crate::fft::{Fft, hann, powers};
+use crate::fft::{Fft, hann, louder};
 use crate::pool::Audio;
 
 /// Columns in a tile.
@@ -118,11 +121,40 @@ pub struct Spectrogram {
     power: Vec<f64>,
 }
 
+/// The power of the tone each bin stands for, from the bins' own and the
+/// `scale` of one in the middle of a bin.
+///
+/// Away from the middle a Hann window gives `sinc(d) / (1 - d^2)` of a tone
+/// `d` bins off, 1.42 dB down at half way. The bin next to it then has
+/// `(1 + d) / (2 - d)` as much, which tells `d`. Only a bin louder than both
+/// its neighbours is put right, so a line gets no wider.
+fn tones(power: &[f64], scale: f64) -> impl Iterator<Item = f64> + '_ {
+    let top = power.len() - 1;
+    power.iter().enumerate().map(move |(k, &p)| {
+        if k == 0 || k == top {
+            // No mirror image has the other half of these.
+            return p * scale / 4.0;
+        }
+        let next = power[k - 1].max(power[k + 1]);
+        if p <= 0.0 || next > p {
+            return p * scale;
+        }
+        let ratio = (next / p).sqrt();
+        let off = (2.0 * ratio - 1.0) / (1.0 + ratio);
+        if off <= 1e-6 {
+            return p * scale;
+        }
+        let turn = std::f64::consts::PI * off;
+        p * scale * ((1.0 - off * off) * turn / turn.sin()).powi(2)
+    })
+}
+
 /// Where a row of a picture lies among the bins.
 enum Row {
-    /// It covers these whole.
+    /// These lie in it, and it shows the loudest.
     Over(usize, usize),
-    /// It lies between this one and the next, this far along.
+    /// None does: its middle is past this one by this much of the way to the
+    /// next.
     Between(usize, f64),
     /// The sound has nothing as high as this.
     Above,
@@ -209,10 +241,10 @@ impl Spectrogram {
                 .get(&(zoom, place))
                 .map_or(0, |t| t.levels.len() / bins);
             self.spectrum(zoom, place * COLUMNS + done as u64);
-            let scale = self.scale;
             let tile = self.tiles.entry((zoom, place)).or_default();
-            tile.levels.extend(self.power.iter().map(|p| {
-                let db = 10.0 * (p * scale).max(1e-30).log10();
+            let levels = tones(&self.power, self.scale);
+            tile.levels.extend(levels.map(|p| {
+                let db = 10.0 * p.max(1e-30).log10();
                 // Kept between 0 and 240 by the clamp.
                 ((db - FLOOR_DB) * 2.0).round().clamp(0.0, 240.0) as u8
             }));
@@ -241,7 +273,7 @@ impl Spectrogram {
                 self.im[i] = f64::from(r) * w;
             }
             self.fft.forward(&mut self.re, &mut self.im);
-            powers(&self.re, &self.im, &mut self.power);
+            louder(&self.re, &self.im, &mut self.power);
             total.iter_mut().zip(&self.power).for_each(|(t, p)| *t += p);
         }
         for (p, t) in self.power.iter_mut().zip(&total) {
@@ -276,7 +308,8 @@ impl Spectrogram {
         let (a, b, top) = (bin(up), bin(up + 1.0), self.size / 2);
         if a > top as f64 {
             Row::Above
-        } else if b - a >= 1.0 {
+        } else if a.ceil() <= b.floor() {
+            // Every bin is in some row, so none is only ever drawn between.
             Row::Over(a.ceil() as usize, (b.floor() as usize).min(top))
         } else {
             let middle = ((a + b) / 2.0).min(top as f64);

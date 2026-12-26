@@ -89,6 +89,10 @@ A column of a waveform that is not worked out is `None`. A spectrogram
 counts its own in `Picture::missing` and draws them from a further zoom if one
 is kept. Draw again until `work` returns true.
 
+A steady tone in a spectrogram reads its own level at every zoom, on one side
+or both: each bin holds the louder side, and a full scale sine is 0 dB. Far out
+a column is a mean over its stretch, so a sound shorter than that reads lower.
+
 A take is drawn as it is recorded with an `Overview` of its own:
 `overview.work(take.samples(), more)`.
 
