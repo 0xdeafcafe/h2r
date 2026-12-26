@@ -254,6 +254,7 @@ fn inspection(method: &str) -> bool {
         | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST | m::TAG_LEVEL_READ | m::TAG_LEVEL_LIST | m::TAG_LEVEL_REACH
         | m::ANIM_GRAPH | m::ANIM_GRAPH_FIND | m::ANIM_GRAPH_CLIP | m::RIG_READ
         | m::MODEL_ATTACHMENTS | m::MODEL_DAMAGE_READ | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ
+        | m::EFFECT_TIMELINE | m::EFFECT_ITEM | m::EFFECT_FIT | m::EFFECT_KINDS | m::EFFECT_COPY | m::SHADER_VIEW
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
@@ -274,10 +275,16 @@ fn is_edit(method: &str) -> bool {
             | m::TAG_CHECKPOINT_ADD
             | m::TAG_CHECKPOINT_RESTORE
             | m::TAG_LEVEL_CLEAR
-            | m::ANIM_GRAPH_EDIT
-            | m::RIG_MARKERS
             | m::ENCOUNTERS_EDIT
+    ) || is_document_edit(method)
+}
 
+/// The edits of a tag as a document: an animation graph's, a model's
+/// markers, an effect's and a shader's.
+fn is_document_edit(method: &str) -> bool {
+    matches!(
+        method,
+        m::ANIM_GRAPH_EDIT | m::RIG_MARKERS | m::EFFECT_EDIT | m::EFFECT_PASTE | m::EFFECT_START | m::SHADER_EDIT
     )
 }
 
@@ -298,7 +305,7 @@ pub fn in_scope(subject: &Subject, method: &str, params: &Value) -> Result<(), S
                     _ => Err(format!("review.add's target is {{\"tag\":{}}} for this request", json!(key))),
                 };
             }
-            if !method.starts_with("tag.") && !matches!(method, m::ANIM_GRAPH_EDIT | m::RIG_MARKERS) {
+            if !method.starts_with("tag.") && !is_document_edit(method) {
                 return Err(format!("{method} is outside this request: it is about the tag {key}"));
             }
             match params["tag"].as_str() {

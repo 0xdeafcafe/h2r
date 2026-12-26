@@ -160,6 +160,7 @@ pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
+pub mod effect_edit;
 pub mod fx;
 pub mod font_edit;
 /// Films and screenshots: the browser, the film player and the screenshot
@@ -167,6 +168,7 @@ pub mod font_edit;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
+pub mod shader_edit;
 pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
@@ -175,6 +177,7 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_record;
 pub mod tag_changes;
 pub mod tag_checkpoint;
 pub mod tag_shared;
@@ -1145,6 +1148,12 @@ pub struct App {
     /// Unsaved string edits, kept across a switch of map, language or
     /// package (`app/string_drafts.rs`).
     pub string_drafts: string_drafts::StringDrafts,
+    /// The drag of a whole-tag edit (`app/tag_record.rs`).
+    pub(crate) tag_run: Option<tag_record::Run>,
+    /// Items of an effect, copied (`app/effect_edit.rs`).
+    pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// The shader graphs that are open (`app/shader_edit.rs`).
+    pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1464,6 +1473,9 @@ impl App {
             films: films::Films::default(),
             map_text: map_text::MapText::default(),
             string_drafts: string_drafts::StringDrafts::default(),
+            tag_run: None,
+            effect_clip: None,
+            shader_graphs: shader_edit::ShaderGraphs::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),

@@ -62,9 +62,11 @@ mod campaign_evolved_import;
 mod sandbox_preview;
 pub(crate) mod command_methods;
 mod shader;
+mod shader_graph;
 mod h1_look;
 mod h1_shaders;
 mod curves;
+pub(crate) mod effect;
 mod fx;
 mod fonts;
 mod films;
@@ -1320,6 +1322,12 @@ pub const METHODS: &[MethodDef] = &[
     ),
     // Planned namespaces: designed seams with no provider yet. `model.list`,
     // `read`, `render` and `check` are the models provider's (api/models.rs).
+    planned(
+        m::EFFECT_FIRE,
+        "Play an effect in the running game. The game has no call for it yet: docs/tools/effect-edit/effect-documents.md, \"What the game needs\"",
+        r#"{"tag":"string","loop?":"boolean","at?":"[x,y,z]"}"#,
+        "the game's effect.play",
+    ),
     planned(
         m::MODEL_COLORS,
         "A player's primary, secondary, detail and emblem colours",

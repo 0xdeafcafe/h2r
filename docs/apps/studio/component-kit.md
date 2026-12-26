@@ -208,6 +208,9 @@ short shows its whole name.
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
+| Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
+| Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
+| Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | Timeline clip | Selects and moves the playhead's snap to it | The middle moves it, an end trims, the top corner fades | Arrows move a frame, Shift ten |
 | Timeline ruler | Moves the playhead | Scrubs the picture and the sound | Space plays, I and O set the range |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |

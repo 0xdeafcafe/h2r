@@ -11,7 +11,7 @@ use tags::object::is_object_group;
 use crate::curve::{self, Shape};
 use crate::drive::{CurveId, CurveName, Drive, PER_PARTICLE};
 use crate::fields::{self, Field, block, float, inner, int, leaf, pair, text};
-use crate::{Refused, Result, refuse};
+use crate::{Refused, Result, TICK, refuse};
 
 /// Which of an event's lists an item is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -234,6 +234,9 @@ pub struct Item {
     /// How long the last of it stays after that: a particle's lifespan.
     pub after: f64,
     pub emitters: usize,
+    /// The row it is drawn on. The items of a row are of one kind and none
+    /// covers another, and the rows of a kind are together.
+    pub row: usize,
 }
 
 /// The effect laid out in time.
@@ -400,11 +403,13 @@ pub(crate) fn timeline(
                     },
                     after,
                     emitters: emitters.len(),
+                    row: 0,
                     reference: named,
                 });
             }
         }
     }
+    rows(&mut items);
     let last = |i: &Item| i.start + i.length.unwrap_or(0.0) + i.after;
     let length = items
         .iter()
@@ -418,6 +423,34 @@ pub(crate) fn timeline(
         items,
         markers,
     })
+}
+
+/// Gives each item the first row of its kind with nothing there. Items come
+/// in the order they start.
+fn rows(items: &mut [Item]) {
+    // Each row's kind, and when the last on it is gone.
+    let mut rows: Vec<(Kind, f64)> = Vec::new();
+    for item in items.iter_mut() {
+        let lasts = item.length.unwrap_or(0.0) + item.after;
+        let end = item.start + lasts.max(TICK);
+        let free = |r: &(Kind, f64)| r.0 == item.kind && r.1 <= item.start + TICK / 100.0;
+        item.row = match rows.iter().position(free) {
+            Some(row) => {
+                rows[row].1 = end;
+                row
+            }
+            None => {
+                rows.push((item.kind, end));
+                rows.len() - 1
+            }
+        };
+    }
+    let first = |row: usize| rows.iter().position(|r| r.0 == rows[row].0);
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by_key(|row| (first(*row), *row));
+    for item in items {
+        item.row = order.iter().position(|r| *r == item.row).unwrap_or(0);
+    }
 }
 
 /// A curve's bytes, read. `owner` is the emitter's or the beam's record.
