@@ -350,8 +350,15 @@ impl Live {
         );
         match self.store.append(vec![event], &[(stream, expect)]).await {
             Ok(recorded) => self.wait_applied(recorded[0].position).await?,
-            // Another server on the log wrote this stream first.
-            Err(StoreError::Conflict { .. }) => {}
+            // Another server on the log wrote this stream first: its
+            // variant is the answer, if it is what this asked for.
+            Err(StoreError::Conflict { .. }) => {
+                self.wait_applied(self.store.head().await?).await?;
+                return match self.published_map_variant(&id) {
+                    Some(v) if !v.unlisted || unlisted => Ok((v, false)),
+                    _ => Err(conflict("the map variant changed; try again")),
+                };
+            }
             Err(e) => return Err(e.into()),
         }
         self.published_map_variant(&id)

@@ -431,8 +431,7 @@ no place; `p.unit` is, inside an `if let`. Every machine plays the
 sound, and the game's own falloff says who hears it, so a sound started far
 from everyone is silent and no error. An `announcer/` clip has no place, so
 one that can reach the call, written there or through a variable, a table
-column or a function,
-is a compile error.
+column or a function, is a compile error.
 
 `music` and `music_stop` act at once on the VM's state
 (`RulesExt::music`, an index of the tag table), so a checkpoint, a film and

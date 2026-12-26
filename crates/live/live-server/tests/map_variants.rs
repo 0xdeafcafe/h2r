@@ -38,6 +38,38 @@ async fn native_saved_map_variants() {
     parity::saved(h.live.clone()).await;
 }
 
+/// Two servers on one log publish a document at once: one publishes it, and
+/// the other answers with that variant as one it did not publish (200), or
+/// asks for another try when it is not what it was asked for.
+#[tokio::test]
+async fn of_two_servers_publishing_one_document_one_publishes_it() {
+    let dir = temp_dir();
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let open = async || {
+        let identity = live_server::ServerIdentity::open(&dir, Some("live.test")).unwrap();
+        live_server::Live::start(store.clone(), identity, live_server::Policy::default()).await.unwrap()
+    };
+    let (a, b) = (open().await, open().await);
+    let (one, two) = (live_proto::Xuid(0x0009_0000_0000_0001), live_proto::Xuid(0x0009_0000_0000_0002));
+    let castle = parity::document("Castle", "").to_string();
+    let (first, second) = tokio::join!(
+        a.publish_map_variant(one, castle.as_bytes(), None, false),
+        b.publish_map_variant(two, castle.as_bytes(), None, false),
+    );
+    let ((first, new), (second, again)) = (first.unwrap(), second.unwrap());
+    assert_eq!((new, again), (true, false));
+    assert_eq!((second.id, second.author.xuid), (first.id, one));
+
+    let keep = parity::document("Keep", "").to_string();
+    let (first, second) = tokio::join!(
+        a.publish_map_variant(one, keep.as_bytes(), None, true),
+        b.publish_map_variant(two, keep.as_bytes(), None, false),
+    );
+    assert!(first.unwrap().1);
+    assert_eq!(second.unwrap_err().code, live_proto::ErrorCode::Conflict);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn message(r: &Resp) -> String {
     r.json()["message"].as_str().unwrap_or("").to_string()
 }
