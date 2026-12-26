@@ -22,7 +22,6 @@ before picking a row up. Finished features are in [features.md](features.md).
 | [Studio curve tool](tools/path-array/studio-path-tool.md) | `crates/tools/path-array`, the path maths | the `[path]` tool, the `path.*` API, the Level and Forge targets |
 | [Incursion regions](apps/studio-director/incursion-regions.md) | regions built, measured and fitted to retail archetypes offline | something that places them in a run |
 | [Incursion retail interiors](apps/studio-director/retail-interiors.md) | chunks and joins cut offline | the Director laying them |
-| [Studio campaigns, skull sets](apps/studio/game-setup.md) | Studio edits and saves them | the game reading skull sets and per-mission settings, and listing packaged campaigns |
 | [Halo 1 shared map](games/h1-runtime/shared-map.md) | the sandbox layer, as the asset store | the appendix that removes repeated raw bytes from each image |
 
 ## Half built
@@ -32,6 +31,7 @@ before picking a row up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing |
 |---|---|---|
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights | particles and effect geometry, 120 measured in game, variable refresh |
+| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, a message for a set's strengths in co-op, a settings check on System Link, Studio's own play button sending the settings |
 | [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size, slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character |
 | [Party lobby](extensions/game/party-lobby.md) | the GAME MODE picker | the prompt line's tag edit, the host's mode on Xbox Live |
 | [UI in maps](extensions/game/ui-in-maps.md) | our screens as tags in each map | the levels' maps, text and picture blocks, dialog classes |

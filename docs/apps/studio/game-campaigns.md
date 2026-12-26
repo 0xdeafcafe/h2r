@@ -1,6 +1,6 @@
 # Campaigns in Studio
 
-Status: Partly built. Studio edits and saves a campaign; the game does not yet honour a mission's settings or list a campaign saved in a package.
+Status: Built, not yet played in the game. Studio edits and saves a campaign; the game lists one saved in a package and plays its missions on their settings.
 Code: `crates/apps/studio/src/app/game_setup/campaign.rs` (`CampaignEditor`, `App::campaign_levels`, `App::campaign_play`), `ui/game_setup.rs` (`campaign_missions`, `campaign_inspector`, `add_mission_dialog`, `mission_skulls_dialog`). Tests: `app/game_setup.rs` tests.
 Switch: none.
 
@@ -88,3 +88,35 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 | `coop` | 1 to 4 seats |
 | `start` | a starting location index |
 | `end` | a trigger volume name, up to 31 bytes |
+
+## What a mission's settings do
+
+The game lists the campaigns of the packages that are on, after the
+imported ones, in the campaign picker
+([campaign-picker.md](../../games/h1-runtime/campaign-picker.md#a-campaign-on-disk)).
+One it cannot list is there by name with the reason, and cannot be
+opened. A mission plays on what the campaign gives it
+(`content::campaign_list::Setup`), and on the player's choice for the rest:
+
+| Field | In the game | Code |
+|---|---|---|
+| `difficulty` | replaces the one chosen, as the mission is queued; a resumed run keeps its own | `campaign_menu::options` |
+| `skulls` | on with the players' own, found or not | `skulls::with_mission` |
+| `coop` | the co-op lobby takes no more players than this, and does not start a one-seat mission | `coop_live::Lobby::max_players` |
+| `start` | the first player spawns there, each other on the nearest free starting location, then on a grid around it | `campaign_menu::mission`, `coop_players::spots` |
+| `end` | a player who enters the volume from outside wins the mission, as the level's scripts do with `game_won` | `campaign_menu::mission` |
+
+Review Mission names what the campaign sets. With more players signed in
+than the mission has seats it says so and Play does nothing.
+
+A `start` the level lacks, or in a BSP that is not loaded, is refused in
+the log and the level's own is used. An `end` the level lacks, or one
+parented to an object, is refused in the log and the level ends as it
+does by itself.
+
+In co-op over Live the settings are part of the level's fingerprint
+(`Lobby::fingerprint_of`): a guest whose copy of the campaign sets a
+mission otherwise, or a host that sent no fingerprint for a mission this
+copy sets, is refused before the lobby. System Link has no such check.
+The feature `campaign-missions` holds the start and the end
+([switches.md](../../runtime/switches.md)).

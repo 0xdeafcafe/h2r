@@ -1,7 +1,7 @@
 # Campaign skulls per profile
 
 Status: Built. Pickup tracking, per-profile storage and the campaign-start apply (`boot::skulls`, the settings store's per-profile values) are seen working. Skulls, Sandbox and Review Mission between Difficulty and Play (`boot::skulls_screen`, `boot::skulls_menu`, "Menu" below) have offline tests; "Not verified" lists what only a run shows.
-Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_screen/start.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
+Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_screen/start.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skull_sets.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
 Switch: feature ids `skulls`, `skulls-page`, `skulls-screen`, `skulls-start-screen`, `skulls-mp`, `skulls-mp-row`, `skulls-mp-screen`, `skulls-custom`, `skulls-model` (`H2_FEATURES=<id>=off`), and `H2_SKULLS_REVEAL`; listed in [switches.md](../../runtime/switches.md).
 
 The ask: a skull a player has picked up is remembered on their profile, and
@@ -135,9 +135,49 @@ refuses the plan at boot instead of one hook silently replacing another.
   on earlier in the boot but not chosen is turned off. `H2_FEATURES`
   switching `skulls` off leaves both out. Headless runs (no
   settings store) have neither.
+  A profile's skull set stands in for its own choices ("Skull sets"),
+  and the skulls a campaign sets for the mission are on with them
+  ([game-campaigns.md](../../apps/studio/game-campaigns.md#what-a-missions-settings-do)).
   For an editor `map.reload`, the hook stages the selection on the
   requesting ticket. The selection takes effect when retail's pending
   options match the request, before the transition consumes them.
+
+### Skull sets
+
+A skull set is a package's `skulls/<name>.skulls.toml`, saved by Studio
+([game-setup.md](../../apps/studio/game-setup.md#skulls)). `skull_sets`
+reads the sets of the packages that are on at boot, as the Skulls page
+opens and as a campaign starts.
+
+- **Picking one.** With any set installed the Skulls page has a **Skull
+  Set** row under its first. A opens the picker: **None**, then the sets
+  in package order, each with its skulls, its package and its description.
+  The choice is the profile's, kept beside its skulls:
+
+  ```toml
+  [profiles.Chief.campaign]
+  skull_set = "my-kit/skulls/floaty.skulls.toml"   # package/source
+  ```
+
+- **What it does.** The set's `on` list is what that profile turns on at
+  a campaign start, collected or not, in place of its own On and Off. It
+  collects nothing. With two profiles signed in, the skulls are the union
+  of both.
+- **Dials.** The set's tuning is how strong our skulls are
+  (`skulls_custom::Dials`), from the first signed-in profile with a set. It
+  holds for that campaign, and a machine snapshot keeps it. Multiplayer,
+  game variants and cheats use the constants.
+- **Refusals.** A set that does not parse is in the picker as
+  **Refused: <name>** with the reason, and cannot be chosen. When the picked
+  set is broken or gone, the row reads **Skull Set: Refused**, its help and
+  Review Mission name the set, the log says why, and the profile's own
+  skulls are used.
+- **Co-op.** The host's set decides the skulls for everyone, through the
+  host's advertised list. No message carries the dials, so every console
+  of a co-op game plays the constants, and the log says so.
+
+A resumed run turns on the skulls saved with it, at the strength of the
+set picked at that moment.
 
 ### What it logs
 
@@ -159,6 +199,9 @@ Each pickup:
   flags 0x.. name "..", ...); using profile "default"`.
 
 Each campaign start: `skulls: campaign start for <profiles>: <skulls on>`.
+With a skull set, `skull set: <profile> plays "<name>" (<file>)` or
+`skull set: <name> REFUSED for <profile>: <why>` comes with it; at boot
+each set that is refused has a line.
 Each time the difficulty list is built: `skulls menu: difficulty list:
 Skulls row shown; <profile> <n> of 15 collected, ...`.
 The plan's own `feature: SKULL_STOCK before skulls:note the skull active`
@@ -193,7 +236,8 @@ screen ("Choosing them" below) are one design, on the level select's
 layout, from the design system's parts (`skulls_menu::SkullsScreen`,
 `ui_kit::components`, docs/extensions/game/ui-builder.md "The design system"):
 
-- **Skulls** starts on **Sandbox**. The remaining rows are the skulls,
+- **Skulls** starts on **Sandbox**, then **Skull Set** where packages
+  hold any ("Skull sets" above). The remaining rows are the skulls,
   gold first ("Gold and silver" below), then our six ("Our skulls").
   The multiplayer screen has only its skulls. If the Sandbox class is
   disabled, the first row leads straight to Review Mission.
