@@ -739,6 +739,61 @@ pub fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
     (0..(count as i32).clamp(0, 0x100) as u32).filter_map(|i| word(block.wrapping_add(i * 0x20 + 8))).filter(|&n| n != 0).collect()
 }
 
+/// The values of `definition`'s own functions (`obje +0x64`) a new object of
+/// it has, by the name each exports. Only those that follow its variant are
+/// known with no simulation (`variant`, [`variant_value`]): one with another
+/// input, a gate, a scale or a time of its own is left out.
+pub fn exports_at_rest(o: &Opened, definition: TagId, variant: f32) -> Vec<(u32, f32)> {
+    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (Ok(count), Ok(block)) = (tag_word(o, definition, 0x64), tag_word(o, definition, 0x68)) else { return Vec::new() };
+    let read = |i: u32| -> Option<(u32, f32)> {
+        let at = block.wrapping_add(i * 0x20);
+        let [flags, input, name, gate, least, size, data, scale] = {
+            let mut words = [0; 8];
+            for (k, w) in words.iter_mut().enumerate() {
+                *w = word(at.wrapping_add(k as u32 * 4))?;
+            }
+            words
+        };
+        let input = tags::StringId(input).resolve(o.map.strings()).ok().flatten()?;
+        // Bit 3: it starts at a random time.
+        if input != "variant" || name == 0 || gate != 0 || scale != 0 || flags & 8 != 0 {
+            return None;
+        }
+        let function = tags::effects::function::Function::parse(o.ctx.meta.slice(data, u64::from(size)).ok()?).ok()?;
+        let periodic = function.kind == tags::effects::function::FunctionType::Periodic;
+        (!periodic).then(|| (name, export_value(flags, f32::from_bits(least), &function, variant)))
+    };
+    (0..(count as i32).clamp(0, 0x100) as u32).filter_map(read).collect()
+}
+
+/// One of an object's functions at `input` (`0x000bac20`): `flags` bit 0
+/// inverts the input, bit 1 lets a value of 0 stand, bit 2 keeps it on; it
+/// is 0 while off, and on only above `least`.
+fn export_value(flags: u32, least: f32, function: &tags::effects::function::Function, input: f32) -> f32 {
+    let x = if flags & 1 != 0 { 1.0 - input } else { input };
+    let raw = function.evaluate_with(x, 1.0, tags::effects::function::Tables::engine());
+    let value = if function.is_raw_output() {
+        raw
+    } else {
+        let [low, high] = function.range;
+        (high - low) * raw.clamp(0.0, 1.0) + low
+    };
+    let on = if flags & 2 == 0 { value > 0.0 } else { input > 0.0 };
+    let on = flags & 4 != 0 || on && (least <= 0.0 || value > least);
+    if on { value } else { 0.0 }
+}
+
+/// What the function name `variant` gives for an object whose model draws
+/// variant `index` of `count`: its place among them, the last at 1; 0 with
+/// no variant.
+fn variant_value(index: Option<usize>, count: usize) -> f32 {
+    match index {
+        Some(index) if count > 0 => ((index + 1) as f32 / count as f32).clamp(0.0, 1.0),
+        _ => 0.0,
+    }
+}
+
 /// `definition`'s change colours as a new object of it takes them: each of
 /// the first four channels of its change colours block (`obje +0xac`, 16
 /// bytes each) from an initial permutation (`+0`, 32 bytes each) halfway
@@ -1371,6 +1426,9 @@ pub struct HostObjects {
     /// properties read ([`shader_function_names`]) and the names it exports
     /// ([`export_names`]).
     pub names: HashMap<u32, (Vec<u32>, Vec<u32>)>,
+    /// Per definition datum, the values of the names it exports that are
+    /// known at rest ([`exports_at_rest`]).
+    pub exported: HashMap<u32, Vec<(u32, f32)>>,
     /// The scenario is not a solo one (`[scenario + 0x10]` non-zero), what
     /// the emblem callout tests.
     pub multiplayer: bool,
@@ -1406,8 +1464,13 @@ impl HostObjects {
         let mut shadow = HashMap::new();
         let mut drawless = HashSet::new();
         let mut colours = HashMap::new();
+        let mut exported = HashMap::new();
         for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
             let resolved = super::resolve_definition(&o, definition);
+            if let Ok(Some(found)) = &resolved {
+                let variant = variant_value(found.model.variant.index(), found.model.variant_count);
+                exported.insert(definition.0, exports_at_rest(&o, definition, variant));
+            }
             match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| None) {
                 Ok(Some((mode, _))) => {
                     index.insert(definition.0, mode);
@@ -1467,7 +1530,7 @@ impl HostObjects {
         };
         let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
         Ok(Self {
-            models: Arc::new(models), rest, shadow, colours, names, multiplayer, emblem: None, ranking: Mutex::default(), drawless, gaps,
+            models: Arc::new(models), rest, shadow, colours, names, exported, multiplayer, emblem: None, ranking: Mutex::default(), drawless, gaps,
         })
     }
 
@@ -1476,26 +1539,30 @@ impl HostObjects {
     /// then carries the values its shaders' animated properties read
     /// (`Lighting::functions`) that `bab40` answers at the base level's
     /// emblem callout (`HostEmblem::answer`) for a body holding a new
-    /// profile's emblem, and name 0's 0. A name the definition exports,
-    /// or another level answers, is left out, and its draw is refused by
-    /// name. The World viewport sets none.
+    /// profile's emblem, and name 0's 0. A name the definition exports
+    /// with no value at rest ([`exports_at_rest`]), or another level
+    /// answers, is left out, and its draw is refused by name. The World
+    /// viewport sets none.
     pub fn set_emblem(&mut self, emblem: Option<HostEmblem>) {
         self.emblem = emblem;
     }
 
-    /// The function values a placement of `definition` draws with
-    /// ([`Self::set_emblem`]); empty with no emblem.
+    /// The function values a placement of `definition` draws with: of the
+    /// names its shaders read, what the definition itself exports at rest,
+    /// and with an emblem ([`Self::set_emblem`]) what that answers and name
+    /// 0's 0.
     pub fn functions_of(&self, definition: u32) -> frame_scene::FunctionValues {
         let mut values = frame_scene::FunctionValues::default();
-        let (Some(emblem), Some((names, exports))) = (self.emblem, self.names.get(&definition)) else { return values };
+        let Some((names, exports)) = self.names.get(&definition) else { return values };
+        let own = self.exported.get(&definition).map_or(&[][..], Vec::as_slice);
         for &name in names {
             let answer = if name == 0 {
                 // No name: `bab40` answers false, the callback 0.
-                Some(0.0)
+                self.emblem.map(|_| 0.0)
             } else if exports.contains(&name) {
-                None
+                own.iter().find(|(exported, _)| *exported == name).map(|&(_, value)| value)
             } else {
-                emblem.answer(name, BodyEmblem::default(), self.multiplayer)
+                self.emblem.and_then(|emblem| emblem.answer(name, BodyEmblem::default(), self.multiplayer))
             };
             if let Some(value) = answer {
                 values.insert(name, value);
@@ -1762,6 +1829,29 @@ mod tests {
         assert!(near(flat.primary, flat.secondary), "{flat:?}");
         let tilt = 15f32.to_radians();
         assert!(near(flat.primary_direction, [-tilt.sin(), 0.0, -tilt.cos()]), "{flat:?}");
+    }
+
+    /// A model's variants share out the function input `variant`, and an
+    /// object's function is off where its curve is 0 unless its flags keep
+    /// it on.
+    #[test]
+    fn an_objects_own_functions_follow_its_variant() {
+        use tags::effects::function::Function;
+        assert_eq!([0, 1, 2].map(|i| variant_value(Some(i), 3)), [1.0 / 3.0, 2.0 / 3.0, 1.0]);
+        assert_eq!((variant_value(None, 3), variant_value(Some(0), 0)), (0.0, 0.0));
+
+        // The identity, over the output range 0.2 to 0.6.
+        let mut bytes = [0u8; 0x14];
+        bytes[4..8].copy_from_slice(&0.2f32.to_le_bytes());
+        bytes[8..12].copy_from_slice(&0.6f32.to_le_bytes());
+        let ramp = Function::parse(&bytes).unwrap();
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        assert!(near(export_value(0, 0.0, &ramp, 0.5), 0.4));
+        assert!(near(export_value(1, 0.0, &ramp, 0.25), 0.5), "bit 0 inverts the input");
+        assert_eq!(export_value(0, 0.5, &ramp, 0.5), 0.0, "below its least value it is off");
+        assert!(near(export_value(4, 0.5, &ramp, 0.5), 0.4), "bit 2 keeps it on");
+        assert_eq!(export_value(2, 0.0, &ramp, 0.0), 0.0, "with bit 1 the input turns it off");
+        assert!(near(export_value(0, 0.0, &ramp, 0.0), 0.2));
     }
 
     /// A placed scenery object above the ground casts: the shadow list
