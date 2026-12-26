@@ -76,6 +76,7 @@ mod modeling;
 mod uv;
 pub(crate) mod outliner;
 mod sidebar_tags;
+mod tag_explorer;
 mod palette;
 mod palette_pane;
 mod menu_commands;
@@ -1288,7 +1289,7 @@ impl Studio {
         // Edit mode has the keys: the Blender preset on the open mesh
         // (docs/tools/mesh-edit/modeling.md, "Keys").
         let mut asked = Vec::new();
-        let taken = self.viewport.mesh_keys(ui, app, &mut asked);
+        let taken = self.viewport.mesh_keys(ui, &app.desk(), &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
         if taken {
             return;
@@ -1296,7 +1297,7 @@ impl Studio {
         // The whole BSP has them while it is open (viewport/bsp_whole.rs).
         let hovered = self.viewport.hovered();
         let mut asked = Vec::new();
-        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, app, hovered, &mut asked);
+        let taken = !self.viewport.looking() && self.viewport.whole.keys(ui, &app.desk(), hovered, &mut asked);
         actions.extend(crate::viewport::action::queued(asked));
         if taken {
             return;

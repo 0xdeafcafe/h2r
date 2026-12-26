@@ -1,6 +1,6 @@
 //! The colour picker of a colour field (docs/apps/studio/rich-editors.md,
 //! "Colours"): the row's swatch, hex and alpha ([`row_parts`]; an HDR
-//! colour's multiplier in the unit column), and the dialog with the
+//! colour's multiplier after them), and the dialog with the
 //! saturation and value square, the hue bar, the alpha bar for a form
 //! with alpha, RGB, HSV and hex entry, the value in the file beside the
 //! new one, the recent colours and the saved palette.
@@ -28,15 +28,16 @@ use tags::registry::{Field, FieldView, Hint, Kind};
 
 use super::{Cx, PanelState, Row, Settings, write_action};
 use crate::app::{Action, TagAction, TagDoc};
-use crate::app::shortcuts::{self, Command as K};
 use crate::theme;
+use crate::ui::kit::field::Shown;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::touch;
 
 /// Recent colours kept, newest first.
 pub const RECENT: usize = 12;
 /// Saved colours kept, in the order they were saved.
 pub const SAVED: usize = 24;
-/// Inset between the preview and the well's outline.
-const INSET: f32 = theme::TIGHT;
 /// A recent or saved colour's swatch in the dialog, in points.
 const CHIP: [f32; 2] = [20.0, 20.0];
 /// The largest intensity the dialog's drag reaches.
@@ -213,11 +214,6 @@ pub fn hex(c: Colour) -> String {
 /// The alpha box of a colour row with alpha, in points.
 const ALPHA_BOX: f32 = 64.0;
 const ALPHA_GAP: f32 = 4.0;
-
-/// One swatch and six hex digits, or eight digits and the alpha box.
-pub(super) fn minimum(form: FieldView) -> f32 {
-    if has_alpha(form) { super::VALUE_MIN + ALPHA_GAP + ALPHA_BOX } else { super::sheet::S }
-}
 
 /// What a colour row shows inside the well with the swatch: the hex (`#rrggbb`, `#aarrggbb` for a form with alpha), the
 /// alpha of a form with one, in its own box, and an HDR colour's
@@ -483,25 +479,13 @@ fn swatch(c: Colour) -> [f32; 4] {
     ]
 }
 
-/// Preview the opaque colour and its actual alpha side by side, inside
-/// the button that opens the picker.
-fn preview(ui: &Ui, c: Colour, parts: &RowParts, width: f32) -> bool {
-    let edge = (theme::control_h() - 2.0 * INSET).min((width - 2.0 * INSET).max(0.0));
-    let [red, green, blue, alpha] = swatch(c);
-    let channels = format!("{}  {}  {}", byte(red), byte(green), byte(blue));
-    let _mono = theme::push_code(ui);
-    let pressed = theme::field_preview(ui, "swatch", &parts.hex, &channels, width, edge + INSET, theme::Trail::None);
-    let [x, y] = ui.item_rect_min().map(|n| n + INSET);
-    let dl = theme::paint();
-    let mid = x + (edge * 0.5).floor();
-    dl.add_rect([x, y], [mid, y + edge], [red, green, blue, 1.0]).filled(true).build();
-    dl.add_rect([mid, y], [x + edge, y + edge], [red, green, blue, alpha]).filled(true).build();
-    pressed
-}
+/// The swatch at the left of the field: the opaque colour, and beside it
+/// the colour as its alpha has it.
+const SWATCH: f32 = 28.0;
 
-/// The row's own widget for a colour field: the swatch (a click opens the
-/// dialog; its context menu copies and pastes a hex colour), the labelled
-/// stored values, and an `hdr_rgb` colour's intensity mark.
+/// The row's own field for a colour: the swatch, its hex and its channels
+/// (a press opens the dialog), an `hdr_rgb` colour's intensity, and the
+/// alpha to type where the form has one.
 pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     let ui = cx.ui;
     let f = r.field;
@@ -510,78 +494,60 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     };
     let c = decode(form, b);
     let parts = row_parts(form, c);
-    let room = cx.value_width(r);
+    let room = cx.value_width();
     let alpha_w = if parts.alpha.is_some() { ALPHA_BOX.min(room * 0.4) } else { 0.0 };
     let width = if parts.alpha.is_some() { room - alpha_w - ALPHA_GAP } else { room };
-    if preview(ui, c, &parts, width.max(1.0)) || (cx.form && r.read_only.is_none() && cx.st.cursor.entering(r.address)) {
+    let [red, green, blue, alpha] = swatch(c);
+    let mut words = format!("{}    {}  {}  {}", parts.hex, byte(red), byte(green), byte(blue));
+    if let Some(multiplier) = &parts.multiplier {
+        words.push_str("    ");
+        words.push_str(multiplier);
+    }
+    let facts = format!("{}\n{}", cx.facts(r), super::rich::stored_form(form));
+    let field = Shown { change: cx.change(r), lead: SWATCH, ..Shown::new("swatch", super::rows::tip(r, &facts), &words, width.max(1.0)) };
+    let on = field.show(ui);
+    let ([x, y], bottom, dl) = (on.min, on.max[1] - 1.0, theme::paint());
+    let mid = x + SWATCH * 0.5;
+    touch::fill(&dl, [x + 1.0, y + 1.0], [mid, bottom], [red, green, blue, 1.0]);
+    touch::fill(&dl, [mid, y + 1.0], [x + SWATCH, bottom], [red, green, blue, alpha]);
+    if on.clicked || (cx.form && r.read_only.is_none() && cx.st.cursor.entering(r.address)) {
         cx.st.colour = Open::new(cx.doc, cx.tag, r.address, f, &r.label);
-    }
-    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        let tip = r
-            .read_only
-            .unwrap_or("Click to edit");
-        ui.set_item_tooltip(format!(
-            "{} ({}): {tip}",
-            hex(c),
-            super::rich::stored_form(form)
-        ));
-    }
-    if !cx.form && let Some(_menu) = controls::context_menu(ui, &format!("colour-{}", r.path)) {
-        let copy_label = format!("Copy {}", hex(c));
-        if theme::MenuEntry::new(&copy_label).icon(crate::theme::icon::COPY).key(&shortcuts::text(K::Copy)).show(ui) {
-            let mut s = cx.st.settings.clone();
-            s.colour_clip = hex(c);
-            cx.st.set_settings(s);
-        }
-        let clip = cx.st.settings.colour_clip.clone();
-        let pasted = paste(form, &clip, c);
-        let why = if let Some(why) = r.read_only {
-            Some(why)
-        } else if pasted.is_none() {
-            Some("Copy a colour first")
-        } else {
-            None
-        };
-        let label = match &pasted {
-            Some(_) => format!("Paste {clip}"),
-            None => "Paste (copy a colour first)".into(),
-        };
-        if theme::MenuEntry::new(&label).icon(crate::theme::icon::PLUS).key(&shortcuts::text(K::Paste)).why(why).show(ui)
-            && let Some(p) = pasted
-        {
-            cx.write(r.address, encode(form, p, b), &f.name);
-            cx.actions.push(Action::Tag(TagAction::Seal));
-            let mut s = cx.st.settings.clone();
-            remember(&mut s.recent_colours, &hex(p));
-            cx.st.set_settings(s);
-        }
     }
     if let Some(mut a) = parts.alpha {
         ui.same_line_with_spacing(0.0, ALPHA_GAP);
-        if theme::number_f32_lettered(ui, "##alpha", &mut a, alpha_w, 0.005, 3, Some("A")) {
+        if cx.boxed(r, Some("alpha"), alpha_w, None, |w| theme::number_f32_lettered(ui, "##alpha", &mut a, w, 0.005, 3, Some("A"))) {
             let mut rgba = c.rgba;
             rgba[3] = a.clamp(0.0, 1.0);
             cx.write(r.address, encode(form, Colour::new(rgba, c.intensity), b), &f.name);
         }
         cx.after();
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Alpha");
-        }
     }
-    if let Some(multiplier) = parts.multiplier {
-        match cx.row {
-            Some(row) => {
-                let y = (row.control_y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
-                let x = row.place.x + row.place.w + super::GAP;
-                if x + ui.calc_text_size(&multiplier)[0] <= row.grid.reset_x {
-                    ui.get_window_draw_list().add_text([row.x + x, y], theme::FAINT, &multiplier);
-                }
-            }
-            None => {
-                ui.same_line();
-                ui.text_disabled(multiplier);
-            }
-        }
+}
+
+/// A colour's own rows of the row menu: its hex, copied and pasted.
+pub(super) fn menu_rows(cx: &mut Cx<'_, '_>, r: &Row) {
+    let ui = cx.ui;
+    let f = r.field;
+    let Some(form) = form(f) else { return };
+    let Some(b) = cx.doc.read(cx.tag, r.address, f.kind.width()) else { return };
+    let c = decode(form, &b);
+    if MenuRow::new("colour-copy", &format!("Copy {}", hex(c))).does("Copies the colour, for another colour").icon(Icon::Colour).show(ui) {
+        let mut s = cx.st.settings.clone();
+        s.colour_clip = hex(c);
+        cx.st.set_settings(s);
+    }
+    let clip = cx.st.settings.colour_clip.clone();
+    let pasted = paste(form, &clip, c);
+    let why = r.read_only.or(pasted.is_none().then_some("Copy a colour first"));
+    let words = if pasted.is_some() { format!("Paste {clip}") } else { "Paste colour".to_owned() };
+    if MenuRow::new("colour-paste", &words).does("Puts the copied colour here").icon(Icon::Paste).off(why).show(ui)
+        && let Some(p) = pasted
+    {
+        cx.write(r.address, encode(form, p, &b), &f.name);
+        cx.actions.push(Action::Tag(TagAction::Seal));
+        let mut s = cx.st.settings.clone();
+        remember(&mut s.recent_colours, &hex(p));
+        cx.st.set_settings(s);
     }
 }
 

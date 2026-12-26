@@ -234,14 +234,16 @@ pub(crate) fn strip_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -
 }
 
 /// What a list is narrowed to, in equal parts across `width`: All tags,
-/// the open level's own (`gold`), Changed.
-pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, gold: Option<usize>, width: f32) -> Option<usize> {
+/// the open level's own (`gold`), Changed. Each has its words and why it
+/// cannot be shown.
+pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[(&str, Option<&str>)], on: usize, gold: Option<usize>, width: f32) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let each = width / words.len().max(1) as f32;
     let dl = theme::paint();
     fill(&dl, [x, y], [x + width, y + size::BLOCK], t::WINDOW);
     let mut hit = None;
-    for (n, word) in words.iter().enumerate() {
+    for (n, (word, why)) in words.iter().enumerate() {
+        let _off = theme::off(ui, *why);
         ui.set_cursor_screen_pos([x + n as f32 * each, y]);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [each, size::BLOCK], &Tip::new(word, "Narrows the list to these")));
         fill(&dl, at.min, at.max, if n == on { t::LINE } else { at.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS) });
@@ -252,7 +254,8 @@ pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[&str], on: usize, gold: Opt
         let w = ui.calc_text_size(word)[0].min(each - 4.0);
         text(ui, &dl, (at.min[0] + (each - w) * 0.5).round(), y, size::BLOCK, each - 4.0, t::TEXT, word);
         at.ring(ui, &dl, false);
-        hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
+        let step = stepped(ui, at.focused, n, words.len()).filter(|to| words[*to].1.is_none());
+        hit = at.clicked.then_some(n).or(step).or(hit);
     }
     super::touch::line(&dl, [x, y], [x + width, y + size::BLOCK], t::LINE);
     end_at(ui, [x, y + size::BLOCK]);

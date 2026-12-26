@@ -1,7 +1,7 @@
 //! The Map home's Map tags list (docs/apps/studio/frame.md, "Map tags"):
 //! every tag the open map holds ([`super::TagDoc`]), its scenario among
 //! them, arranged by tag group, by path, or around an anchor tag
-//! ([`Arrange`]; [`neighbors`]). Type chips (multi-select,
+//! ([`Arrange`]; [`neighbors`]). Classes (any number,
 //! none is All) and words matched against the path or naming the type narrow
 //! it, best names first in each group; **Find uses**
 //! keeps only the tags that reach one tag (`tag_api::uses`). The window
@@ -48,7 +48,7 @@ impl Arrange {
     }
 }
 
-/// A type chip: the groups it admits.
+/// A class of tags the list can be kept to: the groups it admits.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Class {
     pub id: &'static str,
@@ -61,13 +61,13 @@ impl Class {
         self.groups.contains(&group.0)
     }
 
-    /// The chip's glyph: its first group's.
+    /// Its icon's group: its first.
     pub fn group(&self) -> FourCC {
         FourCC(self.groups[0])
     }
 }
 
-/// The chips, in the order the sidebar draws them.
+/// The classes, in the order the menu lists them.
 pub static CLASSES: [Class; 15] = [
     Class { id: "bitmap", label: "Bitmap", groups: &[*b"bitm"] },
     Class { id: "model", label: "Model", groups: &[*b"hlmt", *b"mode"] },
@@ -100,7 +100,7 @@ pub fn class(id: &str) -> Option<&'static Class> {
 /// The Map tags list's filters.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapTags {
-    /// The chips on, by [`Class::id`]; none on is All.
+    /// The classes on, by [`Class::id`]; none on is All.
     pub classes: BTreeSet<&'static str>,
     /// Words that must all be in the tag's path or name its type.
     pub text: String,
@@ -113,7 +113,7 @@ pub struct MapTags {
 }
 
 impl MapTags {
-    /// Whether the chips and the words let `t` through.
+    /// Whether the classes and the words let `t` through.
     pub fn admits(&self, t: &TagEntry) -> bool {
         let typed = self.classes.is_empty()
             || self.classes.iter().filter_map(|id| class(id)).any(|c| c.holds(t.group));
@@ -126,7 +126,7 @@ impl MapTags {
         !self.classes.is_empty() || !self.text.trim().is_empty() || self.uses_of.is_some()
     }
 
-    /// A chip click: All clears the chips, a type chip turns on or off.
+    /// A pick in the menu: All clears the classes, a class turns on or off.
     pub fn toggle(&mut self, id: Option<&'static str>) {
         match id {
             None => self.classes.clear(),
@@ -138,7 +138,7 @@ impl MapTags {
         }
     }
 
-    /// Set the chips from ids; an unknown id is named.
+    /// Set the classes from ids; an unknown id is named.
     pub fn set_classes<'a>(&mut self, ids: impl IntoIterator<Item = &'a str>) -> Result<(), String> {
         let mut out = BTreeSet::new();
         for id in ids {

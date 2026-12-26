@@ -80,10 +80,10 @@ fn water_is_placed_on_the_open_level_and_written_to_the_package() {
     assert_eq!(on_disk(&file).surfaces[0].height, 2.5);
     assert!(app.water.reload_outbox);
     assert!(app.can_undo());
-    assert!(app.water_undo_redo(true));
+    assert!(app.desk_mut().water_undo_redo(true));
     assert_eq!(on_disk(&file).surfaces[0].height, 1.5);
     assert!(app.can_redo());
-    assert!(app.water_undo_redo(false));
+    assert!(app.desk_mut().water_undo_redo(false));
     assert_eq!(on_disk(&file).surfaces[0].height, 2.5);
 
     // Removing it leaves the item with no surface.
@@ -121,20 +121,20 @@ fn the_pointers_gestures_are_the_same_edits() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::WATER_TOOL, json!({"on": true}));
     // A rectangle dragged out on the ground at height 1.
-    app.water_finish(Drag::Rect { from: [0.0, 0.0, 1.0], to: [4.0, 2.0, 1.0] });
+    app.desk_mut().water_finish(Drag::Rect { from: [0.0, 0.0, 1.0], to: [4.0, 2.0, 1.0] });
     let listed = call(&mut api, &mut app, m::WATER_LIST, json!({}));
     assert_eq!(listed["surfaces"][0]["rect"], json!([0.0, 0.0, 4.0, 2.0]));
     assert_eq!(listed["surfaces"][0]["height"], json!(1.0));
     // The handle dragged up, a corner dragged out, the body carried over.
-    app.water_finish(Drag::Height { id: "water-1".into(), height: 3.0 });
-    app.water_finish(Drag::Corner { id: "water-1".into(), corner: 2, at: [6.0, 4.0] });
-    app.water_finish(Drag::Move { id: "water-1".into(), grab: [1.0, 1.0], at: [2.0, 0.0] });
+    app.desk_mut().water_finish(Drag::Height { id: "water-1".into(), height: 3.0 });
+    app.desk_mut().water_finish(Drag::Corner { id: "water-1".into(), corner: 2, at: [6.0, 4.0] });
+    app.desk_mut().water_finish(Drag::Move { id: "water-1".into(), grab: [1.0, 1.0], at: [2.0, 0.0] });
     let s = &call(&mut api, &mut app, m::WATER_LIST, json!({}))["surfaces"][0];
     assert_eq!((s["height"].clone(), s["rect"].clone()), (json!(3.0), json!([1.0, -1.0, 7.0, 3.0])));
     // Each was one step.
     for _ in 0..4 {
         assert!(app.can_undo());
-        app.water_undo_redo(true);
+        app.desk_mut().water_undo_redo(true);
     }
     assert!(!app.can_undo());
     assert!(call(&mut api, &mut app, m::WATER_LIST, json!({}))["surfaces"].as_array().unwrap().is_empty());
@@ -209,9 +209,9 @@ fn a_built_in_waters_style_is_saved_undone_and_read_back() {
     let file = water_file(&t, &styled);
     assert_eq!(on_disk(&file).styles.get(BUILTIN).map(String::as_str), Some("halo3"));
 
-    assert!(app.water_undo_redo(true));
+    assert!(app.desk_mut().water_undo_redo(true));
     assert!(on_disk(&file).styles.is_empty());
-    assert!(app.water_undo_redo(false));
+    assert!(app.desk_mut().water_undo_redo(false));
     assert_eq!(on_disk(&file).styles.len(), 1);
 
     // Read again from the package.
@@ -254,10 +254,10 @@ fn one_water_is_picked_and_a_pending_ray_is_dropped_by_a_change() {
     app.water_select_builtin(BUILTIN).unwrap();
     assert!(app.water.pick_ray.is_none() && app.water.selected.is_none());
     app.water.pick_ray = Some(ray);
-    app.water_select_placed(added["id"].as_str().map(str::to_owned));
+    app.water.select_placed(added["id"].as_str().map(str::to_owned));
     assert!(app.water.pick_ray.is_none() && app.water.builtin_selected.is_none());
     app.water.pick_ray = Some(ray);
-    app.water_set_tool(false).unwrap();
+    app.desk_mut().water_set_tool(false).unwrap();
     assert!(app.water.pick_ray.is_none());
 
     assert!(app.water_select_builtin("bsp:00000000:0").is_err());
@@ -286,14 +286,14 @@ fn a_drag_saves_its_style_and_rectangle_in_one_step() {
     let file = water_file(&t, &tool);
     assert_eq!(tool["new_style"], "halo3");
     assert!(!file.exists() && !app.water.can_undo() && !app.water.reload_outbox);
-    app.water_finish(Drag::Rect { from: [0., 0., 1.], to: [2., 2., 1.] });
+    app.desk_mut().water_finish(Drag::Rect { from: [0., 0., 1.], to: [2., 2., 1.] });
     let saved = on_disk(&file);
     assert_eq!(saved.styles["placed:water-1"], "halo3");
     assert_eq!(saved.surfaces.len(), 1);
-    assert!(app.water_undo_redo(true));
+    assert!(app.desk_mut().water_undo_redo(true));
     assert_eq!(on_disk(&file), Doc::default());
     assert!(!app.water.can_undo());
-    assert!(app.water_undo_redo(false));
+    assert!(app.desk_mut().water_undo_redo(false));
     assert_eq!(on_disk(&file), saved);
 
     let once = call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[3,0,5,2],"height":1,"style":"original"}));
@@ -334,7 +334,7 @@ fn all_built_in_water_changes_only_the_loaded_area_in_one_step() {
     let lake = call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"freshwater"}));
     assert_eq!(lake["built_in"][0]["style"], "freshwater");
     assert_eq!(lake["style"], "halo1");
-    assert!(app.water_undo_redo(true));
+    assert!(app.desk_mut().water_undo_redo(true));
     assert_eq!(on_disk(&file), before);
     app.water.reload_outbox = false;
     let edited = call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"halo3"}));
@@ -350,9 +350,9 @@ fn all_built_in_water_changes_only_the_loaded_area_in_one_step() {
     app.water.reload_outbox = false;
     call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"halo3"}));
     assert!(!app.water.reload_outbox);
-    assert!(app.water_undo_redo(true));
+    assert!(app.desk_mut().water_undo_redo(true));
     assert_eq!(on_disk(&file), before);
-    assert!(app.water_undo_redo(false));
+    assert!(app.desk_mut().water_undo_redo(false));
     assert_eq!(on_disk(&file), expected);
 
     app.water = Default::default();

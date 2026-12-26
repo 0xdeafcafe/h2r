@@ -164,6 +164,8 @@ pub fn register(api: &mut Api) {
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::path::PathApi));
     api.register(Box::new(super::place::PlaceApi));
+    // palettes.*: the disc's things by palette, favourites and last placed.
+    api.register(Box::new(super::palettes::PalettesApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));
     // view.aim: where the owner looks, the Chat's context every turn.

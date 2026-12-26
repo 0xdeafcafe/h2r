@@ -78,8 +78,16 @@ impl Shot {
         let row = panel.drawn.iter().position(|d| d.path == self.field()).ok_or_else(|| anyhow!("no list head"))?;
         let top = panel.drawn_y[row];
         h.scene.items.iter().find(|i| {
-            i.label.ends_with("###block-add") && (i.rect[1] - top).abs() < 5.0
+            i.label.starts_with("##list-") && i.label.ends_with("-tool-0") && (i.rect[1] - top).abs() < 5.0
         }).map(|i| i.rect).ok_or_else(|| anyhow!("missing Add at {top}"))
+    }
+
+    /// The rows of the list's entries that were drawn, in order.
+    fn entries(h: &Headless) -> Vec<(u32, [f32; 4])> {
+        h.scene.items.iter().filter_map(|i| {
+            let (_, id) = i.label.split_once("###list-")?;
+            Some((id.split_once('-')?.1.parse().ok()?, i.rect))
+        }).collect()
     }
 
     fn check(self, h: &Headless, app: &App, id: TagId) -> Result<()> {
@@ -93,29 +101,18 @@ impl Shot {
         eprintln!("{self:?} {:?} {field} ({} elements)", app.tags.tag(id).map(|t| &t.name), list.count);
         match self {
             Self::Behavior | Self::Leaves => {
-                for label in ["##table-filter", "##grip0", "##element-more-0", "##cell0-0"] {
-                    h.scene.find(label)?;
+                // The first six, a row each, then what shows the rest.
+                let rows = Self::entries(h);
+                anyhow::ensure!(rows.len() == 6, "expected six rows: {rows:?}");
+                for pair in rows.windows(2) {
+                    let pitch = pair[1].1[1] - pair[0].1[1];
+                    anyhow::ensure!((pitch - crate::ui::kit::tokens::size::ROW).abs() < 0.5, "row pitch {pitch}: {rows:?}");
                 }
-                let dots = |i| h.scene.find(&format!("##element-more-{i}")).map(|(r, _)| r);
-                // A 24 pt well with 4 pt above and below in each cell.
-                let pitch = dots(1)?[1] - dots(0)?[1];
-                if (pitch - 32.0).abs() >= 0.5 {
-                    let (top, bottom) = (dots(0)?[1] - 20.0, dots(1)?[1]);
-                    let in_row: Vec<String> = h
-                        .scene
-                        .items
-                        .iter()
-                        .filter(|i| i.rect[1] >= top && i.rect[1] < bottom && i.window.contains("##element-table"))
-                        .map(|i| format!("{:?} at {:?}", i.label, i.rect))
-                        .collect();
-                    anyhow::bail!("table pitch {pitch}: the first row drew {}", in_row.join(" | "));
-                }
+                h.scene.find("Show all ")?;
             }
             Self::SecondTab => {
                 anyhow::ensure!(shown.element(id, field) == 1, "wrong tab");
-                for label in ["###strip1", "Duplicate###block-duplicate", "Delete###block-delete"] {
-                    h.scene.find(label)?;
-                }
+                anyhow::ensure!(Self::entries(h).len() == 2, "expected two rows");
                 anyhow::ensure!(h.studio.tags.panel.drawn.iter().any(|d| d.path.starts_with("first_person[1].")), "wrong fields");
             }
             Self::Full => {
@@ -136,7 +133,6 @@ fn disc_tag_data_lists() -> Result<()> {
     let out = std::env::var_os("RUSH_KEEP").map(std::path::PathBuf::from)
         .unwrap_or_else(super::frame_shots::out_dir).join("tagdata-3");
     std::fs::create_dir_all(&out)?;
-    crate::probe::want(vec!["##table-filter".into(), "##cell0-0".into()]);
     let mut pending = vec![Shot::Behavior, Shot::SecondTab, Shot::Empty, Shot::Leaves, Shot::Full];
     let mut failures = Vec::new();
     for map in ["burial_mounds", "03a_oldmombasa", "01b_spacestation", "lockout", "05a_deltaapproach"] {
@@ -177,7 +173,6 @@ fn disc_tag_data_lists() -> Result<()> {
             break;
         }
     }
-    crate::probe::want(Vec::new());
     for shot in pending {
         failures.push(format!("missing retail list for {shot:?}"));
     }

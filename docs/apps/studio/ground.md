@@ -83,7 +83,7 @@ Both work on an area or the whole map, and both are done in steps:
 
 | | `erode` | `regenerate` |
 |---|---|---|
-| Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 10 to 16 of weather |
+| Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 8 to 14 of weather |
 | Given | `rain` and `settle` 0 to 1, `rest` (the slope loose ground lies at, 34 degrees), `seed` | `style`, `seed`, `rise`, `scale`, `level`; each style has its own when they are left out |
 | Stopped after n | the same op with `time` n | the same op with `stop` n |
 
@@ -94,15 +94,28 @@ the same ground (**Test** `steps_add_up_to_the_op_and_one_undo`).
 
 | Style | Lays |
 |---|---|
-| `hills` | round hills with open ground between |
-| `canyon` | high ground cut by a winding floor through the middle, its walls in ledges |
-| `coast` | sea, a beach 12 units wide at 6 degrees, hills behind. The sea is the ground's water level; a whole map without one is given it, a part of a map is not |
-| `mesa` | a flat floor with flat-topped, steep hills, one in the middle |
-| `snow_ridges` | sharp ridges, long one way, with drifts between |
+| `hills` | round hills and open ground, with crags that run out here and there |
+| `canyon` | high ground cut by a winding floor through the middle and right across, its walls two cliffs with a shelf between, and roads out of it on both sides at 14 degrees |
+| `coast` | sea, a beach 5 to 15 units wide at 6 degrees, and behind it hills in some places and a bluff in others. The sea is the ground's water level; a whole map without one is given it, a part of a map is not |
+| `mesa` | a flat floor with flat-topped, steep hills, one in the middle, each with a ramp to its top at 15 degrees where there is the most room for it |
+| `snow_ridges` | sharp ridges, long one way, with passes through them and drifts between |
 
 Rain is drops, one after another: each runs downhill, takes ground while it
 is fast and lays it down where it slows, and later drops find the channels
-of earlier ones. Settling moves ground between neighbours and loses none.
+of earlier ones. Settling lays every triangle that is steeper than `rest`
+flatter about its own middle, and loses no ground.
+
+To look at the styles, erosion and the hand tools without a game or a GPU:
+
+```sh
+cargo run --release -p ground-edit --example draw -- FOLDER          # every picture
+cargo run --release -p ground-edit --example draw -- FOLDER canyon   # those with this in their name
+```
+
+It writes a JPEG a subject, with a person's height and a Warthog's length to
+judge size by, and prints under each style how much is flat, how steep it
+gets, and how much of it a car reaches. The car's 25 degrees and 2 units are
+assumed.
 
 ### Paint
 

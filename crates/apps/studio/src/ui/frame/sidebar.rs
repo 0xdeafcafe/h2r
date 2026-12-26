@@ -6,10 +6,11 @@
 //!
 //! ```text
 //! +---------+------------------------------+      +-+--------------------+
-//! | Tags  « |  the page in front           |      |T| page, with the     |
-//! | [This scenario|Everything]              |      |a| sidebar open over  |
-//! | [ search ] [type] [origin]              |      |g| its left edge      |
-//! | tree ...                                |      |s|                    |
+//! | Tag Explorer  v p |  the page in front |      |T| page, with the     |
+//! | home refresh filter open new           |      |a| sidebar open over  |
+//! | [ search ]                             |      |g| its left edge      |
+//! | All tags | lockout | Changed 2         |      |s|                    |
+//! | tree ...          |                    |      | |                    |
 //! +---------+------------------------------+      +-+--------------------+
 //!    docked, 1200 pt of window and over          folded strip, 40 pt
 //! ```
@@ -24,10 +25,18 @@
 //! page it does not stand beside (Home, Games, Devices...) it opens the same
 //! way and closes the same ways.
 //!
-//! The head holds the scope: **This scenario** lists the open level's tags
-//! ([`SidebarTagsUi`](super::super::sidebar_tags::SidebarTagsUi)), **Everything**
-//! the library's tree ([`library::draw`](super::super::library::draw)).
+//! The scope over the list: **All tags** is the library's tree and
+//! **Changed** what a package or an edit changes of it
+//! ([`library::draw`](super::super::library::draw)), the level between them
+//! the open level's tags
+//! ([`SidebarTagsUi`](super::super::sidebar_tags::SidebarTagsUi)). What
+//! stands over every list is [`tag_explorer`](super::super::tag_explorer).
 use super::*;
+use super::super::kit::menu::{self, MenuRow};
+use super::super::kit::pane::{PaneHit, Splitter, Title};
+use super::super::kit::tabs;
+use super::super::kit::tips::Bound;
+use super::super::kit::tokens::{size, space};
 use crate::app::frame::{LibraryMode, LibraryScope, LibraryState};
 
 /// The window the sidebar's body draws in (`win:tag-library`).
@@ -72,13 +81,48 @@ pub(super) fn places(app: &App, main: Rect, beside: bool) -> Places {
     Places { sidebar, page, overlay: over(page) }
 }
 
+/// The pane's title and its own menu. Hiding it folds it to its strip.
+fn pane_title(ui: &Ui, app: &mut App, width: f32) {
+    const MENU: &str = "##tag-library-menu";
+    let title = Title {
+        id: "tag-library",
+        words: "Tag Explorer",
+        focused: app.frame.library.inside,
+        pinned: true,
+        closes: false,
+        moves: false,
+        key: Bound::Own("Cmd+L"),
+    };
+    match title.show(ui, width) {
+        Some(PaneHit::Pin) => app.frame.library.fold(),
+        Some(PaneHit::Menu) => menu::open_below(ui, MENU, false),
+        _ => {}
+    }
+    if let Some(_list) = menu::popup(ui, MENU) {
+        let docked = matches!(app.frame.library.mode(), LibraryMode::Docked(_));
+        let off = if app.frame.panel.locked {
+            Some("The panels are locked: unlock them in View, Layout first")
+        } else if !docked {
+            Some("It is open over the page: a wider window docks it")
+        } else {
+            app.frame.library.width.is_none().then_some("It has its usual width")
+        };
+        if MenuRow::new("tag-library-width", "Usual width").does("Makes the pane 280 wide again").off(off).show(ui) {
+            app.frame.library.width = None;
+        }
+        if MenuRow::new("tag-library-hide", "Hide").does("Slides the pane away to the window's edge").show(ui) {
+            app.frame.library.fold();
+        }
+    }
+}
+
 impl Studio {
     /// The sidebar in `r`: its strip when it is that narrow, else its body.
-    pub(super) fn sidebar(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+    pub(super) fn sidebar(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
         if r.size[0] <= LibraryState::STRIP + 0.5 {
             self.sidebar_strip(ui, app, r);
         } else {
-            self.sidebar_body(ui, app, gpu, r, actions);
+            self.sidebar_body(ui, app, r, actions);
         }
     }
 
@@ -105,26 +149,30 @@ impl Studio {
         });
     }
 
-    /// The body: the head (the name, the scope, Fold), then the scope's list.
-    fn sidebar_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+    /// The body: the pane's title, then what stands over the scope's list
+    /// and the list, or the art bible's; at the foot the way between the
+    /// two, where there is an art bible.
+    fn sidebar_body(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
         let _t = crate::perf::span("ui.library");
-        let level = app.session.is_open();
         // A pinned pane normally stays behind the other panes even on
         // focus. The narrow overlay must come above the page for clicks.
-        let mut window = pinned(ui.window(BODY), r, WindowFlags::empty());
+        // Every part spans the pane, so it has no inset of its own.
+        let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let mut window = pinned(ui.window(BODY), r, still);
         if app.frame.library.overlay {
-            window = window.flags(PANE - WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
+            window = window.flags((PANE | still) - WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
         }
         let window = window.focused(app.frame.library.focus);
         window.build(|| {
             app.frame.library.inside = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
             let _face = theme::panel_face(ui);
+            let _popups = theme::popup_padding(ui);
             use super::super::interact::{self, Panel};
             interact::panel(ui, Panel::Library);
             let io = ui.io();
             if interact::find_asked(Panel::Library)
-                || app.frame.library.inside && ((io.key_ctrl() || io.key_super()) && ui.is_key_pressed(Key::F)
-                    || !io.want_text_input() && ui.is_key_pressed(Key::Tab))
+                || app.frame.library.inside && (io.key_ctrl() || io.key_super()) && ui.is_key_pressed(Key::F)
             {
                 app.frame.library.focus = true;
             }
@@ -134,32 +182,31 @@ impl Studio {
                 app.frame.library.inside = false;
             }
             let _dense = theme::density(ui, theme::Density::Compact);
-            use crate::ui::tags::grid;
-            let top = grid::head_top(ui);
-            grid::head_row(ui);
-            ui.align_text_to_frame_padding();
-            {
-                let _bold = ui.push_font(self.fonts.bold);
-                ui.text_colored(theme::TEXT, "Tags");
+            let [x, y] = ui.window_pos();
+            let [width, tall] = ui.window_size();
+            ui.set_cursor_screen_pos([x, y]);
+            pane_title(ui, app, width);
+            let end = ui.cursor_screen_pos()[1];
+            ui.set_cursor_screen_pos([x, end + space::ICON]);
+
+            let bible = super::super::reference::ready(app);
+            let foot = if bible { size::FOOT_TAB } else { 0.0 };
+            let changed = self.library.read_marks(app, ui.is_mouse_down(MouseButton::Left));
+            let room = y + tall - foot - ui.cursor_screen_pos()[1];
+            let shown = self.library.art_bible(ui, app, bible, room);
+            if !shown {
+                match app.library_scope() {
+                    LibraryScope::Scenario => self.map_tags_tool(ui, app, changed, foot),
+                    scope => {
+                        let only = scope == LibraryScope::Changed;
+                        super::super::library::draw(ui, app, &mut self.library, only, changed, foot, actions);
+                    }
+                }
             }
-            let fold = theme::control_h();
-            ui.same_line_with_pos((ui.cursor_pos()[0] + ui.content_region_avail()[0] - fold).max(0.0));
-            if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library", theme::Chevron::Left) {
-                app.frame.library.fold();
-            }
-            let x = ui.window_pos()[0];
-            let y = top + grid::HEAD_H;
-            theme::paint().add_line([x, y], [x + ui.window_size()[0], y], theme::LINE_STRONG).build();
-            ui.set_cursor_screen_pos([x + grid::EDGE, y + grid::GAP]);
-            let off = [(!level).then_some("Open a scenario first"), None];
-            let on = usize::from(app.library_scope() == LibraryScope::Everything);
-            if let Some(i) = controls::segmented_off(ui, &["This scenario", "Everything"], &off, "tag-library-scope", on) {
-                app.set_library_scope(if i == 0 { LibraryScope::Scenario } else { LibraryScope::Everything });
-            }
-            match app.library_scope() {
-                LibraryScope::Scenario => self.map_tags_tool(ui, app),
-                LibraryScope::Everything => {
-                    super::super::library::draw(ui, app, &mut self.library, "here", gpu, &mut self.map_list, actions);
+            if bible {
+                ui.set_cursor_screen_pos([x, y + tall - foot]);
+                if let Some(n) = tabs::foot_tabs(ui, "tag-library-pane", &["Tag Explorer", "Art Bible"], usize::from(shown), width) {
+                    self.library.show_bible(n == 1);
                 }
             }
             // The window must end on an item, not on a cursor set past its
@@ -171,7 +218,7 @@ impl Studio {
     /// The overlay of a narrow window: the body over the page's left edge,
     /// a scrim over the rest of the page and a hairline at its right edge. A
     /// click on the page or Escape folds it.
-    pub(super) fn sidebar_overlay(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, places: &Places, actions: &mut Vec<Action>) {
+    pub(super) fn sidebar_overlay(&mut self, ui: &Ui, app: &mut App, places: &Places, actions: &mut Vec<Action>) {
         let Some(over) = places.overlay else { return };
         let page = places.page;
         let edge = over.pos[0] + over.size[0];
@@ -182,7 +229,7 @@ impl Studio {
         if edge < px + pw {
             ui.get_foreground_draw_list().add_rect([edge, py], [px + pw, py + ph], theme::black(0.35)).filled(true).build();
         }
-        self.sidebar_body(ui, app, gpu, over, actions);
+        self.sidebar_body(ui, app, over, actions);
         ui.get_foreground_draw_list().add_line([edge, py], [edge, py + ph], theme::RULE_STRONG).build();
         let [mx, my] = ui.io().mouse_pos();
         let outside = mx > edge && mx < px + pw && my >= py && my < py + ph;
@@ -201,7 +248,7 @@ impl Studio {
             return;
         }
         let gap = PANE_GAP;
-        let r = Rect::new(sidebar.pos[0] + sidebar.size[0] + gap * 0.5 - DIVIDER_W * 0.5, sidebar.pos[1], DIVIDER_W, sidebar.size[1]);
+        let r = Rect::new(sidebar.pos[0] + sidebar.size[0] + (gap - size::PANE_GAP) * 0.5, sidebar.pos[1], size::PANE_GAP, sidebar.size[1]);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
@@ -211,22 +258,18 @@ impl Studio {
         window.build(|| {
             let _popups = theme::popup_padding(ui);
             let _disabled = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
-            ui.invisible_button("##divider", r.size);
-            let hot = ui.is_item_hovered() || ui.is_item_active();
-            if hot && !locked {
-                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
-            }
-            if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
-                app.frame.library.width = None;
-            } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
-                app.frame.library.set_width(ui.io().mouse_pos()[0] - sidebar.pos[0]);
-            }
-            if !locked {
-                ui.set_item_tooltip("Drag to resize, double-click for 280");
-            }
-            if hot {
-                let x = r.pos[0] + r.size[0] * 0.5;
-                ui.get_window_draw_list().add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM).thickness(2.0).build();
+            let splitter = Splitter {
+                id: "divider",
+                upright: true,
+                length: r.size[1],
+                after: false,
+                usual: &[LibraryState::WIDTH],
+                ends: [LibraryState::MIN, LibraryState::MAX],
+            };
+            let mut width = app.frame.library.open_width();
+            if splitter.show(ui, &mut width) {
+                app.frame.library.set_width(width);
+                app.frame.library.width = app.frame.library.width.filter(|w| *w != LibraryState::WIDTH);
             }
         });
     }

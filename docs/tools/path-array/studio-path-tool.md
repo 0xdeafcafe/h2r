@@ -54,12 +54,12 @@ A placed path is a set of entries in the scenario's own placement blocks (scener
 
 | Rule | Code |
 |---|---|
-| Placing, changing or removing a path is one `Command`: the old entries leave from the last index down, then the new ones are added whole. Undo and Redo are the scenario's | `App::path_write` |
+| Placing, changing or removing a path is one `Command`: the old entries leave from the last index down, then the new ones are added whole. Undo and Redo are the scenario's | `DeskMut::path_write` |
 | A path knows its entries by their placement identity, so other edits may move their indices. Its recipe goes with Undo and Redo: the newest revision with a piece still in the level is the one shown | `PathTool::placed`, `Revision` |
-| A piece moved by hand stays moved until the path is written again, which puts it back on the curve. One deleted by hand counts as `missing` until then | `App::paths_placed` |
-| A piece takes its model's length along X to start with, and sits with its model's middle on the curve | `App::path_piece` |
-| A block with a rotation takes yaw, pitch and roll; one with a facing takes yaw alone. A block with no scale field ignores the scale, and the panel says so | `App::path_entries` |
-| Each scenery piece gets an object id of its own | `App::path_entries` |
+| A piece moved by hand stays moved until the path is written again, which puts it back on the curve. One deleted by hand counts as `missing` until then | `Desk::paths_placed` |
+| A piece takes its model's length along X to start with, and sits with its model's middle on the curve | `Desk::path_piece` |
+| A block with a rotation takes yaw, pitch and roll; one with a facing takes yaw alone. A block with no scale field ignores the scale, and the panel says so | `Desk::path_entries` |
+| Each scenery piece gets an object id of its own | `Desk::path_entries` |
 | **Keep pieces only** (`path.bake`) forgets the recipe. The scenario does not change, so it is no undo step. A recipe the map's file holds is there until a save, so the map counts as unsaved and Save writes the file without it | `App::path_bake`, `App::paths_unsaved` |
 
 ### Where the recipes are kept
@@ -131,7 +131,7 @@ Not built. A Forge variant is a `forge_doc::ForgeDoc`: its own edit log, with it
 | `PathRecipe::curve()` | the curve alone, for the viewport's handles, the arc length and the point readout |
 | `Placement` | `position`, `forward`, `up`, `piece`, `scale`, `stretch`, `distance` (arc distance of the centre) |
 
-`App::path_preview` calls `place` on each recipe change, for the boxes and the budget, and `App::path_write` for the entries.
+`DeskMut::path_preview` calls `place` on each recipe change, for the boxes and the budget, and `DeskMut::path_write` for the entries.
 
 ## Rules and limits
 

@@ -178,11 +178,6 @@ impl Cursor {
     }
 }
 
-pub(super) fn ring(ui: &Ui, [x, y]: [f32; 2], right: f32, bottom: f32) {
-    ui.get_window_draw_list().add_rect([x + 0.5, y + 0.5], [right - 0.5, bottom - 0.5], theme::ACCENT)
-        .rounding(theme::ROW_R).thickness(1.0).build();
-}
-
 impl super::PanelState {
     #[cfg(test)]
     pub(crate) fn cursor_on(&self, address: u32) -> bool {
@@ -230,40 +225,7 @@ impl super::PanelState {
         if key == Some("play") && !self.cursor.by_keys {
             key = None;
         }
-        // The Summary card and the rows take turns with Tab. Inside the
-        // card it is the card's; off the card's last item it edits the
-        // form's first row; with no row outlined and none in edit it enters
-        // the card first. While the card holds it, the rows get no key.
-        let tabbed = matches!(key, Some("next" | "previous"));
-        self.summary.takes = false;
-        match (key, self.summary.focus) {
-            (_, Some(i)) if tabbed && i < self.summary.last => {
-                self.summary.takes = true;
-                key = None;
-            }
-            (Some("next"), Some(_)) => {
-                self.summary.focus = None;
-                self.cursor.here = None;
-            }
-            (_, Some(_)) => {
-                self.summary.takes = tabbed;
-                key = None;
-            }
-            (Some("next" | "previous"), None)
-                if !self.cursor.by_keys && !self.cursor.editing && !self.summary.out =>
-            {
-                self.summary.takes = true;
-                key = None;
-            }
-            _ => {}
-        }
         self.cursor.begin(tag, key);
-        // ⇧Tab off the rows' first field hands the keys back to the card.
-        if key == Some("previous") && !self.cursor.moved && !self.summary.out {
-            self.summary.enter_end = true;
-            self.cursor.by_keys = false;
-            self.cursor.marked = false;
-        }
         if matches!(key, Some("next" | "previous")) {
             // SAFETY: the focused control belongs to this UI thread.
             let active = unsafe { dear_imgui_rs::sys::igGetActiveID() };
@@ -322,21 +284,11 @@ impl Cx<'_, '_> {
                             self.open_picker(r, picker::What::Reference);
                         }
                     }
-                    Kind::Flags { .. } => {
-                        self.st.flag_open.insert((self.tag, r.address), true);
-                        self.st.cursor.edit_by_keys();
-                    }
+                    Kind::Flags { .. } => self.st.cursor.edit_by_keys(),
+                    // Its combo opens itself; one with no names, its number.
                     Kind::Enum { values, .. } => {
-                        let count = values.iter().filter(|v| super::row::is_name(v)).count();
-                        if count == 0 {
+                        if !values.iter().any(|v| super::row::is_name(v)) && self.st.cursor.key == Some("edit") {
                             self.open_picker(r, picker::What::Number);
-                        } else if count > 4 {
-                            // Activate the very combo the pointer opens, in this row's ID scope.
-                            let id = self.ui.get_id("##enum-dropdown").raw();
-                            // SAFETY: this is the current UI thread and a live ImGui context.
-                            unsafe { dear_imgui_rs::sys::igActivateItemByID(id) };
-                        } else {
-                            self.st.cursor.edit_by_keys();
                         }
                     }
                     _ if super::colour::form(r.field).is_some() => {}

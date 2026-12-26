@@ -625,7 +625,7 @@ impl Studio {
                 app.frame.dock_seen.push((Panel::of_drawer(drawer), Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
             }
             if beside {
-                self.sidebar(ui, app, gpu, places.sidebar, actions);
+                self.sidebar(ui, app, places.sidebar, actions);
                 self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
             }
         }
@@ -652,7 +652,7 @@ impl Studio {
             }
         }
         app.frame.body_drawn = Some(shown.id());
-        self.sidebar_overlay(ui, app, gpu, &places, actions);
+        self.sidebar_overlay(ui, app, &places, actions);
         // Where the library was drawn, for View > Panels and the agent API:
         // over the page when it is open there, else its strip or body beside
         // the page, and nowhere on a page it was not asked on.
@@ -925,7 +925,8 @@ impl Studio {
             let [x, y] = r.pos;
             ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE_STRONG).build();
             ui.set_cursor_screen_pos(r.pos);
-            click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
+            let help = self.tags.data_active.then_some(self.tags.panel.help_line.as_str()).filter(|h| !h.is_empty());
+            click = super::tags::status::bar(ui, app, &l.address, r.size[0], help);
             // The bar places its parts with set_cursor_screen_pos; an
             // item after the last one closes the window cleanly (ImGui's
             // "SetCursorPos extends the window" check aborts otherwise).

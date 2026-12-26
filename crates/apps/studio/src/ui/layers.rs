@@ -143,7 +143,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 .switch(app.blockout.show_gauges)
                 .row(),
         );
-        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan_draft_of(m)).is_some() {
+        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan.draft_of(m)).is_some() {
             settings.push(
                 MenuItem::new(Setting::Plan, "blockout-plan", icon::MAP_PLUS, "Plan", "The plan's regions, paths and points over the level")
                     .switch(app.plan.show)

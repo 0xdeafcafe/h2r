@@ -3,7 +3,7 @@
 //! the pieces the one in hand repeats, how they are spaced and turned, the
 //! picked point, and Place. The state and the writes are `app::path_tool`,
 //! the picture's points and curves `viewport::path_tool`. A bar's drag is
-//! written when it is let go ([`App::path_settle`]), so it is one undo step.
+//! written when it is let go (`DeskMut::path_settle`), so it is one undo step.
 
 use dear_imgui_rs::Ui;
 use path_array::{Align, Spacing};
@@ -61,7 +61,7 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
             place(ui, app);
             // A bar let go, or a number typed and left.
             if !ui.is_any_item_active() {
-                app.path_settle();
+                app.desk_mut().path_settle();
             }
         });
 }
@@ -106,7 +106,7 @@ fn paths(ui: &Ui, app: &mut App) {
         }
     });
     if let Some(id) = pick
-        && let Err(why) = app.path_select(Some(&id))
+        && let Err(why) = app.desk_mut().path_select(Some(&id))
     {
         app.error(why);
     }
@@ -128,7 +128,7 @@ fn pieces(ui: &Ui, app: &mut App) {
         let look = ValueBar { label: "Length", lo: 0.1, hi: 20.0, decimals: 2, unit: "wu" };
         let room = (ui.content_region_avail()[0] - theme::control_h() - ui.clone_style().item_spacing()[0]).max(60.0);
         if bar(ui, &format!("path-length-{i}"), &mut app.path_tool.doc.recipe.pieces[i].length, room, look) {
-            app.path_touch();
+            app.path_tool.touch();
         }
         ui.set_item_tooltip("How much of the path one piece takes: its model's length to start with");
         ui.same_line();
@@ -140,7 +140,7 @@ fn pieces(ui: &Ui, app: &mut App) {
     if let Some(i) = gone {
         app.path_tool.doc.pieces.remove(i);
         app.path_tool.doc.recipe.pieces.remove(i);
-        app.path_touch();
+        app.path_tool.touch();
     }
     let n = app.path_tool.doc.pieces.len();
     if controls::picker(ui, if n == 0 { "Pick a piece" } else { "Add another" }, "path-piece-add") {
@@ -201,9 +201,9 @@ fn spacing(ui: &Ui, app: &mut App) {
         ui.set_item_tooltip("Spread the pieces by up to 5% so the last one ends where the path does");
     }
     if joined {
-        app.path_set_closed(closed);
+        app.path_tool.set_closed(closed);
     } else if changed {
-        app.path_touch();
+        app.path_tool.touch();
     }
 }
 
@@ -230,7 +230,7 @@ fn turn(ui: &Ui, app: &mut App) {
     changed |= bar(ui, "path-bank", &mut recipe.bank, ui.content_region_avail()[0], look);
     ui.set_item_tooltip("Roll every piece about the curve");
     if changed {
-        app.path_touch();
+        app.path_tool.touch();
     }
 }
 
@@ -269,9 +269,9 @@ fn point(ui: &Ui, app: &mut App) {
     }
     let gone = controls::ghost(ui, "Remove point", "path-point-remove");
     if changed {
-        app.path_touch();
+        app.path_tool.touch();
     }
-    if gone && let Err(why) = app.path_remove_point() {
+    if gone && let Err(why) = app.path_tool.remove_point() {
         app.error(why);
     }
 }
@@ -305,7 +305,7 @@ fn place(ui: &Ui, app: &mut App) {
             controls::note(ui, why, Some(theme::WARN));
         }
         if controls::primary_action_off(ui, "Place path", "path-place", off.as_deref())
-            && let Err(why) = app.path_place()
+            && let Err(why) = app.desk_mut().path_place()
         {
             app.error(why);
         }
@@ -320,11 +320,11 @@ fn place(ui: &Ui, app: &mut App) {
     let new = controls::ghost(ui, "New path", "path-new");
     ui.set_item_tooltip("Start another path with the same pieces");
     let done = if remove {
-        app.path_remove(&id).map(drop)
+        app.desk_mut().path_remove(&id).map(drop)
     } else if keep {
         app.path_bake(&id).map(drop)
     } else if new {
-        app.path_select(None)
+        app.desk_mut().path_select(None)
     } else {
         return;
     };
@@ -408,8 +408,8 @@ pub(crate) fn pieces_dialog(ui: &Ui, app: &mut App) {
     });
     app.path_tool.query = query;
     if let (Some(slot), Some((block, palette))) = (slot, picked) {
-        match app.path_pick_piece(slot, block, palette) {
-            Ok(()) => app.path_settle(),
+        match app.desk_mut().path_pick_piece(slot, block, palette) {
+            Ok(()) => app.desk_mut().path_settle(),
             Err(why) => app.error(why),
         }
     }

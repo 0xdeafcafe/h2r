@@ -346,7 +346,7 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario` or `all`), the drawer, the World's
+(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario`, `all` or `changed`), the drawer, the World's
 tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
 With no level open, `level_tab` is null.
 
@@ -366,7 +366,7 @@ shows, folds, sizes or scopes the tag library sidebar, opens or closes the drawe
 
 | Field | Values |
 |---|---|
-| `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open) or `all`. `home` is refused: the tag library is the sidebar |
+| `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open), `all` or `changed` (the tags edited here or supplied by a package). `home` is refused: the tag library is the sidebar |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
 | `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer under the current page. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
 
@@ -379,13 +379,13 @@ applied whether or not the list is shown:
 
 | Field | Meaning |
 |---|---|
-| `types` | The type chips on, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
+| `types` | The classes on in the filter's menu, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
 | `text` | Path words or type names. `h1` or `h3` opens converted results in the panel. Use `tag.search` for those results |
 | `view` | `type`, `path`, `related` or `similar`. The last two share a focus tag |
 | `anchor` | Tag ID or name in the open map. `null` lets the panel follow the next active tag. An unknown tag or view leaves the filters unchanged |
 | `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
-The same `tags` object sets the tag library's Map filter and View by
+The same `tags` object sets how the tag library arranges and narrows its tags
 ([frame.md](../frame.md#content)), the state its controls use:
 
 | Field | Meaning |
@@ -452,7 +452,7 @@ Both are `api/layout.rs`.
 | `drawer_height` | The drawer's pinned height, points; null for the default share |
 | `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
-| `library` | `{open, width, scope, overlay}` gives visibility, expanded width in points, `scenario` or `all`, and whether the sidebar covers the page |
+| `library` | `{open, width, scope, overlay}` gives visibility, expanded width in points, `scenario`, `all` or `changed`, and whether the sidebar covers the page |
 | `regions` | `[{id: "library", "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 

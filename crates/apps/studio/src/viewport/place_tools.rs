@@ -9,8 +9,8 @@
 use dear_imgui_rs::{MouseButton, Ui};
 use scenario_edit::geometry::{self, Camera, Vec3};
 
+use super::desk::{Desk, DeskMut};
 use super::{Pointer, Press, launch, scatter::Region};
-use crate::app::App;
 use crate::app::place_tools::{AreaKind, Handle};
 use crate::ui::controls;
 
@@ -77,52 +77,52 @@ fn on_vertical(pointer: &Pointer, at: Vec3) -> f32 {
 /// The pointer while Scatter is armed or the launcher's arc is shown.
 /// Answers whether the tools took it (the ordinary tools then skip this
 /// frame).
-pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
     let down = ui.is_mouse_down(MouseButton::Left);
-    let hit = || app.session.surface_hit_visible(&pointer.ray, &app.layers);
+    let hit = || desk.session.surface_hit_visible(&pointer.ray, desk.layers);
 
     // The launcher: pick a target, or drag a handle.
-    let launcher = app.place_tools.launcher;
+    let launcher = desk.place_tools.launcher;
     if launcher.picking && press.cancel {
-        app.place_tools.launcher.picking = false;
+        desk.place_tools.launcher.picking = false;
         return true;
     }
     if launcher.picking && press.pressed && inside {
         if let Some(at) = hit() {
-            app.place_tools.launcher.of = app.session.selected();
-            app.place_tools.launcher.target = Some(at);
-            app.place_tools.launcher.picking = false;
+            desk.place_tools.launcher.of = desk.session.selected();
+            desk.place_tools.launcher.target = Some(at);
+            desk.place_tools.launcher.picking = false;
         }
         return true;
     }
     if let Some(handle) = launcher.dragging {
         if press.released || !down {
-            app.place_tools.launcher.dragging = None;
-        } else if let (Some(target), Some(t)) = (launcher.target, app.session.selected_transform()) {
+            desk.place_tools.launcher.dragging = None;
+        } else if let (Some(target), Some(t)) = (launcher.target, desk.session.selected_transform()) {
             match handle {
                 Handle::Landing => {
                     if let Some(at) = hit() {
-                        app.place_tools.launcher.target = Some(at);
+                        desk.place_tools.launcher.target = Some(at);
                     }
                 }
                 Handle::Apex => {
-                    let from = launch::launch_point(app.session.world().0, t.position);
+                    let from = launch::launch_point(desk.session.world().0, t.position);
                     let mid = geometry::scale(geometry::add(from, target), 0.5);
                     let z = on_vertical(pointer, mid);
                     let over = (z - from[2].max(target[2])).max(launch::MIN_APEX);
-                    app.place_tools.launcher.apex = Some(over);
+                    desk.place_tools.launcher.apex = Some(over);
                 }
             }
         }
         crate::perf::keep_drawing("launcher handle");
         return true;
     }
-    let shown = app.place_tools.shown_launcher(app.session.selected()).is_some();
+    let shown = desk.place_tools.shown_launcher(desk.session.selected()).is_some();
     if press.pressed && inside && shown
         && let Some(target) = launcher.target
-        && let Some(t) = app.session.selected_transform()
-        && let Ok(plan) = app.launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY)
+        && let Some(t) = desk.session.selected_transform()
+        && let Ok(plan) = desk.read().launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY)
     {
         let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
         let on = |p: Vec3| {
@@ -140,23 +140,23 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
             None
         };
         if handle.is_some() {
-            app.place_tools.launcher.dragging = handle;
+            desk.place_tools.launcher.dragging = handle;
             return true;
         }
     }
 
     // Scatter: drag a box or a circle on the level.
-    let tool = &app.place_tools.scatter;
+    let tool = &desk.place_tools.scatter;
     if !tool.armed || !matches!(tool.kind, AreaKind::Box | AreaKind::Circle) {
         return false;
     }
     let kind = tool.kind;
     if let Some(from) = tool.drawing {
         if let Some(to) = hit() {
-            app.place_tools.scatter.region = drawn_region(kind, from, to);
+            desk.place_tools.scatter.region = drawn_region(kind, from, to);
         }
         if press.released || !down {
-            app.place_tools.scatter.drawing = None;
+            desk.place_tools.scatter.drawing = None;
         }
         crate::perf::keep_drawing("scatter area");
         return true;
@@ -164,8 +164,8 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
     if press.pressed && inside
         && let Some(at) = hit()
     {
-        app.place_tools.scatter.drawing = Some(at);
-        app.place_tools.scatter.region = drawn_region(kind, at, at);
+        desk.place_tools.scatter.drawing = Some(at);
+        desk.place_tools.scatter.region = drawn_region(kind, at, at);
         return true;
     }
     false
@@ -185,12 +185,12 @@ fn apex_point(l: &launch::Launch) -> Vec3 {
 /// and a facing line for each point, the arc (red from where it hits the
 /// level) and a ring where it is blocked. The landing marker and the apex
 /// handle stay Studio's: the pointer drags them ([`overlay`]).
-pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    if app.place_tools.scatter.armed
-        && let Some(region) = app.place_tools.scatter.region.as_ref()
+pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if desk.place_tools.scatter.armed
+        && let Some(region) = desk.place_tools.scatter.region.as_ref()
     {
         marks.polyline(&region.outline(), true, ACCENT, 2.0);
-        if let Some(points) = app.scatter_preview_made() {
+        if let Some(points) = desk.place_tools.scatter.preview_made() {
             for p in &points.points {
                 marks.dot(p.at, 0.05, POINT);
                 let tip = geometry::add(p.at, geometry::scale(geometry::rotation(p.ypr)[0], 0.4));
@@ -198,10 +198,10 @@ pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
             }
         }
     }
-    let launcher = app.place_tools.launcher;
-    let shown = app.place_tools.shown_launcher(app.session.selected()).is_some();
-    if let (true, Some(target), Some(t)) = (shown, launcher.target, app.session.selected_transform())
-        && let Ok(plan) = app.launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY)
+    let launcher = desk.place_tools.launcher;
+    let shown = desk.place_tools.shown_launcher(desk.session.selected()).is_some();
+    if let (true, Some(target), Some(t)) = (shown, launcher.target, desk.session.selected_transform())
+        && let Ok(plan) = desk.launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY)
     {
         let red_from = plan.clearance.blocked.map_or(usize::MAX, |(i, _)| i);
         for (i, seg) in plan.path.windows(2).enumerate() {
@@ -215,21 +215,21 @@ pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
 
 /// The scatter's area and points, and the launcher's arc, over the
 /// picture `camera` drew.
-pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
+pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
     let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size };
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
     let mut chips: Vec<String> = Vec::new();
 
-    if app.place_tools.scatter.armed
-        && let Some(region) = app.place_tools.scatter.region.clone()
+    if desk.place_tools.scatter.armed
+        && let Some(region) = desk.place_tools.scatter.region.clone()
     {
         let outline: Vec<[f32; 2]> = region.outline().into_iter().filter_map(|p| s.at(p)).collect();
         for w in (0..outline.len()).filter(|_| !by_game) {
             let (a, b) = (outline[w], outline[(w + 1) % outline.len()]);
             list.add_line(a, b, ACCENT).thickness(2.0).build();
         }
-        let (count, short) = match app.scatter_preview() {
+        let (count, short) = match desk.scatter_preview() {
             Some(points) => {
                 for p in points.points.iter().filter(|_| !by_game) {
                     if let Some(c) = s.at(p.at) {
@@ -246,10 +246,10 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
         chips.push(short.unwrap_or_else(|| format!("Scatter: {count} points")));
     }
 
-    let launcher = app.place_tools.launcher;
-    let shown = app.place_tools.shown_launcher(app.session.selected()).is_some();
-    if let (true, Some(target), Some(t)) = (shown, launcher.target, app.session.selected_transform()) {
-        match app.launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY) {
+    let launcher = desk.place_tools.launcher;
+    let shown = desk.place_tools.shown_launcher(desk.session.selected()).is_some();
+    if let (true, Some(target), Some(t)) = (shown, launcher.target, desk.session.selected_transform()) {
+        match desk.read().launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY) {
             Ok(plan) => {
                 let red_from = plan.clearance.blocked.map_or(usize::MAX, |(i, _)| i);
                 for (i, seg) in plan.path.windows(2).enumerate().filter(|_| !by_game) {
