@@ -219,7 +219,7 @@ impl Timeline {
                 .and_then(|()| l.speaker.as_deref().map_or(Ok(()), |s| self.known(s))),
             What::Sound(s) => match &s.source {
                 SoundSource::Mix { mix } => filled("mix", mix),
-                SoundSource::Tag { sound } => filled("sound", sound),
+                SoundSource::Tag { sound, .. } => filled("sound", sound),
             },
             What::Light(l) => spot(&l.spot),
             What::Effect(e) => filled("effect", &e.effect).and_then(|()| spot(&e.spot)),
