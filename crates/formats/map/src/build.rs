@@ -257,7 +257,7 @@ impl Block {
             .map(Block::max_align)
             .fold(self.align, u32::max)
     }
-    fn visit<'a>(&'a self, f: &mut impl FnMut(&'a FixupKind)) {
+    pub(crate) fn visit<'a>(&'a self, f: &mut impl FnMut(&'a FixupKind)) {
         for fixup in &self.fixups {
             f(&fixup.kind);
             if let Some(child) = fixup.kind.child() {
@@ -582,7 +582,7 @@ impl TagSet {
             index_word_14: 0,
             raw: Vec::new(),
             bsps: Vec::new(),
-            salt_base: 0xe174,
+            salt_base: NEW_SALT,
             pinned: None,
             header_template: None,
             low_detail: None,
@@ -614,12 +614,7 @@ impl TagSet {
     }
     /// Add a tag in the next slot and return its datum.
     pub fn add_tag(&mut self, group: FourCC, name: &str, payload: TagPayload) -> Result<TagId> {
-        let slot = self.slots.len();
-        if slot >= 0xffff {
-            return Err(Error::Limit);
-        }
-        let salt = self.salt_base.wrapping_add(slot as u16);
-        let id = TagId(u32::from(salt) << 16 | slot as u32);
+        let id = salted(self.salt_base, self.slots.len())?;
         self.slots.push(Slot {
             name: Some(name.to_owned()),
             tag: Some(TagEntry { id, group, payload }),
@@ -1005,7 +1000,7 @@ impl TagSet {
             index_word_14: index_word(0x14),
             raw: Vec::new(),
             bsps: Vec::new(),
-            salt_base: 0xe174,
+            salt_base: NEW_SALT,
             reuse_free_space: true,
             reverse_built: false,
             largest_built_first: false,
@@ -1079,6 +1074,44 @@ pub fn string_id(index: usize, value: &str) -> Result<u32> {
     let len = u8::try_from(value.len()).map_err(|_| Error::Invalid("string ID over 255 bytes"))?;
     Ok(u32::from(len) << 24 | index as u32)
 }
+/// Base for new datum salts ([`TagSet::salt_base`]).
+const NEW_SALT: u16 = 0xe174;
+
+/// The id a tag added in index slot `slot` gets, whether a rebuild adds it
+/// ([`TagSet::add_tag`]) or an edit does (`MapEditor::add_tag`).
+pub fn new_tag_id(slot: usize) -> Result<TagId> {
+    salted(NEW_SALT, slot)
+}
+
+fn salted(base: u16, slot: usize) -> Result<TagId> {
+    if slot >= 0xffff {
+        return Err(Error::Limit);
+    }
+    let salt = base.wrapping_add(slot as u16);
+    Ok(TagId(u32::from(salt) << 16 | slot as u32))
+}
+
+/// `block` and its children as they lie from `base`, and where in them the
+/// block itself starts (past its phase). For a tag added to a map by an edit:
+/// it names its tags (`groups`), its string IDs (`strings`, by index) and no
+/// raw data of its own.
+pub(crate) fn lay_out(
+    block: &Block,
+    base: u32,
+    groups: HashMap<TagId, FourCC>,
+    strings: HashMap<String, usize>,
+) -> Result<(Vec<u8>, u32)> {
+    let mut region = Region::new(base, Vec::new());
+    let at = region.emit(block, &Resolve { groups, strings, raw: &[], bsps: Vec::new() })?;
+    if !region.deferred.is_empty() {
+        return Err(Error::Invalid("a new tag points into another tag's bytes"));
+    }
+    if region.bytes.is_empty() {
+        return Err(Error::Invalid("a new tag has no bytes"));
+    }
+    Ok((region.bytes, at - base))
+}
+
 /// The first index of each string in a [`TagSet`]'s table, kept between
 /// [`TagSet::intern`] calls (built afresh each call, a level's tens of
 /// thousands of strings made every call a pass over the table). It follows

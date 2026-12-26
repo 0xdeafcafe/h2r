@@ -1,7 +1,7 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
 Status: Partly built. Built: what reaches a spot (`lighting.at`), new lights (`light.new`). Design: lit and not lit, partial bakes.
-Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`). Tests: beside each.
+Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights). Tests: beside each.
 Switch: none.
 
 The core under the [Lighting tool](lighting-editor.md): it says which lights
@@ -92,9 +92,18 @@ tag to come (`Scenario::expect_tag`):
 | a look edit | changes the source, when a drag ends. It is not an undo step |
 | Save | writes the row in the level as any other |
 | Undo of the new light | takes the row away. The tag stays in the package |
-| Studio's play copy | is made without it, and the log says so |
+| Studio's play copy | has it: the tag is built into the copy, as the tool holds it |
+| an edit of it while the game runs | waits for a reload, in the pending edits. The game reads a placed light's tag as the level loads |
 | a game that loads the level from the package | has it |
 | Export map | is refused, naming the tag |
+
+A play copy builds only the tags its placed lights need: each light tag, and
+what it names that a package adds and the map lacks (its beam). They come
+from the package's sources through the package build's own code
+(`workspace::new_tags`), and the writer of the copy adds them to the map
+(`MapEditor::add_tag`, [map-format.md](../../formats/map/map-format.md),
+"Adding a tag"). A light that names a tag nobody has is left out of the copy
+with its row, and a notice says which and why.
 
 Lengths are metres, angles degrees and flicker hertz. A world unit is 3.048 m.
 
@@ -142,7 +151,8 @@ Those clusters' pages are baked again and carried into the BSP's bundle.
 
 ## Limits
 
-- No game has drawn a light made this way. That a placed light draws its
+- No game has drawn a light made this way, and none has loaded a play copy
+  with a tag added (Test: the copy reads back, offline). That a placed light draws its
   beam is S: the game's own beams are on lights of objects.
 - An orthogonal light has one retail example and a pyramid none, so how the
   game draws a placed pyramid is not known.

@@ -1183,6 +1183,7 @@ impl Play {
             }
             (app.data_root(), dir, preview.stem, false)
         } else {
+            app.sync_play_tags();
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
             let map_dir = opening_dir.map_or_else(|| launch::scratch().join("maps"), PathBuf::from);
@@ -1372,7 +1373,7 @@ impl Play {
                 // (docs/apps/studio/design-standards.md, "Editor words").
                 app.log_debug(format!("{line} (log: {})", log.display()));
                 if document {
-                    app.say_left_out_of_play();
+                    app.play_copy_made();
                 }
                 Ok(())
             }
