@@ -2,8 +2,8 @@
 //! and what its text is set in. The colours are the theme's
 //! (`crate::theme`), under the names the components use.
 //!
-//! Sizes are Visual Studio 2012's and Blend 4's, measured from their
-//! windows, in points.
+//! Sizes stand on 4 points, and the only 2 is between two rows of a form
+//! (docs/apps/studio/component-kit.md, "Sizes").
 
 pub(crate) use crate::theme::{
     ACCENT, ACCENT_BRIGHT as LINK, CANVAS as DOCUMENT, CARD_HEAD as BAND, CHROME as WINDOW, CONTROL_BORDER as FIELD_LINE,
@@ -13,12 +13,14 @@ pub(crate) use crate::theme::{
 };
 
 /// A field's label, a pane's title at rest: between [`TEXT`] and [`DIM`].
-pub(crate) const LABEL: [f32; 4] = grey(0xd8);
+pub(crate) const LABEL: [f32; 4] = grey(0xd0);
 /// The selected row of a pane that has not got the keyboard.
 pub(crate) const SELECTED_IDLE: [f32; 4] = LINE;
 /// The dots of a pane's grip, and on a focused pane's title.
 pub(crate) const GRIP: [f32; 4] = [0.275, 0.275, 0.29, 1.0];
 pub(crate) const GRIP_FOCUSED: [f32; 4] = [0.35, 0.66, 0.87, 1.0];
+/// Between two groups of tools.
+pub(crate) const TOOL_LINE: [f32; 4] = GRIP;
 /// A tool under the pointer on the accent: a tab's pin and cross.
 pub(crate) const ON_ACCENT_HOVER: [f32; 4] = [0.32, 0.69, 0.94, 1.0];
 /// A selected card, under its picture.
@@ -26,7 +28,7 @@ pub(crate) const SELECTED_CARD: [f32; 4] = [0.122, 0.231, 0.341, 1.0];
 /// The ground of a list inside a form.
 pub(crate) const LIST: [f32; 4] = [0.169, 0.169, 0.184, 1.0];
 /// How far a number with known ends goes, behind its digits.
-pub(crate) const VALUE: [f32; 4] = [0.03, 0.36, 0.58, 1.0];
+pub(crate) const VALUE: [f32; 4] = [0.122, 0.29, 0.42, 1.0];
 /// The entries picked in a list.
 pub(crate) const PICKED: [f32; 4] = [0.145, 0.322, 0.502, 1.0];
 /// A value set for one level alone.
@@ -37,6 +39,18 @@ pub(crate) const BAND_EDGE: [f32; 4] = [0.29, 0.29, 0.31, 1.0];
 pub(crate) const TRACK_SUB: [f32; 4] = [0.125, 0.125, 0.133, 1.0];
 /// A keyframe.
 pub(crate) const KEYFRAME: [f32; 4] = [0.91, 0.757, 0.353, 1.0];
+
+/// The status bar while the game has the controls, and with nothing open.
+pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];
+pub(crate) const NOTHING_OPEN: [f32; 4] = [0.431, 0.14, 0.46, 1.0];
+/// Play while the game runs.
+pub(crate) const PLAY_ON: [f32; 4] = [0.353, 0.204, 0.063, 1.0];
+/// Under the pointer, and pressed, on a bar of any colour.
+pub(crate) const OVER_ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
+pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
+/// The window's top rows, from the title's top edge to the toolbar's foot:
+/// one gradient, with a step at each row's edge.
+pub(crate) const TOP: [[f32; 4]; 4] = [[0.216, 0.216, 0.231, 1.0], [0.196, 0.196, 0.212, 1.0], [0.184, 0.184, 0.2, 1.0], WINDOW];
 
 const fn grey(v: u8) -> [f32; 4] {
     let v = v as f32 / 255.0;
@@ -61,49 +75,57 @@ pub(crate) const GLASS_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 /// Sizes, in points.
 pub(crate) mod size {
     /// A tree's or a list's row, and a level of its indent.
-    pub(crate) const ROW: f32 = 18.0;
-    pub(crate) const INDENT: f32 = 15.0;
+    pub(crate) const ROW: f32 = 20.0;
+    pub(crate) const INDENT: f32 = 16.0;
     /// The room a row's arrow takes.
-    pub(crate) const ARROW: f32 = 19.0;
+    pub(crate) const ARROW: f32 = 20.0;
     pub(crate) const ICON: f32 = 16.0;
     /// A document tab, and the line under the strip.
-    pub(crate) const TAB: f32 = 20.0;
+    pub(crate) const TAB: f32 = 22.0;
     pub(crate) const TAB_LINE: f32 = 2.0;
     /// A pane: its title, its tools, its search box and the tabs at its foot.
-    pub(crate) const PANE_TITLE: f32 = 21.0;
-    pub(crate) const PANE_TOOLS: f32 = 26.0;
-    pub(crate) const SEARCH: f32 = 22.0;
-    pub(crate) const FOOT_TAB: f32 = 21.0;
+    pub(crate) const PANE_TITLE: f32 = 24.0;
+    pub(crate) const PANE_TOOLS: f32 = 28.0;
+    pub(crate) const SEARCH: f32 = 24.0;
+    pub(crate) const FOOT_TAB: f32 = 24.0;
     /// Between two panes.
-    pub(crate) const PANE_GAP: f32 = 6.0;
-    /// A property's row, its box, its label and the marker at its right.
-    pub(crate) const PROPERTY: f32 = 23.0;
-    pub(crate) const FIELD: f32 = 18.0;
-    pub(crate) const LABEL_W: f32 = 92.0;
-    pub(crate) const MARKER: f32 = 7.0;
-    /// A category band, and a tag block's header.
-    pub(crate) const BAND: f32 = 20.0;
-    pub(crate) const BLOCK: f32 = 22.0;
+    pub(crate) const PANE_GAP: f32 = 4.0;
+    /// How wide a pane starts at the left and at the right, and what a drag
+    /// keeps each between.
+    pub(crate) const LEFT: (f32, [f32; 2]) = (240.0, [200.0, 480.0]);
+    pub(crate) const RIGHT: (f32, [f32; 2]) = (304.0, [240.0, 560.0]);
+    /// A property's row, its box, its label (the space before the box
+    /// comes after it) and the marker at its right.
+    pub(crate) const PROPERTY: f32 = 22.0;
+    pub(crate) const FIELD: f32 = 20.0;
+    pub(crate) const LABEL_W: f32 = 100.0;
+    pub(crate) const MARKER: f32 = 8.0;
+    /// A section's bar and a table's head, and a tag block's header.
+    pub(crate) const BAND: f32 = 24.0;
+    pub(crate) const BLOCK: f32 = 24.0;
     /// A flag's row.
-    pub(crate) const FLAG: f32 = 18.0;
-    /// A tag form: its row, its label column and its one value column.
-    pub(crate) const FORM_ROW: f32 = 20.0;
-    pub(crate) const FORM_LABEL_W: f32 = 180.0;
-    pub(crate) const FORM_W: f32 = 400.0;
+    pub(crate) const FLAG: f32 = 20.0;
+    /// A tag form: its row, how far down it the field starts, its label
+    /// column (less a rail for each level) and its one value column.
+    pub(crate) const FORM_ROW: f32 = 22.0;
+    pub(crate) const FORM_FIELD: f32 = (FORM_ROW - FIELD) * 0.5;
+    pub(crate) const FORM_LABEL_W: f32 = 208.0;
+    pub(crate) const FORM_W: f32 = 440.0;
     /// A form's section, and the room after its fields for what they were.
-    pub(crate) const SECTION_W: f32 = 724.0;
-    /// A button, a tool, a toolbar's combo.
+    pub(crate) const SECTION_W: f32 = 792.0;
+    /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
-    pub(crate) const TOOL: f32 = 22.0;
-    pub(crate) const COMBO: f32 = 22.0;
-    pub(crate) const TOOLBAR: f32 = 26.0;
-    pub(crate) const MENU_BAR: f32 = 22.0;
-    pub(crate) const MENU_ROW: f32 = 22.0;
+    pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];
+    pub(crate) const TOOL: f32 = 24.0;
+    pub(crate) const TITLE: f32 = 28.0;
+    pub(crate) const TOOLBAR: f32 = 28.0;
+    pub(crate) const MENU_BAR: f32 = 24.0;
+    pub(crate) const MENU_ROW: f32 = 24.0;
     /// The strip of tools beside the picture.
-    pub(crate) const STRIP: f32 = 30.0;
-    pub(crate) const STATUS: f32 = 23.0;
+    pub(crate) const STRIP: f32 = 32.0;
+    pub(crate) const STATUS: f32 = 24.0;
     /// A checkbox's box.
-    pub(crate) const CHECK: f32 = 13.0;
+    pub(crate) const CHECK: f32 = 14.0;
     /// The timeline: its ruler, a track and a track with a waveform.
     pub(crate) const RULER: f32 = 20.0;
     pub(crate) const TRACK: f32 = 20.0;
@@ -115,9 +137,10 @@ pub(crate) mod space {
     /// Between an icon and its word.
     pub(crate) const ICON: f32 = 4.0;
     /// Inside a field.
-    pub(crate) const FIELD: f32 = 5.0;
+    pub(crate) const FIELD: f32 = 4.0;
     /// Beside a button's word, a tab's, a menu's.
-    pub(crate) const WORD: f32 = 9.0;
-    pub(crate) const TAB: f32 = 7.0;
-    pub(crate) const EDGE: f32 = 6.0;
+    pub(crate) const WORD: f32 = 8.0;
+    pub(crate) const TAB: f32 = 8.0;
+    /// Inside a pane and a card.
+    pub(crate) const EDGE: f32 = 8.0;
 }

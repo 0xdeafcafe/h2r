@@ -25,7 +25,7 @@ use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as k, size, space};
-use crate::ui::kit::touch::{scroll, text};
+use crate::ui::kit::touch::{mid, scroll, text};
 use crate::ui::kit::form;
 use crate::ui::{controls, interact};
 
@@ -129,19 +129,20 @@ pub fn trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<Crumb>
 
 /// The colour of each crumb: its level's rail in the form beside it.
 fn inks(doc: &TagDoc, tag: TagId, list: &[Crumb], own_first: bool) -> Vec<[f32; 4]> {
-    let mut depth = 0;
+    let mut rail = form::top_rail(0);
     list.iter()
         .map(|c| match &c.kind {
             CrumbKind::Tag | CrumbKind::Field => k::TEXT,
             CrumbKind::Section { name } => {
                 let order = doc.layout(tag).map(|l| super::outline::section_order(&l.fields, own_first)).unwrap_or_default();
-                form::top_rail(order.iter().position(|s| s == name).unwrap_or(0))
+                rail = form::top_rail(order.iter().position(|s| s == name).unwrap_or(0));
+                rail
             }
             CrumbKind::Block { .. } => {
-                depth += 1;
-                form::rail(depth)
+                rail = form::rail_in(Some(rail));
+                rail
             }
-            CrumbKind::Element { .. } => form::rail(depth),
+            CrumbKind::Element { .. } => rail,
         })
         .collect()
 }
@@ -176,10 +177,12 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f3
     reach(ui, app, st, id, reach_w);
     if right - words_w - x0 >= CRUMBS_LEAST {
         right -= words_w;
-        text(ui, &theme::paint(), right, y0, size::BUTTON, words_w, k::DIM, REACH_WORDS);
+        text(ui, &theme::paint(), right, y0, size::TOOL, words_w, k::DIM, REACH_WORDS);
     }
 
     let mut x = x0;
+    // The crumbs and the button are less tall than what is at the right.
+    let y0 = mid(y0, size::TOOL, size::BUTTON);
     if show_jump {
         ui.set_cursor_screen_pos([x, y0]);
         let jump = Button::new("tag-path-sections", "Jump to", "Finds a section or a field and goes to it").icon(Icon::Forward).key(super::keys::bound("jump"));
@@ -190,7 +193,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f3
         x += w + space::ICON;
     }
     if let Some(entry) = app.shown_tags().tag(id) {
-        icon::draw(ui, super::class::icon(entry.group), [x, y0 + ((size::BUTTON - size::ICON) * 0.5).floor()]);
+        icon::draw(ui, super::class::icon(entry.group), [x, mid(y0, size::BUTTON, size::ICON)]);
         x += size::ICON + space::ICON;
     }
     let (path, selected) = shown_path(app, st, id);
@@ -470,7 +473,7 @@ mod tests {
         assert_eq!(whole[0].kind, CrumbKind::Tag);
         assert_eq!(whole[1..], list[..]);
         let inks = inks(&app.tags, weap, &whole, false);
-        assert_eq!((inks[2], inks[3]), (form::rail(1), form::rail(1)));
+        assert_eq!((inks[2], inks[3]), (form::rail_in(Some(inks[1])), inks[2]));
         assert_ne!(inks[1], inks[2]);
         assert_eq!(trail(&app.tags, weap, "parts[1].item", false).len(), 1, "nothing picked: the tag alone");
         let _ = std::fs::remove_dir_all(&dir);

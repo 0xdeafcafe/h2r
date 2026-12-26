@@ -242,7 +242,7 @@ impl Line {
 
 /// The cosine and sine of an angle in degrees, from sums and products alone,
 /// so they are the same on every machine; exact at every quarter turn.
-pub(crate) fn turned(degrees: f64) -> (f64, f64) {
+pub fn turned(degrees: f64) -> (f64, f64) {
     let around = degrees.rem_euclid(360.0);
     let quarter = (around / 90.0).floor();
     let rest = around - quarter * 90.0;

@@ -47,6 +47,7 @@ workspace_library(
         "//crates/tools/building-kit:building-kit",
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/scenario-core:scenario-core",
+        "//crates/tools/structure-pack:structure-pack",
     ],
 )
 
@@ -69,5 +70,6 @@ workspace_test(
         "//crates/tools/building-kit:building-kit",
         "//crates/tools/editor-core:editor-core",
         "//crates/tools/scenario-core:scenario-core",
+        "//crates/tools/structure-pack:structure-pack",
     ],
 )
