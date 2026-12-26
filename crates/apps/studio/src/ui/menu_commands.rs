@@ -7,7 +7,7 @@ use super::{Studio, frame, hud, interact, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
-use crate::play::pair::Request;
+use crate::play::pair::{GameStart, Request};
 use crate::viewport::GizmoOp;
 
 impl Studio {
@@ -61,7 +61,7 @@ impl Studio {
             .then_some("The layout is locked: unlock it first"),
             About => None,
             NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio | Review | Chat | CheatSheet | Back | Forward => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | GameInBackground | GameOnPlay | GameNever | Review | Chat | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -76,6 +76,9 @@ impl Studio {
             SlideGround => app.tool_options.slide,
             PauseEditing => app.pairing.pause_while_editing,
             GameAudio => app.pairing.game_audio,
+            GameInBackground => app.pairing.game_start() == GameStart::Background,
+            GameOnPlay => app.pairing.game_start() == GameStart::Play,
+            GameNever => app.pairing.game_start() == GameStart::Never,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
             Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
@@ -126,6 +129,9 @@ impl Studio {
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             GameAudio => self.play.play.set_game_audio(app, !app.pairing.game_audio),
+            GameInBackground => app.pairing.set_game_start(GameStart::Background),
+            GameOnPlay => app.pairing.set_game_start(GameStart::Play),
+            GameNever => app.pairing.set_game_start(GameStart::Never),
             AimSelect => {
                 let aim = app.pairing.selection.enabled;
                 if let Err(why) = crate::play::Play::set_aim_select(app, !aim) {

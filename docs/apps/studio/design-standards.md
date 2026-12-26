@@ -118,47 +118,38 @@ narrow (260 pt)
 
 ### The Sheet row
 
-The tag form uses one grid across all sections
-(`ui/controls/sheet.rs`, `fields::Cx::label` and `Cx::tail`).
+The tag form uses one grid across all sections and at every depth
+(`ui/controls/sheet.rs`, `Cx::label` and `Cx::tail` in `fields/rows.rs`).
+Its parts are the kit's ([component-kit.md](component-kit.md), "Tag forms").
 
 ```text
-▾ Weapon                                    3 fields   1 changed  ⋯
-───────────────────────────────────────────────────────────────────
-  Spread                    [    1.00 °]                          ⋯
-  Mode                      [Auto   v]                            ⋯
-▌ Mass                      [   0.85 kg]        was 1.20     ↺    ⋯
+ v Weapon                                                      3 fields
+   Spread              [ 1                                ° ]
+   Mode                [ Auto                             v ]
+ | Mass                [ 0.85                               ]  was 1.20
 ```
 
 | Part | Rule |
 |---|---|
-| Change bar | A 2 pt bar in the 8 pt gutter. Amber marks Unsaved or an unknown choice, accent marks Edited. `tag.data` reports the same `mark` |
-| Label | A 220 pt column, 180 below 720 pt of form width. Nested indents come out of this column. Regular 13 in `DIM`, bright on changed and selected rows. A cut label appears in full on hover |
-| Help | A 1 pt accent outline marks the cursor row. Its description, storage, range and Disc and Saved values sit on one line beneath the toolbar ([Keys](tag-editing.md#keys)) |
-| Control | Starts 12 pt after the column. A number takes 96 pt, a name, text, colour or short run up to 280, a reference, switch grid, curve or data up to 560. Each row checks the space up to the 8 pt gap before reset. If its control needs more room, the label wraps and the control starts below it |
-| Choice | Use segments for up to four named options. Fit a longer list's dropdown to the longest name and current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
-| Well | Control radius (2 pt by default), `PANE` fill and a 1 pt `LINE` border |
-| Well state | Use `LINE_HOVER` on hover, selection or editing |
-| Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. Numbers align right in 12 pt Mono with the unit in `FAINT` inside the right edge. Other values use Regular 13 |
-| Note | Live and comparison notes use spare space before the actions. Refused input and reversed ranges appear below the control |
-| Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click anywhere on the row also opens the menu |
+| Rail | A bar down the left of each level, one colour a depth |
+| Change bar | 2 pt, in front of the name. Blue marks a changed value, gold one kept for this level alone, amber a choice nothing names. `tag.data` reports the same `mark` |
+| Name | A 180 pt column that nested rows spend their indent from, so fields stay put. Text 12, `DIM`. A cut name appears in full on hover |
+| Field | One column 400 pt wide, 18 high on rows 20 apart. With less than 96 pt beside its name it goes under it |
+| Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. The unit stands inside the right edge in words, and a known range fills behind the number |
+| After the field | What a changed value was (a press puts it back), else what a run's numbers are, with how a running game has the change before them |
+| Under the field | Refused input and reversed ranges |
+| Cursor | A 1 pt accent outline marks the row the keys are on. Its description, storage, range and Disc and Saved values stand in the status bar ([Keys](tag-editing.md#keys)) |
+| Row menu | A right-click anywhere on the row, ⌥Enter or the menu key |
 
-Each root struct starts with a 26 pt title row on the canvas, with a
-hairline underneath. A small fold chevron precedes the 13 pt SemiBold
-title. At the right sit the faint 12 pt field count, the changed count
-in `ACCENT_BRIGHT` and a quiet `⋯` menu for [section commands](editor-tags.md#the-form).
-
-The rows have an 8 pt inset on all sides of the run.
-Each 24 pt control has a 4 pt gap to the next row, a 28 pt pitch.
+Each root struct starts with a strip that holds its fold, its name in its
+rail's colour, the count of its fields and [its commands](editor-tags.md#the-form).
+The strip of the section in view stays at the top while its rows scroll.
 The foot opens unnamed, reserved and padding rows.
-
-The fold control adds “section” to the title in its accessible name.
-The **Weapon section** toggle is distinct from the **Weapon** type
-filter in the sidebar.
 
 ### The tag document grid
 
 Every part of a tag document stands on one grid (`ui/tags/grid.rs`, its
-constants public for a tab's own content to fit to): six docked bands,
+constants public for a tab's own content to fit to): five docked bands,
 one left edge, one row height, one gap scale, the Sheet row's label and
 value rules, and the aside's one width.
 
@@ -167,13 +158,11 @@ value rules, and the aside's one width.
 A│▣ sound_name  snd!  (● Package: Unsorted · Lockout only ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
  │  sound › weapons › … › sound_name ⎘                                                            │
 B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
-C│(the tab's tools: Find a field, filters)                                                       │ TOOLBAR_H 34
- │Description · storage · range · Disc · Saved                                                      │ HELP_H 20
-D│Sound › Flags                                                                                 ⎘│ PATH_BAR_H 28
-E├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
- │Outline      ⋯ │ │▌Label .....   │ [    1.00 °]  │ ↺  │ ⋯ │ │Preview ────────── ⟩│
- │▾ Sound     13 │ │▌Label .....   │ [Auto   v]  │      │ ⋯ │ │ well, Links        │
-F│Flags · 2 selected       ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
+C│▣ sound_name › Sound › Flags      Edits apply to [Only lockout ▾]  [Find a field]  ▽│ PATH_BAR_H 28
+D├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
+ │Outline      ⋯ │ │▌Label .....   │ value 400        (unit) │ │Preview ────────── ⟩│
+ │▾ Sound     13 │ │▌Label .....   │ value 400             v │ │ well, Links        │
+E│Description · range · Disc   ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
 ```
 
 Folded, the aside is a rail 28 wide (`layout::RAIL`) at the right edge,
@@ -181,8 +170,8 @@ with up to 800 pt for the form on the left.
 
 ```text
 ├─ outline 200 ─┬1┬──────────────────────── form ──────────────────────────┬1┬40┐
-│Outline      ⋯ │ │▌Label .....   │ [    1.00 °]  │    │                 ⋯ │ │ ⟨│  unfold
-│▾ Weapon    61 │ │▌Label .....   │ [Auto   v]  │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
+│Outline      ⋯ │ │▌Label .....   │ value 400        (unit)               │ │ ⟨│  unfold
+│▾ Weapon    61 │ │▌Label .....   │ value 400             v               │ │ ◉│  preview (a sound: its player)
 │               │ │                                                      │ │ ⋔│  Links
 │               │ │                                                      │ │ ≡│  History
 └───────────────┴─┴──────────────────────────────────────────────────────┴─┴──┘
@@ -193,26 +182,23 @@ with up to 800 pt for the form on the left.
 | The edge, left and right | 12 | `grid::EDGE` |
 | Head, one row of commands | 56 (+34 for a second row under 572 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
 | Tabs | 32 | `TABS_H` |
-| Toolbar | 34 per line | `TOOLBAR_H` |
-| Tag data help | 20 | `HELP_H` |
 | Path bar | 28 | `PATH_BAR_H` |
 | Status bar | 24 | `STATUS_H` |
 | A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
-| Form gaps | 8 in a row, 4 between rows, 8 between sections | `GAP`, `ROW_GAP`, `SECTION_GAP` |
+| Form gaps | 8 in a row, 2 between rows, 8 between sections | `GAP`, `ROW_GAP`, `SECTION_GAP` |
 | Aside gaps | 4 between rows, 8 below the head | `ASIDE_ROW_GAP`, `ASIDE_SECTION_GAP` |
 | Aside, folded | 320 (400 wide) plus spare room, rail 40 | `ASIDE`, `RAIL_W` |
 
 | Band | Rule |
 |---|---|
-| Edge | The head's kind tile, first tab, toolbar, first crumb, leftmost pane and status bar start at `grid::EDGE`. Each section title row spans the form. Inside the section's 8 pt inset, an 8 pt gutter holds the change bar |
+| Edge | The head's kind tile, first tab, the path bar's icon, leftmost pane and status bar start at `grid::EDGE`. |
 | A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 912 wide Ask and Tag actions are icons; under 732 the path drops its middle crumbs and the kind chip drops; under 572 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
-| C, toolbar | The tab's own tools: on Tag data Find a field (280 at most), the **Changed** and **Unnamed** chips, **Compare** as a segmented control, hairlines between the groups, open and fold all at the right (`tags::toolbar`) |
-| D, path bar | The selected field's crumbs and **Copy path** at the right, or the kind name alone in `FAINT` while nothing is selected. Under 960 **Jump to** leads it if the outline has at least two destinations. The last crumb is plain emphasised text, never a tab's underline |
-| E, body | The panes share one top edge, with a 1 pt grip and a 7 pt drag target between them. The outline takes 200 pt (240 wide) when there are two places to go. Tag data takes up to 800 pt from the left. The open aside takes spare width after the second pane |
+| C, path bar | The tag's class icon and the crumbs down to the selected field, each in its rail's colour, or the tag's name alone while nothing is selected. At the right **Edits apply to**, **Find a field** and the menu of what the form shows ([The path bar](tag-editing.md#the-path-bar)). Under 960 **Jump to** leads it if the outline has at least two destinations |
+| D, body | The panes share one top edge, with a 1 pt grip and a 7 pt drag target between them. The outline takes 200 pt (240 wide) when there are two places to go. Tag data takes up to 800 pt from the left. The open aside takes spare width after the second pane |
 | Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 40 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a 36 pt step between icons; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
-| F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
-| Rows | [Sheet rows](#the-sheet-row) use 24 pt lined wells on a 28 pt pitch in Tag data. A 26 pt title row and a hairline start each section |
+| E, status bar | `ui/tags/status.rs`, `##bench-status`. Left the form's help line on Tag data (cut at its end, whole on hover), else the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+| Rows | [Sheet rows](#the-sheet-row) are 20 apart in Tag data with fields 18 high |
 
 The [summary](tag-fields.md#tag-data-summary) leads the scrolling form
 with the tag's facts and totals. Section counts sit on the section head

@@ -381,6 +381,13 @@ pub(crate) fn pick_element(tag: TagId, list: &str, index: u32, how: Pick, seed: 
     });
 }
 
+/// Pick exactly `indices` of the list at `list`.
+pub(crate) fn set_elements(tag: TagId, list: &str, mut indices: Vec<u32>) {
+    indices.sort_unstable();
+    let anchor = indices.first().copied();
+    with(|s| s.elements = ElementPick { tag: Some(tag), list: list.to_owned(), indices, anchor });
+}
+
 /// Drop the picked elements (a plain click, a change to the list).
 pub(crate) fn clear_elements() {
     with(|s| s.elements = ElementPick::default());

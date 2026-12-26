@@ -1,7 +1,7 @@
 //! Tag types named one way in both "by type" lists, at 1440x900 and
 //! 1100x760, one PNG each in `<temp>/studio-frame-shots/tag-types/`:
 //!
-//! - `library-by-type`: Everything scope, View by Type;
+//! - `library-by-type`: All tags, by class;
 //! - `sidebar-by-type`: This scenario scope, Type arrangement.
 //!
 //! The invented fixture stores `bipd` and `BIPD` (one Biped type; the unit
@@ -166,8 +166,8 @@ fn tag_types_read_one_way_in_both_by_type_lists() {
         app.frame.map_tags.classes.clear();
         app.frame.map_tags.uses_of = None;
         h.frames(&mut app, 5).unwrap();
-        // A type header's row is its plural name; the code and the count
-        // are a faint note drawn beside it.
+        // A class header's row is its plural name; the count is its note
+        // and the code is in its tooltip.
         let biped_header = "Bipeds###sidebar-tags-bipd";
         expect(&h, biped_header, "the sidebar's one Biped header", size, &mut missing);
         expect(&h, "Breakable surfaces###sidebar-tags-bsdt", "the sidebar's Breakable surfaces", size, &mut missing);
@@ -179,7 +179,7 @@ fn tag_types_read_one_way_in_both_by_type_lists() {
         snap(&mut h, &mut app, "sidebar-by-type", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
 
-        // The library's Everything scope in View by Type.
+        // The library's All tags scope, by class.
         let dir = temp(&format!("library-{}", size[0]));
         write_repo(&dir.join("data"));
         let mut app = App::new();

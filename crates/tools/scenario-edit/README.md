@@ -4,16 +4,13 @@ A Sapien-style scenario placement editor for Halo 2 cache files: typed `scnr` pl
 
 ## Where it sits
 
-`tools` domain. Depends on `map`, `tags`, `assets`, `content` and `xiso`. Used by `h1-convert`, `h1-campaign`, `hud-edit`, `game`, `studio` and `cli`.
+`tools` domain. Depends on `scenario-core`, which holds the scenario, its geometry and its art and is re-exported here, and with `native-preview` on `native-render` and `level-light`. Used by `studio`, `cli`, `boot`, `forge-build`, `forge-doc` and `starter-map`.
 
 ## Layout
 
-- `src/layout.rs`: the shared `map::scenario_layout` placement schema.
-- `src/scenario.rs`, `src/edit.rs`: typed get/set and the minimal patches.
 - `src/session/`, `src/session.rs`: the UI-free editor session.
-- `src/save.rs`: writing the patched `.map` through `map::writer::MapEditor`.
 - `src/script.rs`, `src/recipe/`: JSON edit scripts and test-map recipes.
-- `src/render.rs`, `src/scene.rs`, `src/geometry.rs`: the offscreen viewport.
+- `src/render.rs`, `src/native_view.rs`: the offscreen viewport.
 
 ## Tests
 

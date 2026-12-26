@@ -58,6 +58,7 @@ pub(crate) static INDEX: Index = Index {
                 ("playspace MAP...", "play-space histograms of maps' collision"),
                 ("building report|make", "cut levels into building pieces; fill a plan"),
                 ("structures find|show", "whole structures in levels, with picture sheets"),
+                ("palettes list", "everything the maps place, sorted into palettes"),
                 ("sandbox explain", "the role ladder's facet fills for a sandbox or mix"),
                 ("games list|explain", "the games this build hosts and their capability answers"),
                 ("map testbuild", "builder load-test maps for H2_MAP_DIR"),
@@ -109,7 +110,7 @@ mod tests {
         let listed = INDEX.commands();
         for tool in [
             "rules", "variants", "firefight", "forge", "package", "sandbox", "games", "map", "cache", "testmap", "maps", "tags", "tag",
-            "sound", "anim", "collision", "superbounce", "playspace", "building", "structures", "siege", "hud", "object", "strings", "effect",
+            "sound", "anim", "collision", "superbounce", "playspace", "building", "structures", "palettes", "siege", "hud", "object", "strings", "effect",
             "lights", "shader", "hs", "extract-shaders",
         ] {
             assert!(listed.contains(tool), "`{tool}` is not in the h2-tools list");

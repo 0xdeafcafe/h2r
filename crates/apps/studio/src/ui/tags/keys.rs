@@ -5,6 +5,8 @@
 //! elsewhere `⌘` reads `Ctrl+`. Where the shell binds a key
 //! (`app::shortcuts`), this table says the same chord.
 
+use crate::ui::kit::tips::Bound;
+
 /// One key of the page: its id, what it does, and its keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Key {
@@ -75,6 +77,11 @@ pub fn keys(id: &str) -> String {
 /// each from this table as the platform writes it.
 pub fn hint() -> String {
     format!("{} {} rows · {} edits · {} next row · {} every key", keys("up"), keys("down"), keys("edit"), keys("next"), keys("help"))
+}
+
+/// The keys of `id` for a part's tooltip and its menu row.
+pub(crate) fn bound(id: &str) -> Bound {
+    TAG_PAGE.iter().find(|k| k.id == id).map_or(Bound::None, |k| Bound::Own(k.keys))
 }
 
 /// `words` and the keys of `id`, as a tooltip shows them: `Save  ⌘S`.

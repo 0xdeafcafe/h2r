@@ -20,6 +20,18 @@ impl super::App {
             .or_else(|| self.halo2_fallback.as_deref().and_then(launch_path))
             .or_else(|| editor_core::default_disc(None))
     }
+
+    /// Where the open level's renderer looks for the Halo 2 executable, in
+    /// order: the visible source, then the retail source kept for a map
+    /// that has none.
+    pub(crate) fn halo2_sources(&self) -> Vec<PathBuf> {
+        let opened = self.source.as_ref().and_then(|source| match source {
+            MapSource::Disc(disc) => Some(disc.path().to_owned()),
+            MapSource::Folder(dir) => Some(dir.clone()),
+            MapSource::Loose(file) => file.parent().map(Path::to_owned),
+        });
+        opened.into_iter().chain(self.halo2_fallback.clone()).collect()
+    }
 }
 
 /// A direct source's playable image or extracted disc root. This is separate

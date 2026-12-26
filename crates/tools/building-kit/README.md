@@ -22,6 +22,7 @@ The core of Studio's building tool, with no UI: a level's own geometry cut into 
 - `src/form.rs`: a module as a stretch of wall, of floor or of stairs, and where it stands on a sheet.
 - `src/make.rs`: `generate` and `vary`: a plan filled, with its `Gap`s and `Seam`s.
 - `src/check.rs`: `check`: gaps, blocked doorways and stairs, rooms no way leads to, pieces of another style, too many faces.
+- `src/edge.rs`: which pieces close one open edge, for `structure-pack`'s holes.
 - `src/report.rs`: `Report`, a library in numbers, and the modules a picture sheet shows. `h2 building report` prints it for the disc.
 - `src/fixtures.rs`: invented meshes for the tests.
 

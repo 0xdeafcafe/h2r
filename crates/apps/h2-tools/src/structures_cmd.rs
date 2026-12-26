@@ -10,15 +10,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
+use building_kit::{Library, Style};
 use cli_help::Help;
 use editor_core::MapSource;
+use level_read::building::{self, Placements};
+use scenario_edit::BlockKind;
+use scenario_edit::geometry::markers;
+use scenario_edit::scenario::Scenario;
 use structure_pack::recipe::{FORMAT, LevelRow};
 use structure_pack::{
     Cluster, Found, Level, Proposal, Recipes, Settings, choose, find, number, take,
 };
 
-use super::building_read::{self, Placements};
-use super::structures_sheet;
+use super::structures_look::Looks;
+use super::structures_sheet::{self, Drawn, counted};
 
 /// Proposals a level unless `--most` says otherwise.
 const MOST: usize = 24;
@@ -51,7 +56,7 @@ pub(crate) static HELP: Help = Help {
         ),
         (
             "--most <N>",
-            "find: proposals a level, the largest first (default 24)",
+            "find: proposals a level, and parts of each, the largest first (default 24)",
         ),
         (
             "--recipes <FILE>",
@@ -143,13 +148,14 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
 
     let start = Instant::now();
     let done = side_by_side(rows.len(), |i| one(&source, rows[i], &recipes, &o));
-    let (mut structures, mut report, mut materials, mut failed) =
-        (Vec::new(), String::new(), String::new(), Vec::new());
+    let (mut structures, mut failed) = (Vec::new(), Vec::new());
+    let (mut report, mut holes, mut materials) = (String::new(), String::new(), String::new());
     for (row, level) in rows.iter().zip(done) {
         match level {
             Ok(level) => {
                 structures.extend(level.proposals.into_iter().map(|p| p.recipe));
                 report += &level.report;
+                holes += &level.holes;
                 materials += &level.materials;
             }
             Err(e) => {
@@ -160,6 +166,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     }
     print!("{report}");
     std::fs::write(o.out.join("report.txt"), &report)?;
+    std::fs::write(o.out.join("holes.txt"), &holes)?;
     if o.find {
         std::fs::write(o.out.join("materials.txt"), &materials)?;
         let count = structures.len();
@@ -171,7 +178,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         };
         std::fs::write(o.out.join("proposed.toml"), file.to_toml())?;
         println!(
-            "{count} proposals in {}",
+            "{} in {}",
+            counted(count, "proposal"),
             o.out.join("proposed.toml").display()
         );
     }
@@ -197,7 +205,7 @@ fn rows<'a>(recipes: &'a Recipes, o: &Opts) -> Result<Vec<&'a LevelRow>> {
 }
 
 /// `job` for each of `0..count`, a few at once, in order.
-fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
+pub(super) fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let next = AtomicUsize::new(0);
     let done: Vec<Mutex<Option<T>>> = (0..count).map(|_| Mutex::new(None)).collect();
@@ -222,12 +230,37 @@ fn side_by_side<T: Send>(count: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T
 struct Done {
     proposals: Vec<Proposal>,
     report: String,
+    /// Each hole left open, and why.
+    holes: String,
     materials: String,
+}
+
+/// Where players start, and where what they pick up, drive and use is.
+fn played(source: &MapSource, level: &str) -> Result<Vec<[f32; 3]>> {
+    let scenario = Scenario::read(&mut source.open_map(level)?)?;
+    let used = |block: BlockKind| {
+        matches!(
+            block,
+            BlockKind::StartingLocations
+                | BlockKind::NetgameFlags
+                | BlockKind::NetgameEquipment
+                | BlockKind::Vehicles
+                | BlockKind::Equipment
+                | BlockKind::Weapons
+                | BlockKind::Controls
+        )
+    };
+    let placed = markers(&scenario).into_iter();
+    Ok(placed
+        .filter(|m| used(m.block))
+        .map(|m| m.position)
+        .collect())
 }
 
 fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Result<Done> {
     let start = Instant::now();
-    let read = building_read::level(source, &row.name, Placements::Every)?;
+    let read = building::level(source, &row.name, Placements::Every)?;
+    let played = played(source, &row.name).context("where players start")?;
     let levels: Vec<Level> = read
         .structures
         .into_iter()
@@ -244,14 +277,17 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
                 .collect(),
             portals: rooms.portals,
             lightmap: Vec::new(),
+            played: played.clone(),
         })
         .collect();
+    let mut looks = Looks::open(source, &row.name)?;
     let read_in = start.elapsed().as_secs_f32();
     let words = row.words();
 
     let mut report = format!("{} ({})", row.title, row.name);
-    let mut materials = String::new();
+    let (mut materials, mut holes) = (String::new(), String::new());
     let mut proposals = Vec::new();
+    let mut left = Vec::new();
     if o.find {
         let found: Vec<Found> = levels
             .iter()
@@ -260,24 +296,20 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         for (level, f) in levels.iter().zip(&found) {
             listed(&mut materials, level, f);
         }
-        let (small, wide) = (
-            found.iter().map(|f| f.small).sum::<usize>(),
-            found.iter().flat_map(|f| f.wide.clone()),
-        );
-        let wide: Vec<String> = wide
-            .map(|(w, [x, y])| format!("{w:.0} units wide at {x:.0} {y:.0}"))
-            .collect();
+        let small = found.iter().map(|f| f.small).sum::<usize>();
         proposals = found.into_iter().flat_map(|f| f.proposals).collect();
-        let left = choose(&mut proposals, o.most);
+        left = choose(&mut proposals, o.most);
         number(&mut proposals, row);
+        let whole = proposals.iter().filter(|p| p.of.is_none());
+        let (backdrop, whole): (Vec<_>, Vec<_>) = whole.partition(|p| p.backdrop.is_some());
         let _ = write!(
             report,
-            ": {} proposals, {left} more left out, {small} too small",
-            proposals.len()
+            ": {}, {} of them, {} of backdrop, {} left out, {small} too small",
+            counted(whole.len(), "proposal"),
+            counted(proposals.len() - whole.len() - backdrop.len(), "part"),
+            counted(backdrop.len(), "piece"),
+            left.len()
         );
-        if !wide.is_empty() {
-            let _ = write!(report, ", {} too wide ({})", wide.len(), wide.join("; "));
-        }
     } else {
         for recipe in recipes.structures.iter().filter(|s| s.level == row.name) {
             let level = levels.get(recipe.bsp as usize);
@@ -287,56 +319,117 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
             if taken.faces.is_empty() {
                 bail!("{}: nothing of the level is inside its volume", recipe.key);
             }
-            proposals.push(Proposal {
-                recipe: recipe.clone(),
-                taken,
-                twins: Vec::new(),
-            });
+            proposals.push(Proposal::new(recipe.clone(), taken));
         }
-        let _ = write!(report, ": {} structures", proposals.len());
+        let _ = write!(report, ": {}", counted(proposals.len(), "structure"));
     }
     if read.failed > 0 {
-        let _ = write!(report, ", {} sections did not decode", read.failed);
+        let _ = write!(
+            report,
+            ", {} did not decode",
+            counted(read.failed, "section")
+        );
     }
-    let _ = writeln!(
-        report,
-        "; read in {read_in:.1} s, all in {:.1} s",
-        start.elapsed().as_secs_f32()
-    );
 
-    for level in &levels {
+    let found_in = start.elapsed().as_secs_f32();
+    let mut pictures = String::new();
+    let mut done: Vec<Proposal> = Vec::with_capacity(proposals.len());
+    for (level, shaders) in levels.iter().zip(&read.shaders) {
         let bsp = level.structure.bsp;
         let here: Vec<&Proposal> = proposals.iter().filter(|p| p.recipe.bsp == bsp).collect();
         if here.is_empty() {
             continue;
         }
+        let library = Library::read(
+            &Style::of_level(&row.name),
+            std::slice::from_ref(&level.structure),
+            &building_kit::Settings::default(),
+        )?;
+        let here = side_by_side(here.len(), |i| {
+            let mut p = here[i].clone();
+            if o.find {
+                p.settle(level, &words, &library);
+            } else {
+                p.close(level, &words, &library);
+            }
+            p
+        });
+        let drawn = Drawn {
+            level,
+            words: &words,
+            colours: &looks.colours(shaders),
+        };
         let title = format!(
-            "{} ({}), structure BSP {bsp}: {} structures",
+            "{} ({}), structure BSP {bsp}: {}",
             row.title,
             row.name,
-            here.len()
+            counted(here.len(), "structure")
         );
-        structures_sheet::sheet(level, &words, &title, &here)
+        drawn
+            .sheet(&title, &here.iter().collect::<Vec<_>>())
             .write(&sheet_file(&o.out, &row.name, bsp))?;
-        for p in here {
-            let picture = structures_sheet::single(level, &words, p);
+        for p in &here {
+            let picture = drawn.single(p);
             picture.write(&o.out.join("each").join(format!("{}.png", p.recipe.key)))?;
             let [name, size, note] = structures_sheet::about(p);
-            let _ = writeln!(report, "  {bsp}: {name}; {size}; {note}");
+            let _ = writeln!(pictures, "  {bsp}: {name}; {size}; {note}");
             if !p.taken.straddling.is_empty() {
                 let _ = writeln!(
-                    report,
+                    pictures,
                     "     left behind, partly inside: objects {:?}",
                     p.taken.straddling
                 );
             }
+            open(&mut holes, p);
         }
+        done.extend(here);
     }
-    Ok(Done {
-        proposals,
+    let _ = writeln!(
         report,
+        "; read in {read_in:.1} s, found in {:.1} s, cut and drawn in {:.1} s",
+        found_in - read_in,
+        start.elapsed().as_secs_f32() - found_in
+    );
+    report += &pictures;
+    for p in &left {
+        let [low, high] = p.taken.bounds;
+        let _ = writeln!(
+            report,
+            "  {}: left out: {}, {} at {:.0} {:.0}{}",
+            p.recipe.bsp,
+            p.recipe.kind.key(),
+            structures_sheet::size(p),
+            0.5 * (low[0] + high[0]),
+            0.5 * (low[1] + high[1]),
+            if p.of.is_some() { ", a part" } else { "" }
+        );
+    }
+    // In the order they are numbered, whatever structure BSP each is in.
+    let order = |p: &Proposal| proposals.iter().position(|q| q.recipe.key == p.recipe.key);
+    done.sort_by_key(order);
+    Ok(Done {
+        proposals: done,
+        report,
+        holes,
         materials,
     })
+}
+
+/// Each hole of a structure still open, the longest way round first.
+fn open(out: &mut String, p: &Proposal) {
+    let mut left: Vec<_> = p.settled.closed.left.iter().collect();
+    left.sort_by(|a, b| b.0.length.total_cmp(&a.0.length));
+    if !left.is_empty() {
+        let _ = writeln!(out, "{}: {}", p.recipe.key, counted(left.len(), "hole"));
+    }
+    for (hole, why) in left {
+        let [x, y, z] = [0, 1, 2].map(|k| 0.5 * (hole.bounds[0][k] + hole.bounds[1][k]));
+        let _ = writeln!(
+            out,
+            "  {:.1} units round at {x:.1} {y:.1} {z:.1}, to {:?}: {why}",
+            hole.length, hole.was
+        );
+    }
 }
 
 fn sheet_file(out: &Path, level: &str, bsp: u32) -> PathBuf {
@@ -486,10 +579,15 @@ mod tests {
         let shown: Vec<&Proposal> = proposals.iter().collect();
         let dir = tempfile_dir();
         let file = sheet_file(&dir, "invented", 0);
-        structures_sheet::sheet(&level, &row.words(), "Invented", &shown)
-            .write(&file)
-            .unwrap();
-        structures_sheet::single(&level, &row.words(), &proposals[0])
+        let words = row.words();
+        let drawn = Drawn {
+            level: &level,
+            words: &words,
+            colours: &[Some([90, 120, 200])],
+        };
+        drawn.sheet("Invented", &shown).write(&file).unwrap();
+        drawn
+            .single(&proposals[0])
             .write(&dir.join("one.png"))
             .unwrap();
         let size = |f: &Path| {
@@ -502,7 +600,7 @@ mod tests {
         let (sheet, single) = (size(&file), size(&dir.join("one.png")));
         std::fs::remove_dir_all(&dir).unwrap();
         // The towers stand in a long row, so the level takes the least height.
-        assert_eq!((sheet[0], single), (1920, [1200, 950]));
+        assert_eq!((sheet[0], single), (1920, [1600, 1650]));
         assert!(sheet[1] > 600 + 410);
     }
 

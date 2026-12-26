@@ -1,60 +1,22 @@
-//! Switches on the Sheet. The definition's named bits make the grid.
-//! Where it has no names the grid exposes the whole word as Bit 0, Bit 1,
-//! ... instead. Holes in a partly named word stay behind Unnamed bits.
-
-use std::sync::Arc;
-
+//! Switches are one bordered list, two to a line where their names fit.
+//! The bits the definition names come first; the rest stay folded at the
+//! end as `Bit 7`. A word with no names shows every bit it stores.
 use dear_imgui_rs::Key;
-use tags::registry::{Kind, Layout};
 
-use super::{Cx, GAP, NodeLead, Row, picker, row, tree_row};
+use super::{Cx, Row, picker, row};
 use crate::app::{Action, TagAction};
-use crate::theme::{self, ButtonKind};
-use crate::ui::controls::{self, sheet};
+use crate::ui::kit::button::{self, Flag};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::MenuRow;
 
-const INLINE: usize = 12;
-const FILTER_AFTER: usize = 16;
-const OPEN_LIMIT: usize = 6;
-
-/// Count the boxes the editor shows directly, ignoring gaps in the names
-/// and any that lie outside the stored word.
-fn grid_len(bytes: u8, names: &[String]) -> usize {
-    let width = usize::from(bytes) * 8;
-    let named = names.iter().take(width).filter(|n| row::is_name(n)).count();
-    if named == 0 { width } else { named }
-}
-
-fn starts_open(layout: &Layout, section: &str) -> bool {
-    layout.fields.iter()
-        .filter(|f| f.section == section && matches!(&f.kind,
-            Kind::Flags { bytes, bits } if grid_len(*bytes, bits) > INLINE))
-        .nth(OPEN_LIMIT)
-        .is_none()
-}
-
-const CELL_MIN: f32 = 64.0;
-
-/// Give a grid enough room for the columns it would use below the label.
-pub(super) fn minimum(bytes: u8, names: &[String], form_width: f32) -> f32 {
-    let len = grid_len(bytes, names);
-    // A single named bit can use the whole column on its own.
-    columns(len, form_width, sheet::WIDE).min(len) as f32 * CELL_MIN
-}
-
-fn columns(len: usize, form_width: f32, width: f32) -> usize {
-    let wanted = if len > INLINE || form_width >= sheet::SMALL_FORM { 3 } else { 2 };
-    // A very narrow inspector still needs room for a tick and a word.
-    wanted.min((width / CELL_MIN).floor() as usize).max(1)
-}
-
-/// Bulk edits address exactly the visible switches, preserving unnamed
-/// bits in mixed words and switches hidden by a filter.
+/// Bulk edits address exactly the switches given, preserving the others
+/// of the word.
 fn set_visible(value: u64, bits: &[picker::Bit], on: bool) -> u64 {
     let mask = bits.iter().fold(0u64, |mask, b| mask | (1 << b.bit));
     if on { value | mask } else { value & !mask }
 }
 
-/// Move by visible cells, even when a filter has left holes in the word.
+/// The switch an arrow goes to from `index`, in a list `cols` across.
 fn neighbour(index: usize, len: usize, cols: usize, key: Key) -> Option<usize> {
     match key {
         Key::UpArrow => index.checked_sub(cols),
@@ -65,180 +27,85 @@ fn neighbour(index: usize, len: usize, cols: usize, key: Key) -> Option<usize> {
     }
 }
 
+/// The bits a definition names, or every bit of a word it names none of.
+fn named(bits: Vec<picker::Bit>) -> Vec<picker::Bit> {
+    if bits.iter().any(|b| b.name.is_some()) { bits.into_iter().filter(|b| b.name.is_some()).collect() } else { bits }
+}
+
 impl Cx<'_, '_> {
-    /// A short grid starts at the label's top. A long one starts with its
-    /// count and can fold to that line, even on a read-only tag.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn flags(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        b: &[u8],
-        bytes: u8,
-        names: &[String],
-        width: f32,
-    ) {
+    /// The switches of a word. In the form the row's cursor walks them:
+    /// the arrows move it, Space flips the one it is on.
+    pub(super) fn flags(&mut self, at: u32, r: &Row, b: &[u8], bytes: u8, names: &[String], width: f32) {
         let ui = self.ui;
-        let x = ui.cursor_pos()[0];
-        let key = (self.tag, r.address);
+        let id = format!("flags-{:x}", r.address);
         let value = row::le(b);
-        let word = u32::from(bytes) * 8;
-        let len = grid_len(bytes, names);
-        let _grid = ui.begin_group();
-        if self.row_key(r, "play") && r.read_only.is_none() {
-            self.st.flag_open.insert(key, true);
+        let bits = picker::bits(names, u32::from(bytes) * 8);
+        if bits.iter().all(|b| b.name.is_none()) {
+            button::open_unnamed(&id);
         }
-        if len > INLINE {
-            let mut open = self.st.flag_open.get(&key).copied()
-                .unwrap_or_else(|| starts_open(layout, &r.field.section));
-            let text = row::flags_well_text(names, value, word, open);
-            let button = if value == 0 || self.numeric_default(r.field) == Some(value as f64) {
-                theme::field_button_faint
-            } else {
-                theme::field_button
-            };
-            let head_w = width.min(sheet::M);
-            if button(ui, "flags-well", &text, theme::Trail::Chevron, head_w) {
-                open = !open;
-                self.st.flag_open.insert(key, open);
-            }
-            if ui.calc_text_size(&text)[0] + theme::FIELD_TRAIL_SPACE > head_w {
-                ui.set_item_tooltip(&text);
-            }
-            self.hover(at, layout, r);
-            if !open {
-                return;
-            }
-        }
-
-        let (mut main, mut other): (Vec<_>, Vec<_>) = picker::bits(names, word)
-            .into_iter().partition(|bit| bit.name.is_some());
-        if main.is_empty() {
-            std::mem::swap(&mut main, &mut other);
-        }
-        if len > FILTER_AFTER {
-            ui.set_cursor_pos_x(x);
-            let text = self.st.text.entry(key).or_default();
-            theme::search(ui, &format!("flag-filter{:x}", r.address), "Filter switches", text, width.min(sheet::M));
-            if !text.is_empty() {
-                let query = text.to_lowercase();
-                main.retain(|bit| bit.label.to_lowercase().contains(&query));
-            }
-        }
-
-        let cols = columns(len, self.form_width, width);
+        let list: Vec<Flag<'_>> = bits
+            .iter()
+            .map(|b| Flag { bit: b.bit, name: if b.name.is_some() { &b.label } else { "" }, does: super::rows::does(r) })
+            .collect();
         let mut next = value;
-        if main.is_empty() {
-            ui.set_cursor_pos_x(x);
-            ui.text_colored(theme::DIM, controls::fit_text(ui, "No matching switches", width));
-        } else {
-            let _off = theme::off(ui, r.read_only);
-            self.bit_columns(at, layout, r, &mut next, &main, cols, x, width);
-            if len > INLINE {
-                ui.set_cursor_pos_x(x);
-                let on = theme::button(ui, "All on", ButtonKind::Ghost);
-                self.hover(at, layout, r);
-                if ui.item_rect_size()[0] + GAP + theme::action_width(ui, "All off", ButtonKind::Ghost) <= width {
-                    ui.same_line_with_spacing(0.0, GAP);
-                } else {
-                    ui.set_cursor_pos_x(x);
-                }
-                let off = theme::button(ui, "All off", ButtonKind::Ghost);
-                self.hover(at, layout, r);
-                if on || off {
-                    next = set_visible(value, &main, on);
-                }
-            }
+        let keys = self.form && self.st.cursor.field(r.address) && self.st.cursor.by_keys && !self.st.block_keys;
+        let mut here = None;
+        if keys && self.st.cursor.editing && !ui.io().want_text_input() {
+            let open = button::unnamed_open(&id);
+            let (named, unnamed): (Vec<u32>, Vec<u32>) = {
+                let (a, b): (Vec<_>, Vec<_>) = bits.iter().partition(|b| b.name.is_some());
+                (a.iter().map(|b| b.bit).collect(), b.iter().map(|b| b.bit).collect())
+            };
+            let shown: Vec<u32> = named.into_iter().chain(unnamed.into_iter().filter(|_| open)).collect();
+            let index = self.st.cursor.bit.and_then(|bit| shown.iter().position(|b| *b == bit)).unwrap_or(0);
+            let across = button::flags_across(ui, &list, width);
+            let to = [Key::UpArrow, Key::DownArrow, Key::LeftArrow, Key::RightArrow]
+                .into_iter()
+                .find(|&key| ui.is_key_pressed(key))
+                .and_then(|key| neighbour(index, shown.len(), across, key));
+            here = shown.get(to.unwrap_or(index)).copied();
+            self.st.cursor.bit = here;
         }
-
-        if !other.is_empty() {
-            let set = other.iter().filter(|b| value >> b.bit & 1 != 0).count();
-            let label = format!("Unnamed bits ({}) · {set} on", other.len());
-            ui.set_cursor_pos_x(x);
-            let lead = NodeLead::measured(x, ui.cursor_screen_pos()[0], width, ui.frame_height(), true, width);
-            let id = format!("ubits{:x}", r.address);
-            if let Some(_tree) = tree_row(ui, &lead, &id, &label, None) {
-                let _off = theme::off(ui, r.read_only);
-                self.bit_columns(at, layout, r, &mut next, &other, cols, x, width);
+        if self.row_key(r, "play") && r.read_only.is_none() {
+            // The first Space on the row takes its first switch.
+            let bit = here.or_else(|| named(bits.clone()).first().map(|b| b.bit));
+            self.st.cursor.edit_by_keys();
+            self.st.cursor.bit = bit;
+            here = bit;
+            next ^= bit.map_or(0, |bit| 1 << bit);
+        }
+        let was = (r.edited || r.saved_edited).then(|| self.set_beside(at, r)).flatten().map(|b| row::le(&b) as u32);
+        let before = next as u32;
+        let mut word = before;
+        if button::flags(ui, &id, &mut word, was, &list, width, here, r.read_only) {
+            if self.form {
+                self.st.cursor.bit = Some((word ^ before).trailing_zeros());
             }
+            next = u64::from(word);
         }
         if next != value {
-            self.write(r.address, next.to_le_bytes()[..usize::from(bytes)].to_vec(), &r.field.name);
-            self.actions.push(Action::Tag(TagAction::Seal));
+            self.write_flags(r, bytes, next);
         }
     }
 
-    /// Studio leaves global keyboard navigation off. Move focus within
-    /// this grid only, and draw the focused checkbox's keyboard ring.
-    /// Fit each label to its cell so its hit area cannot cover the next box.
-    #[allow(clippy::too_many_arguments)]
-    fn bit_columns(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        value: &mut u64,
-        bits: &[picker::Bit],
-        cols: usize,
-        x: f32,
-        width: f32,
-    ) {
-        let ui = self.ui;
-        let pitch = ((width + GAP) / cols as f32).floor();
-        let room = (pitch - GAP - 24.0).max(0.0);
-        let keyboard = self.form && self.st.cursor.field(r.address) && !self.st.block_keys && self.st.cursor.by_keys;
-        let keys = r.read_only.is_none() && (if self.form { keyboard } else { ui.is_window_focused() })
-            && !ui.io().want_text_input();
-        if keyboard && self.st.cursor.bit.is_none() {
-            self.st.cursor.bit = bits.first().map(|b| b.bit);
-        }
-        let bit_at_start = self.st.cursor.bit;
-        let pending = self.st.flag_focus;
-        for (line_index, line) in bits.chunks(cols).enumerate() {
-            for (i, bit) in line.iter().enumerate() {
-                if i > 0 {
-                    ui.same_line();
-                }
-                ui.set_cursor_pos_x(x + i as f32 * pitch);
-                let mut on = *value >> bit.bit & 1 != 0;
-                let label = controls::fit_text(ui, &bit.label, room);
-                if pending == Some((self.tag, r.address, bit.bit)) {
-                    if keys {
-                        ui.set_keyboard_focus_here();
-                    }
-                    self.st.flag_focus = None;
-                }
-                let clicked = theme::checkbox(ui, &format!("{label}##b{}", bit.bit), &mut on);
-                if clicked && self.form {
-                    self.st.cursor.bit = Some(bit.bit);
-                }
-                let focused = keys && if self.form {
-                    self.st.cursor.editing && bit_at_start == Some(bit.bit)
-                } else { ui.is_item_focused() };
-                if focused {
-                    theme::key_ring(ui);
-                    let index = line_index * cols + i;
-                    let arrows = [Key::UpArrow, Key::DownArrow, Key::LeftArrow, Key::RightArrow];
-                    if let Some(key) = arrows.into_iter().find(|&key| ui.is_key_pressed(key))
-                        && let Some(to) = neighbour(index, bits.len(), cols, key)
-                    {
-                        self.st.flag_focus = Some((self.tag, r.address, bits[to].bit));
-                        self.st.cursor.bit = Some(bits[to].bit);
-                    }
-                }
-                let space = if self.form {
-                    keys && bit_at_start == Some(bit.bit) && self.row_key(r, "play")
-                } else {
-                    focused && ui.is_key_pressed_with_repeat(Key::Space, false)
-                };
-                if clicked || space {
-                    *value ^= 1 << bit.bit;
-                }
-                if label != bit.label && r.read_only.is_none() {
-                    ui.set_item_tooltip(&bit.label);
-                }
-                self.hover(at, layout, r);
+    fn write_flags(&mut self, r: &Row, bytes: u8, value: u64) {
+        self.write(r.address, value.to_le_bytes()[..usize::from(bytes)].to_vec(), &r.field.name);
+        self.actions.push(Action::Tag(TagAction::Seal));
+    }
+
+    /// The row menu's commands for every named switch at once.
+    pub(super) fn flags_menu(&mut self, r: &Row, bytes: u8, names: &[String]) {
+        let Some(b) = self.doc.read(self.tag, r.address, u32::from(bytes)) else { return };
+        let value = row::le(&b);
+        let bits = named(picker::bits(names, u32::from(bytes) * 8));
+        for (id, words, does, icon, on) in [
+            ("flags-on", "Turn all on", "Ticks every one that has a name", Icon::Done, true),
+            ("flags-off", "Turn all off", "Clears every one that has a name", Icon::Close, false),
+        ] {
+            let next = set_visible(value, &bits, on);
+            let why = r.read_only.or((next == value).then_some("They already are"));
+            if MenuRow::new(id, words).does(does).icon(icon).off(why).show(self.ui) {
+                self.write_flags(r, bytes, next);
             }
         }
     }
@@ -264,51 +131,11 @@ mod tests {
     }
 
     #[test]
-    fn bulk_edits_touch_only_the_bits_in_the_grid() {
-        let bits = picker::bits(&["loud".into(), "_".into(), "quiet".into()], 32);
-        let visible: Vec<_> = bits.into_iter().filter(|b| b.name.is_some()).collect();
-        assert_eq!(set_visible(0x8000_0002, &visible, true), 0x8000_0007);
-        assert_eq!(set_visible(0x8000_0007, &visible, false), 0x8000_0002);
-        assert_eq!(set_visible(0x8000_0007, &visible[1..], false), 0x8000_0003);
-    }
-
-    /// A sparse flags32 with two named bits is a short grid. A word with
-    /// no names still has one editable checkbox for every stored bit.
-    #[test]
-    fn short_grids_follow_the_form_breakpoint_and_long_ones_have_three_columns() {
-        let names = ["loud".into(), "_".into(), "quiet".into()];
-        assert_eq!(grid_len(4, &names), 2);
-        assert_eq!(grid_len(4, &[]), 32);
-        assert_eq!(grid_len(2, &["_".into()]), 16);
-        assert_eq!(minimum(2, &["loud".into()], 380.0), 64.0);
-        assert_eq!(minimum(2, &names, 380.0), 128.0);
-        assert_eq!(minimum(2, &[], 380.0), 192.0);
-        assert_eq!(columns(12, 719.0, 400.0), 2);
-        assert_eq!(columns(12, 720.0, 400.0), 3);
-        assert_eq!(columns(13, 480.0, 206.0), 3);
-    }
-
-    /// The seventh long grid folds the section's long grids. Short grids
-    /// and fields in another section never count towards that limit.
-    #[test]
-    fn long_grids_start_open_through_six_in_the_same_section() {
-        let mut defs = tags::defs::Defs::default();
-        defs.parse_into("sections", "\
-group test 0x10
-  0x0 flags16 a
-  0x2 flags16 b
-  0x4 flags16 c
-  0x6 flags16 d
-  0x8 flags16 e
-  0xa flags16 f
-  0xc flags16 g
-  0xe flags16 h bits=one|two
-").unwrap();
-        let mut layout = Layout::from_definition(defs.group(map::FourCC(*b"test")).unwrap());
-        assert!(!starts_open(&layout, ""));
-        layout.fields[6].section = "nested".into();
-        assert!(starts_open(&layout, ""));
-        assert!(starts_open(&layout, "nested"));
+    fn bulk_edits_touch_only_the_bits_with_names() {
+        let bits = named(picker::bits(&["loud".into(), "_".into(), "quiet".into()], 32));
+        assert_eq!(set_visible(0x8000_0002, &bits, true), 0x8000_0007);
+        assert_eq!(set_visible(0x8000_0007, &bits, false), 0x8000_0002);
+        assert_eq!(named(picker::bits(&["_".into()], 16)).len(), 16);
     }
 
     fn registry() -> &'static Registry {
@@ -328,10 +155,11 @@ group weap 0x10
         })
     }
 
-    /// The long grid folds, filters and edits in place. Each bulk button
-    /// is one undo step. Bit 17 is on in the fixture but has no name.
+    /// One press on a switch's row flips it as one undo step. The bits
+    /// with no name stay behind their line until it is pressed; bit 17 is
+    /// on in the fixture and has no name.
     #[test]
-    fn the_grid_folds_filters_and_preserves_unnamed_bits_on_bulk_edits() {
+    fn a_press_flips_one_switch_and_the_unnamed_ones_stay_folded() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([900.0, 900.0], 1.0) else { return };
         let dir = std::env::temp_dir().join(format!("h2studio-flags-grid-{}", std::process::id()));
@@ -364,25 +192,16 @@ group weap 0x10
             draw(&mut h, &mut app, &mut st);
         }
         let read = |app: &crate::App| row::le(&app.tags.read(tag, addr, 4).unwrap());
+        let id = |bit: u32| format!("###flags-{addr:x}-{bit}");
         assert_eq!(read(&app), 0x20001);
-        assert!(h.scene.find("Loud##b0").is_ok());
-        assert!(h.scene.find("Quiet##b1").is_ok());
-        click(&mut h, &mut app, &mut st, "flags-well");
-        assert!(h.scene.find("Loud##b0").is_err());
-        assert!(h.scene.find("All on").is_err());
-        click(&mut h, &mut app, &mut st, "flags-well");
-        click(&mut h, &mut app, &mut st, "All on");
-        assert_eq!(read(&app), 0x3ffff);
-        st.text.insert((tag, addr), "qui".into());
-        draw(&mut h, &mut app, &mut st);
-        assert!(h.scene.find("Loud##b0").is_err());
-        assert!(h.scene.find("Quiet##b1").is_ok());
-        click(&mut h, &mut app, &mut st, "All off");
-        assert_eq!(read(&app), 0x3fffd);
-        app.dispatch(Action::Undo);
-        assert_eq!(read(&app), 0x3ffff);
+        assert!(h.scene.find(&format!("Bit 17{}", id(17))).is_err(), "folded");
+        click(&mut h, &mut app, &mut st, &format!("Quiet{}", id(1)));
+        assert_eq!(read(&app), 0x20003);
         app.dispatch(Action::Undo);
         assert_eq!(read(&app), 0x20001);
+        click(&mut h, &mut app, &mut st, &format!("###flags-{addr:x}-unnamed"));
+        click(&mut h, &mut app, &mut st, &format!("Bit 17{}", id(17)));
+        assert_eq!(read(&app), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

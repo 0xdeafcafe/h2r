@@ -10,6 +10,8 @@
 //!   thing, each with its joins to what stood beside it.
 //! - [`fit`]: which modules close a join, where they go, and why the others
 //!   do not.
+//! - [`edge`]: which pieces close one open edge, for a structure cut out of
+//!   a level.
 //! - [`plan`]: `building.yaml`, the rooms, doorways and stairs a person
 //!   draws, and the pieces placed.
 //! - [`make`]: a plan filled with modules. What nothing closes is a gap.
@@ -26,6 +28,7 @@
 mod cells;
 pub mod check;
 mod cut;
+pub mod edge;
 pub mod fit;
 mod form;
 pub mod geom;

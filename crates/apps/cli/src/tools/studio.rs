@@ -40,8 +40,9 @@ fn editor_args(args: &[String]) -> Option<&[String]> {
 
 /// From a checkout (`cargo h2 studio`): build `h2studio` into this h2's
 /// profile directory with `cli` selected too, so the shared crates resolve
-/// to the one feature set `cargo h2-all` builds both binaries with
-/// (docs/apps/studio/editor-play.md, "Launching Studio").
+/// to the one feature set `cargo h2-all` builds them with
+/// (docs/apps/studio/editor-play.md, "Launching Studio"), and the
+/// `level-view` Studio shows a level with beside it.
 fn editor_build(launch: &Launch) -> Option<Command> {
     let (cargo, manifest) = launch.cargo.as_ref()?;
     let mut c = Command::new(cargo);
@@ -49,7 +50,7 @@ fn editor_build(launch: &Launch) -> Option<Command> {
         .args(launch.profile.args())
         .args(["-q", "--locked", "--manifest-path"])
         .arg(manifest.join("Cargo.toml"))
-        .args(["-p", "cli", "-p", "studio", "--bin", "h2studio"]);
+        .args(["-p", "cli", "-p", "studio", "-p", "level-view", "--bin", "h2studio", "--bin", "level-view"]);
     Some(c)
 }
 
@@ -252,7 +253,7 @@ mod tests {
         let build = editor_build(&launch).unwrap();
         let args: Vec<_> = build.get_args().map(|s| s.to_str().unwrap()).collect();
         assert!(args.starts_with(&["build", "--profile", "play"]));
-        assert!(args.ends_with(&["-p", "cli", "-p", "studio", "--bin", "h2studio"]));
+        assert!(args.ends_with(&["-p", "cli", "-p", "studio", "-p", "level-view", "--bin", "h2studio", "--bin", "level-view"]));
         let cmd = editor_command(&launch, &words(&["--data", "My data"])).unwrap();
         assert_eq!(
             std::path::Path::new(cmd.get_program()),

@@ -11,8 +11,8 @@
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::geometry::{Camera, Vec3};
 
+use super::desk::{Desk, DeskMut};
 use super::{Pointer, Press};
-use crate::app::App;
 use crate::app::blockout::{axis_param, ground_hit};
 use crate::app::water::{self as w, Drag, snap};
 use crate::theme;
@@ -55,8 +55,8 @@ fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
 
 /// The pointer while the Water tool is in hand. Answers whether the tool
 /// took it (the ordinary tools then skip this frame).
-pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
-    if !app.water.on {
+pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+    if !desk.water.on {
         return false;
     }
     let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
@@ -64,16 +64,16 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
     let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
 
     // A gesture in hand: follow the pointer, and let go with the button.
-    if let Some(drag) = app.water.drag.clone() {
-        let next = follow(app, pointer, &drag);
-        app.water.drag = Some(next.unwrap_or(drag));
+    if let Some(drag) = desk.water.drag.clone() {
+        let next = follow(&desk.read(), pointer, &drag);
+        desk.water.drag = Some(next.unwrap_or(drag));
         if press.released || !down {
-            if let Some(done) = app.water.drag.take() {
-                if counts(app, &done) {
-                    app.water_finish(done);
+            if let Some(done) = desk.water.drag.take() {
+                if counts(desk.water, &done) {
+                    desk.water_finish(done);
                 } else if matches!(done, Drag::Rect { .. }) {
                     // A click that made no water may be on the level's own.
-                    app.water.pick_ray = Some(pointer.ray);
+                    desk.water.pick_ray = Some(pointer.ray);
                 }
             }
         }
@@ -82,7 +82,7 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
     }
     // The water panel is the tool's: a click on it starts no gesture.
     let mouse = ui.io().mouse_pos();
-    if app.water.panel.is_some_and(|(a, b)| mouse[0] >= a[0] && mouse[0] <= b[0] && mouse[1] >= a[1] && mouse[1] <= b[1]) {
+    if desk.water.panel.is_some_and(|(a, b)| mouse[0] >= a[0] && mouse[0] <= b[0] && mouse[1] >= a[1] && mouse[1] <= b[1]) {
         return true;
     }
     if press.cancel {
@@ -91,19 +91,19 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
     if !inside {
         return false;
     }
-    if (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace)) && app.water.selected.is_some() {
-        app.water_remove_selected();
+    if (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace)) && desk.water.selected.is_some() {
+        desk.water_remove_selected();
         return true;
     }
     // Shift and the wheel over the picked surface raise or lower it.
     let io = ui.io();
     if io.key_shift()
         && io.mouse_wheel() != 0.0
-        && let Some(s) = app.water.selected.as_deref().and_then(|id| app.water.doc().get(id)).cloned()
+        && let Some(s) = desk.water.selected.as_deref().and_then(|id| desk.water.doc().get(id)).cloned()
     {
         let height = snap(s.height + io.mouse_wheel().signum() * WHEEL_STEP);
-        if let Err(e) = app.water_set(&s.id, None, Some(height), None) {
-            app.error(e);
+        if let Err(e) = desk.water_set(&s.id, None, Some(height), None) {
+            desk.error(e);
         }
         return true;
     }
@@ -119,60 +119,60 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
             .project(p, pointer.aspect)
             .is_some_and(|s| dist([s[0] * size[0], s[1] * size[1]], here) <= HANDLE_REACH)
     };
-    let picked = app.water.selected.as_deref().and_then(|id| app.water.doc().get(id)).cloned();
+    let picked = desk.water.selected.as_deref().and_then(|id| desk.water.doc().get(id)).cloned();
     if let Some(s) = &picked {
         if on(w::height_handle(s)) {
-            app.water.drag = Some(Drag::Height { id: s.id.clone(), height: s.height });
+            desk.water.drag = Some(Drag::Height { id: s.id.clone(), height: s.height });
             return true;
         }
         if let Some(corner) = w::corners(s).iter().position(|c| on(*c)) {
             let c = w::corners(s)[corner];
-            app.water.drag = Some(Drag::Corner { id: s.id.clone(), corner, at: [c[0], c[1]] });
+            desk.water.drag = Some(Drag::Corner { id: s.id.clone(), corner, at: [c[0], c[1]] });
             return true;
         }
         if let Some(g) = ground_hit(&pointer.ray, s.height).filter(|g| s.covers([g[0], g[1]])) {
-            app.water.drag = Some(Drag::Move { id: s.id.clone(), grab: [g[0], g[1]], at: [g[0], g[1]] });
+            desk.water.drag = Some(Drag::Move { id: s.id.clone(), grab: [g[0], g[1]], at: [g[0], g[1]] });
             return true;
         }
     }
-    if let Some(id) = app.water.pick(&pointer.ray) {
-        let g = app.water.doc().get(&id).and_then(|s| ground_hit(&pointer.ray, s.height));
-        app.water_select_placed(Some(id.clone()));
+    if let Some(id) = desk.water.pick(&pointer.ray) {
+        let g = desk.water.doc().get(&id).and_then(|s| ground_hit(&pointer.ray, s.height));
+        desk.water.select_placed(Some(id.clone()));
         if let Some(g) = g {
-            app.water.drag = Some(Drag::Move { id, grab: [g[0], g[1]], at: [g[0], g[1]] });
+            desk.water.drag = Some(Drag::Move { id, grab: [g[0], g[1]], at: [g[0], g[1]] });
         }
         return true;
     }
-    app.water_deselect();
-    if let Some(g) = app.session.surface_hit_visible(&pointer.ray, &app.layers) {
+    desk.water.deselect();
+    if let Some(g) = desk.session.surface_hit_visible(&pointer.ray, desk.layers) {
         let from = [snap(g[0]), snap(g[1]), snap(g[2])];
-        app.water.drag = Some(Drag::Rect { from, to: from });
+        desk.water.drag = Some(Drag::Rect { from, to: from });
     } else {
-        app.water.pick_ray = Some(pointer.ray);
+        desk.water.pick_ray = Some(pointer.ray);
     }
     true
 }
 
 /// `drag` moved to where the pointer is now; `None` when the pointer meets
 /// nothing to move it to.
-fn follow(app: &App, pointer: &Pointer, drag: &Drag) -> Option<Drag> {
+fn follow(desk: &Desk<'_>, pointer: &Pointer, drag: &Drag) -> Option<Drag> {
     match drag {
         Drag::Rect { from, .. } => {
-            let g = app.session.surface_hit_visible(&pointer.ray, &app.layers)?;
+            let g = desk.session.surface_hit_visible(&pointer.ray, desk.layers)?;
             Some(Drag::Rect { from: *from, to: [snap(g[0]), snap(g[1]), from[2]] })
         }
         Drag::Height { id, .. } => {
-            let s = app.water.doc().get(id)?;
+            let s = desk.water.doc().get(id)?;
             let t = axis_param(&pointer.ray, s.centre(), [0.0, 0.0, 1.0])?;
             Some(Drag::Height { id: id.clone(), height: snap(s.centre()[2] + t) })
         }
         Drag::Corner { id, corner, .. } => {
-            let s = app.water.doc().get(id)?;
+            let s = desk.water.doc().get(id)?;
             let g = ground_hit(&pointer.ray, s.height)?;
             Some(Drag::Corner { id: id.clone(), corner: *corner, at: [snap(g[0]), snap(g[1])] })
         }
         Drag::Move { id, grab, .. } => {
-            let s = app.water.doc().get(id)?;
+            let s = desk.water.doc().get(id)?;
             let g = ground_hit(&pointer.ray, s.height)?;
             Some(Drag::Move { id: id.clone(), grab: *grab, at: [grab[0] + snap(g[0] - grab[0]), grab[1] + snap(g[1] - grab[1])] })
         }
@@ -181,12 +181,11 @@ fn follow(app: &App, pointer: &Pointer, drag: &Drag) -> Option<Drag> {
 
 /// Whether letting go of `drag` changes anything: a rectangle needs both
 /// sides, the others a move.
-fn counts(app: &App, drag: &Drag) -> bool {
+fn counts(water: &w::Water, drag: &Drag) -> bool {
     match drag {
         Drag::Rect { from, to } => (to[0] - from[0]).abs() >= level_packs::water_authored::MIN_SIDE && (to[1] - from[1]).abs() >= level_packs::water_authored::MIN_SIDE,
-        Drag::Height { id, height } => app.water.doc().get(id).is_some_and(|s| (s.height - height).abs() >= LEAST),
-        Drag::Corner { id, corner, at } => app
-            .water
+        Drag::Height { id, height } => water.doc().get(id).is_some_and(|s| (s.height - height).abs() >= LEAST),
+        Drag::Corner { id, corner, at } => water
             .doc()
             .get(id)
             .is_some_and(|s| w::corner_moved(s.rect, *corner, *at).iter().zip(s.rect).any(|(a, b)| (a - b).abs() >= LEAST)),
@@ -196,29 +195,29 @@ fn counts(app: &App, drag: &Drag) -> bool {
 
 /// The outline of each surface, and the picked one's handles, for the game
 /// to draw in its own frame (`super::world_marks`).
-pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    if !app.water.on {
+pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if !desk.water.on {
         return;
     }
-    for s in app.water.shown() {
-        let picked = app.water.selected.as_deref() == Some(s.id.as_str());
+    for s in desk.water.shown() {
+        let picked = desk.water.selected.as_deref() == Some(s.id.as_str());
         marks.polyline(&s.ring(), true, if picked { ACCENT } else { OUTLINE }, 2.0);
     }
 }
 
 /// The surfaces' outlines, the picked one's handles and the hint, over the
 /// picture `camera` drew.
-pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
-    if !app.water.on {
+pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
+    if !desk.water.on {
         return;
     }
     let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size };
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
-    let shown = app.water.shown();
-    let making = matches!(app.water.drag, Some(Drag::Rect { .. }));
+    let shown = desk.water.shown();
+    let making = matches!(desk.water.drag, Some(Drag::Rect { .. }));
     for (i, surface) in shown.iter().enumerate() {
-        let picked = app.water.selected.as_deref() == Some(surface.id.as_str());
+        let picked = desk.water.selected.as_deref() == Some(surface.id.as_str());
         let ghost = making && i + 1 == shown.len();
         if !by_game {
             let ring: Vec<[f32; 2]> = surface.ring().into_iter().filter_map(|p| s.at(p)).collect();
@@ -249,22 +248,22 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
             }
         }
     }
-    if let Some(b) = app.water.builtin_selected.as_deref().and_then(|id| app.water.built_in.iter().find(|b| b.id == id))
+    if let Some(b) = desk.water.builtin_selected.as_deref().and_then(|id| desk.water.built_in.iter().find(|b| b.id == id))
         && let Some(p) = s.at(b.centre)
     {
         list.add_circle(p, 7.0, ACCENT).thickness(2.0).build();
         controls::record_overlay_block("built-in water", [p[0] - 7.0, p[1] - 7.0], [14.0, 14.0]);
     }
-    let text = match (app.water.selected.as_deref().and_then(|id| app.water.doc().get(id)), &app.water.drag) {
+    let text = match (desk.water.selected.as_deref().and_then(|id| desk.water.doc().get(id)), &desk.water.drag) {
         (_, Some(Drag::Height { height, .. })) => format!("Water height {height:.2} wu"),
         (Some(sel), _) => format!("{}: {} at height {:.2} wu. Drag the ring for height, Delete removes it", sel.id, sel.look, sel.height),
-        (None, _) if app.water.builtin_selected.is_some() => "Built-in water: pick its style in the Water panel".to_owned(),
+        (None, _) if desk.water.builtin_selected.is_some() => "Built-in water: pick its style in the Water panel".to_owned(),
         (None, _) => "Water: drag a rectangle on the ground (Esc puts the tool away)".to_owned(),
     };
     // Along the top between the tool strip (left) and the water panel
     // (right): the day bar sits along the bottom, so the hint covers nothing.
     let left = 10.0 + super::palette::WIDTH + 10.0;
-    let right = if app.water.panel.is_some() { PANEL_WIDTH + 20.0 } else { 10.0 };
+    let right = if desk.water.panel.is_some() { PANEL_WIDTH + 20.0 } else { 10.0 };
     let shown_text = controls::fit_text(ui, &text, (size[0] - left - right).max(40.0));
     let [tw, th] = ui.calc_text_size(&shown_text);
     let at = [origin[0] + left, origin[1] + 10.0];
@@ -277,18 +276,18 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
 /// the level's surfaces as a list (pick one), the picked one's look (the
 /// look dialog), its height and Remove. Each is what `water.tool`
 /// `{select, picker}`, `water.set` and `water.remove` do (`app::water`).
-pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
+pub(crate) fn panel(ui: &Ui, desk: &mut DeskMut<'_>, origin: [f32; 2], size: [f32; 2]) {
     use dear_imgui_rs::{StyleColor, StyleVar, WindowFlags};
-    if !app.water.on || size[0] < PANEL_WIDTH + 200.0 || size[1] < 200.0 {
-        app.water.panel = None;
+    if !desk.water.on || size[0] < PANEL_WIDTH + 200.0 || size[1] < 200.0 {
+        desk.water.panel = None;
         return;
     }
     let a = [origin[0] + size[0] - PANEL_WIDTH - 10.0, origin[1] + 10.0];
     // As tall as what it holds, up to the room above the day bar.
     let h = (size[1] - 10.0 - PANEL_FOOT).clamp(120.0, 360.0);
     // Until it is drawn, the most room it may take.
-    if app.water.panel.is_none() {
-        app.water.panel = Some((a, [a[0] + PANEL_WIDTH, a[1] + h]));
+    if desk.water.panel.is_none() {
+        desk.water.panel = Some((a, [a[0] + PANEL_WIDTH, a[1] + h]));
     }
     let flags = WindowFlags::NO_TITLE_BAR
         | WindowFlags::NO_MOVE
@@ -307,71 +306,71 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
         .build(|| {
             // The pointer's no-gesture area is the panel as drawn.
             let (at, drawn) = (ui.window_pos(), ui.window_size());
-            app.water.panel = Some((at, [at[0] + drawn[0], at[1] + drawn[1]]));
-            panel_body(ui, app);
+            desk.water.panel = Some((at, [at[0] + drawn[0], at[1] + drawn[1]]));
+            panel_body(ui, desk);
         });
 }
 
-fn panel_body(ui: &Ui, app: &mut App) {
+fn panel_body(ui: &Ui, desk: &mut DeskMut<'_>) {
     theme::group_header(ui, "Water");
-    let new_style = app.water.new_style();
+    let new_style = desk.water.new_style();
     let new_label = format!("New water · {}", style_label(new_style));
     if let Some(_menu) = controls::menu(ui, &new_label, "water-new-style", "Style for the next rectangles you draw") {
         for (style, label) in w::STYLES {
             if ui.selectable_config(label).selected(style == new_style).build()
-                && let Err(why) = app.water_set_new_style(style)
+                && let Err(why) = desk.water_set_new_style(style)
             {
-                app.error(why);
+                desk.error(why);
             }
         }
     }
-    let count = app.water.built_in.len();
+    let count = desk.water.built_in.len();
     if count > 0
         && let Some(_menu) = controls::menu(ui, &format!("All built-in water ({count})"), "water-area-style",
             "Change every built-in water surface in the loaded area. Placed water stays as it is.")
     {
         theme::menu_group(ui, "Apply to all in this area", 210.0);
         for (style, label) in w::STYLES {
-            let all = app.water.built_in.iter().all(|b| app.water_style_of(&b.id) == style);
+            let all = desk.water.built_in.iter().all(|b| desk.water.style_of(&b.id) == style);
             if ui.selectable_config(label).selected(all).build()
-                && let Err(why) = app.water_set_built_in_style(style)
+                && let Err(why) = desk.water_set_built_in_style(style)
             {
-                app.error(why);
+                desk.error(why);
             }
         }
     }
     // The picked water first, so its style is in view however long the
     // lists under it are.
-    picked_body(ui, app);
+    picked_body(ui, desk);
     let rows: Vec<(String, String, f32)> =
-        app.water.doc().surfaces.iter().map(|s| (s.id.clone(), s.look.clone(), s.height)).collect();
+        desk.water.doc().surfaces.iter().map(|s| (s.id.clone(), s.look.clone(), s.height)).collect();
     if rows.is_empty() {
         controls::note(ui, "No placed water yet: drag a rectangle on the ground", Some(theme::DIM));
     } else {
         theme::group_header(ui, "Placed");
     }
     for (id, look, height) in &rows {
-        let on = app.water.selected.as_deref() == Some(id.as_str());
-        let style = style_label(app.water_style_of(&w::placed_key(id)));
+        let on = desk.water.selected.as_deref() == Some(id.as_str());
+        let style = style_label(desk.water.style_of(&w::placed_key(id)));
         let row = controls::fit_text(ui, &format!("{style}  {id}  {height:.2}  {look}"), (ui.content_region_avail()[0] - 8.0).max(40.0));
         if ui.selectable_config(format!("{row}###water-surface-{id}")).selected(on).build() {
-            app.water_select_placed(Some(id.clone()));
+            desk.water.select_placed(Some(id.clone()));
         }
         ui.set_item_tooltip(format!("{id}: {look} at height {height:.2} wu"));
     }
-    let built_in = app.water.built_in.clone();
+    let built_in = desk.water.built_in.clone();
     if !built_in.is_empty() {
         theme::group_header(ui, "Built into the level");
     }
     for water in &built_in {
         let (id, look) = (&water.id, &water.look);
-        let on = app.water.builtin_selected.as_deref() == Some(id.as_str());
-        let style = style_label(app.water_style_of(id));
+        let on = desk.water.builtin_selected.as_deref() == Some(id.as_str());
+        let style = style_label(desk.water.style_of(id));
         let row = controls::fit_text(ui, &format!("{style}  {}  {look}", builtin_name(id)), (ui.content_region_avail()[0] - 8.0).max(40.0));
         if ui.selectable_config(format!("{row}###water-builtin-{id}")).selected(on).build()
-            && let Err(e) = app.water_select_builtin(id)
+            && let Err(e) = desk.water_select_builtin(id)
         {
-            app.error(e);
+            desk.error(e);
         }
         ui.set_item_tooltip(format!("{id}  {look}\nLast game load · {}", style_label(&water.loaded_style)));
     }
@@ -388,9 +387,9 @@ fn builtin_name(id: &str) -> String {
 
 /// The picked water: where it is from, its style, and for a placed surface
 /// its look, height and Remove.
-fn picked_body(ui: &Ui, app: &mut App) {
-    let placed = app.water.selected.as_deref().and_then(|id| app.water.doc().get(id)).cloned();
-    let built_in = app.water.builtin_selected.as_deref().and_then(|id| app.water.built_in.iter().find(|b| b.id == id)).cloned();
+fn picked_body(ui: &Ui, desk: &mut DeskMut<'_>) {
+    let placed = desk.water.selected.as_deref().and_then(|id| desk.water.doc().get(id)).cloned();
+    let built_in = desk.water.builtin_selected.as_deref().and_then(|id| desk.water.built_in.iter().find(|b| b.id == id)).cloned();
     match (&placed, &built_in) {
         (Some(s), _) => controls::note(ui, &format!("Selected · {}", s.id), None),
         (None, Some(b)) => controls::note(ui, &format!("Selected · {}", builtin_name(&b.id)), None),
@@ -399,7 +398,7 @@ fn picked_body(ui: &Ui, app: &mut App) {
             return;
         }
     }
-    style_selector(ui, app);
+    style_selector(ui, desk);
     if let Some(b) = built_in {
         controls::note(ui, &format!("Look: {}. It cannot be moved or removed", b.look), Some(theme::DIM));
         return;
@@ -408,12 +407,12 @@ fn picked_body(ui: &Ui, app: &mut App) {
     let (id, look, height) = (s.id, s.look, s.height);
     let fit = controls::fit_text(ui, &format!("Look: {look}"), (ui.content_region_avail()[0] - 30.0).max(40.0));
     if controls::picker(ui, &fit, "water-panel-look") {
-        app.water.picker = true;
+        desk.water.picker = true;
     }
     ui.set_item_tooltip("Pick what this water looks like; the level's own looks come first");
     // The height is a field: written when the entry is left or Enter is
     // pressed, so typing makes one edit and one undo step.
-    let mut value = match &app.water.height_draft {
+    let mut value = match &desk.water.height_draft {
         Some((d, v)) if *d == id => *v,
         _ => height,
     };
@@ -421,44 +420,44 @@ fn picked_body(ui: &Ui, app: &mut App) {
     ui.same_line();
     ui.set_next_item_width(90.0);
     if ui.input_float("##water-panel-height", &mut value) && value.is_finite() {
-        app.water.height_draft = Some((id.clone(), value));
+        desk.water.height_draft = Some((id.clone(), value));
     }
     ui.set_item_tooltip("The water's height, in world units");
     if ui.is_item_deactivated_after_edit()
-        && let Some((_, v)) = app.water.height_draft.take()
+        && let Some((_, v)) = desk.water.height_draft.take()
         && (v - height).abs() > f32::EPSILON
-        && let Err(e) = app.water_set(&id, None, Some(v), None)
+        && let Err(e) = desk.water_set(&id, None, Some(v), None)
     {
-        app.error(e);
+        desk.error(e);
     }
     if controls::ghost(ui, "Remove", "water-panel-remove") {
-        app.water_remove_selected();
+        desk.water_remove_selected();
     }
     ui.set_item_tooltip("Delete this water surface");
 }
 
 /// Original and the three games side by side, one click each.
-fn style_selector(ui: &Ui, app: &mut App) {
-    let Some(key) = app.water_selected_key() else { return };
-    let current = w::STYLES.iter().position(|(s, _)| *s == app.water_style_of(&key)).unwrap_or(0);
+fn style_selector(ui: &Ui, desk: &mut DeskMut<'_>) {
+    let Some(key) = desk.water.selected_key() else { return };
+    let current = w::STYLES.iter().position(|(s, _)| *s == desk.water.style_of(&key)).unwrap_or(0);
     let labels = w::STYLES.map(|(_, label)| label);
     if let Some(i) = controls::segmented(ui, &labels, "water-style", current)
         && i != current
-        && let Err(e) = app.water_set_style(w::STYLES[i].0)
+        && let Err(e) = desk.water_set_style(w::STYLES[i].0)
     {
-        app.error(e);
+        desk.error(e);
     }
 }
 
 /// The look dialog: the looks the level offers, the picked one marked. It
 /// opens with `water.tool {picker: true}` or the palette's Look, and shuts
 /// with a pick, Esc or a click away.
-pub(crate) fn looks_popup(ui: &Ui, app: &mut App) {
-    if !app.water.on {
-        app.water.picker = false;
+pub(crate) fn looks_popup(ui: &Ui, desk: &mut DeskMut<'_>) {
+    if !desk.water.on {
+        desk.water.picker = false;
         return;
     }
-    if app.water.picker && !ui.is_popup_open("water-looks") {
+    if desk.water.picker && !ui.is_popup_open("water-looks") {
         ui.open_popup("water-looks");
     }
     let popup = {
@@ -466,32 +465,32 @@ pub(crate) fn looks_popup(ui: &Ui, app: &mut App) {
         crate::ui::controls::begin_popup_below(ui, "water-looks")
     };
     let Some(_popup) = popup else {
-        app.water.picker = false;
+        desk.water.picker = false;
         return;
     };
     if ui.is_key_pressed(Key::Escape) {
         ui.close_current_popup();
-        app.water.picker = false;
+        desk.water.picker = false;
         return;
     }
     crate::theme::menu_group(ui, "Water look", 260.0);
-    let current = app
+    let current = desk
         .water
         .selected
         .as_deref()
-        .and_then(|id| app.water.doc().get(id))
-        .map_or_else(|| app.water_look(), |s| s.look.clone());
+        .and_then(|id| desk.water.doc().get(id))
+        .map_or_else(|| desk.read().water_look(), |s| s.look.clone());
     let mut pick = None;
-    for look in app.water_looks() {
+    for look in desk.read().water_looks() {
         if ui.selectable_config(format!("{look}###water-look-{look}")).selected(look == current).build() {
             pick = Some(look);
         }
     }
     if let Some(look) = pick {
-        if let Err(e) = app.water_pick_look(&look) {
-            app.error(e);
+        if let Err(e) = desk.water_pick_look(&look) {
+            desk.error(e);
         }
         ui.close_current_popup();
-        app.water.picker = false;
+        desk.water.picker = false;
     }
 }

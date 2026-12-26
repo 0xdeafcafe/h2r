@@ -33,6 +33,8 @@ pub(crate) struct Title<'a> {
     pub focused: bool,
     pub pinned: bool,
     pub closes: bool,
+    /// It can be dragged to another place and fill the window.
+    pub moves: bool,
     /// The keys that go to it (Option and its number).
     pub key: Bound,
 }
@@ -45,7 +47,8 @@ impl Title<'_> {
         wash(&dl, [x, y], b, if self.focused { t::ACCENT } else { t::WINDOW });
         let count = if self.closes { 3.0 } else { 2.0 };
         let tools = count * size::FIELD + 2.0;
-        let tip = Tip::new(self.words, "Goes to the pane. Double click fills the window, dragging docks it elsewhere").key(self.key);
+        let does = if self.moves { "Goes to the pane. Double click fills the window, dragging docks it elsewhere" } else { "Goes to the pane" };
+        let tip = Tip::new(self.words, does).key(self.key);
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::PANE_TITLE], &tip));
         let ink = if self.focused { t::ON_SELECTED } else { t::LABEL };
         let end = x + space::EDGE + text(ui, &dl, x + space::EDGE, y, size::PANE_TITLE, width - tools - space::EDGE, ink, self.words);
@@ -53,16 +56,18 @@ impl Title<'_> {
         grip(&dl, [end + space::EDGE, y + 8.0], [b[0] - tools - space::EDGE, y + 13.0], dots);
         on.ring(ui, &dl, self.focused);
         let mut hit = on.clicked.then_some(PaneHit::Focus);
-        if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-            hit = Some(PaneHit::Fill);
+        if self.moves {
+            if on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
+                hit = Some(PaneHit::Fill);
+            }
+            drag::carry(ui, &on, || Carried {
+                what: Cargo::Entry { of: "dock".into(), key: self.id.to_owned() },
+                name: self.words.to_owned(),
+                icon: Icon::Device,
+                picture: None,
+                count: 1,
+            });
         }
-        drag::carry(ui, &on, || Carried {
-            what: Cargo::Entry { of: "dock".into(), key: self.id.to_owned() },
-            name: self.words.to_owned(),
-            icon: Icon::Device,
-            picture: None,
-            count: 1,
-        });
         let pin = if self.pinned { ("Hide", "Slides the pane away to the window's edge") } else { ("Pin", "Keeps the pane open") };
         let all = [
             (Icon::Down, "Pane menu", "What the pane can do, and where it can go", PaneHit::Menu),

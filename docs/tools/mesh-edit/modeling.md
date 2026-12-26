@@ -42,7 +42,7 @@ Code: `crates/tools/mesh-edit`, `crates/tools/geometry-edit`,
 `crates/tools/geometry-edit/src/level_collision.rs`,
 `crates/formats/tags/src/geometry_write.rs`,
 `crates/formats/map/src/writer.rs` (`append_raw`, `append_metadata`),
-`crates/tools/scenario-edit/src/save.rs`,
+`crates/tools/scenario-core/src/save.rs`,
 `crates/platform/assets/src/{encode,write}.rs`,
 `crates/apps/studio/src/app/{modeling,mesh_tool,textures}.rs`,
 `crates/apps/studio/src/viewport/{mesh_tool,tools,sculpt}.rs`,
@@ -740,7 +740,7 @@ what Play published (`edits_blocked`) and Pending's rows: the row whose
 path is the target's id, a cluster's `structure_collision` row, and for
 a cluster or instanced geometry the structure's `grown:<block>:<pair>`
 rows (by the row's `tag`). The strip shows the furthest-behind state of
-the whole BSP's own targets (`App::whole_targets`), not of other open
+the whole BSP's own targets (`Desk::whole_targets`), not of other open
 targets.
 
 Pending lists what the game has not acknowledged. An edit with nothing
@@ -967,7 +967,7 @@ settings form: an operation is applied, then adjusted by dragging
 | Part | What it is | Code |
 |---|---|---|
 | Mode | Vertex, edge, face as one icon switch (1, 2, 3) | `tools::mode_switch` |
-| Kind | The geometry's kind as a badge: Visual, Collision, or Visual + collision | `tools::kind_badge`, `App::geometry_kind` |
+| Kind | The geometry's kind as a badge: Visual, Collision, or Visual + collision | `tools::kind_badge`, `Desk::geometry_kind` |
 | Toolbars | Every key of the keymap as an icon, grouped: select, reach, build, join, remove, faces, clean up. A tool that needs a selection is greyed with the reason | `tools::edit_groups`, `tools::item`, `tools::run` |
 | Overlays | Wire and normals as icon toggles; the normals' length as a bar while they show | `MeshTool::overlays` |
 | Last operation | A card with the operation's glyph and name and its values as bars, dials, toggles and segments. A change applies the operation again in its place (`ModelAction::RedoLast`): at once, or when the drag ends for Retopo, Simplify and Unwrap (`mesh_tool::applies_on_release`). It shows only while the mesh is as the operation left it | `tools::last_op_body` |

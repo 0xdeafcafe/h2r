@@ -20,7 +20,6 @@ mod anim;
 mod anim_usage;
 mod building_cmd;
 mod building_make;
-mod building_read;
 mod building_sheet;
 mod cache_cmd;
 mod cache_import;
@@ -40,6 +39,8 @@ mod map_testbuild;
 mod maps;
 mod object;
 mod package_cmd;
+mod palettes_cmd;
+mod palettes_read;
 mod playspace_cmd;
 mod playspace_interiors;
 mod playspace_slopes;
@@ -53,6 +54,7 @@ mod shader;
 mod siege_cmd;
 mod strings;
 mod structures_cmd;
+mod structures_look;
 mod structures_sheet;
 mod sound;
 mod sound_usage;
@@ -103,6 +105,7 @@ fn main() -> Result<()> {
         "playspace" => playspace_cmd::run(rest),
         "building" => building_cmd::run(rest),
         "structures" => structures_cmd::run(rest),
+        "palettes" => palettes_cmd::run(rest),
         "siege" => siege_cmd::run(rest),
         "hud" => hud_cmd::run(rest),
         "object" => object::run(rest),

@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
 Status: Partly built. Pieces, modules, fitting, the disc report, the plan, filling it and the checks are built; Studio's page is not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/check.rs` (`check`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::check::tests`, `building_kit::report::tests`, and each module's own.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/check.rs` (`check`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::check::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into surfaces (pieces), and the surfaces are put
@@ -180,6 +180,14 @@ The score, lowest first, adds up:
 
 Equal scores go by name, join and place, so the order is always the same.
 
+### Single edges
+
+`building_kit::edge` answers a smaller question: which piece closes one
+open edge. [Structures](structure-pack.md) uses it for the holes a cut
+leaves, where the cut went through a surface and no whole join is left. It
+has the same grades, tries quarter turns only, and refuses a piece with a
+glowing strip.
+
 ### The plan
 
 `building.yaml` is what a person draws and what the maker fills
@@ -326,7 +334,7 @@ materials (`Style::of_level`).
 | `check(plan, library, limits)` | every `Finding`, sorted by kind |
 | `Report::new(library, tries)` | the disc report's numbers; `try_joins` gives the `Tries` |
 
-The caller turns a disc map into a `Structure`, as `building_read.rs` does.
+The caller turns a disc map into a `Structure`, as `level_read::building::level` does.
 `Structure::openings` takes only door-size upright portals
 (`pathfind::interior::socket`), and `Structure::times` is how often each
 object is placed.

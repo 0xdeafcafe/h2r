@@ -66,7 +66,7 @@ fn read_only_words(clusters: usize) -> String {
 /// The rows of the summary: `(label, unit, value)`.
 pub(super) fn rows(app: &mut App, key: &TagKey) -> Vec<(&'static str, &'static str, String)> {
     let groups = app.bsp_groups();
-    let geoms = app.bsp_geoms();
+    let geoms = app.areas.geoms(&app.session);
     let mine = lookup(&groups, key).ok();
     let clusters = mine.map_or(0, |g| g.clusters.len());
     let instances = mine.map_or(0, |g| g.instances.len());

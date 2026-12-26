@@ -347,6 +347,9 @@ pub(super) enum Source {
 impl Request {
     pub fn refusal(&self, link: &LinkView) -> Option<&'static str> {
         match self {
+            // Kept until the game at rest shows the level.
+            Self::Play | Self::WalkHere(_) if link.play_waits => None,
+            _ if link.game_never && self.starts_game() => Some(GAME_NEVER),
             Self::Play | Self::PlayAnswer(..) | Self::StartVrScene(_)
                 if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. }) => {
                 Some("wait for the game link to connect or cancel it")
@@ -391,6 +394,23 @@ impl Request {
             Self::Step(_) => link.step.refusal(),
             _ => None,
         }
+    }
+
+    /// What calls off a Play that waits for the game: ending the game, or
+    /// starting it another way.
+    pub(super) fn replaces_play(&self) -> bool {
+        matches!(self, Self::Stop | Self::EndGame | Self::Pair(_) | Self::PairSocket(_))
+            || (self.starts_game() && !matches!(self, Self::StartAtRest))
+    }
+
+    /// What ends in a game of Studio's own when none runs.
+    fn starts_game(&self) -> bool {
+        matches!(
+            self,
+            Self::Play | Self::PlayAnswer(..) | Self::WalkHere(_) | Self::Simulate | Self::StartOwn | Self::StartAtRest
+                | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
+                | Self::StartPackage(_) | Self::StartStage | Self::StartVrScene(_) | Self::Launch(_) | Self::LaunchSimulation { .. }
+        )
     }
 }
 
@@ -456,6 +476,19 @@ pub struct Bridge {
     /// Play drops in at once (`Play::drive_rest`). On in the window and
     /// `--serve`; off in tests; `game.settings {live_world}` sets it.
     pub live_world: bool,
+    /// With `live_world` off, Play starts no game either
+    /// ([`GameStart::Never`]).
+    pub game_never: bool,
+    /// The level (`Session::world_rev`) whose game was asked for while
+    /// opening one starts none: it rests, and is started again, as if
+    /// `live_world` were on.
+    pub(super) game_wanted: Option<u64>,
+    /// Play or Walk here, waiting for the game at rest to show the level
+    /// that opened at this `world_rev` (`Play::drive_play_due`).
+    pub play_due: Option<(u64, Request)>,
+    /// The open level drawn by the renderer's own process
+    /// (`play::level_view`).
+    pub level_view: super::level_view::LevelView,
     pub walkthrough: bool,
     /// The campaign mission the own game plays, for a relaunch of its map.
     pub mission: Option<Box<content::campaign_list::LevelInfo>>,
@@ -594,6 +627,10 @@ impl Default for Bridge {
             held: false,
             figure: None,
             live_world: !cfg!(test),
+            game_never: false,
+            game_wanted: None,
+            play_due: None,
+            level_view: Default::default(),
             walkthrough: false,
             mission: None,
             game_audio: false,
@@ -649,7 +686,68 @@ impl Default for Bridge {
     }
 }
 
+/// When Studio starts its own game (docs/apps/studio/level-view.md,
+/// "Starting the game").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GameStart {
+    /// At rest behind the level's picture, as soon as a level opens.
+    #[default]
+    Background,
+    /// When Play is asked for.
+    Play,
+    /// Not at all: Play is refused.
+    Never,
+}
+
+impl GameStart {
+    pub const ALL: [Self; 3] = [Self::Background, Self::Play, Self::Never];
+
+    /// The id `game.settings` and the saved layout use.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Background => "background",
+            Self::Play => "play",
+            Self::Never => "never",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+}
+
+/// Why nothing starts the game under [`GameStart::Never`].
+pub const GAME_NEVER: &str = "ick is set never to start the game: change it under Start the game in the Game menu";
+
 impl Bridge {
+    pub fn game_start(&self) -> GameStart {
+        match (self.live_world, self.game_never) {
+            (true, _) => GameStart::Background,
+            (false, false) => GameStart::Play,
+            (false, true) => GameStart::Never,
+        }
+    }
+
+    pub fn set_game_start(&mut self, start: GameStart) {
+        self.live_world = start == GameStart::Background;
+        self.game_never = start == GameStart::Never;
+    }
+
+    /// Whether the level that opened at `world` has a game at rest: every
+    /// level does under [`GameStart::Background`], one asked for otherwise.
+    pub(crate) fn wants_game(&self, world: u64) -> bool {
+        self.live_world || (!self.game_never && self.game_wanted == Some(world))
+    }
+
+    /// Every picture the World shows: the game's, and the renderer's own.
+    pub fn pictures(&self) -> impl Iterator<Item = &super::picture::Picture> {
+        self.picture.iter().chain(self.level_view.picture())
+    }
+
+    pub fn pictures_mut(&mut self) -> impl Iterator<Item = &mut super::picture::Picture> {
+        self.picture.iter_mut().chain(self.level_view.picture_mut())
+    }
+
     pub(super) fn set_player_scope(&mut self, scope: Result<(u64, u64, u64), &str>) {
         match (&mut self.player_scope, scope) {
             (Err(last), Err(why)) => {
@@ -788,15 +886,30 @@ pub fn game_audio_ini(on: bool) -> String {
 
 /// The "Game audio" setting in an ini text (off where it has none).
 pub fn game_audio_from_ini(text: &str) -> bool {
+    game_ini_value(text, "Audio=") == Some("1")
+}
+
+/// When the game starts, as a line that follows [`game_audio_ini`]'s in
+/// the same section.
+pub fn game_start_ini(start: GameStart) -> String {
+    format!("Start={}\n", start.id())
+}
+
+/// When the game starts, where the ini text says.
+pub fn game_start_from_ini(text: &str) -> Option<GameStart> {
+    GameStart::from_id(game_ini_value(text, "Start=")?)
+}
+
+fn game_ini_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     let mut inside = false;
     for line in text.lines().map(str::trim) {
         if line.starts_with('[') {
             inside = line == GAME_INI_SECTION;
-        } else if inside && let Some(v) = line.strip_prefix("Audio=") {
-            return v == "1";
+        } else if inside && let Some(v) = line.strip_prefix(key) {
+            return Some(v);
         }
     }
-    false
+    None
 }
 
 #[cfg(test)]
@@ -809,6 +922,36 @@ mod game_audio_tests {
         assert!(!game_audio_from_ini("[Studio][Tags]\nAudio=1\n"));
         assert!(!game_audio_from_ini(&game_audio_ini(false)));
         assert!(game_audio_from_ini(&format!("[Window][x]\nSize=1,1\n\n{}[Studio][Workspace]\n", game_audio_ini(true))));
+    }
+
+    #[test]
+    fn when_the_game_starts_is_saved_beside_its_sound() {
+        assert_eq!(game_start_from_ini(""), None);
+        for start in GameStart::ALL {
+            let ini = format!("{}{}[Studio][Workspace]\nStart=play\n", game_audio_ini(true), game_start_ini(start));
+            assert_eq!(game_start_from_ini(&ini), Some(start));
+            assert!(game_audio_from_ini(&ini));
+            let mut bridge = Bridge::default();
+            bridge.set_game_start(start);
+            assert_eq!(bridge.game_start(), start);
+            assert_eq!(bridge.live_world, start == GameStart::Background);
+        }
+        assert_eq!(game_start_from_ini("[Studio][Workspace]\nStart=play\n"), None);
+    }
+
+    /// One level's game, asked for while opening starts none, is that
+    /// level's alone, and `never` has none at all.
+    #[test]
+    fn a_game_asked_for_is_the_open_levels() {
+        let mut bridge = Bridge::default();
+        bridge.set_game_start(GameStart::Play);
+        assert!(!bridge.wants_game(3));
+        bridge.game_wanted = Some(3);
+        assert!(bridge.wants_game(3) && !bridge.wants_game(4));
+        bridge.set_game_start(GameStart::Never);
+        assert!(!bridge.wants_game(3));
+        bridge.set_game_start(GameStart::Background);
+        assert!(bridge.wants_game(4));
     }
 
     #[test]

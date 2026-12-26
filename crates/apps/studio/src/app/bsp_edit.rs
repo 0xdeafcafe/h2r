@@ -215,7 +215,7 @@ impl App {
             if w.drag == Some(g.rev()) {
                 return Err("Finish the current drag before rebuilding collision");
             }
-            if w.instances && self.whole_targets().iter().any(|t| {
+            if w.instances && self.desk().whole_targets().iter().any(|t| {
                 t.kind == TargetKind::InstanceDef && g.collision_state(*t) == CollisionState::Stale
             }) {
                 return Err(INSTANCE);
@@ -295,7 +295,7 @@ impl App {
         self.reads.forget(super::side_reads::Kind::Model);
         let open = self.modeling.session.active.filter(|t| self.modeling.session.mesh(*t).is_some());
         let on_open = open.and_then(|t| self.modeling.session.mesh(t)?.raycast(ray.origin, ray.dir));
-        let area = self.hover_area(ray.origin, ray.dir);
+        let area = self.areas.hover_at(&self.session, ray.origin, ray.dir);
         self.areas.hover = None;
         let mode = mode.unwrap_or_else(|| {
             open.and_then(|t| self.modeling.session.mesh(t))
