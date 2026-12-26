@@ -605,10 +605,10 @@ pub fn verified_dir() -> Option<PathBuf> {
     v.as_ref().and_then(|v| v.dir.clone())
 }
 
-/// Reads `map`'s verified file from `dir`; empty when there is none. A
+/// Reads `map`'s (any case) verified file from `dir`; empty when there is none. A
 /// damaged file reads as empty, with the reason.
 pub fn read_verified(dir: &Path, map: &str) -> Result<Vec<Entry>, String> {
-    match std::fs::read_to_string(dir.join(verified_file_name(map))) {
+    match std::fs::read_to_string(dir.join(verified_file_name(&map.to_ascii_lowercase()))) {
         Ok(text) => verified::parse(&text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e.to_string()),
@@ -670,10 +670,10 @@ pub fn learned_file_name(map: &str) -> String {
     crate::harvest::learned_file_name(map)
 }
 
-/// Reads `map`'s learned file from `dir`; empty when there is none. A
+/// Reads `map`'s (any case) learned file from `dir`; empty when there is none. A
 /// refused file (`learned::parse`) reads as an error naming the line.
 pub fn read_learned(dir: &Path, map: &str) -> Result<Vec<learned::Entry>, String> {
-    match std::fs::read_to_string(dir.join(learned_file_name(map))) {
+    match std::fs::read_to_string(dir.join(learned_file_name(&map.to_ascii_lowercase()))) {
         Ok(text) => learned::parse(&text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e.to_string()),
