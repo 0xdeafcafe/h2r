@@ -181,6 +181,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::perf::Threads::default()));
     // studio.update and studio.restart: a newer Studio or game on disk.
     api.register(Box::new(super::update::Update));
+    // game.rebuild: the engine edit loop (app::rebuild, play::rebuild).
+    api.register(Box::new(super::rebuild::Rebuild));
     // ground.status and ground.build: the open map's AI ground
     // (app::ground).
     api.register(Box::new(super::ground::Ground));

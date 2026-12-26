@@ -317,7 +317,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
     let names = {
         let e = &state(app)?.now;
         (
-            e.squads.iter().map(|s| s.name()).collect::<Vec<_>>(),
+            e.ai_names().collect::<Vec<_>>(),
             e.zones.iter().map(|z| z.name()).collect::<Vec<_>>(),
         )
     };

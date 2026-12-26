@@ -576,6 +576,8 @@ pub mod method {
     pub const VOLUME_ADD: &str = "volume.add";
     pub const VOLUME_LINK_BSP: &str = "volume.link_bsp";
     pub const VOLUME_REMOVE: &str = "volume.remove";
+    pub const NAMES_LIST: &str = "names.list";
+    pub const NAMES_SET: &str = "names.set";
     pub const COLLISION_SURFACES: &str = "collision.surfaces";
     pub const COLLISION_AT: &str = "collision.at";
     pub const COLLISION_SELECT: &str = "collision.select";
@@ -725,6 +727,10 @@ pub mod method {
     pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
+    // The engine edit loop (docs/apps/studio/engine-loop.md; api/rebuild.rs).
+    pub const GAME_REBUILD: &str = "game.rebuild";
+    pub const GAME_REBUILD_STATUS: &str = "game.rebuild.status";
+    pub const GAME_REBUILD_CANCEL: &str = "game.rebuild.cancel";
     pub const GAME_DEBUG_DROP_LINK: &str = "game.debug.drop_link";
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";

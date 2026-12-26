@@ -105,6 +105,16 @@ fn rounded_square(p: [f32; 2], half: f32, corner: f32) -> f32 {
     q[0].max(0.0).hypot(q[1].max(0.0)) + q[0].max(q[1]).min(0.0) - corner
 }
 
+/// The share of each pixel of a [`PICTURE`] square that skull `skull`'s
+/// glyph covers on the plate, row 0 at the top. All clear for a skull with
+/// no glyph.
+fn mark(skull: usize) -> Vec<f32> {
+    let lines = strokes::glyph(skull).unwrap_or(&[]);
+    coverage(PICTURE, PICTURE, f32::from(PLATE) / 2.0 - INSET, |p| {
+        strokes::signed_distance(lines, p) - GROW
+    })
+}
+
 /// A skull picture in white, [`PICTURE`] pixels square, ARGB4444: the
 /// plate, and on it slot `slot`'s skull's glyph, lit; `None` is the plate
 /// alone.
@@ -114,12 +124,7 @@ pub fn draw(slot: Option<usize>) -> Vec<u16> {
     let inner = coverage(PICTURE, PICTURE, 1.0, |p| {
         rounded_square(p, half - RIM_WIDTH, CORNER - RIM_WIDTH)
     });
-    let glyph = slot.map(|s| {
-        let lines = strokes::glyph(SLOT_SKULLS[s % SLOTS]).unwrap_or(&[]);
-        coverage(PICTURE, PICTURE, half - INSET, |p| {
-            strokes::signed_distance(lines, p) - GROW
-        })
-    });
+    let glyph = slot.map(|s| mark(SLOT_SKULLS[s % SLOTS]));
     outer
         .iter()
         .zip(&inner)
@@ -477,6 +482,68 @@ mod tests {
         }
         let bare = picture(FIRST).unwrap();
         assert_eq!((bare.width, bare.height, bare.pixels), (PICTURE, PICTURE, plate));
+    }
+
+    /// How many texels a side the clear spaces are looked for in.
+    const FINE: usize = 256;
+
+    /// The clear spaces `skull`'s strokes close off: each one's texels, as
+    /// indices into a [`FINE`] square, row 0 at the top. Slivers under 64
+    /// texels, where two strokes only just meet, are left out.
+    fn holes(skull: usize) -> Vec<Vec<usize>> {
+        let field = strokes::distance_field(strokes::glyph(skull).unwrap(), FINE as u32);
+        let mut seen: Vec<bool> = field.iter().map(|d| *d < 0.0).collect();
+        let mut out = Vec::new();
+        while let Some(start) = seen.iter().position(|s| !s) {
+            seen[start] = true;
+            let (mut space, mut next, mut open) = (vec![start], 0, false);
+            while let Some(&at) = space.get(next) {
+                next += 1;
+                let (row, col) = (at / FINE, at % FINE);
+                if row == 0 || col == 0 || row == FINE - 1 || col == FINE - 1 {
+                    open = true;
+                    continue;
+                }
+                for to in [at - 1, at + 1, at - FINE, at + FINE] {
+                    if !std::mem::replace(&mut seen[to], true) {
+                        space.push(to);
+                    }
+                }
+            }
+            if !open && space.len() >= 64 {
+                out.push(space);
+            }
+        }
+        out
+    }
+
+    /// Every skull's glyph, not only the slots' seven, still reads at the
+    /// HUD's 20 pixels: enough ink and not too much, every space it closes
+    /// off with a pixel more clear than not, and no two alike.
+    #[test]
+    fn every_glyph_reads_at_twenty_pixels() {
+        let n = usize::from(PICTURE);
+        let marks: Vec<Vec<f32>> = (0..strokes::TOTAL).map(mark).collect();
+        for (skull, m) in marks.iter().enumerate() {
+            let inked = m.iter().filter(|c| **c > 0.5).count();
+            assert!((36..=100).contains(&inked), "skull {skull} inks {inked} pixels");
+            for hole in holes(skull) {
+                // The glyph's box is centred on the picture, half the
+                // plate less the inset each way.
+                let scale = 2.0 * (f32::from(PLATE) / 2.0 - INSET) / FINE as f32;
+                let to = |t: usize| ((t as f32 + 0.5 - FINE as f32 / 2.0) * scale + n as f32 / 2.0) as usize;
+                let clearest = hole
+                    .iter()
+                    .map(|t| m[to(t / FINE) * n + to(t % FINE)])
+                    .fold(1.0, f32::min);
+                assert!(clearest < 0.5, "skull {skull}: a space has closed up ({clearest})");
+            }
+            for (other, o) in marks.iter().enumerate().skip(skull + 1) {
+                let differ = m.iter().zip(o).filter(|(a, b)| (*a - *b).abs() > 0.5).count();
+                assert!(differ >= 20, "skulls {skull} and {other} look alike ({differ})");
+            }
+        }
+        assert!(mark(strokes::TOTAL).iter().all(|c| *c == 0.0));
     }
 
     /// A pip is its width by [`PIP`] with clear first and last columns and

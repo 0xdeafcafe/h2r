@@ -915,6 +915,7 @@ dependencies = [
  "collision-build",
  "content-kit",
  "forge-shapes",
+ "ground-edit",
  "map",
  "serde",
  "serde_json",
@@ -1062,6 +1063,15 @@ checksum = "cc031cd87c6529082b0b65c604e86af0ed7744841b17ccfe60b1e31fa606179e"
 dependencies = [
  "alloc-no-stdlib",
  "alloc-stdlib",
+]
+
+[[package]]
+name = "building-kit"
+version = "0.1.0"
+dependencies = [
+ "mesh-edit",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4477,6 +4487,19 @@ dependencies = [
  "presser",
  "thiserror 2.0.21",
  "windows",
+]
+
+[[package]]
+name = "ground-edit"
+version = "0.1.0"
+dependencies = [
+ "collision-build",
+ "forge-shapes",
+ "mesh-edit",
+ "serde",
+ "serde_json",
+ "sim-collision",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

@@ -34,6 +34,7 @@ mod imports_page;
 mod tool_pages;
 mod extract_page;
 mod light_dialog;
+mod rebuild;
 mod light_ab;
 mod light_inspect;
 mod lighting;
@@ -307,6 +308,8 @@ pub struct Studio {
     pub review: review::ReviewUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    /// Rebuild game's Compare (`ui::rebuild`).
+    rebuild: rebuild::RebuildUi,
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
@@ -499,6 +502,7 @@ impl Studio {
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
             map_list: map_list::MapListUi::default(),
+            rebuild: Default::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
             new_asset_ui: Default::default(),
@@ -707,6 +711,7 @@ impl Studio {
             open_menu: self.want_menu.take(),
             picker: &mut self.level_picker,
             pictures: &mut self.map_list,
+            rebuild: &mut self.rebuild,
             gpu,
         };
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions, level);
@@ -751,6 +756,7 @@ impl Studio {
         asset_maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
+        rebuild::compare(ui, app, &mut self.rebuild, gpu);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         if scope_changed || !actions.is_empty()
             || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
