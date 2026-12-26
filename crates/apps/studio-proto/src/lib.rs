@@ -829,6 +829,9 @@ pub mod method {
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
+    // The renderer alone against the game (docs/apps/studio/level-view.md).
+    pub const VIEW_COMPARE_RENDERERS: &str = "view.compare_renderers";
+    pub const VIEW_COMPARE_RENDERERS_STATUS: &str = "view.compare_renderers.status";
     pub const VIEW_STATS: &str = "view.stats";
     pub const VIEW_AIM: &str = "view.aim";
     // Halo 1 levels' menu pictures (docs/games/h1/level-cards.md).

@@ -1,7 +1,7 @@
 # The level without the game
 
-Status: Partly built. Slices 1, 2, 4 and 6 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/apps/level-view` (`read.rs` reads the level, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Status: Partly built. Slices 1, 2, 4, 6 and 7 are built; what is not is marked **Design** in [the slices](#slices).
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/apps/level-view` (`read.rs` reads the level, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/compare.rs` (the comparison with the game) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
 Opening a level starts two processes. `level-view` has the renderer and no
@@ -214,12 +214,35 @@ picture; they follow in the first copy.
 
 ### The same picture, checked
 
-**Design.** `view.compare_renderers` takes `render.capture` from both
-processes at one camera and size, and gives
-`agent_proto_render::compare`'s numbers (the share of pixels that differ,
-the largest difference) and a difference picture. The two captures need the
-same Lighting look, clock and pane size, and a game that has drawn since the
-last camera move. It is the test for closing each gap above.
+`view.compare_renderers` (`play/level_view/compare.rs`,
+`api/compare_renderers.rs`) compares the renderer's picture of the open
+level with the game's, pixel by pixel. It is the test for closing each gap
+above, and for an engine edit built by `game.rebuild {target: "renderer"}`:
+the game still draws with the old code.
+
+| Step | |
+|---|---|
+| 1 | the process draws from the camera the game was last sent, at the size of the game's picture |
+| 2 | both pictures hold still for 1.5 s: the whole level is up, its edits are in, the frame's own camera is the one asked for |
+| 3 | both are read from the pictures the World shows, and compared on a thread of their own |
+| 4 | the process goes back to the pane's camera and size |
+
+It answers at once. `view.compare_renderers.status` has the rest:
+
+| Key | |
+|---|---|
+| `state`, `waits_for`, `why` | `idle`, `waiting`, `comparing`, `done` or `failed`; what it waits for; why it failed. It waits 90 s |
+| `result.differing`, `share`, `max_channel`, `mean`, `first`, `within_bar` | the numbers of `render.compare`, and the share of the pixels that differ |
+| `result.game`, `result.renderer` | each picture's PNG and the camera in its frame; the game's tick; the renderer's `gaps` and whether it has the edits |
+| `result.diff` | the difference picture |
+| `result.over_the_game` | what only the game draws over the level: `markers`, `gizmo` |
+
+The PNGs go to `view/compare` under Studio's output directory; the last five
+comparisons' are kept. It is refused while the game plays, draws from its
+player's view or is on another level: `game.pause` or stopping Play holds
+the game's picture still. Both draw the Lighting row Studio shows, but not
+on one clock, so water and moving clouds differ. To see what a change alone
+does, compare before and after it: the gaps are the same in both.
 
 ### Rebuilding the renderer
 
@@ -285,8 +308,9 @@ and answers one JSON-RPC line per request.
 | 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Built |
 | 3 | `HostSky` and `HostObjects` in a crate below `game-core` | Design |
 | 4 | Tag, bitmap and geometry edits reach the process | Built |
-| 5 | The process draws in Edit whether or not a game is at rest; the comparison | Design |
+| 5 | The process draws in Edit whether or not a game is at rest | Design |
 | 6 | `game.rebuild {target: "renderer"}` | Built |
+| 7 | `view.compare_renderers` | Built |
 
 ## Rules and limits
 
@@ -321,6 +345,7 @@ and answers one JSON-RPC line per request.
 - The memory both processes hold with one level open.
 - The time from an edit to its picture.
 - A real build of the renderer by `game.rebuild`.
+- A comparison of two real pictures, and how far apart they are on any level.
 
 ## Related
 

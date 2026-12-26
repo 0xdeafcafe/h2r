@@ -891,6 +891,11 @@ One game session per Studio instance, launched or connected locally or through a
   after; `game.rebuild.cancel` stops the build. `target: "renderer"` builds
   and restarts `level-view` alone and leaves the game as it is
   ([engine-loop.md](../engine-loop.md)).
+- **Compare.** `view.compare_renderers {}` compares the open level's picture
+  from the renderer alone with the paired game's, from the game's camera, and
+  `view.compare_renderers.status` has how many pixels differ, by how much, and
+  both pictures and their difference as PNGs
+  ([level-view.md](../level-view.md#the-same-picture-checked)).
 - **Lighting.** `view.lighting {}` returns `{mode, modes,
   debug_modes}`. `mode` is a view of the renderer, on whichever picture
   the World shows: `game`, `flat` (the base colour, unlit), `lightmap`

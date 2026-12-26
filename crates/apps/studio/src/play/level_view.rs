@@ -5,6 +5,7 @@
 //! read never holds the window: it takes the newest of each thing Studio
 //! wants ([`Wanted`]) and keeps the process's last answers ([`Said`]).
 
+pub(crate) mod compare;
 mod edits;
 
 use std::collections::BTreeMap;
@@ -22,6 +23,7 @@ use scenario_edit::geometry::Camera;
 
 use serde_json::{Value, json};
 
+use self::compare::Comparison;
 use self::edits::{Edits, Painting};
 use super::camera::{DEFAULT_ASPECT, Pose};
 use super::launch::{self, OwnedChild};
@@ -469,6 +471,8 @@ pub struct LevelView {
     placed: Option<Instant>,
     /// Why the last process ended on its own, since [`Self::restart`].
     last_end: Option<String>,
+    /// `view.compare_renderers`.
+    pub(crate) compare: Comparison,
 }
 
 impl Default for LevelView {
@@ -487,6 +491,7 @@ impl Default for LevelView {
             unwatched: false,
             placed: None,
             last_end: None,
+            compare: Comparison::default(),
         }
     }
 }
@@ -527,9 +532,10 @@ impl LevelView {
     /// alone, and the World reads only what it shows: with no reader a level
     /// opened behind another tool, or in a run with no window, would never
     /// be drawn. Once the whole of it is there the World is the only reader,
-    /// so a camera that moves behind the game's picture draws nothing.
+    /// so a camera that moves behind the game's picture draws nothing. A
+    /// comparison with the game's picture is a reader too.
     fn reads_picture(&self, world: u64) -> bool {
-        self.unwatched || !self.shows(world) || self.reading(world)
+        self.unwatched || self.compare.view().is_some() || !self.shows(world) || self.reading(world)
     }
 
     /// The frame in hand is of the level that opened at `world`, with its
@@ -630,7 +636,8 @@ impl LevelView {
             return;
         }
         let aspect = self.sent.size.filter(|[_, h]| *h > 0).map_or(DEFAULT_ASPECT, |[w, h]| w as f32 / h as f32);
-        let Some(pose) = Pose::of(camera, aspect).filter(|p| self.sent.pose != Some(*p)) else { return };
+        let pose = self.compare.view().map(|(pose, _)| pose).or_else(|| Pose::of(camera, aspect));
+        let Some(pose) = pose.filter(|p| self.sent.pose != Some(*p)) else { return };
         let Some(process) = &mut self.process else { return };
         self.sent.pose = Some(pose);
         process.control.put(Wanted { pose: Some(pose.params()), ..Default::default() });
@@ -714,7 +721,7 @@ impl LevelView {
             self.due = None;
         }
         self.said = self.process.as_ref().map(|p| p.control.said().clone()).unwrap_or_default();
-        self.tell(app, world, size, now);
+        self.tell(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
         if self.said.connected
             && let Some(process) = &mut self.process
         {
@@ -802,6 +809,7 @@ impl Play {
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         app.pairing.level_view = view;
+        compare::drive(app, now);
 
         let start = Start {
             idle: app.pairing.held && app.pairing.play_state == PlayState::Idle,

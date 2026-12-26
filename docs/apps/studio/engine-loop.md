@@ -155,7 +155,13 @@ h2 studio game.rebuild '{"check":true}'
 h2 studio game.rebuild
 h2 studio game.rebuild '{"target":"renderer"}'
 h2 studio game.rebuild.status
+h2 studio view.compare_renderers          # after a renderer rebuild
+h2 studio view.compare_renderers.status
 ```
+
+With only the renderer rebuilt, the game still draws with the old code:
+[`view.compare_renderers`](level-view.md#the-same-picture-checked) gives how
+far the two pictures are apart, as numbers and a picture.
 
 **Rebuild game** is in the global bar while the last game's `h2` is in a
 cargo target directory (`ui::rebuild::button`). It is **Stop build** while

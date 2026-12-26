@@ -185,6 +185,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::update::Update));
     // game.rebuild: the engine edit loop (app::rebuild, play::rebuild).
     api.register(Box::new(super::rebuild::Rebuild));
+    // view.compare_renderers: the level drawn alone against the game's
+    // picture (play::level_view::compare).
+    api.register(Box::new(super::compare_renderers::CompareRenderers));
     // ground.status and ground.build: the open map's AI ground
     // (app::ground).
     api.register(Box::new(super::ground::Ground));

@@ -139,6 +139,7 @@ mod vr_editor;
 mod params;
 mod perf;
 mod rebuild;
+mod compare_renderers;
 mod update;
 pub(crate) mod packages;
 pub(crate) mod preview;
