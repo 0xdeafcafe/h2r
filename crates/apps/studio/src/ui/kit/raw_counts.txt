@@ -1,25 +1,16 @@
 # Raw Dear ImGui calls still made outside the kit, by file (raw.rs). Lines may
 # only fall.
-9 fields.rs
-4 fields/block_bar.rs
-5 fields/colour.rs
-1 fields/compare.rs
-1 fields/cursor.rs
+2 fields/colour.rs
 13 fields/curve.rs
-1 fields/form.rs
 29 fields/fx.rs
 2 fields/fx/hover.rs
 28 fields/fx/look.rs
-2 fields/hierarchy.rs
 17 fields/model_view.rs
 2 fields/paste.rs
 2 fields/picker.rs
-8 fields/reference.rs
 9 fields/shader.rs
-3 fields/string_id.rs
-12 fields/summary.rs
-4 fields/table.rs
-16 fields/view_as_ui.rs
+1 fields/table.rs
+8 fields/view_as_ui.rs
 8 ui.rs
 7 ui/about.rs
 13 ui/anim.rs
@@ -138,10 +129,9 @@
 1 ui/source_view.rs
 2 ui/states.rs
 10 ui/tag_preview.rs
-7 ui/tags.rs
+5 ui/tags.rs
 3 ui/tags/changes.rs
 2 ui/tags/outline.rs
-2 ui/tags/path_bar.rs
 6 ui/tags/search.rs
 2 ui/tags/status.rs
 18 ui/text.rs

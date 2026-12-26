@@ -115,7 +115,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         }
 
         // A wheel over the form: with nothing selected, the path bar reads
-        // the kind name alone, never a place nobody picked.
+        // the tag's name alone, never a place nobody picked.
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(-6.0)).unwrap();
         h.frames(&mut app, 3).unwrap();
@@ -123,10 +123,9 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         let top = view.top_row.clone().expect("a top row");
         assert!(h.studio.tags.panel.drawn.iter().any(|d| d.path == top), "the top row is drawn");
         let place: Vec<String> = crate::ui::tags::path_bar_trail(app.shown_tags(), crate::app::tag_tests::weap_id(), &top, false);
-        assert_eq!(view.path_bar, place, "{size:?}: the path bar reads the kind name");
-        assert_eq!(view.path_bar.len(), 1, "{size:?}: the kind name alone: {:?}", view.path_bar);
-        assert!(h.scene.find("###tag-path-0").is_err(), "{size:?}: no crumbs with nothing selected");
-        assert!(h.scene.find("tag-path-bar-copy").is_err(), "{size:?}: no Copy with nothing selected");
+        assert_eq!(view.path_bar, place, "{size:?}: the path bar reads the tag's name");
+        assert_eq!(view.path_bar.len(), 1, "{size:?}: the name alone: {:?}", view.path_bar);
+        assert!(h.scene.find("###tag-path-crumb-1").is_err(), "{size:?}: no way down with nothing selected");
         assert!(h.studio.tags.panel.selected.is_none(), "{size:?}: nothing is selected until the author picks");
 
         // A click on a row's label selects it, and the bar names its path.
@@ -134,7 +133,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
             .scene
             .items
             .iter()
-            .find(|i| i.label.ends_with("##label") && i.window.contains("##tag-form"))
+            .find(|i| i.label.ends_with("-name") && i.window.contains("##tag-form"))
             .map(|i| (i.label.clone(), i.rect))
             .expect("a row's label");
         h.mouse([(label.1[0] + label.1[2]) * 0.5, (label.1[1] + label.1[3]) * 0.5], false);
@@ -143,20 +142,19 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         let picked = h.studio.tags.panel.selected.as_ref().map(|s| s.path.clone()).expect("the click selects the row");
         let named: Vec<String> = crate::ui::tags::path_bar_trail(app.shown_tags(), crate::app::tag_tests::weap_id(), &picked, true);
         assert_eq!(app.tag_views.live.path_bar, named, "{size:?}: the path bar names the selected field");
-        assert!(h.scene.find("tag-path-bar-copy").is_ok(), "{size:?}: Copy path beside a selected field");
-
-        // One left edge: the first tab's words and the path bar's first
-        // crumb stand on it (a tab's hit area reaches half its 16 pt gap
-        // left of its words, a crumb's hover fill its own padding); on a
-        // narrow page **Jump to** stands there instead.
-        let tab = h.scene.find("##tag-tab-weapon").map(|(r, _)| r);
-        let crumb = h.scene.find("###tag-path-0").map(|(r, _)| r);
-        if let (Ok(tab), Ok(crumb), false) = (tab, crumb, class == Class::Narrow) {
-            let compact = crate::theme::Density::Compact.space().bar_control_pad;
-            assert!(
-                ((tab[0] + crate::theme::GROUP_GAP * 0.5) - (crumb[0] + compact)).abs() < 0.5,
-                "{size:?}: the tabs and the crumbs share one edge: {tab:?} {crumb:?}"
-            );
+        assert!(app.tag_views.live.path_bar.len() > 1, "{size:?}: the way down to it: {named:?}");
+        // The bar's parts keep clear of one another, whatever its width.
+        let mut parts: Vec<(String, [f32; 4])> = h
+            .scene
+            .items
+            .iter()
+            .filter(|i| ["tag-path-crumb-", "tag-reach", "##field-search", "##tag-view"].iter().any(|p| i.label.contains(p)))
+            .filter(|i| i.rect[1] >= bar[1] - 0.5 && i.rect[3] <= bar[3] + 0.5)
+            .map(|i| (i.label.clone(), i.rect))
+            .collect();
+        parts.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+        for pair in parts.windows(2) {
+            assert!(pair[0].1[2] <= pair[1].1[0] + 0.5, "{size:?}: {pair:?}");
         }
 
         // The gate's geometry checks, on the page's own windows.
@@ -228,8 +226,8 @@ fn back_restores_the_tag_lens_selection_and_scroll() {
     h.frames(&mut app, 4).unwrap();
     app.dispatch(Action::Navigate(NavAction::Go { tag: weap, path: Some("parts[0].item".into()), element: None }));
     h.frames(&mut app, 3).unwrap();
-    if h.scene.find("Speed##label").is_ok() {
-        h.step(&mut app, &Step::Click("Speed##label".into(), crate::script::Button::Left)).unwrap();
+    if h.scene.find("###speed-name").is_ok() {
+        h.step(&mut app, &Step::Click("###speed-name".into(), crate::script::Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
     }
     let lens = app.frame.chain.current().map(|l| l.lens.clone());
@@ -272,9 +270,8 @@ fn flat_registry() -> &'static ::tags::registry::Registry {
 }
 
 /// A tag with nowhere to go (one section, no list) has no outline: the
-/// form takes its column up to 800, the section on the path bar's edge, and the path
-/// bar reads the kind name alone, then the section and the field once one
-/// is selected. One PNG each for it and the weapon in
+/// form takes its column up to 800, and the path bar reads the tag's name
+/// alone, then the section and the field once one is selected. One PNG in
 /// `<temp>/studio-frame-shots/` (`tag-page-flat-1280x800.png`).
 #[test]
 fn a_tag_with_one_section_has_no_outline_and_one_edge() {
@@ -293,29 +290,19 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     let view = app.tag_views.live.clone();
     assert!(view.drawn.outline.is_none(), "no outline for one section: {:?}", view.drawn);
     assert!(h.scene.find("###tag-path-sections").is_err(), "no jump menu for a single destination");
-    assert_eq!(view.path_bar.len(), 1, "the kind name alone: {:?}", view.path_bar);
-    let at = h.scene.find("Speed##label").expect("Speed is drawn").1;
+    assert_eq!(view.path_bar.len(), 1, "the tag's name alone: {:?}", view.path_bar);
+    let at = h.scene.find("###speed-name").expect("Speed is drawn").1;
     h.mouse(at, false);
-    h.step(&mut app, &Step::Click("Speed##label".into(), crate::script::Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###speed-name".into(), crate::script::Button::Left)).unwrap();
     h.frames(&mut app, 2).unwrap();
-    assert_eq!(app.tag_views.live.path_bar.len(), 2, "the section and the field: {:?}", app.tag_views.live.path_bar);
+    assert_eq!(app.tag_views.live.path_bar.len(), 3, "the tag, the section and the field: {:?}", app.tag_views.live.path_bar);
     let rect = |label: &str| h.scene.find(label).map(|(r, _)| r).unwrap_or_else(|_| panic!("{label} is drawn"));
-    let (speed, mode, crumb) = (rect("Speed##label"), rect("Mode##label"), rect("###tag-path-0"));
-    let compact = crate::theme::Density::Compact.space();
-    // A selectable's rectangle may take half the item spacing each side.
-    let half = compact.item_spacing[0] * 0.5;
-    // The section starts at the edge, with 8 pt beside the rows.
-    let edge = crumb[0] + compact.bar_control_pad + 8.0 + crate::ui::controls::sheet::LEAD;
-    let crumbs: Vec<(String, [f32; 4])> = h.scene.items.iter().filter(|i| i.label.contains("tag-path")).map(|i| (i.label.clone(), i.rect)).collect();
-    assert!((speed[0] - edge).abs() <= half + 0.5, "the labels share the section inset: {speed:?} {crumb:?} {crumbs:?}");
+    let (speed, mode) = (rect("###speed-name"), rect("###mode-name"));
     assert!((speed[0] - mode[0]).abs() < 0.5);
-    // One control x; a number 96 wide, a choice up to 280.
-    let (number, choice) = (rect("##v-0"), rect("Off###choose-0"));
-    assert!((number[0] - choice[0]).abs() < 0.5, "one value column: {number:?} {choice:?}");
-    assert!(((number[2] - number[0]) - crate::ui::controls::sheet::S).abs() < 0.5, "a number is 96: {number:?}");
-    let end = rect("Auto###choose-2")[2];
-    assert!(end - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
-    assert!(choice[2] - choice[0] < number[2] - number[0], "short choices fit their names: {choice:?}");
+    // One value column, whatever a field holds.
+    let (number, choice) = (rect("##v-0"), rect("Off###choice"));
+    assert!((number[0] - choice[0]).abs() < 1.0, "one value column: {number:?} {choice:?}");
+    assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }
@@ -427,10 +414,10 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app);
     let check_number = |h: &Headless, form: [f32; 4]| {
-        let label = h.scene.find("Speed##label").unwrap().0;
+        let label = h.scene.find("###speed-name").unwrap().0;
         let number = h.scene.find("##tag-form>##v-0").unwrap().0;
-        let edge = if form[2] - form[0] < 720.0 { 208.0 } else { 248.0 };
-        assert!((number[0] - form[0] - edge).abs() < 0.5, "control column: {form:?} {number:?}");
+        let edge = crate::ui::controls::sheet::LABEL;
+        assert!((number[0] - form[0] - edge).abs() < 24.0, "value column: {form:?} {number:?}");
         assert!(number[1] < label[3] && number[3] > label[1], "beside: {label:?} {number:?}");
     };
     let open = app.tag_views.live.drawn;
@@ -478,16 +465,15 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     drop(turn);
 }
 
-/// Tag data's toolbar and Compare (docs/apps/studio/tag-editing.md,
-/// "Finding a field" and "Compare"): the toolbar at 1440, 900 and 560
-/// (its filters folded into `⋯`); an
-/// unsaved change to Speed compared with Saved and then with Disc, each
-/// showing the other value and a Revert, and the Revert putting it back.
-/// One PNG each in `<temp>/studio-frame-shots/`
-/// (`tagdata-toolbar-<w>.png`, `tagdata-compare-saved.png`,
-/// `tagdata-compare-disc.png`).
+/// Tag data's path bar and Compare (docs/apps/studio/tag-editing.md, "The
+/// path bar" and "Compare"): the bar at 1440, 900 and 560 with the menu of
+/// what the form shows; an unsaved change to Speed set beside Saved and
+/// then Disc, each showing what it was, and a press on that putting it
+/// back. One PNG each in `<temp>/studio-frame-shots/`
+/// (`tagdata-bar-<w>.png`, `tagdata-bar-<w>-menu.png`,
+/// `tagdata-compare-saved.png`, `tagdata-compare-disc.png`).
 #[test]
-fn the_toolbar_and_compare_at_1440_and_900() {
+fn the_path_bar_and_compare_at_1440_and_900() {
     use crate::fields::Compare;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     for size in [[1440.0, 900.0], [900.0, 640.0], [560.0, 640.0]] {
@@ -499,29 +485,22 @@ fn the_toolbar_and_compare_at_1440_and_900() {
         h.frames(&mut app, 4).unwrap();
         open_weapon(&mut h, &mut app);
         let w = size[0] as u32;
-        let shown: &[&str] = if w < 700 {
-            // Narrow: Unnamed and the lists' buttons in `⋯`.
-            &["##field-search", "filter-changed", "tag-compare", "tag-toolbar-more"]
-        } else {
-            &["##field-search", "filter-changed", "filter-unnamed", "tag-compare"]
-        };
-        for id in shown {
-            assert!(h.scene.find(id).is_ok(), "{w}: the toolbar has {id}");
+        for id in ["###tag-path-crumb-0", "###tag-reach", "##field-search", "##tag-view"] {
+            assert!(h.scene.find(id).is_ok(), "{w}: the path bar has {id}");
         }
-        h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join(format!("tagdata-toolbar-{w}.png"))).unwrap();
-        if w < 700 {
-            let at = h.scene.find("tag-toolbar-more").unwrap().1;
-            h.mouse(at, false);
-            h.step(&mut app, &Step::Click("tag-toolbar-more".into(), crate::script::Button::Left)).unwrap();
-            h.frames(&mut app, 3).unwrap();
-            h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join(format!("tagdata-toolbar-{w}-menu.png"))).unwrap();
+        h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join(format!("tagdata-bar-{w}.png"))).unwrap();
+        h.step(&mut app, &Step::Click("##tag-view".into(), crate::script::Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        for row in ["###menu-tag-view-changed", "###menu-tag-view-unnamed", "###menu-tag-compare-disc", "###menu-tag-expand-all"] {
+            assert!(h.scene.find(row).is_ok(), "{w}: {row} in the menu");
         }
+        h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join(format!("tagdata-bar-{w}-menu.png"))).unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         if w != 1440 {
             let _ = std::fs::remove_dir_all(&dir);
             continue;
         }
-        // An unsaved change, then Compare with Saved: the old value and a
-        // Revert beside the row.
+        // An unsaved change: what it was, after its field.
         app.dispatch(Action::Tag(crate::app::TagAction::Write(crate::app::TagWrite {
             tag: crate::app::tag_tests::weap_id(),
             address: crate::app::tag_tests::WEAP,
@@ -530,25 +509,21 @@ fn the_toolbar_and_compare_at_1440_and_900() {
             merge: None,
         })));
         app.dispatch(Action::Tag(crate::app::TagAction::Seal));
-        // A changed row offers reset even before Compare is switched on.
+        // A changed row says so even before Compare is switched on.
         h.frames(&mut app, 3).unwrap();
-        let reset = h.scene.find("compare-revert").expect("reset beside the changed field").0;
-        let dots = h.scene.items.iter().find(|i| i.label.contains("##row-more") && i.rect[1] == reset[1])
-            .expect("the changed field keeps its menu").rect;
-        assert_eq!(reset[2], dots[0], "the two action slots touch without overlapping");
+        let (was, field) = (h.scene.find("###speed-was").expect("what it was, beside the changed field").0, h.scene.find("##v-0").unwrap().0);
+        assert!(was[0] >= field[2], "{field:?} {was:?}");
         app.tag_fields.compare = Compare::Saved;
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("compare-revert").is_ok(), "Compare Saved: a Revert beside the changed row");
+        assert!(h.scene.find("###speed-was").is_ok(), "Compare Saved: what the changed row was");
         h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("tagdata-compare-saved.png")).unwrap();
         app.tag_fields.compare = Compare::Disc;
         h.frames(&mut app, 4).unwrap();
-        assert!(h.scene.find("compare-revert").is_ok(), "Compare Disc: a Revert beside the changed row");
+        assert!(h.scene.find("###speed-was").is_ok(), "Compare Disc: what the changed row was");
         h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("tagdata-compare-disc.png")).unwrap();
-        let at = h.scene.find("compare-revert").unwrap().1;
-        h.mouse(at, false);
-        h.step(&mut app, &Step::Click("compare-revert".into(), crate::script::Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###speed-was".into(), crate::script::Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
-        assert!(h.scene.find("compare-revert").is_err(), "Revert puts the disc's value back");
+        assert!(h.scene.find("###speed-was").is_err(), "a press puts the disc's value back");
         let _ = std::fs::remove_dir_all(&dir);
     }
     drop(turn);

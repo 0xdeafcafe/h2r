@@ -83,7 +83,7 @@ fn a_clicked_row_wears_no_outline_until_a_key_moves_the_cursor() -> Result<()> {
 
     // A click on the Speed label makes that row current: its help shows,
     // with no outline.
-    h.step(&mut app, &Step::Click("Speed##label".into(), Button::Left))?;
+    h.step(&mut app, &Step::Click("###speed-name".into(), Button::Left))?;
     h.screenshot(&mut app, 2, &file("off-after-click"))?;
     assert!(h.studio.tags.panel.cursor_on(base), "the clicked row is the cursor's");
     assert!(!h.studio.tags.panel.cursor_by_keys(), "a clicked row wears no outline");
@@ -96,7 +96,7 @@ fn a_clicked_row_wears_no_outline_until_a_key_moves_the_cursor() -> Result<()> {
     row(&h, base + 4, true);
 
     // A click takes the outline off; its row is the cursor's again.
-    h.step(&mut app, &Step::Click("Speed##label".into(), Button::Left))?;
+    h.step(&mut app, &Step::Click("###speed-name".into(), Button::Left))?;
     assert!(h.studio.tags.panel.cursor_on(base));
     assert!(!h.studio.tags.panel.cursor_by_keys(), "a click hides the outline");
 
@@ -147,26 +147,37 @@ fn list(h: &mut Headless, app: &mut App, tag: TagId, path: &str) -> Result<()> {
     h.frames(app, 8)
 }
 
-fn dots(h: &Headless, app: &App) -> Vec<(&'static str, String)> {
+/// What opens a menu on the page: its kind, where it is, and the button
+/// that opens it (a section, a row, a list and an entry have theirs on a
+/// right-click).
+fn menus(h: &Headless, app: &App) -> Vec<(&'static str, String, Button)> {
     let form = app.tag_views.live.drawn.form.expect("data form");
     h.scene.items.iter().filter_map(|i| {
-        let id = i.label.as_str();
-        let menu = if id.ends_with("tag-head-more") { "page" }
-            else if id.ends_with("tag-toolbar-more") { "toolbar" }
-            else if id.ends_with("tag-outline-more") { "outline" }
-            else if id.ends_with("section-more") { "section" }
-            else if id.ends_with("row-more") { "row" }
-            else if id.ends_with("block-more") { "list" }
-            else if id.contains("##element-more") { "element" }
-            else { return None };
+        let id = i.label.rsplit_once("##").map_or("", |(_, id)| id).trim_start_matches('#');
+        // `list-<address>`, or `list-<address>-<entry>`.
+        let mut list = id.strip_prefix("list-").into_iter().flat_map(|l| l.split('-').skip(1));
+        let menu = match id {
+            "tag-head-more" => "page",
+            "tag-view" => "view",
+            "tag-outline-more" => "outline",
+            _ if id.starts_with("section-") => "section",
+            _ if id.ends_with("-name") => "row",
+            _ if id.starts_with("list-") => match (list.next().map(str::parse::<u32>), list.next()) {
+                (None, _) => "list",
+                (Some(Ok(_)), None) => "element",
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let button = if matches!(menu, "page" | "view" | "outline") { Button::Left } else { Button::Right };
         let [l, t, r, b] = i.rect;
         let (x, y) = ((l + r) * 0.5, (t + b) * 0.5);
         let inside = |[x0, y0, x1, y1]: [f32; 4]| x >= x0 && x < x1 && y >= y0 && y < y1;
-        if !matches!(menu, "page" | "toolbar" | "outline") && !inside(form) {
+        if button == Button::Right && !inside(form) {
             return None;
         }
         let win = h.scene.windows.iter().find(|w| w.name == i.window)?;
-        inside(if win.inner == [0.0; 4] { win.rect } else { win.inner }).then(|| (menu, format!("{x},{y}")))
+        inside(if win.inner == [0.0; 4] { win.rect } else { win.inner }).then(|| (menu, format!("{x},{y}"), button))
     }).collect()
 }
 
@@ -202,7 +213,7 @@ fn dismiss(h: &mut Headless, app: &mut App) -> Result<()> {
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
-fn every_visible_more_opens_at_least_two_items_on_three_tags() -> Result<()> {
+fn every_menu_in_view_opens_at_least_two_items_on_three_tags() -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
     let mut pending = vec![(*b"weap", "sniper_rifle"), (*b"bipd", "bugger"), (*b"styl", r"ai\all")];
@@ -223,14 +234,14 @@ fn every_visible_more_opens_at_least_two_items_on_three_tags() -> Result<()> {
                 if let Some(path) = path {
                     list(&mut h, &mut app, tag, path)?;
                 }
-                let buttons = dots(&h, &app);
-                let has = |kind| buttons.iter().any(|(m, _)| *m == kind);
+                let buttons = menus(&h, &app);
+                let has = |kind| buttons.iter().any(|(m, ..)| *m == kind);
                 assert!(has("page") && (has("row") || has("list")), "{name}: {buttons:?}");
                 if path.is_some() {
                     assert!(has("element"), "{name}: {buttons:?}");
                 }
-                for (menu, at) in buttons {
-                    popup(&mut h, &mut app, &at, Button::Left).map_err(|e| anyhow!("{name} {path:?} {menu}: {e:#}"))?;
+                for (menu, at, button) in buttons {
+                    popup(&mut h, &mut app, &at, button).map_err(|e| anyhow!("{name} {path:?} {menu}: {e:#}"))?;
                     dismiss(&mut h, &mut app).map_err(|e| anyhow!("{name} {path:?} {menu} opened at {at}: {e:#}"))?;
                 }
             }
@@ -257,7 +268,7 @@ fn cursor_help_menus_and_shortcuts_at_1440_and_1100() -> Result<()> {
         let file = |name| out.join(format!("{w}x{height}-{name}.png"));
         h.frames(&mut app, 4)?;
         open_data(&mut h, &mut app, tag, false)?;
-        // At rest no row is the cursor's: the line under the toolbar holds the row keys.
+        // At rest no row is the cursor's: the status bar holds the row keys.
         h.screenshot(&mut app, 8, &file("rest"))?;
         assert!(h.studio.tags.panel.help_line.contains("every key"), "{}", h.studio.tags.panel.help_line);
         // A key brings the outline and the row's help.
@@ -275,15 +286,9 @@ fn cursor_help_menus_and_shortcuts_at_1440_and_1100() -> Result<()> {
                 h.frames(&mut app, 3)?;
                 assert!(h.scene.windows.iter().any(|w| w.name.contains("tag-shortcuts")));
             } else {
-                let (_, at) = dots(&h, &app).into_iter().find(|(kind, _)| *kind == name)
-                    .ok_or_else(|| anyhow!("{w}: no {name} button"))?;
-                let entries = popup(&mut h, &mut app, &at, Button::Left)?;
-                if name == "row" {
-                    dismiss(&mut h, &mut app)?;
-                    let (x, y) = at.split_once(',').unwrap();
-                    let well = format!("{},{y}", x.parse::<f32>()? - 80.0);
-                    assert_eq!(popup(&mut h, &mut app, &well, Button::Right)?, entries);
-                }
+                let (_, at, button) = menus(&h, &app).into_iter().find(|(kind, ..)| *kind == name)
+                    .ok_or_else(|| anyhow!("{w}: no {name} menu"))?;
+                popup(&mut h, &mut app, &at, button)?;
             }
             h.screenshot(&mut app, 4, &file(name))?;
             dismiss(&mut h, &mut app)?;

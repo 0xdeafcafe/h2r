@@ -925,7 +925,8 @@ impl Studio {
             let [x, y] = r.pos;
             ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE_STRONG).build();
             ui.set_cursor_screen_pos(r.pos);
-            click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
+            let help = self.tags.data_active.then_some(self.tags.panel.help_line.as_str()).filter(|h| !h.is_empty());
+            click = super::tags::status::bar(ui, app, &l.address, r.size[0], help);
             // The bar places its parts with set_cursor_screen_pos; an
             // item after the last one closes the window cleanly (ImGui's
             // "SetCursorPos extends the window" check aborts otherwise).

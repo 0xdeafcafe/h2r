@@ -222,7 +222,7 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
         (bar["element"].clone(), bar["element_text"].clone(), bar["position"].clone()),
         (json!(0), json!("0  kit"), json!("1 of 2"))
     );
-    assert_eq!(bar["opens"], "chips");
+    assert_eq!(bar["opens"], "list");
     // Full: the commands that add say so; the deletions are on.
     assert!(bar["buttons"]["add"].as_str().unwrap().contains("full"));
     assert!(bar["buttons"]["insert"].is_string() && bar["buttons"]["duplicate"].is_string());
@@ -417,7 +417,7 @@ fn table_reads_a_page_with_its_head() {
     };
     let v = call(&mut api, &mut app, m::TAG_TABLE, parts(json!({})));
     assert_eq!((v["count"].clone(), v["matched"].clone()), (json!(2), json!(2)));
-    assert_eq!(v["opens"], "chips");
+    assert_eq!(v["opens"], "list");
     assert_eq!(v["columns"], json!(["item", "value"]));
     assert_eq!(v["rows"][0]["title"], "kit");
     assert_eq!(v["rows"][1]["cells"][1], 9);

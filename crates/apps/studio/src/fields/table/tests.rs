@@ -2,6 +2,7 @@
 //! to 900 parts, on a weapon whose parts hold a nested list, and on the
 //! structure BSP fixture's full list (`app/tag_tests.rs`).
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use map::TagId;
 use scenario_edit::fixture::{META_FILE, put};
@@ -118,14 +119,12 @@ fn nine_hundred(t: &Temp) -> App {
 fn a_list_opens_by_its_count() {
     assert_eq!(Opens::of(0), Opens::Empty);
     assert_eq!(Opens::of(1), Opens::Element);
-    assert_eq!(Opens::of(2), Opens::Chips);
-    assert_eq!(Opens::of(CHIPS_UPTO), Opens::Chips);
-    assert_eq!(Opens::of(CHIPS_UPTO + 1), Opens::Table);
-    assert_eq!(Opens::of(19_365).id(), "table");
+    assert_eq!(Opens::of(2), Opens::List);
+    assert_eq!(Opens::of(19_365).id(), "list");
 }
 
 #[test]
-fn nine_fixed_names_open_as_an_editable_title_column() {
+fn fixed_names_are_an_editable_title_column() {
     let t = Temp::new("nine-names");
     static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
     let registry = R.get_or_init(|| {
@@ -150,7 +149,6 @@ group weap 0x10
     }
     let (list, child, pair) = parts(&app, "parts");
     set(&mut app, "parts[8].behavior_name", json!("007"));
-    assert_eq!(Opens::of(list.count), Opens::Table);
     assert_eq!(default_columns(&child), ["behavior_name"]);
     assert!(name_column(&child, &child.fields));
     assert!(editable(&child.fields[0]));
@@ -161,9 +159,6 @@ group weap 0x10
     assert_eq!(p.lines[0].index, 8);
     assert_eq!(p.lines[0].title, "007");
     assert_eq!(p.lines[0].cells, [json!("007")]);
-    assert!(covers_element(&app.tags, weap(), list.address, &child, &view));
-    let hidden = View { columns: Some(vec![]), ..View::default() };
-    assert!(!covers_element(&app.tags, weap(), list.address, &child, &hidden));
     let p = page(&app.tags, weap(), pair, &list, &child, &View::default(), 0, 1);
     assert_eq!(p.lines[0].title, "0", "index for an empty name");
 }
