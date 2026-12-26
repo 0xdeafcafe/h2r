@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces, modules, fitting and the disc report are built; the plan, `building.yaml`, the checks and Studio's page are not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::report::tests`, and each module's own.
+Status: Partly built. Pieces, modules, fitting, the disc report, the plan and filling it are built; the checks and Studio's page are not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into surfaces (pieces), and the surfaces are put
@@ -29,6 +29,8 @@ disc map ─► the caller decodes it ─► Structure: triangles, materials, ro
                                        │
    a join where it stands (Target) ─► fits ─► ranked: module, place, grade
                                           └─► refused: counts, and the nearest reason
+                                       │
+   building.yaml ─► needs (sheets of cells) ─► generate ─► Building: placed, gaps, seams
 ```
 
 ### Cutting
@@ -178,6 +180,76 @@ The score, lowest first, adds up:
 
 Equal scores go by name, join and place, so the order is always the same.
 
+### The plan
+
+`building.yaml` is what a person draws and what the maker fills
+(`Plan::parse`, `Plan::to_yaml`):
+
+```yaml
+version: 1
+style: delta-stone
+seed: 4117
+floors:
+  - name: Ground floor
+    height: 4            # to the next floor
+    rooms:
+      - name: Entrance
+        outline: [[0, 0], [6, 0], [6, 5], [0, 5]]
+      - name: Great hall
+        outline: [[6, 0], [18, 0], [18, 10], [6, 10]]
+        roof: gap        # closed, open or gap
+doorways:
+  - {floor: 0, between: [Entrance, Great hall], at: [6, 2.5], width: 2, height: 2.5}
+  - {floor: 0, between: [Entrance, outside], at: [3, 0], width: 2, height: 2.5}
+weathering: {weathered: 0.65, collapsed: 0.2}
+```
+
+| Key | Means |
+|---|---|
+| `grid` (0.5) | corners lie on multiples of it |
+| `slab` (0.5) | from a ceiling to the floor over it |
+| `outside` (true) | the building is seen from outside; off for rooms cut into rock |
+| `roof` | `gap` leaves the middle 40% of the width and depth open for light |
+| `stairs` | `floor`, `from`, `to`, the middle of the foot `at`, and the way `toward` they climb |
+| `weathering` | which pieces are liked, 0 to 1: mossy and dirty ones, and ones with broken edges. Nothing is broken or dirtied |
+| `pieces` | what stands there: `module` by name, `at`, what it `closes`, `locked`, `lit` |
+
+A plan that cannot be built is refused in a sentence: "Entrance and Great
+hall overlap." A locked piece stays when the building is made again, and
+`lit` turns a piece's glowing strips back on.
+
+### Filling
+
+`generate` turns the plan into flat sheets of cells a quarter of a unit
+wide: each wall from the room it belongs to and, where no room is behind
+it, from outside; each floor; each ceiling; each top. A face closes the
+cells it covers when it looks out of the sheet from nearby, whatever it was
+put there for. So a wall's back closes the next room's wall, and a slab's
+underside the ceiling below.
+
+| Order | What | How |
+|---|---|---|
+| 1 | Locked pieces | as they stand |
+| 2 | Doorways | the doorway module nearest the size asked for, never smaller |
+| 3 | Stairs | up to 3 flights in a row that climb the storey within 0.25; no floor is needed under them, nor a ceiling within 1 unit over the treads |
+| 4 | Walls, inside before outside, largest first | the cheapest row of modules for the largest open block |
+| 5 | Floors, then ceilings | the module that closes the most of the largest open block, a corner in its corner |
+| 6 | Piers | stood over what is still open in a wall |
+
+A row goes on with the modules `fit` finds for the last one's own joins,
+or with a wall set beside it that has nothing in common with it. The second
+costs more, and is reported as a `Seam`, as is a joint that needs trim. A
+large piece costs less than two small ones, and the same piece twice running
+costs extra.
+
+What no module closes is a `Gap`: where, how large, and why ("This is 2.0
+by 3.0, and the narrowest wall of Delta stone is 2.5."). Nothing is
+stretched, cut or made up to close it.
+
+The seed decides between modules that do about as well. The same plan, seed
+and library give the same building, and `vary` gives others, each with the
+seed that makes it.
+
 ### The disc report
 
 `h2 building report --out DIR` cuts every level of the disc, many at once,
@@ -220,6 +292,9 @@ materials (`Style::of_level`).
 | `Target::of(module, join, at)` | a join of a standing module |
 | `fit(target, module, style, turns, ask)` | every way that module closes it, or a `Refusal` |
 | `fits(target, library, ask)` | the library ranked, the refusals counted, the nearest reason |
+| `Plan::parse(yaml)`, `to_yaml`, `check` | the plan, its text, or what is wrong with it in a sentence |
+| `generate(plan, library)` | a `Building`: `placed`, `gaps` and `seams` |
+| `vary(plan, library, count)` | up to `count` other buildings, no two alike, each with its seed |
 | `Report::new(library, tries)` | the disc report's numbers; `try_joins` gives the `Tries` |
 
 The caller turns a disc map into a `Structure`, as `building_read.rs` does.
@@ -238,6 +313,13 @@ long."
 - A module stands upright. Only its turn about +z changes.
 - Whether a module runs into others already standing is not checked by a
   fit.
+- The maker does not check whether pieces run into each other at a corner,
+  and it lays walls out from their main plane, so a pier stands into the
+  room.
+- A row is chosen from one module of each kind, the one that met the most
+  others in the level.
+- Buildings are upright: every wall is square to the floor, and rooms on one
+  storey share one floor height.
 - A wall is not cut where that would split a triangle, so a bay whose
   faces run on into the next stays with it.
 - One style has a name: Delta stone, `05a_deltaapproach` and
@@ -252,6 +334,8 @@ long."
 - The settings, the limits in `group.rs`, the roles' limits and the words
   that tell materials apart are set by reasoning. The disc report is there
   to judge them by.
+- The costs and limits at the top of `make.rs` are set by reasoning too.
+  They are tested on invented meshes, not on a disc's.
 
 ## Related
 
