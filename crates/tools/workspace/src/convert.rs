@@ -27,6 +27,7 @@
 //!
 //! A `convert` item changes no map: [`crate::builders`] checks its recipe
 //! and its `apply` does nothing.
+use hostfs::PathExt;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -134,7 +135,7 @@ pub trait Converter {
     /// Whether the unit's declared output and any shared files it needs
     /// are still present. Called both when recording a failure and on reuse.
     fn output_exists(&self, output: &Path) -> bool {
-        output.exists()
+        output.fs_exists()
     }
     /// The units `input` gives under `spec`'s settings, in order. A setting
     /// it does not know is an error.
@@ -207,7 +208,7 @@ impl Stamp {
     /// The stamp at `path`; none when it is missing or does not read (then
     /// everything converts again).
     pub fn read(path: &Path) -> Option<Self> {
-        toml::from_str(&std::fs::read_to_string(path).ok()?).ok()
+        toml::from_str(&hostfs::read_to_string(path).ok()?).ok()
     }
 
     /// Write it whole, through a temporary file, so a stopped run leaves
@@ -215,12 +216,12 @@ impl Stamp {
     pub fn write(&self, path: &Path) -> Result<(), String> {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         let dir = path.parent().ok_or("the stamp has no folder")?;
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        hostfs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("stamp");
         let tmp = dir.join(format!(".{name}.tmp-{}", timeline::process_id()));
-        std::fs::write(&tmp, format!("{STAMP_HEAD}{text}"))
+        hostfs::write(&tmp, format!("{STAMP_HEAD}{text}"))
             .map_err(|e| format!("{}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+        hostfs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// The slot of item `index`; a fresh one when it is new or was another
@@ -262,7 +263,7 @@ pub fn stamp_path(data_root: &Path, package: &str) -> PathBuf {
 pub fn inputs_off(data_root: &Path) -> BTreeMap<String, String> {
     let dir = data_root.join(PACKAGES_DIR).join(STAMPS_DIR);
     let mut out = BTreeMap::new();
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+    for e in hostfs::read_dir(&dir).into_iter().flatten().flatten() {
         let path = e.path();
         if path.extension().is_none_or(|x| x != "toml") {
             continue;
@@ -417,7 +418,7 @@ fn run(
         if dry {
             continue;
         }
-        if stamp.items.is_empty() && !path.exists() {
+        if stamp.items.is_empty() && !path.fs_exists() {
             continue;
         }
         if let Err(e) = stamp.write(&path) {

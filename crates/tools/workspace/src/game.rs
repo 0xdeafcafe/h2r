@@ -7,6 +7,7 @@
 //! the set file first. A package that cannot be read, or that takes a baked
 //! package's id, is a line in [`GameSet::problems`] and stays out; so does
 //! the whole set when it cannot be ordered.
+use hostfs::PathExt;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -325,19 +326,19 @@ impl GameSet {
         inputs_off: &BTreeMap<String, String>,
     ) -> Self {
         let root = data_root.join(PACKAGES_DIR);
-        let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+        let mut dirs: Vec<PathBuf> = hostfs::read_dir(&root)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.join(MANIFEST_FILE).is_file())
+            .filter(|p| p.join(MANIFEST_FILE).fs_is_file())
             .collect();
         dirs.sort();
         let local = dirs
             .into_iter()
             .map(|d| Loaded::from_dir(&d).map(|l| (d, l)))
             .collect();
-        let file = match std::fs::read_to_string(root.join(SET_FILE)) {
+        let file = match hostfs::read_to_string(root.join(SET_FILE)) {
             Ok(text) => SetFile::from_toml(&text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(SetFile::default()),
             Err(e) => Err(SetError::Toml(e.to_string())),
@@ -424,14 +425,14 @@ pub type LoosePackage = (String, Vec<(String, Vec<u8>)>);
 /// rebuild. A `root` that cannot be read is an error that names it.
 pub fn read_loose(root: &Path) -> Result<Vec<LoosePackage>, String> {
     fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
-        let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let rd = hostfs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
         entries.sort();
         for p in entries {
             if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')) {
                 continue;
             }
-            if p.is_dir() {
+            if p.fs_is_dir() {
                 walk(base, &p, out)?;
             } else {
                 let rel = p
@@ -439,18 +440,18 @@ pub fn read_loose(root: &Path) -> Result<Vec<LoosePackage>, String> {
                     .expect("under the package")
                     .to_string_lossy()
                     .replace('\\', "/");
-                let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+                let bytes = hostfs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
                 out.push((rel, bytes));
             }
         }
         Ok(())
     }
-    let rd = std::fs::read_dir(root)
+    let rd = hostfs::read_dir(root)
         .map_err(|e| format!("the content folder {} cannot be read: {e}", root.display()))?;
     let mut dirs: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.join(MANIFEST_FILE).is_file())
+        .filter(|p| p.join(MANIFEST_FILE).fs_is_file())
         .collect();
     dirs.sort();
     let mut out = Vec::new();
