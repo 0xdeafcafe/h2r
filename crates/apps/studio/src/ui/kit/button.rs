@@ -92,7 +92,7 @@ impl<'a> Button<'a> {
         let _off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.words, self.id), [w, h], &Tip::new(self.words, self.does).key(self.key));
         let dl = theme::paint();
-        let mut face = |rest, hover, held| super::touch::wash(&dl, on.min, on.max, on.ease(rest, hover, held));
+        let face = |rest, hover, held| super::touch::wash(&dl, on.min, on.max, on.ease(rest, hover, held));
         let ink = match self.tone {
             Tone::Plain => {
                 face(t::BUTTON, t::BUTTON_HOVER, t::BUTTON_PRESS);

@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{ItemFlags, TableColumnFlags, TableFlags, Ui};
+use dear_imgui_rs::{ItemFlags, TableColumnFlags, TableColumnWidth, TableFlags, TableOptions, TableSizingPolicy, Ui};
 
 use super::bar::{self, Status};
 use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
@@ -178,11 +178,11 @@ const NAMES: f32 = 116.0;
 
 /// A table of parts, one a row, in each of the states.
 fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(State)))) {
-    let flags = TableFlags::SIZING_FIXED_FIT | TableFlags::NO_SAVED_SETTINGS;
+    let flags = TableOptions::from(TableFlags::NO_SAVED_SETTINGS).sizing_policy(TableSizingPolicy::FixedFit);
     let Some(_table) = ui.begin_table_with_flags(id, State::ALL.len() + 1, flags) else { return };
-    ui.table_setup_column("part", TableColumnFlags::WIDTH_FIXED, NAMES, 0);
+    ui.table_setup_column("part", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(NAMES)));
     for state in State::ALL {
-        ui.table_setup_column(state.title(), TableColumnFlags::WIDTH_FIXED, COLUMN, 0);
+        ui.table_setup_column(state.title(), TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(COLUMN)));
     }
     ui.table_next_column();
     for state in State::ALL {
@@ -194,7 +194,7 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
         ui.text_colored(t::LABEL, name);
         for (n, state) in State::ALL.into_iter().enumerate() {
             ui.table_next_column();
-            let _id = ui.push_id(format!("{name}-{n}"));
+            let _id = ui.push_id(&format!("{name}-{n}"));
             // Only the first can be tried: the rest are not on Tab's way.
             let held = state != State::Live;
             let _still = held.then(|| (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true)));
@@ -821,7 +821,8 @@ mod tests {
 
     use super::*;
     use crate::app::App;
-    use crate::headless::{Headless, ONE_CONTEXT, Step};
+    use crate::headless::{Headless, ONE_CONTEXT};
+    use crate::script::Step;
     use crate::ui::kit::touch::roll;
 
     /// Every part of the page draws, each names itself, and Tab reaches
