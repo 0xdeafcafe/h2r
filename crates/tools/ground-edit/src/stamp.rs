@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::area::Area;
 use crate::outline::sub;
+use crate::paint::toward;
 use crate::sheet::{Draft, Ground};
 use crate::{Result, bad, within};
 
@@ -25,7 +26,7 @@ pub enum Level {
     Same,
 }
 
-/// Copies an area of ground, its holes too, onto another place.
+/// Copies an area of ground, its holes and hand paint too, onto another place.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stamp {
     /// What to copy: a circle or an outline.
@@ -101,9 +102,14 @@ impl Stamp {
         for [c, r] in base.cells_in(lo, hi) {
             out.visited += 1;
             let q = source(base.cell_middle([c, r]));
-            if shape.weight(q, soft) >= 0.5 {
+            let w = shape.weight(q, soft);
+            if w > 0.0 {
                 if let Some((_, [x, y])) = base.cell_and_part(base.onto(q)) {
-                    out.holes.push((base.cell_index(c, r) as u32, base.hole(x, y)));
+                    let at = base.cell_index(c, r) as u32;
+                    if w >= 0.5 {
+                        out.holes.push((at, base.hole(x, y)));
+                    }
+                    out.hand.push((at, toward(base.hand_paint(c, r), base.hand_paint(x, y), w)));
                 }
             }
         }
@@ -154,29 +160,33 @@ impl Mirror {
             let q = base.onto(p);
             ((q[0] - p[0]).abs() < 1e-6 && (q[1] - p[1]).abs() < 1e-6).then_some(q)
         };
+        // Past the band, the kept half stays.
+        let stays = |left: f64| left >= half && left > ON_LINE;
+        // The kept half's share: half on the line, all of it at the band's
+        // edge. Partners share the same two values and the same share, so
+        // they come out the same to the bit.
+        let share = |left: f64| {
+            if left.abs() <= ON_LINE {
+                0.5
+            } else if half > 0.0 {
+                1.0 - 0.5 * f64::from(Falloff::Smooth.weight((left.abs() / half) as f32))
+            } else {
+                1.0
+            }
+        };
         let mut out = Draft::default();
         for r in 0..base.rows() {
             for c in 0..base.columns() {
                 out.visited += 1;
                 let p = base.place(c, r);
                 let left = line.left(p);
-                if left >= half && left > ON_LINE {
+                if stays(left) {
                     continue;
                 }
                 let Some(other) = on_sheet(partner(p)).and_then(|q| base.blend_at(q)) else { continue };
                 let own = f64::from(base.height(c, r));
                 let (kept, gone) = if left >= 0.0 { (own, other) } else { (other, own) };
-                // The kept half's share: half on the line, all of it at the
-                // band's edge. Partners share the same two heights and the
-                // same share, so they come out the same to the bit.
-                let share = if left.abs() <= ON_LINE {
-                    0.5
-                } else if half > 0.0 {
-                    1.0 - 0.5 * f64::from(Falloff::Smooth.weight((left.abs() / half) as f32))
-                } else {
-                    1.0
-                };
-                let h = gone + (kept - gone) * share;
+                let h = gone + (kept - gone) * share(left);
                 out.heights.push((base.sample_index(c, r) as u32, h.round() as i32));
             }
         }
@@ -184,11 +194,18 @@ impl Mirror {
         for cell in (0..h).flat_map(|r| (0..w).map(move |c| [c, r])) {
             out.visited += 1;
             let p = base.cell_middle(cell);
-            if line.left(p) < -ON_LINE {
-                if let Some((_, [x, y])) = on_sheet(partner(p)).and_then(|q| base.cell_and_part(q)) {
-                    out.holes.push((base.cell_index(cell[0], cell[1]) as u32, base.hole(x, y)));
-                }
+            let left = line.left(p);
+            if stays(left) {
+                continue;
             }
+            let Some((_, [x, y])) = on_sheet(partner(p)).and_then(|q| base.cell_and_part(q)) else { continue };
+            let at = base.cell_index(cell[0], cell[1]) as u32;
+            if left < -ON_LINE {
+                out.holes.push((at, base.hole(x, y)));
+            }
+            let (own, other) = (base.hand_paint(cell[0], cell[1]), base.hand_paint(x, y));
+            let (kept, gone) = if left >= 0.0 { (own, other) } else { (other, own) };
+            out.hand.push((at, toward(gone, kept, share(left))));
         }
         Ok(out)
     }
