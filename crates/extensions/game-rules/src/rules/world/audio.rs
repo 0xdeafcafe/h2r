@@ -1,6 +1,7 @@
 //! `sound_to`, `sound_to_team` and `sound_to_all` (docs/formats/rules/rules-world-api.md,
-//! "Audio"): a sound of the map, played in the ears of an audience. And
-//! `sound_at`: one played at a point of the world.
+//! "Audio"): a sound of the map, played in the ears of an audience.
+//! `sound_at`: one played at a point of the world. `music`: a looping sound
+//! every machine plays until another call.
 //!
 //! On the authority, [`publish`] turns each sound the VM made since the last
 //! boundary into a sound cue for the show channel (`super::show`) and a
@@ -17,12 +18,19 @@
 //! `0x1895f0`), the one a breaking pane makes. No machine needs the
 //! object the script named.
 //!
-//! The entries the research rows R4 and R5 leave open are listed by
-//! `rules::caps` and refused by name: `say`, `music` and `music_stop`.
+//! The music is the VM's state (`::rules::vm::Vm::music`). The authority
+//! compares it with what it last started at each boundary
+//! ([`Call::Music`]) and sends it as a cue when it changes and on a repeat;
+//! a `Viewer` compares the cue the same way (`super::show::present`). Both
+//! change it by [`change_music`]: the game's own start and stop of a looping
+//! sound, with no object, so it is heard everywhere alike.
+//!
+//! `say` is listed by `rules::caps` and refused by name (the research row
+//! R4).
 //!
 //! A script names a sound by its tag path, and the running game holds no
 //! tag paths. The loaded map's file does: its tag index names each `snd!`
-//! tag and gives its datum, the datum the game loaded the tag under.
+//! and `lsnd` tag and gives its datum, the datum the game loaded the tag under.
 //! [`activate`] reads the loaded map's file at each game start and installs
 //! [`set_resolver`]'s lookup from it; a host with no lookup, or a map that
 //! does not hold a sound the script plays, refuses the script ([`refusal`]),
@@ -45,15 +53,23 @@ use super::super::runtime::Call;
 use super::show;
 use crate::firefight::runtime::read_players;
 
-/// A host's lookup of a sound tag's datum by its path.
-pub type Resolver = Box<dyn Fn(&str) -> Option<u32> + Send + Sync>;
+/// A host's lookup of a sound's or music's tag datum by its path.
+pub type Resolver = Box<dyn Fn(TagGroup, &str) -> Option<u32> + Send + Sync>;
 
 pub const GUEST_CALLS: &[u32] = &[
     addr::SOUND_START_AT_MARKER,
     PACK_DIRECTION,
     points::COLLISION_LOCATION.base,
     points::SOUND_START_AT_POINT.base,
+    LOOP_START,
+    LOOP_STOP,
 ];
+
+/// Starts a looping sound: its tag, an object (none is -1) and a scale. The
+/// game stops the same tag's sound first.
+const LOOP_START: u32 = 0x0018_a430;
+/// Stops the looping sound of the tag in EDI.
+const LOOP_STOP: u32 = 0x0018_a4d0;
 
 /// Packs a direction vector (EAX its address) into the word a sound's
 /// record holds.
@@ -74,19 +90,26 @@ pub fn set_resolver(lookup: Option<Resolver>) {
     *resolver() = lookup;
 }
 
-fn resolve(path: &str) -> Option<u32> {
-    resolver().as_ref().and_then(|lookup| lookup(path))
+fn resolve(group: TagGroup, path: &str) -> anyhow::Result<u32> {
+    resolver()
+        .as_ref()
+        .and_then(|lookup| lookup(group, path))
+        .ok_or_else(|| anyhow::anyhow!("no sound tag {path} found on this machine"))
 }
 
-/// The sound tags `map` names: each `snd!` tag's path (with `/`, as the
-/// start gate's census spells it) and its datum.
-pub fn sounds_of<R: Read + Seek>(map: &map::Map<R>) -> HashMap<String, u32> {
+/// The sounds and music `map` names: each `snd!` and `lsnd` tag's path (with
+/// `/`, as the start gate's census spells it) and its datum.
+pub fn sounds_of<R: Read + Seek>(map: &map::Map<R>) -> HashMap<(TagGroup, String), u32> {
     map.tags()
         .iter()
-        .filter(|t| &t.group.0 == b"snd!")
         .filter_map(|t| {
+            let group = match &t.group.0 {
+                b"snd!" => TagGroup::Sound,
+                b"lsnd" => TagGroup::Music,
+                _ => return None,
+            };
             let name = t.name.as_deref().filter(|n| !n.is_empty())?;
-            Some((name.replace('\\', "/"), t.id.0))
+            Some(((group, name.replace('\\', "/")), t.id.0))
         })
         .collect()
 }
@@ -113,7 +136,9 @@ pub fn install_map(source: Option<vfs::FileSource>) {
             Some(sounds_of(&m))
         }
     });
-    set_resolver(table.map(|t| Box::new(move |path: &str| t.get(path).copied()) as Resolver));
+    set_resolver(table.map(|t| {
+        Box::new(move |group: TagGroup, path: &str| t.get(&(group, path.to_string())).copied()) as Resolver
+    }));
 }
 
 /// The loaded map's name and the VFS path of its active slot, read from
@@ -134,8 +159,8 @@ pub fn activate(vfs: &Mutex<vfs::Vfs>, loaded: Option<(String, Option<String>)>)
 }
 
 /// Why this host cannot run `ir`, by the sound's path: the script plays a
-/// sound and the host has no lookup of sound tags, or the loaded map holds
-/// no sound tag at a path the script names.
+/// sound or music and the host has no lookup of sound tags, or the loaded
+/// map holds no such tag at a path the script names.
 pub fn refusal(ir: &Ir) -> Option<String> {
     // An announcer line is one of ours: the clip is named, or refused by name.
     if let Some(t) = ir.tags.iter().find(|t| {
@@ -151,31 +176,29 @@ pub fn refusal(ir: &Ir) -> Option<String> {
     }
     let plays = ir.handlers.iter().flat_map(|h| &h.code).any(|op| {
         matches!(op, Op::Call { entry, .. }
-            if matches!(*entry, id::SOUND_TO | id::SOUND_TO_TEAM | id::SOUND_TO_ALL | id::SOUND_AT))
+            if matches!(*entry, id::SOUND_TO | id::SOUND_TO_TEAM | id::SOUND_TO_ALL | id::SOUND_AT | id::MUSIC))
     });
     if !plays {
         return None;
     }
+    let mut heard = ir.tags.iter().filter(|t| match t.group {
+        TagGroup::Sound => !t.path.starts_with(ANNOUNCER),
+        TagGroup::Music => true,
+        TagGroup::Any | TagGroup::Weapon => false,
+    });
     let held = resolver();
     let Some(lookup) = held.as_ref() else {
-        let sound = ir
-            .tags
-            .iter()
-            .find(|t| t.group == TagGroup::Sound && !t.path.starts_with(ANNOUNCER))?;
+        let sound = heard.next()?;
         return Some(format!(
             "the script plays the sound {}, and this host has not read the loaded map's sound tags \
              (docs/formats/rules/rules-world-api.md, \"Audio\")",
             sound.path
         ));
     };
-    let missing = ir
-        .tags
-        .iter()
-        .find(|t| {
-            t.group == TagGroup::Sound && !t.path.starts_with(ANNOUNCER) && lookup(&t.path).is_none()
-        })?;
+    let missing = heard.find(|t| lookup(t.group, &t.path).is_none())?;
+    let kind = if missing.group == TagGroup::Music { "looping sound" } else { "sound" };
     Some(format!(
-        "the script plays the sound {}, which the loaded map does not hold",
+        "the script plays the {kind} {}, which the loaded map does not hold",
         missing.path
     ))
 }
@@ -269,7 +292,7 @@ pub async fn play_placed(cx: &Cx, at: [i32; 3], path: &str) -> anyhow::Result<()
     const RECORD: u32 = 0x24;
     const DIRECTION: u32 = 0x0c;
     const LOCATION: u32 = 0x1c;
-    let sound = resolve(path).ok_or_else(|| anyhow::anyhow!("no sound tag {path} found on this machine"))?;
+    let sound = resolve(TagGroup::Sound, path)?;
     let record = cx
         .entry()
         .esp
@@ -315,6 +338,22 @@ pub async fn play_placed(cx: &Cx, at: [i32; 3], path: &str) -> anyhow::Result<()
     )
     .await
     .map_err(guest)?;
+    Ok(())
+}
+
+/// Changes the music this machine plays: stops the looping sound `from` and
+/// starts `to`, each by its tag path. A start is heard from its beginning.
+pub async fn change_music(cx: &Cx, from: Option<&str>, to: Option<&str>) -> anyhow::Result<()> {
+    if let Some(path) = from {
+        let tag = resolve(TagGroup::Music, path)?;
+        cx.call(GuestCall::new(LOOP_STOP).edi(tag)).await.map_err(guest)?;
+    }
+    if let Some(path) = to {
+        let tag = resolve(TagGroup::Music, path)?;
+        cx.call(GuestCall::new(LOOP_START).args([tag, u32::MAX, 1.0f32.to_bits()]))
+            .await
+            .map_err(guest)?;
+    }
     Ok(())
 }
 
@@ -382,7 +421,7 @@ fn is_line(path: &str) -> bool {
 /// Starts the sound `path` at each of `units`; the first failure is the
 /// answer, after every unit has been tried.
 async fn play_at(cx: &Cx, units: &[u32], path: &str) -> anyhow::Result<()> {
-    let sound = resolve(path).ok_or_else(|| anyhow::anyhow!("no sound tag {path} found on this machine"))?;
+    let sound = resolve(TagGroup::Sound, path)?;
     let mut failed = None;
     for &unit in units {
         if let Err(e) = start(cx, unit, sound).await {
@@ -411,11 +450,13 @@ mod tests {
         SERIAL.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// An invented map: a scenario, a globals tag and one sound.
+    /// An invented map: a scenario, a globals tag, one sound and one
+    /// looping sound.
     fn invented_map() -> (Vec<u8>, u32) {
         let (matg, scnr, snd) = (FourCC(*b"matg"), FourCC(*b"scnr"), FourCC(*b"snd!"));
+        let lsnd = FourCC(*b"lsnd");
         let mut set = TagSet::new(map::CacheType::Multiplayer, "invented", "test");
-        for g in [matg, scnr, snd] {
+        for g in [matg, scnr, snd, lsnd] {
             set.add_group(g, None, None);
         }
         set.globals = set.add_tag(matg, "globals", TagPayload::Built(Block::zeroed(0x284))).unwrap();
@@ -425,6 +466,7 @@ mod tests {
         let stinger = set
             .add_tag(snd, "sound\\stinger", TagPayload::Built(Block::zeroed(0x14)))
             .unwrap();
+        set.add_tag(lsnd, "sound\\theme", TagPayload::Built(Block::zeroed(0x2c))).unwrap();
         (set.build().unwrap().0, stinger.0)
     }
 
@@ -435,6 +477,7 @@ mod tests {
     }
 
     const STINGER: &str = "sound/stinger";
+    const THEME: &str = "sound/theme";
 
     fn ir() -> Ir {
         ::rules::compile(&format!(
@@ -534,11 +577,13 @@ mod tests {
     fn a_sound_the_loaded_map_names_resolves_to_its_datum_and_runs() {
         let _g = serial();
         let datum = install_invented();
-        assert_eq!(resolve(STINGER), Some(datum));
+        assert_eq!(resolve(TagGroup::Sound, STINGER).unwrap(), datum);
         assert_eq!(datum & 0xffff, 2, "the third tag's slot");
         assert_eq!(refusal(&ir()), None);
         // The map's other tags are no sounds.
-        assert_eq!(resolve("globals"), None);
+        assert!(resolve(TagGroup::Sound, "globals").is_err());
+        assert!(resolve(TagGroup::Sound, THEME).is_err());
+        assert_eq!(resolve(TagGroup::Music, THEME).unwrap() & 0xffff, 3, "the fourth tag's slot");
         set_resolver(None);
     }
 
@@ -553,6 +598,16 @@ mod tests {
         .unwrap();
         let why = refusal(&other).unwrap();
         assert!(why.contains("sound/missing"), "{why}");
+        // Music is a looping sound: a sound's path is none.
+        let music = |path: &str| {
+            ::rules::compile(&format!(
+                "rules \"A\" 1\ntype slayer\nrequires audio.play\non init {{ music(\"{path}\") }}\n"
+            ))
+            .unwrap()
+        };
+        assert_eq!(refusal(&music(THEME)), None);
+        let why = refusal(&music(STINGER)).unwrap();
+        assert!(why.contains(STINGER), "{why}");
         // A map the host cannot read takes the lookup away.
         install_map(Some(vfs::FileSource::Memory(vec![0u8; 16].into())));
         let why = refusal(&ir()).unwrap();
@@ -651,6 +706,38 @@ mod tests {
         assert_eq!(
             started,
             [1.5f32.to_bits(), (-2.0f32).to_bits(), 0, 0x7f7f_7f7f, 0, 0, 0, 7, 3]
+        );
+        set_resolver(None);
+    }
+
+    /// A change of music stops the last looping sound and starts the next by
+    /// the map's datum, with no object.
+    #[test]
+    fn a_change_of_music_stops_the_last_and_starts_the_next() {
+        use guest_layout::entry::{EntryFuture, Regs, Ret, testing};
+        let _g = serial();
+        install_invented();
+        let theme = resolve(TagGroup::Music, THEME).unwrap();
+        let entry = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                for (from, to) in [(None, Some(THEME)), (Some(THEME), None)] {
+                    change_music(&cx, from, to)
+                        .await
+                        .map_err(|e| EntryError::IsolatedCall(e.to_string()))?;
+                }
+                assert!(change_music(&cx, None, Some("sound/missing")).await.is_err());
+                Ok(Ret::new(0, 0))
+            })
+        };
+        let m = guest_layout::testing::FakeGuest::new();
+        let run = testing::run(&entry, m, Regs::default(), |_, _| Regs::default());
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(
+            run.calls,
+            [
+                GuestCall::new(LOOP_START).args([theme, u32::MAX, 1.0f32.to_bits()]),
+                GuestCall::new(LOOP_STOP).edi(theme),
+            ]
         );
         set_resolver(None);
     }

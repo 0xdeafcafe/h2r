@@ -61,6 +61,7 @@ the compiler cannot disagree.
 | `tag` | a tag path of any object definition | `Tag` |
 | `weapon` | a `tag` that must be a weapon | `Tag` |
 | `sound` | a `tag` that must be a sound (`snd!`); a string in a `sound` place is interned with the sound group, and the start gate blocks a map whose tag index lacks it, by name | `Tag` |
+| `music` | a `tag` that must be a looping sound (`lsnd`), interned with the music group; a host whose map lacks it refuses the script, by name | `Tag` |
 | `class`, `text` | an AI class; a string-table text | `Class`, `Text` |
 | `enum` types | script-declared | `Enum(n)`; `Int` |
 | `timer` | a global variable's type; it reads and writes as `time` | `Timer` |
@@ -94,7 +95,7 @@ types. A test asserts each front-end signature erases to its entry's
 | `set_loadout(p, a, b)`, `give(p, w)` | `player, weapon?, weapon?`; `player, weapon` |
 | `spawn_areas(t, areas, n)`, `spawn_near(t, z, n)` | `team, spawns, int`; `team, zone?, int` (`none` lifts the rule) |
 | `set_body(t, body)` | `team, tag?` (`none` gives the players their own) |
-| `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`, `sound_at(s, at)`, `music(s)` | `sound, player`; `sound, team`; `sound`; `sound, vec` (`at` may also be an object, as `teleport`'s may); `sound` |
+| `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`, `sound_at(s, at)`, `music(s)` | `sound, player`; `sound, team`; `sound`; `sound, vec` (`at` may also be an object, as `teleport`'s may); `music` |
 | `announce(event, p)` | `text, player`: the event a string written in the call, one of `rules::voice::EVENTS` |
 | `show_area(z, t)`, `hide_area(z)`, `show_marker(z, t)`, `hide_marker(z)` | `zone, team?` (`none` is neutral); `zone` |
 | `hud_value(w, n)`, `hud_fill(w, f)`, `hud_style(w, n)`, `hud_text(w, "…")`, `hud_show(w, on)` | `int` (a widget's number, the name of its `hud` declaration), then `int`; `fixed`; `int`; `text`; `bool` |

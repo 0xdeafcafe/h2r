@@ -348,6 +348,10 @@ fn entry_note(entry: u16) -> Option<&'static str> {
              every machine shows its line and plays its announcer sound to whom the game says it to. \
              The event is written in the call, its block first: `\"flavor.double_kill\"`."
         }
+        caps::id::MUSIC => {
+            "Plays a looping sound of the map to every machine until `music_stop()`, other music or the round's end. \
+             The music already playing plays on. A machine that joins starts it from its beginning."
+        }
         _ => return None,
     })
 }
@@ -369,6 +373,8 @@ pub(crate) fn type_word_doc(w: &str) -> Option<&'static str> {
         "Class" | "class" => "A kit class name.",
         "tag" => "A tag path of any object definition, checked against the map at load.",
         "weapon" => "A tag path that must be a weapon's. A weapon is a tag.",
+        "sound" => "A tag path that must be a sound's (`snd!`). A sound is a tag.",
+        "music" => "A tag path that must be a looping sound's (`lsnd`). Music is a tag.",
         "text" => "A message: `text \"...\"`.",
         "objects" => "A set of objects: a label's kind, or a set parameter.",
         "zones" => "A set of zones: a label's kind, or a set parameter. A set of zones is a set of objects.",
@@ -1281,7 +1287,7 @@ fn nest_sections(m: &Model, symbols: Vec<Symbol>) -> Vec<Symbol> {
 pub(crate) fn type_names() -> &'static [&'static str] {
     &[
         "int", "fixed", "time", "bool", "player", "team", "object", "zone", "squad", "timer", "Class", "tag", "weapon",
-        "text", "objects", "zones", "spawns",
+        "sound", "music", "text", "objects", "zones", "spawns",
     ]
 }
 

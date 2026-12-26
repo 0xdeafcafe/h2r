@@ -89,6 +89,9 @@ pub struct FakeGame {
     /// Sounds played at a point, in call order: the sound's tag path and the
     /// point in 16.16 world units.
     pub placed_sounds: Vec<(String, [i32; 3])>,
+    /// The music playing (`music`), by its tag path; none for silence
+    /// (`vm::RulesExt::music`).
+    pub music: Option<String>,
     /// Game events announced, in call order: the event as the script names
     /// it and the player it is about.
     pub announced: Vec<(String, u8)>,
@@ -781,6 +784,7 @@ impl FakeGame {
             self.bodies.clear();
             self.shown.clear();
             self.markers.clear();
+            self.music = None;
             self.object_velocities.clear();
         }
         if let Input::Quit(p) = *input {
@@ -1020,6 +1024,17 @@ impl Game for FakeGame {
                 self.placed_sounds.push((path.clone(), [*x, *y, *z]));
             }
             return;
+        }
+        match (call.entry.id, call.args.first()) {
+            (id::MUSIC, Some(Arg::Tag(Some(path)))) => {
+                self.music = Some(path.clone());
+                return;
+            }
+            (id::MUSIC_STOP, _) => {
+                self.music = None;
+                return;
+            }
+            _ => {}
         }
         if call.entry.id == id::ANNOUNCE {
             if let [Arg::Text(event), Arg::Player(Some(player))] = call.args.as_slice() {

@@ -107,9 +107,10 @@ flag labels as whole declarations (`label territory: zones`,
 `label hill_corner: zones numbered`), so a port never types their text.
 
 Inside a string literal, completion offers `palette` names after
-`palette`, and tag paths where the place wants a `tag`, `weapon` or `sound`
-(a call argument, or the default of a `name: T = "..."`): weapons for a
-`weapon`, weapons then objects for a `tag`, sounds for a `sound`, from the
+`palette`, and tag paths where the place wants a `tag`, `weapon`, `sound`
+or `music` (a call argument, or the default of a `name: T = "..."`):
+weapons for a `weapon`, weapons then objects for a `tag`, sounds for a
+`sound`, looping sounds for `music`, from the
 `ide::TagCatalog` passed to `ide::complete_with` (`complete` uses
 `TagCatalog::stock()`: `weapons::LIST` and the retail multiplayer
 vehicles and grenades). An item's text is the whole path and replaces the
@@ -210,7 +211,7 @@ does not verify.
 | Table | Holds, in encoding order |
 |---|---|
 | label (`LabelDef`) | text (a string); kind, a byte (`LabelKind`: 1 object, 2 zone, 3 spawn, 4 path); `min` and `max` members, two `u16`s, `max` at most 256 (`ty::MAX_LABELLED`, which states no limit); flags, a byte (`ir::label_flags`: 1 single, 2 numbered, 4 number range, 8 per team); the number range `lo` and `hi`, two `i32`s, inclusive, both 0 without the range flag |
-| tag (`TagDef`) | path (a string); group, a byte (`TagGroup`: 0 any object, 1 weapon, 2 sound) |
+| tag (`TagDef`) | path (a string); group, a byte (`TagGroup`: 0 any object, 1 weapon, 2 sound, 3 music) |
 
 A single label is `max` 1 with the single flag and no other, and `min` 0
 when it is optional (`object?`). Decoding refuses an unknown kind or

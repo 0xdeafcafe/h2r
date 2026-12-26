@@ -383,6 +383,10 @@ pub struct RulesExt {
     /// object and the team whose colour its play form takes (`None` for
     /// neutral). Drawn as [`RulesExt::shown`] is, on the same machines.
     pub markers: Vec<(u32, Option<u8>)>,
+    /// The music the script plays (`music`, `music_stop`), as an index of
+    /// the tag table; none for silence. The host plays what stands here on
+    /// every machine; it ends at the round's end.
+    pub music: Option<u16>,
     /// The script's HUD widgets and waypoints (`hud_*`, `mark`): the show
     /// state every machine that runs the VM draws from
     /// ([`crate::show::view`]) and a film's keyframe restores.
@@ -635,8 +639,12 @@ const STATE_MAGIC: [u8; 4] = *b"H2RX";
 /// 2 added the `ticks_held` counters; 3 the teams' spawn rules and
 /// bodies; 4 the script role mask and the shown areas; 5 the show state;
 /// 6 the movers; 7 the sight table; 8 the open barriers; 9 the pickers and
-/// what each player picked; 10 the loadout windows; 11 the shown markers.
-const STATE_VERSION: u8 = 11;
+/// what each player picked; 10 the loadout windows; 11 the shown markers; 12
+/// the music.
+const STATE_VERSION: u8 = 12;
+
+/// No music, in the state's bytes.
+const NO_MUSIC: u16 = u16::MAX;
 
 impl RulesExt {
     /// Whether `player` holds `cap` (an index into `requires`) with uses
@@ -820,6 +828,7 @@ impl RulesExt {
             }
         }
         put_shown(&mut w, &self.markers);
+        w.extend_from_slice(&self.music.unwrap_or(NO_MUSIC).to_le_bytes());
         w
     }
 
@@ -1103,6 +1112,7 @@ impl RulesExt {
             };
         }
         let markers = take_shown(&mut r, MAX_SHOWN_MARKERS)?;
+        let music = Some(r.u16()?).filter(|&m| m != NO_MUSIC);
         if r.at != bytes.len() {
             return Err(StateError::Malformed(r.at));
         }
@@ -1125,6 +1135,7 @@ impl RulesExt {
             objectives,
             shown,
             markers,
+            music,
             show,
             movers,
             sight,
@@ -1134,6 +1145,11 @@ impl RulesExt {
             loadout,
         })
     }
+}
+
+/// Whether entry `tag` of the tag table is music.
+fn is_music(ir: &Ir, tag: u16) -> bool {
+    ir.tags.get(usize::from(tag)).is_some_and(|t| t.group == crate::ir::TagGroup::Music)
 }
 
 /// A shown area's neutral team, in the state's bytes.
@@ -1326,6 +1342,7 @@ impl Vm {
             objectives: [Objective::default(); MAX_TEAMS],
             shown: Vec::new(),
             markers: Vec::new(),
+            music: None,
             show: crate::show::State::default(),
             movers: Vec::new(),
             sight: Vec::new(),
@@ -1361,6 +1378,7 @@ impl Vm {
             && ext.held.len() <= MAX_HELD_ZONES
             && ext.shown.len() <= MAX_SHOWN_AREAS
             && ext.markers.len() <= MAX_SHOWN_MARKERS
+            && ext.music.is_none_or(|t| is_music(&ir, t))
             && ext.show.widgets.iter().skip(ir.widgets.len()).all(Option::is_none)
             && ext.show.waypoints.iter().skip(ir.waypoints.len()).all(Option::is_none)
             && ext
@@ -1760,8 +1778,8 @@ impl Vm {
     }
 
     /// Grants end at the player's quit and at the round's end; the
-    /// `ticks_held` counters, the spawn rules, the bodies and the shown
-    /// areas end at the round's end, and each open barrier closes.
+    /// `ticks_held` counters, the spawn rules, the bodies, the shown areas
+    /// and the music end at the round's end, and each open barrier closes.
     fn after(&mut self, game: &mut dyn Game, input: &Input) {
         match *input {
             Input::Quit(p) => {
@@ -1779,6 +1797,7 @@ impl Vm {
                 self.ext.objectives = [Objective::default(); MAX_TEAMS];
                 self.ext.shown.clear();
                 self.ext.markers.clear();
+                self.ext.music = None;
                 self.ext.show = crate::show::State::default();
                 self.ext.movers.clear();
                 self.ext.sight.clear();
@@ -1936,6 +1955,12 @@ impl Vm {
     /// object and the team whose colour it takes, `None` for neutral.
     pub fn shown_markers(&self) -> &[(u32, Option<u8>)] {
         &self.ext.markers
+    }
+
+    /// The music to play now (`music`), as an index of the tag table; none
+    /// for silence, and none once the script stopped.
+    pub fn music(&self) -> Option<u16> {
+        self.ext.music.filter(|_| self.ext.stopped.is_none())
     }
 
     /// The script's HUD widgets and waypoints: what every machine that
@@ -2745,6 +2770,21 @@ impl<'a> Run<'a> {
             }
             _ => {}
         }
+        // The music is a tag of the music group, which the check holds a
+        // script to. `none` leaves the music as it is.
+        match entry {
+            caps::id::MUSIC => {
+                if let Some(t) = u16::try_from(raw[0]).ok().filter(|&t| is_music(&self.ir, t)) {
+                    self.ext.music = Some(t);
+                }
+                return Ok(());
+            }
+            caps::id::MUSIC_STOP => {
+                self.ext.music = None;
+                return Ok(());
+            }
+            _ => {}
+        }
         // The areas shown in play lead with a zone, not a team: `show_area`
         // shows it in a team's colour (neutral for `none`) or recolours it,
         // and `hide_area` takes it off. `none` for the zone does nothing; a
@@ -3052,6 +3092,7 @@ mod tests {
             },
             shown: vec![(0x4001_0003, Some(1)), (0x4001_0007, None)],
             markers: vec![(0x4001_0004, None), (0x4001_0003, Some(7))],
+            music: Some(3),
             show: {
                 let mut show = crate::show::State::default();
                 show.widgets[2] = Some(crate::show::Widget {
@@ -3403,6 +3444,42 @@ mod tests {
         assert!(g.markers.is_empty());
     }
 
+    /// The music stands in the state: other music replaces it, the state
+    /// carries it, `music_stop` and the round's end silence it, and a state
+    /// naming a tag that is no music is refused.
+    #[test]
+    fn music_stands_in_the_state_until_it_is_stopped_or_the_round_ends() {
+        let src = "rules \"Loud\" 1\ntype slayer\nrequires audio.play\n\
+                   global var fight: music = \"sound/fight\"\nglobal var n: int = 0\n\
+                   on round_start { music(\"sound/calm\") }\n\
+                   on tick { n = n + 1\n\
+                   if n == 1 { music(fight) }\n\
+                   if n == 2 { music_stop() }\n\
+                   if n == 3 { music(fight) } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(1);
+        let path = |vm: &Vm| vm.music().map(|t| vm.ir().tags[usize::from(t)].path.clone());
+        vm.begin_tick(0);
+        vm.fire(&mut g, Input::RoundStart);
+        let mut heard = vec![path(&vm)];
+        for tick in 1..=3 {
+            vm.begin_tick(tick);
+            vm.update(&mut g);
+            assert_eq!(g.music, path(&vm), "the fake keeps the same");
+            heard.push(path(&vm));
+        }
+        let (calm, fight) = (Some("sound/calm".to_string()), Some("sound/fight".to_string()));
+        assert_eq!(heard, [calm, fight.clone(), None, fight.clone()]);
+        let ext = RulesExt::decode(&vm.ext().encode()).unwrap();
+        assert_eq!(path(&Vm::resume(vm.ir().clone(), 0, ext.clone()).unwrap()), fight);
+        let bad = RulesExt { music: Some(vm.ir().tags.len() as u16), ..ext };
+        assert!(matches!(Vm::resume(vm.ir().clone(), 0, bad), Err(StateError::Shape)));
+        vm.fire(&mut g, Input::RoundEnd);
+        g.after(&Input::RoundEnd);
+        assert_eq!((path(&vm), g.music), (None, None));
+    }
+
     #[test]
     fn a_seventeenth_shown_marker_stops_the_script() {
         let src = "rules \"Plates\" 1\ntype slayer\nlabel goal: zones numbered\n\
@@ -3559,6 +3636,7 @@ mod tests {
                 .collect(),
             loadout: [Window { picker: MAX_PICKS as u8 - 1, count: MAX_PICK_ROWS as u8, row: MAX_PICK_ROWS as u8 - 1 }; MAX_PLAYERS],
             markers: (0..MAX_SHOWN_MARKERS as u32).map(|z| (z, Some(7))).collect(),
+            music: Some(u16::MAX - 1),
         };
         let bytes = e.encode();
         assert!(bytes.len() <= MAX_STATE_BYTES, "{} bytes", bytes.len());

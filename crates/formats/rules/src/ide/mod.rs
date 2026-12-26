@@ -483,7 +483,7 @@ pub fn complete(src: &str, pos: Position) -> Vec<CompletionItem> {
 }
 
 /// [`complete`] with the client's tags: inside a string literal where a
-/// `tag`, `weapon` or `sound` is wanted (a call argument, or the default of
+/// `tag`, `weapon`, `sound` or `music` is wanted (a call argument, or the default of
 /// a `T: weapon` option, var or const), the catalog's paths. A `weapon`
 /// place gets the weapons, a `tag` place the weapons then the objects, a
 /// `sound` place the sounds. Each item's `insert_text` is the whole path

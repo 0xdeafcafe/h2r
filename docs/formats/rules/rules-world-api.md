@@ -120,7 +120,7 @@ engine does not replicate, is one of two things:
 - **Show state**: values that hold until changed. Up to 16 HUD widgets
   (value, fill, style, text index, audience), 8 waypoints (an object's
   entity index or a point, text index, audience), 4 countdowns (the end
-  tick) and one music slot (a tag-table index and its start tick). It is
+  tick). The one music slot (a tag-table index) travels as a cue. It is
   a table in `RulesExt`, so checkpoints, snapshots, films and the sim
   hash carry it on every machine that runs the VM. It encodes to at most
   255 bytes.

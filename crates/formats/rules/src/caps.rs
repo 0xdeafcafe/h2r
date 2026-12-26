@@ -557,19 +557,19 @@ pub const ENTRIES: &[Entry] = &[
     // path a replicated dialogue line takes), and rides the show channel as
     // a sound cue to every machine (`game::rules::world::audio`). `sound_at`
     // plays one at a point of the world, three `fixed` values, to whoever is
-    // near enough to hear it. The entries the research rows R4 and R5 leave
-    // open are listed so a script naming one is refused by its name: `say`
-    // needs a table of a map's dialogue names (no `line` type yet), and
-    // `music` and `music_stop` the start and stop of a looping sound (R5).
-    // `announce` names a retail game event
+    // near enough to hear it. `music` and `music_stop` set the one music the
+    // VM's state holds (`vm::RulesExt::music`), a looping sound of the map
+    // every machine plays. `announce` names a retail game event
     // (`voice::EVENTS`), which the host posts with the player as its cause.
+    // `say` is listed so a script naming it is refused by its name: it needs
+    // a table of a map's dialogue names (R4).
     act(id::SAY, "say", &[Object, Text], Some("audio.play"), Queued, Status::NotBuilt),
     act(id::SOUND_AT, "sound_at", &[Tag, Fixed, Fixed, Fixed], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO, "sound_to", &[Tag, Player], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO_TEAM, "sound_to_team", &[Tag, Team], Some("audio.play"), Queued, Named),
     act(id::SOUND_TO_ALL, "sound_to_all", &[Tag], Some("audio.play"), Queued, Named),
-    act(id::MUSIC, "music", &[Tag], Some("audio.play"), Queued, Untraced),
-    act(id::MUSIC_STOP, "music_stop", &[], Some("audio.play"), Queued, Untraced),
+    act(id::MUSIC, "music", &[Tag], Some("audio.play"), Now, Named),
+    act(id::MUSIC_STOP, "music_stop", &[], Some("audio.play"), Now, Named),
     act(id::ANNOUNCE, "announce", &[Text, Player], Some("audio.play"), Queued, Named),
     // The script's HUD (docs/formats/rules/rules-world-api.md, "HUD"): a widget is
     // a `hud` declaration's number (a name in the language), a waypoint a
@@ -1243,7 +1243,7 @@ mod tests {
     }
 
     #[test]
-    fn audio_builds_the_sound_to_entries_and_refuses_what_r4_and_r5_leave_open() {
+    fn audio_builds_its_entries_and_refuses_what_r4_leaves_open() {
         for name in ["sound_to", "sound_to_team", "sound_to_all"] {
             let e = entry_named(name).unwrap();
             assert_eq!(e.kind, Kind::Action, "{name}");
@@ -1261,12 +1261,16 @@ mod tests {
         let e = entry_named("announce").unwrap();
         assert_eq!((e.id, e.order, e.args), (id::ANNOUNCE, Order::Queued, &[Text, Player][..]));
         assert!(e.status.hostable());
-        // Each open entry is listed and no host makes it.
-        for name in ["say", "music", "music_stop"] {
+        // Music is the VM's state, so its calls take effect at once.
+        for (name, args) in [("music", &[Tag][..]), ("music_stop", &[])] {
             let e = entry_named(name).unwrap();
-            assert_eq!(e.cap, Some("audio.play"), "{name}");
-            assert!(!e.hostable_on(0), "{name}");
+            assert_eq!((e.order, e.args, e.cap), (Order::Now, args, Some("audio.play")), "{name}");
+            assert!(e.status.hostable(), "{name}");
         }
+        // The open entry is listed and no host makes it.
+        let e = entry_named("say").unwrap();
+        assert_eq!(e.cap, Some("audio.play"));
+        assert!(!e.hostable_on(0));
         let c = capability("audio.play", API_VERSION).unwrap();
         assert!(!c.grantable);
         assert_eq!(

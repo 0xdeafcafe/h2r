@@ -42,6 +42,7 @@ All are front-end types, erased before the IR as `zone` and `time` are
 | `vec` | three `fixed`: `vec(x, y, z)`, `.x`, `.y`, `.z`, `+`, `-`, `v * k` (`k` a `fixed`; a bare literal may lead), `length(v)`, `distance(a, b)`. World units in 16.16, so a coordinate is within ±32,768. It is the value of an expression or a `let`; it is not stored in a variable, option, table, parameter or result, and it has no `==`, order or `/` (the checker says so by name) | three `Fixed` registers kept together (`lang/lower.rs`, `vec_expr`); a `vec` read is three calls with an axis argument; `length` is the VM's `vec_length`, taken whole in 128 bits so no square overflows |
 | `vehicle` | an object whose tag is a vehicle; `as_vehicle(o)` gives a `vehicle?`. Not built: the vehicle entries take an `object` and the game refuses a call on one that is no vehicle ("Vehicles and drop ships") | `Object` |
 | `sound` | a tag path that must be a sound's, as `weapon` is a weapon's | `Tag`, with the tag table's group |
+| `music` | a tag path that must be a looping sound's (`lsnd`) | `Tag`, with the tag table's group |
 | `line` | a dialogue vocalisation by name, checked at load against the map's dialogue names | `Text` |
 | label kind `path` | an ordered set of at least two labelled points, numbered from 0 with no gap and none twice; the start gate checks it (`labels::check`) and only `fly` takes it | `LabelKind::Path` in the label table, with the `numbered` flag |
 | `hud` and `waypoint` declarations | a fixed list of HUD elements and waypoint slots the script owns (below) | a header table |
@@ -376,7 +377,7 @@ Capability `audio.play` ("plays sounds, dialogue and music").
 | `sound_to(s, p)`, `sound_to_team(s, t)`, `sound_to_all(s)`: a sound in the ears of a player, a team or everyone | `sound_to`, `sound_to_team`, `sound_to_all` | the game's own sound start at each audience player's living unit, at its head marker: `SOUND_START_AT_MARKER` (`0x1891d0`), the call a replicated dialogue line and `audio.play` make (**Code**, `crates/extensions/game-rules/src/rules/world/audio.rs`, `crates/extensions/game-rules/src/actor_net/client/guest.rs`). The one-shot allocator (`SOUND_IMPULSE_ALLOCATE`, `0x126000`) is the game's own behind it; `sound_impulse_start`'s body (`0x2a9e00`) is not used | named | a sound cue (`rules::show::SoundCue`, kind 2) with the audience mask and the sound's index in the blob's tag table, which a `Viewer` checks is a sound-group entry before it plays it at its own players |
 | `say(u, line)`: a unit speaks a line of its own voice | `say` | the unit's voice bank resolves the vocalisation (`0x1144a0`), `SOUND_START_AT_MARKER`, `BIPED_DIALOGUE_LIP_SYNC` (`0x109220`): the path a client plays a replicated line with (**Code**, `actor_net/client.rs`) | not built: no table of a map's dialogue names gives the `line` type its checked index | the actor channel's `Line` record, which exists |
 | `sound_at(s, at)`: a sound at a point, or where an object or a zone is | `sound_at` | the game's own sound start at a point, `SOUND_START_AT_POINT` (`0x1895f0`), the one a breaking pane makes, with the point's place in the structure BSP from `COLLISION_LOCATION` (`0x11bed0`) (`rules/world/audio.rs::play_placed`) | named | a placed sound cue (`rules::show::PlacedCue`, kind 6): the sound's index and the point, which every machine plays for itself |
-| `music(s)`, `music_stop()` | `music`, `music_stop` | a looping sound's start and stop: not traced (R5) | untraced | the show state's music slot, so a late machine starts it at the right offset |
+| `music(s)`, `music_stop()`: one looping sound for everyone, until the other call, other music or the round's end | `music`, `music_stop` | the game's own start of a looping sound (`0x18a430`: the tag, no object, a scale of 1) and its stop (`0x18a4d0`: the tag in EDI) (`rules/world/audio.rs::change_music`) | named | a music cue (`rules::show::Cue::Music`, kind 7) with the music's index in the blob's tag table, or none for silence, sent when it changes and every 90 ticks while music plays |
 | `announce("flavor.killing_spree", p)`: one of the game's own events about a player, with its retail line and announcer sound | `announce` | an event record with the event's type and index and the player and their team as its cause, built by `GAME_EVENT_NEW` (`0x19ebb0`) and posted by `GAME_EVENT_POST` (`0x19eb90`) (`rules/start_line.rs::announce`) | named | the game engine event (type 7), on System Link too |
 
 A sound is a tag the loaded map holds, checked like any tag path: a `sound`
@@ -393,8 +394,8 @@ sends the cue and plays the sound at the host's own players, and a machine
 that is not the authority makes neither. The running game holds no tag paths, so
 the host finds a sound by the loaded map's file: at each game start
 `world::audio::activate` reads the file through the VFS (the file the
-start gate's census reads) and installs a lookup from each `snd!` tag's
-path to its datum, the datum the game loaded the tag under
+start gate's census reads) and installs a lookup from each `snd!` and
+`lsnd` tag's path to its datum, the datum the game loaded the tag under
 (`world::audio::set_resolver`). A host with no lookup, or a loaded map that
 holds no sound tag at a path the script plays, refuses the script at the
 start, by the sound's path. A sound of a shared map (`shared.map`) is not
@@ -431,9 +432,18 @@ sound, and the game's own falloff says who hears it, so a sound started far
 from everyone is silent and no error. An `announcer/` clip has no place and
 is a compile error.
 
-A script that names `say`, `music` or `music_stop`
-is refused at the start by the entry's name: R4 and R5 have not settled
-what each does on the host.
+`music` and `music_stop` act at once on the VM's state
+(`RulesExt::music`, an index of the tag table), so a checkpoint, a film and
+a saved state carry the music. The authority compares the state with what it
+last started at each boundary and stops the one and starts the other. Asking
+for the music that already plays leaves it playing. The round's end, the
+game's end and a script error silence it. Music has no place and no audience:
+every machine plays it, and a machine that joins starts it from its
+beginning within 90 ticks, since the game's start takes no offset. One path
+is a `sound` or `music` in a script, not both.
+
+A script that names `say` is refused at the start by the entry's name: R4
+has not settled how a line's name is checked.
 
 ### HUD
 

@@ -1,10 +1,10 @@
 //! The tag paths a string may be completed with where the script wants a
-//! `tag`, `weapon` or `sound`.
+//! `tag`, `weapon`, `sound` or `music`.
 
 use std::sync::OnceLock;
 
 /// The tags a client knows of: what `complete_with` offers inside a string
-/// literal at a `tag`, `weapon` or `sound` place.
+/// literal at a `tag`, `weapon`, `sound` or `music` place.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TagCatalog {
     /// Weapon tag paths; the detail is the list's short name when the path
@@ -15,11 +15,13 @@ pub struct TagCatalog {
     pub objects: Vec<(String, String)>,
     /// Sound tag paths.
     pub sounds: Vec<String>,
+    /// Looping sound tag paths, which `music` plays.
+    pub music: Vec<String>,
 }
 
 impl TagCatalog {
     /// The weapons a host gives (`weapons::LIST`) and the retail
-    /// multiplayer vehicles and grenades; no sounds.
+    /// multiplayer vehicles and grenades; no sounds or music.
     pub fn stock() -> TagCatalog {
         const OBJECTS: &[(&str, &str)] = &[
             ("objects/vehicles/warthog/warthog", "vehi"),
@@ -35,6 +37,7 @@ impl TagCatalog {
             weapons: crate::weapons::LIST.iter().map(|w| w.path.to_string()).collect(),
             objects: OBJECTS.iter().map(|(p, g)| (p.to_string(), g.to_string())).collect(),
             sounds: Vec::new(),
+            music: Vec::new(),
         }
     }
 }

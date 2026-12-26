@@ -404,6 +404,8 @@ pub enum TagGroup {
     Weapon,
     /// A sound (`snd!`): the map must hold it, which no object type says.
     Sound,
+    /// A looping sound (`lsnd`), which `music` plays.
+    Music,
 }
 
 impl TagGroup {
@@ -412,6 +414,7 @@ impl TagGroup {
             TagGroup::Any => 0,
             TagGroup::Weapon => 1,
             TagGroup::Sound => 2,
+            TagGroup::Music => 3,
         }
     }
 
@@ -420,6 +423,7 @@ impl TagGroup {
             0 => TagGroup::Any,
             1 => TagGroup::Weapon,
             2 => TagGroup::Sound,
+            3 => TagGroup::Music,
             _ => return None,
         })
     }

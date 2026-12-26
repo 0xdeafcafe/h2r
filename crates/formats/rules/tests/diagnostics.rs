@@ -428,6 +428,27 @@ fn a_placed_sound_takes_a_point_or_an_object() {
 }
 
 #[test]
+fn music_is_a_looping_sound_and_no_other_tag() {
+    let on = |call: &str| {
+        script(
+            "audio.play",
+            &format!("global var theme: music = \"sound/theme\"\nglobal var horn: sound = \"sound/horn\"\non init {{ {call} }}\n"),
+        )
+    };
+    for call in ["music(\"sound/fight\")", "music(theme)", "music_stop()"] {
+        let ir = compile(&on(call)).unwrap_or_else(|e| panic!("{call}: {e:?}"));
+        let theme = ir.tags.iter().find(|t| t.path == "sound/theme").unwrap();
+        assert_eq!(theme.group, TagGroup::Music, "{call}");
+    }
+    let m = error(&on("music(horn)"), "tag.group");
+    assert!(m.contains("takes music"), "{m}");
+    error(&on("sound_to_all(theme)"), "tag.group");
+    // One path is one kind of tag.
+    assert!(compile(&on("music(\"sound/horn\")")).is_err());
+    error(&script("", "on init { music(\"sound/fight\") }\n"), "cap.missing");
+}
+
+#[test]
 fn an_announced_event_is_one_the_game_has() {
     let kill = |call: &str| script("audio.play", &format!("on spawn(p) {{ {call} }}\n"));
     let ok = kill("announce(\"ctf.flag_taken\", p)");
