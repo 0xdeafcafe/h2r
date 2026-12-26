@@ -108,9 +108,9 @@ export function api(t: ServerTarget, reader: Reader = async () => null) {
     let cursor: string | null = null;
     let position: number | null = null;
     for (let i = 0; i < maxPages; i++) {
-      const body = await getJson<unknown>(u(path, { ...q, cursor }), s, await who());
+      const body: unknown = await getJson<unknown>(u(path, { ...q, cursor }), s, await who());
       if (i === 0) firstPage?.(body);
-      const p = page<T>(body);
+      const p: Page<T> = page<T>(body);
       out.push(...p.items);
       position ??= p.position;
       // A page can be empty and still have a `next`: the log leaves out
