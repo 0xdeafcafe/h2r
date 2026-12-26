@@ -237,6 +237,14 @@ pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<A
     }
 }
 
+/// Open the tag `id` of the document shown.
+pub(in crate::ui) fn go_to_tag(app: &App, id: TagId, actions: &mut Vec<Action>) {
+    actions.push(match app.browsing() {
+        Some(map) => Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: None }),
+        None => Action::Navigate(NavAction::Go { tag: id, path: None, element: None }),
+    });
+}
+
 /// Why this tag cannot be edited here, whole on a line over the page. A
 /// browsed map's tags are edited as the open map's are.
 pub(in crate::ui) fn access_band(ui: &Ui, app: &mut App, t: &TagEntry) {

@@ -261,6 +261,8 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "place-water" => Icon::Water,
         "light-lens" | "sky-tool" => Icon::Sky,
         "light-tool" => Icon::Light,
+        "squad-tool" => Icon::Squad,
+        "event-tool" => Icon::Event,
         "lightmaps" => Icon::Sun,
         "text" => Icon::Text,
         "play" => Icon::Play,
