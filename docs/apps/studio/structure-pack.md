@@ -427,8 +427,8 @@ its doors, lights and the like ─► rows of the map's scenario
 | Call | What it does |
 |---|---|
 | `structure.pack` | Lists the pack: key, name, tags, size, triangles, holes left, what comes along, a picture |
-| `structure.placed` | Lists what stands in a map, and what the last build left out |
-| `structure.place` | Adds, moves and removes any number of them in one build. `renew` takes the pack's cut of those that stand there |
+| `structure.placed` | Lists what stands in a map, buildings of [the Building tool](building-tool.md#in-studio) with their `file`, and what the last build left out |
+| `structure.place` | Adds, moves and removes any number of them in one build. The ground follows a building that is moved or removed. `renew` takes the pack's cut of those that stand there |
 
 `placed.toml` has a `[[placed]]` row for each one (`id`, `key`, `at`, `turn`
 and the things it brought) and the `[[structure]]` recipe of each key. `at` is

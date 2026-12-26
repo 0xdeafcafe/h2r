@@ -25,7 +25,7 @@ use structure_pack::{Field, Index, Packed, Stand, Thing, ThingKind};
 use crate::{Error, Result};
 
 pub use structure_pack::pack::Row;
-pub use structure_pack::placed::{Add, Change, Move, Placements};
+pub use structure_pack::placed::{Add, Building, Change, Move, Placements};
 
 /// What stands in a map and what of it did not come, for `report.json`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -128,6 +128,11 @@ fn buildings(data_root: &Path) -> Pack {
 /// Whether the geometry of building `key` is there.
 pub fn has_building(data_root: &Path, key: &str) -> bool {
     data_root.join(BUILDINGS).join(file_of(key)).is_file()
+}
+
+/// Building `key` as it was kept.
+pub fn building(data_root: &Path, key: &str) -> Result<Packed> {
+    buildings(data_root).file(key)
 }
 
 /// Keeps a building's geometry, sealed as made from the player's disc, so

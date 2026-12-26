@@ -319,6 +319,7 @@ impl App {
         };
         let secs = r.started.elapsed().as_secs_f32();
         self.rocks_built(result.is_ok());
+        self.building_built(result.is_ok());
         match result {
             Ok(w) => {
                 self.info(format!(

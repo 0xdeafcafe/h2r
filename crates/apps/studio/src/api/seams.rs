@@ -353,6 +353,9 @@ pub fn register(api: &mut Api) {
     // structure.import, .get and .export: a mesh file as a map's structure,
     // what was imported, and a structure BSP written as a GLB.
     api.register(Box::new(super::structure::Structure));
+    // building.*: buildings made of the disc's whole structures, offered,
+    // changed in hand and stood in the open map.
+    api.register(Box::new(super::building::Building));
     // blockout.mode, .add, .set and .remove: the brushes edited as block-out
     // mode edits them, one undo step an edit, the Draft preview rebuilt.
     api.register(Box::new(super::blockout_edit::BlockoutEdit));
