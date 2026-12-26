@@ -129,7 +129,7 @@ engine does not replicate, is one of two things:
   Firefight or Siege round-start line (the declared type byte), a sound
   (tag-table index, an entity or a point or an audience) and a
   medal line. A cue is not state: a machine that joins later does not
-  get it. Three cues are the exceptions, since they carry state. The walls
+  get it. Four cues are the exceptions, since they carry state. The walls
   cue (`rules::show::Cue::Walls`, kind 2) holds the whole list of areas
   the script shows (`show_area`; at most 8, each a netgame flag's index
   in 12 bits and a team in 4, 17 bytes at most). The authority sends it
@@ -148,6 +148,10 @@ engine does not replicate, is one of two things:
   The pickers' offer cue (`rules::show::Cue::Pick`, kind 4) holds each
   picker's offer the same way, for the players a client would ask
   ([Pickers](#pickers)).
+  The clock cue (`rules::show::Cue::Sun`, kind 8) holds the script's hour
+  at the cue's tick and its pace, or that it has none, under the same
+  repeat ([Time of day](#time-of-day)). A client works the hour out from
+  there, and a repeat that agrees with it writes nothing (`present_sun`).
   A script that goes, at the game's end or because it stopped in the middle
   of one, sends each of these cues it had sent once more, empty
   (`Runtime::clear_viewers`), so no client keeps drawing or playing for it.
@@ -326,6 +330,10 @@ See [Rules world API: the API](rules-world-api-reference.md#pickers).
 ### Audio
 
 See [Rules world API: the API](rules-world-api-reference.md#audio).
+
+### Time of day
+
+See [Rules world API: the API](rules-world-api-reference.md#time-of-day).
 
 ### HUD
 

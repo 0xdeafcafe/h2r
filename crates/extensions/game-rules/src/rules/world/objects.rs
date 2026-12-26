@@ -122,6 +122,72 @@ pub fn placed_datum(m: &dyn GuestMemory, kind: u8, index: i16) -> Option<u32> {
     found
 }
 
+/// The placement a labelled thing's handle names (`super::super::census`),
+/// by its block and index; none for a live object's datum, whose salt has
+/// bit 15 set.
+pub fn placement(object: u32) -> Option<(forge_doc::BlockKind, u32)> {
+    if object & 0xc000_0000 != crate::rules::census::HANDLE {
+        return None;
+    }
+    let block = (object & 0x3fff_ffff) >> 16;
+    let def = map::scenario_layout::BLOCKS.iter().find(|d| d.kind as u32 == block)?;
+    Some((def.kind, object & 0xffff))
+}
+
+/// The live object `object` names: a labelled placement's handle is the
+/// object that was made from the placement, and anything else is itself.
+/// None for a placement that is no object's, or whose object is gone.
+pub fn live(m: &dyn GuestMemory, object: u32) -> Option<u32> {
+    let Some((block, index)) = placement(object) else {
+        return Some(object);
+    };
+    let kind = map::scenario_layout::block(block).object_type?;
+    placed_datum(m, u8::try_from(kind).ok()?, i16::try_from(index).ok()?)
+}
+
+/// Where each labelled object of `table` the script declares is now, by its
+/// handle: one walk of the object list, and none when there is none to find.
+pub fn labelled_places(m: &dyn GuestMemory, table: &crate::rules::census::Table) -> Vec<(u32, [f32; 3])> {
+    let mut wanted = std::collections::BTreeMap::new();
+    for t in table.things().iter().filter(|t| t.label.is_some()) {
+        if let Some(kind) = map::scenario_layout::block(t.block).object_type
+            && let (Ok(kind), Ok(index)) = (u8::try_from(kind), i16::try_from(t.index))
+        {
+            wanted.insert((kind, index), t.handle());
+        }
+    }
+    let mut out = Vec::new();
+    if wanted.is_empty() {
+        return out;
+    }
+    let Ok(Some(array)) = objects::array(m) else { return out };
+    let Ok(rows) = array.live_iter(m, i32::from(u16::MAX) + 1) else { return out };
+    for (handle, header) in rows.flatten() {
+        let place = || {
+            let h = ObjectHeader::at(header.addr);
+            let body = h.body(m).ok().filter(|&b| b != 0 && h.flags(m).is_ok_and(|f| f & DELETE == 0))?;
+            let thing = *wanted.get(&(h.kind(m).ok()?, Object::at(body).placement_index(m).ok()?))?;
+            Some((thing, root(m, handle)?.1.position(m).ok()?))
+        };
+        out.extend(place().filter(|(_, at)| at.iter().all(|v| v.is_finite())));
+    }
+    out.sort_by_key(|(thing, _)| *thing);
+    out
+}
+
+/// What a script holds for the live object `object`: its placement's
+/// handle when `table` has it under a label the script declares, so that
+/// `o is gate` holds, else its datum.
+pub fn named(m: &dyn GuestMemory, table: &crate::rules::census::Table, object: u32) -> u32 {
+    let handle = || {
+        let (kind, body) = objects::get(m, DatumHandle::from_raw(object)?).ok()??;
+        let index = u32::try_from(Object::at(body.addr).placement_index(m).ok()?).ok()?;
+        let block = map::scenario_layout::BLOCKS.iter().find(|d| d.object_type == Some(i16::from(kind)))?;
+        table.handle_of(block.kind, index)
+    };
+    handle().unwrap_or(object)
+}
+
 /// Where the object `object` names is: its root ancestor's position, or
 /// for a labelled netgame flag of `table` (a placement's handle), the
 /// flag's. None for `none`, an object that is gone and a place that is
@@ -131,8 +197,7 @@ pub fn position(m: &dyn GuestMemory, table: Option<&crate::rules::census::Table>
         Some(t) if t.block == forge_doc::BlockKind::NetgameFlags => {
             engine::objectives::netgame_flags(m).ok()?.get(t.index as usize)?.0
         }
-        Some(_) => return None,
-        None => root(m, DatumHandle::from_raw(object)?)?.1.position(m).ok()?,
+        _ => root(m, DatumHandle::from_raw(live(m, object)?)?)?.1.position(m).ok()?,
     };
     at.iter().all(|v| v.is_finite()).then_some(at)
 }
@@ -172,6 +237,21 @@ pub fn plan(call: &VmCall) -> Option<Place> {
     }
 }
 
+/// The way the thing `object` names faces, in radians from +x towards +y: a
+/// flag's own facing, or the live object's forward.
+pub fn yaw(m: &dyn GuestMemory, object: u32) -> Option<f32> {
+    let yaw = match placement(object) {
+        Some((forge_doc::BlockKind::NetgameFlags, index)) => {
+            *engine::objectives::netgame_flag_facings(m).ok()?.get(index as usize)?
+        }
+        _ => {
+            let ([x, y, _], _) = facing(m, live(m, object)?)?;
+            y.atan2(x)
+        }
+    };
+    yaw.is_finite().then_some(yaw)
+}
+
 /// The object's forward and up, which a put keeps.
 fn facing(m: &dyn GuestMemory, object: u32) -> Option<([f32; 3], [f32; 3])> {
     let (_, body) = objects::get(m, DatumHandle::from_raw(object)?).ok()??;
@@ -181,13 +261,19 @@ fn facing(m: &dyn GuestMemory, object: u32) -> Option<([f32; 3], [f32; 3])> {
 /// Puts the object at the place with its facing kept. The engine answers
 /// false for a position outside the world, which is the error.
 pub async fn put(cx: &Cx, place: Place) -> anyhow::Result<()> {
-    let Some((forward, up)) = cx.read(|m| facing(m, place.object)) else {
+    // A mover holds its object by the handle the script does, and the VM is
+    // told of a refused put by it, so the object is found here.
+    let found = cx.read(|m| {
+        let object = live(m, place.object)?;
+        Some((object, facing(m, object)?))
+    });
+    let Some((object, (forward, up))) = found else {
         anyhow::bail!("object {:#010x} is not in the world", place.object);
     };
     // The pose rides the stack under the call's own nine words, as the AI
     // control's teleports pass theirs (`h1_ai_control::actors`).
     let base = cx.entry().esp.wrapping_sub(36);
-    let args = [place.object, base, base.wrapping_add(12), base.wrapping_add(24), 0, 1, 1, 0, 0]
+    let args = [object, base, base.wrapping_add(12), base.wrapping_add(24), 0, 1, 1, 0, 0]
         .into_iter()
         .chain([place.at, forward, up].into_iter().flatten().map(f32::to_bits));
     let result = cx

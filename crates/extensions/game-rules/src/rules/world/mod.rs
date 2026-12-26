@@ -14,6 +14,7 @@ pub mod map_tags;
 pub mod pick;
 pub mod show;
 pub mod spawns;
+pub mod squads;
 pub mod vehicles;
 pub mod walls;
 pub mod zones;

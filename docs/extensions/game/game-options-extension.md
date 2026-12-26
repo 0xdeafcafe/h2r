@@ -26,8 +26,10 @@ variant):
 | `+0x114` | 2 | shield strength, percent |
 | `+0x116` | 2 | health, percent |
 | `+0x118` | 2 | movement speed, percent |
-| `+0x11a` | 2 | primary weapon, our id (0 means use `+0xd6`) |
-| `+0x11c` | 2 | secondary weapon, our id |
+| `+0x11a` | 1 | primary weapon, our id (0 means use `+0xd6`) |
+| `+0x11b` | 1 | time of day, the hour (0 means the map's own light; 1..24, 24 midnight) |
+| `+0x11c` | 1 | secondary weapon, our id |
+| `+0x11d` | 1 | day length, minutes (0 means the map's own; 1..240) |
 | `+0x11e` | 1 | team size (0 means any; at most 16) |
 | `+0x11f` | 1 | script mode: 0 none, 1 Firefight, 2 rules script (other values are kept and never applied) |
 | `+0x120` | 8 | first 8 bytes of the script definition's SHA-256 |
@@ -183,7 +185,8 @@ the panel shows the last answer.
   each extra is the settings-table row a script's `settings` block names
   ([rules-variants.md](../../formats/variants/rules-variants.md#the-settings-block)), and the
   record names its script (mode 2). It shows only what the game applies (gravity, damage, shield, health and
-  speed, unlimited grenades, team count) and the other starting and
+  speed, unlimited grenades, the day-night cycle, time of day and day
+  length, team count) and the other starting and
   secondary weapon (two choices, `VariantEditor::set_other_weapon`,
   `Action::SetVariantWeapon`; the table has no row for them); a block the
   game would ignore shows a warning and an `Issue::Ext`. `issues()` also
@@ -192,6 +195,11 @@ the panel shows the last answer.
   on the host, offline and on a guest with the host's block. It asks for
   the [map clock](../../engine/native-render/lighting/day-night.md#map-and-match-defaults)
   to run. A clear bit leaves the map's environment in charge.
+- **Time of day and day length** are bytes of their own beside the weapon
+  ids. `Decision::light` hands them to the match's clock on the same
+  machines, and [match-time-of-day.md](match-time-of-day.md) says what
+  each mix of the three does. Rows 10 and 11 of "More Options" ("Time of
+  Day: Dusk", "Moving Sun: 10 min Day") and the lobby's lines show them.
 - **Unlimited grenades**: flag bit 1. After each tick a
   lone machine or a Live host (`Decision::unlimited_grenades`; never a
   guest, never System Link) tops up every player's unit, remote ones too,

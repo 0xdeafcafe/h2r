@@ -453,6 +453,35 @@ unit: a player's unit, a unit that is gone and a voice without the line are
 refused calls, reported by name. A client hears lines of the actors it draws.
 A bank whose data lies in a shared map's file adds no names.
 
+### Time of day
+
+Capability `sky.time` ("changes the time of day"). Reading needs none.
+
+| Call | Entry | What it does |
+|---|---|---|
+| `time_of_day()`: `fixed` | `time_of_day` | the clock hour the match is at, 0.0 up to 24.0: the script's own, else the game type's, else -1.0 for the map's own light |
+| `set_time_of_day(hour, pace)`: `fixed`, `fixed` | `set_time_of_day` | puts the sun at `hour` (0.0 to 24.0) on every machine, moving `pace` clock hours a minute of play: 0.0 stands still, 1.0 is a day in 24 minutes, a negative pace runs back |
+| `reset_time_of_day()` | `reset_time_of_day` | gives the clock back to the game type, or the map |
+
+```text
+requires sky.time
+
+on round_start {
+    set_time_of_day(17.5, 0.5)    // half past five, dusk three minutes in
+}
+```
+
+The clock is state of the VM (`RulesExt::sun`, `rules::sun::Sun`), so a
+checkpoint, a film and a saved state carry it. The round's end, the game's
+end and a script error give it back. An hour outside the day changes
+nothing, and a pace is held to 60. The game type's `time_of_day`,
+`day_night` and `day_length` read as `variant.<name>`, and what each mix of
+them does is in
+[match-time-of-day.md](../../extensions/game/match-time-of-day.md).
+
+The light on the level follows with **Lighting** set to **Dynamic**. Retail
+lighting keeps the light baked into the level, whatever the script says.
+
 ### HUD
 
 Capabilities `hud.message` (exists), `hud.widgets` ("draws on the HUD")

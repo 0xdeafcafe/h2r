@@ -1,0 +1,652 @@
+//! The list and the source say the same, the source plays, and a finding is
+//! at the event it is about. Every fixture is invented.
+
+use super::*;
+use crate::fake::FakeGame;
+use crate::vm::{Input, Vm};
+
+const BASE: &str = "rules \"Arena\" 1\ntype slayer\n";
+
+const GATE: u32 = 0x4001_0000;
+const YARD: u32 = 0x4001_0001;
+const CORE: u32 = 0x4001_0002;
+/// A player's body.
+const BODY: u32 = 0x4002_0000;
+
+fn level() -> BTreeMap<String, Thing> {
+    let thing = |name: &str, kind: Kind, label: &str| (name.to_string(), Thing { kind, label: label.into() });
+    BTreeMap::from([
+        thing("Main gate", Kind::Object, "main_gate"),
+        thing("Lift", Kind::Object, "lift"),
+        thing("Core", Kind::Object, "core"),
+        thing("Lever", Kind::Object, "lever"),
+        thing("Yard", Kind::Area, "yard"),
+        thing("Upper floor", Kind::Area, "upper"),
+        thing("West door", Kind::SquadPlace, "west_door"),
+        thing("Wardens", Kind::Squad(3), ""),
+    ])
+}
+
+fn list(events: Vec<Event>) -> EventList {
+    EventList { events }
+}
+
+fn enters(area: &str, who: Who) -> Trigger {
+    Trigger::Enters { area: area.into(), who }
+}
+
+fn message(text: &str) -> Action {
+    Action::Message { to: Audience::All, text: text.into() }
+}
+
+fn door(to: Door) -> Action {
+    Action::Door { door: "Main gate".into(), to }
+}
+
+fn placing(count: u32) -> Placing {
+    Placing { squad: "Wardens".into(), class: "elite".into(), count, at: "West door".into() }
+}
+
+fn source(events: &EventList) -> String {
+    match write(BASE, events, &level()) {
+        Ok(w) => w.source,
+        Err(f) => panic!("{}", shown(&f)),
+    }
+}
+
+fn shown(findings: &[Finding]) -> String {
+    findings.iter().map(|f| format!("{f}\n")).collect()
+}
+
+/// The list goes to source and back, twice, and nothing differs.
+fn round_trips(events: &EventList) -> String {
+    let src = source(events);
+    let back = read(&src).unwrap_or_else(|f| panic!("{}\n{src}", shown(&f)));
+    assert_eq!(back.list, *events, "{src}");
+    assert_eq!(back.base, BASE, "{src}");
+    assert_eq!(write(&back.base, &back.list, &level()).unwrap().source, src);
+    src
+}
+
+/// What [`check`] says that stops the script.
+fn errors(base: &str, events: &EventList) -> Vec<Finding> {
+    check(base, events, &level()).into_iter().filter(Finding::is_error).collect()
+}
+
+fn compiles(events: &EventList) {
+    let found = errors(BASE, events);
+    assert!(found.is_empty(), "{}\n{}", shown(&found), source(events));
+}
+
+fn game(events: &EventList) -> (Vm, FakeGame) {
+    let (ir, _) = build(BASE, events, &level()).unwrap_or_else(|f| panic!("{}\n{}", shown(&f), source(events)));
+    let mut g = FakeGame::with_players(2);
+    g.label("main_gate", GATE, 0, 1);
+    g.label("yard", YARD, 0, 2);
+    g.label("core", CORE, 0, 3);
+    g.units.insert(BODY, 1);
+    g.object_positions.insert(GATE, [0; 3]);
+    let mut vm = Vm::new(ir, 0, 0).unwrap();
+    vm.begin_tick(0);
+    vm.fire(&mut g, Input::RoundStart);
+    (vm, g)
+}
+
+fn step(vm: &mut Vm, g: &mut FakeGame, tick: u32) {
+    vm.begin_tick(tick);
+    vm.update(g);
+}
+
+fn steps(vm: &mut Vm, g: &mut FakeGame, from: u32, to: u32) {
+    for tick in from..=to {
+        step(vm, g, tick);
+    }
+}
+
+fn said(g: &FakeGame) -> Vec<&str> {
+    g.messages.iter().map(|m| m.line.as_str()).collect()
+}
+
+fn every_trigger() -> Vec<Trigger> {
+    let area = || "Yard".to_string();
+    vec![
+        enters("Yard", Who::Players),
+        enters("Yard", Who::Team(1)),
+        enters("Yard", Who::Anything),
+        enters("Yard", Who::Object("Lift".into())),
+        Trigger::Leaves { area: area(), who: Who::Players },
+        Trigger::Leaves { area: area(), who: Who::Team(0) },
+        Trigger::Leaves { area: area(), who: Who::Anything },
+        Trigger::Leaves { area: area(), who: Who::Object("Core".into()) },
+        Trigger::SquadDown { squad: "Wardens".into() },
+        Trigger::SquadBelow { squad: "Wardens".into(), count: 3 },
+        Trigger::Pressed { switch: "Lever".into(), team: None },
+        Trigger::Pressed { switch: "Lever".into(), team: Some(1) },
+        Trigger::Destroyed { object: "Core".into() },
+        Trigger::Timer { after: Ticks::seconds(30) },
+        Trigger::ObjectiveSet { text: "Take the base".into() },
+        Trigger::RoundStart,
+    ]
+}
+
+fn every_condition() -> Vec<Condition> {
+    vec![
+        Condition::SquadBelow { squad: "Wardens".into(), count: 4 },
+        Condition::SquadAtLeast { squad: "Wardens".into(), count: 2 },
+        Condition::PlayersIn { area: "Yard".into(), at_least: 2 },
+        Condition::Standing { object: "Core".into() },
+        Condition::Happened { event: "Setter".into() },
+        Condition::NotHappened { event: "Setter".into() },
+        Condition::Chance { percent: 40 },
+        Condition::Script { test: "now() > 5s or count(players) > 1".into() },
+    ]
+}
+
+/// Every action a script can hold with no player at hand.
+fn every_action() -> Vec<Action> {
+    vec![
+        door(Door::Open),
+        door(Door::Close),
+        door(Door::Lock),
+        door(Door::Unlock),
+        Action::Move { object: "Lift".into(), to: "Upper floor".into(), over: Ticks(45) },
+        Action::Move { object: "Lift".into(), to: "Core".into(), over: Ticks(7) },
+        Action::Spawn { squads: vec![placing(3)] },
+        Action::Spawn { squads: vec![placing(3), placing(1)] },
+        Action::StopMusic,
+        message("The \"gate\" is open"),
+        Action::Message { to: Audience::Team(1), text: "Hold on".into() },
+        Action::Objective { team: Some(0), text: "Hold the yard".into() },
+        Action::Objective { team: None, text: "Take the base".into() },
+        Action::Remove { what: "Core".into() },
+        Action::Remove { what: "Wardens".into() },
+        Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(-1.0) },
+        Action::ResetTimeOfDay,
+        Action::Script { lines: "// mind the gap".into() },
+        Action::Script { lines: "for each players one { score(one, 1) }".into() },
+        Action::Script { lines: "if count(players) > 1 {\nmusic_stop()\n} else {\nreset_time_of_day()\n}".into() },
+        // One line the list has a row for stays the script it was written as.
+        Action::Script { lines: "music_stop()".into() },
+    ]
+}
+
+/// The event the others ask about, which sets the objective they wait for.
+fn setter() -> Event {
+    let set = Action::Objective { team: None, text: "Take the base".into() };
+    Event::new("Setter", Trigger::RoundStart, vec![set])
+}
+
+#[test]
+fn every_trigger_goes_to_source_and_back_however_often_and_late() {
+    for when in every_trigger() {
+        for repeat in [Repeat::Always, Repeat::OnceARound, Repeat::Once] {
+            for delay in [Ticks(0), Ticks(45), Ticks(7)] {
+                for conditions in [vec![], every_condition()] {
+                    let actions = vec![message("Go")];
+                    let e = Event { name: "Main".into(), when: when.clone(), conditions, delay, repeat, actions };
+                    let events = list(vec![setter(), e]);
+                    round_trips(&events);
+                    compiles(&events);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_action_goes_to_source_and_back() {
+    for a in every_action() {
+        for delay in [Ticks(0), Ticks::seconds(5)] {
+            let mut e = Event::new("One", Trigger::RoundStart, vec![a.clone()]);
+            e.delay = delay;
+            let events = list(vec![e]);
+            round_trips(&events);
+            compiles(&events);
+        }
+    }
+    let events = list(vec![Event::new("All", Trigger::RoundStart, every_action())]);
+    round_trips(&events);
+    compiles(&events);
+}
+
+/// Sounds need the map's tags to compile against nothing but their path's
+/// shape, and a player's message needs a player.
+#[test]
+fn sounds_and_a_players_message_go_to_source_and_back() {
+    let sound = |at: Option<&str>| Action::PlaySound { sound: "sound/bell".into(), at: at.map(str::to_string) };
+    let mut e = Event::new(
+        "Bell",
+        enters("Yard", Who::Players),
+        vec![
+            Action::PlayMusic { track: "sound/theme".into() },
+            sound(None),
+            sound(Some("Core")),
+            sound(Some("Upper floor")),
+            Action::Message { to: Audience::Player, text: "You are in".into() },
+            Action::Message { to: Audience::TheirTeam, text: "They are in".into() },
+        ],
+    );
+    round_trips(&list(vec![e.clone()]));
+    compiles(&list(vec![e.clone()]));
+    e.delay = Ticks::seconds(2);
+    e.repeat = Repeat::Once;
+    round_trips(&list(vec![e.clone()]));
+    compiles(&list(vec![e]));
+}
+
+#[test]
+fn what_the_language_cannot_do_is_kept_as_a_comment_and_refused() {
+    let missing = vec![
+        Action::DropShip { squad: placing(4) },
+        Action::Title { text: "The Silent \"Yard\"".into() },
+        Action::Checkpoint,
+        Action::Damage { object: "Core".into(), percent: 50 },
+        Action::Cinematic { name: "c01_intro".into() },
+    ];
+    let events = list(vec![Event::new("Later", Trigger::RoundStart, missing)]);
+    let src = round_trips(&events);
+    assert!(src.contains("    // not yet: checkpoint\n"), "{src}");
+    let found = errors(BASE, &events);
+    assert_eq!(found.len(), 5, "{}", shown(&found));
+    for (i, f) in found.iter().enumerate() {
+        assert_eq!((f.event, f.part), (Some(0), Part::Action(i)));
+        assert!(matches!(f.problem, Problem::Missing(_)), "{f}");
+    }
+    assert!(build(BASE, &events, &level()).is_err());
+}
+
+#[test]
+fn a_list_is_the_same_saved_as_json() {
+    let mut e = Event::new("All", enters("Yard", Who::Team(1)), every_action());
+    e.conditions = every_condition();
+    e.delay = Ticks(45);
+    let events = list(vec![setter(), e]);
+    let json = serde_json::to_string_pretty(&events).unwrap();
+    assert!(json.contains("\"hour\": 19.5"), "{json}");
+    assert_eq!(serde_json::from_str::<EventList>(&json).unwrap(), events);
+}
+
+#[test]
+fn a_decimal_reads_back_as_the_number_it_was() {
+    for raw in [0, 1, 32768, 65535, 65536, 65537, 19 * 65536 + 6554, -1, -65536, -98304] {
+        let e = Event::new(
+            "Sun",
+            Trigger::RoundStart,
+            vec![Action::TimeOfDay { hour: Decimal(raw.max(0)), pace: Decimal(raw) }],
+        );
+        round_trips(&list(vec![e]));
+        assert_eq!(Decimal::from(f64::from(Decimal(raw))), Decimal(raw));
+    }
+}
+
+#[test]
+fn an_event_happens_once_once_a_round_or_each_time() {
+    let event = |name: &str, repeat: Repeat| {
+        let mut e = Event::new(name, enters("Yard", Who::Players), vec![message(name)]);
+        e.repeat = repeat;
+        e
+    };
+    let (mut vm, mut g) = game(&list(vec![
+        event("once", Repeat::Once),
+        event("round", Repeat::OnceARound),
+        event("always", Repeat::Always),
+    ]));
+    let enter = Input::Enter { zone: YARD, object: BODY };
+    vm.fire(&mut g, enter.clone());
+    assert_eq!(said(&g), ["once", "round", "always"]);
+    vm.fire(&mut g, enter.clone());
+    assert_eq!(said(&g)[3..], ["always"]);
+    vm.fire(&mut g, Input::RoundStart);
+    vm.fire(&mut g, enter);
+    assert_eq!(said(&g)[4..], ["round", "always"]);
+}
+
+#[test]
+fn only_who_the_event_names_sets_it_off() {
+    let event = |name: &str, who: Who| Event::new(name, enters("Yard", who), vec![message(name)]);
+    let (mut vm, mut g) = game(&list(vec![
+        event("player", Who::Players),
+        event("red", Who::Team(0)),
+        event("blue", Who::Team(1)),
+        event("core", Who::Object("Core".into())),
+        event("anything", Who::Anything),
+    ]));
+    vm.fire(&mut g, Input::Enter { zone: YARD, object: BODY });
+    assert_eq!(said(&g), ["player", "red", "anything"]);
+    vm.fire(&mut g, Input::Enter { zone: YARD, object: CORE });
+    assert_eq!(said(&g)[3..], ["core", "anything"]);
+}
+
+#[test]
+fn a_delay_waits_and_still_knows_the_player() {
+    let mut e = Event::new(
+        "Late",
+        enters("Yard", Who::Players),
+        vec![Action::Message { to: Audience::Player, text: "You".into() }],
+    );
+    e.delay = Ticks::seconds(1);
+    let (mut vm, mut g) = game(&list(vec![e]));
+    let enter = Input::Enter { zone: YARD, object: BODY };
+    vm.fire(&mut g, enter.clone());
+    steps(&mut vm, &mut g, 1, 10);
+    // Not heard again while it waits.
+    vm.fire(&mut g, enter);
+    steps(&mut vm, &mut g, 11, 29);
+    assert!(g.messages.is_empty());
+    steps(&mut vm, &mut g, 30, 90);
+    assert_eq!(said(&g), ["You"]);
+    assert_eq!(g.messages[0].audience, crate::show::player(1));
+}
+
+#[test]
+fn a_timer_goes_off_once_or_again_and_again() {
+    let event = |name: &str, repeat: Repeat| {
+        let mut e = Event::new(name, Trigger::Timer { after: Ticks(10) }, vec![message(name)]);
+        e.repeat = repeat;
+        e
+    };
+    let (mut vm, mut g) = game(&list(vec![event("once", Repeat::Once), event("again", Repeat::Always)]));
+    steps(&mut vm, &mut g, 1, 9);
+    assert!(g.messages.is_empty());
+    steps(&mut vm, &mut g, 10, 35);
+    assert_eq!(said(&g).iter().filter(|m| **m == "once").count(), 1);
+    assert_eq!(said(&g).iter().filter(|m| **m == "again").count(), 3);
+}
+
+#[test]
+fn a_locked_door_stays_shut_until_it_is_unlocked() {
+    let at = |name: &str, tick: u32, to: Door| {
+        let mut e = Event::new(name, Trigger::Timer { after: Ticks(tick) }, vec![door(to)]);
+        e.repeat = Repeat::Once;
+        e
+    };
+    let (mut vm, mut g) = game(&list(vec![
+        at("lock", 1, Door::Lock),
+        at("try", 2, Door::Open),
+        at("unlock", 3, Door::Unlock),
+        at("open", 4, Door::Open),
+    ]));
+    // The VM holds a gate for each barrier that is out of the way.
+    let open = |vm: &Vm| vm.gates().iter().any(|gate| gate.object == GATE);
+    steps(&mut vm, &mut g, 1, 3);
+    assert!(!open(&vm));
+    step(&mut vm, &mut g, 4);
+    assert!(open(&vm));
+}
+
+#[test]
+fn an_object_is_destroyed_once_its_health_has_been_seen() {
+    let e = Event::new("Down", Trigger::Destroyed { object: "Core".into() }, vec![message("Down")]);
+    let (mut vm, mut g) = game(&list(vec![e]));
+    steps(&mut vm, &mut g, 1, 3);
+    assert!(g.messages.is_empty(), "nothing had health yet");
+    g.health.insert(CORE, fixed::ONE);
+    steps(&mut vm, &mut g, 4, 5);
+    g.health.insert(CORE, 0);
+    steps(&mut vm, &mut g, 6, 9);
+    assert_eq!(said(&g), ["Down"]);
+    // One put back can go down again.
+    g.health.insert(CORE, fixed::ONE);
+    step(&mut vm, &mut g, 10);
+    g.health.remove(&CORE);
+    step(&mut vm, &mut g, 11);
+    assert_eq!(said(&g), ["Down", "Down"]);
+}
+
+#[test]
+fn a_squad_below_a_count_is_told_as_it_falls_there() {
+    let below = Trigger::SquadBelow { squad: "Wardens".into(), count: 3 };
+    let (mut vm, mut g) = game(&list(vec![Event::new("Few", below, vec![message("Few")])]));
+    step(&mut vm, &mut g, 1);
+    g.squad_alive[3] = 4;
+    step(&mut vm, &mut g, 2);
+    assert!(g.messages.is_empty());
+    g.squad_alive[3] = 2;
+    steps(&mut vm, &mut g, 3, 6);
+    assert_eq!(said(&g), ["Few"]);
+}
+
+#[test]
+fn an_objective_one_event_sets_starts_another() {
+    let text = "Take the base".to_string();
+    let (mut vm, mut g) = game(&list(vec![
+        setter(),
+        Event::new("Follow", Trigger::ObjectiveSet { text }, vec![message("Follow")]),
+    ]));
+    assert!(g.messages.is_empty());
+    steps(&mut vm, &mut g, 1, 5);
+    assert_eq!(said(&g), ["Follow"]);
+}
+
+#[test]
+fn an_event_asks_whether_another_has_happened() {
+    let mut after = Event::new("After", enters("Yard", Who::Players), vec![message("After")]);
+    after.conditions = vec![Condition::Happened { event: "First".into() }];
+    let first = Event::new("First", Trigger::Timer { after: Ticks(5) }, vec![message("First")]);
+    let (mut vm, mut g) = game(&list(vec![after, first]));
+    let enter = Input::Enter { zone: YARD, object: BODY };
+    vm.fire(&mut g, enter.clone());
+    assert!(g.messages.is_empty());
+    steps(&mut vm, &mut g, 1, 5);
+    vm.fire(&mut g, enter);
+    assert_eq!(said(&g), ["First", "After"]);
+}
+
+#[test]
+fn a_finding_is_at_the_event_and_the_part() {
+    let problem = |events: &EventList| {
+        let found = errors(BASE, events);
+        assert_eq!(found.len(), 1, "{}", shown(&found));
+        found.into_iter().next().unwrap()
+    };
+    let bad = |actions: Vec<Action>| list(vec![setter(), Event::new("Bad", Trigger::RoundStart, actions)]);
+    let open = |name: &str| Action::Door { door: name.into(), to: Door::Open };
+
+    let f = problem(&bad(vec![message("ok"), open("main gate")]));
+    assert_eq!((f.event, f.part), (Some(1), Part::Action(1)));
+    assert_eq!(
+        f.to_string(),
+        "event \"Bad\", action 2: the level has nothing named \"main gate\". Did you mean \"Main gate\"?"
+    );
+    let f = problem(&bad(vec![open("Yard")]));
+    assert_eq!(f.to_string(), "event \"Bad\", action 1: \"Yard\" is an area, and this takes an object");
+    let f = problem(&bad(vec![Action::Message { to: Audience::Player, text: "You".into() }]));
+    assert_eq!(f.problem, Problem::NoPlayer);
+    let f = problem(&bad(vec![]));
+    assert_eq!((f.part, f.problem), (Part::Event, Problem::NoActions));
+    let f = problem(&bad(vec![Action::Script { lines: "if true {".into() }]));
+    assert!(matches!(f.problem, Problem::Text(_)), "{f}");
+
+    let when = Trigger::ObjectiveSet { text: "Nobody sets it".into() };
+    let f = problem(&list(vec![Event::new("Wait", when, vec![message("x")])]));
+    assert_eq!((f.part, f.problem), (Part::Trigger, Problem::NeverSet("Nobody sets it".into())));
+
+    let mut e = Event::new("Self", Trigger::RoundStart, vec![message("x")]);
+    e.conditions = vec![Condition::Chance { percent: 50 }, Condition::Happened { event: "Self".into() }];
+    let f = problem(&list(vec![e.clone()]));
+    assert_eq!((f.part, f.problem), (Part::Condition(1), Problem::Itself));
+    e.conditions = vec![Condition::Happened { event: "Nobody".into() }];
+    assert_eq!(problem(&list(vec![e])).problem, Problem::UnknownEvent("Nobody".into()));
+
+    let f = problem(&list(vec![setter(), setter()]));
+    assert_eq!((f.event, f.problem), (Some(1), Problem::NameTwice));
+}
+
+#[test]
+fn a_compilers_error_is_at_the_line_that_has_it() {
+    let mut e = Event::new(
+        "Bad",
+        Trigger::RoundStart,
+        vec![message("ok"), Action::Script { lines: "music_stop()\nno_such_call()".into() }],
+    );
+    let found = errors(BASE, &list(vec![setter(), e.clone()]));
+    assert!(!found.is_empty());
+    for f in &found {
+        assert_eq!((f.event, f.part), (Some(1), Part::Action(1)), "{f}");
+        assert!(matches!(&f.problem, Problem::Script { message, .. } if message.contains("no_such_call")), "{f}");
+    }
+    e.actions = vec![message("ok")];
+    e.conditions = vec![Condition::Chance { percent: 50 }, Condition::Script { test: "missing > 3".into() }];
+    let found = errors(BASE, &list(vec![e]));
+    assert!(!found.is_empty());
+    assert!(found.iter().all(|f| (f.event, f.part) == (Some(0), Part::Condition(1))), "{}", shown(&found));
+}
+
+#[test]
+fn a_press_and_a_squad_removed_have_nothing_against_them() {
+    let press = Event::new("Press", Trigger::Pressed { switch: "Lever".into(), team: None }, vec![message("x")]);
+    let remove = |what: &str| Event::new("Gone", Trigger::RoundStart, vec![Action::Remove { what: what.into() }]);
+    for e in [press, remove("Wardens"), remove("Core")] {
+        let found = check(BASE, &list(vec![e]), &level());
+        assert!(found.is_empty(), "{}", shown(&found));
+    }
+}
+
+#[test]
+fn a_wave_of_more_than_a_match_holds_is_refused() {
+    let wave = |counts: &[u32]| {
+        let squads = counts.iter().map(|&n| placing(n)).collect();
+        let e = Event::new("Wave", Trigger::RoundStart, vec![Action::Spawn { squads }]);
+        errors(BASE, &list(vec![e]))
+    };
+    assert!(wave(&[16, 16]).is_empty());
+    assert!(matches!(wave(&[16, 17])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
+    assert!(matches!(wave(&[33])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
+}
+
+#[test]
+fn two_things_with_one_label_are_refused() {
+    let mut level = level();
+    level.insert("Side gate".into(), Thing { kind: Kind::Object, label: "main_gate".into() });
+    let open = |name: &str| Action::Door { door: name.into(), to: Door::Open };
+    let e = Event::new("Both", Trigger::RoundStart, vec![open("Main gate"), open("Side gate")]);
+    let found = check(BASE, &list(vec![e]), &level);
+    let same = Problem::SameLabel { name: "Side gate".into(), other: "Main gate".into() };
+    assert_eq!((found[0].part, &found[0].problem), (Part::Action(1), &same));
+}
+
+#[test]
+fn the_block_uses_the_scripts_own_label_and_no_word_of_its() {
+    let base = "rules \"Arena\" 1\ntype slayer\nrequires hud.message\n\
+                label front: object = \"main_gate\"\nglobal var yard: int = 0\n\
+                on tick { if object_health(front) > 0.5 { yard = yard + 1 } }\n";
+    let e = Event::new("Yard", enters("Yard", Who::Players), vec![door(Door::Open), message("Yard")]);
+    let events = list(vec![e]);
+    let found = errors(base, &events);
+    assert!(found.is_empty(), "{}", shown(&found));
+    let src = write(base, &events, &level()).unwrap().source;
+    assert!(src.starts_with(base), "{src}");
+    assert!(src.contains("\n// object front \"Main gate\"\n"), "{src}");
+    assert!(src.contains("label yard_2: zone = \"yard\" // area yard_2 \"Yard\"\n"), "{src}");
+    assert!(src.contains("requires objects.move\n"), "{src}");
+    let back = read(&src).unwrap();
+    assert_eq!((back.base.as_str(), &back.list), (base, &events));
+}
+
+#[test]
+fn a_script_with_no_block_is_all_base_and_an_empty_list_writes_none() {
+    let back = read(BASE).unwrap();
+    assert_eq!((back.base.as_str(), back.list.events.len()), (BASE, 0));
+    let src = source(&list(vec![setter()]));
+    assert_eq!(write(&src, &EventList::default(), &level()).unwrap().source, BASE);
+    // Writing over a block replaces it, and keeps what stands under it.
+    let under = format!("{src}\non kill(v, k) {{ }}\n");
+    let again = write(&under, &list(vec![setter()]), &level()).unwrap().source;
+    assert_eq!(again.matches("// ---- events ----").count(), 1);
+    assert!(again.starts_with(&format!("{BASE}\non kill(v, k) {{ }}\n")), "{again}");
+}
+
+/// A gate that opens five seconds after a player of team 1 walks in, once.
+fn gate_opens() -> EventList {
+    let mut e = Event::new("Gate opens", enters("Yard", Who::Team(1)), vec![door(Door::Open), message("Go")]);
+    e.conditions = vec![Condition::Chance { percent: 40 }];
+    e.delay = Ticks::seconds(5);
+    e.repeat = Repeat::Once;
+    list(vec![e])
+}
+
+#[test]
+fn a_hand_edit_the_list_can_show_reads_back() {
+    let src = source(&gate_opens());
+    let edited = src
+        .replace("gate_opens_wait = 5s", "gate_opens_wait = 240t   // a while")
+        .replace("random(100) < 40 {", "random(100) < 55 and count(players) > 2 {")
+        .replace("message(all, \"Go\")", "message(all, \"Go now\")\nfor each players one {\nscore(one, 1)\n}");
+    // The remark on a line the list writes has no place in it.
+    let found = read(&edited).unwrap_err();
+    assert_eq!((found.len(), found[0].event), (1, Some(0)), "{}", shown(&found));
+    let edited = edited.replace("   // a while", "");
+    let back = read(&edited).unwrap_or_else(|f| panic!("{}\n{edited}", shown(&f)));
+    let e = &back.list.events[0];
+    assert_eq!(e.delay, Ticks(240));
+    assert_eq!(
+        e.conditions,
+        [Condition::Chance { percent: 55 }, Condition::Script { test: "count(players) > 2".into() }]
+    );
+    assert_eq!(
+        e.actions,
+        [
+            door(Door::Open),
+            message("Go now"),
+            Action::Script { lines: "for each players one {\nscore(one, 1)\n}".into() },
+        ]
+    );
+    round_trips(&back.list);
+}
+
+#[test]
+fn a_remark_on_an_actions_line_keeps_the_line_as_script() {
+    let src = source(&gate_opens());
+    let edited = src.replace(", true)\n", ", true) // mind your head\n");
+    assert_ne!(src, edited);
+    let back = read(&edited).unwrap();
+    let Action::Script { lines } = &back.list.events[0].actions[0] else { panic!("{:?}", back.list) };
+    assert!(lines.ends_with(", true) // mind your head"), "{lines}");
+}
+
+#[test]
+fn a_hand_edit_the_list_cannot_show_is_a_finding_and_never_a_guess() {
+    let src = source(&gate_opens());
+    let refused = |edited: String| {
+        assert_ne!(edited, src);
+        let found = read(&edited).unwrap_err();
+        assert!(!found.is_empty());
+        found
+    };
+    // The event's own state, its test and its handler.
+    for (old, new) in [
+        ("gate_opens_done = true", "gate_opens_done = false"),
+        ("random(100) < 40 {", "random(100) < 40 or true {"),
+        ("on timer(gate_opens_wait) {", "on timer(gate_opens_wait) {\n}\non tick {"),
+        ("p.team == team 1", "p.team != team 1"),
+    ] {
+        let found = refused(src.replace(old, new));
+        assert!(found.iter().all(|f| f.event == Some(0)), "{old}: {}", shown(&found));
+        assert!(found.iter().all(|f| matches!(f.problem, Problem::Changed { .. })), "{old}: {}", shown(&found));
+    }
+    let line = src.lines().position(|l| l == "// ---- events ----").unwrap() as u32 + 2;
+    let found = refused(src.replace("// ---- events ----\n", "// ---- events ----\nglobal var mine: int = 0\n"));
+    assert_eq!((found[0].event, &found[0].problem), (None, &Problem::Stray { line }));
+    let found = refused(src.replace("// ---- end of events ----\n", ""));
+    assert_eq!(found[0].problem, Problem::NoEnd);
+    // Nor is what stands under a block with no end written over.
+    let open = src.replace("// ---- end of events ----\n", "");
+    assert_eq!(write(&open, &gate_opens(), &level()).unwrap_err()[0].problem, Problem::NoEnd);
+}
+
+#[test]
+fn names_that_make_one_word_get_a_word_each() {
+    let events = list(vec![
+        Event::new("Gate!", Trigger::RoundStart, vec![message("a")]),
+        Event::new("gate", Trigger::RoundStart, vec![message("b")]),
+        Event::new("on", Trigger::RoundStart, vec![message("c")]),
+        Event::new("3 wardens", Trigger::RoundStart, vec![message("d")]),
+        Event::new("Ворота \"west\"", Trigger::RoundStart, vec![message("e")]),
+        Event::new("gate_done", Trigger::RoundStart, vec![message("f")]),
+    ]);
+    let src = round_trips(&events);
+    for head in ["// event gate \"Gate!\"", "// event gate_2 \"gate\"", "// event event_3_wardens \"3 wardens\""] {
+        assert!(src.contains(head), "{src}");
+    }
+    compiles(&events);
+}

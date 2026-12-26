@@ -12,7 +12,7 @@ use guest_layout::view::fake;
 use guest_layout::view::players::Player;
 use variants::ext::{LEN, Script};
 
-use super::publish::{music_due, parting_cues, walls_due};
+use super::publish::{music_due, parting_cues, sun_due, walls_due};
 use super::*;
 use crate::rules::feature::Shared;
 
@@ -22,8 +22,16 @@ mod hosted;
 mod gate;
 /// Sounds on the host.
 mod audio;
+/// The script's time of day on the host.
+mod sun;
+/// Which parts of an events list this host plays (`rules::events`).
+mod events;
 /// Zones, the roster's events and loadouts.
 mod world;
+/// The level's own objects, by the names its scenario gives them.
+mod level;
+/// A script's own squads.
+mod squads;
 /// Tag reads: the gate's tag check and the host's read of a tag's data.
 mod tag_reads;
 /// A script game on the script index and its engine object.

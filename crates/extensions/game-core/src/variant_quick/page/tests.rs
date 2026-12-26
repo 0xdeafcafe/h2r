@@ -192,6 +192,26 @@ fn day_night_changes_only_the_match_clock_and_can_restore_the_map_default() {
     assert_eq!(handed[1].as_slice(), record.bytes().as_slice());
 }
 
+/// The hour is one field of the block, named as it is picked, and the
+/// map's own light puts the record back as it was.
+#[test]
+fn the_time_of_day_changes_only_the_hour_and_can_restore_the_map_default() {
+    let (d, changes, record) = opened();
+    let slot = d.rows().iter().position(|r| r.mark == Mark::TimeOfDay).unwrap();
+    assert_eq!(d.rows()[slot].text, "As the Map");
+    d.choose(slot, 19);
+    assert_eq!(d.rows()[slot].text, "Dusk");
+    // An hour the picker does not list is refused.
+    d.choose(slot, 18);
+    assert_eq!(d.rows()[slot].value, 19);
+    d.choose(slot, 0);
+    let handed = drain(&changes, &d, 1);
+    assert_eq!(handed.len(), 2);
+    let dusk = GameVariant::from_bytes(&handed[0]).unwrap();
+    assert_eq!(dusk.ext(), Ext { time_of_day: 19, ..record.ext() });
+    assert_eq!(handed[1].as_slice(), record.bytes().as_slice());
+}
+
 /// Record validation leaves the row unchanged. A setter refusal restores
 /// the lobby record and reports the refusal in the row's help.
 #[test]
@@ -254,9 +274,10 @@ fn quick_options_opens_ours_only_for_a_script_variant() {
     let d = Dialog::new(Arc::default());
     d.open(record.clone(), ir.unwrap(), Some(sample_offer()));
     assert_eq!(d.name(), "Superbounce");
-    assert_eq!(d.rows().len(), 6);
+    assert_eq!(d.rows().len(), 7);
     assert_eq!(d.fill(5).unwrap().label, "Day-night cycle");
-    assert_eq!(d.fill(6), None);
+    assert_eq!(d.fill(6).unwrap().label, "Time of day");
+    assert_eq!(d.fill(7), None);
 }
 
 /// A script with no `quick` line greys the row: its press does nothing,
@@ -286,9 +307,9 @@ fn the_page_draws_in_every_state() {
     for (name, s) in &specs {
         let siege = name.starts_with("siege");
         let rows = match name.as_str() {
-            "three-marks" => 4,
+            "three-marks" => 5,
             _ if siege => 8,
-            _ => 6,
+            _ => 7,
         };
         assert_eq!(s.rows.len(), rows, "{name}");
         assert_eq!(s.title, "QUICK OPTIONS", "{name}");
@@ -337,12 +358,13 @@ fn the_page_draws_in_every_state() {
             "Shields",
             "Bounce points",
             "Suicide penalty",
-            "Day-night cycle"
+            "Day-night cycle",
+            "Time of day"
         ]
     );
     assert_eq!(
         lines("three-marks"),
-        ["Respawn Time", "Starting Weapon", "Shields", "Day-night cycle"]
+        ["Respawn Time", "Starting Weapon", "Shields", "Day-night cycle", "Time of day"]
     );
     // Siege's page is every option of its: the marks, then the rest.
     assert_eq!(

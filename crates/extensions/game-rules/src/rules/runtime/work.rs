@@ -96,6 +96,9 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             Call::Push(by) => crate::rules::world::objects::push(cx, by).await,
             Call::OfferPick(ref ask) => crate::rules::world::pick::open(cx, ask).await,
             Call::OfferChoice(ref ask) => crate::rules::world::choice::open(cx, ask).await,
+            Call::PlaceSquad(ref squad) => crate::rules::world::squads::place(cx, squad).await,
+            Call::Hunt(slot) => crate::rules::world::squads::hunt(cx, slot).await,
+            Call::EraseSquad(slot) => crate::rules::world::squads::erase(cx, slot).await,
         };
         if let Err(e) = result {
             // The VM is told a refused put, so a barrier it holds open at a

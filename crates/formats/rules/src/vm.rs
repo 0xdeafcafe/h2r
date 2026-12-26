@@ -14,6 +14,7 @@ use crate::bodies::Body;
 use crate::caps::{self, Entry, Kind, Order, VARIANT_FIELDS};
 use crate::ir::*;
 use crate::limits::{Spent, Write};
+use crate::sun::Sun;
 use crate::policy;
 use crate::ty::{
     MAX_LABELLED, MAX_OBJECTIVES, MAX_PLAYERS, MAX_SQUADS, MAX_TEAMS, NONE, Ty, fixed, object_id, object_value,
@@ -401,6 +402,11 @@ pub struct RulesExt {
     /// the tag table; none for silence. The host plays what stands here on
     /// every machine; it ends at the round's end.
     pub music: Option<u16>,
+    /// The clock the script put the sun on (`set_time_of_day`,
+    /// `reset_time_of_day`); none leaves the game type's settings, or the
+    /// map, in charge. The host moves the sun by it on every machine; it
+    /// ends at the round's end.
+    pub sun: Option<Sun>,
     /// The script's HUD widgets and waypoints (`hud_*`, `mark`): the show
     /// state every machine that runs the VM draws from
     /// ([`crate::show::view`]) and a film's keyframe restores.
@@ -657,8 +663,8 @@ const STATE_MAGIC: [u8; 4] = *b"H2RX";
 /// bodies; 4 the script role mask and the shown areas; 5 the show state;
 /// 6 the movers; 7 the sight table; 8 the open barriers; 9 the pickers and
 /// what each player picked; 10 the loadout windows; 11 the shown markers; 12
-/// the music; 13 the writes made against their caps.
-const STATE_VERSION: u8 = 13;
+/// the music; 13 the writes made against their caps; 14 the script's clock.
+const STATE_VERSION: u8 = 14;
 
 /// No music, in the state's bytes.
 const NO_MUSIC: u16 = u16::MAX;
@@ -847,6 +853,15 @@ impl RulesExt {
         }
         put_shown(&mut w, &self.markers);
         w.extend_from_slice(&self.music.unwrap_or(NO_MUSIC).to_le_bytes());
+        match self.sun {
+            None => w.push(0),
+            Some(s) => {
+                w.push(1);
+                w.extend_from_slice(&s.hour.to_le_bytes());
+                w.extend_from_slice(&s.speed.to_le_bytes());
+                w.extend_from_slice(&s.since.to_le_bytes());
+            }
+        }
         w
     }
 
@@ -1134,6 +1149,12 @@ impl RulesExt {
         }
         let markers = take_shown(&mut r, MAX_SHOWN_MARKERS)?;
         let music = Some(r.u16()?).filter(|&m| m != NO_MUSIC);
+        let at = r.at;
+        let sun = match r.u8()? {
+            0 => None,
+            1 => Some(Sun { hour: r.i32()?, speed: r.i32()?, since: r.u32()? }),
+            _ => return Err(StateError::Malformed(at)),
+        };
         if r.at != bytes.len() {
             return Err(StateError::Malformed(r.at));
         }
@@ -1157,6 +1178,7 @@ impl RulesExt {
             shown,
             markers,
             music,
+            sun,
             show,
             movers,
             sight,
@@ -1365,6 +1387,7 @@ impl Vm {
             shown: Vec::new(),
             markers: Vec::new(),
             music: None,
+            sun: None,
             show: crate::show::State::default(),
             movers: Vec::new(),
             sight: Vec::new(),
@@ -1402,6 +1425,7 @@ impl Vm {
             && ext.shown.len() <= MAX_SHOWN_AREAS
             && ext.markers.len() <= MAX_SHOWN_MARKERS
             && ext.music.is_none_or(|t| is_music(&ir, t))
+            && ext.sun.is_none_or(|s| s.fits())
             && ext.show.widgets.iter().skip(ir.widgets.len()).all(Option::is_none)
             && ext.show.waypoints.iter().skip(ir.waypoints.len()).all(Option::is_none)
             && ext
@@ -1802,8 +1826,9 @@ impl Vm {
     }
 
     /// Grants end at the player's quit and at the round's end; the
-    /// `ticks_held` counters, the spawn rules, the bodies, the shown areas
-    /// and the music end at the round's end, and each open barrier closes.
+    /// `ticks_held` counters, the spawn rules, the bodies, the shown areas,
+    /// the music and the script's clock end at the round's end, and each open
+    /// barrier closes.
     fn after(&mut self, game: &mut dyn Game, input: &Input) {
         match *input {
             Input::Quit(p) => {
@@ -1822,6 +1847,7 @@ impl Vm {
                 self.ext.shown.clear();
                 self.ext.markers.clear();
                 self.ext.music = None;
+                self.ext.sun = None;
                 self.ext.show = crate::show::State::default();
                 self.ext.movers.clear();
                 self.ext.sight.clear();
@@ -1985,6 +2011,12 @@ impl Vm {
     /// for silence, and none once the script stopped.
     pub fn music(&self) -> Option<u16> {
         self.ext.music.filter(|_| self.ext.stopped.is_none())
+    }
+
+    /// The clock the script put the sun on (`set_time_of_day`); none when it
+    /// set none, and none once the script stopped.
+    pub fn sun(&self) -> Option<Sun> {
+        self.ext.sun.filter(|_| self.ext.stopped.is_none())
     }
 
     /// The script's HUD widgets and waypoints: what every machine that
@@ -2495,6 +2527,19 @@ impl<'a> Run<'a> {
                         .ok()
                         .and_then(|p| self.ext.loadout.get(p as usize))
                         .map_or(-1, |l| i32::from(l.row)),
+                    // The hour now: the script's clock, else the game type's
+                    // settings', else -1 for the map's own light.
+                    caps::id::TIME_OF_DAY => self
+                        .ext
+                        .sun
+                        .or_else(|| {
+                            Sun::of_settings(
+                                game.variant("time_of_day"),
+                                game.variant("day_night") != 0,
+                                game.variant("day_length"),
+                            )
+                        })
+                        .map_or(crate::sun::AS_THE_MAP, |s| s.at(self.ext.tick)),
                     caps::id::RANDOM => {
                         if raw[0] > 0 {
                             (splitmix64(&mut self.ext.rng) % raw[0] as u64) as i32
@@ -2536,7 +2581,7 @@ impl<'a> Run<'a> {
                 match e.order {
                     Order::Now => {
                         let show = caps::is_show(e.id).then(|| self.ext.show.clone());
-                        let (open, music) = (self.ext.gates.len(), self.ext.music);
+                        let (open, music, sun) = (self.ext.gates.len(), self.ext.music, self.ext.sun);
                         self.mover(game, e.id, &raw)?;
                         self.gate(game, e.id, &raw)?;
                         self.pick(e.id, &raw)?;
@@ -2549,7 +2594,7 @@ impl<'a> Run<'a> {
                         if self.ext.gates.len() != open {
                             self.write(Write::Gate, 0)?;
                         }
-                        if self.ext.music != music {
+                        if self.ext.music != music || self.ext.sun != sun {
                             self.write(Write::Cue, crate::show::EVERYONE)?;
                         }
                         let mut call = self.resolve(e, &raw);
@@ -2586,7 +2631,8 @@ impl<'a> Run<'a> {
 
     /// Counts an action call against the caps of what it writes, before it
     /// is made or queued. The writes that count only when they change the
-    /// VM's state (the HUD, a barrier, the music) are counted after it.
+    /// VM's state (the HUD, a barrier, the music, the clock) are counted
+    /// after it.
     fn spend(&mut self, game: &dyn Game, entry: u16, raw: &[i32]) -> Result<(), ErrorKind> {
         use crate::show::{EVERYONE, player};
         let one = |v: i32| u8::try_from(v).map_or(0, player);
@@ -2863,8 +2909,23 @@ impl<'a> Run<'a> {
             _ => {}
         }
         // The music is a tag of the music group, which the check holds a
-        // script to. `none` leaves the music as it is.
+        // script to. `none` leaves the music as it is. An hour outside the
+        // day (the -1 `time_of_day()` reads for the map's own) leaves the
+        // clock as it is, and so does the clock it already runs.
         match entry {
+            caps::id::SET_TIME_OF_DAY => {
+                let tick = self.ext.tick;
+                if let Some(next) = Sun::new(raw[0], raw[1], tick)
+                    && self.ext.sun.is_none_or(|s| s.from(tick) != next)
+                {
+                    self.ext.sun = Some(next);
+                }
+                return Ok(());
+            }
+            caps::id::RESET_TIME_OF_DAY => {
+                self.ext.sun = None;
+                return Ok(());
+            }
             caps::id::MUSIC => {
                 if let Some(t) = u16::try_from(raw[0]).ok().filter(|&t| is_music(&self.ir, t)) {
                     self.ext.music = Some(t);
@@ -3226,6 +3287,7 @@ mod tests {
             shown: vec![(0x4001_0003, Some(1)), (0x4001_0007, None)],
             markers: vec![(0x4001_0004, None), (0x4001_0003, Some(7))],
             music: Some(3),
+            sun: Some(Sun { hour: 7 << 16, speed: -(1 << 15), since: 4 }),
             show: {
                 let mut show = crate::show::State::default();
                 show.widgets[2] = Some(crate::show::Widget {
@@ -3311,7 +3373,7 @@ mod tests {
         // is the first of them.
         // After the spawn rules and bodies come the held counters, the
         // shown zones, the show state, the movers (36 bytes each) and the rest
-        // up to the shown markers and the music.
+        // up to the shown markers, the music and the clock.
         let e = ext();
         let held = 1 + 2 * (4 + 4 * MAX_TEAMS)
             + (1 + 2 * (4 + 1))
@@ -3331,7 +3393,8 @@ mod tests {
                 })
                 .sum::<usize>()
             + (1 + 5 * e.markers.len())
-            + 2;
+            + 2
+            + (1 + 12);
         let rules = (1 + 2 + 4) + (MAX_TEAMS - 2) + (1 + 4 + 1);
         let first = bytes.len() - held - MAX_TEAMS - rules;
         assert_eq!(bytes[first], 1, "team 0 has an Areas rule");
@@ -3622,6 +3685,54 @@ mod tests {
         assert_eq!((path(&vm), g.music), (None, None));
     }
 
+    /// The script's clock stands in the state over the settings': the read
+    /// answers it as it runs, the state carries it, an hour outside the day
+    /// changes nothing, and a reset or the round's end gives the settings'
+    /// back.
+    #[test]
+    fn the_scripts_clock_stands_over_the_game_types_until_it_is_reset() {
+        let src = "rules \"Sky\" 1\ntype slayer\nrequires sky.time\n\
+                   global var n: int = 0\nglobal var seen: fixed = 0.0\nglobal var chosen: int = 0\n\
+                   on tick { n = n + 1\n seen = time_of_day()\n chosen = variant.time_of_day\n\
+                   if n == 2 { set_time_of_day(6.5, 0.0) }\n\
+                   if n == 3 { set_time_of_day(-1.0, 0.0) }\n\
+                   if n == 4 { set_time_of_day(23.0, 60.0) }\n\
+                   if n == 6 { reset_time_of_day() } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(1);
+        const H: i32 = fixed::ONE;
+        let run = |vm: &mut Vm, g: &mut crate::fake::FakeGame, tick: u32| {
+            g.begin_tick(tick);
+            vm.begin_tick(tick);
+            vm.update(g);
+            assert_eq!(g.sun, vm.sun(), "the fake keeps the same");
+            vm.global("seen").unwrap()
+        };
+        assert_eq!(run(&mut vm, &mut g, 1), -H, "the map's own light");
+        g.variant.insert("time_of_day".into(), 19);
+        assert_eq!(run(&mut vm, &mut g, 2), 19 * H, "the game type's hour");
+        assert_eq!(vm.global("chosen"), Some(19));
+        assert_eq!(run(&mut vm, &mut g, 3), 6 * H + H / 2, "the script's");
+        assert_eq!(run(&mut vm, &mut g, 4), 6 * H + H / 2, "-1 changed nothing");
+        assert_eq!(vm.sun().unwrap().speed, 60 * H);
+        // Sixty hours a minute is an hour in thirty ticks.
+        assert_eq!(run(&mut vm, &mut g, 34), 0, "past midnight");
+        let ext = RulesExt::decode(&vm.ext().encode()).unwrap();
+        assert_eq!(Vm::resume(vm.ir().clone(), 0, ext.clone()).unwrap().sun(), vm.sun());
+        let bad = RulesExt { sun: Some(Sun { hour: -1, speed: 0, since: 0 }), ..ext };
+        assert!(matches!(Vm::resume(vm.ir().clone(), 0, bad), Err(StateError::Shape)));
+        run(&mut vm, &mut g, 35);
+        assert_eq!(vm.sun(), None, "reset");
+        assert_eq!(run(&mut vm, &mut g, 36), 19 * H);
+        // The round's end drops a clock still running.
+        let mut vm = Vm::resume(vm.ir().clone(), 0, RulesExt { sun: Sun::new(H, 0, 0), ..vm.ext().clone() }).unwrap();
+        g.sun = vm.sun();
+        vm.fire(&mut g, Input::RoundEnd);
+        g.after(&Input::RoundEnd);
+        assert_eq!((vm.sun(), g.sun), (None, None));
+    }
+
     #[test]
     fn a_seventeenth_shown_marker_stops_the_script() {
         let src = "rules \"Plates\" 1\ntype slayer\nlabel goal: zones numbered\n\
@@ -3779,6 +3890,7 @@ mod tests {
             loadout: [Window { picker: MAX_PICKS as u8 - 1, count: MAX_PICK_ROWS as u8, row: MAX_PICK_ROWS as u8 - 1 }; MAX_PLAYERS],
             markers: (0..MAX_SHOWN_MARKERS as u32).map(|z| (z, Some(7))).collect(),
             music: Some(u16::MAX - 1),
+            sun: Some(Sun { hour: i32::MAX, speed: i32::MIN, since: u32::MAX }),
             spent: Spent::decode(&[u8::MAX; Spent::BYTES]),
         };
         let bytes = e.encode();

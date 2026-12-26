@@ -92,6 +92,11 @@ pub(crate) fn scan(src: &str) -> Vec<Tk> {
     out
 }
 
+/// The names and keywords of the source, in order.
+pub(crate) fn words(src: &str) -> Vec<&str> {
+    scan(src).into_iter().filter(|t| t.k == K::Ident).map(|t| &src[t.s..t.e]).collect()
+}
+
 /// Whether a string token ends with its closing quote.
 pub(crate) fn closed(src: &str, t: &Tk) -> bool {
     let text = &src[t.s..t.e];
