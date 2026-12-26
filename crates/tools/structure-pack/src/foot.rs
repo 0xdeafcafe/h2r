@@ -175,7 +175,7 @@ fn height(p: [Vec3; 3], x: f32, y: f32) -> Option<f32> {
 }
 
 /// Where the triangle `a` goes through the triangle `b`.
-fn through(a: [Vec3; 3], b: [Vec3; 3]) -> Option<[Vec3; 2]> {
+pub(crate) fn through(a: [Vec3; 3], b: [Vec3; 3]) -> Option<[Vec3; 2]> {
     let normal = normalize(cross(sub(b[1], b[0]), sub(b[2], b[0])));
     let off = a.map(|p| {
         let d = dot(normal, sub(p, b[0]));
