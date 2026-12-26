@@ -151,7 +151,12 @@ pub struct Recipe {
     #[serde(default)]
     pub bsp: u32,
     pub style: Style,
+    /// What the library groups it under.
     pub kind: Kind,
+    /// Lower-case words the library finds it by, besides its name, its
+    /// level, its style and its kind.
+    #[serde(default)]
+    pub tags: Vec<String>,
     #[serde(default)]
     pub state: State,
     /// The height the ground met it at, in the level.
@@ -170,6 +175,13 @@ pub struct Recipe {
     pub cut: Vec<Volume>,
     #[serde(default)]
     pub leave: Leave,
+    /// Every flat side of the cut is closed where something was solid, and
+    /// not only where the opening is no joint.
+    #[serde(default)]
+    pub capped: bool,
+    /// Openings to close, and what with.
+    #[serde(default)]
+    pub close: Vec<Close>,
     #[serde(default)]
     pub note: String,
 }
@@ -195,6 +207,18 @@ pub enum Volume {
     Rooms { rooms: Vec<u32> },
     /// Whole flat sides of the level's rooms, each by a place on it.
     Flats { flats: Vec<[f32; 3]> },
+}
+
+/// An opening of the cut that is closed.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Close {
+    /// A place in it, or near it.
+    pub at: [f32; 3],
+    /// A place on the flat side of the level that closes it. Without one it
+    /// is of the material most of the opening's edges have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub with: Option<[f32; 3]>,
 }
 
 /// What stays behind though it is inside the volume.
@@ -319,6 +343,7 @@ impl Recipe {
         let bare = |r: &Recipe| Recipe {
             name: String::new(),
             note: String::new(),
+            tags: Vec::new(),
             state: State::default(),
             part_of: None,
             ..r.clone()
@@ -341,7 +366,12 @@ impl Recipe {
         if !self.ground.is_finite() || !self.front.is_finite() {
             out.push("ground and front are numbers".into());
         }
-        out.extend(self.leave.materials.iter().filter_map(|w| word_problem(w)));
+        let places = self.close.iter().flat_map(|c| [Some(c.at), c.with]);
+        if !places.flatten().flatten().all(f32::is_finite) {
+            out.push("an opening to close is named by a place in it".into());
+        }
+        let words = self.leave.materials.iter().chain(&self.tags);
+        out.extend(words.filter_map(|w| word_problem(w)));
         out.extend(
             self.cut
                 .iter()
@@ -368,6 +398,9 @@ impl Recipe {
             number(self.ground),
             number(self.front),
         );
+        if !self.tags.is_empty() {
+            let _ = writeln!(out, "tags = {}", list(&self.tags, |w| quoted(w)));
+        }
         if let Some(whole) = &self.part_of {
             let _ = writeln!(out, "part_of = {}", quoted(whole));
         }
@@ -388,8 +421,24 @@ impl Recipe {
                 list(&leave.volumes, Volume::text),
             );
         }
+        if self.capped {
+            out.push_str("capped = true\n");
+        }
+        if !self.close.is_empty() {
+            let _ = writeln!(out, "close = {}", list(&self.close, Close::text));
+        }
         if !self.note.is_empty() {
             let _ = writeln!(out, "note = {}", quoted(&self.note));
+        }
+    }
+}
+
+impl Close {
+    fn text(&self) -> String {
+        let place = |p: &[f32; 3]| list(p, |x| number(*x));
+        match &self.with {
+            Some(with) => format!("{{ at = {}, with = {} }}", place(&self.at), place(with)),
+            None => format!("{{ at = {} }}", place(&self.at)),
         }
     }
 }
@@ -503,6 +552,7 @@ level = "invented"
 bsp = 2
 style = "human"
 kind = "tower"
+tags = ["tall", "look out"]
 state = "named"
 ground = -1.25
 front = 90.0
@@ -510,6 +560,8 @@ keep_ground = true
 placements = [4, 7]
 cut = [{ prism = [[0.0, 0.0], [8.0, 0.0], [8.0, 6.5], [0.0, 6.5]], from = 0.0, to = 9.0 }, { centre = [1.0, 2.0, 3.0], size = [4.0, 5.0, 6.0], turn = 30.0 }, { rooms = [3] }]
 leave = { placements = [9], materials = ["moss"], volumes = [{ rooms = [5] }] }
+capped = true
+close = [{ at = [1.0, 2.0, 3.0] }, { at = [4.0, 5.0, 6.0], with = [7.0, 8.0, 9.5] }]
 note = "Two of them."
 "#;
 
@@ -530,6 +582,10 @@ note = "Two of them."
             (Kind::Tower, State::Named, 3)
         );
         assert_eq!(s.leave.volumes, [Volume::Rooms { rooms: vec![5] }]);
+        assert_eq!(s.tags, ["tall", "look out"]);
+        assert!(s.capped);
+        let with: Vec<_> = s.close.iter().map(|c| c.with).collect();
+        assert_eq!(with, [None, Some([7.0, 8.0, 9.5])]);
     }
 
     #[test]
@@ -578,6 +634,7 @@ note = "Two of them."
         );
         refused("size = [4.0", "size = [0.0", "above nothing");
         refused("[\"slide\"]", "[\"Slide\"]", "lower-case word");
+        refused("\"tall\"", "\"Tall\"", "lower-case word");
         refused("bsp = 2", "bps = 2", "bps");
         refused("bsp = 2", "bsp = 2\npart_of = \"nothing\"", "part of");
     }
