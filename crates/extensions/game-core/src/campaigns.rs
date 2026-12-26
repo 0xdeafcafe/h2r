@@ -1081,6 +1081,16 @@ impl State {
     pub fn key_of(&self, map_id: u32) -> Option<&str> {
         campaign_of(&self.built, map_id).map(|b| b.key.as_str())
     }
+    /// What a campaign sets for the level with map id `map_id`, when it
+    /// sets anything.
+    pub fn setup_of(&self, map_id: u32) -> Option<&cl::Setup> {
+        campaign_of(&self.built, map_id)?
+            .levels
+            .iter()
+            .find(|l| l.map_id == map_id)
+            .map(|l| &l.setup)
+            .filter(|s| !s.is_empty())
+    }
     /// The key of campaign id `id`, when it is one of ours.
     pub fn key_of_campaign(&self, id: u32) -> Option<&str> {
         self.built

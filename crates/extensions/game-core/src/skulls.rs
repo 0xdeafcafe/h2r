@@ -972,6 +972,30 @@ impl hooks::Feature for Skulls {
     }
 }
 
+/// Turns on the skulls the campaign sets for the mission (`mission`, indices
+/// of [`SKULLS`]): the engine's in `on`, ours with `ours`, ascending. Also
+/// the labels of those that were off.
+fn with_mission(on: &mut Set, mut ours: Vec<usize>, mission: &[usize]) -> (Vec<usize>, Vec<&'static str>) {
+    let mut added = Vec::new();
+    for &i in mission {
+        let was = match on.get_mut(i) {
+            Some(engine) => std::mem::replace(engine, true),
+            None => {
+                let was = ours.contains(&i);
+                if !was {
+                    ours.push(i);
+                }
+                was
+            }
+        };
+        if !was && let Some(def) = SKULLS.get(i) {
+            added.push(def.label);
+        }
+    }
+    ours.sort_unstable();
+    (ours, added)
+}
+
 /// Apply the start selection when retail owns the options. The editor keeps
 /// this work on its ticket until acceptance, including an interrupted call.
 fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, options: u32) {
@@ -988,7 +1012,17 @@ fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, opti
         Some(host) => coop_start(mode, host),
         None => at_start(store, mode, &profiles),
     };
-    if let Some((on, line)) = start {
+    // The mission's own are on with them, on every console alike.
+    let mission = crate::campaign_menu::options::mission_skulls(&*rt.memory(), options);
+    if let Some((mut on, mut line)) = start {
+        let ours = match &host {
+            Some(host) => crate::coop_live::ours_of(host),
+            None => custom_selection(store, &profiles.0),
+        };
+        let (ours, added) = with_mission(&mut on, ours, &mission);
+        if !added.is_empty() {
+            line.push_str(&format!("; the mission turns on {}", added.join(", ")));
+        }
         if apply(&mut *rt.memory(), &on) {
             tracker.reset(on);
             eprintln!("{line}");
@@ -997,11 +1031,7 @@ fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, opti
         }
         // Ours have no byte in the array: their hooks read
         // this set (crate::skulls_custom).
-        // A co-op guest plays the host's.
-        crate::skulls_custom::set_campaign(&match &host {
-            Some(host) => crate::coop_live::ours_of(host),
-            None => custom_selection(store, &profiles.0),
-        });
+        crate::skulls_custom::set_campaign(&ours);
     } else {
         // Not a campaign: none of ours act in it.
         crate::skulls_custom::set_campaign(&[]);
@@ -1735,6 +1765,18 @@ mod tests {
         );
         pending.lock().unwrap().clear();
         assert_eq!(pickup_live(&pending), None);
+    }
+
+    #[test]
+    fn a_missions_skulls_are_on_with_the_players() {
+        let mut on = [false; COUNT];
+        on[2] = true;
+        // Theirs: 2 and 17. The mission's: 2, 11 and 16.
+        let (ours, added) = with_mission(&mut on, vec![17], &[2, 11, 16]);
+        let engine: Vec<usize> = (0..COUNT).filter(|&i| on[i]).collect();
+        assert_eq!((engine, ours), (vec![2, 11], vec![16, 17]));
+        assert_eq!(added, [SKULLS[11].label, SKULLS[16].label]);
+        assert_eq!(with_mission(&mut on, vec![17], &[]), (vec![17], vec![]));
     }
 
     /// Gold and silver as MCC scores them (docs/extensions/game/skulls.md "Gold and

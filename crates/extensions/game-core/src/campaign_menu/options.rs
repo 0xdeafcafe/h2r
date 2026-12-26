@@ -136,6 +136,36 @@ fn queued(m: &dyn GuestMemory, options: u32) -> Option<(u32, u32, u16)> {
     ))
 }
 
+/// Writes the difficulty the campaign sets for the mission being queued
+/// into its options. Every console of a co-op game does it from its own copy
+/// of the campaign, which joining compared with the host's
+/// (`crate::coop_live::Lobby::fingerprint_of`).
+fn set_difficulty(s: &State, m: &mut dyn GuestMemory, options: u32) {
+    let Some((_, map, chosen)) = queued(m, options) else {
+        return;
+    };
+    let Some(set) = s.setup_of(map).and_then(|s| s.difficulty).filter(|d| *d != chosen) else {
+        return;
+    };
+    let name = |d: u16| content::campaign_list::DIFFICULTIES.get(usize::from(d)).copied().unwrap_or("?");
+    match m.set_u16(options + boot::OPT_DIFFICULTY, set) {
+        Ok(()) => logging::info!(
+            target: "campaigns", "the campaign sets this mission to {} (chosen: {})", name(set), name(chosen)
+        ),
+        Err(e) => logging::warn!(
+            target: "campaigns", "the campaign's difficulty {} was not set: {e:?}", name(set)
+        ),
+    }
+}
+
+/// The skulls the campaign turns on for the mission being queued, as indices
+/// of `skulls::SKULLS`. They are on with whatever the start itself applies,
+/// on every console of a co-op game.
+pub fn mission_skulls(m: &dyn GuestMemory, options: u32) -> Vec<usize> {
+    let setup = queued(m, options).and_then(|(_, map, _)| super::setup_of(map));
+    setup.map_or_else(Vec::new, |s| s.skulls)
+}
+
 /// Called by the skulls feature at OPTIONS_QUEUE. The standard start
 /// path applies both engine and custom skulls and resets the pickup tracker.
 pub fn resume_skulls(m: &dyn GuestMemory, options: u32, profiles: &[String]) -> Option<Vec<u8>> {
@@ -556,15 +586,22 @@ pub fn hooks(b: &mut Builder, state: &Arc<State>) {
         &points::OPTIONS_QUEUE,
         "release a previous campaign mix",
         move |c| {
-            let m = c.ctx.runtime().memory();
-            let mut runs = s.selection.runs();
-            if queued(&*m, c.cpu.eax)
-                .and_then(|(game, map, difficulty)| {
-                    runs.matching(&skulls::profiles_or_default(&*m).0, game, map, difficulty)
-                })
-                .is_none()
-            {
-                runs.clear();
+            let mut m = c.ctx.runtime().memory();
+            let resumed = {
+                let mut runs = s.selection.runs();
+                let found = queued(&*m, c.cpu.eax)
+                    .and_then(|(game, map, difficulty)| {
+                        runs.matching(&skulls::profiles_or_default(&*m).0, game, map, difficulty)
+                    })
+                    .is_some();
+                if !found {
+                    runs.clear();
+                }
+                found
+            };
+            // A saved run keeps the difficulty it was started on.
+            if !resumed {
+                set_difficulty(&s, &mut *m, c.cpu.eax);
             }
             Ok(Flow::Continue)
         },
@@ -986,6 +1023,27 @@ mod tests {
         cancel_resume(&s);
         assert_eq!(sandbox::get(), "halo3", "keep a subsequent user change");
         sandbox::set(&previous);
+    }
+
+    #[test]
+    fn a_missions_difficulty_is_written_into_the_queued_options() {
+        let mut s = super::super::tests::state();
+        s.built[0].levels[0].setup.difficulty = Some(3);
+        let (id, map, other) =
+            (s.built[0].campaign_id, s.built[0].levels[0].map_id, s.built[0].levels[1].map_id);
+        let options = 0x1000;
+        let start = |mode: u32, map: u32| {
+            let mut m = FakeGuest::new();
+            m.put_u32(options, mode)
+                .put_u32(options + boot::OPT_CAMPAIGN, id)
+                .put_u32(options + boot::OPT_MAP, map)
+                .put_u16(options + boot::OPT_DIFFICULTY, 1);
+            set_difficulty(&s, &mut m, options);
+            m.u16(options + boot::OPT_DIFFICULTY).unwrap()
+        };
+        assert_eq!(start(boot::MODE_CAMPAIGN, map), 3);
+        assert_eq!(start(boot::MODE_CAMPAIGN, other), 1, "it sets nothing there");
+        assert_eq!(start(boot::MODE_CAMPAIGN + 1, map), 1, "not a campaign");
     }
 
     #[test]

@@ -13,6 +13,7 @@
 //! strings and register its class) and [`install`] after.
 
 mod home;
+pub mod mission;
 mod missions;
 pub mod options;
 pub(crate) mod rally;
@@ -132,6 +133,12 @@ pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> 
 /// once [`prepare`]d; `None` for Halo 2's own levels.
 pub fn campaign_key_of(map_id: u32) -> Option<String> {
     PREPARED.get()?.key_of(map_id).map(str::to_owned)
+}
+
+/// What the campaign sets for the level with map id `map_id`, once
+/// [`prepare`]d; `None` when it sets nothing.
+pub fn setup_of(map_id: u32) -> Option<content::campaign_list::Setup> {
+    PREPARED.get()?.setup_of(map_id).cloned()
 }
 
 /// The picker's strings, once [`prepare`]d.
@@ -660,6 +667,7 @@ pub fn install(
     rt: &runtime::Runtime,
     registry: &mut hooks::Registry,
     state: Option<Arc<State>>,
+    vfs: Option<Arc<std::sync::Mutex<vfs::Vfs>>>,
 ) -> anyhow::Result<bool> {
     let Some(state) = state else {
         return Ok(false);
@@ -672,8 +680,16 @@ pub fn install(
             .unwrap_or(0)
     });
     let added = registry
-        .add(&Campaigns { state, picker })
+        .add(&Campaigns { state: Arc::clone(&state), picker })
         .map_err(|e| anyhow::anyhow!("campaigns: {e}"))?;
+    let missions = registry
+        .add(&mission::Missions { state, vfs, run: Arc::default() })
+        .map_err(|e| anyhow::anyhow!("campaign missions: {e}"))?;
+    if !missions {
+        logging::info!(
+            target: "campaigns", "features.{} is off; a campaign's start and end for a mission are not used", mission::FEATURE
+        );
+    }
     REGION.store(if added { Region::BASE } else { 0 }, Ordering::SeqCst);
     if !added {
         logging::info!(target: "campaigns", "features.campaigns is off; one campaign, as retail");

@@ -429,7 +429,7 @@ pub fn register_core_film(
         game.before_layout(features)?;
     }
     layout_glue::install(rt, features, i.model, films_opener(i.theater.as_ref())).context("installing the button layouts")?;
-    campaign_menu::install(rt, features, i.campaigns).context("installing the campaigns")?;
+    campaign_menu::install(rt, features, i.campaigns, i.vfs.clone()).context("installing the campaigns")?;
     let ui_navigation = Arc::new(ui_back::Navigation::default());
     features
         .add(&ui_back::RetailBack(Arc::clone(&ui_navigation)))

@@ -673,6 +673,8 @@ pub fn list_page(name: &str) -> Option<ListPage> {
             map: 3,
             name: Some("Outskirts".into()),
             campaign_key: None,
+            setup: Default::default(),
+            settings: None,
         }];
         Arc::new(Lobby::new(levels, None, None, Box::new(|_| Vec::new())))
     };

@@ -1136,12 +1136,20 @@ impl Arm {
     pub fn solo_start(&self) -> bool {
         !self.forced && crate::coop_jip::enabled()
     }
+    /// The host's player limit on the level with map id `map`: its
+    /// setting, or the seats a campaign gives the level where fewer.
+    pub fn seats_on(&self, map: u32) -> u32 {
+        let seats = crate::campaign_menu::setup_of(map).and_then(|s| s.coop);
+        seats.map_or(self.max_players(), |seats| self.max_players().min(seats.into()))
+    }
     /// The limit a session's checks use on this console: the host's own
-    /// setting; on a guest, [`CEILING`], since the host's lobby already
+    /// ([`Arm::seats_on`]); on a guest, [`CEILING`], since the host's lobby already
     /// held the start to its limit and a guest that refused it would only
     /// break the game the host started.
     pub fn limit_for(&self, s: &Session) -> u32 {
-        if s.is_host() {
+        if s.is_host() && s.is_campaign() {
+            self.seats_on(s.map)
+        } else if s.is_host() {
             self.max_players()
         } else {
             CEILING
@@ -1500,7 +1508,7 @@ impl hooks::Feature for Probe {
             b.tick()
                 .before("host lobby setup", move |c| {
                     match arm.want() {
-                        Some(want) => lobby_setup(&st, &want, arm.max_players(), c),
+                        Some(want) => lobby_setup(&st, &want, arm.seats_on(want.map), c),
                         None => {
                             guest_local(&arm, c);
                             Ok(hooks::TickFlow::Continue)

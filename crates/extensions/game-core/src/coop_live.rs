@@ -39,6 +39,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 
+use content::campaign_list::Setup;
 use guest_layout::entry::{Cx, EntryError, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
@@ -90,6 +91,10 @@ pub const GUEST_LINE: &str = "Co-op over Xbox Live: one player per console.\r\n\
 pub const ONE_PER_CONSOLE: &str = "Co-op over Xbox Live: one player per console.\r\n\
                                    Sign out the extra players to start.";
 
+/// A level its campaign gives one seat.
+pub const ONE_SEAT: &str = "This campaign's level is for one player.\r\n\
+                            Pick another, or play it from Campaign.";
+
 /// What the retail lobby line (start state 7 in co-op mode, `0x2500ab`)
 /// says on a console in a Live co-op lobby, from what it knows: its role,
 /// and the squad session the tick read (`None`: not read yet). Each line
@@ -103,6 +108,9 @@ pub fn line_for(role: &Role, s: Option<&coop_probe::Session>, max: u32) -> Strin
     };
     if !host {
         return GUEST_LINE.into();
+    }
+    if max == 1 {
+        return ONE_SEAT.into();
     }
     match s {
         Some(s) if s.peers < 2 => INVITE_FIRST.into(),
@@ -167,12 +175,25 @@ pub struct Level {
     /// The key of the imported campaign it belongs to (`halo1`, `halo3`),
     /// as its `campaign.toml` names it; `None` for Halo 2's own.
     pub campaign_key: Option<String>,
+    /// What its campaign sets for it: the difficulty it is played on and
+    /// the seats it has are the lobby's.
+    pub setup: Setup,
+    /// Every level of its campaign with what is set for it, when the
+    /// campaign sets anything: a co-op game goes on to the next level, so
+    /// two consoles compare them all ([`Lobby::fingerprint_of`]).
+    pub settings: Option<String>,
 }
 
 impl Level {
     pub fn label(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.stem)
     }
+}
+
+/// The difficulty `level` is played on when `chosen` was picked: its
+/// campaign's, where it sets one.
+fn played_on(level: &Level, chosen: u8) -> u8 {
+    level.setup.difficulty.and_then(|d| u8::try_from(d).ok()).filter(|d| *d < 4).unwrap_or(chosen)
 }
 
 /// `matg +0x178`: the level select's element; its block `+8` holds
@@ -244,6 +265,8 @@ pub fn levels(start: &[(u32, u32, String)], names: &[(u32, u32, String)]) -> Vec
                     .find(|(nc, nm, n)| nc == c && nm == m && !n.is_empty())
                     .map(|(_, _, n)| n.clone()),
                 campaign_key: None,
+                setup: Setup::default(),
+                settings: None,
             })
         })
         .collect()
@@ -257,6 +280,12 @@ pub fn imported_levels(built: &[content::campaign_list::Built]) -> Vec<Level> {
     built
         .iter()
         .flat_map(|b| {
+            let settings = b.levels.iter().any(|l| !l.setup.is_empty()).then(|| {
+                let line = |l: &content::campaign_list::BuiltLevel| {
+                    format!("{} {}\n", l.stem().unwrap_or_default(), l.setup.identity())
+                };
+                b.levels.iter().map(line).collect::<String>()
+            });
             b.levels.iter().filter_map(move |l| {
                 Some(Level {
                     stem: l.stem()?,
@@ -264,6 +293,8 @@ pub fn imported_levels(built: &[content::campaign_list::Built]) -> Vec<Level> {
                     map: l.map_id,
                     name: Some(l.names[0].trim().to_owned()).filter(|n| !n.is_empty()),
                     campaign_key: Some(b.key.clone()),
+                    setup: l.setup.clone(),
+                    settings: settings.clone(),
                 })
             })
         })
@@ -579,6 +610,9 @@ impl Checks {
         if !self.session {
             return Some("no lobby yet".into());
         }
+        if self.max == 1 {
+            return Some("the campaign makes this level single player".into());
+        }
         if self.peers < 2 {
             return Some("waiting for a second console".into());
         }
@@ -763,13 +797,23 @@ impl Lobby {
         *self.fingerprints.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
         self.named.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
-    /// The fingerprint of an imported level's built content on this
-    /// console: the store's build identity, so the same level built from
-    /// the same source and packages has the same one on every console.
-    /// `None` for Halo 2's own levels (the disc is the content) and for a
-    /// level not named now.
+    /// The fingerprint of an imported level on this console: the store's
+    /// build identity of its content, so the same level built from the same
+    /// source and packages has the same one on every console. Where its
+    /// campaign sets anything, what it sets is in it too, content named or
+    /// not: a copy of the campaign that would play it otherwise does not
+    /// match. `None` for Halo 2's own levels (the disc is the content) and
+    /// for a level not named now.
     pub fn fingerprint_of(&self, level: &Level) -> Option<String> {
         level.campaign_key.as_ref()?;
+        let content = self.content_of(level);
+        let Some(settings) = &level.settings else {
+            return content;
+        };
+        let content = content.as_deref().unwrap_or("not named");
+        Some(content_hash::Sha256::of(format!("{content}\n{settings}").as_bytes()).to_string())
+    }
+    fn content_of(&self, level: &Level) -> Option<String> {
         if let Some(f) = self.named.lock().unwrap_or_else(|e| e.into_inner()).get(&level.stem) {
             return Some(f.clone());
         }
@@ -794,8 +838,14 @@ impl Lobby {
     pub fn level(&self) -> Option<&Level> {
         self.levels.get(self.lock().level)
     }
+    /// The difficulty the host plays on: the campaign's for the level
+    /// where it sets one, else the one chosen.
     pub fn difficulty(&self) -> u8 {
-        self.lock().difficulty
+        let (l, d) = {
+            let i = self.lock();
+            (i.level, i.difficulty)
+        };
+        self.levels.get(l).map_or(d, |level| played_on(level, d))
     }
     /// The campaign the host advertises.
     pub fn campaign(&self) -> Option<Campaign> {
@@ -809,7 +859,7 @@ impl Lobby {
             campaign: level.campaign_key.clone(),
             name: level.name.clone(),
             fingerprint: self.fingerprint_of(level),
-            difficulty: d,
+            difficulty: played_on(level, d),
         })
     }
     /// The level the host's setters put on the session.
@@ -823,7 +873,7 @@ impl Lobby {
             name: level.stem.clone(),
             campaign: level.campaign,
             map: level.map,
-            difficulty: u16::from(d),
+            difficulty: u16::from(played_on(level, d)),
         })
     }
     /// Pushes the host's choice to the HLE and the hooks.
@@ -889,6 +939,13 @@ impl Lobby {
         )
     }
     pub fn step_difficulty(&self) -> String {
+        if let Some(level) = self.level().filter(|l| l.setup.difficulty.is_some()) {
+            return format!(
+                "coop-live: the campaign sets {} to {}",
+                level.label(),
+                DIFFICULTIES[usize::from(self.difficulty())]
+            );
+        }
         let d = {
             let mut i = self.lock();
             i.difficulty = (i.difficulty + 1) % DIFFICULTIES.len() as u8;
@@ -1121,7 +1178,7 @@ impl Lobby {
             name: l.stem.clone(),
             campaign: l.campaign,
             map: l.map,
-            difficulty: u16::from(c.difficulty),
+            difficulty: u16::from(played_on(l, c.difficulty)),
         })
     }
     /// Whether this console can play the advertised level: `Err` is the
@@ -1137,7 +1194,14 @@ impl Lobby {
             ));
         };
         let Some(theirs) = &c.fingerprint else {
-            return Ok(());
+            // The host's copy sets nothing and its content has no name.
+            if level.settings.is_none() {
+                return Ok(());
+            }
+            return Err((
+                format!("the {key} campaign here sets its missions otherwise than the host's copy"),
+                refusal_line(c, true),
+            ));
         };
         match self.fingerprint_of(level) {
             Some(ours) if &ours == theirs => Ok(()),
@@ -1203,7 +1267,10 @@ impl Lobby {
         if !s.is_campaign() {
             return "Waiting for the host's campaign".into();
         }
-        if s.difficulty != u16::from(g.campaign.difficulty) {
+        // A mission's own difficulty is written as it starts, over the one
+        // the lobby shows (`campaign_menu::options`).
+        let set = self.local_level(&g.campaign).is_some_and(|l| l.setup.difficulty.is_some());
+        if s.difficulty != u16::from(g.campaign.difficulty) && !set {
             return "The lobby's difficulty differs".into();
         }
         "OK: the lobby holds the host's campaign".into()
@@ -1262,11 +1329,23 @@ impl Lobby {
             _ => None,
         }
     }
-    /// The host's co-op player limit (`coop.max_players`; 2 without hooks).
+    /// The host's co-op player limit (`coop.max_players`; 2 without hooks),
+    /// or the seats the campaign gives the level where those are fewer.
     pub fn max_players(&self) -> u32 {
-        self.arm
+        let limit = self
+            .arm
             .as_ref()
-            .map_or(coop_probe::MAX_PLAYERS, |a| a.max_players())
+            .map_or(coop_probe::MAX_PLAYERS, |a| a.max_players());
+        let level = {
+            let i = self.lock();
+            match &i.role {
+                Role::Guest(g) => self.local_level(&g.campaign),
+                Role::Host => self.levels.get(i.level),
+                Role::Idle => None,
+            }
+        };
+        let seats = level.and_then(|l| l.setup.coop);
+        seats.map_or(limit, |seats| limit.min(seats.into()))
     }
     /// The limit the lobby's checks use for session `s` on this console
     /// ([`Arm::limit_for`]).
