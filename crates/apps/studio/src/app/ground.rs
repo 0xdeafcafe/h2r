@@ -281,27 +281,6 @@ impl App {
         })
     }
 
-    /// [`Action::PlaceLabelAt`].
-    pub(super) fn place_label_at(
-        &mut self,
-        kind: LabelKind,
-        at: [f32; 3],
-        facing: f32,
-        team: u8,
-        phase: u16,
-    ) {
-        let r = self.session.add_label_at(kind, at, facing, team, phase);
-        if let Some(n) = self.ok_or_log(r) {
-            self.info(format!(
-                "placed {} on netgame flag {n} at {:.2}, {:.2}, {:.2}",
-                kind.text(),
-                at[0],
-                at[1],
-                at[2]
-            ));
-        }
-    }
-
     /// Forget a build that was for another map.
     fn sync_ground(&mut self) {
         let world = self.session.world_rev();
