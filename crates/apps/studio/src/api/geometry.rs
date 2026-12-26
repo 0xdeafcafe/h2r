@@ -237,7 +237,7 @@ fn summary(app: &App, t: Target) -> Value {
     let (class, moved) = c
         .first()
         .map_or(("unchanged", 0), |c| (c.class.name(), c.moved));
-    json!({ "target": t.id(), "geometry": app.geometry_kind(t).name(), "class": class, "moved": moved })
+    json!({ "target": t.id(), "geometry": app.desk().geometry_kind(t).name(), "class": class, "moved": moved })
 }
 
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
@@ -264,7 +264,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                         json!({
                             "target": t.target.id(),
                             "kind": t.target.kind.name(),
-                            "geometry": app.geometry_kind(t.target).name(),
+                            "geometry": app.desk().geometry_kind(t.target).name(),
                             "tag": format!("{:#010x}", t.target.tag.0),
                             "name": t.tag_name,
                             "vertices": t.vertices,
@@ -293,7 +293,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             });
             Ok(json!({
                 "target": t.id(),
-                "geometry": app.geometry_kind(t).name(),
+                "geometry": app.desk().geometry_kind(t).name(),
                 "verts": verts,
                 "edges": edges,
                 "faces": faces,

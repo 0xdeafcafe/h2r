@@ -101,9 +101,8 @@ Writes use `tag_api::set_field` and `tag_api::block` through
 place in the `hlmt`'s region (`runtime_model_permutation_index`), which
 the game draws by; -1 with no name draws nothing.
 
-A model's lists are full on a retail map. A copy, and a choice added to a
-variant that is itself new, need a list to grow inside room that is not
-saved yet, which a save cannot write: both are refused with that reason.
+A model's lists are full on a retail map, so a copy, and a choice added to a
+variant that is itself new, need **Edit > Allow growing full blocks**.
 
 ### Damage
 
@@ -199,9 +198,8 @@ The methods: [agent-api-models.md](agent-api/agent-api-models.md#the-model-tab-s
   decoded: on, a root moves only as its own channels move it; off, it is
   held at rest.
 - **Growth.** New adds a variant element; when the block is full it
-  needs Edit > Allow growing full blocks, and the new element's own
-  regions cannot grow until the map is saved and opened again
-  (`NESTED_GROWTH`). New then says its picks are not written.
+  needs Edit > Allow growing full blocks, and so do the new element's own
+  regions. With it off, New says its picks are not written.
 - **Inherited targets.** The package builder writes no clip into a graph
   that inherits, so Port to package refuses one; Port makes documents.
 - **Two animations at once** is the overlay at a weight; two base clips

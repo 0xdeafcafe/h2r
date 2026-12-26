@@ -1,6 +1,6 @@
 //! The Pose stage's Level background (docs/apps/studio/pose-studio.md,
 //! "Level"): a map's level drawn by the game's renderer as the World
-//! viewport draws it (its BSPs' worlds, `viewport::level::world_layers`,
+//! viewport draws it (its BSPs' worlds, `level_view::layers::world_layers`,
 //! and its sky), from the stage's camera carried to a spot of the level,
 //! the character standing there and lit by the level's light under it.
 //!
@@ -105,7 +105,7 @@ pub(crate) fn level_load(app: &App, map: &str, ctx: &gfx::GfxContext) -> Result<
         for w in scenario_edit::render::lock(&worlds).iter() {
             gaps.extend(w.gap().map(|g| format!("world: {g}")));
         }
-        let layers = crate::viewport::level::world_layers(&worlds);
+        let layers = level_view::layers::world_layers(&worlds);
         let floor: Vec<Tri> = loads.iter().flat_map(NativeLoad::triangles).collect();
         let sky = constants.and_then(|constants| {
             let mut sky_map = sky_map;

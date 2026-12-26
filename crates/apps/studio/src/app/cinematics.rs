@@ -502,6 +502,21 @@ pub struct CinematicsTool {
 }
 
 impl CinematicsTool {
+    /// Whether the shown cutscene is a package cinematic, and its index.
+    pub fn shown_authored(&self) -> Option<usize> {
+        self.authored.index(self.selected.as_deref()?)
+    }
+
+    /// Whether a drag in a document runs.
+    pub fn author_dragging(&self) -> bool {
+        self.authored.keys.dragging()
+    }
+
+    /// Whether a drag on a camera point is in progress.
+    pub fn in_gesture(&self) -> bool {
+        self.level().is_some_and(|l| l.keys.dragging())
+    }
+
     /// The shown cutscene.
     pub fn row(&self) -> Option<&Row> {
         let name = self.selected.as_deref()?;
@@ -1203,11 +1218,6 @@ impl super::App {
             self.cinematic_record(history::Kind::Point);
         }
         true
-    }
-
-    /// Whether a drag on a camera point is in progress.
-    pub fn cinematic_in_gesture(&self) -> bool {
-        self.cinematics.level().is_some_and(|l| l.keys.dragging())
     }
 
     /// Undo (or, with `redo`, redo) the last camera point edit; `false`

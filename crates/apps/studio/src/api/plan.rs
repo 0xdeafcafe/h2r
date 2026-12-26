@@ -313,7 +313,8 @@ fn sketch(app: &mut App, p: &P) -> Reply {
         Some(v) => v.as_f64().ok_or_else(|| invalid(format!("grid: a length in world units, not {v}")))?,
     };
     let map = app
-        .plan_draft(id)
+        .plan
+        .draft(id)
         .map(|d| d.map.clone())
         .ok_or_else(|| invalid(format!("no draft {id} (plan.draft makes one)")))?;
     app.plan_follow(Some(&map))?;
@@ -327,7 +328,7 @@ fn draft(app: &mut App, p: &P) -> Reply {
     app.plan_follow(draft_map(app, p, draft)?.as_deref())?;
     let i = app.plan_draft_index(draft)?;
     if let Some(plan) = plan {
-        app.plan_draft_set(i, plan, Lineage::Agent)?;
+        app.plan.draft_set(i, plan, Lineage::Agent)?;
     }
     Ok(app.plan.drafts[i].json())
 }
@@ -335,7 +336,7 @@ fn draft(app: &mut App, p: &P) -> Reply {
 /// The package a draft call follows: `map`, else the draft's own, else the
 /// open one (none).
 fn draft_map(app: &App, p: &P, draft: Option<u64>) -> Result<Option<String>, RpcError> {
-    Ok(match (p.opt_str("map")?, draft.and_then(|id| app.plan_draft(id))) {
+    Ok(match (p.opt_str("map")?, draft.and_then(|id| app.plan.draft(id))) {
         (Some(m), _) => Some(m.to_owned()),
         (None, Some(d)) => Some(d.map.clone()),
         (None, None) => None,
@@ -387,7 +388,7 @@ fn place(app: &mut App, p: &P) -> Reply {
     let draft = p.opt_u64("draft")?;
     app.plan_follow(draft_map(app, p, draft)?.as_deref())?;
     let i = app.plan_draft_index(draft)?;
-    let mark = app.plan_mark(i, &op, Lineage::Agent)?;
+    let mark = app.plan.mark(i, &op, Lineage::Agent)?;
     let mut out = app.plan.drafts[i].json();
     out["mark"] = json!(mark);
     Ok(out)

@@ -96,7 +96,7 @@ install-studio *args:
     dir="$HOME/.cargo/bin" app_dir=
     h2_args "dir app_dir" "$@"
     cargo h2-all --release
-    h2_install_bins "$dir" h2 h2studio
+    h2_install_bins "$dir" h2 h2studio level-view
     h2_install_app "$dir" "$app_dir"
 
 # Add ick.app to the Dock, once; writes the app first (h2 update --app-only --dock) [dir=~/.cargo/bin app_dir=~/Applications]

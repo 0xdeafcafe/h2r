@@ -130,7 +130,8 @@ fn named(app: &mut App, p: &P, key: &str) -> Result<String, RpcError> {
             err(code::INVALID_PARAMS, format!("{key}: no package cinematic {n:?} (cinematic.list names them under authored)"))
         }),
         None => app
-            .cinematic_shown_authored()
+            .cinematics
+            .shown_authored()
             .map(|i| app.cinematics.authored.docs[i].script.clone())
             .ok_or_else(|| err(code::REFUSED, "the shown cutscene is not a package cinematic: name one, or cine.new makes one")),
     }
@@ -280,7 +281,7 @@ fn title_set(app: &mut App, p: &P) -> Reply {
 /// or `name`, or any with `cinematic` named): `None` leaves the call to
 /// the map's camera points.
 pub(super) fn point_set(app: &mut App, p: &P) -> Option<Reply> {
-    if !p.has("cinematic") && app.cinematic_shown_authored().is_none() {
+    if !p.has("cinematic") && app.cinematics.shown_authored().is_none() {
         return None;
     }
     Some(point_set_on(app, p))
@@ -299,6 +300,6 @@ fn point_set_on(app: &mut App, p: &P) -> Reply {
 /// `cinematic.undo` while a package cinematic is shown: its document's
 /// last edit. `None` leaves the call to the map's camera points.
 pub(super) fn undo(app: &mut App, redo: bool) -> Option<Reply> {
-    app.cinematic_shown_authored()?;
+    app.cinematics.shown_authored()?;
     Some(app.cinematic_authored_step(redo).map(|changed| json!({"changed": changed})).map_err(refusal))
 }

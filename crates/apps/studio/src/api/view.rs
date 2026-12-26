@@ -680,7 +680,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
     let _ = crate::app::environment::ensure(app);
     let camera = *app.session.camera();
     let ray = camera.ray(uv[0], uv[1], aspect);
-    let lit = crate::viewport::daylight::shown(app, size);
+    let lit = crate::viewport::daylight::shown(&app.desk(), size);
     let bar = lit && uv[1] > crate::viewport::daylight::foot(size[1]);
 
     // The handles take the click first, unless the map's script moves the sun.

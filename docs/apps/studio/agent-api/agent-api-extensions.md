@@ -910,6 +910,10 @@ The World's Path tool on any open level ([studio-path-tool.md](../../../tools/pa
 
 No level open is `NO_DOCUMENT`. A recipe that cannot be fitted, an unknown field, path, point or piece, and a taken id are `INVALID_PARAMS`. A write is `REFUSED` in Forge mode, when nothing fits on the path, or when a block cannot grow or hold as many; the level and the path stay as they were.
 
+### Palettes
+
+What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite` and `palettes.saved`. An entry's `id` is an item's `tag` in `place.scatter`, which brings what another map holds and waits with it (`place.waiting`, `place.settle`, `place.unbring`; [editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
+
 ### Plan
 
 A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibrated sketch and marks staged over it, [concepts.md](../concepts.md#flow-1-sketch-to-block-out)), and the proposals the generator makes of either ([blockout.md](../blockout.md#the-first-cut)). Provider `api/plan.rs` (state `app/blockout_plan.rs` and `app/plan_draft.rs`, generator and calibration `plan_gen`); tests `api/tests/plan_tests.rs` and `api/tests/plan_draft_tests.rs`.

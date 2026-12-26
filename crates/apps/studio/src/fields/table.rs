@@ -1,8 +1,8 @@
 //! The element table (docs/apps/studio/editor-tags.md, "The form"): a
-//! list of 9 elements and up opens as a table, 8 rows tall, with the
-//! selected element's rows under it ([`Opens`]). Its rows are built only
-//! as they scroll into view (a list clipper), so 19,365 elements cost what
-//! 8 do.
+//! list's entries with their fields as columns, 8 rows tall over the
+//! selected element's rows, when **Show as a table** in the list's menu is
+//! on. Its rows are built only as they scroll into view (a list clipper),
+//! so 19,365 elements cost what 8 do.
 //!
 //! - `#` is the zero-based index the path, the API and the bytes use.
 //! - The title is the element's, told apart from equal ones ([`titles`]).
@@ -23,23 +23,27 @@
 //! ([`super::form::Shown::table`]); [`page`] is the table as data, what
 //! `tag.table` answers.
 use std::cmp::Ordering;
-use std::sync::Arc;
 
 use dear_imgui_rs::{Key, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
 
-use super::{Cx, GAP, Row, row, titles};
+use super::block_bar::Bar;
+use super::{Cx, row, titles};
 use crate::app::interact::{Payload, Target, doc_drop_check};
 use crate::app::tag_structure::thousands;
 use crate::app::{Action, TagDoc, tag_api};
-use crate::theme::{self, icon};
-use crate::ui::controls::{self, sheet};
+use crate::theme;
+use crate::ui::controls::sheet::{self, GAP};
+use crate::ui::controls;
 use crate::ui::interact::{self as pick, Pick};
+use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch;
 
-/// Lists of two to this many elements open as tabs.
-pub const CHIPS_UPTO: u32 = 8;
 /// Rows the table shows before it scrolls, until its edge is dragged.
 pub const ROWS: u32 = 8;
 /// Columns a table starts with.
@@ -52,14 +56,12 @@ const MARK: f32 = 2.0;
 /// What an open list shows, by its count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opens {
-    /// A count and **+ Add** on the head.
+    /// Its header alone, with **Add**.
     Empty,
-    /// The element's rows, no strip.
+    /// The element's rows, no list of one.
     Element,
-    /// Tabs and the selected element's rows.
-    Chips,
-    /// The element table and the selected element's rows.
-    Table,
+    /// A row an element, and the rows of the one selected.
+    List,
 }
 
 impl Opens {
@@ -67,8 +69,7 @@ impl Opens {
         match count {
             0 => Self::Empty,
             1 => Self::Element,
-            n if n <= CHIPS_UPTO => Self::Chips,
-            _ => Self::Table,
+            _ => Self::List,
         }
     }
 
@@ -76,8 +77,7 @@ impl Opens {
         match self {
             Self::Empty => "empty",
             Self::Element => "element",
-            Self::Chips => "chips",
-            Self::Table => "table",
+            Self::List => "list",
         }
     }
 }
@@ -100,6 +100,8 @@ pub struct Sort {
 /// One list's table, as it was left: not saved with the layout.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
+    /// **Show as a table**: the list shows as one.
+    pub table: bool,
     pub filter: String,
     /// The index typed into the `#` box, until it is used.
     pub jump: String,
@@ -122,6 +124,7 @@ pub struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
+            table: false,
             filter: String::new(),
             jump: String::new(),
             sort: None,
@@ -162,15 +165,6 @@ pub fn columns<'l>(child: &'l Layout, picked: Option<&[String]>) -> Vec<&'l Fiel
 /// second copy of the same words. Hiding that column restores Title.
 fn name_column(child: &Layout, cols: &[Field]) -> bool {
     child.fields.len() == 1 && cols.len() == 1 && titles::text_kind(&cols[0].kind)
-}
-
-/// Skip the repeated form only when every field has a usable editor
-/// in this table. Binary runs still need the element's number boxes.
-pub(super) fn covers_element(doc: &TagDoc, tag: TagId, at: u32, child: &Layout, view: &View) -> bool {
-    let cols = columns(child, view.columns.as_deref());
-    !cols.is_empty() && cols.len() == child.fields.len() && cols.iter().all(|f| {
-        editable(f) && (!titles::text_kind(&f.kind) || titles::cell(doc, tag, at, f).is_string())
-    })
 }
 
 /// Whether the element at `at` differs from its own element in the loaded
@@ -404,9 +398,10 @@ fn typed_value(text: &str) -> Value {
 }
 
 impl Cx<'_, '_> {
-    /// The element table of the open list in row `r`, showing `shown`:
-    /// its tools line, then the rows. The element picked, if one was.
-    pub(super) fn element_table(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) -> Option<u32> {
+    /// The element table of the open list `bar`: its tools line, then the
+    /// rows. The element picked, if one was.
+    pub(super) fn element_table(&mut self, bar: &Bar<'_>) -> Option<u32> {
+        let Bar { r, list, child, shown, .. } = *bar;
         let ui = self.ui;
         let (doc, tag, n) = (self.doc, self.tag, list.count);
         let mut view = self.st.settings.form.table(tag, &r.path);
@@ -455,25 +450,27 @@ impl Cx<'_, '_> {
             scroll_to = Some(i);
             view.jump.clear();
         }
-        beside(controls::filter_chip_width(ui, None, "Changed"));
-        if theme::filter_chip(ui, None, "Changed", "table-changed", view.changed_only) {
+        beside(size::FIELD);
+        let only = Tool::new("table-changed", Icon::Filter, "Only changed", "Lists the entries that differ from the file");
+        if only.side(size::FIELD).on(view.changed_only).show(ui) {
             view.changed_only = !view.changed_only;
         }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Only the elements that differ from the file");
+        let pick_columns = Button::new("table-columns", "Columns", "Picks the fields shown as columns").beside_field();
+        beside(pick_columns.natural(ui));
+        if pick_columns.show(ui) {
+            menu::open_below(ui, "##table-columns-list", false);
         }
-        beside(controls::menu_width(ui, "Columns"));
-        if let Some(_popup) = controls::menu(ui, "Columns", "table-columns", "Pick the fields shown as columns") {
+        if let Some(_popup) = menu::popup(ui, "##table-columns-list") {
             let mut names = view.columns.clone().unwrap_or_else(|| default_columns(child));
             let mut changed = false;
             for f in choosable(child) {
-                let mut on = names.contains(&f.name);
-                if theme::checkbox(ui, &format!("{}##col-{}", row::label(f), f.name), &mut on) {
+                let on = names.contains(&f.name);
+                if MenuRow::new(&f.name, &row::label(f)).does("Shows the field as a column").check(on).show(ui) {
                     changed = true;
                     if on {
-                        names.push(f.name.clone());
-                    } else {
                         names.retain(|x| x != &f.name);
+                    } else {
+                        names.push(f.name.clone());
                     }
                 }
             }
@@ -481,9 +478,10 @@ impl Cx<'_, '_> {
                 view.columns = Some(names);
             }
         }
-        beside(theme::control_h());
-        let whole_tip = if view.whole { "Back to its own height" } else { "Give the table the form's height" };
-        if theme::icon_button(ui, icon::MAXIMIZE, "table-whole", whole_tip, view.whole) {
+        let (words, does) = if view.whole { ("Shorter", "Gives it back its own height") } else { ("Taller", "Gives the table the form's height") };
+        let whole = Button::new("table-whole", words, does).beside_field();
+        beside(whole.natural(ui));
+        if whole.show(ui) {
             view.whole = !view.whole;
         }
 
@@ -574,24 +572,13 @@ impl Cx<'_, '_> {
                 ui.table_next_column();
                 let [x, y] = ui.cursor_screen_pos();
                 if element_changed(doc, tag, at, child) {
-                    ui.get_window_draw_list()
-                        .add_rect([x - 4.0, y - cell[1]], [x - 4.0 + MARK, y - cell[1] + row_h], theme::WARN)
-                        .filled(true)
-                        .build();
+                    let top = y - cell[1];
+                    touch::fill(&theme::paint(), [x - 4.0, top], [x - 4.0 + MARK, top + row_h], theme::ACCENT);
                 }
                 let on = i == shown || picked.contains(&i);
                 let path = format!("{}[{i}]", r.path);
-                let grip = format!("##grip{i}");
-                let (_, hovered, held) = theme::press_box(ui, &grip, [grip_w, h]);
-                let ink = if hovered || held { theme::TEXT } else { theme::FAINT };
-                for dx in [-2.0, 2.0] {
-                    for dy in [-4.0, 0.0, 4.0] {
-                        theme::paint().add_circle([x + grip_w * 0.5 + dx, y + h * 0.5 + dy], 1.25, ink).filled(true).build();
-                    }
-                }
-                if hovered {
-                    ui.set_item_tooltip("Drag to move this element");
-                }
+                let grip = format!("grip{i}");
+                Tool::new(&grip, Icon::Move, "Drag", "Moves this entry to where it is let go").side(grip_w).show(ui);
                 pick::drag_source(ui, &titles::text(&titles, i), || Payload::Element { tag, path: path.clone() });
                 let target = |p: &Payload| matches!(p, Payload::Element { .. }).then(|| Target::Element { tag, path: path.clone() });
                 if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
@@ -668,16 +655,17 @@ impl Cx<'_, '_> {
                     && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
                     && ui.is_mouse_hovering_rect_with_clip([x, y], [right, y + h], false);
                 if keyboard && i == shown && self.st.cursor.by_keys {
-                    super::cursor::ring(ui, [x, y], right, y + h);
+                    touch::finish(ui, &theme::paint(), [x, y], [right, y + h], true, false);
                 }
-                if theme::row_dots(ui, &format!("##element-more-{i}"), "Element actions", h, on)
+                let more = format!("element-more-{i}");
+                if Tool::new(&more, Icon::More, "More", "What can be done to this entry").side(size::FIELD).show(ui)
                     || context || (keyboard && i == shown && self.st.cursor.key == Some("menu"))
                 {
                     self.st.cursor.choose(super::Place::Element(r.address));
-                    controls::open_popup_below(ui, &menu);
+                    menu::open_below(ui, &menu, false);
                 }
-                if let Some(_menu) = controls::begin_popup_below(ui, &menu) {
-                    self.element_menu(r, list, child, i);
+                if let Some(_menu) = menu::popup(ui, &menu) {
+                    self.element_menu(bar, i);
                     // The popup writes the comparison into the stored view.
                     view.compare = self.st.settings.form.table(tag, &r.path).compare;
                 }

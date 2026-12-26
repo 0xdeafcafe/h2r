@@ -203,7 +203,7 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
     // The selected area's geometry kind leads its chip.
     match selected.and_then(|t| Some((t, app.areas.chip(t)?))) {
         Some((t, chip)) => {
-            let kind = app.geometry_kind(t);
+            let kind = app.desk().geometry_kind(t);
             super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
             ui.set_item_tooltip(kind.about());
             ui.same_line();

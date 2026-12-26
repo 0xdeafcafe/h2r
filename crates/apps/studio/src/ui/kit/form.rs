@@ -302,6 +302,11 @@ fn inside(sections: &[Section], y: f32) -> Vec<Section> {
     chain
 }
 
+/// The form `id` goes back up to its first row the next time it is drawn.
+pub(crate) fn to_top(id: &str) {
+    FORMS.with(|f| f.borrow_mut().go = Some((id.to_owned(), 0.0)));
+}
+
 /// A tag's form in what is left of the window ([`framed`]), which scrolls.
 pub(crate) fn form(ui: &Ui, id: &str, body: impl FnOnce()) {
     scroll(ui, &format!("##{id}"), [0.0, 0.0], || framed(ui, id, body));

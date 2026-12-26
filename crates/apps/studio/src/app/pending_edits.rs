@@ -735,7 +735,7 @@ impl App {
             }
             PendingEdit::WaterHeight { id } => match self.water.height_draft.take() {
                 Some((d, v)) if d == *id => {
-                    let done = self.water_set(id, None, Some(v), None);
+                    let done = self.desk_mut().water_set(id, None, Some(v), None);
                     if done.is_err() {
                         // Kept, so its row stays and says why.
                         self.water.height_draft = Some((d, v));

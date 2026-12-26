@@ -11,6 +11,7 @@ use scenario_edit::encounters::{self as enc, EncounterState, Target};
 use scenario_edit::geometry::{self, Camera, Vec3};
 use scenario_edit::marker_view::game_markers::look;
 
+use super::desk::Desk;
 use super::{GizmoOp, Pointer, Press, StageAction};
 use crate::app::encounters::{EncounterAction, Placing, yaw_from};
 use crate::app::App;
@@ -150,7 +151,7 @@ pub fn pick(state: &EncounterState, camera: &Camera, aspect: f32, size: [f32; 2]
 /// adds where it meets the level; otherwise a click on a spawn or a
 /// position selects it. Answers whether it took the pointer.
 pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
-    if !app.encounters_open() || app.encounters.hide {
+    if !app.desk().encounters_open() || app.encounters.hide {
         return false;
     }
     if press.cancel && app.encounters.placing.is_some() {
@@ -161,8 +162,8 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
     if !press.pressed || !inside {
         return false;
     }
-    let Some(state) = app.encounters() else { return false };
-    let selected = app.encounter_selected();
+    let Some(state) = app.session.encounters() else { return false };
+    let selected = app.desk().encounter_selected();
     if let Some(placing) = app.encounters.placing {
         let Some(at) = app.session.surface_hit_visible(&pointer.ray, &app.layers) else {
             app.error("Encounters: the pointer is off the level: click a surface");
@@ -200,15 +201,15 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
 /// selected squad's order, each spawn as a dot and the line it faces
 /// along, the checks' rings and the paired game's actors. The captions
 /// (the squad's name, each actor's behaviour) stay Studio's.
-pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    if !app.encounters_open() || app.encounters.hide {
+pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if !desk.encounters_open() || desk.encounters.hide {
         return;
     }
-    let Some(state) = app.encounters() else { return };
+    let Some(state) = desk.session.encounters() else { return };
     if state.error.is_some() {
         return;
     }
-    let selected = app.encounter_selected();
+    let selected = desk.encounter_selected();
     let squad = squad_of(selected);
     let area = area_of(state, selected);
     let e = &state.now;
@@ -258,7 +259,7 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
             }
         }
     }
-    if let Some(findings) = app.encounter_findings_current() {
+    if let Some(findings) = desk.encounter_findings_current() {
         for f in findings {
             let colour = match f.severity {
                 enc::Severity::Error => theme::ERROR,
@@ -270,8 +271,8 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
             }
         }
     }
-    if app.encounters.live.is_on() {
-        let snap = app.encounters.live.snapshot();
+    if desk.encounters.live.is_on() {
+        let snap = desk.encounters.live.snapshot();
         for a in &snap.actors {
             let Some(p) = a.position else { continue };
             let mine = squad.is_some() && a.squad == squad;
@@ -290,17 +291,17 @@ const POSITION_DOT: f32 = 0.08;
 const SPAWN_DOT: f32 = 0.16;
 
 /// Draw the encounters over the viewport image at `rect` (origin and size).
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    if !app.encounters_open() || app.encounters.hide {
+pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    if !desk.encounters_open() || desk.encounters.hide {
         return;
     }
-    let Some(state) = app.encounters() else { return };
+    let Some(state) = desk.session.encounters() else { return };
     if state.error.is_some() {
         return;
     }
     let aspect = rect[2] / rect[3].max(1.0);
     let screen = |p: Vec3| cam.project(p, aspect).map(|[x, y]| [rect[0] + x * rect[2], rect[1] + y * rect[3]]);
-    let selected = app.encounter_selected();
+    let selected = desk.encounter_selected();
     let squad = squad_of(selected);
     let area = area_of(state, selected);
     let dl = ui.get_window_draw_list();
@@ -371,7 +372,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         }
     }
     // The checks' findings that have a place: a ring round each.
-    if let Some(findings) = app.encounter_findings_current().filter(|_| !by_game) {
+    if let Some(findings) = desk.encounter_findings_current().filter(|_| !by_game) {
         for f in findings {
             let colour = match f.severity {
                 enc::Severity::Error => theme::ERROR,
@@ -385,8 +386,8 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
     }
     // The paired game's actors (Live AI): a disc where each stands, its
     // behaviour beside it, and a line to what it is looking at.
-    if app.encounters.live.is_on() {
-        let snap = app.encounters.live.snapshot();
+    if desk.encounters.live.is_on() {
+        let snap = desk.encounters.live.snapshot();
         for a in &snap.actors {
             let Some(p) = a.position else { continue };
             let Some(at) = screen(p) else { continue };

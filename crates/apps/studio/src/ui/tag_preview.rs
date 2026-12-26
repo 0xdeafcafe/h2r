@@ -67,23 +67,6 @@ const HOVER_SIZE: [u32; 2] = [384, 288];
 const RESIZE_DEBOUNCE: f32 = 0.2;
 
 impl Visual {
-    /// Borrow the aside's model for this frame. Without an aside, populate
-    /// the same cache at thumbnail size so the page needs no second render.
-    pub(super) fn summary_model(
-        &mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, aside: bool,
-    ) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
-        if !aside {
-            self.prepare(app, key, gpu, pictures, "tag-form", HOVER_SIZE);
-        }
-        if self.is_cold(app, key) {
-            return None;
-        }
-        match &self.current {
-            Some((_, Ok(Media::Model { id, size, .. }))) => Some((id.texture_id(), *size)),
-            _ => None,
-        }
-    }
-
     /// The picture in a well as wide as the pane and `height` high: filled,
     /// rounded, the picture centred and fitted (the stacked sheet's preview).
     #[allow(clippy::too_many_arguments)]
@@ -104,7 +87,7 @@ impl Visual {
             .filter(|&id| doc.is_changed(id))
             .and_then(|id| doc.tag(id))
             .is_some_and(|t| {
-                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).collect();
+                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).chain(doc.grown_trees().iter().map(|g| g.root)).collect();
                 behind_draft(&grown, t.address, t.size)
             });
         if behind {
@@ -694,6 +677,8 @@ thread_local! {
 }
 
 fn put(ui: &Ui, key: &TagKey, note: &str) {
+    // The card says all a part's own tip would.
+    crate::ui::kit::tips::withdraw();
     let offer = Offer { key: key.clone(), min: ui.item_rect_min(), max: ui.item_rect_max(), note: note.to_owned() };
     OFFER.with(|o| *o.borrow_mut() = Some(offer));
 }

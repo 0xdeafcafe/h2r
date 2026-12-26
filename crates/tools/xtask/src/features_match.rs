@@ -49,7 +49,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<i32> {
         }
     }
     let alone = resolve(root, &["cli"], target.as_deref())?;
-    let joint = resolve(root, &["cli", "studio"], target.as_deref())?;
+    let joint = resolve(root, &["cli", "studio", "level-view"], target.as_deref())?;
     let differ = compare(&alone, &joint);
     if differ.is_empty() {
         println!("features-match: the {} crates of h2's build resolve the same features with h2studio beside it", alone.len());

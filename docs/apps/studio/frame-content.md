@@ -170,10 +170,10 @@ tag of every map, by path, as a file tree. The unit is the tag path: a tag that
 (`scenarios > multi > lockout > lockout`), each folder with the count of the
 tags under it.
 
-A leaf has a coloured type glyph and a dim type suffix. A filter that already
-names its type takes the place of the suffix. Writable tags in the open level
-have brighter names. **Edited** marks changes to tag bytes. The tag library
-also marks tags edited or supplied by enabled packages.
+A leaf has its class's icon, the tag's file name with its class as the
+extension and, in the folders of paths, its class code at the right. A tag
+that can be written in the open level is bright and the others are dim. A
+`*` marks a tag edited here or supplied by an enabled package.
 
 Only the open folders' rows are listed, and a list
 clipper draws the ones on view, so 24 000 tags cost a screenful. A click opens
@@ -182,8 +182,8 @@ or closes a folder.
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
-The tag library lays out from the top left: the tag count when available, the search and its
-filters, then the rows, with no centred block (an index still building is
+The tag library lays out from the top left: the tools, the search, the scopes,
+then the rows, with no centred block (an index still building is
 a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
 beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
@@ -192,20 +192,19 @@ words from its top left. **Set up tag library** opens Home on Set up tag
 library (`App::frame.home_extract`); **Browse ascension's tags** opens
 Scenario tags, which needs no library.
 
-The **Map filter** is a row of chips, one per picked map
-(a click drops it), and a picker that adds one; with maps picked, **Only in**
-keeps the tags those maps hold and no other map does, and **Shared by** keeps
-the tags every picked map holds. Both read the Index's reach and are kept in
+**Tags of chosen levels...** in the filter's menu opens a searchable list of the
+levels, any number of them on: **No other level has them** keeps the tags those
+levels hold and no other does, and **Each of them has them** keeps the tags
+every picked level holds. Both read the Index's reach and are kept in
 `App::frame.tags_home`, which `chain.layout` sets
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md)). The search box
 reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
 `map:name` keeps the tags that map holds (it may repeat); the rest is the name
 search.
 
-**View by** (Path or Type) groups the rows by the tag path's folders, or
-under each tag type's folder. A named type's folder shows its word with its
-code as a faint caption beside it (**Biped  bipd**), and its tooltip gives
-the code; a type with no word shows its lower-case code alone. Both the
+**By folder** and **By class** in the filter's menu group the rows by the tag
+path's folders, or under a folder for each class. A named class's folder shows
+its word (**Biped**) and its tooltip gives the code; a class with no word shows its lower-case code alone. Both the
 library and the sidebar name a type from one table (`app/kinds.rs`
 `GROUP_WORDS`, through `kinds::group_label`), after normalising the stored
 group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
@@ -213,14 +212,14 @@ group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
 Search words match a tag's name, its full path or its type (`ui/library.rs`
 `ranked`). It reads the group code in any case (`BIPD`), the type word
 (`Biped`) and Guerilla's file extension (`.biped`), as well as pasted paths
-(`path.vehicle`, `tag:vehi:path`), and ignores `halo 2`/`h2`. While words are typed, **View by**
-gives way to **Results** (List or Path, `TagsHome::search_tree`, the
-API's `results`), and List is the default:
+(`path.vehicle`, `tag:vehi:path`), and ignores `halo 2`/`h2`. While words are typed, the
+menu offers **As a list** and **In folders** instead (`TagsHome::search_tree`,
+the API's `results`), and the list is the default:
 
-| Results | While words are typed |
+| Arranged | While words are typed |
 |---|---|
-| Path | The tree keeps only the matching tags and counts them against the tags searched. Every folder on a match's path opens. A folder stays shut if you close it, until the search changes. Clearing the search restores the open folders (`ui/tag_tree.rs` `Folds`) |
-| List | A flat ranked list (View by Type gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its type word beside the name and its normalised code and folder under it. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder. Once the words hold still for 0.4 s (`library::SETTLE`), the top match opens beside the list unless the tag in front is one of the matches, so the page never shows a tag the search left behind |
+| In folders | The tree keeps only the matching tags and counts them against the tags searched. Every folder on a match's path opens. A folder stays shut if you close it, until the search changes. Clearing the search restores the open folders (`ui/tag_tree.rs` `Folds`) |
+| As a list | A flat ranked list (By class gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its folder at the right, cut from its start. Up and Down move the selection from the search too, Enter opens it, and **Go to the open tag** opens its folders in the tree |
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;

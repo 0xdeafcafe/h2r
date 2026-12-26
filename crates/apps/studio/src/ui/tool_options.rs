@@ -219,7 +219,7 @@ pub fn nudge_result(app: &App, key: Nudge, local: bool) -> Result<([f32; 3], [f3
 
 pub(crate) fn selection_count(app: &App) -> usize {
     if app.blockout.on {
-        return app.blockout_picked().len();
+        return app.blockout.picked().len();
     }
     if app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry {
         return usize::from(app.areas.selected.is_some());

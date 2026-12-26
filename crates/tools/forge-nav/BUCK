@@ -43,8 +43,10 @@ workspace_library(
         "//crates/formats/tags:tags",
         "//crates/live/bots:bots",
         "//crates/tools/collision-build:collision-build",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -62,6 +64,8 @@ workspace_test(
         "//crates/formats/tags:tags",
         "//crates/live/bots:bots",
         "//crates/tools/collision-build:collision-build",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )

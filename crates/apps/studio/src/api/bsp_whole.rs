@@ -327,7 +327,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if dir == [0.0; 3] {
                 return Err(err(code::INVALID_PARAMS, "dir: give a direction, not zero"));
             }
-            let hit = app.whole_hit(&scenario_edit::geometry::Ray { origin, dir });
+            let hit = app.desk().whole_hit(&scenario_edit::geometry::Ray { origin, dir });
             run(app, WholeAction::Paint { origin, dir })?;
             let painted = app.bsp.whole.as_ref().and_then(|w| w.painting).zip(hit).map(|((tag, _), h)| {
                 json!({
@@ -456,8 +456,9 @@ fn ops(app: &App, p: &P) -> Result<(Vec<MeshOp>, Option<u64>), RpcError> {
         let ops = serde_json::from_value(v.clone()).map_err(|e| err(code::INVALID_PARAMS, format!("ops: {e}")))?;
         return Ok((ops, merge));
     }
-    let (normal, _) = app.whole_frame();
+    let (normal, _) = app.desk().whole_frame();
     let mode = app
+        .desk()
         .whole_targets()
         .first()
         .and_then(|t| app.modeling.session.mesh(*t))
@@ -530,10 +531,10 @@ fn material_of(app: &App, p: &P) -> Result<u16, RpcError> {
 /// `bsp.whole.shape`'s params.
 fn shape(app: &mut App, p: &P) -> Result<WholeShape, RpcError> {
     let falloff = falloff(p)?;
-    let (normal, centre) = app.whole_frame();
+    let (normal, centre) = app.desk().whole_frame();
     // A third of the selection's size, when no radius is given.
     let default_radius = || -> f32 {
-        let meshes: Vec<_> = app.whole_targets().into_iter().filter_map(|t| app.modeling.session.mesh(t).cloned()).collect();
+        let meshes: Vec<_> = app.desk().whole_targets().into_iter().filter_map(|t| app.modeling.session.mesh(t).cloned()).collect();
         let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         for m in &meshes {
             for v in m.selection().verts().filter(|&v| m.is_vert(v)) {
