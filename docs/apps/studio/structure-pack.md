@@ -212,6 +212,18 @@ other is left and listed, with what was there and why nothing fits.
 - A material whose name says nothing is taken as built. The level's `ground`
   and `built` words correct it.
 
+## Built from your disc
+
+A pack of structures holds the disc's geometry, so it stays with the player
+who owns the disc. The mark is in the file's own bytes, in the package and in
+any map built with it (`content::disc_mark`), so renaming or copying a file
+does not lose it.
+
+- Allowed: the player's own headset and Xbox, which get the mark with the file.
+- Refused: publish, upload, export, a lobby, cloud saves, the lab and any other
+  machine. The refusal names the structures.
+- A level keeps a structure by its recipe, never by its faces.
+
 ## Not verified
 
 - How well the default lengths fit the disc's levels.
