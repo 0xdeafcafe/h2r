@@ -1,7 +1,9 @@
 //! The type function imports' typed entries (`bcc20`, `c6b90`, `d1410`,
 //! `de3b0`) against their lifted bodies on one memory
 //! (`crate::lifted_diff`; needs `H2_XBE`, else each test passes without
-//! running). Every guest callee is a seeded stub on both sides; the two
+//! running). The original runs the base import's quiet and emblem
+//! helpers. Calendar cases supply only GetLocalTime. For the other
+//! callouts both sides use the same seeded stubs. The two
 //! must agree on the callout log (registers and stack words), `eax` (`al`
 //! for `bcc20`, none for `d1410`, whose answer is `xmm0`), the bytes
 //! popped, the x87 stack left balanced, and the watched memory: the value
@@ -121,7 +123,7 @@ fn float(r: &mut Rng) -> f32 {
 fn base_names_all() -> Vec<u32> {
     use base_names::*;
     let mut v = vec![
-        ONE, ZERO, FLAG, FACING, VARIANT, BCBB0, BCA70, BCAD0, ONE_B, BCB10, BCB60, BODY_EC, COMPONENT, BODY_F0, RANDOM, SHIELD, ONE_C,
+        ONE, ZERO, FLAG, FACING, VARIANT, ALL_QUIET, ONE_B, BODY_EC, COMPONENT, BODY_F0, RANDOM, SHIELD, ONE_C,
         BODY_F8, C18E0, BODY_F4, F0_LESS_ONE, COMPONENT_C, WORLD_70, WORLD_74, WORLD_78, WORLD_7C,
     ];
     v.extend(COMPONENT_B);
@@ -131,12 +133,15 @@ fn base_names_all() -> Vec<u32> {
     v
 }
 
-fn base_world(r: &mut Rng) -> Option<Writes> {
+fn base_world(r: &mut Rng, seed: u32) -> Option<Writes> {
     let mut b = vec![0u8; BODY_SIZE];
     set32(&mut b, 0, TAG);
     b[0xaa] = r.pick(&[0, 1, 2, 3, 32, 33]) as u8;
     b[0xb1] = r.pick(&[0xff, 0x80, 0x7f, 0, 1, 2, 5, 0xfe]) as u8;
     b[0x10a] = r.next() as u8;
+    b[0x24] = r.next() as u8;
+    b[0x25] = r.next() as u8;
+    b[0x26] = seed as u8;
     for off in [0xec, 0xf0, 0xf4, 0xf8] {
         setf(&mut b, off, float(r));
     }
@@ -146,13 +151,43 @@ fn base_world(r: &mut Rng) -> Option<Writes> {
     let mut w = world(b, def)?;
     put(&mut w, TAGS + (MODEL_TAG & 0xffff) * 16 + 8, MODEL);
     put(&mut w, MODEL + 0x50, r.pick(&[0, NONE, 1, 3, 4, 200, 0x8000_0000]));
-    put(&mut w, base_import::global::WORLD, WORLD_AT);
+    use base_import::global::{
+        EMBLEM_BACKGROUND, EMBLEM_CLEAR, EMBLEM_FOREGROUND, QUIET_OFFSET, QUIET_SCALE, QUIET_THRESHOLD, WORLD,
+    };
+    for at in [QUIET_THRESHOLD, QUIET_OFFSET, QUIET_SCALE, EMBLEM_FOREGROUND, EMBLEM_BACKGROUND, EMBLEM_CLEAR] {
+        put(&mut w, at, image_word(at)?);
+    }
+    put(&mut w, WORLD, WORLD_AT);
+    let time = WORLD_AT + 0x80;
+    put(&mut w, sim_objects::damage::guest::TICK_RECORD, time);
+    let (start, now) = match seed {
+        0 => (0, 100),
+        1 => (5, 5),
+        2 => (6, 5),
+        3 => (i32::MIN, i32::MAX),
+        _ => (-1, 0),
+    };
+    put(&mut w, WORLD_AT + 0x14, start as u32);
+    put(&mut w, time + 8, now as u32);
+    let threshold = image_word(QUIET_THRESHOLD)?;
+    let dt = match seed {
+        4 => threshold - 1,
+        5 => threshold,
+        6 => threshold + 1,
+        7 => image_word(QUIET_OFFSET)?,
+        8 => 1.0f32.to_bits(),
+        9 => 1.0f32.to_bits() + 1,
+        10 => f32::NAN.to_bits(),
+        _ => float(r).to_bits(),
+    };
+    put(&mut w, time + 4, dt);
     for k in 0..4 {
         putf(&mut w, WORLD_AT + 0x70 + 4 * k, float(r));
     }
     put(&mut w, base_import::global::GAME, GAME_AT);
     put(&mut w, GAME_AT + 8, r.pick(&[1, 2, 2, 3]));
     put(&mut w, base_import::global::FACING_BASE, FACING_AT);
+    put(&mut w, FACING_AT + 0x10, seed % 3);
     put(&mut w, FACING_AT + 0x1c, r.next());
     for k in 1..4 {
         putf(&mut w, MARKER_AT + 4 * k, float(r));
@@ -162,20 +197,11 @@ fn base_world(r: &mut Rng) -> Option<Writes> {
 
 fn base_stubs(r: &mut Rng) -> Vec<Stub> {
     use base_addr::*;
-    let mut f = || float(&mut *r).to_bits();
-    let (angle, a, b, c, d, e, g, shield, value) = (f(), f(), f(), f(), f(), f(), f(), f(), f());
-    let answered = r.pick(&[0, 1, 0x100, 0x0abc_de01]);
     vec![
         Stub::new(MARKER, 1, 4, MARKER_AT),
-        Stub { xmm0: angle, ..Stub::new(ANGLE, 1, 4, 0x1111) },
-        Stub { xmm0: a, ..Stub::new(BCA70, 0, 0, 0x2222) },
-        Stub { xmm0: b, ..Stub::new(BCBB0, 0, 0, 0x3333) },
-        Stub { xmm0: c, ..Stub::new(BCAD0, 0, 0, 0x4444) },
-        Stub { xmm0: d, ..Stub::new(BCB10, 0, 0, 0x5555) },
-        Stub { xmm0: e, ..Stub::new(BCB60, 0, 0, 0x6666) },
-        Stub { xmm0: g, ..Stub::new(C18E0, 0, 0, 0x7777) },
-        Stub { xmm0: shield, ..Stub::new(SHIELD_QUERY, 1, 4, 0x8888) },
-        Stub { effect: Some((STACK - 4, value)), ..Stub::new(COMPONENT, 1, 4, answered) },
+        Stub { xmm0: float(r).to_bits(), ..Stub::new(ANGLE, 1, 4, 0x1111) },
+        Stub { xmm0: float(r).to_bits(), ..Stub::new(C18E0, 0, 0, 0x7777) },
+        Stub { xmm0: float(r).to_bits(), ..Stub::new(SHIELD_QUERY, 1, 4, 0x8888) },
     ]
 }
 
@@ -184,13 +210,115 @@ fn the_typed_base_import_matches_bcc20() {
     for (i, name) in base_names_all().into_iter().enumerate() {
         for seed in 0..24u32 {
             let mut r = Rng::new(seed * 131 + i as u32);
-            let Some(w) = base_world(&mut r) else { return };
+            let Some(mut w) = base_world(&mut r, seed) else { return };
+            let emblem = name == base_names::COMPONENT || name == base_names::COMPONENT_C
+                || base_names::COMPONENT_B.contains(&name) || base_names::COMPONENT_D.contains(&name);
+            let object = if emblem && seed == 23 {
+                // The parent looks up the slot before the helper checks NONE.
+                put(&mut w, DATA_PTR + 12 * 0xffff + 8, BODY);
+                NONE
+            } else {
+                OBJECT
+            };
+            if emblem && seed == 6 {
+                put(&mut w, base_import::global::FACING_BASE, 0);
+            }
             let stubs = base_stubs(&mut r);
-            let stack = [OBJECT, name, VALUE, ACTIVE];
+            let stack = [object, name, VALUE, ACTIVE];
             let regs = Regs { ecx: 0x0bad_0ecc, ebx: 0x0bad_0ebb, esi: 0x0bad_0e51, ..Default::default() };
             let case = Case { point: points::BASE_OBJECT_IMPORT.base, writes: &w, regs, stack: &stack, stubs: &stubs, watch: BASE_WATCH };
             if !check_balanced(&format!("bcc20 name {name:#x} seed {seed}"), &case, &e_base as &EntryFn, 0xff) {
                 return;
+            }
+        }
+    }
+}
+
+/// Run through the original date conversion, event dispatch and clock
+/// imports. GetLocalTime is the only external service supplied here.
+#[test]
+fn calendar_imports_match_the_original_image() {
+    use guest_layout::entry::{Mem, Step, poll};
+    use guest_layout::memory::GuestMemory;
+    use guest_layout::testing::FakeGuest;
+    use ir::interp::Cpu;
+    use lifted::code::{Code, step};
+    use runtime::exec::HARNESS_EXIT;
+    use std::sync::Mutex;
+    use base_import::global::{HOUR_SCALE, MINUTE_SCALE, QUARTER, THREE_QUARTERS};
+    use base_names::{HOLIDAY, TIME_HOURS, TIME_MINUTES, TIME_SECONDS};
+
+    struct CalendarGuest(Mutex<FakeGuest>, [u16; 6]);
+    impl Mem for CalendarGuest {
+        fn with(&self, f: &mut dyn FnMut(&mut dyn GuestMemory)) {
+            f(&mut *self.0.lock().unwrap());
+        }
+        fn calendar(&self) -> Option<[u16; 6]> {
+            Some(self.1)
+        }
+    }
+
+    if lifted::image::xbe_path().is_none() {
+        return;
+    }
+    let image = crate::lifted_diff::original_image();
+    let mut code = image.original();
+    for pc in [points::BASE_OBJECT_IMPORT.base, 0xbcad0, 0xbcb10, 0xbcb60, 0xbcbb0, 0x139030, 0x139090] {
+        code.prime(pc);
+    }
+    let mut ram = image.fixture_ram(ARRAY..STACK + 0x100);
+    for date in [
+        [2004u16, 1, 1, 0, 0, 0],
+        [2004, 12, 25, 12, 59, 59],
+        [2004, 10, 31, 23, 1, 58],
+        [2004, 7, 7, 1, 58, 1],
+        [2004, 7, 4, 24, 60, 61],
+        [2004, 12, 12, 25, 99, 99],
+        [2004, 2, 29, 13, 30, 45],
+    ] {
+        let [year, month, day, hour, minute, second] = date;
+        for name in [TIME_HOURS, TIME_MINUTES, TIME_SECONDS, HOLIDAY] {
+            let mut w = world(vec![0; BODY_SIZE], vec![0; DEF_SIZE]).unwrap();
+            for at in [HOUR_SCALE, MINUTE_SCALE, QUARTER, THREE_QUARTERS] {
+                put(&mut w, at, image_word(at).unwrap());
+            }
+            for (i, v) in [HARNESS_EXIT, OBJECT, name, VALUE, ACTIVE].into_iter().enumerate() {
+                put(&mut w, STACK + i as u32 * 4, v);
+            }
+            let mut g = FakeGuest::new();
+            g.map(STACK - 64, 128);
+            for (at, bytes) in w {
+                assert!(ram.load(at, &bytes));
+                g.put(at, &bytes);
+            }
+            let mut cpu = Cpu { eip: points::BASE_OBJECT_IMPORT.base, ..Default::default() };
+            cpu.gpr[4] = STACK;
+            let mut calls = 0;
+            for _ in 0..300 {
+                match cpu.eip {
+                    HARNESS_EXIT => break,
+                    0x33198b => {
+                        let sp = cpu.gpr[4];
+                        let out = ram.read_u32(sp + 4).unwrap();
+                        let fields = [year, month, 0, day, hour, minute, second, 0];
+                        for (i, field) in fields.into_iter().enumerate() {
+                            assert!(ram.load(out + 2 * i as u32, &field.to_le_bytes()));
+                        }
+                        cpu.eip = ram.read_u32(sp).unwrap();
+                        cpu.gpr[4] += 8;
+                        calls += 1;
+                    }
+                    _ => { step(&mut code, &mut cpu, &mut ram).unwrap(); }
+                }
+            }
+            assert_eq!((cpu.eip, calls), (HARNESS_EXIT, 1));
+            let cx = Cx::new(CalendarGuest(Mutex::new(g), date), Regs { esp: STACK, ..Default::default() });
+            let Step::Done(Ok(ret)) = poll(&mut e_base(cx.clone()), &cx) else {
+                panic!("calendar import {name:#x} did not finish in Rust");
+            };
+            assert_eq!((ret.eax, u32::from(ret.pop)), (cpu.gpr[0] & 255, cpu.gpr[4] - STACK - 4));
+            for at in [VALUE, ACTIVE, STACK - 4, STACK + 4] {
+                assert_eq!(cx.read(|m| m.u32(at)).unwrap(), ram.read_u32(at).unwrap(), "{date:?} {name:#x} {at:#x}");
             }
         }
     }

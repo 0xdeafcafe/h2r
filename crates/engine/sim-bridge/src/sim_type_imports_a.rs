@@ -4,7 +4,7 @@
 //!
 //! | Entry | Point | Kernel | Guest calls |
 //! |---|---|---|---|
-//! | `bcc20` | `BASE_OBJECT_IMPORT` | `sim_objects::base_import::base_import` | `b8bd0`, `bff60`, `bca70`, `bcbb0`, `bcad0`, `bcb10`, `bcb60`, `c18e0`, `1588b0`, `bc970` |
+//! | `bcc20` | `BASE_OBJECT_IMPORT` | `sim_objects::base_import::base_import` | `b8bd0`, `bff60`, `c18e0`, `1588b0` |
 //! | `c6b90` | `UNIT_FUNCTION_IMPORT` | `sim_objects::unit_import::unit_import` (`d1410` inline) | `d1210`, `ff5f0`, `1c6e30` |
 //! | `d1410` | `UNIT_IMPORT_ANIMATION` | `sim_objects::unit_import::unit_animation` | `1c6e30` |
 //! | `de3b0` | `BIPED_FUNCTION_IMPORT` | `sim_objects::biped_import::biped_import` | none |
@@ -46,7 +46,9 @@ pub async fn base_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let (object, name, value, active) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?);
     let mut rt = Rt::new(&cx, e.esp);
-    let al = base_import::base_import(&mut rt, e.esp, object, name, value, active).await;
+    let al = base_import::base_import(&mut rt, e.esp, object, name, value, active, || {
+        cx.calendar().expect("clock imports require the installed kernel calendar")
+    }).await;
     Ok(Ret::new(u32::from(al), 16))
 }
 

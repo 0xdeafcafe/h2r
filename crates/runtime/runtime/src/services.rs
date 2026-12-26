@@ -11,6 +11,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError};
 use std::time::Duration;
 use timeline::host_clock::Instant;
 
+/// Year, month, day, hour, minute and second from the emulated system clock.
+pub type Calendar = [u16; 6];
+type CalendarSource = Arc<dyn Fn() -> Option<Calendar> + Send + Sync>;
+
 pub struct Runtime {
     memory: crate::ffi::Memory,
     dispatch: RwLock<Dispatch>,
@@ -19,6 +23,7 @@ pub struct Runtime {
     dispatch_gen: AtomicU64,
     pub(crate) interrupts: crate::interrupt::InterruptQueue,
     tsc: Tsc,
+    calendar: RwLock<Option<CalendarSource>>,
     /// Shared with the memory, which sets [`crate::preempt::PARK`] on the
     /// running context's word.
     pub(crate) words: Arc<crate::preempt::Words>,
@@ -181,6 +186,7 @@ impl Runtime {
             dispatch_gen: AtomicU64::new(1),
             interrupts: Default::default(),
             tsc: Tsc::default(),
+            calendar: RwLock::default(),
             words,
             coverage: OnceLock::new(),
             entry_counts: Default::default(),
@@ -373,6 +379,17 @@ impl Runtime {
     pub fn guest_time(&self) -> Option<u64> {
         self.tsc.guest_time()
     }
+    /// Install the kernel's calendar separately from the elapsed tick counter.
+    pub fn set_calendar(&self, source: Option<CalendarSource>) {
+        *self.calendar.write().unwrap_or_else(|e| e.into_inner()) = source;
+    }
+
+    /// Read outside any guest memory guard, in kernel-before-memory lock order.
+    pub fn calendar(&self) -> Option<Calendar> {
+        let read = self.calendar.read().unwrap_or_else(|e| e.into_inner()).clone()?;
+        read()
+    }
+
     /// What `rdtsc` reads next; see [`crate::tsc`].
     pub fn read_tsc(&self) -> u64 {
         self.tsc.read()

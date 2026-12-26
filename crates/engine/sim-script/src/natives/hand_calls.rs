@@ -3,9 +3,10 @@
 //! its arguments, tests an object's bits, answers a real from the leaf, hands
 //! the leaf a pointer to a local, or chains a second call. Each body is
 //! checked against its evaluator's disassembly (`h2 disasm`); `a[i]` are the
-//! cells `0x209d50` hands back, and the leaf is a [`SoundCall`] the driver
-//! runs between segments (`engine::hs_runtime::sound`), with the registers
-//! and stack words the evaluator holds at its `call`. Where the evaluator
+//! cells `0x209d50` hands back. The table covers the remaining [`SoundCall`]
+//! leaves, which the driver runs between segments (`engine::hs_runtime::sound`).
+//! Vehicle riders and cinematic shadows call their typed host functions
+//! directly. Where the evaluator
 //! stores before the call (a bit in an object, the sound environment) the
 //! body stores first and then names the call.
 //!
@@ -19,7 +20,6 @@
 //! | `0x2a1cc0` | `objects_detach` | when neither is none and a1's parent (`+0x14`) is a0: `0xb9a90(; ebx a1)` |
 //! | `0x2a1f40` | `object_damage_damage_section` | `0xd8a40(a2; eax a1, ebx a0)` |
 //! | `0x2a2870` | `objects_distance_to_flag` | `0x29fc00(; ax a1 short, ecx a0)`, answers `xmm0` |
-//! | `0x2a2f80` | `render_lights_enable_cinematic_shadow` | `0x30e30(a3; bl a0, esi a1, edi a2)` |
 //! | `0x2a3320`, `0x2a3390` | `unit_kill`, `unit_kill_silent` | unless none: body byte `+0x10a` bit `0x20` (`0x40`), then `0xb7360(; eax a0)` |
 //! | `0x2a3450` | `unit_get_custom_animation_time` | `0x11b6b0(; eax a0)`, answers `max(fistp(xmm0 * [0x45dcfc]) - 2, 0)` as a short |
 //! | `0x2a3740` | `unit_custom_animation_at_frame` | `0x11b4a0(a1, a4 word; edx a0, ecx a2, eax a1 with a3's byte in al)`, answers `al` |
@@ -132,11 +132,9 @@ fn unit_set_emotion(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     run(h, c)
 }
 
-/// `0x2a4230`: `0x11b040(ecx unit)`, whose `eax` is the rider list.
+/// The list of seated unit children.
 fn vehicle_riders(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = SoundCall::new(0x0011_b040, SoundThen::Eax);
-    c.ecx = Some(a[0].0);
-    run(h, c)
+    Ok(Cell(h.unit_riders(a[0].0)?))
 }
 
 /// `0x2a4570`: `xor ecx,ecx; mov cl,[eax+4]` pushed, the unit in `eax`:
@@ -188,11 +186,10 @@ fn distance_to_flag(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     run(h, c)
 }
 
-/// `0x2a2f80`: `mov bl,[eax]`, `esi`, `edi`, and `push [eax+0xc]`.
+/// The enable byte selects whether to set or remove the object's shadow.
 fn cinematic_shadow(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = void(0x0003_0e30);
-    (c.ebx, c.esi, c.edi, c.stack) = (a[0].0 & 0xff, a[1].0, a[2].0, vec![a[3].0]);
-    run(h, c)
+    h.set_cinematic_shadow(a[0].0 as u8 != 0, a[1].0, a[2].0, f32::from_bits(a[3].0))?;
+    Ok(VOID)
 }
 
 /// The kill pair: a none unit is skipped; the bit is set in its unchecked
@@ -409,7 +406,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x002a_05f0,
     0x000b_9a90,
     0x000d_8a40,
-    0x0003_0e30,
     0x000b_7360,
     0x000d_5c90,
     0x0027_35c0,
@@ -418,7 +414,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0022_0fd0,
     0x0015_6090,
     0x0010_e9f0,
-    0x0011_b040,
     0x0011_a770,
     0x0013_8a40,
     0x0024_cdaf,

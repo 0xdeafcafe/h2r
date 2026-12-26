@@ -333,3 +333,76 @@ fn model_hit_early_exits_match_the_guest() {
         }
     });
 }
+
+#[test]
+fn collision_model_bsp_lookup_matches_the_original() {
+    with_oracle("collision model BSP", |oracle, image| {
+        let entry = 0x001e_fd80;
+        let model = BSP + 0x100;
+        let regions = BSP + 0x200;
+        let permutations = BSP + 0x1000;
+        for key in [0x0000_001a_u32, 0x0102_0304, 0xfffe_fd2b, 0x8010_7f00] {
+            let [_, _, permutation, region] = key.to_le_bytes();
+            let mut mem = fresh(image);
+            mem.word(STACK + 4, BSP);
+            mem.word(STACK + 8, key);
+            mem.word(BSP + 8, model);
+            mem.word(model + 0x20, regions);
+            mem.word(regions + u32::from(region) * 12 + 8, permutations);
+            mem.word(permutations + u32::from(permutation) * 20 + 8, VERTS);
+            let mut cpu = Cpu::default();
+            cpu.gpr[4] = STACK;
+            let actual = model_hit::collision_bsp(|at| sim::Memory::u32(&mem, at), BSP, key).unwrap();
+            oracle.run(&mut cpu, &mut mem, entry);
+            assert_eq!(actual, cpu.gpr[0], "model key {key:#010x}");
+        }
+    });
+}
+
+#[test]
+fn geometry_vertex_positions_and_nodes_match_the_original() {
+    with_oracle("geometry section vertex", |oracle, image| {
+        let entry = 0x0023_ac30;
+        let block = BSP + 0x100;
+        let compression = BSP + 0x200;
+        let index = 3;
+        for (kind, stride) in [(0, 0), (1, 12), (2, 6), (3, 16), (4, 8), (255, 0)] {
+            let mut mem = fresh(image);
+            mem.word(STACK + 4, index);
+            mem.word(BSP + 0x3c, block);
+            mem.store(block, &[kind]);
+            mem.word(block + 8, VERTS);
+            mem.word(block + 0xc, 0x80);
+            mem.word(0x0046_8788, PLANES);
+            put3(&mut mem, PLANES, [9.5, 1.0, -0.5]);
+            put3(&mut mem, compression, [-3.0, 8.0, -99.0]);
+            put3(&mut mem, compression + 12, [119.0, 10.0, 11.0]);
+            let record = VERTS + 0x80 + index * stride;
+            match kind {
+                1 | 3 => put3(&mut mem, record, [-8.0, 32.25, 0.5]),
+                2 | 4 => {
+                    for (offset, component) in [0, 2, 4].into_iter().zip([i16::MIN, 137, i16::MAX]) {
+                        mem.store(record + offset, &component.to_le_bytes());
+                    }
+                }
+                _ => {}
+            }
+            if kind == 3 || kind == 4 {
+                mem.store(record + if kind == 3 { 12 } else { 6 }, &[197]);
+            }
+            let mut cpu = Cpu::default();
+            cpu.gpr[0] = compression;
+            cpu.gpr[1] = OUT;
+            cpu.gpr[2] = BSP;
+            cpu.gpr[4] = STACK;
+            cpu.gpr[7] = OUT + 12;
+            cpu.mxcsr = 0x1f80;
+            let mut mxcsr = cpu.mxcsr;
+            let (position, node) = model_hit::geometry_section_vertex(&mem, &mut mxcsr, BSP, compression, index).unwrap();
+            oracle.run(&mut cpu, &mut mem, entry);
+            let expected = [OUT, OUT + 4, OUT + 8].map(|at| sim::Memory::u32(&mem, at).unwrap());
+            assert_eq!(position, expected, "vertex kind {kind} position");
+            assert_eq!(node, sim::Memory::u32(&mem, OUT + 12).unwrap(), "vertex kind {kind} node");
+        }
+    });
+}

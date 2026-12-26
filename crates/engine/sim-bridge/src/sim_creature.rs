@@ -36,7 +36,7 @@
 //! | `1e5bb0` | `eax` block, `ecx` state, `edx` component, `edi` `&out`, `xmm0`, stack: 21 words | the out block |
 //! | `1e6360` | `eax` physics flags >> 4, `edi` `&out`, `xmm0`, stack: object, 0 | the out block |
 //! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | |
-//! | `1e6120` | `eax` `&out`, `edx` state, `xmm0` 0, stack: 0, 0, flag, 0 | |
+//! | `1e6120` | typed ground initializer from the state and crouch flag | the out block |
 //! | `1e55d0` | `eax` `&block`, stack: state, `&out` | the block |
 //! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, word | |
 //! | `bb050` | stack: 1, 3, body `+28`, `+30`, radius, `&hits`, 16 | `ax` the count |
@@ -56,7 +56,7 @@
 //! | `1ec500` | `edi` object | `al` |
 //! | `b77d0` | `esi` object, `eax` 0, stack: `&vector` (`spare`, `S - 16`) | |
 //! | `1d1c10` | `esi` component | `al` |
-//! | `1e68a0` | `eax` `&block`, `ecx` state, `bl` flag, stack: 10 words | the block |
+//! | `1e68a0` | typed initializer from the state and move input | the block |
 //! | `1e5a60` | `eax` `&block`, `ecx` `&out`, `ebx` state | the out block |
 //! | `1cb710` | `esi` the animation block, stack: `0xbf600`, object, three words | |
 //! | `2116c0` | `ecx` object, stack: two states | |
@@ -74,6 +74,7 @@ use guest_layout::points;
 use hooks::Builder;
 use sim_effects::damage;
 use sim_objects::creature::parent::{QUERY_CAPACITY, QUERY_LISTS, QUERY_TYPES, RAY_FLAGS};
+use sim_objects::biped::movement_block::{self, GroundInput, MoveInput};
 use sim_objects::world_position;
 use sim_objects::creature::{self, CreatureHost, NONE, POST_FRAME, UPDATE_FRAME, leaves, unparented};
 
@@ -101,7 +102,6 @@ const UNPARENTED: u32 = 0x0011_97b0;
 const AI_UPDATE: u32 = 0x001e_5bb0;
 const AI_CONVERT: u32 = 0x001e_6360;
 const AI_VECTORS: u32 = 0x001e_5af0;
-const AI_IDLE: u32 = 0x001e_6120;
 const AI_PHYSICS: u32 = 0x001e_55d0;
 const SETTLE: u32 = 0x0011_9bc0;
 const CONTACT: u32 = 0x001c_4b00;
@@ -119,7 +119,6 @@ const TIMER_END: u32 = 0x000d_6bc0;
 const AI_HOOK: u32 = 0x001e_c500;
 const PULL: u32 = 0x000b_77d0;
 const COMPONENT_CHECK: u32 = 0x001d_1c10;
-const AI_POST: u32 = 0x001e_68a0;
 const AI_POST_OUT: u32 = 0x001e_5a60;
 const ADVANCE: u32 = 0x001c_b710;
 const PENDING: u32 = 0x0021_16c0;
@@ -257,8 +256,15 @@ impl CreatureHost for CreatureCalls {
         self.go("creature ai vectors 1e5af0", g).await;
     }
     async fn ai_idle(&mut self, out: u32, state: u32, flag: u32) {
-        let g = GuestCall::new(AI_IDLE).eax(out).edx(state).xmm0(0).args([0, 0, flag, 0]);
-        self.go("creature ai idle 1e6120", g).await;
+        let mut mem = crate::sim_damage_appliers::callees::Rt::new(&self.cx, self.frame);
+        let input = GroundInput {
+            special: false,
+            seated: false,
+            crouch: flag as u8,
+            scale: 0.0,
+            forward_speed: 0.0,
+        };
+        movement_block::state1(&mut mem, out, state, input);
     }
     async fn ai_physics(&mut self, block: u32, state: u32, out: u32) {
         let g = GuestCall::new(AI_PHYSICS).eax(block).args([state, out]);
@@ -390,8 +396,18 @@ impl CreatureHost for CreatureCalls {
         self.go("creature component check 1d1c10", GuestCall::new(COMPONENT_CHECK).esi(component)).await.eax as u8
     }
     async fn ai_post(&mut self, block: u32, state: u32, flag: u32, args: [u32; 10]) {
-        let g = GuestCall::new(AI_POST).eax(block).ecx(state).ebx(flag).args(args);
-        self.go("creature ai post 1e68a0", g).await;
+        let [profile, component, early_mover, landing, both, short, pending, position, direction, throttle] = args;
+        let input = MoveInput {
+            profile,
+            component,
+            early_mover,
+            flags: [flag as u8 != 0, landing as u8 != 0, both as u8 != 0, short as u8 != 0, pending as u8 != 0],
+            position,
+            direction,
+            throttle,
+        };
+        self.cx.write(|mem| movement_block::initialize_move(mem, block, state, input))
+            .expect("creature move input addresses are mapped");
     }
     async fn ai_post_out(&mut self, block: u32, out: u32, state: u32) {
         let g = GuestCall::new(AI_POST_OUT).eax(block).ecx(out).ebx(state);
@@ -515,7 +531,6 @@ pub(crate) const CALLS: &[u32] = &[
     AI_UPDATE,
     AI_CONVERT,
     AI_VECTORS,
-    AI_IDLE,
     AI_PHYSICS,
     CONTACT,
     points::OBJECT_SPATIAL_VISIT.base,
@@ -535,7 +550,6 @@ pub(crate) const CALLS: &[u32] = &[
     AI_HOOK,
     PULL,
     COMPONENT_CHECK,
-    AI_POST,
     AI_POST_OUT,
     ADVANCE,
     PENDING,

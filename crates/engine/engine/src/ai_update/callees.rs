@@ -352,7 +352,6 @@ pub const TABLE: &[Callee] = &[
     callee(0x0026e750, "behaviour_26e750"),
     callee(0x0026e8a0, "behaviour_26e8a0"),
     callee(0x00272020, "path_272020"),
-    callee(0x00272740, "path_272740"),
     callee(0x00272810, "path_272810"),
     callee(0x00272af0, "path_272af0"),
     callee(0x0028dab0, "swarm_place"),
