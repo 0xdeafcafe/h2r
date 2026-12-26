@@ -58,6 +58,17 @@ impl Rect {
         Rect::new(x, y, r - x, b - y)
     }
 
+    /// `by` more pixels on every side, stopping at 0; nothing stays
+    /// nothing.
+    pub fn expand(self, by: u32) -> Rect {
+        if self.is_empty() {
+            return self;
+        }
+        let (x, y) = (self.x.saturating_sub(by), self.y.saturating_sub(by));
+        let (r, b) = (self.right().saturating_add(by), self.bottom().saturating_add(by));
+        Rect::new(x, y, r - x, b - y)
+    }
+
     /// The overlap, or the empty rectangle.
     pub fn intersect(self, other: Rect) -> Rect {
         let x = self.x.max(other.x);
