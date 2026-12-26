@@ -100,7 +100,7 @@ pub fn family_of_block(block: BlockKind) -> Family {
         Vehicles => Family::Vehicle,
         Machines | Controls | DeviceGroups => Family::Device,
         SoundScenery => Family::Sound,
-        Scenery | Crates | LightFixtures | Decals => Family::Scenery,
+        Scenery | Crates | LightFixtures | Decals | Creatures => Family::Scenery,
     }
 }
 

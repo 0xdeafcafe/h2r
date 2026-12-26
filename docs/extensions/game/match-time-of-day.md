@@ -1,8 +1,8 @@
 # The time of day a match is played at
 
 Status: Built. No game run has shown it yet.
-Code: `crates/extensions/game-core/src/match_sun.rs` (`Clock`, `Driver::step`, `want`), `crates/formats/rules/src/sun.rs` (`Sun`), `crates/formats/variants/src/ext.rs` (`Ext::sun`). Tests: `match_sun::tests`, `rules::sun::tests`, `variant_ext::tests` (`the_time_of_day_is_the_same_on_the_host_and_every_live_guest`), `rules/runtime/tests/sun.rs`.
-Switch: `match-time-of-day` (on), listed in [switches.md](../../runtime/switches.md).
+Code: `crates/extensions/game-core/src/match_sun.rs` (`Clock`, `Driver::step`, `want`), `crates/formats/rules/src/sun.rs` (`Sun`), `crates/formats/variants/src/ext.rs` (`Ext::sun`, `Ext::light`), `crates/formats/variants/src/wire.rs` (`encode_lit`, `decode_lit`). Tests: `match_sun::tests`, `rules::sun::tests`, `variant_ext::tests` (`the_time_of_day_is_the_same_on_the_host_and_every_live_guest`, `system_link_takes_the_time_of_day_and_no_other_option`), `variants::wire::tests`, `rules::record::tests`, `rules/runtime/tests/sun.rs`.
+Switch: `match-time-of-day` (on), listed in [switches.md](../../runtime/switches.md). `rules` off leaves System Link with the map's own light.
 
 A game type, or its script while it runs, says what hour a match is lit
 for and whether the sun moves. Every machine works the hour out from the
@@ -47,7 +47,7 @@ They are set in five places, all writing the one block of the variant:
 
 | Place | Rows |
 |---|---|
-| Game Setup → Quick Options | **Day-night cycle** and **Time of day**, where the script's own rows leave room. Incursion shows only the cycle: its expedition has its own hours |
+| Game Setup → Quick Options | **Day-night cycle** and **Time of day**, after the script's own rows. Incursion shows only the cycle: its expedition has its own hours |
 | The variant editor → More Options | **Time of Day** (every hour) and **Moving Sun** |
 | Studio's game type editor | the settings table's three rows |
 | A script's `settings` block | `time_of_day = dusk` |
@@ -76,7 +76,26 @@ over the match's.
 |---|---|
 | Alone, split screen | the variant's block |
 | Live | the host's block, sent to each guest ([the extension](game-options-extension.md#how-it-reaches-every-player)); a script's clock by its own cue |
-| System Link | the map's own light: no block travels |
+| System Link | the same three settings, sent with the variant itself; a script's clock does not travel |
+
+**System Link.** The other options of the block stay off there. These three
+change only the picture, so each machine plays them
+(`variant_ext::Decision::Light`). They go to the guests in the message that
+carries the variant (`rules::record`, `variants::wire::encode_lit`):
+
+```text
+the game's own    | index 4 | flags, name, settings ... |
+with a time of day | 15 | index 4 | flags, name, settings ... | hour 5 | moves 1 | day length 8 |
+```
+
+- A variant that sets none is sent as the game sends it, bit for bit.
+- 15 is no game type's index. A machine that does not know it refuses the
+  variant and cannot join, so every machine needs a build with this.
+- A variant whose name is 30 or 31 characters is sent without its time of
+  day, and the guests keep the map's light: the message is never longer than
+  the game's longest.
+- The next variant the host picks takes the hour with it: one with no time of
+  day leaves none on the guests.
 
 `Sun` counts from a tick in 16.16 fixed point, so a machine that joins
 late is at the same hour as the rest. A guest on a build without the
@@ -91,10 +110,16 @@ option keeps the map's light.
 - The fastest pace is 60 clock hours a minute of play, a day in 24 seconds.
 - An hour or a length out of range makes the whole block ignored, as every
   other field does.
+- On System Link a script's `set_time_of_day` lights the host alone. The cues
+  that carry it ride the Live tunnel
+  ([rules-world-api.md](../../formats/rules/rules-world-api.md), "The show
+  channel").
 
 ## Not verified
 
 - A match seen at a chosen hour, on a host and a guest together.
+- Two machines on System Link: that the message with a time of day is taken,
+  and that the record's spare bytes reach the match on the guest.
 - The hand-back at the end of a match on a map whose environment has a
   cycle of its own.
 

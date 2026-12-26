@@ -1153,6 +1153,7 @@ fn the_inert_row_is_the_kits_spare_form_for_every_block() {
         (Controls, &[0..4]),
         (LightFixtures, &[0..4]),
         (Decals, &[0..4]),
+        (Creatures, &[0..4]),
     ];
     assert_eq!(marks.len(), map::scenario_layout::BLOCKS.len());
     for (block, ranges) in marks {

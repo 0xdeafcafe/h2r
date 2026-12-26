@@ -450,7 +450,7 @@ builds with the `rules` cargo feature; with the `rules` switch off
 | Method and access | Parameters | Result |
 |---|---|---|
 | `rules.state` (read) | `{}` or omitted | `{running, refused?, script?, version?, hash?, source?, carrier?, scoring?, options?, authority?, stopped?, budget?, pending, errors, last_reload?, blocked?, labelled?}` |
-| `rules.zones` (read) | `{}` or omitted | `{zones: [{id, label, number?, shape: "area" \| "corners" \| "default", area, at, reports}]}` |
+| `rules.zones` (read) | `{}` or omitted | `{zones: [{id, label, number?, shape: "area" \| "corners" \| "default" \| "volume", area, at, reports}]}` |
 | `rules.reload` (act) | `{ir_b64 \| source, mode?: auto \| in_place \| restart}` | `{mode: in_place \| restarted, hash, reasons, tick}` |
 
 `running` is false with the switch off, outside a multiplayer game, for
@@ -497,10 +497,11 @@ or start a game with them, and read `rules.state`; there is no separate
 census method, since the host's census is the loaded game's.
 
 `rules.zones` lists the zones the host built for the running script, in
-`id` order (empty when no script runs): each netgame flag's `id` (the
+`id` order (empty when no script runs): each flag's or trigger volume's `id` (the
 placement id `zone.id` reads), `label` and `number`, `shape` (the step
 of the zone order that made it: the flag's own `area`, a hill's
-`corners`, or the `default` cylinder), `area` in plain numbers
+`corners`, the `default` cylinder, or `volume` for a trigger volume,
+whose `area` is the upright box round it), `area` in plain numbers
 (`{radius, below, above}`, `{box: [half length, half width], below,
 above, yaw}`, `{sphere, below, above}` or `{path: [[x, y], ...], below,
 above}`, a path in offsets from `at` on the world's axes, a box turned

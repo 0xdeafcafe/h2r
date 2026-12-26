@@ -1,4 +1,4 @@
-//! The one shortcut table (docs/apps/studio/studio-redesign.md, "Interaction").
+//! The one sholet pause: Vec<_> = rows.iter().filter(|r| r.chord == key("F6"))tcut table (docs/apps/studio/studio-redesign.md, "Interaction").
 //!
 //! Every key Studio answers is a row of [`TABLE`] (the mesh keymap's rows
 //! come from [`mesh_tool::KEYMAP`], its own list): the chord, the context
@@ -14,6 +14,8 @@
 //! file's tests fails on a chord bound twice in one context, and on one
 //! that hides an outer row without saying so.
 use super::mesh_tool;
+use super::world_tool::WorldTool as T;
+use super::world_tool::WorldTool;
 
 /// Where a shortcut is live.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -147,7 +149,7 @@ impl Context {
 pub struct Chord {
     /// The key's name: a letter, a digit, `Enter`, `Delete`, `Backspace`,
     /// `Escape`, `Tab`, `Space`, `Home`, `End`, `Left`, `Right`, `Up`, `Down`,
-    /// `PageUp`, `PageDown`, `F2`, `F5`, `F12`, or one of `/ . [ ] = -`.
+    /// `PageUp`, `PageDown`, `F2`, `F5`, `F6`, `F12`, or one of `/ . [ ] = -`.
     pub key: &'static str,
     pub cmd: bool,
     pub ctrl: bool,
@@ -231,9 +233,13 @@ pub enum Command {
     /// Frame the selection.
     Frame,
     FrameAll,
-    GizmoMove,
-    GizmoRotate,
-    GizmoScale,
+    /// Take a tool of the World's strip (`App::press_world_tool`). Held, the
+    /// key only lends it.
+    Take(WorldTool),
+    /// With Move, Rotate or Scale in hand: work along this axis of the
+    /// selection from the keys (`viewport::modal`), 0 for X to 2 for Z.
+    /// Z with any other tool turns the game's lighting off and on.
+    Along(u8),
     LocalAxes,
     /// The Home tab.
     Home,
@@ -269,13 +275,6 @@ pub enum Command {
     /// The add menu at the cursor (Shift+A): a searchable list of what the
     /// level can hold, placed on the ground under the cursor.
     AddMenu,
-    /// The pie menu of common actions on the selection.
-    PieMenu,
-    /// The modal transforms of the selection (`viewport::modal`): grab,
-    /// rotate and scale, with X, Y, Z axis locks and typed numbers.
-    Grab,
-    RotateModal,
-    ScaleModal,
     /// Duplicate the selection and grab the copies.
     DuplicateGrab,
     /// A tool of the World toolbar's More menu, by its id
@@ -348,9 +347,8 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt_cmd("5"), X::Global, C::TagTab(5), "The tag page's fifth tab"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
-    panel(key("P"), X::Global, "Pause or resume the game"),
-    // Not Shift+P: that is the level's Place list (`ui::play::play_key`).
-    panel(shift_alt("P"), X::Global, "Resume the game with your character at the camera"),
+    panel(key("F6"), X::Global, "Pause or resume the game"),
+    panel(shift("F6"), X::Global, "Resume the game with your character at the camera"),
     panel(cmd("R"), X::Global, "Run a console command"),
     // A level.
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
@@ -363,9 +361,20 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Backspace"), X::Scene, C::Delete, "Delete the selection"),
     shell(key("End"), X::Scene, C::SnapToGround, "Snap the selection to the ground"),
     shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
-    shell(key("W"), X::Scene, C::GizmoMove, "Move gizmo"),
-    shell(key("E"), X::Scene, C::GizmoRotate, "Rotate gizmo"),
-    shell(shift("S"), X::Scene, C::GizmoScale, "Scale gizmo"),
+    // The World's tools (docs/apps/studio/design/world.md, "Tools").
+    shell(key("Q"), X::Scene, C::Take(T::Select), "Select"),
+    shell(key("G"), X::Scene, C::Take(T::Move), "Move: then X, Y or Z, a number and Return"),
+    shell(key("R"), X::Scene, C::Take(T::Rotate), "Rotate: then X, Y or Z, degrees and Return"),
+    shell(key("S"), X::Scene, C::Take(T::Scale), "Scale: then X, Y or Z, a factor and Return"),
+    shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
+    shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
+    shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),
+    shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
+    shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
+    shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
+    shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
+    shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
+    shell(key("Z"), X::Scene, C::Along(2), "The game's lighting off and on. After G, R or S: along Z"),
     shell(alt("X"), X::Scene, C::LocalAxes, "Gizmo in local or world axes"),
     shell(key("F"), X::Scene, C::Frame, "Frame the selection"),
     shell(key("Home"), X::Scene, C::FrameAll, "Frame the level"),
@@ -405,15 +414,10 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("Down"), X::Viewport, "Pitch down"),
     panel(shift("PageUp"), X::Viewport, "Roll right"),
     panel(shift("PageDown"), X::Viewport, "Roll left"),
-    panel(key("T"), X::Viewport, "Put the player under the cursor (a game running)"),
+    panel(shift("T"), X::Viewport, "Put the player under the cursor (a game running)"),
     // Blender-like editing (`viewport::modal`, `viewport::add_menu`).
     shell(shift("A"), X::Viewport, C::AddMenu, "Add menu at the cursor"),
-    shell(key("Q"), X::Viewport, C::PieMenu, "Pie menu for the selection (or middle-click)"),
-    shell(key("G"), X::Viewport, C::Grab, "Grab: move the selection (X, Y, Z lock, type a distance)"),
-    shell(key("R"), X::Viewport, C::RotateModal, "Rotate the selection (X, Y, Z lock, type degrees)"),
-    shell(key("S"), X::Viewport, C::ScaleModal, "Scale the selection (type a factor)"),
     shell(shift("D"), X::Viewport, C::DuplicateGrab, "Duplicate the selection and grab it"),
-    shell(key("X"), X::Viewport, C::Delete, "Delete the selection"),
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
@@ -721,18 +725,10 @@ mod tests {
     fn the_blender_keys_are_the_viewports() {
         for (chord, want) in [
             (shift("A"), C::AddMenu),
-            (key("Q"), C::PieMenu),
-            (key("G"), C::Grab),
-            (key("R"), C::RotateModal),
-            (key("S"), C::ScaleModal),
             (shift("D"), C::DuplicateGrab),
-            (key("X"), C::Delete),
         ] {
             assert_eq!(resolve(X::Viewport, chord), Some(want), "{}", chord.label());
         }
-        // Off the viewport the level keeps its own: R and X are not the modal's.
-        assert_eq!(resolve(X::Outliner, key("R")), None);
-        assert_eq!(resolve(X::Scene, shift("S")), Some(C::GizmoScale));
         assert_eq!(resolve(X::Scene, alt("X")), Some(C::LocalAxes));
     }
 
@@ -842,15 +838,14 @@ mod tests {
         assert!(!X::TagData.within(X::Scene));
     }
 
-    /// The gizmo keys are the table's: Scale is Shift+S (R rotates in the
-    /// viewport) and local axes Alt+X (X deletes there), so a menu that
-    /// shows them never sends the key to another task.
+    /// The strip's keys are the table's, so a tooltip that shows one never
+    /// sends it to another task. Edit mode keeps its own X, Y and Z.
     #[test]
-    fn the_gizmo_keys_name_the_gizmo_commands() {
+    fn the_strips_keys_take_its_tools() {
         for (command, want) in [
-            (C::GizmoMove, "W"),
-            (C::GizmoRotate, "E"),
-            (C::GizmoScale, "Shift+S"),
+            (C::Take(T::Move), "G"),
+            (C::Take(T::Rotate), "R"),
+            (C::Take(T::Scale), "S"),
             (C::LocalAxes, "Alt+X"),
             (C::ExportMap, "Shift+Cmd+S"),
             (C::LightLens, "Shift+Cmd+L"),
@@ -859,9 +854,13 @@ mod tests {
         ] {
             assert_eq!(text(command), want, "{command:?}");
         }
-        assert_eq!(resolve(X::Viewport, key("R")), Some(C::RotateModal));
-        assert_eq!(resolve(X::Viewport, key("X")), Some(C::Delete));
-        assert_eq!(resolve(X::Viewport, shift("S")), Some(C::GizmoScale));
+        for tool in WorldTool::ALL {
+            let Some(k) = tool.key() else { continue };
+            assert_eq!(resolve(X::Viewport, key(k)), Some(C::Take(tool)), "{tool:?}");
+            assert_eq!(resolve(X::Outliner, key(k)), Some(C::Take(tool)), "{tool:?}");
+        }
+        assert_eq!(resolve(X::Viewport, key("X")), Some(C::Along(0)));
+        assert_eq!(resolve(X::MeshEdit, key("X")), None);
         assert_eq!(panel_text("Play"), "F5");
         assert_eq!(panel_text("Stop the game"), "Shift+F5");
         assert_eq!(panel_text("No such row"), "");
@@ -870,14 +869,14 @@ mod tests {
         assert_eq!(label_in(X::Textures, C::Copy), None);
     }
 
-    /// Pause is the key P in every context, with no other row on it.
+    /// Pause is the key F6 in every context, with no other row on it.
     #[test]
     fn pause_has_its_key_and_no_other_row_shares_it() {
         let rows = all();
-        let on_p: Vec<_> = rows.iter().filter(|r| r.chord == key("P")).collect();
-        assert_eq!(on_p.len(), 1, "{on_p:?}");
-        assert_eq!(on_p[0].label, "Pause or resume the game");
-        assert_eq!(on_p[0].context, X::Global);
+        let pause: Vec<_> = rows.iter().filter(|r| r.chord == key("P")).collect();
+        assert_eq!(pause.len(), 1, "{pause:?}");
+        assert_eq!(pause[0].label, "Pause or resume the game");
+        assert_eq!(pause[0].context, X::Global);
         assert!(clashes(&rows).is_empty());
     }
 }

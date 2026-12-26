@@ -7,9 +7,22 @@ use super::*;
 
 const ROCK: &str = "tag:scen:objects\\test\\rock";
 
-/// Writes the catalogue: three scenery rocks, the invented map's own weapon,
-/// a deer and a loose piece of a level.
+/// Writes the catalogue where the editor keeps it.
 pub(super) fn catalogue(t: &Temp) {
+    let file = t.path("data/studio/palettes.json");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, serde_json::to_vec_pretty(&things()).unwrap()).unwrap();
+}
+
+/// Makes the open level's folder one with a shared map, which is what tells
+/// the disc's maps from someone's own. Neither map is a whole one.
+pub(super) fn disc(t: &Temp) {
+    std::fs::write(t.path("shared.map"), b"no map").unwrap();
+}
+
+/// Three scenery rocks, the invented map's own weapon, a deer, a decorator
+/// set and a loose piece of a level.
+fn things() -> Catalogue {
     let thing = |kind, group: &str, name: &str, map: &str, material: &str, size: f32| Evidence {
         model: true,
         materials: vec![format!("shaders\\{material}")],
@@ -23,6 +36,7 @@ pub(super) fn catalogue(t: &Temp) {
         thing(Kind::Scenery, "scen", "rock_mossy", "two", "rock_wet", 2.0),
         thing(Kind::Weapon, "weap", "blaster", "two", "metal", 1.0),
         thing(Kind::Creature, "crea", "deer", "two", "fur", 1.0),
+        thing(Kind::Decorator, "DECR", "grass", "two", "bush_leaves", 1.0),
     ];
     let names = |paths: &[String]| paths.iter().map(|p| p.rsplit('\\').next().unwrap().replace('_', " ")).collect::<Vec<String>>();
     let mut all = Catalogue::build(tags, Vec::new(), &[], &names);
@@ -34,9 +48,7 @@ pub(super) fn catalogue(t: &Temp) {
         place: Place::Unsorted,
         ..rock
     });
-    let file = t.path("data/studio/palettes.json");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(file, serde_json::to_vec_pretty(&all).unwrap()).unwrap();
+    all
 }
 
 fn ready(name: &str) -> (Temp, Api, App) {
@@ -60,12 +72,93 @@ fn blaster(app: &mut App, api: &mut Api) {
 }
 
 #[test]
-fn with_no_catalogue_the_palettes_say_how_to_make_one() {
+fn with_no_disc_the_palettes_ask_for_one() {
     let t = Temp::new("palettes-none");
     let mut app = app(&t);
-    let e = Api::new().call(&mut app, m::PALETTES_LIST, json!({})).unwrap_err();
-    assert_eq!(e.code, code::REFUSED);
-    assert!(e.message.contains("h2 palettes list --json"), "{}", e.message);
+    let mut api = Api::new();
+    for method in [m::PALETTES_LIST, m::PALETTES_SAVED, m::PALETTES_READ] {
+        let e = api.call(&mut app, method, json!({})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("open one") && !e.message.contains("h2 palettes"), "{}", e.message);
+    }
+}
+
+#[test]
+fn the_disc_is_read_in_the_background_once_and_kept() {
+    let t = Temp::new("palettes-read");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let (told, tell) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    app.palettes_read_for_test(false, move |step| {
+        step(0, 5, "");
+        step(2, 5, "lockout");
+        told.send(()).unwrap();
+        wait.recv().unwrap();
+        Ok((things(), vec!["two: it did not decode".into()]))
+    });
+    tell.recv().unwrap();
+
+    // Meanwhile a list is empty and says how far it is, and so does the
+    // footer. What needs an entry says to ask again.
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "rocks"}));
+    assert_eq!((&v["total"], &v["entries"]), (&json!(0), &json!([])), "{v}");
+    assert_eq!(v["reading"], json!({"done": 2, "total": 5, "map": "lockout"}));
+    assert_eq!(call(&mut api, &mut app, m::PALETTES_SAVED, json!({}))["reading"], v["reading"]);
+    let task = app.activity().into_iter().find(|task| task.key == "palettes").expect("in the footer");
+    assert_eq!((task.step.as_str(), task.amount.text().as_str()), ("lockout", "2 of 5"));
+    for method in [m::PALETTES_SIMILAR, m::PALETTES_FAVOURITE] {
+        let e = api.call(&mut app, method, json!({"id": ROCK})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("2 of 5"), "{}", e.message);
+    }
+
+    go.send(()).unwrap();
+    app.palettes_wait_for_test();
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "rocks"}));
+    assert_eq!((&v["total"], &v["reading"]), (&json!(3), &Value::Null), "{v}");
+    assert!(app.activity().iter().all(|task| task.key != "palettes"));
+
+    // Another window finds the file, with no disc of its own.
+    let mut other = App::new();
+    other.set_data_root(t.path("data"));
+    assert_eq!(call(&mut Api::new(), &mut other, m::PALETTES_LIST, json!({"palette": "rocks"}))["total"], 3);
+}
+
+#[test]
+fn a_disc_that_does_not_read_is_told_once_and_tried_again() {
+    let t = Temp::new("palettes-broken");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.palettes_read_for_test(false, |_| Err("no map on it reads".into()));
+    app.palettes_wait_for_test();
+    let e = api.call(&mut app, m::PALETTES_LIST, json!({})).unwrap_err();
+    assert!(e.message.contains("no map on it reads"), "{}", e.message);
+    // The next call looks for a disc again, and here there is none.
+    let e = api.call(&mut app, m::PALETTES_LIST, json!({})).unwrap_err();
+    assert!(e.message.contains("open one"), "{}", e.message);
+}
+
+#[test]
+fn a_catalogue_stays_in_use_while_the_disc_is_read_again() {
+    let (t, mut api, mut app) = ready("palettes-again");
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    app.palettes_read_for_test(true, move |_| {
+        wait.recv().unwrap();
+        Ok((Catalogue::default(), Vec::new()))
+    });
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "rocks"}));
+    assert_eq!((&v["total"], v["reading"].is_object()), (&json!(3), true), "{v}");
+    go.send(()).unwrap();
+    app.palettes_wait_for_test();
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "rocks"}));
+    assert_eq!((&v["total"], &v["reading"]), (&json!(0), &Value::Null), "{v}");
+
+    // Another version's file is no catalogue: the disc is read for a new one.
+    disc(&t);
+    std::fs::write(t.path("data/studio/palettes.json"), r#"{"things": 3}"#).unwrap();
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({}));
+    assert_eq!((&v["total"], v["reading"].is_object()), (&json!(0), true), "{v}");
 }
 
 #[test]
@@ -77,17 +170,20 @@ fn a_palette_is_listed_a_page_at_a_time_with_how_each_is_placed() {
     assert_eq!(rest["entries"].as_array().unwrap().len(), 1);
     assert!(v["entries"].as_array().unwrap().iter().all(|e| e["route"] == "bring" && e["reason"] == Value::Null));
 
-    // The open level holds the weapon, and nothing places a creature.
+    // The open level holds the weapon, and an animal is brought as a rock is.
+    // A decorator set is painted by the game itself.
     let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "weapons"}));
     assert_eq!((ids(&v["entries"]), &v["entries"][0]["route"]), (vec!["tag:weap:objects\\test\\blaster"], &json!("here")));
     let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "animals"}));
+    assert_eq!((ids(&v["entries"]), &v["entries"][0]["route"]), (vec!["tag:crea:objects\\test\\deer"], &json!("bring")));
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "plants"}));
     assert_eq!(v["entries"][0]["route"], "no");
-    assert!(v["entries"][0]["reason"].as_str().unwrap().contains("creatures"), "{v}");
+    assert!(v["entries"][0]["reason"].as_str().unwrap().contains("painted"), "{v}");
 
     // The counts follow what narrows the list.
     let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"map": "two"}));
     let rocks = v["palettes"].as_array().unwrap().iter().find(|p| p["id"] == "rocks").unwrap();
-    assert_eq!((&v["total"], &rocks["count"], &v["unsorted"]), (&json!(3), &json!(1), &json!(0)), "{v}");
+    assert_eq!((&v["total"], &rocks["count"], &v["unsorted"]), (&json!(4), &json!(1), &json!(0)), "{v}");
     for bad in [json!({"palette": "furniture"}), json!({"look": "dwarf"}), json!({"limit": 0})] {
         assert_eq!(code_of(api.call(&mut app, m::PALETTES_LIST, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }

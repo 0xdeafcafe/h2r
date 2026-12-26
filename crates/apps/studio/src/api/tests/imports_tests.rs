@@ -224,7 +224,7 @@ fn lighting_view_shows_the_bake_section_in_the_world() {
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
     assert_eq!(app.env_tab.now, app.lightmaps_section());
     assert!(app.frame.dock.side_open());
-    // Maps > Lightmaps is the same, and brings the World forward.
+    // Level > Lightmaps is the same, and brings the World forward.
     app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
     app.show_home();
     app.dispatch(crate::app::Action::OpenLightmaps);

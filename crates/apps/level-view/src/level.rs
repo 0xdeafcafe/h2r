@@ -1,183 +1,471 @@
-//! One level: read on a thread of its own, then drawn by
-//! [`level_picture`], as Studio's World viewport draws it
-//! (docs/apps/studio/level-view.md).
+//! The open level: the parts [`read`](crate::read) has sent so far, drawn
+//! by [`level_picture`] as Studio's World viewport draws them
+//! (docs/apps/studio/level-view.md, "The order of the pictures").
 //!
 //! ```text
-//!  OpenParams ─> reader thread: read_map ─> native worlds, models ─> Loaded
-//!                                                                      │
-//!  look, placements, pose, size ───────────────> LevelPicture <────────┘
-//!                                                    │ a hosted frame
-//!                                                    v
-//!                                     Frame (own texture, alpha 1)
+//!  Sketch, Objects, Facts ─> on show at once
+//!  World ─> drawn out of sight until its programs are compiled ─> on show
+//!
+//!  look, placements, pose, size ─> LevelPicture ─> Frame (own texture, alpha 1)
 //! ```
 
-use std::path::Path;
-use std::sync::{Arc, Mutex, mpsc};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use agent_proto::picture::PictureCamera;
-use level_picture::layers::NO_COLLISION_GAP;
 use level_picture::{GAPS, LevelLook, LevelPicture};
-use scenario_edit::collision_view::LevelCollision;
-use scenario_edit::geometry::{Camera, Marker};
-use scenario_edit::native_view::{
-    self, Lighting as View, NativeModels, NativeObjects, NativeWorld,
-};
-use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, Viewport, lock};
-use scenario_edit::session::{BakeRoots, ReadStage, read_map};
-use scenario_edit::{MapSource, Session};
+use native_render::HostedFrame;
+use scenario_edit::geometry::Marker;
+use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
 use crate::picture::Frame;
-use crate::state::{Pose, Shared, Wanted};
-use crate::wire::{OpenParams, State};
+use crate::read::{self, Facts, Kept, Objects, Step, Steps};
+use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
+use crate::wire::State;
 
 /// The clip planes of a pose's picture, the ones Studio unprojects a pick
 /// with (`studio::play::camera`).
 pub const NEAR: f32 = 0.05;
 pub const FAR: f32 = 4000.0;
 
-
-/// A level read and uploaded, ready to draw.
+/// What there is of a level to draw. A copy shares every part.
+#[derive(Clone, Default)]
 struct Loaded {
-    worlds: SharedWorlds,
-    objects: SharedObjects,
-    models: Arc<NativeModels>,
-    /// The map's own placements, drawn until a client gives others.
-    markers: Arc<Vec<Marker>>,
-    camera: Camera,
-    fog: frame_scene::ViewFog,
-    /// Toward the sky tag's sun.
-    sun: Option<[f32; 3]>,
-    collision: LevelCollision,
+    worlds: Option<SharedWorlds>,
+    /// `worlds` are the game's own, not a sketch of them.
+    whole: bool,
+    objects: Option<Objects>,
+    facts: Option<Arc<Facts>>,
     gaps: Vec<String>,
+    /// The images drawn into the worlds' textures, and how many took each.
+    painted: HashMap<u32, (Arc<Image>, usize)>,
+    /// The placements the objects were last given, and those of them whose
+    /// models were not read.
+    placed: Option<Arc<Vec<Marker>>>,
+    unread: Vec<u32>,
+    /// The client knows what of `painted` and `placed` is not drawn.
+    told: bool,
+}
+
+impl Loaded {
+    fn put(&mut self, worlds: SharedWorlds, whole: bool) {
+        self.worlds = Some(worlds);
+        self.whole = whole;
+        self.painted.clear();
+        self.told = false;
+    }
+
+    /// Draws each new image into the textures of the worlds made from its
+    /// bitmap. A sketch's textures are its own.
+    fn paint(&mut self, queue: &wgpu::Queue, images: &BTreeMap<u32, Arc<Image>>) {
+        let Some(worlds) = self.worlds.as_ref().filter(|_| self.whole) else {
+            return;
+        };
+        let held = self.painted.len();
+        self.painted.retain(|tag, _| images.contains_key(tag));
+        self.told &= held == self.painted.len();
+        for (&tag, image) in images {
+            if self
+                .painted
+                .get(&tag)
+                .is_some_and(|(drawn, _)| Arc::ptr_eq(drawn, image))
+            {
+                continue;
+            }
+            let written: usize = lock(worlds)
+                .iter()
+                .map(|w| {
+                    w.repaint_base(
+                        queue,
+                        map::TagId(tag),
+                        image.width,
+                        image.height,
+                        &image.rgba,
+                    )
+                })
+                .sum();
+            self.painted.insert(tag, (Arc::clone(image), written));
+            self.told = false;
+        }
+    }
+
+    /// The images no texture took.
+    fn undrawn(&self) -> Vec<u32> {
+        let mut undrawn: Vec<u32> = self
+            .painted
+            .iter()
+            .filter(|(_, (_, written))| *written == 0)
+            .map(|(tag, _)| *tag)
+            .collect();
+        undrawn.sort_unstable();
+        undrawn
+    }
+
+    /// Puts the objects where `given` has them, else where the map does.
+    fn place(&mut self, given: Option<&Arc<Vec<Marker>>>) {
+        let own = self.facts.as_ref().map(|facts| &facts.markers);
+        let (Some(objects), Some(markers)) = (&self.objects, given.or(own)) else {
+            return;
+        };
+        if self
+            .placed
+            .as_ref()
+            .is_some_and(|placed| Arc::ptr_eq(placed, markers))
+        {
+            return;
+        }
+        if let Some(uploaded) = lock(&objects.uploaded).as_mut() {
+            uploaded.place(&objects.models, markers.iter(), &[]);
+        }
+        let unread: std::collections::BTreeSet<u32> = markers
+            .iter()
+            .filter_map(|m| m.object)
+            .filter(|&o| o != map::TagId::NULL && !objects.models.has_read(o))
+            .map(|o| o.0)
+            .collect();
+        self.unread = unread.into_iter().collect();
+        self.placed = Some(Arc::clone(markers));
+        self.told = false;
+    }
+
+    /// The camera `wanted` looks from: the map's own needs the map's facts.
+    fn camera(&self, wanted: &Wanted, size: [u32; 2]) -> Option<frame_types::RenderCamera> {
+        match (wanted.pose, &self.facts) {
+            (Some(pose), _) => Some(pose_camera(&pose, (size[0], size[1]))),
+            (None, Some(facts)) => Some(level_picture::camera(&facts.camera, size)),
+            (None, None) => None,
+        }
+    }
+
+    /// One frame as `wanted` has it.
+    fn draw(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        picture: &mut LevelPicture,
+        wanted: &Wanted,
+    ) -> Option<(HostedFrame, frame_types::RenderCamera)> {
+        let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
+        let camera = self.camera(wanted, size)?;
+        self.place(wanted.placements.as_ref());
+        let facts = self.facts.as_deref();
+        let level = level_picture::Level {
+            worlds: self.worlds.as_ref()?,
+            objects: self.objects.as_ref().map(|o| &o.uploaded),
+            collision: facts.map(|f| &f.collision),
+            fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
+            camera,
+            scene: Vec::new(),
+        };
+        let look = LevelLook {
+            tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
+            ..wanted.look.clone()
+        };
+        Some((picture.draw(ctx, level, &look, size).frame, camera))
+    }
+}
+
+/// How long a level drawn out of sight has had nothing left to compile
+/// before it is shown: a program one frame asks for shows in a later one.
+const CLEAR: Duration = Duration::from_millis(200);
+/// How long it may compile there. It shows with holes after that, and fills
+/// them as its programs come.
+const WARM_LIMIT: Duration = Duration::from_secs(20);
+
+/// Whether a level drawn out of sight can go on show. Only programs are
+/// waited for: the light volume Evolve traces joins its frames when it is
+/// done.
+#[derive(Clone, Copy, Debug, Default)]
+struct Warming {
+    /// When its first frame was drawn.
+    since: Option<Instant>,
+    /// Since when nothing has waited to compile.
+    clear: Option<Instant>,
+}
+
+impl Warming {
+    /// A frame was drawn with `queued` programs waiting to compile.
+    fn drew(&mut self, now: Instant, queued: usize) -> bool {
+        let since = *self.since.get_or_insert(now);
+        if queued > 0 {
+            self.clear = None;
+        } else {
+            self.clear.get_or_insert(now);
+        }
+        self.clear
+            .is_some_and(|clear| now.saturating_duration_since(clear) >= CLEAR)
+            || now.saturating_duration_since(since) >= WARM_LIMIT
+    }
 }
 
 /// The renderer and the level it draws.
 pub struct Level {
     ctx: gfx::GfxContext,
     shared: Arc<Shared>,
+    kept: Arc<Kept>,
     picture: LevelPicture,
+    /// The open last followed, and the one its level began with
+    /// (`Wanted::base`).
     serial: u64,
-    reading: Option<mpsc::Receiver<Result<Loaded, String>>>,
-    loaded: Option<Loaded>,
-    /// The placements [`NativeObjects::place`] was last given.
-    placed: Option<Arc<Vec<Marker>>>,
+    base: u64,
+    name: String,
+    /// The level is on show already: only the whole of the new read takes
+    /// its place.
+    again: bool,
+    reading: Option<Steps>,
+    /// The parts of the read so far.
+    coming: Loaded,
+    /// The whole of it, drawn out of sight.
+    next: Option<(Loaded, Warming)>,
+    /// What is on show.
+    loaded: Loaded,
+    /// The open `loaded` was read for.
+    shown: u64,
+    /// `loaded` has another world than the last frame.
+    fresh: bool,
     drawn: u64,
     /// The newest picture's texture, drawn over by the next of its size.
     target: Option<(wgpu::Texture, (u32, u32))>,
 }
 
 impl Level {
+    /// The renderer is made here, so the first level does not wait for it.
     pub fn new(ctx: gfx::GfxContext, shared: Arc<Shared>) -> Self {
+        let started = Instant::now();
+        let mut picture = LevelPicture::default();
+        picture.prepare(&ctx, [DEFAULT_SIZE.0, DEFAULT_SIZE.1]);
+        eprintln!(
+            "level-view: the renderer: {} ms",
+            started.elapsed().as_millis()
+        );
         Self {
             ctx,
             shared,
-            picture: LevelPicture::default(),
+            kept: Arc::default(),
+            picture,
             serial: 0,
+            base: 0,
+            name: String::new(),
+            again: false,
             reading: None,
-            loaded: None,
-            placed: None,
+            coming: Loaded::default(),
+            next: None,
+            loaded: Loaded::default(),
+            shown: 0,
+            fresh: false,
             drawn: 0,
             target: None,
         }
     }
 
     /// Follows `wanted` to its level: the last one is let go before the
-    /// new one is read. Returns true when a level became ready to draw.
+    /// new one is read, and the same one read again is drawn until then.
+    /// Returns true when there is something new to draw.
     pub fn follow(&mut self, wanted: &Wanted) -> bool {
         if wanted.serial != self.serial {
             self.serial = wanted.serial;
-            self.loaded = None;
-            self.picture.level_changed();
-            self.placed = None;
+            self.again = wanted.base == self.base;
+            if !self.again {
+                self.base = wanted.base;
+                self.loaded = Loaded::default();
+                self.picture.level_changed();
+            }
+            self.coming = Loaded::default();
+            self.next = None;
             self.reading = wanted.open.clone().map(|open| {
-                read(
+                self.name.clone_from(&open.name);
+                read::start(
                     self.ctx.clone(),
                     Arc::clone(&self.shared),
+                    Arc::clone(&self.kept),
                     wanted.serial,
                     open,
                 )
             });
         }
-        let answer = match self.reading.as_ref().map(mpsc::Receiver::try_recv) {
-            None | Some(Err(mpsc::TryRecvError::Empty)) => return false,
-            Some(Ok(answer)) => answer,
-            Some(Err(mpsc::TryRecvError::Disconnected)) => Err("the reader stopped".into()),
-        };
-        self.reading = None;
-        match answer {
-            Ok(loaded) => {
-                let gaps = loaded
-                    .gaps
-                    .iter()
-                    .cloned()
-                    .chain(GAPS.iter().map(|g| (*g).to_owned()))
-                    .collect();
-                self.shared.say(self.serial, |s| {
-                    s.state = State::Ready;
-                    s.stage = None;
-                    s.gaps = gaps;
-                });
-                self.loaded = Some(loaded);
-                true
-            }
-            Err(why) => {
-                eprintln!("level-view: {why}");
-                self.shared.say(self.serial, |s| {
-                    s.state = State::Failed;
-                    s.stage = None;
-                    s.why = Some(why);
-                });
-                false
+        let mut new = false;
+        while let Some(reading) = &self.reading {
+            match reading.try_recv() {
+                Ok(Ok(step)) => new |= self.take(step),
+                Ok(Err(why)) => self.failed(why),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.failed(format!("{}: the reader stopped", self.name));
+                }
             }
         }
+        new
     }
 
-    pub fn is_ready(&self) -> bool {
-        self.loaded.is_some()
+    /// Takes in a part of the level. Returns true when it is on show.
+    fn take(&mut self, step: Step) -> bool {
+        match step {
+            Step::Facts(facts) => self.coming.facts = Some(facts),
+            Step::Objects(objects) => self.coming.objects = Some(objects),
+            Step::Sketch(worlds) => self.coming.put(worlds, false),
+            Step::World { worlds, gaps } => {
+                self.coming.put(worlds, true);
+                self.coming.gaps = gaps;
+                // Nothing follows it.
+                self.reading = None;
+                let whole = std::mem::take(&mut self.coming);
+                self.next = Some((whole, Warming::default()));
+                return false;
+            }
+        }
+        if self.again {
+            return false;
+        }
+        self.show(self.coming.clone());
+        true
     }
 
+    fn show(&mut self, loaded: Loaded) {
+        let same = |a: &Option<Arc<Facts>>, b: &Option<Arc<Facts>>| match (a, b) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same(&self.loaded.facts, &loaded.facts) {
+            // The collision drawn is the last facts'.
+            self.picture.level_changed();
+        }
+        self.fresh |= match (&self.loaded.worlds, &loaded.worlds) {
+            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+            (_, new) => new.is_some(),
+        };
+        self.loaded = loaded;
+        self.shown = self.serial;
+        if self.loaded.worlds.is_none() {
+            return;
+        }
+        let gaps = self
+            .loaded
+            .gaps
+            .iter()
+            .chain(self.loaded.facts.iter().flat_map(|facts| &facts.gaps))
+            .cloned()
+            .chain(GAPS.iter().map(|g| (*g).to_owned()))
+            .collect();
+        self.shared.say(self.serial, |s| {
+            s.state = State::Ready;
+            s.gaps = gaps;
+        });
+    }
+
+    /// The read stopped. What it showed so far stays, with the reason among
+    /// its gaps, and so does the level it was to take the place of.
+    fn failed(&mut self, why: String) {
+        eprintln!("level-view: {why}");
+        self.reading = None;
+        let ready = self.loaded.worlds.is_some();
+        let sketch = ready && self.shown == self.serial;
+        self.shared.say(self.serial, |s| {
+            s.reading = false;
+            s.stage = None;
+            s.state = if ready { State::Ready } else { State::Failed };
+            if sketch {
+                s.gaps.push(format!("the level's own materials: {why}"));
+            } else {
+                s.why = Some(why);
+            }
+        });
+    }
+
+    /// Draws the whole level out of sight, and puts it on show once its
+    /// programs are compiled: the picture before it stays until then, so no
+    /// frame has holes. Returns true when it went on show.
+    pub fn warm(&mut self, wanted: &Wanted) -> bool {
+        let Some((loaded, warming)) = &mut self.next else {
+            return false;
+        };
+        let started = Instant::now();
+        let first = warming.since.is_none();
+        loaded.paint(&self.ctx.queue, &wanted.images);
+        let drawn = loaded.draw(&self.ctx, &mut self.picture, wanted).is_some();
+        let queued = if drawn && wanted.look.view.draws_world() {
+            gfx::compile::Compiler::global().queued()
+        } else {
+            0
+        };
+        let ready = warming.drew(Instant::now(), queued);
+        if first {
+            let what = "the whole level's first frame, out of sight";
+            read::log(&self.shared, &self.name, what, started);
+        }
+        if !ready {
+            return false;
+        }
+        let since = warming.since.unwrap_or(started);
+        read::log(&self.shared, &self.name, "its programs", since);
+        if let Some((loaded, _)) = self.next.take() {
+            self.show(loaded);
+        }
+        self.shared.say(self.serial, |s| {
+            s.reading = false;
+            s.stage = None;
+        });
+        true
+    }
+
+    /// Whether the whole level is being drawn out of sight.
+    pub fn is_warming(&self) -> bool {
+        self.next.is_some()
+    }
+
+    /// Draws each new image into the level on show.
+    pub fn paint(&mut self, wanted: &Wanted) {
+        self.loaded.paint(&self.ctx.queue, &wanted.images);
+        self.tell();
+    }
+
+    /// Tells the client which images and objects the whole level lacks, when
+    /// that changed. A sketch lacks them only for now.
+    fn tell(&mut self) {
+        if !self.loaded.whole || self.loaded.told {
+            return;
+        }
+        self.loaded.told = true;
+        let (undrawn, unread) = (self.loaded.undrawn(), self.loaded.unread.clone());
+        self.shared.say(self.serial, |s| {
+            s.undrawn = undrawn;
+            s.unread = unread;
+        });
+    }
+
+    /// Whether there is a picture to draw for `wanted`.
+    pub fn is_ready(&self, wanted: &Wanted) -> bool {
+        self.loaded.worlds.is_some() && (wanted.pose.is_some() || self.loaded.facts.is_some())
+    }
+
+    /// The open the picture is of, once there is one.
+    pub fn shown(&self) -> Option<u64> {
+        self.loaded.worlds.is_some().then_some(self.shown)
+    }
+
+    /// More of the level is on its way to the picture.
     pub fn is_reading(&self) -> bool {
-        self.reading.is_some()
+        self.reading.is_some() || self.is_warming()
     }
 
     /// Draws the level as `wanted` has it.
     pub fn draw(&mut self, wanted: &Wanted) -> Option<Frame> {
-        let loaded = self.loaded.as_ref()?;
-        let look = LevelLook {
-            tag_sun: wanted.look.tag_sun.or(loaded.sun),
-            ..wanted.look.clone()
-        };
-        let size = Viewport::target_size([wanted.size.0, wanted.size.1]);
-
-        let placements = wanted.placements.as_ref().unwrap_or(&loaded.markers);
-        if self
-            .placed
-            .as_ref()
-            .is_none_or(|p| !Arc::ptr_eq(p, placements))
-        {
-            if let Some(objects) = lock(&loaded.objects).as_mut() {
-                objects.place(&loaded.models, placements.iter(), &[]);
-            }
-            self.placed = Some(Arc::clone(placements));
-        }
-        let camera = match wanted.pose {
-            Some(pose) => pose_camera(&pose, (size[0], size[1])),
-            None => level_picture::camera(&loaded.camera, size),
-        };
-        let level = level_picture::Level {
-            worlds: &loaded.worlds,
-            objects: Some(&loaded.objects),
-            collision: Some(&loaded.collision),
-            fog: loaded.fog,
-            camera,
-            scene: Vec::new(),
-        };
-        let hosted = self.picture.draw(&self.ctx, level, &look, size).frame;
+        let started = Instant::now();
+        let (hosted, camera) = self.loaded.draw(&self.ctx, &mut self.picture, wanted)?;
+        self.tell();
         let texture = self.keep(&hosted.colour, hosted.size);
+        if std::mem::take(&mut self.fresh) {
+            let what = if self.loaded.whole {
+                "the whole level's first frame on show"
+            } else {
+                "a sketch's first frame"
+            };
+            read::log(&self.shared, &self.name, what, started);
+        }
         self.drawn += 1;
         Some(Frame {
             seq: self.drawn,
-            serial: self.serial,
+            serial: self.shown,
             texture,
             size: hosted.size,
             camera: PictureCamera {
@@ -248,7 +536,7 @@ pub fn pose_camera(pose: &Pose, size: (u32, u32)) -> frame_types::RenderCamera {
     let (sy, cy) = pose.yaw.sin_cos();
     let (sp, cp) = pose.pitch.sin_cos();
     let half = (pose.fov.to_radians() * 0.5).tan() * 0.75 / canvas_fit::Lens::for_window(size).y;
-    let forward = [cy * cp, sy * cp, sp];
+    let forward = pose.forward();
     let up = [-cy * sp, -sy * sp, cp];
     frame_types::RenderCamera {
         near: NEAR,
@@ -257,209 +545,80 @@ pub fn pose_camera(pose: &Pose, size: (u32, u32)) -> frame_types::RenderCamera {
     }
 }
 
-
-/// Reads and uploads open `serial` on a thread of its own. A newer open
-/// stops it at its next stage.
-fn read(
-    ctx: gfx::GfxContext,
-    shared: Arc<Shared>,
-    serial: u64,
-    open: OpenParams,
-) -> mpsc::Receiver<Result<Loaded, String>> {
-    let (tx, rx) = mpsc::channel();
-    let started = std::thread::Builder::new()
-        .name("level-view read".into())
-        .spawn({
-            let tx = tx.clone();
-            move || {
-                let name = open.name.clone();
-                let loaded =
-                    load(&ctx, &shared, serial, open).map_err(|why| format!("{name}: {why}"));
-                if shared.is_current(serial) {
-                    let _ = tx.send(loaded);
-                    shared.poke();
-                }
-            }
-        });
-    if let Err(e) = started {
-        let _ = tx.send(Err(format!("starting the reader: {e}")));
-    }
-    rx
-}
-
-fn load(
-    ctx: &gfx::GfxContext,
-    shared: &Shared,
-    serial: u64,
-    open: OpenParams,
-) -> Result<Loaded, String> {
-    let mut session = Session::new();
-    let mut gaps = Vec::new();
-    match executable(&open) {
-        Ok(bytes) => {
-            let xbe = xbe::Xbe::parse(&bytes).map_err(|e| e.to_string())?;
-            // Each table is one part of the picture: the rest draws without
-            // it, and the gap is named.
-            if let Err(why) = native_view::install_wave_tables(&xbe) {
-                gaps.push(format!("wave tables: {why}"));
-            }
-            match native_view::ScenePalette::read(&xbe) {
-                Ok(palette) => session.scene_palette = Some(palette),
-                Err(why) => gaps.push(format!("scene palette: {why}")),
-            }
-            session.stream_formats = native_view::stream_formats(&xbe);
-            session.sky_constants = native_view::sky_constants(&xbe);
-            session.object_defaults = native_view::object_defaults(&xbe);
-        }
-        Err(why) => gaps.push(format!("the executable's tables: {why}")),
-    }
-    session.build_scenes = true;
-    session.bake_roots = open.bakes.as_ref().map(|b| BakeRoots {
-        checkout: b.checkout.clone(),
-        data: b.data.clone(),
-    });
-
-    let source = source(&open)?;
-    let map = read_map(
-        source,
-        &open.name,
-        "level-view",
-        &session.read_options(),
-        &mut |stage: ReadStage| {
-            shared.say(serial, |s| s.stage = Some(stage.label().to_owned()));
-            shared.is_current(serial)
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    session.install(map);
-
-    shared.say(serial, |s| {
-        s.stage = Some("the world's textures and light".into())
-    });
-    let loads = session
-        .native_world()
-        .cloned()
-        .ok_or("the map has no native world")?;
-    gaps.extend(
-        session
-            .native_errors()
-            .iter()
-            .map(|(bsp, why)| format!("BSP {bsp}: {why}")),
-    );
-    if loads.is_empty() {
-        return Err(if gaps.is_empty() {
-            "the map has no structure to draw".into()
-        } else {
-            gaps.join("; ")
-        });
-    }
-    let models = session
-        .native_models()
-        .cloned()
-        .ok_or("the map has no object models")?;
-    if !shared.is_current(serial) {
-        return Err("a newer level took its place".into());
-    }
-    shared.say(serial, |s| s.stage = Some("the upload".into()));
-    let worlds: Vec<NativeWorld> = loads
-        .iter()
-        .map(|load| NativeWorld::new(&ctx.device, &ctx.queue, load, View::Game))
-        .collect();
-    gaps.extend(
-        worlds
-            .iter()
-            .filter_map(NativeWorld::gap)
-            .map(|gap| format!("world: {gap}")),
-    );
-    let objects = NativeObjects::new(&ctx.device, &ctx.queue, &models);
-    let collision = session.collision().cloned().unwrap_or_default();
-    if collision.surfaces.is_empty() {
-        gaps.push(NO_COLLISION_GAP.to_owned());
-    }
-    let atmosphere = session.scene().map(|s| &s.atmosphere);
-    Ok(Loaded {
-        worlds: Arc::new(Mutex::new(worlds)),
-        objects: Arc::new(Mutex::new(Some(objects))),
-        models,
-        markers: Arc::new(session.markers().to_vec()),
-        camera: *session.camera(),
-        fog: atmosphere
-            .map_or(AtmosphereUniforms::NONE, AtmosphereUniforms::of)
-            .view_fog,
-        sun: atmosphere.and_then(|a| a.sun).map(|sun| sun.direction),
-        collision,
-        gaps,
-    })
-}
-
-/// Where the level's bytes are read. A store image is taken only when it is
-/// the one the client named.
-fn source(open: &OpenParams) -> Result<MapSource, String> {
-    let source = MapSource::region(&open.map, open.region).with_shared(open.shared.clone());
-    let Some(store) = &open.store else {
-        return Ok(source);
-    };
-    let file = tags::repo::StoreFile::open(&store.root, &store.map).map_err(|e| e.to_string())?;
-    if file.file_hash() != store.hash {
-        return Err(format!(
-            "the store's {} is not the image that is open in Studio",
-            store.map
-        ));
-    }
-    Ok(source.with_store(file))
-}
-
-/// The `default.xbe` of the first disc that has one.
-fn executable(open: &OpenParams) -> Result<Vec<u8>, String> {
-    let mut whys = Vec::new();
-    for disc in &open.discs {
-        match executable_of(disc) {
-            Ok(bytes) => return Ok(bytes),
-            Err(why) => whys.push(why),
-        }
-    }
-    Err(if whys.is_empty() {
-        "no disc was given".into()
-    } else {
-        whys.join("; ")
-    })
-}
-
-/// The `default.xbe` of `disc`: the file itself, an extracted disc's folder
-/// or its `maps`, or a disc image.
-fn executable_of(disc: &Path) -> Result<Vec<u8>, String> {
-    let is_xbe = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xbe"));
-    let within = |dir: &Path| {
-        std::fs::read_dir(dir)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .find(|p| {
-                p.is_file()
-                    && p.file_name()
-                        .is_some_and(|n| n.eq_ignore_ascii_case("default.xbe"))
-            })
-    };
-    let found = if disc.is_file() && is_xbe(disc) {
-        Some(disc.to_owned())
-    } else if disc.is_dir() {
-        within(disc).or_else(|| disc.parent().and_then(within))
-    } else {
-        None
-    };
-    match found {
-        Some(p) => std::fs::read(&p).map_err(|e| format!("reading {}: {e}", p.display())),
-        None if disc.is_dir() => Err(format!("no default.xbe in {}", disc.display())),
-        None => editor_core::MapSource::open(disc)
-            .and_then(|s| s.executable())
-            .map(|(_, bytes)| bytes)
-            .map_err(|e| format!("{e:#}")),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scenario_edit::MapSource;
+    use scenario_edit::native_view::sketch::Readers;
+    use scenario_edit::native_view::{Lighting, NativeWorld};
+
+    /// The first picture waits for no texture, program or trace: here the
+    /// reader never gets past the sketch.
+    #[test]
+    fn a_sketch_is_drawn_while_the_rest_is_still_read() {
+        let ctx = match gfx::GfxContext::headless() {
+            Ok(ctx) => ctx,
+            Err(why) => return eprintln!("SKIPPED (no GPU adapter, not a pass): {why:?}"),
+        };
+        let map = std::env::temp_dir().join(format!("level-view-sketch-{}", std::process::id()));
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_textured_bsp()).unwrap();
+        let shared = Arc::new(Shared::default());
+        shared
+            .open(crate::wire::OpenParams {
+                name: "fixture".into(),
+                map: map.clone(),
+                region: None,
+                store: None,
+                shared: None,
+                discs: Vec::new(),
+                bakes: None,
+                custom: false,
+                keep: false,
+            })
+            .unwrap();
+        shared.resize((64, 64));
+        let half = scenario_edit::fixture::TEX_FLOOR / 2.0;
+        shared
+            .view(&agent_proto_render::ViewParams {
+                eye: Some([half, -2.0, 3.5]),
+                yaw: Some(std::f32::consts::FRAC_PI_2),
+                pitch: Some(-0.75),
+                fov: Some(70.0),
+                reset: false,
+            })
+            .unwrap();
+        let wanted = shared.wait(0, None).wanted;
+
+        let mut level = Level::new(ctx.clone(), Arc::clone(&shared));
+        let (steps, reading) = mpsc::channel();
+        (level.serial, level.base, level.reading) = (1, 1, Some(reading));
+        assert!(!level.follow(&wanted));
+        assert!(level.draw(&wanted).is_none(), "there is nothing yet");
+
+        let readers = Readers::open(&MapSource::file(&map), 1, || {}).unwrap();
+        let load = readers.shapes().0[0].sketch(&HashMap::new());
+        let world = NativeWorld::new(&ctx.device, &ctx.queue, &load, Lighting::Game);
+        let worlds = Arc::new(std::sync::Mutex::new(vec![world]));
+        steps.send(Ok(Step::Sketch(worlds))).unwrap();
+        assert!(level.follow(&wanted));
+        let frame = level.draw(&wanted).expect("a picture");
+        let pixels = crate::picture::read_rgba(&ctx, &frame).unwrap();
+        let colours: std::collections::HashSet<_> =
+            pixels.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();
+        assert!(colours.len() > 1, "the floor shows over the sky");
+        assert!(level.is_reading());
+        let said = shared.status();
+        assert_eq!((said.state, said.reading), (State::Ready, true));
+
+        // What it showed stays when the reader gives up.
+        steps.send(Err("fixture: no materials".into())).unwrap();
+        level.follow(&wanted);
+        assert!(level.draw(&wanted).is_some() && !level.is_reading());
+        let said = shared.status();
+        assert_eq!((said.state, said.reading), (State::Ready, false));
+        assert!(said.gaps.last().unwrap().contains("no materials"));
+        std::fs::remove_file(&map).unwrap();
+    }
 
     fn pose(yaw: f32, pitch: f32, fov: f32) -> Pose {
         Pose {
@@ -468,6 +627,32 @@ mod tests {
             pitch,
             fov,
         }
+    }
+
+    /// The whole level goes on show once its programs are compiled, whatever
+    /// is still traced for Evolve, and after the limit with some missing.
+    #[test]
+    fn a_whole_level_waits_for_its_programs_only() {
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut w = Warming::default();
+        assert!(!w.drew(at(10), 4));
+        assert!(!w.drew(at(900), 1));
+        assert!(
+            !w.drew(at(950), 0),
+            "the last program may show a frame later"
+        );
+        assert!(!w.drew(at(1000), 2), "it asked for more");
+        assert!(!w.drew(at(1100), 0));
+        assert!(w.drew(at(1300), 0));
+
+        let mut slow = Warming::default();
+        assert!(
+            !slow.drew(at(5000), 9),
+            "the wait starts with its first frame"
+        );
+        assert!(!slow.drew(at(24_000), 9));
+        assert!(slow.drew(at(25_000), 9));
     }
 
     /// The camera's axes and lens are the game's for `render.view`
@@ -490,21 +675,5 @@ mod tests {
         assert_eq!(vertical((640, 480)), vertical((1920, 1080)));
         let (narrow, own) = (vertical((480, 480)), vertical((640, 480)));
         assert!(((narrow * 0.5).tan() - (own * 0.5).tan() * 4.0 / 3.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn a_folder_with_no_executable_says_so() {
-        let dir = std::env::temp_dir().join(format!("level-view-no-xbe-{}", std::process::id()));
-        let maps = dir.join("disc").join("maps");
-        std::fs::create_dir_all(&maps).unwrap();
-        assert!(executable_of(&maps).unwrap_err().contains("no default.xbe"));
-        std::fs::write(dir.join("disc").join("Default.xbe"), b"xbe").unwrap();
-        assert_eq!(
-            executable_of(&maps).unwrap(),
-            b"xbe",
-            "a maps folder reads the disc's above it"
-        );
-        assert_eq!(executable_of(&dir.join("disc")).unwrap(), b"xbe");
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

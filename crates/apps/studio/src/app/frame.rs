@@ -283,8 +283,8 @@ pub(crate) fn view_word(label: &str) -> String {
 }
 
 /// The groups a placement can be made of (the peek's **P place**).
-pub const PLACEABLE: [&str; 10] = [
-    "weap", "vehi", "bipd", "bloc", "eqip", "scen", "mach", "ctrl", "ssce", "lifi",
+pub const PLACEABLE: [&str; 11] = [
+    "weap", "vehi", "bipd", "bloc", "eqip", "scen", "mach", "ctrl", "ssce", "lifi", "crea",
 ];
 
 /// The name a chip shows: a tag's last path segment, a map's stem.
@@ -504,6 +504,13 @@ impl Chain {
             self.cursor = i.checked_sub(1);
         }
         Ok(())
+    }
+
+    /// Forget where the editor has been: only the link in front stays.
+    pub fn clear(&mut self) {
+        let current = self.current().cloned();
+        self.cursor = current.as_ref().map(|_| 0);
+        self.links = current.into_iter().collect();
     }
 
     /// Go to link `i` (a click on a chain link), keeping the others.

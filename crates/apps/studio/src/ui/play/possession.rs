@@ -56,7 +56,7 @@ pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
     let off = if busy {
         Some("Waiting for the game")
     } else if !playing {
-        Some("Resume Play first (P)")
+        Some("Resume Play first (F6)")
     } else {
         None
     };
@@ -99,7 +99,7 @@ pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
     } else if playing {
         "Live actors"
     } else {
-        "Resume Play to take control (P)"
+        "Resume Play to take control (F6)"
     });
     if let Some(snapshot) = &state.snapshot {
         let selected = crate::play::select::selected_object(app);

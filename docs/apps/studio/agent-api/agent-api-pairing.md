@@ -131,7 +131,7 @@ One game session per Studio instance, launched or connected locally or through a
   Use `game.mode {"mode":"edit"}` to freeze the level. Asking for both
   `here` and `free_camera` is invalid.
 - **Edit and Play.** `game.mode {mode: "edit"|"play", here?: bool}` is the
-  Play bar's Edit/Play button and `P`, over the same pause and resume path
+  Play bar's Edit/Play button and `F6`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.
   `play` resumes a frozen Spartan or the game's own session pause (which
   moves nothing), else stands him at the camera's position (Walk here, so
@@ -884,12 +884,18 @@ One game session per Studio instance, launched or connected locally or through a
   the pane with its centre cut to the pane's shape, never stretched);
   null until a frame is drawn
   ([game-view.md](../game-view.md#the-pictures-size)).
-- **Rebuild.** `game.rebuild {profile?, check?}` builds `h2` from the
+- **Rebuild.** `game.rebuild {target?, profile?, check?}` builds `h2` from the
   checkout and restarts the game Studio started on the same level, edits,
   camera and mode, once the build has worked. `game.rebuild.status` has the
   progress, the compile errors, the times and the pictures from before and
-  after; `game.rebuild.cancel` stops the build
+  after; `game.rebuild.cancel` stops the build. `target: "renderer"` builds
+  and restarts `level-view` alone and leaves the game as it is
   ([engine-loop.md](../engine-loop.md)).
+- **Compare.** `view.compare_renderers {}` compares the open level's picture
+  from the renderer alone with the paired game's, from the game's camera, and
+  `view.compare_renderers.status` has how many pixels differ, by how much, and
+  both pictures and their difference as PNGs
+  ([level-view.md](../level-view.md#the-same-picture-checked)).
 - **Lighting.** `view.lighting {}` returns `{mode, modes,
   debug_modes}`. `mode` is a view of the renderer, on whichever picture
   the World shows: `game`, `flat` (the base colour, unlit), `lightmap`

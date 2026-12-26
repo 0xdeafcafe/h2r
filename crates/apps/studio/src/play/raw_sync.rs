@@ -516,6 +516,10 @@ fn geometry_want(app: &App, want: &mut Want, live: bool) {
         tag_bytes(w, want);
     }
     for a in p.appended {
+        // Its resource table is one of the grown blocks above.
+        if a.reload {
+            continue;
+        }
         for w in &a.writes {
             tag_bytes(w, want);
         }

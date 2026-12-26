@@ -488,13 +488,13 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "drawer-library").is_none() && rect(&h, "drawer-map-tags").is_none());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
-    let footer: Vec<_> = h.controls.iter()
-        .filter(|d| d.window == "##drawer-row")
-        .map(|d| crate::ui::controls::visible(&d.label).to_owned())
+    let foot: Vec<_> = h.scene.items.iter()
+        .filter(|i| i.window == "##drawer-row")
+        .map(|i| crate::ui::controls::visible(&i.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Game sync", "Review"].iter().any(|tab| label.starts_with(tab))),
-        "the footer is the console, problems, jobs, pending edits and review: {footer:?}"
+        foot.iter().all(|label| ["Console", "Problems", "Jobs", "Game sync", "Review", "Chat"].iter().any(|tab| label.starts_with(tab))),
+        "the edge tabs are the drawers and the chat: {foot:?}"
     );
     app.frame.chain.restore(kept);
 
@@ -508,11 +508,11 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(h.scene.find("Import\u{2026}###changes-import").is_ok());
     assert!(h.scene.find("New package\u{2026}###changes-new").is_ok());
 
-    // Game types are global: the bar's Modes menu opens their workspace
+    // Game types are global: the Game menu opens their workspace
     // over whatever level is open (the menu also shows the floating
     // surfaces' padding, border and shadow), and no level tab edits them.
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    h.step(&mut app, &click("##studio-bar>###bar-menu-modes")).unwrap();
+    h.step(&mut app, &click("##menu-row>###menus-head-5")).unwrap();
     shot(&mut h, &mut app, &dir, "7a-game-types-menu");
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     assert!(crate::app::level_tab::LevelTab::parse("Game types").is_none());
@@ -675,7 +675,7 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     drop(turn);
 }
 
-/// The Scenarios row of the bar's Maps menu opens the grouped picker, keyed by
+/// The toolbar's Open a level opens the grouped picker, keyed by
 /// game and map name (both games have `beavercreek`). The bar's Package menu
 /// can still be opened between picker visits. Screenshots go in [`out_dir`].
 #[test]
@@ -721,7 +721,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert!(h.controls.iter().all(|d| !d.label.ends_with("###chain-here-menu")));
     assert!(h.controls.iter().any(|d| d.label.ends_with("###level-tab-Outliner")));
 
-    let opener = "##studio-bar>###bar-menu-maps";
+    let opener = "##studio-bar>##bar-maps";
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 
@@ -732,7 +732,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         rows.iter().map(|i| i.label.rsplit("###here-").next().unwrap().to_owned()).collect()
     };
     h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
-    h.step(&mut app, &Step::Click("###bar-maps".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Wait(2)).unwrap();
     shot(&mut h, &mut app, &dir, "10-levels-picker");
     // The picker starts on the open level's game: Halo 2's tab, each group
     // in turn (Halo 1's maps are on the Halo 1 tab).
@@ -789,14 +789,12 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         }
     }
 
-    // A click outside closes Package before the Maps picker can reopen.
+    // A click outside closes Package before the level picker can reopen.
     for _ in 0..3 {
         if !row_ids(&h).is_empty() {
             break;
         }
         h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
-        h.step(&mut app, &Step::Wait(2)).unwrap();
-        let _ = h.step(&mut app, &Step::Click("###bar-maps".into(), Button::Left));
         h.step(&mut app, &Step::Wait(2)).unwrap();
     }
     assert_eq!(row_ids(&h), want, "the bar opens the same picker again");

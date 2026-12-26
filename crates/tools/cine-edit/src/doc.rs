@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::Timeline;
 use crate::compile::Limit;
+use crate::timeline::Vec3;
+use crate::walk::Walk;
 
 /// The source's suffix.
 pub const SUFFIX: &str = ".cine.yaml";
@@ -153,8 +155,11 @@ pub struct Compiled {
     /// The cutscene flags the source needs: the document's, then those made
     /// for places it calls by name.
     pub flags: Vec<Flag>,
-    /// The cutscene titles the source needs.
+    /// The cutscene titles the source needs. One with no words is the map's
+    /// own.
     pub titles: Vec<Title>,
+    /// The subtitles the source shows, by the names it shows them by.
+    pub subtitles: Vec<Subtitle>,
     /// The calls that change the world, with the tick each runs at: things
     /// made, moved and told what to do, and every script call written by
     /// hand. Without any, it is a camera, fades, titles, sounds, effects and
@@ -166,8 +171,47 @@ pub struct Compiled {
     pub end_source: String,
     /// The sounds the build makes of the package's sound projects.
     pub sounds: Vec<Mixed>,
+    /// The animations the build makes of actors on their way along a path.
+    pub walks: Vec<Walk>,
+    /// The weapons the build places for actors to hold.
+    pub held: Vec<Held>,
     /// What of the timeline the game doesn't play, or plays another way.
     pub limits: Vec<Limit>,
+}
+
+/// A weapon the build places in the scenario, which the script makes and ties
+/// to an actor's hand.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    /// The scenario object it is.
+    pub object: String,
+    /// The path of its `weap`.
+    pub weapon: String,
+    /// The scenario object that holds it.
+    pub by: String,
+    pub position: Vec3,
+}
+
+impl Held {
+    /// The marker of most hands. An elite's model has its own by another
+    /// name, which the build puts in its place.
+    pub const HAND: &'static str = "right_hand";
+
+    /// The call that puts it in the hand at a marker.
+    pub fn attach(&self, hand: &str) -> String {
+        format!(
+            "(objects_attach {} \"{hand}\" {} \"\")",
+            self.by, self.object
+        )
+    }
+}
+
+/// What a line says, for whoever has subtitles on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subtitle {
+    /// The string `cinematic_subtitle` names.
+    pub name: String,
+    pub text: String,
 }
 
 /// A stretch of a sound project, as a clip plays it. The clip's trim, fades
@@ -560,7 +604,10 @@ impl Cinematic {
             shot_of,
             flags: self.flags.clone(),
             titles: self.titles.clone(),
+            subtitles: Vec::new(),
             sounds: Vec::new(),
+            walks: Vec::new(),
+            held: Vec::new(),
             limits: Vec::new(),
         }
     }

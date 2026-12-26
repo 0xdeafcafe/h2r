@@ -11,6 +11,7 @@ pub mod announcer;
 pub(crate) mod halo2_disc;
 pub mod anim;
 pub mod anim_graph;
+pub mod rig;
 pub mod pose;
 pub mod pose_brow;
 pub mod pose_catalog;
@@ -110,6 +111,8 @@ pub mod level_file;
 mod level_patches;
 pub mod light_inspect;
 pub mod lighting;
+pub mod light_probe;
+pub mod new_light;
 pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;
@@ -126,6 +129,7 @@ pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod path_tool;
+pub mod brush_tool;
 pub mod place_bring;
 pub mod place_tools;
 pub mod water;
@@ -156,6 +160,7 @@ pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
+pub mod effect_edit;
 pub mod fx;
 pub mod font_edit;
 /// Films and screenshots: the browser, the film player and the screenshot
@@ -163,6 +168,7 @@ pub mod font_edit;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
+pub mod shader_edit;
 pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
@@ -171,6 +177,7 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_record;
 pub mod tag_changes;
 pub mod tag_checkpoint;
 pub mod tag_shared;
@@ -245,6 +252,7 @@ pub mod map_tags;
 pub mod places;
 pub mod props;
 pub mod world;
+pub mod world_tool;
 mod world_show;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
@@ -412,7 +420,7 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Maps > Lightmaps: the World's Environment tool on its Bake
+    /// Level > Lightmaps: the World's Environment tool on its Bake
     /// section, each BSP's lightmap and the shading views
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
@@ -649,6 +657,8 @@ pub enum Action {
     /// The Strings page's **Save all**: every string draft, group by
     /// group (`App::save_strings`).
     SaveAllStrings,
+    /// Save every document with unsaved work, each to where it goes.
+    SaveAll,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -659,16 +669,16 @@ pub enum Action {
     /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
-    /// Maps > Forge: Forge mode on for the open level, with its variant
+    /// Level > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
     /// Forge mode off; the variant stays open as a document only while it has edits.
     LeaveForge,
-    /// Assets > Captures: the browser (docs/apps/studio/films.md).
+    /// Animate > Captures: the browser (docs/apps/studio/films.md).
     OpenFilms,
-    /// Assets > Captures: the browser showing the films with saved clips.
+    /// Animate > Captures: the browser showing the films with saved clips.
     OpenClips,
-    /// A ribbon or menu row with no command of its own
+    /// A menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
     /// A film in the player, its session started.
@@ -1004,6 +1014,8 @@ pub struct App {
     /// The bots' nav mesh and spots loading for the open map
     /// ([`bot_nav`]).
     bot_nav: bot_nav::BotNavLoad,
+    /// The BSP `lighting.at` asks the light bake's scene about.
+    light_probe: light_probe::LightProbe,
     /// The AI ground's build and what it made ([`ground`]).
     ground: ground::GroundBuild,
     /// The playlist editor.
@@ -1096,6 +1108,8 @@ pub struct App {
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
+    /// The tool in hand over the level (`app::world_tool`).
+    pub world: world_tool::WorldState,
     /// The package that keeps the open level ([`level_file`]).
     pub level_file: level_file::LevelFile,
     /// What the viewport's level shows: the Lighting menu's look, drawn
@@ -1136,6 +1150,12 @@ pub struct App {
     /// Unsaved string edits, kept across a switch of map, language or
     /// package (`app/string_drafts.rs`).
     pub string_drafts: string_drafts::StringDrafts,
+    /// The drag of a whole-tag edit (`app/tag_record.rs`).
+    pub(crate) tag_run: Option<tag_record::Run>,
+    /// Items of an effect, copied (`app/effect_edit.rs`).
+    pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// The shader graphs that are open (`app/shader_edit.rs`).
+    pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1390,6 +1410,7 @@ impl App {
             pending: None,
             data_root: None,
             bot_nav: Default::default(),
+            light_probe: Default::default(),
             ground: Default::default(),
             hoppers: HopperSession::new(),
             playlist_table: Default::default(),
@@ -1435,6 +1456,7 @@ impl App {
             palettes: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
+            world: Default::default(),
             level_file: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
@@ -1453,6 +1475,9 @@ impl App {
             films: films::Films::default(),
             map_text: map_text::MapText::default(),
             string_drafts: string_drafts::StringDrafts::default(),
+            tag_run: None,
+            effect_clip: None,
+            shader_graphs: shader_edit::ShaderGraphs::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),
@@ -2384,6 +2409,12 @@ impl App {
             }
             Action::SaveStrings => self.save_shown_strings(),
             Action::SaveAllStrings => self.save_strings(),
+            Action::SaveAll => {
+                let edits = self.pending_edits(pending_edits::Scope::Exit);
+                for (_, why) in self.save_pending(&edits) {
+                    self.error(why);
+                }
+            }
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);

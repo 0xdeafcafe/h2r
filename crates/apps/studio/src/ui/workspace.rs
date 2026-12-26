@@ -287,8 +287,10 @@ mod tests {
         assert!(app.doc_dirty(kit));
         let before = (app.scope(), app.front_doc());
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        let devices = "##studio-bar>###bar-devices";
+        let tools = "##menu-row>###menus-head-7";
+        let devices = "###menu-device-builds";
         assert!(h.scene.find("##document-tabs>###page-devices").is_err());
+        h.step(&mut app, &click(tools)).unwrap();
         h.step(&mut app, &click(devices)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
@@ -298,6 +300,7 @@ mod tests {
         assert!(app.doc_dirty(kit));
 
         // Twice is still one page.
+        h.step(&mut app, &click(tools)).unwrap();
         h.step(&mut app, &click(devices)).unwrap();
         let pages = app.strip_pages();
         assert_eq!(pages.iter().filter(|p| **p == Page::Link(LinkPage::Devices)).count(), 1);
@@ -339,7 +342,8 @@ mod tests {
         assert_eq!(app.strip_pages(), [Page::Link(LinkPage::Home)]);
         h.scene.find("##document-tabs>###page-home").expect("Home stays in the empty workspace");
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        h.step(&mut app, &click("##studio-bar>###bar-devices")).unwrap();
+        h.step(&mut app, &click("##menu-row>###menus-head-7")).unwrap();
+        h.step(&mut app, &click("###menu-device-builds")).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
         assert!(app.tabs().is_empty());

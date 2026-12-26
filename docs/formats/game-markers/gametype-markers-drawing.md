@@ -245,7 +245,7 @@ of a window ([agent API rules](../../../AGENTS.md)).
 | `forge.things` | game | each netgame flag reports `area` in the document spelling, or `null` |
 | `forge.propose` | game | accepts an op with `"edit":{"entry":{"area":{target, area}}}` and reports refusals by name |
 | `render.markers` | game | what the last capture drew: `{shown, hidden_by_budget, markers: [{thing, kind, team, anchor, lines, faded}]}`, `anchor` in world units, `kind` filtering the list ([agent-api.md](../../extensions/agent/agent-api.md), "`render.markers`"); the walls shown in play are rows of kind `wall` |
-| `rules.zones` (built) | game | each zone the host built: `{label, number, shape: "area" \| "corners" \| "default", area, at}`, so a test reads the hill a script scores |
+| `rules.zones` (built) | game | each zone the host built: `{label, number, shape: "area" \| "corners" \| "default" \| "volume", area, at}`, so a test reads the hill a script scores |
 
 `markers.render` is the content render of this page's shapes, as
 `model.render` is a model's
@@ -259,8 +259,8 @@ shape attaches its sheet.
 - A marker is never an object: it has no datum, no collision and no
   guest memory, and a film replays without it.
 - A marker draws nothing in a game but a wall a script shows.
-- An area is on a netgame flag only. A trigger volume is not a zone: the
-  host's census has no trigger volumes
+- An area is on a netgame flag only. A trigger volume with a name is a
+  zone by its own box and has no marker
   ([rules-world-api.md](../rules/rules-world-api.md), "Zones").
 - The retail engines read the corner flags and no area. A hill shaped
   as one flag with an area is a hill for a script; `koth.rules` is King

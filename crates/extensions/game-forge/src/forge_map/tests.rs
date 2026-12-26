@@ -261,6 +261,7 @@ fn a_palette_entry_must_be_a_visible_object_of_its_own_group() {
         (BlockKind::Controls, b"ctrl", "a control"),
         (BlockKind::LightFixtures, b"ligh", "a light"),
         (BlockKind::Decals, b"deca", "a decal"),
+        (BlockKind::Creatures, b"crea", "a creature"),
     ] {
         assert!(refusal(block, FourCC(*group), &def).contains(name));
     }

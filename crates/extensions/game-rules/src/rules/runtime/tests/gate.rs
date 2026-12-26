@@ -6,13 +6,15 @@
 
 use ::rules::ir::{LabelDef, LabelKind, label_flags};
 use forge_doc::BlockKind;
+use map::scenario_layout::flag_rules;
 
 use super::*;
 
 const SCNR: u32 = 0x1006_0000;
 const FLAGS_AT: u32 = SCNR + 0x400;
 
-/// [`guest`] with a scenario whose netgame flags are `flags` (type, team).
+/// [`guest`] with a scenario whose netgame flags are `flags` (type, team),
+/// each in play as retail's are.
 fn mapped(block: [u8; LEN], engine: i32, flags: &[(u16, u16)]) -> FakeGuest {
     let (mut m, _) = guest(block, engine);
     m.put_u32(points::SCENARIO.base, SCNR);
@@ -23,6 +25,7 @@ fn mapped(block: [u8; LEN], engine: i32, flags: &[(u16, u16)]) -> FakeGuest {
         let f = FLAGS_AT + i as u32 * engine::objectives::NETGAME_FLAG_STRIDE;
         m.put_u16(f + engine::objectives::FLAG_TYPE, kind)
             .put_u16(f + engine::objectives::FLAG_TEAM, team)
+            .put_u16(f + flag_rules::FLAGS, flag_rules::needed(kind, team))
             // Each flag its own identifier: territories count per identifier.
             .put_u16(f + engine::objectives::FLAG_IDENTIFIER, i as u16);
     }
@@ -54,6 +57,24 @@ fn serving(store: &Local, ir: &Ir) -> (Arc<Shared>, [u8; LEN]) {
 }
 
 const TERRITORY: u16 = engine::objectives::kind::TERRITORY;
+
+#[test]
+fn a_flag_stand_no_setting_uses_is_not_there_for_the_check() {
+    let store = Local::default();
+    let ir = needing("ctf_flag_spawn");
+    let (s, record) = serving(&store, &ir);
+    let mut m = mapped(record, SLAYER, &[(0, 0), (TERRITORY, 1)]);
+    m.put_u16(FLAGS_AT + flag_rules::FLAGS, 0);
+    // The flags after it keep their index.
+    let things = census::things(&m).unwrap();
+    assert_eq!(things.len(), 1);
+    assert_eq!((things[0].index, things[0].label.text.as_str()), (1, "territory"));
+    let line = s.lock().start(&m, false);
+    assert!(line.contains("the map has no zone labelled \"ctf_flag_spawn\""), "{line}");
+    // In play with any one of the settings its kind is for, it is there.
+    m.put_u16(FLAGS_AT + flag_rules::FLAGS, flag_rules::ONE);
+    assert_eq!(census::things(&m).unwrap().len(), 2);
+}
 
 #[test]
 fn a_map_that_lacks_a_label_blocks_the_game_and_ends_it_in_its_first_tick() {
@@ -276,7 +297,7 @@ fn objects_in_motion_are_hostable() {
         assert!(e.status.hostable(), "{name}");
         assert!(READS.contains(&e.id), "{name}");
     }
-    for name in ["teleport", "move_to", "stop", "set_open", "push"] {
+    for name in ["teleport", "move_to", "stop", "set_open", "set_locked", "set_position", "push"] {
         let e = caps::entry_named(name).unwrap();
         assert!(e.status.hostable(), "{name}");
         assert!(ACTIONS.contains(&e.id), "{name}");

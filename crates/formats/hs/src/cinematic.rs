@@ -690,8 +690,9 @@ pub mod level {
     /// Camera points: flags and type `+0`, name (32 bytes) `+4`, position
     /// `+0x28`, orientation (yaw, pitch, roll) `+0x34`.
     pub const CAMERA_POINTS: (usize, usize) = (0x1e8, 0x40);
-    /// Cutscene titles: name string ID `+0`, fade in, up and fade out
-    /// seconds `+0x18`.
+    /// Cutscene titles: name string ID `+0`; from `+0x18`, seconds: the fade
+    /// in, how long after its start the title begins to go, and the fade out
+    /// (`0x13c8ec`..`0x13c924` draws it by these, `0x13c744` ends it).
     pub const TITLES: (usize, usize) = (0x1f0, 0x24);
     /// A sanity bound on a block's count, not the engine's.
     pub const MAX: usize = 0x1000;
@@ -777,7 +778,8 @@ pub mod level {
     pub struct Title {
         /// The name's string ID.
         pub name_id: u32,
-        /// Fade in, up and fade out, seconds.
+        /// The fade in, the time from the start to the fade out, and the fade
+        /// out, seconds. The second takes in the first.
         pub seconds: [f32; 3],
     }
 
@@ -791,8 +793,7 @@ pub mod level {
 
         /// How long the title is on screen, in ticks.
         pub fn ticks(&self) -> u32 {
-            let s: f32 = self
-                .seconds
+            let s: f32 = self.seconds[1..]
                 .iter()
                 .copied()
                 .filter(|v| v.is_finite() && *v > 0.0)
@@ -872,7 +873,7 @@ mod tests {
         };
         let read = Title::parse(&level::title_element(&t)).unwrap();
         assert_eq!(read, t);
-        assert_eq!(read.ticks(), 90);
+        assert_eq!(read.ticks(), 75, "the fade in is part of the 2 seconds");
     }
 
     const INTRO: &str = "(script static void intro\n  (begin\n    (cinematic_start)\n    \

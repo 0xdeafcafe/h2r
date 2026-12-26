@@ -147,7 +147,7 @@ the `use` line, its message starting `file:line:column:`.
 
 **Types.** `int` (32-bit, saturating), `fixed` (16.16, for seconds and
 distances), `bool`, `player`, `team`, `object`, `zone` (an object with a
-volume: a Forge trigger volume, or a netgame flag with its capture
+volume: a trigger volume of the map, or a netgame flag with its capture
 volume), `squad`, `tag` (a tag path), `weapon` (a tag path that must be a
 weapon's), `time` (a duration in ticks: `5s`, `300t`, `1.5s`), `timer`
 (a global variable that counts ticks down, then fires `on timer`; it

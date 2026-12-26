@@ -143,6 +143,10 @@ impl Server {
                 plain(json!({}))
             }
             method::PLACE => plain(json!({"placements": self.shared.place(read(params)?)?})),
+            method::IMAGE => {
+                self.shared.image(&read(params)?)?;
+                plain(json!({}))
+            }
             agent_proto_render::method::RENDER_VIEW
             | agent_proto_render::method::RENDER_VIEW_LIVE => {
                 let params: ViewParams = read(params)?;
@@ -220,6 +224,8 @@ impl Server {
     fn session(&self) -> agent_proto::Status {
         let status = self.shared.status();
         let opening = status.state == State::Opening;
+        // Read again, the level is still on show.
+        let shown = status.state == State::Ready || status.shown.is_some();
         agent_proto::Status {
             at: At {
                 tick: None,
@@ -230,7 +236,7 @@ impl Server {
                 map: status.name,
                 mode: None,
                 bsp: None,
-                phase: if status.state == State::Ready {
+                phase: if shown {
                     Phase::Gameplay
                 } else {
                     Phase::Loading

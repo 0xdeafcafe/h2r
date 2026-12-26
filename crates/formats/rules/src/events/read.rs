@@ -4,11 +4,13 @@
 //! event again from what it read and holds that to the source token by
 //! token, so a change it did not understand is a finding and never a loss.
 
+use std::collections::BTreeMap;
+
 use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, WAIT, WHO, Words, otherwise};
-use super::write::{Line, action, braces, render};
+use super::write::{Base, Line, action, braces, render};
 use super::{
     Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, Part, Placing, Problem, Repeat,
-    Ticks, Trigger, Who,
+    Thing, Ticks, Trigger, Who,
 };
 use crate::ide::scan::{K, scan, words};
 use crate::lang::lex::{self, Tok};
@@ -17,8 +19,6 @@ use crate::ty::fixed;
 /// The first and last lines of the block.
 pub(super) const BLOCK_START: &str = "// ---- events ----";
 pub(super) const BLOCK_END: &str = "// ---- end of events ----";
-/// An action the language cannot do yet, kept as a comment.
-pub(super) const NOT_YET: &str = "// not yet:";
 /// Round the lines of a script action that would read as something else.
 pub(super) const SCRIPT: &str = "// script";
 pub(super) const SCRIPT_END: &str = "// script end";
@@ -31,6 +31,9 @@ pub struct Script {
     /// The script without its events block, which [`super::write`] takes.
     pub base: String,
     pub list: EventList,
+    /// What each name of the list was when the block was written, for
+    /// [`super::Known`].
+    pub things: BTreeMap<String, Thing>,
 }
 
 /// The lines of the block, without its first and last.
@@ -87,7 +90,7 @@ fn at_line(event: Option<(usize, &str)>, part: Part, problem: Problem) -> Findin
 pub fn read(source: &str) -> Result<Script, Vec<Finding>> {
     let (base, block) = split(source);
     let Some(block) = block else {
-        return Ok(Script { base, list: EventList::default() });
+        return Ok(Script { base, list: EventList::default(), things: BTreeMap::new() });
     };
     if !block.ended {
         return Err(vec![at_line(None, Part::Event, Problem::NoEnd)]);
@@ -159,7 +162,25 @@ pub fn read(source: &str) -> Result<Script, Vec<Finding>> {
         }
         findings.extend(dropped(&base, &list, &names, &declared));
     }
-    if findings.is_empty() { Ok(Script { base, list }) } else { Err(findings) }
+    if !findings.is_empty() {
+        return Err(findings);
+    }
+    let things = things(&base, names.things);
+    Ok(Script { base, list, things })
+}
+
+/// Each name with the label the source has for it. One whose label the
+/// script round the block declares has only its word in the block.
+fn things(base: &str, named: Vec<Named>) -> BTreeMap<String, Thing> {
+    let own = Base::of(base).labels;
+    let of_word = |word: &str| own.iter().find(|(_, w, _)| w == word).map(|(text, ..)| text.clone());
+    named
+        .into_iter()
+        .map(|t| {
+            let label = if t.label.is_empty() { of_word(&t.word).unwrap_or_default() } else { t.label };
+            (t.name, Thing { kind: t.kind, label })
+        })
+        .collect()
 }
 
 /// Whether `line` declares the word an event remembers having happened by.
@@ -235,9 +256,11 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
         }
         for a in &e.actions {
             match a {
-                Action::Door { door: n, .. } | Action::Remove { what: n } | Action::PlaySound { at: Some(n), .. } => {
-                    thing(n);
-                }
+                Action::Door { door: n, .. }
+                | Action::GoTo { machine: n, .. }
+                | Action::Remove { what: n }
+                | Action::Damage { object: n, .. }
+                | Action::PlaySound { at: Some(n), .. } => thing(n),
                 Action::Move { object, to, .. } => {
                     thing(object);
                     thing(to);
@@ -247,6 +270,10 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
                         thing(&s.squad);
                         thing(&s.at);
                     }
+                }
+                Action::DropShip { squad } => {
+                    thing(&squad.squad);
+                    thing(&squad.at);
                 }
                 _ => {}
             }
@@ -311,16 +338,20 @@ fn declaration(text: &str, names: &mut Names) -> Result<Option<String>, bool> {
         return Ok(Some(set));
     }
     let Some(kind) = Kind::of_word(&kind) else { return Err(false) };
+    let mut label = String::new();
     let kind = match (kind, &code[..]) {
         // The slot is a `u8` in the list; the writer holds it to 15.
         (Kind::Squad(_), ["const", w, "=", slot]) if *w == word => Kind::Squad(slot.parse().map_err(|_| true)?),
         (Kind::Squad(_), _) => return Err(true),
         // A label of the script's own.
         (kind, []) => kind,
-        (kind, ["label", w, ":", ..]) if *w == word => kind,
+        (kind, ["label", w, ":", .., text]) if *w == word => {
+            label = text.trim_matches('"').to_owned();
+            kind
+        }
         _ => return Err(true),
     };
-    names.things.push(Named { name, word: word.clone(), kind });
+    names.things.push(Named { name, word: word.clone(), kind, label });
     Ok(Some(word))
 }
 
@@ -590,7 +621,6 @@ impl<'a> Reader<'a> {
 
     /// The next action: a line, or the lines of a statement of several.
     fn action(&mut self) -> Result<Action, u32> {
-        let from = self.line();
         let line = self.next()?;
         if line == SCRIPT {
             let mut held = Vec::new();
@@ -604,7 +634,7 @@ impl<'a> Reader<'a> {
         }
         let mut depth = braces(line).1;
         if depth <= 0 {
-            return read_action(line, self.names).ok_or(from);
+            return Ok(read_action(line, self.names));
         }
         let mut held = vec![line];
         while depth > 0 {
@@ -692,15 +722,12 @@ fn number(toks: &[&str]) -> Option<Decimal> {
 }
 
 /// The action a line of code is: a row of the list where one writes just
-/// this, else the line as a script. None is a "not yet" comment that says
-/// nothing the list knows.
-pub(super) fn read_action(line: &str, names: &Names) -> Option<Action> {
+/// this, else the line as a script.
+pub(super) fn read_action(line: &str, names: &Names) -> Action {
     let line = line.trim();
-    let row = row(line, names).filter(|a| same(line, &action(a, names)));
-    if row.is_none() && line.starts_with(NOT_YET) {
-        return None;
-    }
-    Some(row.unwrap_or_else(|| Action::Script { lines: line.into() }))
+    row(line, names)
+        .filter(|a| same(line, &action(a, names)))
+        .unwrap_or_else(|| Action::Script { lines: line.into() })
 }
 
 /// Whether two lines are the same code and the same comment.
@@ -712,22 +739,6 @@ fn same(a: &str, b: &str) -> bool {
 /// The row a line looks like. [`read_action`] holds it to the line.
 fn row(line: &str, names: &Names) -> Option<Action> {
     let thing = |word: &str| names.thing_at(word).map(|t| t.name.clone());
-    if let Some(rest) = line.strip_prefix(NOT_YET) {
-        return match tokens(rest)[..] {
-            ["drop_ship", squad, class, count, at] => {
-                let count = count.parse().ok()?;
-                let squad = Placing { squad: string(squad)?, class: string(class)?, count, at: string(at)? };
-                Some(Action::DropShip { squad })
-            }
-            ["title", text] => Some(Action::Title { text: string(text)? }),
-            ["checkpoint"] => Some(Action::Checkpoint),
-            ["damage", object, percent] => {
-                Some(Action::Damage { object: string(object)?, percent: percent.parse().ok()? })
-            }
-            ["cinematic", name] => Some(Action::Cinematic { name: string(name)? }),
-            _ => None,
-        };
-    }
     let door = |word: &str, to: Door| Some(Action::Door { door: thing(word)?, to });
     let say = |to: Audience, text: &str| Some(Action::Message { to, text: string(text)? });
     let toks = tokens(line);
@@ -735,15 +746,20 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         ["set_open", "(", d, ",", "true", ")"] => door(d, Door::Open),
         ["if", "not", _, "{", "set_open", "(", d, ",", "true", ")", "}"] => door(d, Door::Open),
         ["set_open", "(", d, ",", "false", ")"] => door(d, Door::Close),
-        ["set_open", "(", d, ",", "false", ")", ";", _, "=", "true"] => door(d, Door::Lock),
-        [w, "=", "false"] => door(w.strip_suffix(LOCKED)?, Door::Unlock),
+        ["set_open", "(", d, ",", "false", ")", ";", "set_locked", ..] => door(d, Door::Lock),
+        ["set_locked", "(", d, ",", "false", ")", ";", ..] => door(d, Door::Unlock),
+        ["set_position", "(", machine, ",", part, ")"] => {
+            Some(Action::GoTo { machine: thing(machine)?, percent: percent_of(part)? })
+        }
         ["move_to", "(", object, ",", to, ",", over, ")"] => {
             Some(Action::Move { object: thing(object)?, to: thing(to)?, over: ticks(over)? })
         }
         ["place_squad", ..] => {
-            let squads = toks.split(|t| *t == ";").map(|one| placed(one, names)).collect::<Option<Vec<_>>>()?;
+            let one = |toks: &[&str]| placed("place_squad", toks, names);
+            let squads = toks.split(|t| *t == ";").map(one).collect::<Option<Vec<_>>>()?;
             Some(Action::Spawn { squads })
         }
+        ["drop_squad", ..] => Some(Action::DropShip { squad: placed("drop_squad", &toks, names)? }),
         ["music", "(", track, ")"] => Some(Action::PlayMusic { track: string(track)? }),
         ["music_stop", "(", ")"] => Some(Action::StopMusic),
         ["sound_to_all", "(", sound, ")"] => Some(Action::PlaySound { sound: string(sound)?, at: None }),
@@ -763,6 +779,12 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         ["erase_squad", "(", "squad", "(", w, ")", ")"] | ["delete", "(", w, ")"] => {
             Some(Action::Remove { what: thing(w)? })
         }
+        ["title", "(", text, ")"] => Some(Action::Title { text: string(text)? }),
+        ["play_cinematic", "(", name, ")"] => Some(Action::Cinematic { name: string(name)? }),
+        ["set_checkpoint", "(", ")"] => Some(Action::Checkpoint),
+        ["damage", "(", object, ",", part, ")"] => {
+            Some(Action::Damage { object: thing(object)?, percent: percent_of(part)? })
+        }
         ["set_time_of_day", "(", ref clock @ .., ")"] => {
             let comma = clock.iter().position(|t| *t == ",")?;
             Some(Action::TimeOfDay { hour: number(&clock[..comma])?, pace: number(&clock[comma + 1..])? })
@@ -772,10 +794,22 @@ fn row(line: &str, names: &Names) -> Option<Action> {
     }
 }
 
-fn placed(toks: &[&str], names: &Names) -> Option<Placing> {
-    let ["place_squad", "(", "squad", "(", squad, ")", ",", class, ",", count, ",", at, ")"] = toks else {
+/// The nearest whole percent: a part between two stays a script, as the line
+/// it is written as is another.
+fn percent_of(part: &str) -> Option<u8> {
+    let raw = i64::from(number(&[part])?.0);
+    let one = i64::from(fixed::ONE);
+    u8::try_from((raw * 100 + one / 2) / one).ok()
+}
+
+/// The squad a `call` places, `place_squad` or `drop_squad`.
+fn placed(call: &str, toks: &[&str], names: &Names) -> Option<Placing> {
+    let [made, "(", "squad", "(", squad, ")", ",", class, ",", count, ",", at, ")"] = toks else {
         return None;
     };
+    if *made != call {
+        return None;
+    }
     Some(Placing {
         squad: names.thing_at(squad)?.name.clone(),
         class: string(class)?,

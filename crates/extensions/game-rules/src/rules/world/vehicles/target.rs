@@ -42,7 +42,7 @@ pub fn resolve(m: &dyn GuestMemory, table: Option<&Table>, operand: u32) -> Opti
         return is_vehicle(m, operand).then_some(operand);
     }
     let thing = table?.get(operand)?;
-    if thing.block != BlockKind::Vehicles {
+    if thing.block != Some(BlockKind::Vehicles) {
         return None;
     }
     let index = i16::try_from(thing.index).ok()?;
@@ -94,7 +94,7 @@ mod tests {
             number: None,
             class: Class::Object,
             designator: None,
-            block,
+            block: Some(block),
             index,
             area: None,
         };

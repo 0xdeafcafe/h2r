@@ -6,7 +6,7 @@ Switch: none. Every probe is armed by a call and costs nothing unarmed.
 
 | The owner asks | Answered by | Where in the frame |
 |---|---|---|
-| Can I pause, step, slow and scrub the game? | [Time](#time) | the global bar's transport actions, the Bench's strip |
+| Can I pause, step, slow and scrub the game? | [Time](#time) | the transport actions of the status bar's game menu, the Bench's strip |
 | Why is this pixel this colour? Why is this face lit? | [A pixel](#a-pixel) | a pick in the World, the **Why** lens |
 | Why is this seam in the geometry visible? | [A face](#a-face) | a pick in the World, the **Face** lens |
 | Why is this AI doing that? | [An AI](#an-ai) | a pick in the World, the **Mind** lens |
@@ -112,8 +112,8 @@ flowchart LR
 
 | Control | Where | Game method | State |
 |---|---|---|---|
-| Pause, resume | global bar, the transport actions | `host.pause {on}` | has; Studio's `game.control` |
-| **Step** (1 tick; the strip sets 1, 5, 30) | global bar; the strip | `host.step {ticks}` | has |
+| Pause, resume | the game menu's transport actions | `host.pause {on}` | has; Studio's `game.control` |
+| **Step** (1 tick; the strip sets 1, 5, 30) | the game menu; the strip | `host.step {ticks}` | has |
 | Speed `1x  1/2  1/4  1/10` | the strip, a segmented control | `cheat.set {name: "game_speed", value}` | has; Studio sends it only to its own game |
 | Hold on a condition: **Pause when…** (a script wakes, a contact starts, a timer ends) | the strip, a picker | `host.pause.when {on: [{kind, id}], once?}` → `{armed}`; the hold answers as `host.pause` does, with `why` | new |
 | The ring: scrub the last N seconds | the strip | `time.ring`, `time.seek` (below) | new |

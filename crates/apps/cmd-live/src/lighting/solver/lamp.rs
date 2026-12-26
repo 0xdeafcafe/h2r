@@ -14,7 +14,7 @@ use tags::effects::{
 };
 
 #[derive(Clone, Debug)]
-pub(super) struct PlacedLamp {
+pub(in crate::lighting) struct PlacedLamp {
     pub name: String,
     pub position: [f32; 3],
     /// Reach in world units: a sphere's radius, a frustum's cutoff. The
@@ -170,6 +170,41 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(
     Ok((placed, lamps, refused, notes))
 }
 
+/// The gels of the light tags the scenario's palette names, each read once
+/// ([`load_gel`]; `None` lights flat), with what is approximated in `notes`.
+pub(in crate::lighting) fn gels<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    notes: &mut Vec<String>,
+) -> Result<HashMap<TagId, Option<Arc<Gel>>>> {
+    let address = map.scenario().and_then(|s| s.location).context("missing scenario")?.address;
+    let palette = {
+        let mut ctx = Ctx::new(map);
+        let head = ctx.mem.read(address, 0xf8)?;
+        ctx.block(Rec(&head).block(0xf0), 0x28)?
+    };
+    let mut gels = HashMap::new();
+    for entry in &palette {
+        let light = Rec(entry).tag_ref(0);
+        if light.is_null() || light.group != FourCC(*b"ligh") {
+            continue;
+        }
+        let light: Light = match effects::read(map, light.id) {
+            Ok(light) => light,
+            Err(why) => {
+                notes.push(format!("light {:#010x} does not read ({why:#}); its gel is not known", light.id.0));
+                continue;
+            }
+        };
+        if light.bitmap.is_null() || gels.contains_key(&light.bitmap.id) {
+            continue;
+        }
+        let gel = load_gel(map, files, light.bitmap.id, notes)?;
+        gels.insert(light.bitmap.id, gel);
+    }
+    Ok(gels)
+}
+
 /// Whether frame 0 of a gel bitmap of `frames` images can be read, logging
 /// to `notes` by name what is approximated: an animated gel takes frame 0,
 /// a palette image (no palette offline) or a non-2D one lights flat.
@@ -238,8 +273,40 @@ fn load_gel<R: Read + Seek>(
     Ok(gel.map(Arc::new))
 }
 
-struct Placement {
-    definition: TagId,
+/// What a light definition says of the light's shape and its place in the
+/// bake: of a `ligh` tag as the map holds it ([`Definition::of`]), or as an
+/// editor has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Definition {
+    pub kind: LightKind,
+    /// `ligh +0xa4`: 0 drawn live only, 1 live and baked, 2 baked only.
+    pub lightmap: u16,
+    pub radius: f32,
+    pub near_width: f32,
+    pub height_stretch: f32,
+    /// Radians.
+    pub field_of_view: f32,
+    pub falloff: f32,
+    pub cutoff: f32,
+}
+
+impl Definition {
+    pub fn of(light: &Light) -> Self {
+        Self {
+            kind: light.kind,
+            lightmap: Rec(&light.raw).u16(0xa4),
+            radius: light.radius,
+            near_width: light.near_width,
+            height_stretch: light.height_stretch,
+            field_of_view: light.field_of_view,
+            falloff: light.falloff_distance,
+            cutoff: light.cutoff_distance,
+        }
+    }
+}
+
+pub(in crate::lighting) struct Placement {
+    pub definition: TagId,
     position: [f32; 3],
     scale: f32,
     custom_geometry: bool,
@@ -288,8 +355,15 @@ impl Placement {
             !reference.is_null() && reference.group == FourCC(*b"ligh"),
             "placed:{index} has no ligh reference in palette slot {slot}"
         );
+        Self::of_row(reference.id, row.0)
+    }
+
+    /// The placement a scenario light row holds, of light `definition`.
+    pub fn of_row(definition: TagId, row: &[u8]) -> Result<Self> {
+        ensure!(row.len() >= 0x6c, "a light placement of {} bytes", row.len());
+        let row = Rec(row);
         Ok(Self {
-            definition: reference.id,
+            definition,
             position: [row.f32(8), row.f32(12), row.f32(16)],
             scale: row.f32(0x20),
             custom_geometry: row.u16(0x3e) & 1 != 0,
@@ -309,30 +383,49 @@ impl Placement {
         let light: Light = effects::read(map, self.definition)
             .with_context(|| format!("{name}: reading the light definition"))?;
         let gel = (!light.bitmap.is_null()).then_some(light.bitmap.id);
-        Ok((self.lamp(name, &light)?, gel))
+        Ok((self.lamp(name, &Definition::of(&light))?, gel))
     }
 
-    fn lamp(&self, name: String, light: &Light) -> Result<PlacedLamp> {
-        // Flag bit 0 takes the shape type and fields from the placement
-        // (`0x000c19f0`); otherwise they are the definition's.
-        let kind = if self.custom_geometry { LightKind::from_raw(self.kind) } else { light.kind };
+    /// The placed light, when the bake takes it: a sphere or a frustum its
+    /// lightmap setting leaves in the lightmaps.
+    fn lamp(&self, name: String, light: &Definition) -> Result<PlacedLamp> {
+        self.modelled(&name, light)?;
+        match self.lightmap(light) {
+            0 => bail!("{name} is authored as dynamic-only and has no baked lamp to split"),
+            1 | 2 => {}
+            other => bail!("{name} has unknown lightmap setting {other}"),
+        }
+        self.shape(name, light)
+    }
+
+    /// The light's kind. Flag bit 0 takes the shape type and fields from the
+    /// placement (`0x000c19f0`); otherwise they are the definition's.
+    pub fn light_kind(&self, light: &Definition) -> LightKind {
+        if self.custom_geometry { LightKind::from_raw(self.kind) } else { light.kind }
+    }
+
+    /// Its lightmap setting, as [`Definition::lightmap`]: placement mode 0
+    /// inherits the definition's; modes 1..3 specify it directly.
+    pub fn lightmap(&self, light: &Definition) -> u16 {
+        match self.lightmap_mode {
+            0 => light.lightmap,
+            override_mode => override_mode - 1,
+        }
+    }
+
+    fn modelled(&self, name: &str, light: &Definition) -> Result<LightKind> {
+        let kind = self.light_kind(light);
         ensure!(
             matches!(kind, LightKind::Sphere | LightKind::Frustum),
             "{name} is a {} light; the bake models spheres and frustums",
             kind.name()
         );
-        // Gen2 Light +a4 is the definition's default lightmap setting.
-        // Placement mode 0 inherits it; modes 1..3 specify it directly.
-        let mode = match self.lightmap_mode {
-            0 => Rec(&light.raw).u16(0xa4),
-            override_mode => override_mode - 1,
-        };
-        match mode {
-            0 => bail!("{name} is authored as dynamic-only and has no baked lamp to split"),
-            1 | 2 => {}
-            other => bail!("{name} has unknown lightmap setting {other}"),
-        }
+        Ok(kind)
+    }
 
+    /// The light's place and reach, whether or not the bake takes it.
+    pub fn shape(&self, name: String, light: &Definition) -> Result<PlacedLamp> {
+        let kind = self.modelled(&name, light)?;
         ensure!(
             self.position.iter().all(|x| x.is_finite()),
             "{name} has a non-finite placement position"
@@ -351,8 +444,8 @@ impl Placement {
                     light.near_width,
                     light.height_stretch,
                     light.field_of_view,
-                    light.falloff_distance,
-                    light.cutoff_distance,
+                    light.falloff,
+                    light.cutoff,
                 ]
             };
             let cone = self
@@ -414,14 +507,14 @@ mod tests {
     use super::*;
     use tags::effects::{EffectTag, SliceMemory, light::LIGHT_SIZE};
 
-    fn light(radius: f32, mode: u16) -> Light {
+    fn light(radius: f32, mode: u16) -> Definition {
         let mut bytes = [0; LIGHT_SIZE];
         bytes[0x18..0x1c].copy_from_slice(&radius.to_le_bytes());
         bytes[0x7c..0x80].copy_from_slice(&u32::MAX.to_le_bytes()); // no gel
         bytes[0xa4..0xa6].copy_from_slice(&mode.to_le_bytes());
         let mut mem = SliceMemory::new(0x8000);
         let root = mem.push(&bytes);
-        Light::decode_at(&mut Ctx::new(&mut mem), root).unwrap()
+        Definition::of(&Light::decode_at(&mut Ctx::new(&mut mem), root).unwrap())
     }
 
     #[test]
@@ -562,14 +655,14 @@ mod tests {
 
     /// A frustum definition: 90 degrees (radians in the cache), full to
     /// depth 2 and out to depth 6.
-    fn spot_definition() -> Light {
+    fn spot_definition() -> Definition {
         let mut def = light(0.0, 3);
         def.kind = LightKind::Frustum;
         def.near_width = 0.0;
         def.height_stretch = 1.0;
         def.field_of_view = std::f32::consts::FRAC_PI_2;
-        def.falloff_distance = 2.0;
-        def.cutoff_distance = 6.0;
+        def.falloff = 2.0;
+        def.cutoff = 6.0;
         def
     }
 

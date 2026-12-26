@@ -257,6 +257,25 @@ pub enum MeshOp {
         #[serde(default)]
         pivot: Option<[f32; 3]>,
     },
+    /// Skin weights measured from bones along the surface
+    /// (`ops/weights.rs`). Weight ops keep the selection and move nothing.
+    BindWeights(crate::ops::Bind),
+    /// One weight brush stroke for one node.
+    PaintWeights(crate::ops::WeightStroke),
+    /// These weights, as `[node, weight]` pairs, for each vertex; they are
+    /// scaled to sum to one.
+    SetWeights {
+        weights: Vec<(u8, f32)>,
+        #[serde(default)]
+        on: crate::ops::WeightsOn,
+    },
+}
+
+impl MeshOp {
+    /// Whether the op writes skin weights itself.
+    pub fn writes_weights(&self) -> bool {
+        matches!(self, MeshOp::BindWeights(_) | MeshOp::PaintWeights(_) | MeshOp::SetWeights { .. })
+    }
 }
 
 fn identity() -> [[f32; 4]; 3] {
@@ -369,6 +388,9 @@ impl Mesh {
             MeshOp::Inset { thickness, depth, individual } => self.inset(*thickness, *depth, *individual)?,
             MeshOp::Bevel { width } => self.bevel(*width)?,
             MeshOp::Sculpt(stroke) => self.sculpt(stroke)?,
+            MeshOp::BindWeights(bind) => self.bind_weights(bind)?,
+            MeshOp::PaintWeights(stroke) => self.paint_weights(stroke)?,
+            MeshOp::SetWeights { weights, on } => self.set_weights(weights, on)?,
             MeshOp::ReplacePolygons { faces } => {
                 let mut mesh = Mesh::new();
                 let mut vertices = HashMap::new();

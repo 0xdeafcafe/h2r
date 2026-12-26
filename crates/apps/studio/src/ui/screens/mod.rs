@@ -4,6 +4,7 @@
 mod library;
 mod shortcuts;
 pub(in crate::ui) mod tag;
+mod world;
 
 use super::shell::{Screen, SharedPane};
 

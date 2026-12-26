@@ -4,7 +4,7 @@ Status: Partly built. The browser, viewer and API are built and tested on invent
 Code: `crates/apps/studio/src/app/films.rs` (`Films`, `scan`, `read_film`, `read_shot`, `ClipRow`, `resolve_clips`, `add_clip`, `Player`, `ClipPlay`, `FilmOp`, `opens`), `crates/apps/studio/src/app/films/png_meta.rs`, `crates/apps/studio/src/ui/films.rs` (`draw`), `crates/apps/studio/src/play/film.rs`, `crates/apps/studio/src/api/films.rs`. Tests: `crates/apps/studio/src/app/films/tests.rs`, `crates/apps/studio/src/api/films.rs` (`tests`), `crates/apps/studio/src/headless/frame_shots.rs` (`films_and_screenshots_render_the_browser_player_and_viewer`).
 Switch: none.
 
-**Assets → Captures** (also in the command bar) lists the
+**Animate → Captures** (also in the command bar) lists the
 owner's recorded games and screenshots from every data root, plays a film
 in Studio's one game session, and shows a screenshot large. It also lists
 Theater's saved clips of each film, plays a clip's range, and makes, renames
@@ -31,7 +31,7 @@ one large picture or grid with an inspector at the right.
 | Screenshots | `<root>/screenshots/*.png` (the game's `h2-<ns>.png`; the time comes from the name) and `<root>/films/screenshots/*.png` (the film player's). Size comes from the PNG header. Map, camera, tick and film come from `h2:` text chunks when the picture has them |
 | Scan | runs on a thread (`Films::rescan`) when the browser first draws and after Refresh, a delete or a capture. The agent API's lists read synchronously |
 | Thumbnails | decoded off the UI thread (`Pictures`, at most 480 px on the long edge). A film shows a screenshot taken from it, else its map's card, else a tinted poster |
-| Browser | search (map, game type, variant, player, file name, date), sort (Newest, Oldest, Largest, Longest, Map): beside the title while they clear the wider of the title and its counts, else on a row under the counts (`ui::films::head_group`); the All / Films / Screenshots / Clips segment (Clips lists the films with saved clips; **Assets > Captures** opens the browser on it), cards grouped by day. Click selects, double-click opens. With nothing listed the empty state takes the whole width and no inspector shows. The inspector holds the preview, **Watch film** or **Open screenshot**, facts, players, **Reveal in Finder** and **Delete…**, which asks for confirmation in place |
+| Browser | search (map, game type, variant, player, file name, date), sort (Newest, Oldest, Largest, Longest, Map): beside the title while they clear the wider of the title and its counts, else on a row under the counts (`ui::films::head_group`); the All / Films / Screenshots / Clips segment (Clips lists the films with saved clips; **Animate > Captures** opens the browser on it), cards grouped by day. Click selects, double-click opens. With nothing listed the empty state takes the whole width and no inspector shows. The inspector holds the preview, **Watch film** or **Open screenshot**, facts, players, **Reveal in Finder** and **Delete…**, which asks for confirmation in place |
 | Retired films | a film recorded before the simulation hooks the last game on its root ran (`<root>/films/.simulation-hooks`) shows the reason in place of **Watch film**, does not open on a double-click or a drop, and `film.open` refuses it (`films::retired`; [theater.md](../../live/theater-state/theater.md#films-an-update-retired)) |
 
 ### The film player

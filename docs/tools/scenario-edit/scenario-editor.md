@@ -52,6 +52,7 @@ or two placement blocks that share bytes, make the read fail.
 | Controls / palette | `+0xb8` / `+0xc0` | `0x44` / `0x28` | E, object type table `0x00468630` |
 | Lights / palette | `+0xe8` / `+0xf0` | `0x6c` / `0x28` | V, palette indices and positions; C |
 | Decals / palette | `+0x138` / `+0x140` | `0x10` / `0x8` | V, same; C |
+| Creatures / palette | `+0x368` / `+0x370` | `0x34` / `0x28` | E, object type table `0x00468630` |
 | Player starting locations | `+0x100` | `0x34` | **E**: `0x0014ef96` `imul eax,34h` on `[scnr+0x104]`; `0x0014bcb8` steps `0x34` |
 | Netgame flags | `+0x118` | `0x20` | **E**: `0x0019cbcb`, `0x00241875` `shl eax,5` on `[scnr+0x11c]` |
 | Netgame equipment | `+0x120` | `0x90` | E: `0x0015aeea` `(i*9)<<4` |
@@ -66,7 +67,7 @@ Only these fields are typed. Every other byte of an element is kept as
 read and is never written.
 
 **Object placements** (scenery, vehicles, equipment, weapons, machines,
-controls, sound scenery, crates) share a head, and a light has the same:
+controls, sound scenery, crates, creatures) share a head, and a light has the same:
 
 | Offset | Field | Type | Editable | Evidence |
 |---|---|---|---|---|
@@ -86,6 +87,13 @@ a new one and does not type: an ID no other placement has at `+0x28`, its
 object type at `+0x2e` (zero is a biped), its source at `+0x2f` (1, the
 editor) and -1 for no folder at `+0x32` (V, eleven retail multiplayer
 maps).
+
+**Creatures** (`crea`: animals, and other things no squad leads) are the head
+and that header, and nothing more. No map on the disc places one, so nothing
+here is checked against a retail row. The game's own table names the block, the
+palette and the stride for the type, and places it with every other
+object (`sim_objects::placement_respawn`). A flock makes its creatures itself
+and places none here.
 
 **Machines and controls** end in four fields: power group `+0x34` and
 position group `+0x36` (i16, -1 or a device group; "Device groups" in
@@ -635,6 +643,18 @@ A tag another map holds is copied into the open map's package first
 ([studio-redesign.md](../../apps/studio/studio-redesign.md), "Drag and
 drop"); from then on it is placed as above.
 
+A package can also add the tag, which the map then has once it is built.
+`Scenario::expect_tag` names such a tag to come, and it is placed, undone
+and saved in the level document like any other:
+
+| | A placement of a tag to come |
+|---|---|
+| level document | written, by the tag's path. Opening it needs the tag expected again |
+| map (`save_as`, `write_patched`) | refused, naming the tag |
+| play copy (`save_preview`) | left out with its palette entry (`Scenario::playable`), so the rest plays |
+
+Its ID counts up from `0xffff0000` and never reaches a file.
+
 ### Device groups
 
 A device group is a value from 0 to 1 that devices share. A machine or
@@ -727,8 +747,9 @@ No panel sets an object's or a volume's name.
 | creature | 128 | 8,192 | 13-bit network index |
 
 Garbage and projectiles have no placement block (their descriptors at
-`0x00468630` hold -1 at `+0xa`). The editor's blocks are seven of these
-(scenery, vehicles, equipment, weapons, machines, sound scenery, crates).
+`0x00468630` hold -1 at `+0xa`). The editor's blocks are nine of these
+(scenery, vehicles, equipment, weapons, machines, controls, sound scenery,
+crates, creatures).
 
 **Retail's mask (E).** `0x000d5640` (called at the game's start
 `0x0006af26`, the round reset `0x0015a084` and `0x000d4e51`) gives each

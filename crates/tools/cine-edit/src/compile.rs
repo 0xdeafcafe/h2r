@@ -4,9 +4,10 @@
 //! |---|---|
 //! | Camera | `camera_set`, `camera_set_field_of_view`, `cinematic_screen_effect_set_depth_of_field` |
 //! | Body | `custom_animation`, `custom_animation_loop`, `unit_custom_animation_at_frame`, `unit_stop_custom_animation`, `recording_play`, `recording_kill` |
-//! | Movement | `object_teleport` to its first place |
+//! | Movement | `object_teleport`, `custom_animation` of a [walk](crate::walk) |
 //! | Face | `unit_set_emotional_state` |
-//! | Dialogue | `sound_impulse_start` |
+//! | Weapon | `object_create`, `objects_attach`, `object_destroy` |
+//! | Dialogue | `sound_impulse_start`, `cinematic_subtitle` |
 //! | Sound | `sound_impulse_start`, `sound_looping_start`, `sound_looping_set_scale`, `sound_looping_stop` |
 //! | Effects | `effect_new`, `effect_new_on_object_marker` |
 //! | Titles | `cinematic_set_title` |
@@ -23,12 +24,15 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::doc::{
-    Cinematic, Compiled, Flag, Mixed, NAME_MAX, Point, SAMPLE, Title, end_of, script_name,
-    script_of,
+    Cinematic, Compiled, Flag, Held, Mixed, NAME_MAX, Point, SAMPLE, Subtitle, Title, end_of,
+    script_name, script_of,
 };
 use crate::ending::only_shows;
 use crate::play::{Flat, Player, View};
-use crate::timeline::{Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What};
+use crate::timeline::{
+    Actor, Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What,
+};
+use crate::walk::{Walk, Way, ways};
 use key_curves::{Ease, Keyed};
 
 /// The game's own field of view across, degrees.
@@ -59,7 +63,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Move,
-        "No call walks an actor along a path. The actor is put at the start of it. Record the walk, or use an animation that moves.",
+        "The build makes one animation of the way and of what the Body track plays on it, so the feet move as fast as that does. With nothing there, the actor is only put at the start and then at the end.",
     ),
     (
         Kind::Face,
@@ -67,11 +71,11 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Weapon,
-        "Not played yet. A weapon has to be an object of the scenario, tied to the hand.",
+        "The build places the weapon in the map, and the script ties it to the hand. Nobody fires it, and whoever has a weapon of its own keeps that as well.",
     ),
     (
         Kind::Dialogue,
-        "A line plays whole, at its own volume. Subtitles written here need a place in the map's strings, which the build doesn't fill yet.",
+        "A line plays whole, at its own volume. One subtitle shows at a time, where the game puts it, to players who have subtitles on.",
     ),
     (
         Kind::Sound,
@@ -87,7 +91,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Title,
-        "Nothing, once the build puts the titles in the map.",
+        "A title goes where the game puts its own, in the game's letters. Four show at once.",
     ),
     (
         Kind::Fade,
@@ -105,7 +109,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
 ];
 
 /// The whole tick nearest a main time.
-fn tick(t: f64) -> u32 {
+pub(crate) fn tick(t: f64) -> u32 {
     t.round().max(0.0) as u32
 }
 
@@ -140,7 +144,11 @@ struct Writer<'a> {
     points: Vec<Point>,
     flags: Vec<Flag>,
     titles: Vec<Title>,
+    subtitles: Vec<Subtitle>,
     sounds: Vec<Mixed>,
+    ways: Vec<Way<'a>>,
+    walks: Vec<Walk>,
+    held: Vec<Held>,
     shot_of: Vec<usize>,
     limits: Vec<Limit>,
 }
@@ -158,7 +166,10 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
                 shot_of: Vec::new(),
                 flags: doc.flags.clone(),
                 titles: Vec::new(),
+                subtitles: Vec::new(),
                 sounds: Vec::new(),
+                walks: Vec::new(),
+                held: Vec::new(),
                 limits: vec![Limit {
                     clip: None,
                     kind: None,
@@ -176,12 +187,18 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         points: doc.points.clone(),
         flags: doc.flags.clone(),
         titles: Vec::new(),
+        subtitles: Vec::new(),
         sounds: Vec::new(),
+        ways: ways(&player),
+        walks: Vec::new(),
+        held: Vec::new(),
         shot_of: Vec::new(),
         limits: Vec::new(),
     };
     w.cast();
     w.camera();
+    w.moves();
+    w.weapons();
     for f in player.flat() {
         w.clip(f);
     }
@@ -198,11 +215,10 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         .into_iter()
         .map(|(tick, _, call, _)| (tick, call))
         .collect();
-    let made: Vec<String> = player
-        .cast()
-        .iter()
-        .filter(|a| a.tag.is_some())
-        .map(|a| a.object.clone())
+    let placed = player.cast().iter().filter(|a| a.tag.is_some());
+    let made: Vec<String> = (w.held.iter().map(|h| &h.object))
+        .chain(placed.map(|a| &a.object))
+        .cloned()
         .collect();
     Compiled {
         source: script_of(&doc.script, &calls, w.end),
@@ -212,7 +228,10 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         shot_of: w.shot_of,
         flags: w.flags,
         titles: w.titles,
+        subtitles: w.subtitles,
         sounds: w.sounds,
+        walks: w.walks,
+        held: w.held,
         limits: w.limits,
     }
 }
@@ -484,6 +503,156 @@ impl Writer<'_> {
         }
     }
 
+    // The actors.
+
+    /// Sends everybody on their ways.
+    fn moves(&mut self) {
+        for way in std::mem::take(&mut self.ways) {
+            self.go(&way);
+            self.ways.push(way);
+        }
+    }
+
+    fn go(&mut self, way: &Way<'_>) {
+        let Some(who) = self.object(way.flat) else {
+            return;
+        };
+        let player = self.player;
+        let put = |w: &mut Self, tick: u32, turn: Turn| {
+            if let Some((position, yaw)) = way.place(player, tick) {
+                let flag = w.flag(position, yaw, 0.0);
+                w.call(tick, turn, format!("(object_teleport {who} {flag})"));
+            }
+        };
+        put(self, way.from, Turn::Start);
+        let short = way.steps() <= Walk::STEPS_MAX;
+        let walk = way.walk(player).filter(|_| short);
+        match walk {
+            Some(walk) => {
+                let graph = quoted(&self.walk(way.flat, walk));
+                let blend = way
+                    .bodies
+                    .iter()
+                    .any(|b| tick(b.start) == way.from && b.clip.fade_in.ticks > 0);
+                let name = quoted(Walk::ANIMATION);
+                self.call(
+                    way.from,
+                    Turn::Start,
+                    format!("(custom_animation {who} {graph} {name} {blend})"),
+                );
+                self.call(
+                    way.to,
+                    Turn::End,
+                    format!("(unit_stop_custom_animation {who})"),
+                );
+            }
+            None => self.limit(
+                &way.flat.clip,
+                true,
+                if short {
+                    "the Body track has no animation for the way: the actor is put at the start, then at the end"
+                } else {
+                    "it is longer than an animation can be: the actor is put at the start, then at the end"
+                },
+            ),
+        }
+        put(self, way.to, Turn::End);
+    }
+
+    /// The path of the graph a walk is in. Two the same share one.
+    fn walk(&mut self, f: &Flat, mut walk: Walk) -> String {
+        let same = |w: &&Walk| (&w.plays, &w.steps) == (&walk.plays, &walk.steps);
+        if let Some(made) = self.walks.iter().find(same) {
+            return made.graph.clone();
+        }
+        let leaf = format!(
+            "{}_walk",
+            script_name(f.actor.as_deref().unwrap_or_default())
+        );
+        walk.graph = self.path(&leaf, |path| self.walks.iter().any(|w| w.graph == path));
+        self.walks.push(walk.clone());
+        walk.graph
+    }
+
+    /// Puts weapons in hands and takes them away again.
+    fn weapons(&mut self) {
+        let player = self.player;
+        for actor in player.cast() {
+            let clips: Vec<(&Flat, Option<&str>)> = player
+                .flat()
+                .iter()
+                .filter(|f| f.actor.as_ref() == Some(&actor.name))
+                .filter_map(|f| match &f.clip.what {
+                    What::Weapon(w) => {
+                        let weapon = w.weapon.as_deref();
+                        Some((f, weapon.map(|w| w.strip_prefix("weap:").unwrap_or(w))))
+                    }
+                    _ => None,
+                })
+                .collect();
+            for (f, _) in clips.iter().filter(|(_, weapon)| weapon.is_none()) {
+                self.limit(
+                    &f.clip,
+                    false,
+                    "whoever has a weapon of its own in the map keeps it",
+                );
+            }
+            // Of the clips that show, the last that started has the say.
+            let ends: BTreeSet<u32> = clips
+                .iter()
+                .flat_map(|(f, _)| [tick(f.start), tick(f.end)])
+                .collect();
+            let ends: Vec<u32> = ends.into_iter().collect();
+            let mut spans: Vec<(u32, u32, &str)> = Vec::new();
+            for (from, to) in ends.iter().zip(ends.iter().skip(1)) {
+                let shows = |f: &Flat| tick(f.start) <= *from && tick(f.end) >= *to;
+                let Some((_, Some(weapon))) = clips.iter().rev().find(|(f, _)| shows(f)) else {
+                    continue;
+                };
+                match spans.last_mut() {
+                    Some((_, end, last)) if *end == *from && last == weapon => *end = *to,
+                    _ => spans.push((*from, *to, *weapon)),
+                }
+            }
+            for (from, to, weapon) in spans {
+                let held = self.hold(actor, weapon);
+                self.call(
+                    from,
+                    Turn::Start,
+                    format!("(object_create {})", held.object),
+                );
+                self.call(from, Turn::Start, held.attach(Held::HAND));
+                self.call(to, Turn::End, format!("(object_destroy {})", held.object));
+            }
+        }
+    }
+
+    /// The object an actor holds as a weapon: the same one each time.
+    fn hold(&mut self, actor: &Actor, weapon: &str) -> Held {
+        let same = |h: &&Held| h.by == actor.object && h.weapon == weapon;
+        if let Some(held) = self.held.iter().find(same) {
+            return held.clone();
+        }
+        let object = self.free_name("_held", |name| {
+            let cast = self.player.cast().iter().map(|a| &a.object);
+            cast.chain(self.held.iter().map(|h| &h.object))
+                .any(|o| o.eq_ignore_ascii_case(name))
+        });
+        let held = Held {
+            object,
+            weapon: weapon.to_owned(),
+            by: actor.object.clone(),
+            position: actor.position,
+        };
+        self.held.push(held.clone());
+        held
+    }
+
+    /// Whether an animation has the actor on its way.
+    fn walked(&self, way: &Way<'_>) -> bool {
+        !way.bodies.is_empty() && way.steps() <= Walk::STEPS_MAX
+    }
+
     // The rest.
 
     fn clip(&mut self, f: &Flat) {
@@ -495,27 +664,10 @@ impl Writer<'_> {
         let own_speed = clip.speed == 1.0 && f.scale == 1.0;
         let who = object.as_deref().unwrap_or("none");
         match &clip.what {
-            What::Camera(_) | What::Sequence(_) => {}
+            // These have been laid out already.
+            What::Camera(_) | What::Move(_) | What::Weapon(_) | What::Sequence(_) => {}
             What::Body(body) => {
-                if !own_speed {
-                    self.limit(clip, false, "it plays at its own speed");
-                }
-                self.body(f, body, who, from, to, begins);
-            }
-            What::Move(_) => {
-                if let Some((position, yaw)) = f
-                    .actor
-                    .as_deref()
-                    .and_then(|a| self.player.place_of(a, f.start))
-                {
-                    let flag = self.flag(position, yaw, 0.0);
-                    self.call(from, Turn::Start, format!("(object_teleport {who} {flag})"));
-                }
-                self.limit(
-                    clip,
-                    true,
-                    "no call walks an actor along a path: it is put at the start",
-                );
+                self.body(f, body, who, from, to, own_speed);
             }
             What::Face(face) => {
                 if let Some(expression) = &face.expression {
@@ -537,7 +689,6 @@ impl Writer<'_> {
                     );
                 }
             }
-            What::Weapon(_) => self.limit(clip, true, "weapons aren't put in somebody's hands yet"),
             What::Dialogue(l) => {
                 let speaker = l.speaker.as_deref().or(f.actor.as_deref());
                 let cast = self.player.cast().iter();
@@ -550,11 +701,13 @@ impl Writer<'_> {
                     format!("(sound_impulse_start {} {object} 1)", quoted(&l.sound)),
                 );
                 self.whole_sound(f, begins, own_speed);
-                if !l.subtitle.is_empty() {
-                    self.limit(
-                        clip,
-                        true,
-                        "the subtitle has no place in the map's strings yet",
+                if !l.subtitle.trim().is_empty() {
+                    let name = self.subtitle(l.subtitle.trim());
+                    let seconds = num(f64::from(to - from) / f64::from(RATE));
+                    self.call(
+                        from,
+                        Turn::Start,
+                        format!("(cinematic_subtitle {name} {seconds})"),
                     );
                 }
             }
@@ -688,6 +841,19 @@ impl Writer<'_> {
         }
     }
 
+    /// The name of the string for `text`, one for the same words.
+    fn subtitle(&mut self, text: &str) -> String {
+        if let Some(s) = self.subtitles.iter().find(|s| s.text == text) {
+            return s.name.clone();
+        }
+        let name = format!("{}_line_{}", self.doc.script, self.subtitles.len() + 1);
+        self.subtitles.push(Subtitle {
+            name: name.clone(),
+            text: text.to_owned(),
+        });
+        name
+    }
+
     /// A sound the build makes of a project, as loud as `level` at a main
     /// time. Clips that sound the same share one.
     fn mix(&mut self, f: &Flat, mix: &str, level: impl Fn(f64) -> f64, from: u32, to: u32) {
@@ -724,6 +890,11 @@ impl Writer<'_> {
         let file = sound.file();
         let leaf = file.rsplit(['/', '\\']).next().unwrap_or(&file);
         let leaf = script_name(leaf.split('.').next().unwrap_or(leaf));
+        self.path(&leaf, |path| self.sounds.iter().any(|s| s.tag == path))
+    }
+
+    /// A path in the script's folder that isn't taken.
+    fn path(&self, leaf: &str, taken: impl Fn(&str) -> bool) -> String {
         let path = format!("cinematics\\{}\\{leaf}", self.doc.script);
         let mut n = 1;
         loop {
@@ -732,7 +903,7 @@ impl Writer<'_> {
             } else {
                 format!("{path}_{n}")
             };
-            if !self.sounds.iter().any(|s| s.tag == path) {
+            if !taken(&path) {
                 return path;
             }
             n += 1;
@@ -788,7 +959,28 @@ impl Writer<'_> {
         }
     }
 
-    fn body(&mut self, f: &Flat, body: &Body, who: &str, from: u32, to: u32, begins: f64) {
+    /// What of `from` to `to` an actor's walks leave for a body clip to
+    /// play by itself.
+    fn standing(&self, actor: Option<&str>, from: u32, to: u32) -> Vec<(u32, u32)> {
+        let mut left = vec![(from, to)];
+        for way in &self.ways {
+            if way.flat.actor.as_deref() != actor || !self.walked(way) {
+                continue;
+            }
+            left = left
+                .into_iter()
+                .flat_map(|(a, b)| [(a, b.min(way.from)), (a.max(way.to), b)])
+                .filter(|(a, b)| a < b)
+                .collect();
+        }
+        left
+    }
+
+    fn body(&mut self, f: &Flat, body: &Body, who: &str, from: u32, to: u32, own_speed: bool) {
+        let standing = self.standing(f.actor.as_deref(), from, to);
+        if !own_speed && !standing.is_empty() {
+            self.limit(&f.clip, false, "it plays at its own speed");
+        }
         // Another clip that takes the body over stops this one by itself.
         let taken_over = self.player.flat().iter().any(|o| {
             o.kind == Kind::Body
@@ -803,29 +995,33 @@ impl Writer<'_> {
                 animation,
                 looped,
             } => {
-                let blend = f.clip.fade_in.ticks > 0;
                 let (graph, animation) = (quoted(graph), quoted(animation));
-                let frame = tick(begins);
-                let call = match (*looped, frame) {
-                    (true, _) => {
-                        format!("(custom_animation_loop {who} {graph} {animation} {blend})")
-                    }
-                    (false, 0) => format!("(custom_animation {who} {graph} {animation} {blend})"),
-                    (false, _) => {
-                        format!(
+                for (a, b) in standing {
+                    let blend = a == from && f.clip.fade_in.ticks > 0;
+                    let frame = tick(f.content(f64::from(a).max(f.start)));
+                    let call = match (*looped, frame) {
+                        (true, _) => {
+                            format!("(custom_animation_loop {who} {graph} {animation} {blend})")
+                        }
+                        (false, 0) => {
+                            format!("(custom_animation {who} {graph} {animation} {blend})")
+                        }
+                        (false, _) => format!(
                             "(unit_custom_animation_at_frame {who} {graph} {animation} {blend} {frame})"
-                        )
+                        ),
+                    };
+                    self.call(a, Turn::Start, call);
+                    if *looped && frame > 0 {
+                        self.limit(&f.clip, false, "a looped animation starts at its start");
                     }
-                };
-                self.call(from, Turn::Start, call);
-                if *looped && frame > 0 {
-                    self.limit(&f.clip, false, "a looped animation starts at its start");
-                }
-                if blend || f.clip.fade_out.ticks > 0 {
-                    self.limit(&f.clip, false, "the game blends it over its own time");
-                }
-                if !taken_over {
-                    self.call(to, Turn::End, format!("(unit_stop_custom_animation {who})"));
+                    let fades = b == to && f.clip.fade_out.ticks > 0;
+                    if blend || fades {
+                        self.limit(&f.clip, false, "the game blends it over its own time");
+                    }
+                    // A walk that starts before the end takes the body over.
+                    if b == to && !taken_over {
+                        self.call(b, Turn::End, format!("(unit_stop_custom_animation {who})"));
+                    }
                 }
             }
             Body::Recording { recording } => {
@@ -834,8 +1030,11 @@ impl Writer<'_> {
                     Turn::Start,
                     format!("(recording_play {who} {recording})"),
                 );
-                if begins != 0.0 {
+                if f.content(f.start) != 0.0 {
                     self.limit(&f.clip, false, "a recording plays from its start");
+                }
+                if standing != [(from, to)] {
+                    self.limit(&f.clip, false, "a walk shows over it");
                 }
                 self.call(to, Turn::End, format!("(recording_kill {who})"));
             }

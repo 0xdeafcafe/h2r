@@ -4,8 +4,12 @@
 //! their limits from it (docs/apps/studio/ground.md, "Looks").
 //!
 //! Measured on each level's structure collision: its visible surfaces facing
-//! up under open sky, by the area each covers seen from above. What is
-//! written is numbers only.
+//! up under open sky, by the area each covers seen from above. A material
+//! counts as a kind when its shader's name says so. One that only the game's
+//! surface speaks for does not: that is what it sounds like, and a grass and
+//! dirt ground may sound like stone. Every material is listed with its own
+//! slopes, so those can be read by hand. What is written is numbers and tag
+//! names.
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -35,6 +39,8 @@ const BINS: usize = 90;
 const LEAST: f64 = 100.0;
 /// A surface flagged as unseen.
 const INVISIBLE: u8 = 0x02;
+/// Names of things built, which are no ground however they are made.
+const BUILT: [&str; 5] = ["floor", "wall", "street", "tile", "metal"];
 
 /// Area by degree of slope.
 type Slopes = [f64; BINS];
@@ -42,10 +48,30 @@ type Slopes = [f64; BINS];
 /// One level's outdoor ground.
 struct Tally {
     kinds: [Slopes; KINDS.len()],
-    /// Outdoor area whose material says no kind.
-    other: f64,
-    /// Its materials, largest area first.
-    unnamed: Vec<(String, f64)>,
+    /// Every material outdoors, largest area first.
+    materials: Vec<Laid>,
+}
+
+/// One material of a level.
+struct Laid {
+    shader: String,
+    /// The surface the game takes it for.
+    surface: String,
+    /// What its name says it is, when that is natural ground.
+    kind: Option<Kind>,
+    slopes: Slopes,
+}
+
+impl Laid {
+    fn new(shader: String, surface: String) -> Laid {
+        let last = shader.rsplit('\\').next().unwrap_or(&shader).to_ascii_lowercase();
+        let kind = Kind::of(&shader).filter(|_| !BUILT.iter().any(|w| last.contains(w)));
+        Laid { shader, surface, kind, slopes: [0.0; BINS] }
+    }
+
+    fn area(&self) -> f64 {
+        self.slopes.iter().sum()
+    }
 }
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
@@ -75,8 +101,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             }
         };
         let natural: f64 = tally.kinds.iter().flatten().sum();
-        for (shader, area) in tally.unnamed.iter().take(5) {
-            eprintln!("{name}: {area:.0} wu² of a material that says no kind: {shader}");
+        for m in tally.materials.iter().filter(|m| m.kind.is_none()).take(5) {
+            eprintln!("{name}: {:.0} wu² of a material that says no kind: {} ({})", m.area(), m.shader, m.surface);
         }
         if natural < LEAST {
             eprintln!("{name}: no natural ground outdoors");
@@ -90,7 +116,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         print(name, &tally.kinds, LEAST);
         let mut v = report(&tally.kinds, LEAST);
         v["map"] = json!(name);
-        v["other_area"] = json!(tally.other.round());
+        v["other_area"] = json!(tally.materials.iter().filter(|m| m.kind.is_none()).map(Laid::area).sum::<f64>().round());
+        v["materials"] = tally.materials.iter().filter(|m| m.area() >= LEAST).map(material).collect();
         levels.push(v);
     }
     anyhow::ensure!(!levels.is_empty(), "no level with natural ground outdoors was measured");
@@ -110,31 +137,32 @@ fn tally(name: &str, disc: Option<PathBuf>) -> Result<Tally> {
         eprintln!("{name}: BSP {i} skipped: {why}");
     }
     let materials = collision_surfaces(&mut map)?;
-    // What each material is: by its shader's name, which says what it is a
-    // picture of, or else by the surface the game takes it for.
-    let mut kinds: Vec<Vec<Option<(String, Option<Kind>)>>> = Vec::new();
+    // Each material of each BSP, as its place in `laid`.
+    let mut laid: Vec<Laid> = Vec::new();
+    let mut places: Vec<Vec<Option<usize>>> = Vec::new();
     for bsp in &materials {
-        kinds.push(
-            bsp.iter()
-                .map(|(shader, surface)| {
-                    let name = map.tag(*shader).ok()?.name.clone()?;
-                    let kind = Kind::of(&name).or_else(|| Kind::of(surface));
-                    Some((format!("{name} ({surface})"), kind))
+        let mut row = Vec::new();
+        for (shader, surface) in bsp {
+            let name = map.tag(*shader).ok().and_then(|t| t.name.clone());
+            row.push(name.map(|name| {
+                laid.iter().position(|m| m.shader == name && m.surface == *surface).unwrap_or_else(|| {
+                    laid.push(Laid::new(name, surface.clone()));
+                    laid.len() - 1
                 })
-                .collect(),
-        );
+            }));
+        }
+        places.push(row);
     }
     let seen: Vec<_> = level.surfaces.iter().filter(|s| s.flags & INVISIBLE == 0 && s.area() <= MAX_FLOOR_AREA).collect();
     let solids: Vec<Vec<[f32; 3]>> = seen.iter().map(|s| s.ring.clone()).collect();
     let sky = Sampler::new(&[], &solids);
-    let mut out = Tally { kinds: [[0.0; BINS]; KINDS.len()], other: 0.0, unnamed: Vec::new() };
     for s in seen {
         // Instances name their materials in their own definition's list.
         if s.instance.is_some() || s.normal()[2] <= 0.0 {
             continue;
         }
-        let row = kinds.get(s.bsp).and_then(|k| k.get(usize::from(s.material)));
-        let Some((name, kind)) = row.and_then(Option::as_ref) else { continue };
+        let place = places.get(s.bsp).and_then(|k| k.get(usize::from(s.material)));
+        let Some(place) = place.copied().flatten() else { continue };
         let up = f64::from(s.normal()[2]).min(1.0);
         let area: f64 = s
             .triangles()
@@ -145,19 +173,33 @@ fn tally(name: &str, disc: Option<PathBuf>) -> Result<Tally> {
             })
             .map(|t| seen_from_above(t))
             .sum();
-        match KINDS.iter().position(|(k, _)| Some(*k) == *kind) {
-            Some(k) => out.kinds[k][(up.acos().to_degrees() as usize).min(BINS - 1)] += area,
-            None => {
-                out.other += area;
-                match out.unnamed.iter_mut().find(|u| u.0 == *name) {
-                    Some(u) => u.1 += area,
-                    None => out.unnamed.push((name.clone(), area)),
-                }
+        laid[place].slopes[(up.acos().to_degrees() as usize).min(BINS - 1)] += area;
+    }
+    laid.retain(|m| m.area() > 0.0);
+    laid.sort_by(|a, b| b.area().total_cmp(&a.area()));
+    let mut kinds = [[0.0; BINS]; KINDS.len()];
+    for (sum, (kind, _)) in kinds.iter_mut().zip(KINDS) {
+        for m in laid.iter().filter(|m| m.kind == Some(kind)) {
+            for (sum, area) in sum.iter_mut().zip(m.slopes) {
+                *sum += area;
             }
         }
     }
-    out.unnamed.sort_by(|a, b| b.1.total_cmp(&a.1));
-    Ok(out)
+    Ok(Tally { kinds, materials: laid })
+}
+
+/// A material's own row of the report.
+fn material(m: &Laid) -> Value {
+    let kind = KINDS.iter().find(|(k, _)| Some(*k) == m.kind).map(|(_, name)| *name);
+    json!({
+        "shader": m.shader,
+        "surface": m.surface,
+        "kind": kind,
+        "area": m.area().round(),
+        "p10": tenth(percentile(&m.slopes, 0.1)),
+        "p50": tenth(percentile(&m.slopes, 0.5)),
+        "p90": tenth(percentile(&m.slopes, 0.9)),
+    })
 }
 
 fn seen_from_above(t: &[[f32; 3]; 3]) -> f64 {
@@ -301,6 +343,15 @@ fn print(name: &str, kinds: &[Slopes; KINDS.len()], least: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_name_makes_a_material_a_kind() {
+        let kind = |shader: &str, surface: &str| Laid::new(shader.to_owned(), surface.to_owned()).kind;
+        assert_eq!(kind(r"scenarios\shaders\test\ground_moss_a", "tough_terrain_dirt"), Some(Kind::Grass));
+        assert_eq!(kind(r"scenarios\shaders\test\test_ground", "hard_terrain_stone"), None);
+        assert_eq!(kind(r"scenarios\shaders\test\stone_floors", "hard_terrain_stone"), None);
+        assert_eq!(kind(r"scenarios\shaders\test\tower_metal_dirty", "hard_metal_thick_for"), None);
+    }
 
     /// `area` in each bin from `from` up to `to`.
     fn band(from: usize, to: usize, area: f64) -> Slopes {

@@ -22,7 +22,7 @@ fn dot(a: Vec2, b: Vec2) -> f64 {
 
 /// Where a place is nearest to an outline.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct NearEdge {
+pub struct NearEdge {
     pub distance: f64,
     /// The edge from corner `edge` to the next, and how far along it.
     pub edge: usize,
@@ -32,7 +32,7 @@ pub(crate) struct NearEdge {
 /// A checked outline: three corners or more, no edge meets another but at
 /// the corner they share.
 #[derive(Clone, Debug)]
-pub(crate) struct Outline(pub Vec<Vec2>);
+pub struct Outline(pub Vec<Vec2>);
 
 impl Outline {
     pub fn new(what: &'static str, points: Vec<Vec2>) -> Result<Outline> {

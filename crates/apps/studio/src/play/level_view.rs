@@ -5,17 +5,26 @@
 //! read never holds the window: it takes the newest of each thing Studio
 //! wants ([`Wanted`]) and keeps the process's last answers ([`Said`]).
 
+pub(crate) mod compare;
+mod edits;
+
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
-use ::level_view::wire::{self, Bakes, LevelLook, OpenParams, PlaceParams, Placement, State, Status, StoreAt};
+use ::level_view::wire::{
+    self, Bakes, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+};
+use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
 
 use serde_json::{Value, json};
 
+use self::compare::Comparison;
+use self::edits::{Edits, Painting};
 use super::camera::{DEFAULT_ASPECT, Pose};
 use super::launch::{self, OwnedChild};
 use super::pair::{GameStart, Request};
@@ -24,6 +33,7 @@ use super::playtest::Waiting;
 use super::warm::PlayState;
 use super::{MapMatch, Play};
 use crate::app::App;
+use crate::app::rebuild::Part;
 
 /// How long the process has to open its socket.
 const CONNECT_FOR: Duration = Duration::from_secs(20);
@@ -42,7 +52,18 @@ const BACKOFF: Duration = Duration::from_secs(1);
 const MAX_ENDS: u32 = 3;
 const STEADY: Duration = Duration::from_secs(60);
 
+/// Where the shared maps of `source` are, for a file of its level written
+/// elsewhere (`scenario_edit::geometry::shared_sources`).
+fn shared_of(source: &MapSource) -> PathBuf {
+    match (&source.shared, source.region) {
+        (Some(shared), _) => shared.clone(),
+        (None, Some(_)) => source.path.clone(),
+        (None, None) => source.path.parent().unwrap_or(Path::new("")).to_owned(),
+    }
+}
+
 /// A level to open, and its bytes when only Studio's memory has them.
+#[derive(Debug)]
 struct Job {
     params: OpenParams,
     bytes: Option<Arc<[u8]>>,
@@ -59,12 +80,7 @@ impl Job {
         let bytes = source.bytes.clone();
         // The shared maps are looked for beside the map. The file written
         // for bytes in memory has none beside it, so their place is named.
-        let shared = match (&source.shared, &bytes, source.region) {
-            (Some(shared), _, _) => Some(shared.clone()),
-            (None, Some(_), Some(_)) => Some(source.path.clone()),
-            (None, Some(_), None) => source.path.parent().map(Path::to_owned),
-            (None, None, _) => None,
-        };
+        let shared = if bytes.is_some() { Some(shared_of(source)) } else { source.shared.clone() };
         Some(Self {
             params: OpenParams {
                 name: app.session.map_name()?.to_owned(),
@@ -74,6 +90,8 @@ impl Job {
                 shared,
                 discs: app.halo2_sources(),
                 bakes: app.bake_roots().map(|r| Bakes { checkout: r.checkout, data: r.data }),
+                custom: app.session.is_custom(),
+                keep: false,
             },
             bytes,
         })
@@ -100,21 +118,34 @@ struct Wanted {
     size: Option<[u32; 2]>,
     /// The placements of the level that opened at this `world_rev`.
     place: Option<(u64, Vec<Placement>)>,
+    /// The open level's bitmaps being painted, by tag; none lets one go.
+    images: BTreeMap<u32, Option<Painting>>,
     pose: Option<Value>,
     closed: bool,
 }
 
 impl Wanted {
     fn any(&self) -> bool {
-        self.open.is_some() || self.look.is_some() || self.size.is_some() || self.place.is_some() || self.pose.is_some()
+        self.tells() || self.pose.is_some()
     }
 
-    /// Takes in `newer`. An open leaves nothing of the level before it.
-    fn merge(&mut self, newer: Wanted) {
-        if newer.open.is_some() {
-            self.open = newer.open;
-            (self.place, self.pose) = (None, None);
+    /// Something other than a camera on the move, which the picture itself
+    /// answers.
+    fn tells(&self) -> bool {
+        self.open.is_some() || self.look.is_some() || self.size.is_some() || self.place.is_some() || !self.images.is_empty()
+    }
+
+    /// Takes in `newer`. An open leaves nothing of the level before it,
+    /// and the open level's edited copy leaves all of it.
+    fn merge(&mut self, mut newer: Wanted) {
+        if let Some(open) = newer.open {
+            if !open.1.params.keep {
+                (self.place, self.pose) = (None, None);
+                self.images.clear();
+            }
+            self.open = Some(open);
         }
+        self.images.append(&mut newer.images);
         self.look = newer.look.or(self.look.take());
         self.size = newer.size.or(self.size.take());
         self.place = newer.place.or(self.place.take());
@@ -122,13 +153,23 @@ impl Wanted {
     }
 }
 
+/// The serials of a level's opens: its first, and its newest edited copy's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Opens {
+    first: u64,
+    last: u64,
+}
+
 /// What the process has said.
 #[derive(Clone, Debug, Default)]
 struct Said {
     connected: bool,
-    /// Studio's `world_rev` of the level asked for, and the open's serial
-    /// or why it was refused.
-    opened: Option<(u64, Result<u64, String>)>,
+    /// Studio's `world_rev` of the level asked for, and its opens or why
+    /// it was refused.
+    opened: Option<(u64, Result<Opens, String>)>,
+    /// The level's edited copies answered, and why the last was refused.
+    copies: u64,
+    copy: Option<String>,
     status: Status,
     /// The last call it refused.
     refused: Option<String>,
@@ -217,11 +258,11 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
         let every = if rest { ASK_REST } else { ASK_BUSY };
         let left = asked.map_or(Duration::ZERO, |at| every.saturating_sub(at.elapsed()));
         let Some(wanted) = control.take(left) else { return Ok(()) };
-        // Only a camera on the move: the picture says it arrived.
-        let told = wanted.open.is_some() || wanted.look.is_some() || wanted.size.is_some() || wanted.place.is_some();
+        let told = wanted.tells();
         // The open first: it clears the camera and the placements the
         // process has, and what waits beside it is for the new level.
         if let Some((world, job)) = wanted.open {
+            let keep = job.params.keep;
             let answer = match job.ready(files, world) {
                 Err(why) => Err(why),
                 Ok(params) => call(&mut client, control, wire::method::OPEN, json!(params))?,
@@ -229,8 +270,20 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
             let serial = answer
                 .and_then(|v| serde_json::from_value::<wire::Opened>(v).map_err(|e| e.to_string()))
                 .map(|opened| opened.serial);
-            on = serial.as_ref().ok().map(|serial| (world, *serial));
-            control.said().opened = Some((world, serial));
+            let mut said = control.said();
+            if keep {
+                // Refused, the level's last read stands.
+                said.copies += 1;
+                said.copy = serial.as_ref().err().cloned();
+                if let (Ok(serial), Some((_, Ok(opens)))) = (&serial, &mut said.opened) {
+                    opens.last = *serial;
+                    on = Some((world, *serial));
+                }
+            } else {
+                on = serial.as_ref().ok().map(|serial| (world, *serial));
+                said.opened = Some((world, serial.map(|serial| Opens { first: serial, last: serial })));
+                (said.copies, said.copy) = (0, None);
+            }
         }
         if let Some(look) = wanted.look {
             let _ = call(&mut client, control, wire::method::LOOK, json!(look))?;
@@ -242,6 +295,18 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
             let _ = call(&mut client, control, wire::method::PLACE, json!(PlaceParams { serial, placements }))?;
+        }
+        if let Some((_, serial)) = on {
+            for (tag, painting) in wanted.images {
+                let pixels = match painting.map(|p| store(files, tag, &p)).transpose() {
+                    Ok(pixels) => pixels,
+                    Err(why) => {
+                        control.said().refused = Some(why);
+                        continue;
+                    }
+                };
+                let _ = call(&mut client, control, wire::method::IMAGE, json!(ImageParams { serial, tag, pixels }))?;
+            }
         }
         if let Some(pose) = wanted.pose {
             let _ = call(&mut client, control, agent_proto_render::method::RENDER_VIEW, pose)?;
@@ -256,6 +321,14 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
     }
 }
 
+/// The painted pixels in a file: the process has read it when it answers,
+/// so the bitmap's next ones may take its place.
+fn store(files: &Path, tag: u32, painting: &Painting) -> Result<Pixels, String> {
+    let file = files.join(format!("{tag:08x}.rgba"));
+    std::fs::write(&file, &painting.rgba).map_err(|e| format!("writing {}: {e}", file.display()))?;
+    Ok(Pixels { width: painting.width, height: painting.height, file })
+}
+
 /// The running process and its picture. Dropping it ends both.
 struct Process {
     child: OwnedChild,
@@ -266,8 +339,8 @@ struct Process {
     reopen: Option<Instant>,
     started: Instant,
     log: PathBuf,
-    /// The map files written for the process.
-    _files: tempfile::TempDir,
+    /// The map and image files written for the process.
+    files: tempfile::TempDir,
 }
 
 impl std::fmt::Debug for Process {
@@ -335,7 +408,7 @@ impl Process {
         });
         // Dropping the child ends the process.
         thread.map_err(|e| e.to_string())?;
-        Ok(Self { child, socket, control, picture: None, reopen: None, started: Instant::now(), log, _files: files })
+        Ok(Self { child, socket, control, picture: None, reopen: None, started: Instant::now(), log, files })
     }
 
     /// Why it is over, once it is.
@@ -377,6 +450,8 @@ pub struct LevelView {
     pub enabled: bool,
     process: Option<Process>,
     sent: Sent,
+    /// The open level's edits on their way to it.
+    edits: Edits,
     /// A pane size not yet sent, and since when it has held.
     sizing: Option<([u32; 2], Instant)>,
     /// The process's last answers.
@@ -387,7 +462,17 @@ pub struct LevelView {
     /// Why no process runs, and the level (`world_rev`) nothing more is
     /// tried on.
     gave_up: Option<(u64, String)>,
-    starts: u32,
+    /// Processes started: each has a socket and a log of its own.
+    pub(super) starts: u32,
+    /// No window draws the World (`h2studio --serve`): the picture is read
+    /// here for the calls.
+    pub unwatched: bool,
+    /// When the World last had the picture's place on screen.
+    placed: Option<Instant>,
+    /// Why the last process ended on its own, since [`Self::restart`].
+    last_end: Option<String>,
+    /// `view.compare_renderers`.
+    pub(crate) compare: Comparison,
 }
 
 impl Default for LevelView {
@@ -396,12 +481,17 @@ impl Default for LevelView {
             enabled: !cfg!(test),
             process: None,
             sent: Sent::default(),
+            edits: Edits::default(),
             sizing: None,
             said: Said::default(),
             ends: 0,
             due: None,
             gave_up: None,
             starts: 0,
+            unwatched: false,
+            placed: None,
+            last_end: None,
+            compare: Comparison::default(),
         }
     }
 }
@@ -415,11 +505,80 @@ impl LevelView {
         self.process.as_mut()?.picture.as_mut()
     }
 
-    /// The frame in hand is of the level that opened at `world`: a frame's
-    /// tick is the serial of its open.
+    /// The World has the picture's place on screen: there may be no picture
+    /// to put there yet.
+    pub fn place(&mut self, now: Instant) -> Option<&mut Picture> {
+        self.placed = Some(now);
+        let picture = self.picture_mut()?;
+        picture.show(now);
+        Some(picture)
+    }
+
+    /// Whether the World had the picture's place on screen since `at`.
+    pub fn placed_since(&self, at: Instant) -> bool {
+        self.placed.is_some_and(|placed| placed >= at)
+    }
+
+    /// The picture of the level at `world` is not the one it will settle
+    /// on: there is none yet, more of the level is being read, or the last
+    /// change is not drawn.
+    pub fn catching_up(&self, world: u64) -> bool {
+        self.process.is_some()
+            && self.failure().is_none()
+            && (!self.shows(world) || self.sizing.is_some() || self.reading(world) || !self.said.status.settled)
+    }
+
+    /// Whether the picture is read here. The process draws for a reader
+    /// alone, and the World reads only what it shows: with no reader a level
+    /// opened behind another tool, or in a run with no window, would never
+    /// be drawn. Once the whole of it is there the World is the only reader,
+    /// so a camera that moves behind the game's picture draws nothing. A
+    /// comparison with the game's picture is a reader too.
+    fn reads_picture(&self, world: u64) -> bool {
+        self.unwatched || self.compare.view().is_some() || !self.shows(world) || self.reading(world)
+    }
+
+    /// The frame in hand is of the level that opened at `world`, with its
+    /// edits or before them: a frame's tick is the serial of its open.
     pub fn shows(&self, world: u64) -> bool {
-        let serial = self.said.opened.as_ref().filter(|(on, _)| *on == world).and_then(|(_, serial)| serial.as_ref().ok());
-        serial.is_some_and(|serial| self.picture().and_then(Picture::frame).is_some_and(|f| f.tick == Some(*serial)))
+        self.opens(world).is_some_and(|opens| {
+            let tick = self.picture().and_then(Picture::frame).and_then(|f| f.tick);
+            tick.is_some_and(|tick| (opens.first..=opens.last).contains(&tick))
+        })
+    }
+
+    fn opens(&self, world: u64) -> Option<Opens> {
+        self.said.opened.as_ref().filter(|(on, _)| *on == world)?.1.as_ref().ok().copied()
+    }
+
+    /// The process is still at the level's newest open, or has not taken it.
+    fn reading(&self, world: u64) -> bool {
+        let status = &self.said.status;
+        self.said.copies < self.edits.handed()
+            || self
+                .opens(world)
+                .is_none_or(|opens| status.serial < opens.last || status.state == State::Opening || status.reading)
+    }
+
+    /// Why the picture lacks edits: their copy was not written, was refused
+    /// or did not read.
+    fn edits_why(&self) -> Option<&str> {
+        let status = &self.said.status;
+        let unread = status.why.as_deref().filter(|_| status.state == State::Ready);
+        self.edits.why().or(self.said.copy.as_deref()).or(unread)
+    }
+
+    /// `edits` of `game.status`' `level_view`: whether the picture has them.
+    fn edits_json(&self, world: u64) -> Value {
+        let copied = self.edits.handed() > 0 && self.shows(world);
+        let state = if self.edits.waiting() || (copied && self.reading(world)) {
+            "waiting"
+        } else if self.edits_why().is_some() {
+            "failed"
+        } else {
+            "shown"
+        };
+        json!({"state": state, "why": self.edits_why()})
     }
 
     /// A first picture of the level at `world` is on its way.
@@ -460,10 +619,12 @@ impl LevelView {
             "pid": self.process.as_ref().map(|p| p.child.id()),
             "log": self.process.as_ref().map(|p| &p.log),
             "stage": status.stage,
+            "reading": status.reading,
             "size": status.size,
             "frames": status.frames,
             "settled": status.settled,
             "gaps": status.gaps,
+            "edits": self.edits_json(world),
             "refused": self.said.refused,
         })
     }
@@ -475,7 +636,8 @@ impl LevelView {
             return;
         }
         let aspect = self.sent.size.filter(|[_, h]| *h > 0).map_or(DEFAULT_ASPECT, |[w, h]| w as f32 / h as f32);
-        let Some(pose) = Pose::of(camera, aspect).filter(|p| self.sent.pose != Some(*p)) else { return };
+        let pose = self.compare.view().map(|(pose, _)| pose).or_else(|| Pose::of(camera, aspect));
+        let Some(pose) = pose.filter(|p| self.sent.pose != Some(*p)) else { return };
         let Some(process) = &mut self.process else { return };
         self.sent.pose = Some(pose);
         process.control.put(Wanted { pose: Some(pose.params()), ..Default::default() });
@@ -488,8 +650,31 @@ impl LevelView {
     fn stop(&mut self) {
         self.process = None;
         self.sent = Sent::default();
+        self.edits = Edits::default();
         self.said = Said::default();
         self.sizing = None;
+    }
+
+    /// Ends the process, and starts it again in the next turn from the
+    /// binary the rebuild names, for the same level, camera and edits.
+    pub fn restart(&mut self) {
+        self.stop();
+        (self.gave_up, self.ends, self.due, self.last_end) = (None, 0, None, None);
+    }
+
+    /// Whether the process has answered on its socket.
+    pub fn is_connected(&self) -> bool {
+        self.process.is_some() && self.said.connected
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.process.is_some()
+    }
+
+    /// Why the process started by [`Self::restart`] has no picture to give:
+    /// it ended, or the level did not open in it.
+    pub fn restart_failure(&self) -> Option<&str> {
+        self.last_end.as_deref().or(self.failure())
     }
 
     /// Once a frame: the process follows the open level. `size` is the
@@ -516,10 +701,13 @@ impl LevelView {
                 return;
             }
             let exe = std::env::current_exe().ok();
-            let started = find_beside(exe.as_deref(), h2().as_deref())
+            let rebuilt = app.rebuild.run_instead(Part::Renderer).filter(|p| p.is_file()).map(Path::to_path_buf);
+            let started = rebuilt
+                .or_else(|| find_beside(exe.as_deref(), h2().as_deref()))
                 .ok_or_else(|| format!("no {} beside ick or the h2 in use", ::level_view::BIN))
                 .and_then(|program| {
                     self.starts += 1;
+                    app.rebuild.launched_from(Part::Renderer, &program);
                     Process::start(&program, &app.data_root(), self.starts)
                 });
             match started {
@@ -533,11 +721,16 @@ impl LevelView {
             self.due = None;
         }
         self.said = self.process.as_ref().map(|p| p.control.said().clone()).unwrap_or_default();
-        self.tell(app, world, size, now);
+        self.tell(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
         if self.said.connected
             && let Some(process) = &mut self.process
         {
             process.keep_picture(now);
+        }
+        if self.reads_picture(world)
+            && let Some(picture) = self.picture_mut()
+        {
+            picture.poll(now);
         }
         self.look_from(app.session.camera(), now);
     }
@@ -551,6 +744,7 @@ impl LevelView {
         self.stop();
         self.ends = if steady { 1 } else { self.ends + 1 };
         let line = format!("The level's renderer ended ({why}); its log: {log}");
+        self.last_end = Some(line.clone());
         if self.ends >= MAX_ENDS {
             app.log_only(format!("{line}. Left alone until another level opens"));
             self.gave_up = Some((world, format!("the renderer ended {} times: {why}", self.ends)));
@@ -565,8 +759,9 @@ impl LevelView {
         let mut wanted = Wanted::default();
         if self.sent.world != Some(world) {
             let Some(job) = Job::of(app) else { return };
-            // The open clears the process's camera and placements.
+            // The open clears the process's camera, placements and images.
             (self.sent.placements, self.sent.pose) = (None, None);
+            self.edits = Edits::default();
             self.sent.world = Some(world);
             wanted.open = Some((world, job));
         }
@@ -591,6 +786,13 @@ impl LevelView {
                 wanted.size = Some(size);
             }
         }
+        // The first picture is not held up by edits made before it.
+        if self.shows(world) {
+            let reading = self.reading(world);
+            if let Some(process) = &self.process {
+                self.edits.step(app, &self.said.status, reading, process.files.path(), now, &mut wanted);
+            }
+        }
         if wanted.any()
             && let Some(process) = &self.process
         {
@@ -599,15 +801,15 @@ impl LevelView {
     }
 }
 
-
 impl Play {
     /// Once a frame: the renderer's process follows the open level, and the
     /// game starting behind its picture is kept out of the way.
-    pub(super) fn drive_level_view(&mut self, app: &mut App, now: Instant) {
+    pub(crate) fn drive_level_view(&mut self, app: &mut App, now: Instant) {
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);
         app.pairing.level_view = view;
+        compare::drive(app, now);
 
         let start = Start {
             idle: app.pairing.held && app.pairing.play_state == PlayState::Idle,

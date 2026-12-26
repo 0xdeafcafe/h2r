@@ -1,11 +1,9 @@
-//! The Dear ImGui shell (docs/apps/studio/frame.md): the menus, then one
-//! fixed frame for every asset (`frame`): the one bar row (global bar and chain)
-//! (`bar`), Here and the Bench with one divider between them, and the
-//! Drawer; then the modals. The frame places the panes for the current
-//! kind of asset. Document edits go back to [`App`] as [`Action`]s.
+//! The Dear ImGui shell (docs/apps/studio/frame.md): the rows over every
+//! page and the foot under it (`shell`), the page between them (`frame`,
+//! or a screen of `screens`), then the modals. Document edits go back to
+//! [`App`] as [`Action`]s.
 
 mod about;
-mod bar;
 mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
@@ -15,7 +13,6 @@ mod screens;
 #[allow(dead_code)]
 mod shell;
 mod chain_row;
-mod document_tabs;
 pub(crate) mod console;
 pub mod interact;
 pub mod forge_variant;
@@ -167,11 +164,12 @@ use scenario_edit::BlockKind;
 use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
+use crate::app::world_tool::WorldTool;
 use crate::viewport::menus::Ask;
-use crate::viewport::modal::Kind as ModalKind;
+use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
 use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
-use crate::viewport::{GizmoOp, Gpu, ViewportView};
+use crate::viewport::{Gpu, ViewportView};
 use layout::Keys;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
@@ -237,7 +235,7 @@ pub struct Studio {
     /// A shell.panel destination: the window to focus, with the frames
     /// left to ask.
     want_panel: Option<(String, u8)>,
-    /// One request from the private context of a serve capture.
+    /// The menu a serve capture asked to see open, by its title.
     pub(crate) want_menu: Option<&'static str>,
     /// A drawer tab asked for from outside the frame (a state's fix).
     show_drawer: Option<crate::app::frame::Drawer>,
@@ -343,6 +341,8 @@ pub struct Studio {
     perf: perf_overlay::PerfOverlay,
     /// The frame round the screens, and the screens (`ui::screens`).
     shell: shell::Shell,
+    /// The rows over and under them (`shell::chrome`, `shell::foot`).
+    chrome: shell::chrome::Chrome,
     /// What moved in the last frame, so the next is drawn at full rate
     /// (`crate::perf::Redraw`).
     busy: Option<&'static str>,
@@ -526,6 +526,7 @@ impl Studio {
             workspace: workspace::WorkspaceUi::default(),
             perf: Default::default(),
             shell: shell::Shell::new(),
+            chrome: Default::default(),
             busy: None,
         }
     }
@@ -597,6 +598,7 @@ impl Studio {
         app.poll_voice_batch();
         app.poll_new_lines();
         app.poll_bot_nav();
+        app.poll_light_probe();
         app.poll_ground();
         app.poll_disc_values();
         app.poll_workspace();
@@ -646,6 +648,7 @@ impl Studio {
         app.poll_voice_batch();
         app.poll_new_lines();
         app.poll_bot_nav();
+        app.poll_light_probe();
         app.poll_ground();
         app.poll_disc_values();
         // The workspace's background extraction, before the status bar
@@ -714,9 +717,9 @@ impl Studio {
         if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui, app);
         }
-        {
+        if self.native_menu {
             let _t = span("ui.menu");
-            self.menu_bar(ui, app, &mut actions);
+            self.native_menu_frame(ui, app, &mut actions);
         }
         interact::files_overlay(ui);
         // The game asked to the front: Here shows the game's picture.
@@ -727,21 +730,10 @@ impl Studio {
         // clear it: an open peek closes when it moves to another row.
         app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
-        let level = bar::LevelMenu {
-            open_menu: self.want_menu.take(),
-            picker: &mut self.level_picker,
-            pictures: &mut self.map_list,
-            rebuild: &mut self.rebuild,
-            gpu,
-        };
-        let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions, level);
-        if matches!(bar_command, Some(bar::Command::Devices)) {
-            self.workspace.device_builds(app);
-        }
+        let top = self.chrome(ui, app, gpu, &mut actions);
         if let Some(target) = app.device_build.open_target.take() {
             self.workspace.open_target(app, target);
         }
-        let tabs_height = document_tabs::draw(ui, app, &self.fonts, bar::height(), &mut actions);
         if !app.home_front() {
             chain_row::peek_card(ui, app);
         }
@@ -769,7 +761,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, bar::height() + tabs_height, &mut actions);
+        self.frame_body(ui, app, gpu, top, &mut actions);
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
@@ -790,7 +782,7 @@ impl Studio {
             }
         }
         self.palette.draw(ui, app, api, gpu, &mut self.map_list);
-        if let Some(address) = self.palette.take_reveal().or_else(document_tabs::tab_menu::take_reveal) {
+        if let Some(address) = self.palette.take_reveal().or_else(shell::tab_menu::take_reveal) {
             frame::open_in_tags(app, &mut self.library, &address);
         }
         self.perf.draw(ui);
@@ -817,9 +809,7 @@ impl Studio {
         }
         let actions_span = span("actions");
         self.finish_actions(app, actions);
-        if let Some(bar::Command::Find) = bar_command {
-            self.palette.open(palette::Mode::Open);
-        }
+        self.open_find();
         drop(actions_span);
         self.sound.face.end_frame(gpu);
         self.busy = self.moving(app, own);
@@ -1002,6 +992,12 @@ impl Studio {
         if app.pairing.input.captured() || app.rules_view.focus_owner == "editor" {
             app.frame.placement_keys = false;
             return;
+        }
+        // A tool's key held for long only lent the tool.
+        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::key).and_then(interact::key_of)
+            && !ui.is_key_down(key)
+        {
+            app.release_world_tool(ui.time());
         }
         let context = self.key_context(app);
         interact::set_context(context);
@@ -1222,34 +1218,37 @@ impl Studio {
                         }
                     } else if self.viewport.tool_armed() {
                         self.viewport.disarm();
+                        let _ = app.take_world_tool(WorldTool::Select);
                     } else if app.surface() == Surface::Scene {
                         actions.push(Action::StepOut);
                     }
                 }
-                // Gizmo and camera keys, when the camera is not flying
+                // Tool and camera keys, when the camera is not flying
                 // with them.
-                C::GizmoMove | C::GizmoRotate | C::GizmoScale | C::LocalAxes | C::Frame | C::FrameAll
-                    if self.viewport.looking() => {}
-                C::GizmoMove => self.viewport.op = GizmoOp::Translate,
-                C::GizmoRotate => self.viewport.op = GizmoOp::Rotate,
-                C::GizmoScale => self.viewport.op = GizmoOp::Scale,
+                C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
+                // The whole BSP has letters of its own (viewport/bsp_whole.rs).
+                C::Take(_) if app.bsp.whole.is_some() || app.front_page() != crate::app::shell::Page::World => {}
+                C::Take(tool) => app.press_world_tool(tool, ui.time()),
+                C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
+                C::Along(axis) => {
+                    let kind = match app.world_tool() {
+                        WorldTool::Move => Some(ModalKind::Grab),
+                        WorldTool::Rotate => Some(ModalKind::Rotate),
+                        WorldTool::Scale => Some(ModalKind::Scale),
+                        _ => None,
+                    };
+                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                        Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(ModalAxis::ALL[usize::from(axis)])),
+                        None if axis == 2 => actions.push(app.other_light()),
+                        None => {}
+                    }
+                }
                 C::LocalAxes => self.viewport.local = !self.viewport.local,
                 C::Frame => actions.push(Action::FocusSelected),
                 C::FrameAll => actions.push(Action::FrameAll),
-                C::AddMenu | C::PieMenu => {
+                C::AddMenu => {
                     if map && app.session.is_open() {
-                        let ask = if command == C::AddMenu { Ask::Add } else { Ask::Pie };
-                        self.viewport.ask_menu(app, ask, io.mouse_pos());
-                    }
-                }
-                C::Grab | C::RotateModal | C::ScaleModal => {
-                    if map && app.session.is_open() {
-                        let kind = match command {
-                            C::Grab => ModalKind::Grab,
-                            C::RotateModal => ModalKind::Rotate,
-                            _ => ModalKind::Scale,
-                        };
-                        self.viewport.begin_modal(ui, app, kind);
+                        self.viewport.ask_menu(app, Ask::Add, io.mouse_pos());
                     }
                 }
                 // Shift+D: the copies are made at once (their own undo
@@ -1260,7 +1259,7 @@ impl Studio {
                             app.info("select a placement to duplicate");
                         } else {
                             app.dispatch(Action::Duplicate);
-                            self.viewport.begin_modal(ui, app, ModalKind::Grab);
+                            self.viewport.begin_modal(ui, app, ModalKind::Grab, None);
                             if let Some(run) = self.viewport.modal.as_mut() {
                                 run.duplicated = true;
                             }
@@ -1357,16 +1356,6 @@ impl Studio {
         }
         if let Some(p) = self.save_path_dialog(app) {
             actions.push(Action::ExportMap(p));
-        }
-    }
-
-    /// The menu bar: the system's on macOS (`native_menu`), drawn in the
-    /// window elsewhere, from the one command catalogue either way.
-    fn menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        if self.native_menu {
-            self.native_menu_frame(ui, app, actions);
-        } else {
-            self.window_menu_bar(ui, app, actions);
         }
     }
 
@@ -1940,8 +1929,6 @@ impl Studio {
             .build(|| {
                 let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
-                // The strip's menus act as one: see `controls::Bar`.
-                let strip_menus = controls::Bar::begin();
                 let map_visible = map_is_visible(app);
                 let has_run = app.session.map_name().is_some();
                 self.play.preview_header(ui, app);
@@ -2023,7 +2010,6 @@ impl Studio {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
-                drop(strip_menus);
                 // The strip ends 4 pt under its row; the picture starts flush.
                 let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };

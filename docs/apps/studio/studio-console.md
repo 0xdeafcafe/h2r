@@ -3,7 +3,7 @@
 Status: Built. Code: `crates/apps/studio/src/ui/console.rs`, `crates/apps/studio/src/app/jobs.rs`, `crates/apps/cli/build.rs`.
 Switch: `decline` (default Studio Cargo feature).
 
-| In the footer | Action |
+| In the drawer | Action |
 |---|---|
 | Terminal | Type a shell command or press Tab to complete an `h2` argument. Commands run in the interactive shell and their output stays in Terminal. The working directory and scrollback survive a switch to another view or scope. |
 | Terminal history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
@@ -43,7 +43,7 @@ The CLI generates its completion forms from its command declarations and the too
 
 | Studio agent method | Request | Result |
 |---|---|---|
-| `job.list` | `{}` | `catalog` lists the forms with their field names, hints and required fields. `jobs` lists this session's jobs in start order. `activity` lists everything running now, as the footer and the Jobs drawer show it ([activity.md](activity.md#interfaces)). |
+| `job.list` | `{}` | `catalog` lists the forms with their field names, hints and required fields. `jobs` lists this session's jobs in start order. `activity` lists everything running now, as the status bar and the Jobs drawer show it ([activity.md](activity.md#interfaces)). |
 | `job.start` | `{"key":"h2-help"}` or a key with a `params` object | The new job's numeric `id`. Pass each form field as a string; a switch field (`bake-lightmaps`'s `all`) is `"true"` or `"false"`. `bake-lightmaps` is the Environment tool's bake ([light-lens.md](light-lens.md#bake)); it needs `map`, and a map that is not custom is refused before any job or log ([light-bake-background.md](light-bake-background.md#which-maps-bake)). `install-content` (`source`: a `content.sources` id) runs `h2 ark`'s installer in Studio on a worker thread (`app/jobs/install.rs`), as Home's Install does ([home.md](home.md)); it cannot be stopped. |
 | `job.log` | `{"id":1,"after":0}` | `lines` in sequence order with `seq`, `at` (Unix milliseconds), `stream` and `text`. Pass `next` as the next request's exclusive `after`. |
 | `job.stop` | `{"id":1}` | The job ID. Read its state with `job.list`. |

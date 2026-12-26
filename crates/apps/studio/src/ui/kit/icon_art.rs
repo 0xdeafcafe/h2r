@@ -187,4 +187,158 @@ icons! {
         r##"<path fill='#b98ae0' d='M1 3h9l5 5-5 5H1z'/><path fill='#2d2d30' d='M3 5.500h5v1.300H3zM3 8.800h6.500v1.300H3z'/>"##
     Steer "Steer in the 3D view."
         r##"<path fill='none' stroke='#e8c15a' stroke-width='1.700' d='M8 3a6.500 2.600 0 1 0 .01 0z' transform='translate(0 2.400)'/><path fill='#d0d0d0' d='M7.200 0h1.600v5H7.200zM7.200 11h1.600v5H7.200z'/><path fill='#e8c15a' d='M8 6.500a1.500 1.500 0 1 0 .01 0z'/>"##
+    Snap "Snap to the grid."
+        r##"<path fill='#e8685c' d='M2 1h4v7a2 2 0 0 0 4 0V1h4v7A6 6 0 0 1 2 8z'/><path fill='#d0d0d0' d='M2 1h4v3H2zM10 1h4v3h-4z'/>"##
+    Grid "A grid; pictures."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.2' d='M1.500 1.500h13v13h-13zM6 1.500v13M10.300 1.500v13M1.500 6h13M1.500 10.300h13'/>"##
+    Drop "Drop to the ground."
+        r##"<path fill='#4ea6ea' d='M6.500 1h3v6H13l-5 5-5-5h3.500z'/><path fill='#d0d0d0' d='M1 13h14v2H1z'/>"##
+    Axes "The three axes."
+        r##"<path fill='none' stroke='#7cc36e' stroke-width='2' d='M6 10V2'/><path fill='none' stroke='#e8685c' stroke-width='2' d='M6 10h8'/><path fill='none' stroke='#4ea6ea' stroke-width='2' d='M6 10l-4 4'/><path fill='#7cc36e' d='M3.500 4L6 0l2.500 4z'/><path fill='#e8685c' d='M12 7.500l4 2.500-4 2.500z'/>"##
+    Measure "A tape: how far."
+        r##"<path fill='#e8c15a' d='M1 10L10 1l5 5-9 9z'/><path fill='#2d2d30' d='M4.200 8.500l1.600 1.600-.8.8-1.600-1.600zM6.400 6.300l2.400 2.400-.8.8-2.400-2.400zM8.600 4.100l1.600 1.600-.8.8L7.800 4.900z'/>"##
+    Mesh "Geometry, structure."
+        r##"<path fill='#d0d0d0' d='M8 1l6.500 3.500v7L8 15l-6.500-3.500v-7z'/><path fill='#2d2d30' d='M8 2.500l4 2.200L8 6.800 4 4.700zM2.800 5.800l4.500 2.400v5L2.800 10.800zM13.200 5.800l-4.500 2.400v5l4.500-2.400z'/><path fill='#4ea6ea' d='M2.800 5.800l4.500 2.400v5L2.800 10.800z'/>"##
+    Point "Points."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.2' d='M2.500 13.500l5-11 6 9z'/><path fill='#4ea6ea' d='M5.500.5h4v4h-4z'/>"##
+    Edge "Edges."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.2' d='M2.500 13.500l5-11 6 9z'/><path fill='none' stroke='#4ea6ea' stroke-width='3' d='M2.500 13.500l5-11'/>"##
+    Face "Faces."
+        r##"<path fill='#4ea6ea' d='M2.500 13.500l5-11 6 9z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.2' d='M2.500 13.500l5-11 6 9z'/>"##
+    Extrude "Pull out."
+        r##"<path fill='#d0d0d0' d='M1 9l5-2 5 2-5 2.200zM1 10l4.500 2v3L1 13z'/><path fill='#4ea6ea' d='M11 9.900L6.500 12v3l4.500-2zM12 8V4h-2l3-4 3 4h-2v4z'/>"##
+    Inset "Inset."
+        r##"<path fill='#d0d0d0' d='M1 1h14v14H1z'/><path fill='#2d2d30' d='M2.500 2.500h11v11h-11z'/><path fill='#4ea6ea' d='M5 5h6v6H5z'/>"##
+    Bevel "Bevel."
+        r##"<path fill='#d0d0d0' d='M1 15V7l6-6h8v3H8.300L4 8.300V15z'/><path fill='#4ea6ea' d='M9 9h6v6H9z'/>"##
+    Knife "Cut."
+        r##"<path fill='#d0d0d0' d='M1 11L11 1c2 0 3 1 3 3L7 11z'/><path fill='#d99a4e' d='M7 11l-3 4-3-1 1-3z'/>"##
+    Loop "A cut all the way round."
+        r##"<path fill='#d0d0d0' d='M8 1l6.500 3.500v7L8 15l-6.500-3.500v-7z'/><path fill='#2d2d30' d='M8 2.500l5 2.700v5.600l-5 2.700-5-2.700V5.200z'/><path fill='none' stroke='#e8c15a' stroke-width='2' d='M2 7.500L8 10.500l6-3'/>"##
+    Bridge "Bridge two edges."
+        r##"<path fill='#d0d0d0' d='M1 2h4v12H1zM11 2h4v12h-4z'/><path fill='#4ea6ea' d='M5 5h6v2H5zM5 9h6v2H5z'/>"##
+    Weld "Join points."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.4' d='M2 2l5 5M14 2L9 7M8 9v6'/><path fill='#4ea6ea' d='M5.500 5.500h5v5h-5z'/>"##
+    Mirror "Mirror."
+        r##"<path fill='#d0d0d0' d='M1 13L6.500 3v10z'/><path fill='#4ea6ea' d='M15 13L9.500 3v10z'/><path fill='none' stroke='#d0d0d0' stroke-width='1' d='M8 1v14'/>"##
+    Room "A room."
+        r##"<path fill='#d0d0d0' d='M1 2h14v12H1z'/><path fill='#2d2d30' d='M2.500 3.500h11v9h-11z'/><path fill='#4ea6ea' d='M9.500 7h2.500v5.500H9.500z'/>"##
+    Door "A doorway."
+        r##"<path fill='#d0d0d0' d='M3 1h10v14H3z'/><path fill='#2d2d30' d='M4.500 2.500h7V15h-7z'/><path fill='#4ea6ea' d='M9.500 8H11v2H9.500z'/>"##
+    Raise "Raise the ground."
+        r##"<path fill='#7cc36e' d='M0 14c4 0 5-7 8-7s4 7 8 7z'/><path fill='#d0d0d0' d='M8 0l3 3.500H9V6H7V3.500H5z'/>"##
+    Dig "Dig."
+        r##"<path fill='#7cc36e' d='M0 7h3c2 0 2 6 5 6s3-6 5-6h3v7H0z'/><path fill='#d0d0d0' d='M8 11L5 7.500h2V3h2v4.500h2z'/>"##
+    Smooth "Smooth."
+        r##"<path fill='#7cc36e' d='M0 14V9c5-4 11-4 16 0v5z'/><path fill='#d0d0d0' d='M2 5c4-3 8-3 12 0l-1 1.300C10 4 6 4 3 6.300z'/>"##
+    Flatten "Flatten."
+        r##"<path fill='#7cc36e' d='M0 9h16v5H0z'/><path fill='#d0d0d0' d='M2 5h12v2H2zM7 0h2v3h2L8 5 5 3h2z'/>"##
+    Ramp "A ramp."
+        r##"<path fill='#7cc36e' d='M0 14L16 4v10z'/><path fill='#d0d0d0' d='M3 7l7-4.500V5l3.500-2.500L10 0'/>"##
+    Noise "Roughen."
+        r##"<path fill='#7cc36e' d='M0 14V9l2-3 2 3 2-5 3 5 2-4 2 4 3-3v8z'/>"##
+    Erode "Wear down."
+        r##"<path fill='#7cc36e' d='M0 14V5c4 0 4 6 7 6s3-7 9-7v10z'/><path fill='none' stroke='#4ea6ea' stroke-width='1.5' d='M9 1v4M12 0v3M6 2v5'/>"##
+    Clone "Copy from elsewhere."
+        r##"<path fill='#d0d0d0' d='M6 1h4v5h3l1 4H2l1-4h3z'/><path fill='#4ea6ea' d='M2 12h12v3H2z'/>"##
+    Slice "A slice."
+        r##"<path fill='#d0d0d0' d='M1 9h14v5H1z'/><path fill='#4ea6ea' d='M3 2h12v4H3z'/><path fill='none' stroke='#e8c15a' stroke-width='1.4' d='M0 7.500h16'/>"##
+    Eyedrop "Pick up what is there."
+        r##"<path fill='#d0d0d0' d='M10 3l1-1c1.500-1.500 4.500 1.500 3 3l-1 1 .7.7-1.500 1.500-5-5 1.500-1.500z'/><path fill='#4ea6ea' d='M7.500 5.500l3 3L4 15H1v-3z'/>"##
+    Fill "Fill."
+        r##"<path fill='#d0d0d0' d='M7 1l7 7-6 6-7-6z'/><path fill='#4ea6ea' d='M14 9c1 2 2 3 2 4a2 2 0 0 1-4 0c0-1 1-2 2-4z'/><path fill='#2d2d30' d='M7 3.500L3.500 7.500h8z'/>"##
+    Eraser "Rub out."
+        r##"<path fill='#d0d0d0' d='M9 2l5 5-4 4-5-5z'/><path fill='#e8685c' d='M4 7l5 5-2 2H4L1.500 11.500z'/>"##
+    Marquee "A box selection."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.500' stroke-dasharray='3 2' d='M1.500 2.500h13v11h-13z'/>"##
+    Lasso "A drawn selection."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.6' d='M8 2C4 2 1.500 4 1.500 6.500S4 11 8 11s6.500-2 6.500-4.500S12 2 8 2zM5 10.500c0 2-1 3.500-3 4'/>"##
+    Layers "Layers."
+        r##"<path fill='#d0d0d0' d='M8 1l7 3.500L8 8 1 4.500z'/><path fill='#4ea6ea' d='M1 8l2-1 5 2.500L13 7l2 1-7 3.500z'/><path fill='#d0d0d0' d='M1 11.500l2-1L8 13l5-2.500 2 1L8 15z'/>"##
+    Star "A favourite."
+        r##"<path fill='#e8c15a' d='M8 1l2 4.700 5 .4-3.800 3.300L12.400 15 8 12.200 3.600 15l1.200-5.600L1 6.100l5-.4z'/>"##
+    Rock "Rocks."
+        r##"<path fill='#d0d0d0' d='M1 13l2-7 5-4 5 3 2 8z'/><path fill='#2d2d30' d='M8 3.500L6 8l3 5h-1L4.500 8.500z'/>"##
+    Squad "A squad."
+        r##"<path fill='#b98ae0' d='M5 3a2.500 2.500 0 1 1-.1 0zM1 14c0-3 1.500-5 4-5s4 2 4 5zM11.500 4a2 2 0 1 1-.1 0zM10 9.500c3-1.500 5.500.500 5.500 4.500h-5c0-2 0-3-.5-4.500z'/>"##
+    Skull "A skull; a kill."
+        r##"<path fill='#e8c15a' d='M8 1c4 0 6 2.500 6 6 0 2-1 3-2 4v3H4v-3C3 10 2 9 2 7c0-3.500 2-6 6-6z'/><path fill='#2d2d30' d='M4.500 7h2.500v2.500H4.500zM9 7h2.500v2.500H9zM7.300 10h1.400v1.500H7.300z'/>"##
+    Bot "A bot."
+        r##"<path fill='#d0d0d0' d='M3 4h10v8H3zM7.300 1h1.400v3H7.300zM1 6h1.500v4H1zM13.500 6H15v4h-1.500zM5 13h6v2H5z'/><path fill='#4ea6ea' d='M5 6.500h2v2H5zM9 6.500h2v2H9z'/>"##
+    Event "When this, do that."
+        r##"<path fill='#e8c15a' d='M9 0L3 9h4l-1 7 7-10H8.500z'/>"##
+    Rules "A game type."
+        r##"<path fill='#d0d0d0' d='M2 1h12v14H2z'/><path fill='#2d2d30' d='M3.300 2.300h9.400v11.400H3.300z'/><path fill='#7cc36e' d='M4.500 4h2v2h-2zM4.500 7h2v2h-2z'/><path fill='#e8685c' d='M4.500 10h2v2h-2z'/><path fill='#d0d0d0' d='M7.500 4.500h4v1h-4zM7.500 7.500h4v1h-4zM7.500 10.500h4v1h-4z'/>"##
+    Target "Go to it."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.5' d='M8 3a5 5 0 1 0 .1 0zM8 0v5M8 11v5M0 8h5M11 8h5'/><path fill='#e8685c' d='M7 7h2v2H7z'/>"##
+    Fit "Fit in the view."
+        r##"<path fill='#d0d0d0' d='M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM1 10h2v3h3v2H1zM13 10h2v5h-5v-2h3z'/>"##
+    Group "A group."
+        r##"<path fill='none' stroke='#d0d0d0' stroke-width='1.2' d='M1.500 1.500h13v13h-13z'/><path fill='#4ea6ea' d='M4 4h5v5H4z'/><path fill='#d0d0d0' d='M7.500 7.500H12V12H7.500z'/>"##
+    Repeat "Again, a loop."
+        r##"<path fill='#d0d0d0' d='M3 9V4h7V1.500L14 5l-4 3.500V6H5v3z'/><path fill='#4ea6ea' d='M13 7v5H6v2.500L2 11l4-3.500V10h5V7z'/>"##
+    Sun "The sun."
+        r##"<path fill='#e8c15a' d='M8 4.500a3.500 3.500 0 1 0 .1 0zM7.200 0h1.600v3H7.200zM7.200 13h1.600v3H7.200zM0 7.200h3v1.600H0zM13 7.200h3v1.600h-3zM2 3.200L3.200 2l2 2L4 5.200zM10.800 12l1.200-1.200 2 2-1.200 1.200zM12.800 2L14 3.200l-2 2L10.800 4zM4 10.800L5.200 12l-2 2L2 12.800z'/>"##
+    Moon "The moon."
+        r##"<path fill='#d0d0d0' d='M10 1a7 7 0 1 0 5 10A6 6 0 0 1 10 1z'/>"##
+    Spot "A cone of light."
+        r##"<path fill='#e8c15a' d='M5 5L1 15h14L11 5z'/><path fill='#d0d0d0' d='M5 1h6v4H5z'/>"##
+    Effect "An effect."
+        r##"<path fill='#d99a4e' d='M8 0l1.800 5L15 3.500 11.500 8l3.500 4.500L9.800 11 8 16l-1.800-5L1 12.500 4.500 8 1 3.500 6.200 5z'/><path fill='#e8c15a' d='M8 5.500a2.500 2.500 0 1 0 .1 0z'/>"##
+    Material "A material."
+        r##"<circle cx='8' cy='8' r='7' fill='#8a8a8f'/><path fill='#d0d0d0' d='M8 1a7 7 0 0 0-7 7c0 2 1 4 2 5C3 8 7 4 13 3a7 7 0 0 0-5-2z'/><path fill='#4ea6ea' d='M5 4.500a2 2 0 1 0 .1 0z'/>"##
+    Graph "Boxes joined by lines."
+        r##"<path fill='#d0d0d0' d='M0 2h6v4H0zM0 10h6v4H0z'/><path fill='#4ea6ea' d='M10 6h6v4h-6z'/><path fill='none' stroke='#d0d0d0' stroke-width='1.3' d='M6 4c3 0 2 4 4 4M6 12c3 0 2-4 4-4'/>"##
+    Bone "Bones."
+        r##"<path fill='#d0d0d0' d='M4 1.500a2 2 0 0 1 2 3l5 5a2 2 0 1 1 1 3 2 2 0 1 1-3-1l-5-5a2 2 0 1 1-1-3 2 2 0 0 1 1-2z'/>"##
+    Weight "How far a bone pulls."
+        r##"<path fill='#4ea6ea' d='M1 14h14V9z'/><path fill='#7cc36e' d='M1 14h9l0-3.200z'/><path fill='#e8685c' d='M12 14h3V9l-3 1z'/><path fill='#d0d0d0' d='M7 1h2v5h2L8 9 5 6h2z'/>"##
+    Rag "A body that falls."
+        r##"<path fill='#d0d0d0' d='M8 1a2 2 0 1 1-.1 0zM2 6h12v1.500H9.500V11l2.500 4h-2l-2-3.500L6 15H4l2.500-4V7.500H2z'/>"##
+    Collide "A collision shape."
+        r##"<path fill='#d0d0d0' d='M1 1h8v8H1z'/><path fill='#e8685c' d='M7 7h8v8H7z'/>"##
+    Wave "A sound's wave."
+        r##"<path fill='#d0d0d0' d='M0 7h1.500v2H0zM2.500 5H4v6H2.500zM5 2h1.500v12H5zM7.500 4H9v8H7.500zM12.500 5H14v6h-1.500zM15 7h1v2h-1z'/><path fill='#4ea6ea' d='M10 1h1.500v14H10z'/>"##
+    Mic "Record a voice."
+        r##"<path fill='#d0d0d0' d='M8 1a2.500 2.500 0 0 1 2.500 2.500v4a2.500 2.500 0 0 1-5 0v-4A2.500 2.500 0 0 1 8 1zM3 7h1.500c0 5 7 5 7 0H13c0 3-1.500 5-4.200 5.400V15H7.200v-2.600C4.500 12 3 10 3 7z'/>"##
+    Mouth "Lips."
+        r##"<path fill='#e8685c' d='M0 8c3-5 6-4 8-3 2-1 5-2 8 3-3 6-13 6-16 0z'/><path fill='#2d2d30' d='M3 8c4-1 6-1 10 0-3 2.500-7 2.500-10 0z'/>"##
+    Headset "A headset."
+        r##"<path fill='#d0d0d0' d='M1 4h14v8h-4.500L9 10H7l-1.500 2H1z'/><path fill='#4ea6ea' d='M3 6h3.500v3H3zM9.500 6H13v3H9.500z'/>"##
+    Controller "A controller."
+        r##"<path fill='#d0d0d0' d='M4 3h8c3 0 4 6 4 9 0 2-3 2-4 0l-1-2H5l-1 2c-1 2-4 2-4 0 0-3 1-9 4-9z'/><path fill='#2d2d30' d='M4 5h1.500v1.500H7V8H5.500v1.500H4V8H2.500V6.500H4z'/><path fill='#4ea6ea' d='M11 5a1.500 1.500 0 1 0 .1 0z'/>"##
+    Wheel "A wheel."
+        r##"<path fill='#d0d0d0' d='M8 1a7 7 0 1 0 .1 0z'/><path fill='#2d2d30' d='M8 4a4 4 0 1 0 .1 0z'/><path fill='#d0d0d0' d='M8 6a2 2 0 1 0 .1 0z'/>"##
+    Profile "Time, performance."
+        r##"<path fill='#d0d0d0' d='M1 1h1.500v12.500H15V15H1z'/><path fill='#4ea6ea' d='M4 8h2v5H4zM7 4h2v9H7z'/><path fill='#7cc36e' d='M10 6h2v7h-2zM13 2h2v11h-2z'/>"##
+    Bytes "Bytes."
+        r##"<path fill='#d0d0d0' d='M1 2h2v5H1zM5 2h3v5H5zM10 2h2v5h-2zM1 9h3v5H1zM6 9h2v5H6zM10 9h3v5h-3z'/><path fill='#2d2d30' d='M6 3.200h1v2.600H6zM2 10.200h1v2.600H2zM11 10.200h1v2.600h-1z'/>"##
+    Playlist "A playlist."
+        r##"<path fill='#d0d0d0' d='M1 2h9v2H1zM1 6h9v2H1zM1 10h6v2H1z'/><path fill='#7cc36e' d='M10 9l5 3-5 3z'/>"##
+    Upload "Send up."
+        r##"<path fill='#d0d0d0' d='M1 11h2v2h10v-2h2v4H1z'/><path fill='#4ea6ea' d='M8 1l4.500 5H10v5H6V6H3.500z'/>"##
+    Download "Bring down."
+        r##"<path fill='#d0d0d0' d='M1 11h2v2h10v-2h2v4H1z'/><path fill='#4ea6ea' d='M8 11L3.500 6H6V1h4v5h2.500z'/>"##
+    Reference "A reference picture."
+        r##"<path fill='#d0d0d0' d='M2 1h5l1 1 1-1h5v13H9l-1 1-1-1H2z'/><path fill='#2d2d30' d='M3.300 2.300h3.400v10.400H3.300zM9.300 2.300h3.400v10.400H9.300z'/><path fill='#4ea6ea' d='M4 4h2v1H4zM4 6h2v1H4zM10 4h2v1h-2z'/>"##
+    Tiles "Tiles."
+        r##"<path fill='#d0d0d0' d='M1 1h6v6H1zM9 1h6v6H9zM1 9h6v6H1zM9 9h6v6H9z'/>"##
+    List "A list."
+        r##"<path fill='#d0d0d0' d='M1 2h2v2H1zM5 2h10v2H5zM1 7h2v2H1zM5 7h10v2H5zM1 12h2v2H1zM5 12h10v2H5z'/>"##
+    Clip "A clip."
+        r##"<path fill='#d0d0d0' d='M0 3h16v10H0z'/><path fill='#2d2d30' d='M1 7.500h14v1H1z'/><path fill='#e8c15a' d='M4 5l2.500 3L4 11 1.500 8zM12 5l2.500 3-2.500 3-2.500-3z'/>"##
+    Split "Split."
+        r##"<path fill='#d0d0d0' d='M1 2h14v12H1z'/><path fill='#2d2d30' d='M2.300 5h5v7.700h-5zM8.700 5h5v7.700h-5z'/>"##
+    Record "Record."
+        r##"<circle cx='8' cy='8' r='5' fill='#e8685c'/>"##
+    Terminal "A shell."
+        r##"<path fill='#d0d0d0' d='M1 2h14v12H1z'/><path fill='#2d2d30' d='M2.200 3.200h11.600v9.600H2.200z'/><path fill='#7cc36e' d='M3.500 5l3 2.500-3 2.500V8.500L5 7.500 3.500 6.500z'/><path fill='#d0d0d0' d='M7.500 10h4v1.300h-4z'/>"##
+    Chat "A conversation."
+        r##"<path fill='#d0d0d0' d='M1 2h14v9H8l-4 4v-4H1z'/><path fill='#4ea6ea' d='M3.500 4.500h9V6h-9zM3.500 7.500h6V9h-6z'/>"##
+    Sort "Sort."
+        r##"<path fill='#d0d0d0' d='M1 3h7v2H1zM1 7h5v2H1zM1 11h3v2H1z'/><path fill='#4ea6ea' d='M11 2h2v8h2.500L12 14l-3.500-4H11z'/>"##
+    ToStart "To the start."
+        r##"<path fill='#d0d0d0' d='M1 2h2.500v12H1zM14 2v12L4.500 8z'/>"##
+    ToEnd "To the end."
+        r##"<path fill='#d0d0d0' d='M12.500 2H15v12h-2.500zM2 2v12L11.500 8z'/>"##
 }

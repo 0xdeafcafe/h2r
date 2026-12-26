@@ -462,6 +462,7 @@ pub fn reroll(seed: u64) -> u64 {
 }
 
 /// splitmix64: a seed gives the same run on every machine.
+#[derive(Clone, Debug)]
 pub(super) struct Rng(pub(super) u64);
 
 impl Rng {

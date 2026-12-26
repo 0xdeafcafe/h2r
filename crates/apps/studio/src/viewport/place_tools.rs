@@ -2,15 +2,18 @@
 //! "Scatter" and "Launchers"): the scatter's area and its points before
 //! they are placed, and the selected launcher's arc with its landing
 //! marker and apex handle. The pointer draws a box or a circle on the
-//! level, sets the launcher's target with a click, and drags the landing
-//! marker (the arc solves again under it) or the apex handle (up and down).
-//! The state and the writes are `app::place_tools`.
+//! level, paints with the brush, sets the launcher's target with a click,
+//! and drags the landing marker (the arc solves again under it) or the apex
+//! handle (up and down). The state and the writes are `app::place_tools` and
+//! `app::brush_tool`.
 
 use dear_imgui_rs::{MouseButton, Ui};
 use scenario_edit::geometry::{self, Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
-use super::{Pointer, Press, launch, scatter::Region};
+use super::scatter::{Point, Region};
+use super::{Pointer, Press, launch};
+use crate::app::brush_tool;
 use crate::app::place_tools::{AreaKind, Handle};
 use crate::ui::controls;
 
@@ -56,8 +59,36 @@ pub(crate) fn drawn_region(kind: AreaKind, from: Vec3, to: Vec3) -> Option<Regio
             let radius = (to[0] - from[0]).hypot(to[1] - from[1]);
             Some(Region::Circle { center: from, radius, height: radius.max(BOX_ABOVE) })
         }
-        AreaKind::Volume | AreaKind::Flag => None,
+        AreaKind::Volume | AreaKind::Flag | AreaKind::Brush => None,
     }
+}
+
+/// The pointer while the brush is in hand: it shows what a touch would lay
+/// where it rests, a press starts a stroke, a drag paints on, the release
+/// places it and Escape drops it. `at` is where the pointer meets the level.
+/// Answers whether the brush took the pointer.
+pub(crate) fn brush_input(desk: &mut DeskMut<'_>, at: Option<Vec3>, press: Press, inside: bool, down: bool) -> bool {
+    if desk.place_tools.scatter.brush.painting() {
+        if press.cancel {
+            desk.place_tools.scatter.brush.put_away();
+            return true;
+        }
+        if let Some(at) = at {
+            desk.brush_drag(at);
+        }
+        if press.released || !down {
+            desk.brush_up();
+        }
+        crate::perf::keep_drawing("brush stroke");
+        return true;
+    }
+    let at = at.filter(|_| inside);
+    if press.pressed && let Some(at) = at {
+        desk.brush_down(at);
+        return true;
+    }
+    desk.brush_over(at);
+    false
 }
 
 /// The point on the vertical line through `at` nearest the pointer's ray.
@@ -145,7 +176,12 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         }
     }
 
-    // Scatter: drag a box or a circle on the level.
+    // Scatter: paint, or drag a box or a circle on the level.
+    if desk.place_tools.scatter.brushing() {
+        let at = hit();
+        return brush_input(desk, at, press, inside, down);
+    }
+    desk.place_tools.scatter.brush.put_away();
     let tool = &desk.place_tools.scatter;
     if !tool.armed || !matches!(tool.kind, AreaKind::Box | AreaKind::Circle) {
         return false;
@@ -186,16 +222,18 @@ fn apex_point(l: &launch::Launch) -> Vec3 {
 /// level) and a ring where it is blocked. The landing marker and the apex
 /// handle stay Studio's: the pointer drags them ([`overlay`]).
 pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if desk.place_tools.scatter.brushing()
+        && let Some(painting) = desk.place_tools.scatter.brush.shown()
+    {
+        marks.polyline(&painting.region().outline(), true, ACCENT, 2.0);
+        points_world(&painting.laid().points, marks);
+    }
     if desk.place_tools.scatter.armed
         && let Some(region) = desk.place_tools.scatter.region.as_ref()
     {
         marks.polyline(&region.outline(), true, ACCENT, 2.0);
         if let Some(points) = desk.place_tools.scatter.preview_made() {
-            for p in &points.points {
-                marks.dot(p.at, 0.05, POINT);
-                let tip = geometry::add(p.at, geometry::scale(geometry::rotation(p.ypr)[0], 0.4));
-                marks.line(p.at, tip, POINT, 1.0);
-            }
+            points_world(&points.points, marks);
         }
     }
     let launcher = desk.place_tools.launcher;
@@ -213,6 +251,19 @@ pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
     }
 }
 
+/// A dot and a facing line for each point.
+fn points_world(points: &[Point], marks: &mut super::world_marks::Marks) {
+    for p in points {
+        marks.dot(p.at, 0.05, POINT);
+        marks.line(p.at, tip(p), POINT, 1.0);
+    }
+}
+
+/// The end of a point's facing line.
+fn tip(p: &Point) -> Vec3 {
+    geometry::add(p.at, geometry::scale(geometry::rotation(p.ypr)[0], 0.4))
+}
+
 /// The scatter's area and points, and the launcher's arc, over the
 /// picture `camera` drew.
 pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
@@ -220,24 +271,48 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
     let mut chips: Vec<String> = Vec::new();
+    let outlined = |region: &Region| {
+        let outline: Vec<[f32; 2]> = region.outline().into_iter().filter_map(|p| s.at(p)).collect();
+        for w in 0..outline.len() {
+            let (a, b) = (outline[w], outline[(w + 1) % outline.len()]);
+            list.add_line(a, b, ACCENT).thickness(2.0).build();
+        }
+    };
+    let dotted = |points: &[Point]| {
+        for p in points {
+            if let Some(c) = s.at(p.at) {
+                list.add_circle(c, 3.0, POINT).filled(true).build();
+                if let Some(tip) = s.at(tip(p)) {
+                    list.add_line(c, tip, POINT).thickness(1.0).build();
+                }
+            }
+        }
+    };
+
+    if desk.place_tools.scatter.brushing() {
+        desk.brush_rest();
+        let brush = &desk.place_tools.scatter.brush;
+        if let Some(painting) = brush.shown() {
+            if !by_game {
+                outlined(&painting.region());
+                dotted(&painting.laid().points);
+            }
+            chips.push(brush_tool::said(painting.laid(), brush.painting()));
+        } else if let Some(why) = brush.problem() {
+            chips.push(format!("Brush: {why}"));
+        }
+    }
 
     if desk.place_tools.scatter.armed
         && let Some(region) = desk.place_tools.scatter.region.clone()
     {
-        let outline: Vec<[f32; 2]> = region.outline().into_iter().filter_map(|p| s.at(p)).collect();
-        for w in (0..outline.len()).filter(|_| !by_game) {
-            let (a, b) = (outline[w], outline[(w + 1) % outline.len()]);
-            list.add_line(a, b, ACCENT).thickness(2.0).build();
+        if !by_game {
+            outlined(&region);
         }
         let (count, short) = match desk.scatter_preview() {
             Some(points) => {
-                for p in points.points.iter().filter(|_| !by_game) {
-                    if let Some(c) = s.at(p.at) {
-                        list.add_circle(c, 3.0, POINT).filled(true).build();
-                        if let Some(tip) = s.at(geometry::add(p.at, geometry::scale(geometry::rotation(p.ypr)[0], 0.4))) {
-                            list.add_line(c, tip, POINT).thickness(1.0).build();
-                        }
-                    }
+                if !by_game {
+                    dotted(&points.points);
                 }
                 (points.points.len(), points.short())
             }
@@ -318,5 +393,6 @@ mod tests {
         };
         assert_eq!((center, radius), ([1.0, 1.0, 0.0], 5.0));
         assert!(drawn_region(AreaKind::Volume, [0.0; 3], [1.0; 3]).is_none());
+        assert!(drawn_region(AreaKind::Brush, [0.0; 3], [1.0; 3]).is_none());
     }
 }

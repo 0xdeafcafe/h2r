@@ -40,6 +40,9 @@ pub fn changes_surface(op: &MeshOp) -> bool {
             | MeshOp::SelectGroup { .. }
             | MeshOp::SelectLoop { .. }
             | MeshOp::RecalcNormals
+            | MeshOp::BindWeights(_)
+            | MeshOp::PaintWeights(_)
+            | MeshOp::SetWeights { .. }
             | MeshOp::UvSelectIsland
             | MeshOp::UvPin { .. }
             | MeshOp::UvTransform { .. }

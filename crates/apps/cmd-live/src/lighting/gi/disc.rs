@@ -4,7 +4,7 @@
 //! receivers on its existing charts.
 use super::transport::Receiver;
 use super::{Cutout, Material, PointLight, Sources, SunLight, Tri, V3, unit};
-use crate::lighting::solver::{self, ClusterLookup, GiGeometry};
+use crate::lighting::solver::{self, ClusterLookup, GiGeometry, GiTri};
 use anyhow::{Context, Result};
 use assets::ResourceFiles;
 use map::{Map, TagId};
@@ -52,6 +52,32 @@ impl Cutout for GiGeometry {
     }
 }
 
+/// The cluster around surface point `p` facing `n`: in front of it, else
+/// behind it.
+fn cluster_at(lookup: &ClusterLookup, p: V3, n: V3) -> Option<usize> {
+    lookup
+        .cluster(std::array::from_fn(|k| p[k] + n[k] * OFF_SURFACE))
+        .or_else(|| lookup.cluster(std::array::from_fn(|k| p[k] - n[k] * OFF_SURFACE)))
+}
+
+/// `tris` as the trace takes them, each in its cluster (a placement's is
+/// the one around it), and how many lie in none and are left out.
+pub(in crate::lighting) fn clustered(tris: &[GiTri], lookup: &ClusterLookup) -> (Vec<Tri>, usize) {
+    let mut out = Vec::with_capacity(tris.len());
+    for t in tris {
+        let tri = Tri { p: t.positions, uv: t.uv, material: t.material as u32, cluster: 0 };
+        let cluster = t.cluster.or_else(|| {
+            let c = std::array::from_fn(|k| (t.positions[0][k] + t.positions[1][k] + t.positions[2][k]) / 3.0);
+            cluster_at(lookup, c, tri.normal()?)
+        });
+        if let Some(c) = cluster {
+            out.push(Tri { cluster: c as u32, ..tri });
+        }
+    }
+    let unplaced = tris.len() - out.len();
+    (out, unplaced)
+}
+
 pub(super) fn load(
     map: &mut crate::lighting::Cache,
     files: &mut ResourceFiles,
@@ -63,11 +89,6 @@ pub(super) fn load(
     let lookup = ClusterLookup::read(map, bsp.tag)?;
     let geometry = solver::gi_geometry(map, files, bsp, palette)?;
     let mut warnings = geometry.warnings.clone();
-    let cluster_at = |p: V3, n: V3| {
-        lookup
-            .cluster(std::array::from_fn(|k| p[k] + n[k] * OFF_SURFACE))
-            .or_else(|| lookup.cluster(std::array::from_fn(|k| p[k] - n[k] * OFF_SURFACE)))
-    };
 
     // Materials: one per material index of the geometry.
     let mut means: HashMap<TagId, Option<V3>> = HashMap::new();
@@ -109,67 +130,21 @@ pub(super) fn load(
     }
 
     // Triangles: a placement's cluster is the one around it.
-    let mut tris = Vec::with_capacity(geometry.tris.len());
-    let mut unplaced = 0;
-    for t in &geometry.tris {
-        let tri = Tri {
-            p: t.positions,
-            uv: t.uv,
-            material: t.material as u32,
-            cluster: 0,
-        };
-        let cluster = match t.cluster {
-            Some(c) => Some(c),
-            None => tri.normal().and_then(|n| {
-                let c: V3 = std::array::from_fn(|k| {
-                    (t.positions[0][k] + t.positions[1][k] + t.positions[2][k]) / 3.0
-                });
-                cluster_at(c, n)
-            }),
-        };
-        match cluster {
-            Some(c) => tris.push(Tri {
-                cluster: c as u32,
-                ..tri
-            }),
-            None => unplaced += 1,
-        }
-    }
+    let (tris, unplaced) = clustered(&geometry.tris, &lookup);
     if unplaced > 0 {
         warnings.push(format!(
             "{unplaced} placement triangles lie in no cluster; left out of the transport"
         ));
     }
     // Water: senders of the live light, not part of the trace.
-    let water: Vec<Tri> = geometry
-        .water
-        .iter()
-        .filter_map(|t| {
-            let tri = Tri {
-                p: t.positions,
-                uv: t.uv,
-                material: t.material as u32,
-                cluster: 0,
-            };
-            let cluster = t.cluster.or_else(|| {
-                let n = tri.normal()?;
-                let c: V3 = std::array::from_fn(|k| {
-                    (t.positions[0][k] + t.positions[1][k] + t.positions[2][k]) / 3.0
-                });
-                cluster_at(c, n)
-            })?;
-            Some(Tri {
-                cluster: cluster as u32,
-                ..tri
-            })
-        })
-        .collect();
+    let (water, _) = clustered(&geometry.water, &lookup);
 
     // Sources: the clusters' skies, their lights, the baked spheres.
     let bsp_skies = solver::bsp_sky_lights(map, bsp, bsp_index)
         .with_context(|| format!("BSP {bsp_index} sky lights"))?;
     let SkySources {
         suns,
+        sun_records: _,
         sun_colours,
         sky_colours,
         cluster_sky,
@@ -201,7 +176,7 @@ pub(super) fn load(
         // texels are: a normal smoothed across a fold lights a triangle
         // from where it cannot see.
         let normal = super::receivers::settle_normal(normal, geometric);
-        let Some(cluster) = cluster_at(r.position, geometric) else {
+        let Some(cluster) = cluster_at(&lookup, r.position, geometric) else {
             outside += 1;
             continue;
         };
@@ -283,6 +258,8 @@ pub(in crate::lighting) fn placed_lights(
 /// numbered among the BSP's used skies in scenario order.
 pub(in crate::lighting) struct SkySources {
     pub suns: Vec<SunLight>,
+    /// Each sun's place in [`solver::BspSkies::lights`].
+    pub sun_records: Vec<usize>,
     pub sun_colours: Vec<V3>,
     pub sky_colours: Vec<V3>,
     pub cluster_sky: Vec<Option<u32>>,
@@ -296,8 +273,9 @@ pub(in crate::lighting) fn sky_sources(b: &solver::BspSkies, warnings: &mut Vec<
     let number = |sky: usize| used.binary_search(&sky).ok().map(|i| i as u32);
     let mut suns = Vec::new();
     let mut sun_colours = Vec::new();
+    let mut sun_records = Vec::new();
     let sky_colours = used.iter().map(|&i| b.colours[i].map(|c| c.max(0.0))).collect();
-    for light in &b.lights {
+    for (record, light) in b.lights.iter().enumerate() {
         let Some(sky) = number(light.sky_index) else {
             continue;
         };
@@ -319,9 +297,11 @@ pub(in crate::lighting) fn sky_sources(b: &solver::BspSkies, warnings: &mut Vec<
             sky,
         });
         sun_colours.push(colour);
+        sun_records.push(record);
     }
     SkySources {
         suns,
+        sun_records,
         sun_colours,
         sky_colours,
         cluster_sky: b.cluster_skies.iter().map(|s| s.and_then(number)).collect(),

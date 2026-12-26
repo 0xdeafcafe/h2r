@@ -45,7 +45,7 @@ mod field;
 pub mod join;
 pub mod look;
 pub mod op;
-mod outline;
+pub mod outline;
 pub mod paint;
 pub mod patch;
 pub mod query;

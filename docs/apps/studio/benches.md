@@ -500,8 +500,8 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 | API | Methods |
 |---|---|
-| Have | `fx.read` (the Effect, Particle and Decal tabs: [rich-editors.md](rich-editors.md#effects-particles-decals-and-sky)), `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
-| Add to Studio | `effect.fire {loop?, at?, surface?}`, `effect.stats`, `decal.test` |
+| Have | `effect.*` (the effect as a timeline: [effect-documents.md](../../tools/effect-edit/effect-documents.md)), `fx.read` (the Effect, Particle and Decal tabs: [rich-editors.md](rich-editors.md#effects-particles-decals-and-sky)), `tag.open`, `tag.subject`, `tag.set`, `tag.block.*`, `function.read`, `function.set`, `function.sample`, `function.colours`, `tag.colours`, `bitmap.sequence.*`, `bitmap.sprite.*`; the game's `render.particles`, `render.effects`, `render.flares`, `render.view`, `render.capture_clip` |
+| Add to Studio | `effect.fire {tag, loop?, at?, surface?}` (planned in the method table), `effect.stats`, `decal.test` |
 | Add to the game | `effect.play`, `effect.stop`, `decal.place`, `decal.clear` |
 
 | Slice | What | Proof |

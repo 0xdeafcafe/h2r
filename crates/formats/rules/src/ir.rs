@@ -288,7 +288,7 @@ pub fn label_char(c: char) -> bool {
 pub enum LabelKind {
     /// Any placement but a starting location.
     Object,
-    /// A placement with a volume: a Forge trigger volume or a netgame flag.
+    /// A placement with a volume: a trigger volume of the map or a netgame flag.
     Zone,
     /// Starting locations: a set passed to `spawn_areas`, never visited.
     Spawn,

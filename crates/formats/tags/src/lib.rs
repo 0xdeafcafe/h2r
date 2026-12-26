@@ -52,6 +52,8 @@ pub mod repo;
 pub mod wire;
 /// Object collision and physics models (`coll`, `phmo`); see `docs/formats/tags/collision.md`.
 pub mod collision;
+/// A level's plants: the decorator cache of a structure BSP.
+pub mod decorators;
 /// Sound tags (`snd!`, `ugh!`); self-contained, see `docs/formats/tags/sound.md`.
 pub mod sound;
 /// User-interface tags (`wgit`, `wgtz`, `wigl`, `skin`); self-contained, see `docs/formats/tags/ui.md`.

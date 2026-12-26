@@ -1,8 +1,9 @@
 //! The modal transforms of the World's selection, as Blender has them
-//! (docs/apps/studio/editor-scenario.md, "Blender keys"): G grabs, R
-//! rotates, S scales. While one runs the mouse moves the selection, X, Y
-//! and Z lock an axis, typed digits give an exact amount, Enter or a left
-//! click keeps it, Esc or a right click puts it back.
+//! (docs/apps/studio/editor-scenario.md, "Blender keys"). With Move, Rotate
+//! or Scale in hand, X, Y or Z begins one along that axis. While one runs
+//! the mouse moves the selection, X, Y and Z lock an axis, typed digits
+//! give an exact amount, Enter or a left click keeps it, Esc or a right
+//! click puts it back.
 //!
 //! It adds no edit path of its own: every frame it pushes the gizmo's
 //! [`StageAction::GestureSet`] and [`StageAction::GestureScale`], so the whole run
@@ -43,6 +44,8 @@ pub enum Axis {
 }
 
 impl Axis {
+    pub const ALL: [Axis; 3] = [Axis::X, Axis::Y, Axis::Z];
+
     fn unit(self) -> Vec3 {
         match self {
             Axis::X => [1.0, 0.0, 0.0],
@@ -197,10 +200,11 @@ impl ViewportView {
         self.modal.as_ref().map(Modal::hint)
     }
 
-    /// Begin a grab, rotate or scale of the selection's primary. Refused,
+    /// Begin a grab, rotate or scale of the selection's primary, along
+    /// `axis` when one was asked for. Refused,
     /// with the reason in the log, when nothing is selected or the
     /// placement has no scale.
-    pub(crate) fn begin_modal(&mut self, ui: &Ui, stage: &mut dyn Stage, kind: Kind) {
+    pub(crate) fn begin_modal(&mut self, ui: &Ui, stage: &mut dyn Stage, kind: Kind, axis: Option<Axis>) {
         let Some(transform) = stage.desk().session.selected_transform() else {
             return stage.desk_mut().info("select a placement first");
         };
@@ -211,7 +215,7 @@ impl ViewportView {
         self.disarm();
         self.modal = Some(Modal {
             kind,
-            axis: None,
+            axis,
             typed: String::new(),
             duplicated: false,
             fresh: true,
@@ -240,7 +244,7 @@ impl ViewportView {
         let keep = !fresh && (pressed(Key::Enter) || pressed(Key::KeypadEnter) || ui.is_mouse_clicked(MouseButton::Left));
         let cancel = !fresh && (pressed(Key::Escape) || ui.is_mouse_clicked(MouseButton::Right));
         for (key, axis) in [(Key::X, Axis::X), (Key::Y, Axis::Y), (Key::Z, Axis::Z)] {
-            if pressed(key) {
+            if !fresh && pressed(key) {
                 run.axis = if run.axis == Some(axis) { None } else { Some(axis) };
             }
         }

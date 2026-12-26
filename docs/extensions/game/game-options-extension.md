@@ -130,9 +130,12 @@ guests"):
   replicate, so they look right. Nothing crashes and the host's result
   stands, but the older player's game feels broken, which is what the
   warning says.
-- **System Link**: extras are off. No machine on System Link
-  applies a block (`variant_ext::decide` checks the session's network
-  class at `+0x18`), so nobody disagrees. The warning is a log line at the
+- **System Link**: extras are off, but for the time of day, which changes no
+  rule and goes with the variant itself
+  ([match-time-of-day.md](match-time-of-day.md#who-agrees-with-whom)). No
+  machine on System Link applies the rest of a block (`variant_ext::decide`
+  checks the session's network class at `+0x18`), so nobody disagrees. The
+  warning is a log line at the
   start (`variant options: ... off: System Link plays the game's own
   rules`) and a line in the lobby.
 
@@ -148,7 +151,9 @@ lines, so one or two options read by name and more are counted:
 | no options | anywhere | none |
 | one or two | offline, Live host or guest | "Gravity: 50%", "Team Size: 2" |
 | more | the same | "More Options: 4 on" |
-| any | System Link with another console | "No extras on System Link" |
+| any but a time of day | System Link with another console | "No extras on System Link" |
+| a time of day alone | the same | its own lines |
+| a time of day and others | the same | "Only light on System Link", then the time of day's lines |
 | any | a Live host with older guests | "2 players on older builds", then the options |
 
 The warning comes right after the lobby mode's lines and the options come
@@ -192,7 +197,7 @@ the panel shows the last answer.
   game would ignore shows a warning and an `Issue::Ext`. `issues()` also
   has our own rule (respawn 0 with cycling).
 - **Day-night cycle** uses flag bit 3. `Decision::day_night` applies it
-  on the host, offline and on a guest with the host's block. It asks for
+  on the host, offline, on a guest with the host's block and on System Link. It asks for
   the [map clock](../../engine/native-render/lighting/day-night.md#map-and-match-defaults)
   to run. A clear bit leaves the map's environment in charge.
 - **Time of day and day length** are bytes of their own beside the weapon
