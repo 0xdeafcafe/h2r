@@ -171,11 +171,8 @@ impl App {
             }
             Thing::Here(item) => item,
         };
-        let listed = || self.session.scenario()?.block(item.block).palette.get(item.palette?).map(|r| r.id);
-        item.tag
-            .or_else(listed)
-            .and_then(|id| self.tags.tag(id))
-            .map(|t| key_text(&TagKey::new(t.group, &t.name)))
+        self.desk()
+            .item_tag(item)
             .ok_or_else(|| format!("{}'s palette item names no tag of the open level", item.block.name()))
     }
 

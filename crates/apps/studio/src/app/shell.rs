@@ -438,7 +438,7 @@ pub struct Tabs {
     /// only while that page still is ([`App::sync_tool_tabs`]).
     opening: Option<(u64, Page)>,
     /// The tool documents whose tab stays open with nothing in it: UI and
-    /// HUD opened from the Assets ribbon with no screen or HUD picked
+    /// HUD opened from the View menu with no screen or HUD picked
     /// ([`Self::hold`]). Closing the tab lets go.
     held: Vec<Doc>,
     /// The tag tabs closed, the latest last: **Reopen closed tab** takes

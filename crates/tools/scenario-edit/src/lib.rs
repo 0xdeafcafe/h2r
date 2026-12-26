@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 pub mod area_edit;
+pub mod event_names;
 /// An invented cache for tests and the editor's screenshots.
 #[doc(hidden)]
 pub mod fixture;

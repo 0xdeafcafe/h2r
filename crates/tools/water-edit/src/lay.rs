@@ -7,7 +7,7 @@ use ground_edit::sheet::CELL;
 use ground_edit::stamp::turned;
 use serde::Serialize;
 
-use crate::doc::{Body, Level, Shape, Waters, outline};
+use crate::doc::{Body, Level, Shape, Under, Waters, outline};
 use crate::lake;
 use crate::query::Wet;
 use crate::river::{self, Course};
@@ -64,6 +64,7 @@ pub struct Laid {
     /// towards its source.
     pub z: Option<f32>,
     pub notes: Vec<Note>,
+    pub under: Under,
     pub(crate) region: Region,
     pub(crate) grid: Grid,
     pub(crate) flow: Vec2,
@@ -123,6 +124,7 @@ fn level(ground: &Ground, level: &Level, z: f32) -> Laid {
         floats: level.floats,
         z: Some(z),
         notes: dry(&grid, level.past > 0.0),
+        under: level.under.clone(),
         region: Region::All { lo, hi, past: f64::from(level.past) },
         grid,
         flow: level.flow.map(f64::from),
@@ -182,6 +184,7 @@ fn done(body: &Body, z: f32, region: Region, grid: Grid, notes: Vec<Note>) -> La
         floats: body.floats,
         z: Some(z),
         notes,
+        under: body.under.clone(),
         region,
         grid,
         flow: body.flow.map(f64::from),

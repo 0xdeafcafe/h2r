@@ -10,12 +10,17 @@
 //! the rows. Its Rust is its bindings ([`page`]): a slot is the dialog's
 //! row of that place ([`super::dialog_rows_with`]: the script's marks,
 //! then its unmarked options when they all fit, so Siege's dialog is its
-//! whole options page). The clock takes the next free slot. Each slot
-//! has its label, its value and its help ([`help`]: an
-//! option's description, else what the setting sets), and a slot past
-//! the last row is not drawn. A opens the value picker on the row's
-//! values, a wide range as a ladder ([`super::ladder`]); there are no
-//! left and right steps.
+//! whole options page, then the clock and the hour). Each slot has its
+//! label, its value and its help ([`help`]: an option's description, else
+//! what the setting sets), and a slot past the last row is not drawn. A
+//! opens the value picker on the row's values, a wide range as a ladder
+//! ([`super::ladder`]); there are no left and right steps.
+//!
+//! **More rows than slots.** The last slot is then [`MORE`] ("1 of 2"), whose
+//! picker turns the page, and the other seven show the page's rows. The last
+//! page ends at the last row and begins with some of the page before, so
+//! every page fills the slots and the list's length never changes under the
+//! game while the dialog is open.
 //!
 //! **Which Quick Options.** Game Setup's "Quick Options..." row (action
 //! [`QUICK_OPTIONS`]) opens this page for a script variant with marks,
@@ -84,6 +89,12 @@ const IDS: Family = ids::family("variant-quick");
 pub const SLOTS: [&str; DIALOG_ROWS] = [
     "quick.0", "quick.1", "quick.2", "quick.3", "quick.4", "quick.5", "quick.6", "quick.7",
 ];
+
+/// The rows a page shows beside [`MORE`].
+const PAGED: usize = DIALOG_ROWS - 1;
+/// The label of the row that turns the page.
+pub const MORE: &str = "More settings";
+const MORE_HELP: &str = "This game type has more settings than fit here. Choose a page to see the others.";
 
 /// The header's name with no variant read (the preview's, before a press).
 const NO_VARIANT: &str = "Quick Options";
@@ -300,7 +311,10 @@ struct Open {
     ir: Option<Arc<Ir>>,
     offered: Option<HashMap<u32, Vec<i32>>>,
     rows: Vec<QuickRow>,
-    /// A refusal, said in that slot's help until the next change or open.
+    /// The page shown, from 0.
+    page: usize,
+    /// A refusal, said in the help of that one of `rows` until the next
+    /// change or open.
     said: Option<(usize, String)>,
     /// The last change made here, while it waits for the setter.
     waiting: Option<Ticket>,
@@ -312,6 +326,26 @@ impl Open {
             (Some(r), Some(ir)) => super::dialog_rows_with(r, ir, self.offered.as_ref()),
             _ => Vec::new(),
         };
+    }
+    fn pages(&self) -> usize {
+        if self.rows.len() <= DIALOG_ROWS { 1 } else { self.rows.len().div_ceil(PAGED) }
+    }
+    /// The first of `rows` on the page shown.
+    fn first(&self) -> usize {
+        if self.pages() == 1 { 0 } else { (self.page * PAGED).min(self.rows.len() - PAGED) }
+    }
+    /// Which of `rows` slot `slot` shows; none for [`MORE`] and for a slot
+    /// past the last row.
+    fn at(&self, slot: usize) -> Option<usize> {
+        let slots = if self.pages() == 1 { DIALOG_ROWS } else { PAGED };
+        (slot < slots).then(|| self.first() + slot).filter(|&i| i < self.rows.len())
+    }
+    /// Whether slot `slot` turns the page.
+    fn turns(&self, slot: usize) -> bool {
+        self.pages() > 1 && slot == PAGED
+    }
+    fn page_text(&self, page: usize) -> String {
+        format!("{} of {}", page + 1, self.pages())
     }
 }
 
@@ -352,9 +386,15 @@ impl Dialog {
             .as_ref()
             .map_or_else(|| NO_VARIANT.to_string(), GameVariant::name)
     }
-    /// The rows shown.
+    /// Every row, on the page shown or not.
     pub fn rows(&self) -> Vec<QuickRow> {
         self.lock().rows.clone()
+    }
+    /// Shows page `page`, from 0. What to log.
+    pub fn turn(&self, page: usize) -> String {
+        let mut o = self.lock();
+        o.page = page.min(o.pages() - 1);
+        format!("variant quick: page {}", o.page_text(o.page))
     }
     /// The record shown.
     pub fn record(&self) -> Option<GameVariant> {
@@ -363,11 +403,19 @@ impl Dialog {
     /// Slot `slot`'s label, value and help; `None` past the last row.
     pub fn fill(&self, slot: usize) -> Option<Filled> {
         let o = self.lock();
-        let row = o.rows.get(slot)?;
+        if o.turns(slot) {
+            return Some(Filled {
+                label: MORE.into(),
+                shown: o.page_text(o.page),
+                help: Some(MORE_HELP.into()),
+            });
+        }
+        let at = o.at(slot)?;
+        let row = o.rows.get(at)?;
         let said = o
             .said
             .as_ref()
-            .filter(|(s, _)| *s == slot)
+            .filter(|(s, _)| *s == at)
             .map(|(_, why)| why.clone());
         Some(Filled {
             label: row.label.clone(),
@@ -377,12 +425,16 @@ impl Dialog {
     }
     /// The pick A opens on slot `slot`: the row's values, its value held.
     pub fn offer(self: &Arc<Self>, slot: usize) -> Result<Pick, String> {
-        let row = self
-            .lock()
-            .rows
-            .get(slot)
-            .cloned()
-            .ok_or_else(|| format!("variant quick: no row {slot}"))?;
+        let row = {
+            let o = self.lock();
+            if o.turns(slot) {
+                let pages = (0..o.pages()).map(|p| o.page_text(p)).collect();
+                let me = Arc::clone(self);
+                return Ok(Pick::new(MORE, pages, o.page, MORE_HELP, Arc::new(move |i| me.turn(i))));
+            }
+            o.at(slot).and_then(|i| o.rows.get(i)).cloned()
+        }
+        .ok_or_else(|| format!("variant quick: no row {slot}"))?;
         if row.values.is_empty() {
             return Err(format!(
                 "variant quick: {} has no values to choose from yet",
@@ -412,8 +464,9 @@ impl Dialog {
     /// shown at once, or the refusal said in the slot's help. What to log.
     pub fn choose(&self, slot: usize, value: i32) -> String {
         let mut o = self.lock();
-        let (Some(record), Some(ir), Some(row)) =
-            (o.record.clone(), o.ir.clone(), o.rows.get(slot).cloned())
+        let at = o.at(slot);
+        let (Some(record), Some(ir), Some((at, row))) =
+            (o.record.clone(), o.ir.clone(), at.and_then(|i| Some((i, o.rows.get(i)?.clone()))))
         else {
             return format!("variant quick: no row {slot}");
         };
@@ -429,13 +482,13 @@ impl Dialog {
                 o.read();
                 let text = o
                     .rows
-                    .get(slot)
+                    .get(at)
                     .map_or_else(String::new, |r| r.text.clone());
                 format!("variant quick: {} {} -> {text}", row.label, row.text)
             }
             Err(why) => {
                 let line = format!("variant quick: {} not changed: {why}", row.label);
-                o.said = Some((slot, why));
+                o.said = Some((at, why));
                 line
             }
         }
@@ -452,7 +505,7 @@ impl Dialog {
         if let Err(why) = outcome {
             o.record = Some(was.clone());
             o.read();
-            o.said = Some((0, why.clone()));
+            o.said = Some((o.first(), why.clone()));
         }
     }
 }
@@ -661,12 +714,14 @@ fn sample_dialog(marks: usize) -> Arc<Dialog> {
     d
 }
 
-/// Siege's record and script: its five marks and its two options more.
-fn siege_dialog() -> Arc<Dialog> {
+/// Siege's record and script, on page `page`: its five marks, its two
+/// options more, the clock and the hour.
+fn siege_dialog(page: usize) -> Arc<Dialog> {
     let ir = ::rules::compile(::rules::builtin::SIEGE).expect("Siege compiles");
     let record = variants::portable::record_for(&ir, &[]).expect("Siege's record");
     let d = Arc::new(Dialog::new(Arc::default()));
     d.open(record, Arc::new(ir), Some(HashMap::from([(17, vec![0, 3, 5, 10])])));
+    d.turn(page);
     d
 }
 
@@ -683,7 +738,7 @@ pub fn sample_page() -> crate::ui_kit::page::ListPage {
 }
 
 /// Preview the marked settings and options, a shorter list, a refused
-/// change and Siege with the clock in the last slot.
+/// change and Siege's two pages.
 pub fn samples() -> Vec<(&'static str, crate::ui_kit::page::ListPage, usize)> {
     let refused = sample_dialog(ROWS);
     refused.choose(0, 7);
@@ -693,9 +748,11 @@ pub fn samples() -> Vec<(&'static str, crate::ui_kit::page::ListPage, usize)> {
         ("focus-4", sample_page(), 4),
         ("three-marks", sample_list(&sample_dialog(3)), 2),
         ("refused", sample_list(&refused), 0),
-        ("siege", sample_list(&siege_dialog()), 0),
-        ("siege-rounds", sample_list(&siege_dialog()), 6),
-        ("siege-clock", sample_list(&siege_dialog()), 7),
+        ("siege", sample_list(&siege_dialog(0)), 0),
+        ("siege-rounds", sample_list(&siege_dialog(0)), 6),
+        ("siege-more", sample_list(&siege_dialog(0)), 7),
+        ("siege-clock", sample_list(&siege_dialog(1)), 5),
+        ("siege-hour", sample_list(&siege_dialog(1)), 6),
     ]
 }
 

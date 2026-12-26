@@ -67,6 +67,25 @@ fn placed_object_samples_the_nearest_floor_across_bsps() {
 }
 
 #[test]
+fn a_page_is_read_at_the_surface_that_faces_the_right_way() {
+    let mut builder = WorldBuilder::new();
+    let mut section = quad(0, 0.0, true);
+    section.lightmap_uvs = vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+    builder.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, Some(PAGE));
+    let load = NativeLoad::new(
+        TagId(7), builder.finish(), HashMap::from([(0, Image::solid([255; 4]))]),
+        HashMap::from([(PAGE, Image::solid([51, 102, 255, 255]))]),
+    );
+    let up = [0.0, 0.0, 1.0];
+    let at = load.page_at([0.25, 0.5, 0.02], up, 0.05).unwrap();
+    assert_eq!((at.key, at.uv, at.texel), (PAGE, [0.25, 0.5], [0, 0]));
+    assert_eq!(at.stored, [0.2, 0.4, 1.0]);
+    assert_eq!(load.page_at([0.25, 0.5, 0.02], [0.0, 0.0, -1.0], 0.05), None, "its back");
+    assert_eq!(load.page_at([0.25, 0.5, 0.2], up, 0.05), None, "off the surface");
+    assert_eq!(load.page_at([2.0, 0.5, 0.0], up, 0.05), None, "beside it");
+}
+
+#[test]
 fn the_lighting_modes_have_ids_and_names() {
     for l in Lighting::ALL {
         assert_eq!(Lighting::from_id(l.id()), Some(l));
@@ -274,7 +293,7 @@ fn centre(
 }
 
 /// [`centre`] of a world already uploaded (and perhaps repainted).
-fn centre_of(
+pub(super) fn centre_of(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     world: &mut NativeWorld,

@@ -52,6 +52,22 @@ impl ClusterLookup {
     }
 }
 
+#[cfg(test)]
+impl ClusterLookup {
+    /// Cluster 0 from `x = 0` up, and nothing behind it.
+    pub(in crate::lighting) fn half() -> Self {
+        use tags::collision::{Node3d, Plane};
+        Self {
+            tree: Bsp {
+                nodes: vec![Node3d { plane: 0, back: Child::Leaf(0), front: Child::Leaf(1) }],
+                planes: vec![Plane([1., 0., 0., 0.])],
+                ..Default::default()
+            },
+            clusters: vec![-1, 0],
+        }
+    }
+}
+
 fn root(parents: &mut [usize], mut i: usize) -> usize {
     while parents[i] != i {
         parents[i] = parents[parents[i]];

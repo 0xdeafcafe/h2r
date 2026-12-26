@@ -11,7 +11,10 @@
 use scenario_edit::geometry::{self, Ray, Tri, Vec3};
 
 use super::placing::{self, Hit};
-use super::scatter::{ATTEMPTS, DROP_ABOVE, MAX_JITTER, Point, Region, Rng, Scatter, Spec, Yaw, floor_dist2, wanted};
+use super::scatter::{
+    ATTEMPTS, Amount, DENSITY_FLOOR, DROP_ABOVE, MAX_JITTER, MAX_POINTS, Point, Region, Rng, Scatter, Spec, Yaw,
+    floor_dist2, wanted,
+};
 
 /// A surface whose up component is less than this is a wall: steeper than
 /// 60 degrees.
@@ -132,42 +135,166 @@ impl Brush {
 /// same points.
 pub fn lay(spec: &Spec, brush: &Brush, region: &Region, world: &[Tri], others: &[Vec3]) -> Scatter {
     let wanted = wanted(spec.amount, region);
-    let mut out = Scatter { wanted, ..Scatter::default() };
+    let mut laid = Laid { scatter: Scatter { wanted, ..Scatter::default() }, radii: Vec::new() };
     if wanted == 0 {
-        return out;
+        return laid.scatter;
     }
-    let (bottom, top) = region.z_range();
-    let [lo, hi] = region.across();
-    let widest = brush.pieces.iter().map(|p| p.radius * p.scale[1]).fold(0.0, f32::max);
-    let near = if spec.ground {
-        within(world, lo, hi, 0.0, [bottom - DROP_ABOVE, top + DROP_ABOVE])
-    } else {
-        Vec::new()
-    };
-    let walls: Vec<Tri> = if brush.walls {
-        within(world, lo, hi, widest, [bottom, top + LOOK])
-            .into_iter()
-            .filter(|t| geometry::normalize(t.n)[2].abs() < WALL_UP)
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let water = Wet::near(&brush.water, world, lo, hi, bottom - DROP_ABOVE);
-    let reach = spec.avoid.max(0.0) + widest;
-    let others: Vec<[f32; 2]> = others
-        .iter()
-        .filter(|p| p[0] >= lo[0] - reach && p[0] <= hi[0] + reach && p[1] >= lo[1] - reach && p[1] <= hi[1] + reach)
-        .map(|p| [p[0], p[1]])
-        .collect();
-    let spacing = spec.spacing.max(0.0);
-    let jitter = spec.scale_jitter.clamp(0.0, MAX_JITTER);
-    // Each point's own radius, beside `out.points`.
-    let mut radii: Vec<f32> = Vec::new();
+    let ground = Ground::of(spec, brush, region, world, others);
     let mut rng = Rng(spec.seed);
     for _ in 0..wanted * ATTEMPTS {
-        if out.points.len() >= wanted {
+        if laid.scatter.points.len() >= wanted {
             break;
         }
+        ground.dart(&mut laid, &mut rng, |_| false);
+    }
+    laid.scatter
+}
+
+/// A stroke as it is painted: each move of the brush lays on the ground it
+/// newly covers and leaves what was laid where it is. As dense as its
+/// [`Spec`]'s density, wherever it crosses itself.
+#[derive(Clone, Debug)]
+pub struct Painting {
+    radius: f32,
+    /// How far under and over the brush the ground may be.
+    height: f32,
+    line: Vec<Vec3>,
+    laid: Laid,
+    rng: Rng,
+    /// The part of a dart the ground covered so far has not had yet.
+    owed: f32,
+}
+
+impl Painting {
+    pub fn new(seed: u64, radius: f32, height: f32) -> Self {
+        Self { radius, height, line: Vec::new(), laid: Laid::default(), rng: Rng(seed), owed: 0.0 }
+    }
+
+    pub fn laid(&self) -> &Scatter {
+        &self.laid.scatter
+    }
+
+    /// Where it has been painted.
+    pub fn region(&self) -> Region {
+        Region::Stroke { points: self.line.clone(), radius: self.radius, height: self.height }
+    }
+
+    /// Bring the brush to `at`. A move shorter than half the brush waits for
+    /// a longer one, but for the `last`. Answers whether it moved.
+    pub fn to(&mut self, at: Vec3, last: bool, spec: &Spec, brush: &Brush, world: &[Tri], others: &[Vec3]) -> bool {
+        let from = self.line.last().copied();
+        let moved = from.map_or(0.0, |f| floor_dist2([f[0], f[1]], [at[0], at[1]]).sqrt());
+        let least = if last { 0.0 } else { self.radius / 2.0 };
+        if from.is_some() && moved <= least {
+            return false;
+        }
+        let points: Vec<Vec3> = from.into_iter().chain([at]).collect();
+        // What `Region::sample` spreads its darts over: a disc at each point
+        // and the band between them.
+        let floor = std::f32::consts::PI * self.radius.powi(2) * points.len() as f32 + 2.0 * self.radius * moved;
+        let step = Region::Stroke { points, radius: self.radius, height: self.height };
+        let before = std::mem::take(&mut self.line);
+        let (radius, height) = (self.radius, self.height);
+        // Its own ground on another floor, over or under a bridge, is not
+        // painted yet.
+        let painted = |xy: [f32; 2]| {
+            nearest(&before, xy).is_some_and(|(p, d2)| {
+                let here = step.held_at(xy).map_or(p[2], |h| h[2]);
+                d2 < radius.powi(2) && (p[2] - here).abs() <= height
+            })
+        };
+        let density = match spec.amount {
+            Amount::Density(d) if d.is_finite() => d.max(0.0),
+            _ => 0.0,
+        };
+        self.owed += density * floor / DENSITY_FLOOR;
+        let ground = Ground::of(spec, brush, &step, world, others);
+        while self.owed >= 1.0 && self.laid.scatter.points.len() < MAX_POINTS {
+            self.owed -= 1.0;
+            // A first dart on painted ground is one the ground has had; one
+            // that finds no room is thrown again.
+            let mut first = true;
+            for _ in 0..ATTEMPTS {
+                let dart = ground.dart(&mut self.laid, &mut self.rng, &painted);
+                if first && dart == Dart::Off {
+                    break;
+                }
+                if first {
+                    self.laid.scatter.wanted += 1;
+                }
+                first = false;
+                if dart == Dart::Stands {
+                    break;
+                }
+            }
+        }
+        self.line = before;
+        self.line.push(at);
+        true
+    }
+}
+
+/// The points laid, and beside each the room it takes.
+#[derive(Clone, Debug, Default)]
+struct Laid {
+    scatter: Scatter,
+    radii: Vec<f32>,
+}
+
+/// What came of one dart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dart {
+    /// Off the area, or on ground it is told to leave.
+    Off,
+    /// A limit turned it away.
+    Missed,
+    Stands,
+}
+
+/// An area made ready for darts: the level near it, and what is kept to.
+struct Ground<'a> {
+    spec: &'a Spec,
+    brush: &'a Brush,
+    region: &'a Region,
+    near: Vec<Tri>,
+    walls: Vec<Tri>,
+    water: Wet<'a>,
+    others: Vec<[f32; 2]>,
+}
+
+impl<'a> Ground<'a> {
+    fn of(spec: &'a Spec, brush: &'a Brush, region: &'a Region, world: &[Tri], others: &[Vec3]) -> Self {
+        let (bottom, top) = region.z_range();
+        let [lo, hi] = region.across();
+        let widest = brush.pieces.iter().map(|p| p.radius * p.scale[1]).fold(0.0, f32::max);
+        let near = if spec.ground {
+            within(world, lo, hi, 0.0, [bottom - DROP_ABOVE, top + DROP_ABOVE])
+        } else {
+            Vec::new()
+        };
+        let walls: Vec<Tri> = if brush.walls {
+            within(world, lo, hi, widest, [bottom, top + LOOK])
+                .into_iter()
+                .filter(|t| geometry::normalize(t.n)[2].abs() < WALL_UP)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let water = Wet::near(&brush.water, world, lo, hi, bottom - DROP_ABOVE);
+        let reach = spec.avoid.max(0.0) + widest;
+        let others: Vec<[f32; 2]> = others
+            .iter()
+            .filter(|p| p[0] >= lo[0] - reach && p[0] <= hi[0] + reach && p[1] >= lo[1] - reach && p[1] <= hi[1] + reach)
+            .map(|p| [p[0], p[1]])
+            .collect();
+        Self { spec, brush, region, near, walls, water, others }
+    }
+
+    /// Throws one dart, which lays a point on `laid` if it may stand where it
+    /// falls. `left` says where the ground is not to be laid on.
+    fn dart(&self, laid: &mut Laid, rng: &mut Rng, left: impl Fn([f32; 2]) -> bool) -> Dart {
+        let Self { spec, brush, region, .. } = self;
+        let out = &mut laid.scatter;
         let (u, v) = (rng.unit(), rng.unit());
         // Nothing more is drawn for one plain thing, so a seed's points stay
         // what they are.
@@ -176,25 +303,26 @@ pub fn lay(spec: &Spec, brush: &Brush, region: &Region, world: &[Tri], others: &
         let [least, most] = piece.scale;
         let size = if most > least { least + rng.unit() * (most - least) } else { least };
         let radius = piece.radius * size;
-        let Some(xy) = region.sample(u, v) else { continue };
+        let Some(xy) = region.sample(u, v).filter(|xy| !left(*xy)) else { return Dart::Off };
+        let spacing = spec.spacing.max(0.0);
         let crowds = |(p, r): (&Point, &f32)| {
             floor_dist2([p.at[0], p.at[1]], xy) < spacing.max(radius + r).powi(2)
         };
         let avoid = if spec.avoid > 0.0 { spec.avoid + radius } else { 0.0 };
-        if out.points.iter().zip(&radii).any(crowds)
-            || (avoid > 0.0 && others.iter().any(|o| floor_dist2(*o, xy) < avoid * avoid))
+        if out.points.iter().zip(&laid.radii).any(crowds)
+            || (avoid > 0.0 && self.others.iter().any(|o| floor_dist2(*o, xy) < avoid * avoid))
         {
             out.crowded += 1;
-            continue;
+            return Dart::Missed;
         }
         let from = region.held_at(xy).filter(|_| brush.walls);
         let (at, normal) = if spec.ground {
             let column = region.column(xy);
-            match ground(&near, xy, column, from.map(|f| f[2])) {
+            match ground(&self.near, xy, column, from.map(|f| f[2])) {
                 Some(hit) => (hit.point, hit.normal),
                 None => {
                     out.no_ground += 1;
-                    continue;
+                    return Dart::Missed;
                 }
             }
         } else {
@@ -206,35 +334,36 @@ pub fn lay(spec: &Spec, brush: &Brush, region: &Region, world: &[Tri], others: &
             slope < lo - 0.01 || slope > hi + 0.01
         }) {
             out.steep += 1;
-            continue;
+            return Dart::Missed;
         }
         if brush.height.is_some_and(|[lo, hi]| at[2] < lo || at[2] > hi) {
             out.outside += 1;
-            continue;
+            return Dart::Missed;
         }
-        if water.over(at) {
+        if self.water.over(at) {
             out.wet += 1;
-            continue;
+            return Dart::Missed;
         }
         if brush.keep.iter().any(|k| k.holds(at, radius)) {
             out.kept += 1;
-            continue;
+            return Dart::Missed;
         }
-        if brush.walls && (from.is_some_and(|f| past_a_wall(&walls, f, at)) || in_a_wall(&walls, at, radius)) {
+        if brush.walls && (from.is_some_and(|f| past_a_wall(&self.walls, f, at)) || in_a_wall(&self.walls, at, radius)) {
             out.walled += 1;
-            continue;
+            return Dart::Missed;
         }
         let yaw = match spec.yaw {
             Yaw::Random => rng.unit() * std::f32::consts::TAU,
             Yaw::Fixed(y) => y,
         };
         let [pitch, roll] = if spec.align { placing::tilt_to_normal(yaw, normal).unwrap_or([0.0; 2]) } else { [0.0; 2] };
+        let jitter = spec.scale_jitter.clamp(0.0, MAX_JITTER);
         let scale = if jitter > 0.0 { size * (1.0 + (rng.unit() * 2.0 - 1.0) * jitter) } else { size };
         out.points.push(Point { at, ypr: [yaw, pitch, roll], scale, normal });
         out.pieces.push(which);
-        radii.push(radius);
+        laid.radii.push(radius);
+        Dart::Stands
     }
-    out
 }
 
 /// The triangles of `world` that reach into a box across the floor, `more`
@@ -362,7 +491,7 @@ pub fn nearest(line: &[Vec3], xy: [f32; 2]) -> Option<(Vec3, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::viewport::scatter::{Amount, scatter};
+    use crate::viewport::scatter::scatter;
 
     /// A flat square of floor from `lo` to `hi` at height `z`.
     fn floor(lo: [f32; 2], hi: [f32; 2], z: f32) -> Vec<Tri> {
@@ -538,6 +667,46 @@ mod tests {
         let s = lay(&spec(10), &brush, &area, &world, &[]);
         assert!(s.points.is_empty() && s.wet > 0);
         assert_eq!(lay(&spec(10), &Brush::default(), &area, &world, &[]).points.len(), 10);
+    }
+
+    fn paint(line: &[Vec3], density: f32, seed: u64) -> Painting {
+        let world = floor(WIDE.0, WIDE.1, 0.0);
+        let spec = Spec { amount: Amount::Density(density), spacing: 0.0, seed, ..Spec::default() };
+        let mut p = Painting::new(seed, 3.0, 2.0);
+        for (i, at) in line.iter().enumerate() {
+            p.to(*at, i + 1 == line.len(), &spec, &Brush::default(), &world, &[]);
+        }
+        p
+    }
+
+    fn along(from: f32, to: f32) -> Vec<Vec3> {
+        let n = ((to - from).abs() / 0.5) as i32;
+        (0..=n).map(|i| [from + (to - from) * i as f32 / n as f32, 0.0, 0.0]).collect()
+    }
+
+    #[test]
+    fn painting_on_leaves_what_is_laid_where_it_is() {
+        let (short, long) = (paint(&along(-20.0, 0.0), 60.0, 5), paint(&along(-20.0, 20.0), 60.0, 5));
+        // The short one ends where the long one goes on, so its last move is
+        // laid at once.
+        let n = short.laid().points.len();
+        assert!(n > 40 && long.laid().points.len() > n + 40);
+        assert_eq!(long.laid().points[..n], short.laid().points[..]);
+        // A place the brush only rests at is the start of a stroke there.
+        let rest = paint(&[[-20.0, 0.0, 0.0]], 60.0, 5);
+        assert!(!rest.laid().points.is_empty());
+        assert!(long.laid().points.starts_with(&rest.laid().points));
+    }
+
+    #[test]
+    fn a_stroke_is_as_dense_as_asked_and_no_denser_where_it_crosses_itself() {
+        // 40 long and 6 wide, with its round ends: 268 square units.
+        let once: usize = (1..=8).map(|seed| paint(&along(-20.0, 20.0), 50.0, seed).laid().points.len()).sum();
+        assert!((950..=1200).contains(&once), "{once}");
+        let mut twice = along(-20.0, 20.0);
+        twice.extend(along(20.0, -20.0));
+        let twice: usize = (1..=8).map(|seed| paint(&twice, 50.0, seed).laid().points.len()).sum();
+        assert!(twice.abs_diff(once) < once / 10, "{twice} against {once}");
     }
 
     #[test]

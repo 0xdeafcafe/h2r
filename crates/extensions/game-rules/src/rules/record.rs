@@ -18,8 +18,10 @@
 //!   `before`s: a script record is written and read by `variants::wire`,
 //!   with no type area on the wire and a zero one in the record. The
 //!   game's encoder would jump through a zero entry for it and its decoder
-//!   refuses it. Any other record, and a stream we cannot read whole, go
-//!   to the game's body.
+//!   refuses it. On System Link a record that sets a time of day takes it
+//!   along (`variants::wire::encode_lit`), and one that sets none leaves
+//!   none in the record it is read into. Any other record, and a stream we
+//!   cannot read whole, go to the game's body.
 //! - `VARIANT_CATEGORY` (`0x216a50`), a `before`: a script record is filed
 //!   under Slayer's content category (`variants::record::content_category`)
 //!   on a save or a list add; the game's body would jump through a zero
@@ -36,6 +38,7 @@ use std::sync::Arc;
 
 use guest_layout::GuestMemory;
 use guest_layout::points;
+use variants::ext;
 use variants::record::{self, CleanUp, RECORD_SIZE};
 use variants::wire::{self, Bits};
 
@@ -105,47 +108,58 @@ fn is_script(engine: u32) -> bool {
     engine == record::SCRIPT_INDEX as u32
 }
 
-/// The encode for a script record (`record` at `rec`, the stream at
-/// `writer`): `Some(())` when it was written here.
+/// The encode for a script record, and on System Link (`link`) for one that
+/// sets a time of day (`record` at `rec`, the stream at `writer`):
+/// `Some(())` when it was written here.
 pub fn encode(
     m: &mut dyn GuestMemory,
     writer: u32,
     rec: u32,
+    link: bool,
 ) -> Result<Option<()>, guest_layout::MemFault> {
     let mut raw = [0u8; RECORD_SIZE];
     m.read(rec, &mut raw)?;
     let engine = &raw[record::ENGINE_AT..record::ENGINE_AT + 4];
-    if !is_script(u32::from_le_bytes(engine.try_into().unwrap())) {
+    let script = is_script(u32::from_le_bytes(engine.try_into().unwrap()));
+    if !script && !link {
         return Ok(None);
     }
     let Some(was) = read_bits(m, writer)? else {
         return Ok(None);
     };
     let mut bits = was.clone();
-    if wire::encode(&raw, &mut bits).is_err() {
+    let lit = link && wire::encode_lit(&raw, &mut bits).unwrap_or(false);
+    if !lit && (!script || wire::encode(&raw, &mut bits).is_err()) {
         return Ok(None);
     }
     write_bits(m, writer, &was, &bits)?;
     Ok(Some(()))
 }
 
-/// The decode of a script record (into `rec`, from the stream at
-/// `reader`): `Some(al)` when it was read here.
+/// The decode of a script record, or of one with its time of day (into
+/// `rec`, from the stream at `reader`): `Some(al)` when it was read here.
+/// On System Link (`link`) a record that comes with none has none after it:
+/// the decode leaves what the buffer had, which may be the last one's.
 pub fn decode(
     m: &mut dyn GuestMemory,
     rec: u32,
     reader: u32,
+    link: bool,
 ) -> Result<Option<u8>, guest_layout::MemFault> {
     let Some(was) = read_bits(m, reader)? else {
         return Ok(None);
     };
-    if !is_script(wire::peek_engine(&was)) {
+    let lit = wire::is_lit(&was);
+    if link && !lit {
+        m.write(rec + ext::AT as u32, &[0; ext::LEN])?;
+    }
+    if !lit && !is_script(wire::peek_engine(&was)) {
         return Ok(None);
     }
     let mut out = [0u8; RECORD_SIZE];
     m.read(rec, &mut out)?;
     let mut bits = was.clone();
-    let answer = wire::decode(&mut out, &mut bits);
+    let answer = if lit { wire::decode_lit(&mut out, &mut bits) } else { wire::decode(&mut out, &mut bits) };
     m.write(rec, &out)?;
     write_bits(m, reader, &was, &bits)?;
     Ok(Some(u8::from(answer == wire::Decoded::Kept)))
@@ -389,8 +403,9 @@ pub fn register(b: &mut hooks::Builder) {
             let done = {
                 let rt = Arc::clone(c.ctx.runtime());
                 let mut mem = rt.memory();
+                let link = crate::variant_ext::on_system_link(&*mem);
                 let m: &mut dyn GuestMemory = &mut *mem;
-                encode(m, writer, rec).ok().flatten()
+                encode(m, writer, rec, link).ok().flatten()
             };
             if done.is_none() {
                 return Ok(Flow::Continue);
@@ -405,8 +420,9 @@ pub fn register(b: &mut hooks::Builder) {
             let answer = {
                 let rt = Arc::clone(c.ctx.runtime());
                 let mut mem = rt.memory();
+                let link = crate::variant_ext::on_system_link(&*mem);
                 let m: &mut dyn GuestMemory = &mut *mem;
-                decode(m, c.cpu.eax, c.cpu.ecx).ok().flatten()
+                decode(m, c.cpu.eax, c.cpu.ecx, link).ok().flatten()
             };
             let Some(al) = answer else {
                 return Ok(Flow::Continue);
@@ -462,4 +478,72 @@ pub fn register(b: &mut hooks::Builder) {
             c.ret(0).map(Flow::Return)
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use guest_layout::memory::FlatMemory;
+    use variants::ext::Ext;
+    use variants::{GameType, GameVariant};
+
+    use super::*;
+
+    const HOST: u32 = 0x1000;
+    const GUEST: u32 = 0x1200;
+    const STREAM: u32 = 0x1400;
+    const WORDS: u32 = 0x1500;
+
+    fn record(ty: GameType, e: Ext) -> [u8; RECORD_SIZE] {
+        let mut v = GameVariant::stock(ty).unwrap();
+        v.set_ext(&e).unwrap();
+        v.to_bytes()
+    }
+
+    /// Sends `r` as `link` does over `m`, which keeps the guest's record from
+    /// one to the next, and gives what each side answered here.
+    fn send(m: &mut FlatMemory, r: &[u8; RECORD_SIZE], link: bool) -> (bool, Option<u8>) {
+        m.write(HOST, r).unwrap();
+        m.write(WORDS, &[0; 0x200]).unwrap();
+        m.set_u32(STREAM + wire::WORDS_AT, WORDS).unwrap();
+        m.set_u32(STREAM + wire::SIZE_AT, 0x200).unwrap();
+        m.set_u32(STREAM + wire::POS_AT, 0).unwrap();
+        let wrote = encode(m, STREAM, HOST, link).unwrap().is_some();
+        if !wrote {
+            // The game's body writes it.
+            let was = read_bits(m, STREAM).unwrap().unwrap();
+            let mut bits = was.clone();
+            wire::encode(r, &mut bits).unwrap();
+            write_bits(m, STREAM, &was, &bits).unwrap();
+        }
+        m.set_u32(STREAM + wire::POS_AT, 0).unwrap();
+        (wrote, decode(m, GUEST, STREAM, link).unwrap())
+    }
+
+    fn heard(m: &FlatMemory) -> Ext {
+        let mut b = [0u8; ext::LEN];
+        m.read(GUEST + ext::AT as u32, &mut b).unwrap();
+        Ext::in_effect(&b)
+    }
+
+    #[test]
+    fn a_system_link_guest_hears_the_time_of_day_and_loses_it_with_the_next_variant() {
+        let mut m = FlatMemory::new(HOST, 0x800);
+        let dusk = Ext { time_of_day: 19, day_night: true, day_length: 30, ..Ext::RETAIL };
+        for ty in [GameType::Slayer, GameType::Script] {
+            let sent = record(ty, Ext { speed: 200, ..dusk });
+            assert_eq!(send(&mut m, &sent, true), (true, Some(1)), "{ty:?}");
+            assert_eq!(heard(&m), dusk, "{ty:?}: the light and no other option");
+            assert_eq!(send(&mut m, &record(ty, Ext::RETAIL), true).0, ty == GameType::Script);
+            assert_eq!(heard(&m), Ext::RETAIL, "{ty:?}");
+        }
+    }
+
+    #[test]
+    fn off_system_link_the_wire_is_the_games_own() {
+        let mut m = FlatMemory::new(HOST, 0x800);
+        let dusk = Ext { time_of_day: 19, ..Ext::RETAIL };
+        assert_eq!(send(&mut m, &record(GameType::Slayer, dusk), false), (false, None));
+        assert_eq!(send(&mut m, &record(GameType::Script, dusk), false), (true, Some(1)));
+        assert_eq!(heard(&m), Ext::RETAIL);
+    }
 }

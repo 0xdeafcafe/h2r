@@ -51,7 +51,7 @@ impl Amount {
 /// One running task.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Task {
-    /// Stable while it runs: `open`, `disc`, `index`, `job:7`, `import:3`,
+    /// Stable while it runs: `open`, `disc`, `index`, `palettes`, `job:7`, `import:3`,
     /// `device`, `capture`, `ai:12`.
     pub key: String,
     /// What it is: `Opening Guardian`, `Bake lightmaps`.
@@ -142,6 +142,13 @@ impl App {
             };
             out.push(Task::new("index", "Building the tag library", "", amount));
         }
+        if let Some(at) = self.palettes.progress() {
+            let amount = match at.of {
+                0 => Amount::Unknown,
+                of => Amount::Count { done: at.done as u64, of: of as u64, unit: "" },
+            };
+            out.push(Task::new("palettes", "Reading the disc for the palettes", at.map, amount));
+        }
         out.extend(self.job_tasks());
         if let Some(job) = self.campaign_evolved_import_latest().filter(|j| j["status"] == "running") {
             let id = job["id"].as_u64().unwrap_or(0);
@@ -168,7 +175,11 @@ impl App {
                 _ => Amount::Unknown,
             };
             let step = format!("{} \u{b7} {:.0} s", rebuild.step(), rebuild.elapsed_s());
-            out.push(Task::new("rebuild", "Rebuilding the game", step.trim_start_matches(" \u{b7} "), amount));
+            let title = match rebuild.part() {
+                super::rebuild::Part::Game => "Rebuilding the game",
+                super::rebuild::Part::Renderer => "Rebuilding the renderer",
+            };
+            out.push(Task::new("rebuild", title, step.trim_start_matches(" \u{b7} "), amount));
         }
         let device = &self.device_build;
         if matches!(device.state, crate::device_build::State::Running | crate::device_build::State::Cancelling) {

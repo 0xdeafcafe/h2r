@@ -4,14 +4,15 @@
 //! (docs/apps/studio/design/world.md) until that one names nothing the
 //! browser lacks, and goes when it does.
 
-use dear_imgui_rs::Key;
-
 use crate::app::shell::Page;
+use crate::app::shortcuts::Command;
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Bound;
 use crate::ui::shell::{Bars, Cell, Cx, Screen, Status};
 use crate::viewport::action::queued;
 use crate::viewport::{GizmoOp, World};
@@ -20,6 +21,8 @@ use crate::viewport::{GizmoOp, World};
 pub(super) struct BrowserWorld {
     /// What the armed tool waits for.
     hint: Option<String>,
+    /// The tool the viewport was last given.
+    given: WorldTool,
     /// What the picture lacks, for the status bar.
     gaps: usize,
 }
@@ -38,21 +41,22 @@ impl Screen for BrowserWorld {
     }
 
     fn strip(&mut self, cx: &mut Cx<'_, '_>) {
-        let view = &mut cx.studio.viewport;
-        for (id, icon, name, does, op) in [
-            ("move", Icon::Move, "Move", "Drag an arrow to move the selection along it", GizmoOp::Translate),
-            ("rotate", Icon::Rotate, "Rotate", "Drag a ring to turn the selection", GizmoOp::Rotate),
-            ("scale", Icon::Scale, "Scale", "Drag a square to size the selection", GizmoOp::Scale),
+        for (tool, icon, name, does) in [
+            (WorldTool::Select, Icon::Select, "Select", "Click a placement or a volume to select it"),
+            (WorldTool::Move, Icon::Move, "Move", "Drag an arrow to move the selection along it"),
+            (WorldTool::Rotate, Icon::Rotate, "Rotate", "Drag a ring to turn the selection"),
+            (WorldTool::Scale, Icon::Scale, "Scale", "Drag a square to size the selection"),
+            (WorldTool::Volume, Icon::Volume, "Volume", "Drag on the level to draw a trigger volume"),
         ] {
-            if Tool::new(id, icon, name, does).on(view.op == op && !view.drawing_volume).show(cx.ui) {
-                view.disarm();
-                view.op = op;
+            if tool == WorldTool::Volume {
+                bar::strip_gap(cx.ui);
             }
-        }
-        bar::strip_gap(cx.ui);
-        let volume = Tool::new("volume", Icon::Volume, "Volume", "Drag on the level to draw a trigger volume");
-        if volume.on(view.drawing_volume).show(cx.ui) {
-            if view.drawing_volume { view.disarm() } else { view.arm_volume() }
+            let key = Bound::Shell(Command::Take(tool));
+            if Tool::new(tool.id(), icon, name, does).key(key).on(cx.app.world_tool() == tool).show(cx.ui)
+                && let Err(why) = cx.app.take_world_tool(tool)
+            {
+                cx.app.info(why);
+            }
         }
     }
 
@@ -85,11 +89,15 @@ impl Screen for BrowserWorld {
             return;
         };
         ui.image(picture, cx.room);
-        let cancel = cx.focused && !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape);
-        let world = World { cancel, ..World::of_item(ui, camera) };
+        self.give_tool(cx);
+        let world = World::of_item(ui, camera);
         let mut asked = Vec::new();
         cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
         cx.actions.extend(queued(asked));
+        // A volume was drawn, or put down with Escape: its tool is done.
+        if self.given == WorldTool::Volume && !cx.studio.viewport.drawing_volume {
+            let _ = cx.app.take_world_tool(WorldTool::Select);
+        }
         self.hint = cx.studio.viewport.tool_hint();
         self.gaps = cx.studio.picture.gaps.len();
     }
@@ -110,5 +118,24 @@ impl Screen for BrowserWorld {
             cells.push(Cell { id: "kept", words: "Not saved".into(), does: "A change to the level stays in this page: the saved copy has the tags' changes only", acts: false });
         }
         Status { hint: hint.unwrap_or_else(|| "Click picks. Hold the right button to look, and W A S D to fly".into()), cells }
+    }
+}
+
+impl BrowserWorld {
+    /// The viewport works with the tool in hand.
+    fn give_tool(&mut self, cx: &mut Cx<'_, '_>) {
+        let tool = cx.app.world_tool();
+        if std::mem::replace(&mut self.given, tool) == tool {
+            return;
+        }
+        let view = &mut cx.studio.viewport;
+        view.disarm();
+        match tool {
+            WorldTool::Move => view.op = GizmoOp::Translate,
+            WorldTool::Rotate => view.op = GizmoOp::Rotate,
+            WorldTool::Scale => view.op = GizmoOp::Scale,
+            WorldTool::Volume => view.arm_volume(),
+            _ => {}
+        }
     }
 }

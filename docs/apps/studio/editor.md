@@ -112,9 +112,10 @@ no menu bar of its own: the menus are the system's
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
-- **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
-  one row with the **Maps**, **Modes** and **Assets** ribbons, **Devices**, **Live** and **Package**, breadcrumbs for the chain of
-  links, and the game at the right edge. [Frame controls](frame.md#controls)
+- **The title, menus and toolbar** (`ui/shell/`): the find box, every
+  command, then Back, New, Open, Save, Undo, Play and the package saves go to.
+  The running game is the status bar's last cell.
+  [The window](frame.md#the-window)
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
@@ -122,9 +123,9 @@ no menu bar of its own: the menus are the system's
   Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Go → Home** (Cmd+1) brings the pinned first tab forward. The strip below the global bar
-  switches between the open level, tags and other documents. The level menu on
-  the bar, named for the open level, opens the level picker.
+- **View → Home** (Cmd+1) brings the pinned first tab forward. The strip below the toolbar
+  switches between the open level, tags and other documents. The toolbar's
+  **Open** opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared
@@ -181,8 +182,8 @@ no menu bar of its own: the menus are the system's
   under the cursor; middle drag pans; the wheel dollies; F frames the
   selection to its size. Motion eases in and out by elapsed time, the
   same at any frame rate, and the camera glides to a new focus. The
-  selection has an ImGuizmo gizmo ([look](editor-scenario.md#the-gizmo)): W moves, E rotates (facing-only
-  placements turn about z), Shift+S scales (objects with a scale field); Alt+X or **World axes**/**Local axes** in the toolbar switches the axes. G, R and S grab, rotate and scale with the mouse, Shift+A adds and Q opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
+  selection has an ImGuizmo gizmo ([look](editor-scenario.md#the-gizmo)): G moves, R rotates (facing-only
+  placements turn about z), S scales (objects with a scale field); Alt+X or **World axes**/**Local axes** in the toolbar switches the axes. X, Y or Z after one of them works along that axis from the keys, Shift+A adds and a middle click opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
   hover. Grid and angle snapping each have a toggle and an adjacent
   step dropdown. They apply to the gizmo and to placing with the mouse; Ctrl or Cmd during a drag flips them.
   Other selected placements ride along with the
@@ -547,8 +548,8 @@ studio crate only draws them and turns input into actions.
     camera input, picking, placing, snapping and the gizmo.
   - `play.rs` and `play/`: Play and pair (above): the `h2 play` command
     and socket discovery (`launch`), the agent link thread (`link`), the
-    tag and placement diffs sent as `edit.batch` (`tag_sync`, `sync`). `ui/bar.rs` draws the
-    link and transport. `ui/play.rs` draws the Game panel and the live
+    tag and placement diffs sent as `edit.batch` (`tag_sync`, `sync`). `ui/shell/` draws the
+    link and Play. `ui/play.rs` draws the Game panel and the live
     viewport frame.
   - `theme.rs`: colours, spacing, fonts (Inter 15 pt with a Lucide icon
     subset merged in; Dear ImGui 1.92 rasterises at the framebuffer scale,

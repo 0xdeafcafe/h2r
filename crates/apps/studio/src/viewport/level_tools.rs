@@ -334,9 +334,11 @@ impl ViewportView {
         if encounters::input(stage, pointer, press, free, size) {
             return true;
         }
-        // Scatter's area drag, the launcher's target and its handles
-        // (viewport/place_tools.rs).
-        place_tools::input(ui, &mut stage.desk_mut(), pointer, press, free, size)
+        // Scatter's area drag and its brush, the launcher's target and its
+        // handles (viewport/place_tools.rs).
+        let took = place_tools::input(ui, &mut stage.desk_mut(), pointer, press, free, size);
+        stage.brush_laid();
+        took
     }
 
     /// The pointer on the level's geometry, not its placements: an open

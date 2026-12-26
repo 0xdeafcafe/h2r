@@ -12,7 +12,7 @@ use guest_layout::view::fake;
 use guest_layout::view::players::Player;
 use variants::ext::{LEN, Script};
 
-use super::publish::{music_due, parting_cues, sun_due, walls_due};
+use super::publish::{music_due, objective_due, parting_cues, sun_due, walls_due};
 use super::*;
 use crate::rules::feature::Shared;
 
@@ -24,10 +24,22 @@ mod gate;
 mod audio;
 /// The script's time of day on the host.
 mod sun;
+/// A script's cinematics, played on every machine.
+mod cinematics;
 /// Which parts of an events list this host plays (`rules::events`).
 mod events;
 /// Zones, the roster's events and loadouts.
 mod world;
+/// The map's trigger volumes, as areas.
+mod volumes;
+/// The level's own objects, by the names its scenario gives them.
+mod level;
+/// The level's own doors and lifts, worked by their machines.
+mod doors;
+/// A script's own squads.
+mod squads;
+/// The drop ships that bring them.
+mod drop_ships;
 /// Tag reads: the gate's tag check and the host's read of a tag's data.
 mod tag_reads;
 /// A script game on the script index and its engine object.
@@ -1130,6 +1142,7 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
         real_ball_count(&mut m, b.engine);
         // A map with a hill, a ball spawn and each team's flag stand, for
         // the built-ins that read them.
+        use map::scenario_layout::flag_rules;
         let (scnr, flags_at) = (0x1006_0000, 0x1006_0400);
         m.put_u32(points::SCENARIO.base, scnr);
         m.map(scnr, 0x1000);
@@ -1139,7 +1152,8 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
         for (i, (ty, team)) in flags.into_iter().enumerate() {
             let f = flags_at + i as u32 * engine::objectives::NETGAME_FLAG_STRIDE;
             m.put_u16(f + engine::objectives::FLAG_TYPE, ty)
-                .put_u16(f + engine::objectives::FLAG_TEAM, team);
+                .put_u16(f + engine::objectives::FLAG_TEAM, team)
+                .put_u16(f + flag_rules::FLAGS, flag_rules::needed(ty, team));
         }
         let line = s.lock().start(&m, false);
         let state = s.lock().state();

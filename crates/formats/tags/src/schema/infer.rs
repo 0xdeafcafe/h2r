@@ -581,8 +581,9 @@ pub fn apply_engine_strides(schema: &mut Schema) {
         }
     }
     // Preserve scenery's pathfinding array and variant, the stripped
-    // resource handles, typed script literals and inline level text.
-    apply_scenario_blocks(schema, &[0x50, 0x218, 0x238, 0x398]);
+    // resource handles, typed script literals and inline level text. No map
+    // on the disc places a creature, so its block is the engine's alone.
+    apply_scenario_blocks(schema, &[0x50, 0x218, 0x238, 0x368, 0x398]);
 }
 
 /// Scenario AI blocks whose nested element sizes inference gets wrong:

@@ -14,6 +14,7 @@ use crate::fit::fit;
 use crate::foot::{self, Contact};
 use crate::layers::{How, dense, key_at, remap};
 use crate::mirror::{mirror_tracks, opposite};
+use crate::rig::{self, Goal, Limit, Stretch};
 use crate::skeleton::parent_of;
 use crate::turn::{IDENTITY, conj, hamilton};
 use crate::{AnimDoc, Key, Node};
@@ -100,13 +101,74 @@ pub enum ClipEdit {
         #[serde(default = "three")]
         ease: usize,
     },
+    /// Bring `bone` to a point, or `weight` of the way, by turning the
+    /// bones above it from `start` down: a hand's or a foot's whole limb
+    /// without one. `at` is in the model, or from the bone `on` and turning
+    /// with it, so a hand stays on what another bone holds. The bend goes
+    /// toward `pole`. `bone` keeps its own turn. Needs the model's rest.
+    Reach {
+        bone: Bone,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<Bone>,
+        #[serde(default)]
+        at: [f32; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on: Option<Bone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pole: Option<[f32; 3]>,
+        #[serde(default = "one")]
+        weight: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<usize>,
+        #[serde(default = "three")]
+        ease: usize,
+    },
+    /// Hold `bone` to the bone `of`, as the two are at `from`, until `to`,
+    /// whatever its own parent does. It goes back over `ease` frames.
+    /// Needs the model's rest.
+    Follow {
+        bone: Bone,
+        of: Bone,
+        from: usize,
+        to: usize,
+        #[serde(default = "three")]
+        ease: usize,
+    },
+    /// How far a joint turns, or freely without a `limit`. It changes no
+    /// key: a reach and a foot lock stay inside it.
+    Limit {
+        bone: Bone,
+        #[serde(default)]
+        limit: Option<Limit>,
+    },
+    /// Bring the joints that turn past their limits back to them. Needs the
+    /// model's rest.
+    KeepLimits {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<usize>,
+    },
 }
 
 impl ClipEdit {
     /// Whether it needs a [`Body`].
     pub fn needs_body(&self) -> bool {
-        matches!(self, Self::Mirror {} | Self::FootLock { .. })
+        matches!(
+            self,
+            Self::Mirror {}
+                | Self::FootLock { .. }
+                | Self::Reach { .. }
+                | Self::Follow { .. }
+                | Self::KeepLimits { .. }
+        )
     }
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 fn three() -> usize {
@@ -341,7 +403,88 @@ impl AnimDoc {
                 done.contacts = contacts;
                 format!("Lock {} footfalls", done.contacts.len())
             }
+            ClipEdit::Reach {
+                ref bone,
+                ref start,
+                at,
+                ref on,
+                pole,
+                weight,
+                from,
+                to,
+                ease,
+            } => {
+                let body = body()?;
+                flat("reach")?;
+                let (from, to) = (from.unwrap_or(0), to.unwrap_or(last));
+                stretch(from, to)?;
+                if !at.iter().chain(pole.iter().flatten()).all(|v| v.is_finite()) {
+                    return Err("the point and the pole must be finite".into());
+                }
+                if !(weight > 0.0 && weight <= 1.0) {
+                    return Err("the weight is above 0 and at most 1".into());
+                }
+                let find = |b: &Option<Bone>| b.as_ref().map(|b| b.find(&self.nodes)).transpose();
+                let end = bone.find(&self.nodes)?;
+                let chain = rig::chain(&self.nodes, find(start)?, end)?;
+                let goal = Goal { at, on: find(on)? };
+                let left = rig::reach(self, body, &chain, goal, pole, weight, Stretch { from, to, ease })?;
+                let name = self.bone_name(end);
+                let short = if left > 1e-3 {
+                    format!(", {left:.3} short at most")
+                } else {
+                    String::new()
+                };
+                format!("Reach with {name} over frames {from} to {to}{short}")
+            }
+            ClipEdit::Follow {
+                ref bone,
+                ref of,
+                from,
+                to,
+                ease,
+            } => {
+                let body = body()?;
+                flat("follow")?;
+                stretch(from, to)?;
+                let (bone, of) = (bone.find(&self.nodes)?, of.find(&self.nodes)?);
+                rig::follow(self, body, bone, of, Stretch { from, to, ease })?;
+                let (bone, of) = (self.bone_name(bone), self.bone_name(of));
+                format!("{bone} follows {of} over frames {from} to {to}")
+            }
+            ClipEdit::Limit { ref bone, limit } => {
+                let bone = bone.find(&self.nodes)?;
+                let name = self.bone_name(bone);
+                let limits = Arc::make_mut(&mut self.limits);
+                match limit {
+                    Some(limit) => {
+                        limit.check()?;
+                        limits.insert(bone, limit);
+                        format!("Limit {name}")
+                    }
+                    None => {
+                        limits.remove(&bone);
+                        format!("Free {name}")
+                    }
+                }
+            }
+            ClipEdit::KeepLimits { from, to } => {
+                let body = body()?;
+                flat("limit")?;
+                let (from, to) = (from.unwrap_or(0), to.unwrap_or(last));
+                stretch(from, to)?;
+                if self.limits.is_empty() {
+                    return Err("no joint has a limit".into());
+                }
+                let moved = rig::keep_limits(self, body, from, to)?;
+                format!("Bring {} joints inside their limits", moved.len())
+            }
         })
+    }
+
+    fn bone_name(&self, bone: usize) -> String {
+        let name = self.nodes[bone].name.clone();
+        name.unwrap_or_else(|| format!("bone {bone}"))
     }
 
     /// Show the time `source[f]` at each frame `f`.

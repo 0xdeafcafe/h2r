@@ -21,10 +21,6 @@ pub use list::*;
 mod form;
 pub use form::*;
 pub mod sheet;
-mod ribbon;
-pub use ribbon::ribbon;
-mod menu_bar;
-pub use menu_bar::Bar;
 mod visual;
 pub use visual::*;
 mod pane;
@@ -143,16 +139,6 @@ pub fn chips() -> Vec<Chip> {
     CHIPS.with(|d| d.borrow().clone().unwrap_or_default())
 }
 
-/// A row's chip (a tag type, a kind): a small badge before the row's text.
-/// `group` is the type the row's group stands for ("" when the group
-/// mixes types). A chip says only what the row's place does not: the
-/// caller leaves out a chip equal to `group`, and the gate
-/// ([`check_chips`]) fails one that is drawn.
-pub fn row_chip(ui: &Ui, chip: &str, group: &str) {
-    theme::link_badge(ui, crate::play::LinkTone::View, chip);
-    record_chip(chip, group);
-}
-
 /// Record a chip a row draws by hand.
 pub fn record_chip(chip: &str, group: &str) {
     CHIPS.with(|d| {
@@ -210,41 +196,9 @@ pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
     clicked
 }
 
-/// A document in the open-documents strip. Its selected fill identifies the active editor.
-pub(super) fn document_tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::tab_button(ui, &label, selected, true, None);
-    record(Kind::Tab, &label);
-    clicked
-}
-
-/// A tag's document tab: its type glyph, its name and its edit scope chip;
-/// a preview tab's name is faint and dotted (`theme::document_tab_marked`).
-pub(super) fn document_tab_marked(
-    ui: &Ui,
-    text: &str,
-    id: &str,
-    selected: bool,
-    glyph: Option<theme::type_glyph::Glyph>,
-    chip: Option<&str>,
-    preview: bool,
-) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::document_tab_marked(ui, &label, selected, glyph, chip, preview);
-    record(Kind::Tab, &label);
-    clicked
-}
-
 /// A named object in the navigation path, with the current one underlined.
 pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Breadcrumb)
-}
-
-pub(super) fn type_crumb(ui: &Ui, glyph: theme::type_glyph::Glyph, text: &str, id: &str, selected: bool) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::tab_button(ui, &label, selected, false, Some(glyph));
-    record(Kind::Breadcrumb, &label);
-    clicked
 }
 
 fn navigation(ui: &Ui, text: &str, id: &str, selected: bool, kind: Kind) -> bool {
@@ -286,15 +240,6 @@ pub fn strip_rule(ui: &Ui) {
         .filled(true)
         .build();
     ui.same_line_with_spacing(0.0, RULE_GAP);
-}
-
-/// The global bar's bottom edge, independent of its contents.
-pub(super) fn bar_bottom_rule(ui: &Ui) {
-    let [x, y] = ui.window_pos();
-    let [w, h] = ui.window_size();
-    ui.get_window_draw_list()
-        .add_line([x, y + h - 0.5], [x + w, y + h - 0.5], theme::RULE)
-        .build();
 }
 
 /// Tabs side by side as one segmented control; the index clicked.
@@ -473,8 +418,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     };
     // The list always opens from this button, however it was opened.
     let anchor = popup_anchor::last_item_rect(ui);
-    let bar_open = field_width.is_none() && menu_bar::visit(ui, &list, menu_bar::hovered(ui), ui.is_popup_open(&list));
-    if clicked || bar_open || (!ui.is_popup_open(&list) && drag_over()) {
+    if clicked || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
@@ -840,25 +784,6 @@ pub(super) fn same_line_with_room(ui: &Ui, width: f32) {
     }
 }
 
-/// The game status opens a list. An idle session has a hollow dot.
-pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, list: &str) -> bool {
-    let label = format!("{text}###{id}");
-    let open = ui.is_popup_open(list);
-    let clicked = theme::menu_button_with_dot(ui, &label, open, Some(!matches!(tone, crate::play::LinkTone::Idle)));
-    let clicked = clicked | menu_bar::visit(ui, list, menu_bar::hovered(ui), open);
-    record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
-    clicked
-}
-
-/// The size of the game status menu, including its dot and chevron.
-pub(super) fn status_menu_width(ui: &Ui, text: &str) -> f32 {
-    theme::menu_button_width(ui, text, true)
-}
-
-pub(super) fn status_menu_height(ui: &Ui, text: &str) -> f32 {
-    theme::menu_button_height(ui, text)
-}
-
 /// A picker opens a dialog and carries a single trailing ellipsis.
 pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}{ELLIPSIS}###{id}");
@@ -1005,15 +930,9 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 }
 
 /// The windows whose every labelled widget must be one of the kinds: the
-/// global bar and its breadcrumbs, the document strip and its level menu,
-/// the Bench header, the Map home's rail of tools and the drawer row.
-pub const CHROME: [&str; 5] = [
-    "##studio-bar",
-    super::document_tabs::WINDOW,
-    "##bench-head",
-    "##side-rail",
-    "##drawer-row",
-];
+/// Bench header and the Map home's rail of tools, which the kit does not draw
+/// yet.
+pub const CHROME: [&str; 2] = ["##bench-head", "##side-rail"];
 
 /// What a label shows: the part before its `##` id.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -1065,10 +984,8 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     let mut seen: Vec<(String, &Drawn)> = Vec::new();
-    // Breadcrumbs and document tabs name assets. Two open tags can share a
-    // leaf name, and a document may be named after a fixed control.
+    // Breadcrumbs name assets: two open tags can share a leaf name.
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
-        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
         // The Open level picker's game tabs are the games' names, which differ by a number.
         && !d.label.contains("###here-tabs-")
         // So are the Imports page's: Halo 1 and Halo 3.
@@ -1424,14 +1341,12 @@ mod tests {
     #[test]
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
-            d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Maps \u{25be}###bar-menu-maps", "##studio-bar"),
-            d(Kind::Menu, "Modes \u{25be}###bar-menu-modes", "##studio-bar"),
-            d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
-            d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
-            d(Kind::Tab, "example###document-Map", "##document-tabs"),
+            d(Kind::Tool, "\u{e151}##bar-studio", "##bench-head"),
+            d(Kind::Menu, "Maps \u{25be}###bar-menu-maps", "##bench-head"),
+            d(Kind::Menu, "Modes \u{25be}###bar-menu-modes", "##bench-head"),
+            d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##bench-head"),
+            d(Kind::Menu, "Example level \u{25be}###link-pill", "##bench-head"),
             d(Kind::Tab, "Tag data###lens-primary", "##bench-head"),
-            d(Kind::Tab, "Jobs (0)###drawer-jobs", "##drawer-row"),
             d(Kind::Tab, "Changes###lens-changes", "##bench-head"),
             d(Kind::Readout, "EDITS GO TO scratch", "##bench-head"),
         ];
@@ -1442,25 +1357,25 @@ mod tests {
     #[test]
     fn the_check_finds_a_wrong_look_a_control_without_a_kind_and_a_shared_name() {
         let drawn = [
-            d(Kind::Action, "Find...###find", "##studio-bar"),
-            d(Kind::Tab, "Packages \u{25be}###tab", "##studio-bar"),
-            d(Kind::Menu, "Package###package", "##studio-bar"),
-            d(Kind::Picker, "Level###level", "##studio-bar"),
+            d(Kind::Action, "Find...###find", "##bench-head"),
+            d(Kind::Tab, "Packages \u{25be}###tab", "##bench-head"),
+            d(Kind::Menu, "Package###package", "##bench-head"),
+            d(Kind::Picker, "Level###level", "##bench-head"),
             d(Kind::Tab, "Packages###lens", "##bench-head"),
-            d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##studio-bar"),
+            d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##bench-head"),
         ];
-        let items = [item("New...###new", "##document-tabs"), item("##hidden", "##studio-bar")];
+        let items = [item("New...###new", "##side-rail"), item("##hidden", "##bench-head")];
         let found = check(&items, &drawn);
         let has = |s: &str| found.iter().any(|f| f.contains(s));
         assert!(has("Find...###find"), "{found:?}");
-        assert!(has("\"Packages \u{25be}###tab\" in ##studio-bar: only a menu"), "{found:?}");
+        assert!(has("\"Packages \u{25be}###tab\" in ##bench-head: only a menu"), "{found:?}");
         assert!(has("a menu ends in"), "{found:?}");
         assert!(has("a picker ends in"), "{found:?}");
-        assert!(has("New...###new\" in ##document-tabs is drawn without a kind"), "{found:?}");
+        assert!(has("New...###new\" in ##side-rail is drawn without a kind"), "{found:?}");
         assert!(has("share the name \"packages\""), "{found:?}");
         // A menu's ▾ is drawn, not in its Dear ImGui label: what shows counts.
-        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-bar") };
-        assert_eq!(check(&[item("Levels###levels", "##studio-bar")], &[drawn_mark]), Vec::<String>::new());
+        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##bench-head") };
+        assert_eq!(check(&[item("Levels###levels", "##bench-head")], &[drawn_mark]), Vec::<String>::new());
         assert!(!has("##hidden"), "{found:?}");
     }
 

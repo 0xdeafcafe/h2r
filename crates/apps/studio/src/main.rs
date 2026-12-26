@@ -14,6 +14,8 @@ use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+#[cfg(target_os = "macos")]
+use winit::platform::macos::WindowAttributesExtMacOS;
 use winit::window::{Window, WindowId};
 
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
@@ -786,6 +788,10 @@ struct Win {
     platform: WinitPlatform,
     renderer: WgpuRenderer,
     studio: Studio,
+    /// Where the pointer is, in points, and when the title row was pressed
+    /// ([`Win::title_press`]).
+    pointer: [f32; 2],
+    title_press: Option<std::time::Instant>,
     title: String,
     /// The Game panel popped out (`GameWin`), while it is.
     game: Option<GameWin>,
@@ -805,13 +811,12 @@ struct Win {
 
 impl Win {
     fn new(event_loop: &ActiveEventLoop, title: String) -> Result<Self> {
-        let window = Arc::new(
-            event_loop.create_window(
-                Window::default_attributes()
-                    .with_title(&title)
-                    .with_inner_size(LogicalSize::new(1600.0, 1000.0)),
-            )?,
-        );
+        let look = Window::default_attributes().with_title(&title).with_inner_size(LogicalSize::new(1600.0, 1000.0));
+        // Studio draws the title row itself (`ui::shell::chrome`), with the
+        // system's lights over it.
+        #[cfg(target_os = "macos")]
+        let look = look.with_titlebar_transparent(true).with_title_hidden(true).with_fullsize_content_view(true);
+        let window = Arc::new(event_loop.create_window(look)?);
         // The game copies its picture no faster than this display shows it.
         if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
             studio::play::picture::set_display_hz(mhz.div_ceil(1000));
@@ -885,12 +890,42 @@ impl Win {
             platform,
             renderer,
             studio: Studio::new(fonts),
+            pointer: [0.0; 2],
+            title_press: None,
             title,
             game: None,
             drew: std::time::Instant::now(),
             covered: false,
             ctx: Some(ctx),
         })
+    }
+
+    /// A press on the title row where nothing else takes it moves the
+    /// window, and a second one soon after fills the screen or goes back,
+    /// as a system title bar does. Whether `event` was one.
+    fn title_press(&mut self, event: &WindowEvent) -> bool {
+        const AGAIN: std::time::Duration = std::time::Duration::from_millis(400);
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let at = position.to_logical::<f32>(self.window.scale_factor());
+                self.pointer = [at.x, at.y];
+                false
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: winit::event::MouseButton::Left, .. }
+                if cfg!(target_os = "macos") && self.studio.title_takes(self.pointer) =>
+            {
+                let now = std::time::Instant::now();
+                if self.title_press.take().is_some_and(|last| now - last < AGAIN) {
+                    self.window.set_maximized(!self.window.is_maximized());
+                } else {
+                    self.title_press = Some(now);
+                    // It fails only where the system has no such drag.
+                    let _ = self.window.drag_window();
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     fn resize(&mut self, w: u32, h: u32) {
@@ -1039,6 +1074,7 @@ impl Win {
         };
         {
             let _t = studio::perf::span("ui.frame");
+            self.studio.title_lights(cfg!(target_os = "macos") && self.window.fullscreen().is_none());
             self.studio.frame(ui, app, api, &mut gpu);
         }
         self.platform
@@ -1540,6 +1576,9 @@ impl ApplicationHandler for Runner {
         };
         if win.game.as_ref().is_some_and(|game| game.window.id() == id) {
             self.game_window_event(event);
+            return;
+        }
+        if win.title_press(&event) {
             return;
         }
         let Some(ctx) = win.ctx.as_mut() else {

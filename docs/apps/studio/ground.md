@@ -196,7 +196,10 @@ else the bottom one.
 limits: for each level's visible surfaces under open sky it gives how steep
 each kind of ground is, and the slopes at which a steeper kind is a
 quarter, half and three quarters of the two. Half is a rule's `from`; the
-quarters are about a third of its `soft` apart.
+quarters are about a third of its `soft` apart. A material counts as a kind
+only when its shader's name says so (`Kind::of`). `materials` lists every one
+with its own slopes and the surface the game takes it for, for grounds that
+blend several in one shader (`coag_ground`) and so have no kind.
 
 ```sh
 h2 playspace slopes --out "$TMPDIR/ground-slopes.json"   # every level on the disc

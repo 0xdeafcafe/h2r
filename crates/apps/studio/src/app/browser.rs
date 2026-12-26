@@ -28,6 +28,7 @@ mod editing;
 pub mod log;
 pub mod mesh_tool;
 pub mod shortcuts;
+pub mod world_tool;
 
 /// The window's pages, by the native build's names.
 pub mod shell {
@@ -60,6 +61,7 @@ pub enum Action {
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
     FocusSelected,
+    FrameAll,
     GestureSet { position: [f32; 3], ypr: [f32; 3] },
     GestureSlide { ray: geometry::Ray, grab: [f32; 2], offsets: SlideOffsets, opts: SlideOpts },
     GestureScale(f32),
@@ -102,6 +104,8 @@ pub struct App {
     pub layers: Layers,
     /// How new entries land, and the footer's readout.
     pub tool_options: ToolOptions,
+    /// The tool in hand over the level.
+    pub world: world_tool::WorldState,
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
     log: Log,
     fly_speed: f32,
@@ -116,6 +120,7 @@ impl App {
             session,
             layers: Layers::default(),
             tool_options: ToolOptions::default(),
+            world: Default::default(),
             highlighted: BTreeSet::new(),
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
@@ -210,6 +215,7 @@ impl App {
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
             Action::FocusSelected => self.frame_selection(),
+            Action::FrameAll => self.session.frame_all(),
             Action::GestureSet { position, ypr } => self.gesture(|s| s.gesture_set(position, ypr)),
             Action::GestureSlide { ray, grab, offsets, opts } => {
                 self.gesture(|s| s.slide_selection(&ray, grab, &offsets, opts));

@@ -21,10 +21,10 @@ use game_markers::Kind;
 use guest_layout::GuestMemory;
 
 use super::zones::{Shape, Zones};
-use crate::rules::census::{self, Table};
+use crate::rules::census::Table;
 
 /// The walls of `shown`, in order: a zone with no shape (the map has no
-/// flag for it) has none.
+/// flag or volume for it) has none.
 pub fn of(shown: &[(u32, Option<u8>)], zones: &Zones) -> Vec<Wall> {
     shown
         .iter()
@@ -55,7 +55,8 @@ pub fn markers(shown: &[(u32, Option<u8>)], zones: &Zones, table: &Table) -> Vec
             } else {
                 Kind::of_label(&thing.text)?.with_area(area.clone())
             };
-            let id = forge_doc::Endpoint::base(thing.block, thing.index);
+            // A trigger volume has no marker.
+            let id = forge_doc::Endpoint::base(thing.block?, thing.index);
             Some(play_entry(id, kind, team, thing.number, *at, *yaw))
         })
         .collect()
@@ -64,10 +65,7 @@ pub fn markers(shown: &[(u32, Option<u8>)], zones: &Zones, table: &Table) -> Vec
 /// The markers of `shown` on a machine that does not run the script, as
 /// [`client`] reads its walls.
 pub fn client_markers(m: &dyn GuestMemory, shown: &[(u32, Option<u8>)]) -> Vec<Entry> {
-    let Ok(things) = census::things(m) else {
-        return Vec::new();
-    };
-    let table = Table::of_census(&things);
+    let table = Table::loaded(m);
     markers(shown, &Zones::read(m, &table), &table)
 }
 
@@ -75,23 +73,26 @@ pub fn client_markers(m: &dyn GuestMemory, shown: &[(u32, Option<u8>)]) -> Vec<E
 /// client that received a walls cue, `::rules::show::Cue::Walls`): the
 /// zones are read from its own copy of the map, which is the one the
 /// host's script ran over (the census with the areas the map was saved
-/// with), so the same flags give the same shapes.
+/// with, and the trigger volumes), so the same flags and volumes give the
+/// same shapes.
 pub fn client(m: &dyn GuestMemory, shown: &[(u32, Option<u8>)]) -> Vec<Wall> {
-    let Ok(things) = census::things(m) else {
-        return Vec::new();
-    };
-    of(shown, &Zones::read(m, &Table::of_census(&things)))
+    of(shown, &Zones::read(m, &Table::loaded(m)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::census::HANDLE;
 
-    /// The wire's zone base is a netgame flag's handle with no index.
+    /// The wire's zone base is a netgame flag's handle with no index, and
+    /// its volume base has a block number that no placement block has.
     #[test]
     fn the_cues_zone_base_is_a_netgame_flags_handle() {
-        let flag = census::HANDLE | (forge_doc::BlockKind::NetgameFlags as u32) << 16;
+        let flag = HANDLE | (forge_doc::BlockKind::NetgameFlags as u32) << 16;
         assert_eq!(flag, ::rules::show::ZONE_BASE);
+        let volume = ::rules::show::VOLUME_BASE;
+        assert_eq!(volume & 0xc000_0000, HANDLE);
+        assert_eq!(super::super::objects::placement(volume | 3), None);
     }
 
     #[test]

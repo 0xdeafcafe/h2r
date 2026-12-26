@@ -409,11 +409,7 @@ fn run(app: &mut App, st: &mut PageState, pkg: &str, ask: Ask) {
             Ok(())
         }
         Ask::SaveAll => {
-            let edits = app.pending_edits(crate::app::pending_edits::Scope::Exit);
-            let left = app.save_pending(&edits);
-            for (_, why) in left {
-                app.error(why);
-            }
+            app.dispatch(Action::SaveAll);
             Ok(())
         }
         Ask::Open(edit) => {

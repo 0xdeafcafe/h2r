@@ -8,7 +8,7 @@
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
 use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
-use crate::scenario::{Changes, Scenario};
+use crate::scenario::{Changes, GeometryChanges, Scenario};
 use crate::{Error, Result};
 use map::Map;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
@@ -328,12 +328,37 @@ pub struct PreviewSnapshot {
 }
 
 impl PreviewSnapshot {
+    /// What a play copy holds: the scenario without its placements of tags
+    /// a package has yet to add ([`Scenario::playable`]).
     pub fn new(scenario: &Scenario) -> Self {
+        match scenario.playable() {
+            Ok(Some(playable)) => Self::whole(&playable),
+            // One that cannot leave them out is refused when it is written.
+            Ok(None) | Err(_) => Self::whole(scenario),
+        }
+    }
+
+    /// Everything the scenario changes, for a map that is kept.
+    fn whole(scenario: &Scenario) -> Self {
+        Self::of(scenario, scenario.changes())
+    }
+
+    /// A copy only to look at, with the Modeling and Textures tools' edits
+    /// as they stand in place of the ones last handed to the save. The
+    /// scenario keeps its own.
+    pub fn showing(scenario: &Scenario, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Self {
+        match scenario.playable() {
+            Ok(Some(playable)) => Self::of(&playable, playable.changes_with(geometry, bitmap)),
+            Ok(None) | Err(_) => Self::of(scenario, scenario.changes_with(geometry, bitmap)),
+        }
+    }
+
+    fn of(scenario: &Scenario, changes: Changes) -> Self {
         Self {
             tag: scenario.tag,
             address: scenario.address,
             size: scenario.size,
-            changes: scenario.changes(),
+            changes,
             area_record: scenario.area_record(),
         }
     }
@@ -352,7 +377,7 @@ pub fn write_patched<R: Read + Seek>(
     scenario: &Scenario,
     out: &mut (impl Write + Seek),
 ) -> Result<u64> {
-    write_snapshot(map, &PreviewSnapshot::new(scenario), out)
+    write_snapshot(map, &PreviewSnapshot::whole(scenario), out)
 }
 
 fn write_snapshot<R: Read + Seek>(
@@ -379,6 +404,9 @@ fn write_snapshot<R: Read + Seek>(
     }
     if let Some(reason) = &changes.sound_refusal {
         return Err(Error::Declined(format!("sound: {reason}")));
+    }
+    if let Some(reason) = &changes.level_refusal {
+        return Err(Error::Declined(reason.clone()));
     }
     let first = map.strings().len();
     let mut editor = map.edit();
@@ -528,12 +556,13 @@ fn write_snapshot<R: Read + Seek>(
 /// file, syncs it and renames it into place, so a failed save leaves `out`
 /// as it was.
 pub fn save_as(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u64> {
-    write_file(source, &PreviewSnapshot::new(scenario), out, true)
+    write_file(source, &PreviewSnapshot::whole(scenario), out, true)
 }
 
 /// [`save_as`] for a copy that can be written again from the document (a
 /// play or reload copy). Flush and rename the same bytes without waiting
-/// for durable storage. Never for a map the user keeps.
+/// for durable storage. Never for a map the user keeps: placements of tags
+/// a package has yet to add are left out ([`Scenario::playable`]).
 pub fn save_preview(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u64> {
     PreviewSnapshot::new(scenario).write(source, out)
 }

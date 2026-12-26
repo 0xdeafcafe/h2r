@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words, otherwise, used};
-use super::read::{BLOCK_END, BLOCK_START, EVENT, NOT_YET, SCRIPT, SCRIPT_END, read_action, split};
+use super::read::{BLOCK_END, BLOCK_START, EVENT, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
-    Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing, Problem,
-    Repeat, Resolver, SQUADS, Support, Ticks, Trigger, Who,
+    ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
+    Problem, Repeat, Resolver, Ticks, Trigger, Who,
 };
 use crate::caps::{self, TICKS_PER_SECOND};
 use crate::ide::scan::words;
@@ -20,9 +20,6 @@ use crate::ty::fixed;
 #[derive(Clone, Debug)]
 pub struct Written {
     pub source: String,
-    /// What the list asks for that the language or a game's host cannot do
-    /// yet ([`Support`]).
-    pub findings: Vec<Finding>,
     /// Where each line of the block came from, by line.
     places: Vec<(u32, usize, Part)>,
     names: Vec<String>,
@@ -56,9 +53,7 @@ pub(super) struct Line {
 
 /// Writes `list` into the script `base` as its one events block, in place
 /// of the one it has. The block names the level's things by the labels
-/// `level` gives them. An error is something the list itself has wrong; a
-/// part the language cannot say yet is written as a comment and reported in
-/// [`Written::findings`].
+/// `level` gives them. An error is something the list itself has wrong.
 pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Written, Vec<Finding>> {
     let (mut base, old) = split(base);
     // Without its end line there is no telling the block from the script
@@ -67,7 +62,7 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
         return Err(vec![Finding { event: None, name: String::new(), part: Part::Event, problem: Problem::NoEnd }]);
     }
     if list.events.is_empty() {
-        return Ok(Written { source: base, findings: Vec::new(), places: Vec::new(), names: Vec::new() });
+        return Ok(Written { source: base, places: Vec::new(), names: Vec::new() });
     }
     base.truncate(base.trim_end().len());
     let mut book = Book { base: Base::of(&base), words: Words::new(&base), names: Names::default(), decls: Vec::new() };
@@ -94,7 +89,7 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
             problem,
         }));
     }
-    if findings.iter().any(|f| f.is_error() && !matches!(f.problem, Problem::Missing(_))) {
+    if !findings.is_empty() {
         return Err(findings);
     }
     for e in &list.events {
@@ -142,7 +137,6 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
     out.push(BLOCK_END);
     Ok(Written {
         source: out.text,
-        findings,
         places: out.places,
         names: list.events.iter().map(|e| e.name.clone()).collect(),
     })
@@ -164,15 +158,15 @@ impl Out {
 }
 
 /// What the script round the block already has.
-struct Base {
+pub(super) struct Base {
     requires: BTreeSet<String>,
     /// Its one-object and one-zone labels: the map's text, the word and the
     /// kind.
-    labels: Vec<(String, String, Kind)>,
+    pub labels: Vec<(String, String, Kind)>,
 }
 
 impl Base {
-    fn of(src: &str) -> Base {
+    pub fn of(src: &str) -> Base {
         let (tokens, _) = lex::lex_tolerant(src);
         let (script, _) = parse::parse_recovering(&tokens);
         let labels = script.items.iter().filter_map(|item| {
@@ -209,10 +203,15 @@ struct Book {
 /// What a place in an event takes.
 #[derive(Clone, Copy)]
 enum Wants {
+    /// An object, a machine among them.
     Object,
+    /// An object to move: no machine.
+    Movable,
+    Machine,
     Area,
     /// An object or an area: somewhere to be.
     Spot,
+    /// Where a squad stands: a spot, or many things of one label.
     SquadPlace,
     Squad,
     /// Something to take off the map.
@@ -224,22 +223,25 @@ enum Wants {
 impl Wants {
     fn takes(self, k: Kind) -> bool {
         match self {
-            Wants::Object => k == Kind::Object,
+            Wants::Object => matches!(k, Kind::Object | Kind::Machine),
+            Wants::Movable => k == Kind::Object,
+            Wants::Machine => k == Kind::Machine,
             Wants::Area => k == Kind::Area,
-            Wants::Spot => matches!(k, Kind::Object | Kind::Area),
-            Wants::SquadPlace => k == Kind::SquadPlace,
+            Wants::Spot => matches!(k, Kind::Object | Kind::Machine | Kind::Area),
+            Wants::SquadPlace => !matches!(k, Kind::Squad(_)),
             Wants::Squad => matches!(k, Kind::Squad(_)),
-            Wants::Removable => matches!(k, Kind::Object | Kind::Squad(_)),
+            Wants::Removable => matches!(k, Kind::Object | Kind::Machine | Kind::Squad(_)),
             Wants::Any => true,
         }
     }
 
     fn words(self) -> &'static str {
         match self {
-            Wants::Object => Kind::Object.words(),
+            Wants::Object | Wants::Movable => Kind::Object.words(),
+            Wants::Machine => Kind::Machine.words(),
             Wants::Area => Kind::Area.words(),
             Wants::Spot => "an object or an area",
-            Wants::SquadPlace => Kind::SquadPlace.words(),
+            Wants::SquadPlace => "an object, an area or a squad place",
             Wants::Squad => Kind::Squad(0).words(),
             Wants::Removable => "an object or a squad",
             Wants::Any => "a thing of the level",
@@ -295,8 +297,9 @@ impl Book {
                         locks.push(door);
                     }
                 }
+                Action::GoTo { machine, .. } => wanted.push((part, machine, Wants::Machine)),
                 Action::Move { object, to, .. } => {
-                    wanted.push((part, object, Wants::Object));
+                    wanted.push((part, object, Wants::Movable));
                     wanted.push((part, to, Wants::Spot));
                 }
                 Action::Spawn { squads } => {
@@ -305,21 +308,19 @@ impl Book {
                         wanted.push((part, &s.at, Wants::SquadPlace));
                     }
                 }
+                Action::DropShip { squad: s } => {
+                    wanted.push((part, &s.squad, Wants::Squad));
+                    wanted.push((part, &s.at, Wants::SquadPlace));
+                }
                 Action::PlaySound { at: Some(at), .. } => wanted.push((part, at, Wants::Spot)),
                 Action::Remove { what } => wanted.push((part, what, Wants::Removable)),
-                // A drop ship and damage name things too, but are comments
-                // for now: the level need not have them.
+                Action::Damage { object, .. } => wanted.push((part, object, Wants::Object)),
                 _ => {}
             }
         }
         for (part, name, wants) in wanted {
             if let Err(problem) = self.thing(name, wants, level) {
                 found.push((part, problem));
-            } else if matches!(wants, Wants::Removable)
-                && matches!(self.names.thing(name), Some(Named { kind: Kind::Squad(_), .. }))
-            {
-                // Only the level says that it is a squad an event removes.
-                found.push((part, Problem::NotInGame(SQUADS)));
             }
         }
         for door in locks {
@@ -369,6 +370,8 @@ impl Book {
         let fits = |kind: Kind| {
             if wants.takes(kind) {
                 Ok(())
+            } else if matches!((wants, kind), (Wants::Movable, Kind::Machine)) {
+                Err(Problem::GoTo { name: name.into() })
             } else {
                 Err(Problem::WrongKind { name: name.into(), is: kind.words(), wants: wants.words() })
             }
@@ -377,6 +380,9 @@ impl Book {
             return fits(t.kind);
         }
         let Some(thing) = level.find(name) else {
+            if let Some(why) = level.why_not(name) {
+                return Err(Problem::OutOfReach { name: name.into(), why });
+            }
             let near = level.names().into_iter().find(|n| n.trim().eq_ignore_ascii_case(name.trim()));
             return Err(Problem::Unknown { name: name.into(), near });
         };
@@ -398,7 +404,9 @@ impl Book {
             // The script may have a label of its own for the thing.
             let base = self.base.labels.iter().find(|(text, ..)| text == label);
             if let Some((_, word, kind)) = base.cloned() {
-                if kind != thing.kind {
+                // The language has one word for an object and a machine.
+                let same = kind == thing.kind || (kind, thing.kind) == (Kind::Object, Kind::Machine);
+                if !same {
                     return Err(Problem::Text("the script has a label of this text for another kind of thing"));
                 }
                 if let Some(other) = self.names.thing_at(&word) {
@@ -416,14 +424,14 @@ impl Book {
                 let kind = match thing.kind {
                     Kind::Area => "zone",
                     Kind::SquadPlace => "objects",
-                    Kind::Object | Kind::Squad(_) => "object",
+                    Kind::Object | Kind::Machine | Kind::Squad(_) => "object",
                 };
                 let decl = format!("label {word}: {kind} = {} {}", quote(label), shown(&word));
                 (word, decl)
             }
         };
         self.decls.push(decl);
-        self.names.things.push(Named { name: name.into(), word, kind: thing.kind });
+        self.names.things.push(Named { name: name.into(), word, kind: thing.kind, label: thing.label });
         Ok(())
     }
 }
@@ -443,29 +451,18 @@ fn check_event(e: &Event, list: &EventList, at: usize, found: &mut Found) {
     if e.actions.is_empty() {
         found.push((Part::Event, Problem::NoActions));
     }
-    support(Part::Trigger, e.when.support(), found);
     if let Err(p) = check_trigger(&e.when, list) {
         found.push((Part::Trigger, p));
     }
     for (i, c) in e.conditions.iter().enumerate() {
-        support(Part::Condition(i), c.support(), found);
         if let Err(p) = check_condition(c, e, list) {
             found.push((Part::Condition(i), p));
         }
     }
     for (i, a) in e.actions.iter().enumerate() {
-        support(Part::Action(i), a.support(), found);
         if let Err(p) = check_action(a, e) {
             found.push((Part::Action(i), p));
         }
-    }
-}
-
-fn support(part: Part, s: Support, found: &mut Found) {
-    match s {
-        Support::Runs => {}
-        Support::NotInGame(why) => found.push((part, Problem::NotInGame(why))),
-        Support::Missing(why) => found.push((part, Problem::Missing(why))),
     }
 }
 
@@ -512,7 +509,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
         Trigger::Enters { who: Who::Team(t), .. }
         | Trigger::Leaves { who: Who::Team(t), .. }
         | Trigger::Pressed { team: Some(t), .. } => team(*t),
-        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, 64),
+        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, ACTORS),
         Trigger::Timer { after } => range("the time", after.0, 1, i64::from(i32::MAX)),
         Trigger::ObjectiveSet { text: objective } => {
             text(objective)?;
@@ -537,7 +534,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
 fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Problem> {
     match c {
         Condition::SquadBelow { count, .. } | Condition::SquadAtLeast { count, .. } => {
-            range("the count", *count, 1, 64)
+            range("the count", *count, 1, ACTORS)
         }
         Condition::PlayersIn { at_least, .. } => range("the count", *at_least, 1, 16),
         Condition::Chance { percent } => range("the chance", *percent, 1, 99),
@@ -565,17 +562,15 @@ fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Pro
 fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
     match a {
         Action::Move { over, .. } => range("the time", over.0, 0, i64::from(i32::MAX)),
+        Action::GoTo { percent, .. } => range("the way along", *percent, 0, 100),
         Action::Spawn { squads } => {
             if squads.is_empty() {
                 return Err(Problem::Text("a wave needs a squad"));
             }
-            squads.iter().try_for_each(placing)
+            squads.iter().try_for_each(placing)?;
+            range("the wave's count", squads.iter().map(|p| i64::from(p.count)).sum::<i64>(), 1, ACTORS)
         }
-        Action::DropShip { squad } => {
-            one_line(&squad.squad)?;
-            one_line(&squad.at)?;
-            placing(squad)
-        }
+        Action::DropShip { squad } => placing(squad),
         Action::PlayMusic { track } => path(track),
         Action::PlaySound { sound, .. } => path(sound),
         Action::Message { to, text: t } => {
@@ -586,16 +581,24 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
                 _ => Ok(()),
             }
         }
-        Action::Title { text: t } => text(t),
+        Action::Title { text: t } => {
+            text(t)?;
+            if t.encode_utf16().count() > crate::show::TITLE_UNITS {
+                return Err(Problem::Text("a title is at most 62 characters"));
+            }
+            Ok(())
+        }
         Action::Objective { team: to, text: t } => {
             text(t)?;
             to.map_or(Ok(()), team)
         }
-        Action::Damage { object, percent } => {
-            one_line(object)?;
-            range("the damage", *percent, 1, 100)
-        }
-        Action::Cinematic { name } => one_line(name),
+        Action::Damage { percent, .. } => range("the damage", *percent, 1, 100),
+        Action::Cinematic { name } => match crate::show::cinematic_fault(name) {
+            None => Ok(()),
+            Some(_) => Err(Problem::Text(
+                "a cinematic's name is 1 to 31 letters, digits, _ and -, and starts with a letter",
+            )),
+        },
         Action::TimeOfDay { hour, pace } => {
             range("the hour", hour.0 / fixed::ONE, 0, 24)?;
             if hour.0 < 0 || hour.0 > DAY {
@@ -618,7 +621,7 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
 
 fn placing(p: &Placing) -> Result<(), Problem> {
     path(&p.class)?;
-    range("the count", p.count, 1, 64)
+    range("the count", p.count, 1, ACTORS)
 }
 
 fn script(lines: &str) -> Result<(), Problem> {
@@ -631,9 +634,7 @@ fn script(lines: &str) -> Result<(), Problem> {
     if !balanced(lines) {
         return Err(Problem::Text("the script's braces do not pair up"));
     }
-    let ours = |l: &str| {
-        l.starts_with(EVENT) || l.starts_with(NOT_YET) || [SCRIPT, SCRIPT_END, BLOCK_START, BLOCK_END].contains(&l)
-    };
+    let ours = |l: &str| l.starts_with(EVENT) || [SCRIPT, SCRIPT_END, BLOCK_START, BLOCK_END].contains(&l);
     if lines.lines().any(|l| ours(l.trim())) {
         return Err(Problem::Text("the script has a comment the events block keeps for itself"));
     }
@@ -915,7 +916,7 @@ fn actions(c: &mut Code, e: &Event, x: &str, tracked: bool, names: &Names) {
         // A line that would read back as something else says what it is.
         let plain = match lines[..] {
             [one] => {
-                words(one).first() != Some(&"if") && matches!(read_action(one, names), Some(Action::Script { .. }))
+                words(one).first() != Some(&"if") && matches!(read_action(one, names), Action::Script { .. })
             }
             _ => false,
         };
@@ -953,9 +954,15 @@ fn test(c: &Condition, names: &Names) -> String {
     }
 }
 
-fn placed(p: &Placing, names: &Names) -> String {
+/// A squad placed by `call`, `place_squad` or `drop_squad`.
+fn placed(call: &str, p: &Placing, names: &Names) -> String {
     let word = |name: &str| names.thing(name).map_or("none", |t| t.word.as_str());
-    format!("place_squad(squad({}), {}, {}, {})", word(&p.squad), quote(&p.class), p.count, word(&p.at))
+    format!("{call}(squad({}), {}, {}, {})", word(&p.squad), quote(&p.class), p.count, word(&p.at))
+}
+
+/// So many in a hundred, as the language's part of one.
+fn part_of(percent: u8) -> String {
+    decimal(Decimal::from(f64::from(percent) / 100.0))
 }
 
 /// The one line of an action that is not a script.
@@ -968,15 +975,16 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
                 Door::Open if names.locked.contains(d) => format!("if not {d}{LOCKED} {{ set_open({d}, true) }}"),
                 Door::Open => format!("set_open({d}, true)"),
                 Door::Close => format!("set_open({d}, false)"),
-                Door::Lock => format!("set_open({d}, false); {d}{LOCKED} = true"),
-                Door::Unlock => format!("{d}{LOCKED} = false"),
+                Door::Lock => format!("set_open({d}, false); set_locked({d}, true); {d}{LOCKED} = true"),
+                Door::Unlock => format!("set_locked({d}, false); {d}{LOCKED} = false"),
             }
         }
+        Action::GoTo { machine, percent } => format!("set_position({}, {})", word(machine), part_of(*percent)),
         Action::Move { object, to, over } => format!("move_to({}, {}, {})", word(object), word(to), time(*over)),
-        Action::Spawn { squads } => squads.iter().map(|p| placed(p, names)).collect::<Vec<_>>().join("; "),
-        Action::DropShip { squad: p } => {
-            format!("{NOT_YET} drop_ship {} {} {} {}", quote(&p.squad), quote(&p.class), p.count, quote(&p.at))
+        Action::Spawn { squads } => {
+            squads.iter().map(|p| placed("place_squad", p, names)).collect::<Vec<_>>().join("; ")
         }
+        Action::DropShip { squad } => placed("drop_squad", squad, names),
         Action::PlayMusic { track } => format!("music({})", quote(track)),
         Action::StopMusic => "music_stop()".into(),
         Action::PlaySound { sound, at: None } => format!("sound_to_all({})", quote(sound)),
@@ -990,7 +998,7 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
             };
             format!("message({to}, {})", quote(text))
         }
-        Action::Title { text } => format!("{NOT_YET} title {}", quote(text)),
+        Action::Title { text } => format!("title({})", quote(text)),
         Action::Objective { team, text } => {
             let q = quote(text);
             let say = match team {
@@ -1002,13 +1010,15 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
                 None => say,
             }
         }
-        Action::Checkpoint => format!("{NOT_YET} checkpoint"),
-        Action::Damage { object, percent } => format!("{NOT_YET} damage {} {percent}", quote(object)),
+        Action::Checkpoint => "set_checkpoint()".into(),
+        Action::Damage { object, percent } => {
+            format!("damage({}, {})", word(object), part_of(*percent))
+        }
         Action::Remove { what } => match names.thing(what) {
             Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),
             _ => format!("delete({})", word(what)),
         },
-        Action::Cinematic { name } => format!("{NOT_YET} cinematic {}", quote(name)),
+        Action::Cinematic { name } => format!("play_cinematic({})", quote(name)),
         Action::TimeOfDay { hour, pace } => format!("set_time_of_day({}, {})", decimal(*hour), decimal(*pace)),
         Action::ResetTimeOfDay => "reset_time_of_day()".into(),
         Action::Script { lines } => lines.clone(),

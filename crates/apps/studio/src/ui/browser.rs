@@ -4,11 +4,14 @@
 //! window's state here: what a screen asks of it that is not a field below
 //! does not build in the browser.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{PopupQueryFlags, Ui};
 
-use crate::app::shell::Page;
+use crate::app::shell::{LinkPage, Page};
+use crate::app::shortcuts::{self, Command, Context};
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::viewport::edit_picture::EditPicture;
+use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
@@ -37,6 +40,14 @@ pub(crate) mod frame {
 pub(crate) mod interact {
     use dear_imgui_rs::Ui;
 
+    mod keys;
+    pub(crate) use keys::{key_of, pressed};
+
+    /// The pinch since it was last taken: a page gets none of its own.
+    pub(crate) fn pinch_take() -> f32 {
+        0.0
+    }
+
     /// Put `text` on the clipboard: Dear ImGui's own, which other pages
     /// cannot read (`web::gated`, "Clipboard").
     pub(crate) fn set_system_text(ui: &Ui, text: &str) {
@@ -54,11 +65,19 @@ pub(crate) struct Studio {
     pub(crate) picture: EditPicture,
     map_list: map_list::MapListUi,
     shell: shell::Shell,
+    /// What the shell leaves for its status bar.
+    chrome: shell::chrome::Chrome,
 }
 
 impl Studio {
     pub(crate) fn new() -> Self {
-        Self { viewport: ViewportView::new(), picture: EditPicture::default(), map_list: Default::default(), shell: shell::Shell::new() }
+        Self {
+            viewport: ViewportView::new(),
+            picture: EditPicture::default(),
+            map_list: Default::default(),
+            shell: shell::Shell::new(),
+            chrome: Default::default(),
+        }
     }
 
     /// One frame of the page in front, over `r`. The commands it asked for
@@ -67,14 +86,78 @@ impl Studio {
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         let mut actions = Vec::new();
+        self.keys(ui, app, &mut actions);
         let page = app.front_page();
-        if !self.screen(ui, app, gpu, page, r, &mut actions) {
+        let (page_at, foot) = r.cut_top(r.size[1] - shell::chrome::FOOT);
+        if !self.screen(ui, app, gpu, page, page_at, &mut actions) {
             // Every page the browser opens has a screen: go back to one.
             app.show_page(Page::World);
         }
+        self.status_bar(ui, foot);
         kit::end_frame(ui);
         for action in actions {
             app.dispatch(action);
+        }
+    }
+
+    /// The level's keys, from the one table (`app::shortcuts`), as the
+    /// native window's `Studio::shortcuts` runs them. Undo and Redo are the
+    /// page's (`web/shell.rs`), which has the tags' too.
+    fn keys(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        // A tool's key held for long only lent the tool.
+        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::key).and_then(interact::key_of)
+            && !ui.is_key_down(key)
+        {
+            app.release_world_tool(ui.time());
+        }
+        let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
+        if self.viewport.modal_active() || ui.io().want_text_input() || popup {
+            return;
+        }
+        let world = app.front_page() == Page::World;
+        for chord in interact::pressed(ui) {
+            // The right button is held: W, A, S, D, Q and E fly the camera.
+            if self.viewport.looking() && shortcuts::flies(chord) {
+                continue;
+            }
+            let Some(command) = shortcuts::resolve(Context::Viewport, chord) else { continue };
+            match command {
+                Command::CheatSheet if world => app.show_page(Page::Link(LinkPage::Shortcuts)),
+                Command::CheatSheet => app.close_tool_page(LinkPage::Shortcuts),
+                _ if !world => {}
+                Command::Take(tool) => app.press_world_tool(tool, ui.time()),
+                Command::Along(axis) => {
+                    let kind = match app.world_tool() {
+                        WorldTool::Move => Kind::Grab,
+                        WorldTool::Rotate => Kind::Rotate,
+                        WorldTool::Scale => Kind::Scale,
+                        _ => continue,
+                    };
+                    if app.session.selected_transform().is_some() {
+                        self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)]));
+                    }
+                }
+                Command::DuplicateGrab if app.session.selected().is_some() => {
+                    app.dispatch(Action::Duplicate);
+                    self.viewport.begin_modal(ui, app, Kind::Grab, None);
+                    if let Some(run) = self.viewport.modal.as_mut() {
+                        run.duplicated = true;
+                    }
+                }
+                Command::StepOut => {
+                    if app.world_tool() == WorldTool::Volume {
+                        let _ = app.take_world_tool(WorldTool::Select);
+                    } else {
+                        actions.push(Action::Select(None));
+                    }
+                }
+                Command::LocalAxes => self.viewport.local = !self.viewport.local,
+                Command::Frame => actions.push(Action::FocusSelected),
+                Command::FrameAll => actions.push(Action::FrameAll),
+                Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
+                Command::Delete => actions.push(Action::Delete),
+                _ => {}
+            }
         }
     }
 }

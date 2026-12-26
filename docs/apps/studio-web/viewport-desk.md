@@ -88,10 +88,11 @@ The browser build has an `app` and a `ui` of the same names, so the viewport, th
 
 | Module | Native | Browser |
 |---|---|---|
-| `app` | `app.rs` | `app/browser.rs`: the native `editing`, `log`, `mesh_tool`, `shortcuts` and `shell/page`, and an `App` of one `Session`, its layers, its log and the page in front. It is the `Stage` |
+| `app` | `app.rs` | `app/browser.rs`: the native `editing`, `log`, `mesh_tool`, `shortcuts`, `world_tool` and `shell/page`, and an `App` of one `Session`, its layers, its log and the page in front. It is the `Stage` |
 | `app::Action` | every command | the level's: picking, moving, adding, undo |
-| `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `controls::{overlay, popup_anchor}` and `frame::rect`, and a `Studio` of the viewport, the picture and the shell |
-| the window | `ui/frame.rs` | `web/shell.rs`: the menu bar, then a level's screens (`web/level.rs`) or the docked tag panels |
+| `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `controls::{overlay, popup_anchor}`, `frame::rect` and `interact::keys`, and a `Studio` of the viewport, the picture and the shell |
+| the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells |
+| the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `web/shell.rs`: the menu bar, then a level's screens (`web/level.rs`) or the docked tag panels |
 
 A screen builds in the browser when it names only what these two files have. The compiler lists the rest. It uses `cx.studio.viewport`, not a `ViewportView` of its own, so the camera and the tool in hand outlive a change of page.
 
@@ -100,17 +101,17 @@ A screen builds in the browser when it names only what these two files have. The
 | Screen | Browser |
 |---|---|
 | Keyboard shortcuts | the native one |
-| World | `browser_world`, which stands in: the picture, the viewport, the gizmo's tools, undo, redo, go to, duplicate, delete, the volume tool. The native World screen takes its place once it builds here |
+| World | `browser_world`, which stands in: the picture, the viewport, five tools of the strip (Select, Move, Rotate, Scale, Volume) with their keys, undo, redo, go to, duplicate, delete. `App::world_tool_off` refuses the rest. The native World screen takes its place once it builds here |
 | Tag | none: a tag opens in the docked Tag data panel |
 
 What each waits for:
 
 | Part | Waits for |
 |---|---|
-| the shell's own frame | the document tabs, the chain and the sidebar are `ui/frame.rs` over the native `App`; the browser's menu bar is `web/shell.rs`'s |
-| keys | `Studio::shortcuts` (`ui.rs`) runs the native window's; the browser has the viewport's own, undo and redo |
+| the shell's rows | the title, the menus, the toolbar, the document tabs and the drawers (`ui/shell/{chrome,toolbar,doc_tabs,tab_menu,foot,account}.rs`) read the native `App`'s catalogue, tabs, game and account; the browser's menu bar is `web/shell.rs`'s |
+| keys | the browser's `Studio::keys` runs the level's rows of `shortcuts::TABLE`; the nudge keys, copy and paste and the rest are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| World | a World screen; each pane needs its document (the outliner and the inspector read `TagDoc`, the library reads packages) |
+| World | the screen itself (`ui/screens/world`, which has the `Hand` trait and no tool yet); each pane needs its document (the outliner and the inspector read `TagDoc`, the library reads packages) |
 | Tag | `TagDoc` reads files and starts threads; the browser has `h2_web::doc::WebDoc`. The two need one trait, or `TagDoc` in a crate without a host (slice 2 of [web-editor.md](web-editor.md#slices)) |
 | saving a level | the copy is written from the tag document's patches; the `Session`'s changes have no way to the worker |
 
@@ -176,7 +177,7 @@ Followed through the `App` methods they call, these reach only the desk's fields
 | `app.rs` (built) | `info`, `error` |
 | `water.rs` (built) | all but `water_target` and `water_off`. What needs the tool's state alone is on `Water`: `style_of`, `selected_key`, `select_placed`, `deselect`. `App` keeps `water_take_state` and `water_select_builtin` for `play::water` |
 | `path_tool.rs` (built) | all but the save's (`paths_now`, `paths_saved`, `paths_landed`, `paths_unsaved`, `paths_file_in`) and `path_bake`. On `PathTool`: `touch`, `cancel_drag`, `push_point`, `set_closed`, `remove_point` |
-| `place_tools.rs` (built) | `scatter_preview`; on `Desk`, `scatter_points` and `launcher_plan`; on `ScatterTool`, `preview_made`. The writes stay on `App` |
+| `place_tools.rs`, `brush_tool.rs` (built) | `scatter_preview`, `brush_commit`, `brush_keeps`, `brush_water` and the brush's strokes; on `Desk`, `scatter_points`, `scatter_item_refusal`, `brush_points`, `brush_radius`, `item_tag` and `launcher_plan`; on `ScatterTool`, `preview_made`. The launcher's write stays on `App`, and so does `brush_laid`, which keeps what was laid in the palettes' last placed |
 | `blockout.rs`, `blockout_tools.rs` (built) | none: each needs the mode's state alone, so it is on `Blockout`: `edit`, `place`, `group`, `move_by`, `picked`, `apply_brush`, `remove_selected`, `turn_off`. Turning the mode on (`blockout_set_mode`) stays on `App` |
 | `plan_marks.rs`, `plan_draft.rs` (built) | `plan_gesture`, `plan_gesture_shown`, `plan_draw_rect`, `plan_draw_path`, `plan_draw_point`, `plan_drop_handle`, `plan_end_path`. On `Plans`: `draft`, `draft_of`, `draft_index`, `draft_set`, `draft_step`, `mark` |
 | `bsp_areas.rs`, `geometry_kind.rs` (built) | on `Desk`, `geometry_kind`. What needs the picker's state and the open level is on `BspAreas` and takes the `Session`: `groups`, `geoms`, `hover_at` |

@@ -510,7 +510,7 @@ impl Textures {
 
     /// An edit counter for a bitmap: its pixels' revision and the shape
     /// changes' (reshapes, images and sequences added).
-    fn stamp(&self, o: &OpenBitmap) -> (u64, u64) {
+    pub(crate) fn stamp(&self, o: &OpenBitmap) -> (u64, u64) {
         (o.bitmap.rev(), self.reshape_rev)
     }
 

@@ -4,6 +4,7 @@
 #[cfg(not(feature = "native"))]
 mod browser_world;
 mod shortcuts;
+mod world;
 
 use super::shell::{Screen, SharedPane};
 

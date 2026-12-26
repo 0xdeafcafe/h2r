@@ -760,6 +760,7 @@ pub fn block_color(kind: BlockKind) -> Vec3 {
         DeviceGroups | Controls => [0.6, 0.4, 0.9],
         LightFixtures => [0.9, 0.9, 0.2],
         Decals => [0.55, 0.55, 0.45],
+        Creatures => [0.45, 0.8, 0.4],
     }
 }
 
@@ -1720,6 +1721,28 @@ pub fn decompose(m: &[f32; 16]) -> (Vec3, Vec3) {
     let lz = -a * sp + l[2] * cp;
     let roll = lz.atan2(ly);
     (position, [yaw, pitch, roll])
+}
+
+/// Where `p` lies on the triangle `tri`, when it is within `touch` of its
+/// face: how far off it is, the corners' weights there, and the winding
+/// normal. `None` beside it, and for a triangle with no area.
+pub fn on_triangle(tri: &[Vec3; 3], p: Vec3, touch: f32) -> Option<(f32, [f32; 3], Vec3)> {
+    let (e1, e2, d) = (sub(tri[1], tri[0]), sub(tri[2], tri[0]), sub(p, tri[0]));
+    let across = cross(e1, e2);
+    let area = dot(across, across);
+    if !(area > 0.0) {
+        return None;
+    }
+    let n = scale(across, 1.0 / area.sqrt());
+    let off = dot(d, n).abs();
+    if !(off <= touch) {
+        return None;
+    }
+    let (b, c) = (dot(cross(d, e2), across) / area, dot(cross(e1, d), across) / area);
+    // A point on an edge belongs to both sides.
+    const EDGE: f32 = -1e-3;
+    let w = [1.0 - b - c, b, c];
+    w.iter().all(|&w| w >= EDGE).then_some((off, w, n))
 }
 
 pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {

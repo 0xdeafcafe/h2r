@@ -87,6 +87,10 @@ impl Stage for App {
         lighting::edit(self, id, &Edit { position: Some(to), ..Edit::default() }, false).map(drop)
     }
 
+    fn brush_laid(&mut self) {
+        App::brush_laid(self);
+    }
+
     fn forge_armed(&self) -> bool {
         forge_palette::armed(self)
     }

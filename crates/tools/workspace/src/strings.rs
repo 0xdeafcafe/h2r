@@ -25,10 +25,10 @@
 //! note, never an error: the package is for other content.
 use std::io::Cursor;
 
-use map::Map;
-use map::build::{FixupKind, RawRef};
+use map::build::{Block, FixupKind, RawRef};
+use map::{FourCC, Map, TagId};
 use serde::{Deserialize, Serialize};
-use tags::localization::{Language, Localization, StringId};
+use tags::localization::{Language, Localization, StringId, Unic};
 use tags::repo::TagKey;
 
 use crate::build::{Cx, Failure};
@@ -41,6 +41,10 @@ pub const DIR: &str = "strings";
 /// (docs/formats/tags/localization.md, "`matg` descriptor").
 const DESCRIPTORS: usize = 0x188;
 const DESCRIPTOR_SIZE: usize = 0x1c;
+const UNIC: FourCC = FourCC(*b"unic");
+/// Where a `unic` keeps the rows it has in each language: the first, and how
+/// many (docs/formats/tags/localization.md).
+const UNIC_RANGES: usize = 0x10;
 
 /// The strings file of `map`: its path in the package.
 pub fn file_for(map: &str) -> String {
@@ -200,6 +204,79 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let wrote = write_back(cx, &mut held, &changed);
     cx.state.strings = Some(held);
     wrote.map_err(Failure::from)
+}
+
+/// Adds `rows`, each a string's name and its text, to the string list `list`,
+/// or to a new `unic` at `path` when there is none. The text is the same in
+/// every language the map has any text in, and in English. Answers the list.
+pub(crate) fn extend_list(
+    cx: &mut Cx<'_>,
+    list: Option<TagId>,
+    path: &str,
+    rows: &[(String, String)],
+) -> Result<TagId, String> {
+    let mut held = match cx.state.strings.take() {
+        Some(h) => h,
+        None => Held {
+            loc: load(cx)?,
+            raws: [None; 9],
+        },
+    };
+    let done = extend(cx, &mut held, list, path, rows);
+    cx.state.strings = Some(held);
+    done
+}
+
+fn extend(
+    cx: &mut Cx<'_>,
+    held: &mut Held,
+    list: Option<TagId>,
+    path: &str,
+    rows: &[(String, String)],
+) -> Result<TagId, String> {
+    let mut texts = Vec::with_capacity(rows.len());
+    for (name, text) in rows {
+        let id = cx.set.intern(name).map_err(|e| format!("{name}: {e}"))?;
+        texts.push((StringId(id), text.encode_utf16().collect::<Vec<u16>>()));
+    }
+    let mut block = match list {
+        Some(id) => {
+            cx.touch(id)?;
+            cx.read_owned_block(id)?
+        }
+        None => Block::zeroed(Unic::SIZE),
+    };
+    let mut ranges = Unic::decode(&block.bytes)
+        .map_err(|e| format!("the string list: {e}"))?
+        .ranges;
+    let mut changed = [false; 9];
+    // Worked out on a copy, so a refusal leaves the tables as they were.
+    let mut loc = held.loc.clone();
+    for language in Language::ALL {
+        let slot = language as usize;
+        if language != Language::English && loc.table(language).entries().is_empty() {
+            continue;
+        }
+        ranges[slot] = loc
+            .extend_range(language, ranges[slot], &texts)
+            .map_err(|e| format!("{}: {e}", language.code()))?;
+        changed[slot] = true;
+        let at = UNIC_RANGES + 4 * slot;
+        block
+            .put_u16(at, ranges[slot].start as u16)
+            .put_u16(at + 2, ranges[slot].count as u16);
+    }
+    held.loc = loc;
+    write_back(cx, held, &changed)?;
+    match list {
+        Some(id) => {
+            let name = cx.set.slots.get(id.index()).and_then(|s| s.name.clone());
+            let key = TagKey::new(UNIC, name.ok_or("the string list has no name")?);
+            cx.write_block(id, &key, block)?;
+            Ok(id)
+        }
+        None => cx.add_tag(&Cx::key(UNIC, path), block),
+    }
 }
 
 /// Put the changed tables in the set and in `matg`'s descriptors.

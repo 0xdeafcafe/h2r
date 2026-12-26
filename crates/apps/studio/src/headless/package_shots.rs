@@ -1,5 +1,5 @@
 //! The package chip, its menu, the Save receipt's **Applies to**
-//! (docs/apps/studio/frame.md, "The package chip") and the Changes page's
+//! (docs/apps/studio/frame.md, "Saves to") and the Changes page's
 //! Now tab with ticked rows and the Move dialog
 //! (docs/apps/studio/changes-page.md) as pictures, at 1440x900 and
 //! 1100x760, one PNG each in `<temp>/studio-package-shots/`:
@@ -91,8 +91,7 @@ fn the_package_chip_and_its_menu_at_both_sizes() {
         dirty(&mut app);
         h.frames(&mut app, 3).unwrap();
         let chip = label_of(&h, "###bar-writes");
-        assert!(chip.starts_with("Package: Reach BR \u{b7} 0"), "{w}: {chip}");
-        assert!(chip.contains("1 unsaved"), "{w}: the unsaved count: {chip}");
+        assert!(chip.starts_with("Reach BR"), "{w}: {chip}");
         h.screenshot(&mut app, 4, &shots().join(format!("chip-{w}.png"))).unwrap();
 
         click(&mut h, &mut app, "###bar-writes");

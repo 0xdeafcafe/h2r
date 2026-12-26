@@ -55,9 +55,6 @@ pub const TERMINAL_SIZE: f32 = 12.0;
 /// icon button and a toast.
 pub const ICON_BUTTON_SIZE: f32 = 16.0;
 
-/// The command palette's preferred width.
-pub const PALETTE_WIDTH: f32 = 744.0;
-
 /// Selawik 1.01, the interface's text face (SIL OFL 1.1,
 /// `assets/fonts/Selawik-LICENSE.txt`), with Inter behind it for the
 /// characters it has not got.
@@ -343,7 +340,7 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
 
 /// The swapchain clear and the empty dock space.
 pub const BG: [f32; 4] = CHROME;
-/// The menu bar, global bar, document strip and footer.
+/// The rows over the page and its foot.
 pub const CHROME: [f32; 4] = rgb(45, 45, 48);
 /// A document's view strip below its title.
 pub const HEADER: [f32; 4] = CHROME;
@@ -388,7 +385,6 @@ pub const RAISED_HOVER: [f32; 4] = rgb(74, 74, 82);
 pub const RAISED_PRESS: [f32; 4] = rgb(51, 51, 55);
 pub const CONTROL: [f32; 4] = RAISED;
 pub const CONTROL_HOVER: [f32; 4] = RAISED_HOVER;
-pub const CONTROL_PRESS: [f32; 4] = RAISED_PRESS;
 /// The pane's primary verb ([`ButtonKind::Primary`]), a switch or a
 /// checkbox on, a slider's fill: the accent's filled step, its hover and
 /// its press.
@@ -679,6 +675,7 @@ pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>)
         Controls => [0.6, 0.4, 0.9],
         LightFixtures => [0.9, 0.9, 0.2],
         Decals => [0.55, 0.55, 0.45],
+        Creatures => [0.45, 0.8, 0.4],
     }
 }
 
@@ -842,17 +839,8 @@ pub const ACTIVITY_SOFT: [f32; 4] = rgb(30, 50, 63);
 pub const DANGER_FILL: [f32; 4] = rgb(201, 59, 48);
 pub const DANGER_FILL_HOVER: [f32; 4] = rgb(207, 65, 54);
 pub const DANGER_FILL_PRESS: [f32; 4] = rgb(168, 47, 38);
-/// A danger button held: under its [`ERROR_SOFT`] hover.
-pub const DANGER_PRESS: [f32; 4] = rgb(48, 34, 33);
-/// The bar row under the menu (the global bar and the chain row).
-pub const BAR: f32 = 26.0;
 pub const SEARCH_SCOPE: &str = "Search tags, maps, fields and commands";
 pub const BAR_BG: [f32; 4] = CHROME;
-/// The drawer row at the foot of the frame.
-pub const DRAWER_ROW: f32 = 23.0;
-/// The bar's, the chain row's and the drawer row's padding at their left
-/// and right ends.
-pub const BAR_PAD_X: f32 = EDGE;
 /// A control's height in the comfortable density: a button, an input, a
 /// combo. [`control_h`] is the current density's.
 pub const CONTROL_H: f32 = 22.0;
@@ -1884,11 +1872,6 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
     inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, Inset::Body, body);
 }
 
-/// A short list fits its contents, up to the caller's next-window size constraints.
-pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
-    ui.child_window(id).child_flags(ChildFlags::AUTO_RESIZE_Y).build(ui, body);
-}
-
 /// A pane of a fixed `size` at screen position `at`, laid out by the
 /// caller (the Films page's grid and inspector), with window `flags` and
 /// child `child_flags`.
@@ -2056,12 +2039,6 @@ pub(crate) fn panel_face(ui: &Ui) -> PanelFace<'_> {
         sys::ImDrawList_PopClipRect(dl.0);
     }
     PanelFace { _tips: tip_rounding(ui), _surface: surface(ui, Surface::Sidebar) }
-}
-
-pub(crate) fn chrome_rule(ui: &Ui) {
-    let [x, y] = ui.window_pos();
-    let [w, h] = ui.window_size();
-    paint().add_rect([x, y + h - PANE_GAP], [x + w, y + h], LINE_STRONG).filled(true).build();
 }
 
 /// The current window's [`Paint`]. Take it after any popup or child the
@@ -2923,11 +2900,6 @@ fn search_button_parts(ui: &Ui) -> (f32, f32) {
     (GAP + glyph + TIGHT + cap + TIGHT, cap)
 }
 
-/// The width of a [`search_button`].
-pub fn search_button_width(ui: &Ui) -> f32 {
-    search_button_parts(ui).0
-}
-
 /// The command launcher expands to name the searchable content when
 /// the window has room. The compact form retains the same hit target.
 pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
@@ -2993,17 +2965,6 @@ fn bare_square(ui: &Ui, id: &str, tip: &str, size: f32, mark: impl FnOnce(&Paint
         ui.set_item_tooltip(tip);
     }
     clicked
-}
-
-/// An icon button, `control_h` square, whose glyph is two stacked chevrons (the
-/// Lucide subset has none): `expand` points them apart (open everything),
-/// else together (fold everything).
-pub fn chevrons_button(ui: &Ui, id: &str, tip: &str, expand: bool) -> bool {
-    let (top, bottom) = if expand { (Chevron::Up, Chevron::Down) } else { (Chevron::Down, Chevron::Up) };
-    bare_square(ui, id, tip, control_h(), |dl, c, colour| {
-        chevron_on(dl, [c[0], c[1] - 3.5], top, 6.0, colour);
-        chevron_on(dl, [c[0], c[1] + 3.5], bottom, 6.0, colour);
-    })
 }
 
 /// A group of view tabs. Each segment keeps its stable `{id}-{index}` ID.
@@ -3109,73 +3070,10 @@ fn tab_filled(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Optio
     clicked
 }
 
-/// A document tab with a type glyph and a caption chip after its name (a
-/// tag's edit scope, `This map` or `All maps`). A preview tab's name is
-/// faint until it is kept (docs/apps/studio/design-standards.md,
-/// "Toolbar controls").
-pub(crate) fn document_tab_marked(
-    ui: &Ui,
-    label: &str,
-    selected: bool,
-    glyph: Option<(&str, [f32; 4])>,
-    chip: Option<&str>,
-    preview: bool,
-) -> bool {
-    let text = shown(label);
-    let width = document_tab_marked_width(ui, text, glyph, chip);
-    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    let [x, y] = ui.item_rect_min();
-    let colour = tab_face(ui, selected, hovered, held);
-    let dl = paint();
-    let colour = if preview && !selected { FAINT } else { colour };
-    let mut at = x + space().bar_control_pad;
-    if let Some((shape, ink_colour)) = glyph {
-        dl.add_text([at, text_top(ui, y, control_h())], ink(ink_colour), shape);
-        at += ui.calc_text_size(shape)[0] + glyph_gap(text);
-    }
-    let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
-    dl.add_text([at, text_top(ui, y, control_h())], ink(colour), text);
-    let name_w = ui.calc_text_size(text)[0];
-    drop(_medium);
-    if preview {
-        // A dotted rule under the name: the tab is a preview.
-        let base = y + control_h() - 5.0;
-        let mut dot = at;
-        while dot < at + name_w {
-            dl.add_rect([dot, base], [dot + 1.0, base + 1.0], ink(colour)).filled(true).build();
-            dot += 3.0;
-        }
-    }
-    if let Some(chip) = chip {
-        let left = at + name_w + TIGHT;
-        let w = caption_width(ui, chip) + 2.0 * BADGE_PAD;
-        let top = y + ((control_h() - 16.0) * 0.5).round();
-        dl.add_rect([left, top], [left + w, top + 16.0], ink(colour))
-            .rounding(pill_r(16.0))
-            .build();
-        caption_text(ui, &dl, [left + BADGE_PAD, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
-    }
-    if selected && keyboard_focus(ui) {
-        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).rounding(CONTROL_R).build();
-    } else {
-        nav_ring(ui);
-    }
-    clicked
-}
-
 /// The gap between a document tab's glyph and its name: none for a glyph
 /// alone, so a strip of glyphs packs as tight as its padding.
 fn glyph_gap(text: &str) -> f32 {
     if text.is_empty() { 0.0 } else { 4.0 }
-}
-
-/// The width [`document_tab_marked`] takes, without the spacing after it.
-pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
-    let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + glyph_gap(text));
-    let chip_w = chip.map_or(0.0, |c| caption_width(ui, c) + 2.0 * BADGE_PAD + TIGHT);
-    // Measured in the selected face, so a tab keeps its width when picked.
-    let _medium = MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f));
-    ui.calc_text_size(text)[0] + glyph_w + chip_w + 2.0 * space().bar_control_pad
 }
 
 /// `text` cut in the middle to fit `max` points of the current font, so
@@ -5618,6 +5516,7 @@ pub fn block_icon(kind: scenario_edit::BlockKind) -> &'static str {
         Controls => icon::COG,
         LightFixtures => icon::EYE,
         Decals => icon::PALETTE,
+        Creatures => icon::USERS,
     }
 }
 

@@ -12,6 +12,13 @@ impl Session {
         doc.scenario.level_doc(&doc.name)
     }
 
+    /// Name a tag the open map does not hold and a package adds
+    /// ([`Scenario::expect_tag`]).
+    pub fn expect_tag(&mut self, group: map::FourCC, path: &str) -> Result<map::TagId> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        Ok(doc.scenario.expect_tag(group, path))
+    }
+
     /// Give the map just opened the level `level` says. It counts as
     /// saved, and undo stops at it. A document that does not fit the map
     /// is refused and the map stays as it opened.

@@ -78,6 +78,18 @@ pub struct LevelPicture {
 }
 
 impl LevelPicture {
+    /// Makes the renderer before there is a level, for a caller whose first
+    /// picture must not wait for it.
+    pub fn prepare(&mut self, ctx: &gfx::GfxContext, size: [u32; 2]) {
+        let [width, height] = Viewport::target_size(size);
+        self.renderer(ctx, (width, height));
+    }
+
+    fn renderer(&mut self, ctx: &gfx::GfxContext, size: (u32, u32)) -> &mut Renderer {
+        self.renderer
+            .get_or_insert_with(|| Renderer::with_options(ctx.clone(), size, RenderOptions::default()))
+    }
+
     /// Another level is drawn next: nothing of the last one is kept.
     pub fn level_changed(&mut self) {
         self.collision = None;
@@ -150,11 +162,9 @@ impl LevelPicture {
                 debug: look.view.debug_mode(),
             },
         };
-        let renderer = self.renderer.get_or_insert_with(|| {
-            Renderer::with_options(ctx.clone(), (width, height), RenderOptions::default())
-        });
         self.tick = self.tick.wrapping_add(1);
-        let frame = frame.draw(renderer, (width, height), self.tick);
+        let tick = self.tick;
+        let frame = frame.draw(self.renderer(ctx, (width, height)), (width, height), tick);
         Drawn {
             frame,
             names,

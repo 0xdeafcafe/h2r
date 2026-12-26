@@ -1,5 +1,5 @@
 //! What the World's keys and middle button ask the viewport to open at the
-//! cursor: the add menu (Shift+A), the pie menu (Q or a middle click that
+//! cursor: the add menu (Shift+A), the pie menu (a middle click that
 //! does not drag) and the lists of the toolbar's More menu
 //! (`ui::viewport_menus` draws them, `ui::toolbar::keyed` names them).
 

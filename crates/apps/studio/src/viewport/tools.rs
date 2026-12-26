@@ -76,7 +76,7 @@ impl Press {
 }
 
 /// The blocks the toolbar's Place menu offers, with its names for them.
-pub const PLACEABLE: [(BlockKind, &str); 9] = [
+pub const PLACEABLE: [(BlockKind, &str); 10] = [
     (BlockKind::StartingLocations, "Spawn point"),
     (BlockKind::NetgameFlags, "Netgame flag"),
     (BlockKind::NetgameEquipment, "Netgame equipment"),
@@ -86,6 +86,7 @@ pub const PLACEABLE: [(BlockKind, &str); 9] = [
     (BlockKind::Scenery, "Scenery"),
     (BlockKind::Machines, "Machine"),
     (BlockKind::Crates, "Crate"),
+    (BlockKind::Creatures, "Creature"),
 ];
 
 /// The smallest side of a drawn trigger volume's footprint; a click

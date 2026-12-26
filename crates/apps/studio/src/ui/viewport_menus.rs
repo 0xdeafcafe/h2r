@@ -1,5 +1,5 @@
 //! The World's menus at the cursor (docs/apps/studio/editor-scenario.md,
-//! "Blender keys"): the add menu (Shift+A), the pie menu (Q or a middle
+//! "Blender keys"): the add menu (Shift+A), the pie menu (a middle
 //! click that does not drag) and the lists of the toolbar's More menu a key
 //! opens. The viewport asks for one (`viewport::menus`); this draws it and
 //! turns a pick into the actions the toolbar and the outliner use, so
@@ -29,7 +29,7 @@ const ADD_ROWS: usize = 9;
 const TYPES_PER_BLOCK: usize = 60;
 
 /// The groups the add menu lists, as the Outliner groups placements.
-const GROUPS: [(&str, &[BlockKind]); 7] = [
+const GROUPS: [(&str, &[BlockKind]); 8] = [
     ("Scenery", &[BlockKind::Scenery, BlockKind::Machines]),
     ("Crates", &[BlockKind::Crates]),
     ("Spawns", &[BlockKind::StartingLocations]),
@@ -37,6 +37,7 @@ const GROUPS: [(&str, &[BlockKind]); 7] = [
     ("Equipment", &[BlockKind::Equipment, BlockKind::NetgameEquipment]),
     ("Weapons", &[BlockKind::Weapons]),
     ("Vehicles", &[BlockKind::Vehicles]),
+    ("Creatures", &[BlockKind::Creatures]),
 ];
 
 /// What an add row places: a new entry of the block, or a copy of an
@@ -249,9 +250,9 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     ui.dummy(size);
     let Some(i) = picked else { return };
     match i {
-        0 => viewport.begin_modal(ui, app, Kind::Grab),
-        1 => viewport.begin_modal(ui, app, Kind::Rotate),
-        2 => viewport.begin_modal(ui, app, Kind::Scale),
+        0 => viewport.begin_modal(ui, app, Kind::Grab, None),
+        1 => viewport.begin_modal(ui, app, Kind::Rotate, None),
+        2 => viewport.begin_modal(ui, app, Kind::Scale, None),
         3 => actions.push(Action::Duplicate),
         4 => actions.push(Action::Delete),
         5 => actions.push(super::snap_to_ground_action(app)),
