@@ -1381,7 +1381,6 @@ impl App {
                     done.words()
                 ))
             }
-            }
             Source::Field { .. } | Source::Fields { .. } | Source::Tag(_) | Source::Text(_) => {
                 Err("only placements and list elements are duplicated".into())
             }
