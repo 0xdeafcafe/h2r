@@ -14,6 +14,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod data;
 pub mod ground;
+pub mod palette;
+#[cfg(test)]
+mod palette_tests;
 
 /// The `scnr` root is at least this long: the furthest block pair this crate
 /// reads is crates' palette at `+0x330`.
@@ -123,7 +126,10 @@ pub struct Block {
     // A removal carries this trail in its undo receipt.
     before_appends: Vec<u64>,
     /// The palette's tag references, when the block has a palette.
+    /// It only grows ([`Scenario::palette_slot`]).
     pub palette: Vec<TagRef>,
+    /// The source's palette entries, whole.
+    palette_rows: Vec<Vec<u8>>,
 }
 impl Block {
     /// Identity of the block's ordered placement slots. Zero names the source
@@ -635,12 +641,8 @@ impl Scenario {
         let mut blocks = Vec::new();
         for def in layout::BLOCKS {
             let (start, entries) = elements(def.offset, def.stride)?;
-            let palette = match &def.palette {
-                Some(p) => elements(p.offset, p.stride)?
-                    .1
-                    .iter()
-                    .map(|e| TagRef::decode(e))
-                    .collect(),
+            let palette_rows = match &def.palette {
+                Some(p) => elements(p.offset, p.stride)?.1,
                 None => Vec::new(),
             };
             blocks.push(Block {
@@ -651,7 +653,8 @@ impl Scenario {
                 entries,
                 layout_rev: 0,
                 before_appends: Vec::new(),
-                palette,
+                palette: palette_rows.iter().map(|e| TagRef::decode(e)).collect(),
+                palette_rows,
             });
         }
         let (names_at, names_entries) = elements(layout::OBJECT_NAMES, layout::OBJECT_NAME_STRIDE)?;
@@ -1052,7 +1055,7 @@ impl Scenario {
 
     /// Whether any element differs from the source.
     pub fn is_modified(&self) -> bool {
-        self.blocks.iter().any(|b| b.entries != b.original)
+        self.blocks.iter().any(|b| b.entries != b.original || b.palette_modified())
             || self.names.entries != self.names.original
             || self.volume_blocks.iter().any(VolumeBlock::is_modified)
             || self.data_modified()
@@ -1146,6 +1149,7 @@ impl Scenario {
         out.sound_refusal = self.sound.refusal.clone();
         for b in &self.blocks {
             let root = self.address + b.def.offset;
+            out.tag_grown.extend(b.palette_grown(self.address));
             if b.len() > b.capacity() {
                 out.grown.push(Grown {
                     kind: b.def.kind,

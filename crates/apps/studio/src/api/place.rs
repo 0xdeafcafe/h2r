@@ -15,7 +15,7 @@ use crate::viewport::scatter::{self, Amount, Region, Spec, Yaw};
 
 const SCATTER: MethodDef = def(
     m::PLACE_SCATTER,
-    "Scatter many entries of one palette item over an area (docs/apps/studio/editor-scenario.md, \"Scatter\"): `item` ({block, palette?, like?}: the block's palette entry, default 0, or a copy of entry `like`, which a block with no palette needs; or {tag}: `tag:<group>:<path>` of the open level, placed by the palette entry that lists it, as tag.search's `palette` says), `area` ({box: {min, max}}, {circle: {center, radius, height?}}, {volume: i} a trigger volume, or {flag: i} a netgame flag's area), `count` or `density` (per 100 square world units of the area's floor; default count 20; at most 500), `spacing` (the least distance across the floor between two points, world units, default 1: a Poisson disc), `yaw` (\"random\", the default, or degrees), `align` (\"upright\", the default, or \"normal\": tilt to the surface), `scale_jitter` (0 to 0.9; scale 1 ± it, where the block has a scale), `ground` (default true: rest on the first surface below the area's top, a point with none left out; false: at the area's floor), `avoid` (keep this far from other placements, world units, default 0) and `seed` (default 1; the same seed repeats the points). `preview: true` answers the points and changes nothing; otherwise they are added as one undo step and selected. REFUSED when no point fits or the block cannot take them all (growth off, the engine's limit); INVALID_PARAMS for a bad item or area",
+    "Scatter many entries of one palette item over an area (docs/apps/studio/editor-scenario.md, \"Scatter\"): `item` ({block, palette?, like?}: the block's palette entry, default 0, or a copy of entry `like`, which a block with no palette needs; or {tag}: `tag:<group>:<path>` of the open level, placed by the palette entry that lists it; one no palette lists gets its entry in the same undo step), `area` ({box: {min, max}}, {circle: {center, radius, height?}}, {volume: i} a trigger volume, or {flag: i} a netgame flag's area), `count` or `density` (per 100 square world units of the area's floor; default count 20; at most 500), `spacing` (the least distance across the floor between two points, world units, default 1: a Poisson disc), `yaw` (\"random\", the default, or degrees), `align` (\"upright\", the default, or \"normal\": tilt to the surface), `scale_jitter` (0 to 0.9; scale 1 ± it, where the block has a scale), `ground` (default true: rest on the first surface below the area's top, a point with none left out; false: at the area's floor), `avoid` (keep this far from other placements, world units, default 0) and `seed` (default 1; the same seed repeats the points). `preview: true` answers the points and changes nothing; otherwise they are added as one undo step and selected. REFUSED when no point fits or the block cannot take them all (growth off, the engine's limit); INVALID_PARAMS for a bad item or area",
     r#"{"item":"{block:string, palette?:integer, like?:integer} | {tag:string, block?:string}","area":"{box:{min:[x,y,z],max:[x,y,z]}}|{circle:{center:[x,y,z],radius:number,height?:number}}|{volume:integer}|{flag:integer}","count?":"integer","density?":"number","spacing?":"number","yaw?":"\"random\"|number (degrees)","align?":"upright|normal","scale_jitter?":"number","ground?":"boolean","avoid?":"number","seed?":"integer","preview?":"boolean"}"#,
     r#"{"block":"string","points":"[{position:[x,y,z],ypr:[yaw,pitch,roll] degrees,scale}]","wanted":"integer","no_ground":"integer","crowded":"integer","short":"string|null","seed":"integer","reroll":"integer (the seed Re-roll would draw next)","placed":"[integer]|null (the new entries; null on a preview)"}"#,
     r#"{"item":{"block":"weapons","palette":0},"area":{"box":{"min":[0,0,0],"max":[10,10,4]}},"count":5,"spacing":1,"ground":false,"seed":7,"preview":true}"#,
@@ -68,8 +68,8 @@ fn degrees(v: [f32; 3]) -> Value {
 }
 
 /// The item to scatter: `{block, palette?, like?}`, or `{tag, block?}`,
-/// the palette entry of the open level that lists the tag (as a drop on
-/// the viewport places it, `App::palette_slot`).
+/// the palette entry that places the tag (as a drop on the viewport places
+/// it, `App::palette_slot`).
 fn item_of(app: &App, p: &P) -> Result<Item, agent_proto::RpcError> {
     let v = p.get("item").ok_or_else(|| invalid("item is required: {block, palette?, like?} or {tag, block?}"))?;
     item_from(app, v, "item")
@@ -92,30 +92,37 @@ pub(super) fn item_from(app: &App, v: &Value, name: &str) -> Result<Item, agent_
         (None, None, true) => Some(0),
         _ => None,
     };
-    Ok(Item { block, palette, like })
+    Ok(Item { block, palette, like, tag: None })
 }
 
 /// `item.tag` (`tag:<group>:<path>`, or `<group>:<path>`) as the palette
-/// entry that lists it. REFUSED when the open level holds the tag in no
-/// palette, or in another block than `item.block`.
+/// entry that lists it, or the one placing it adds. REFUSED when no palette
+/// takes the tag's kind, or another block than `item.block` places it.
 fn tag_item(app: &App, i: &P, asset: &str) -> Result<Item, agent_proto::RpcError> {
     let t = crate::app::interact::asset_tag(&app.tags, asset).map_err(refused)?;
     let leaf = crate::app::tag_tree::leaf(&t.name).to_owned();
-    let Some((block, index)) = app.palette_slot(t.id) else {
+    let Some(slot) = app.palette_slot(t.id) else {
         return Err(refused(format!(
-            "{leaf} is in no palette of this level: the level places what its palettes list \
-             (tag.search's `palette` names the tags it can place)"
+            "{leaf} is not an object a level places: no palette takes a {} tag \
+             (tag.search's `placeable` keeps the ones it can place)",
+            tags::defs::fourcc_text(t.group)
         )));
     };
+    let block = slot.kind;
     if let Some(name) = i.opt_str("block")?
         && super::params::block_kind(name)? != block
     {
         return Err(refused(format!(
-            "{leaf} is in the {} palette, not {name}'s",
+            "{leaf} is placed from the {} palette, not {name}'s",
             super::params::block_name(block)
         )));
     }
-    Ok(Item { block, palette: Some(index), like: None })
+    Ok(Item {
+        block,
+        palette: usize::try_from(slot.index).ok(),
+        like: None,
+        tag: slot.add.map(|_| t.id),
+    })
 }
 
 fn area_of(app: &App, p: &P) -> Result<Region, agent_proto::RpcError> {
@@ -228,8 +235,10 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
         Some(app.scatter_commit(&item, &made.points).map_err(refused)?)
     };
     // The window's section shows the same scatter.
+    // An entry the scatter added is the palette's from here on.
+    let added = placed.is_some();
     let tool = &mut app.place_tools.scatter;
-    tool.item = item;
+    tool.item = Item { tag: item.tag.filter(|_| !added), ..item };
     tool.region = Some(region);
     tool.spec = spec;
     match spec.amount {

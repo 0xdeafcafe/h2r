@@ -12,7 +12,7 @@
 //! undo and redo: whoever holds the documents steps them in one order.
 use crate::Result;
 use crate::layout::BlockKind;
-use crate::scenario::{LayoutChange, Removed, Scenario, Value, VolumeRemoved};
+use crate::scenario::{LayoutChange, Removed, Scenario, TagRef, Value, VolumeRemoved};
 use crate::volumes::VolumeKind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,6 +39,11 @@ pub enum Op {
     Add {
         block: BlockKind,
         entry: Vec<u8>,
+    },
+    /// Append `tag` to a block's palette ([`crate::scenario::palette`]).
+    PaletteAdd {
+        block: BlockKind,
+        tag: TagRef,
     },
     /// Replace entry `index` of a volume block with `entry`.
     VolumeSet {
@@ -81,13 +86,15 @@ pub enum Op {
 }
 
 impl Op {
-    /// Whether the op can need tag memory a save appends: an add, a
+    /// Whether the op can need tag memory a save appends: an add (of a
+    /// placement, a palette entry or a volume), a
     /// resize or an encounters rewrite. Sets, removals, areas and labels
     /// never do.
     pub fn can_grow(&self) -> bool {
         matches!(
             self,
             Op::Add { .. }
+                | Op::PaletteAdd { .. }
                 | Op::VolumeAdd { .. }
                 | Op::BspLink(_)
                 | Op::Data { .. }
@@ -184,6 +191,10 @@ enum Undo {
         block: BlockKind,
         entry: Vec<u8>,
         layout: LayoutChange,
+    },
+    PaletteAdded {
+        block: BlockKind,
+        tag: TagRef,
     },
     /// The volume entry's old bytes.
     VolumeSet {
@@ -402,6 +413,9 @@ fn apply_all(
                     entry: entry.clone(),
                     layout,
                 }),
+            Op::PaletteAdd { block, tag } => scenario
+                .add_palette(*block, *tag)
+                .map(|_| Undo::PaletteAdded { block: *block, tag: *tag }),
             Op::VolumeSet { kind, index, entry } => scenario
                 .set_volume(*kind, *index, entry.clone())
                 .map(|old| Undo::VolumeSet {
@@ -468,6 +482,7 @@ fn revert(scenario: &mut Scenario, before: &[Undo]) -> Result<()> {
             }
             Undo::Removed(r) => scenario.unremove(r)?,
             Undo::Added { block, entry, .. } => scenario.unadd(*block, entry)?,
+            Undo::PaletteAdded { block, tag } => scenario.unadd_palette(*block, *tag)?,
             Undo::VolumeSet { kind, index, entry } => {
                 scenario.write_volume(*kind, *index, entry.clone())?;
             }

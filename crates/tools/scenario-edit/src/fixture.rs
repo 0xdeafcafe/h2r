@@ -219,6 +219,15 @@ pub fn fixture_with_string(key: u32, text: &str) -> Vec<u8> {
     b
 }
 
+/// [`fixture_at_end`] whose spare kit tag is a weapon no palette lists.
+pub fn fixture_with_spare_weapon() -> Vec<u8> {
+    let mut bytes = fixture();
+    let mut classes = CLASSES;
+    classes[3] = *b"weap";
+    tag_index(&mut bytes, &classes, &PAYLOADS);
+    at_end(bytes)
+}
+
 /// An available character outside the encounter palette. The spare kit
 /// tag stands in for a map-local character with the same path.
 pub fn fixture_with_spare_character() -> Vec<u8> {

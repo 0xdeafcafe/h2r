@@ -74,7 +74,8 @@ sound scenery, crates) share a head:
 | `+0x20` | scale, 0 meaning 1 | f32 | yes, ≥ 0 | V (live-art.md), C |
 
 A palette entry starts with an 8-byte tag reference: the group as a
-little-endian FourCC, then the full salted tag ID.
+little-endian FourCC, then the full salted tag ID. The rest is kept as
+read, and is zero in an entry the editor adds ("Palettes" in section 6).
 
 **Player starting locations** (`0x34`): position `+0x00` (E `0x0023cec7`),
 facing `+0x0c` f32 (E `0x0023cee1`), team `+0x10` i16 (V, C), player type
@@ -227,6 +228,8 @@ in `edit.rs`) follow the placement rules of §6:
   zeroed with the palette's first entry and name index -1) with its
   position set. A fresh scenery row also has its own object ID, scenery
   type, editor source and folder index -1. A zero type identifies a biped.
+- `Scenario::palette_slot(tag)` says which palette entry places a tag, or
+  which entry placing it adds (`Op::PaletteAdd`, section 6, "Palettes").
 - `History` applies `Command`s (one or more `Op`s: set, remove, add) with
   undo and redo. A command that fails part-way is rolled back. Commands
   of field sets with the same merge key in a row (one drag, or typing
@@ -521,6 +524,27 @@ engine's entry limit (255 entries)`). Studio's place tools, the agent's
 `world.placement.edit`, Forge's budgets and the Halo 3 converter read the
 same `max_count`. An Xbox export refuses a count past
 `Limits::RETAIL` (`tags::cache_export`).
+
+### Palettes
+
+A tag the map holds can be placed whether or not a palette lists it.
+`Scenario::palette_slot` (`scenario/palette.rs`) finds the entry that
+lists the tag, else the block whose palette takes the tag's group and the
+entry it needs. The placing command then starts with `Op::PaletteAdd`, so
+the entry and the placement are one undo step. A viewport drop and
+`place.scatter` both place this way.
+
+Placements name palette entries by index, so entries are only appended,
+and only an undo takes one off. The save appends the whole palette to the
+metadata and points the root pair at it, as for a block that grew; it
+needs the same tag memory and the same **Allow growing full blocks**
+setting. No engine limit on a palette's length is known. A placement's
+index is 16 bits, so the editor refuses a 32,769th entry. No game has
+loaded a map with a grown palette.
+
+A tag another map holds is copied into the open map's package first
+([studio-redesign.md](../../apps/studio/studio-redesign.md), "Drag and
+drop"); from then on it is placed as above.
 
 ### Object placement limits
 

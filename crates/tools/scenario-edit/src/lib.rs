@@ -89,6 +89,7 @@ pub use package::{PackageForm, SavedPackage};
 pub use save::MapSource;
 pub use save_job::{SaveJob, Saved};
 pub use scenario::ground::{FlagLabel, LABEL_FLAG_TYPE, LabelKind, SOLID_BLOCKS};
+pub use scenario::palette::PaletteSlot;
 pub use scenario::{
     BspPatch, Changes, GeometryChanges, GeometryGrown, Grown, MovedRaw, RawAppend, RawPatch,
     Removed, Scenario, TagGrown, TagMove, TagRef, TreeGrown, Value, VolumeRemoved,
