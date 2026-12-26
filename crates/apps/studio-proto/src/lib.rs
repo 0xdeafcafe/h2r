@@ -891,10 +891,6 @@ pub mod method {
     // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
     pub const PLACE_PLANTS: &str = "place.plants";
     pub const PLACE_UNPLANT: &str = "place.unplant";
-    // Strokes of another map's things (app/place_bring.rs).
-    pub const PLACE_WAITING: &str = "place.waiting";
-    pub const PLACE_SETTLE: &str = "place.settle";
-    pub const PLACE_UNBRING: &str = "place.unbring";
     // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
     pub const PALETTES_LIST: &str = "palettes.list";
     pub const PALETTES_SIMILAR: &str = "palettes.similar";

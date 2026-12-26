@@ -217,10 +217,10 @@ fn own(ui: &Ui, rule: &mut Option<Rule>) -> bool {
 }
 
 /// Why the brush cannot lay a thing whose way into the level is `route`.
-fn cannot(route: &Route<'_>, maps: &[String]) -> Option<String> {
+/// One of another level comes in as it is picked.
+fn cannot(route: &Route<'_>) -> Option<String> {
     match route {
-        Route::Here { .. } => None,
-        Route::Bring { .. } => Some(format!("It is not in this level yet. {} has it", maps.first().map_or("No level", String::as_str))),
+        Route::Here { .. } | Route::Bring { .. } => None,
         Route::Structure(_) => Some("It is part of another level's ground: it goes in as a building, not with the brush".into()),
         Route::No(why) => Some((*why).to_owned()),
     }
@@ -237,7 +237,7 @@ fn thing(entry: &Entry, held: &HashSet<(FourCC, &str)>) -> Thing {
         name: entry.name.clone(),
         size: entry.extents.map_or_else(String::new, |[x, y, z]| format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}")),
         does: format!("{path}. In {}", entry.maps.join(", ")),
-        off: cannot(&entry.route(holds), &entry.maps),
+        off: cannot(&entry.route(holds)),
     }
 }
 
@@ -699,10 +699,9 @@ mod tests {
     }
 
     #[test]
-    fn a_thing_of_another_level_says_who_has_it() {
-        let maps = ["headlong".to_owned()];
-        assert_eq!(cannot(&Route::Here { group: "scen", path: "a" }, &maps), None);
-        assert!(cannot(&Route::Bring { group: "scen", path: "a" }, &maps).unwrap().contains("headlong"));
-        assert_eq!(cannot(&Route::No("why not"), &maps).as_deref(), Some("why not"));
+    fn a_thing_of_another_level_can_be_picked() {
+        assert_eq!(cannot(&Route::Here { group: "scen", path: "a" }), None);
+        assert_eq!(cannot(&Route::Bring { group: "scen", path: "a" }), None);
+        assert_eq!(cannot(&Route::No("why not")).as_deref(), Some("why not"));
     }
 }

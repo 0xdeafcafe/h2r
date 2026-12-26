@@ -885,26 +885,30 @@ plant is no placement (`app/plants.rs`).
 
 ### From another map
 
-`place.scatter` with `bring: true` lays things only another map holds
-(`app/place_bring.rs`). An open level cannot gain a tag: it holds a new one
-once it is opened again with the package the tag is in. So a stroke is placed
-in two steps, each undone on its own.
+A thing only another map holds is placed like one of the level's own: picked
+in Paint, dropped from the Library, or laid by `place.scatter` and
+`place.brush` with `bring: true` (`app/place_bring.rs`). Nothing is asked and
+the level is not opened again: it names the tag as one to come
+(`Scenario::expect_tag`) and places it at once.
 
 ```text
- stroke ─► takes, one change of the edit target package ─► open the level again ─► place.settle
-              │                                             with the package          one undo step
-              └─ points kept in <data>/studio/waiting-strokes.json
+ stroke ─► placed at once, one undo step ─► Save ─► the level, and a take of each tag it places,
+              │                                      in the package the level is saved in
+              └─► Play: the tags are built into the play copy
 ```
 
-| Step | What it writes | Undo |
-|---|---|---|
-| The stroke | Every tag it needs, with what each reaches, as takes (`App::takes_write`). A blocked one refuses the lot | `place.unbring`, which also forgets the points |
-| `place.settle` | The points as placements, and their palette entries | Undo |
+| When | What happens to the tags |
+|---|---|
+| Placing | Each tag's closure is walked first (`App::takes_preview`). A blocked one refuses the stroke, naming what stops it |
+| Save | A take for every tag the level places and no package takes, named "Placed on the level" (`App::save_brought`). One of those takes that nothing places any more leaves |
+| Opening the level | The takes of its packages are named again, before the level document is laid |
+| Play, Walk here | The copy is written without them, then built once more with their takes (`App::brought_into`). One that cannot be built plays without, and says why |
+| The game's own package build | The takes are laid in with the level ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "New from this and Bring into") |
 
 - `brings` in a preview says how many tags and bytes each thing adds.
-- Two strokes of the same thing share its take. It leaves the package with the
-  last of them.
-- A copy of an entry (`like`) cannot be in a stroke that waits.
+- World draws a brought thing as its marker: its model is not in the open map.
+- A map saved as a file of its own takes nothing in, and says so.
+- A thing whose closure holds a sound is refused.
 - A thing of another map takes the room the palettes' catalogue says it is
   wide, or its `radius` when given. With no catalogue
   ([level-palettes.md](level-palettes.md)) it takes none.
@@ -966,9 +970,6 @@ surface it meets before the landing. A flight past 10 s is refused.
 | `place.brush` `{item\|items, radius, density, slope, height, on}` | Puts a brush in the person's hand for [Painting](#painting), or away. It places nothing |
 | `place.plants` | How many [plants](#plants) of each decorator set are laid, the package that has them, and why none can be laid, if none can |
 | `place.unplant` `{area, tag?}` | Takes the laid plants off a box, a circle or a stroke, as one undo step |
-| `place.waiting` | The strokes of other maps' things that wait for the open level, and whether it holds their tags (`ready`) |
-| `place.settle` `{id?}` | Places the ones that are ready, each as one undo step; the others say what they lack |
-| `place.unbring` `{id}` | Forgets a stroke and takes its tags back out of the package |
 | `place.launcher` `{block, index, target, apex, axis, gravity, preview}` | The launch, its path, its first hit and the phantom type; unless `preview`, the turn and the speed |
 
 Tests: `viewport::scatter::tests` (spacing, count and density, seed,
@@ -980,7 +981,8 @@ leaves what is laid and is no denser where it crosses itself),
 clearance, aim) and `api::tests::place_tests` (the calls, one undo step,
 a painted stroke that is what was shown, Escape,
 the speed in the phantom of `fixture::fixture_with_launcher`) and
-`api::tests::place_bring_tests` (one change, waiting, settling, taking back).
+`api::tests::place_bring_tests` (refused until asked for, placed at once,
+saved with its takes and opened again, a map file of its own).
 Plants: `app::plants::tests` (undo steps, saved and opened again, a document
 that does not open) and two of `place_tests` (counted and taken off, painted
 and erased).

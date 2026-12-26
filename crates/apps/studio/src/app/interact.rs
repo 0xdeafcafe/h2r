@@ -1580,7 +1580,8 @@ impl App {
     }
 
     /// A dragged tag the open map does not hold but another map does: its
-    /// key and the maps that hold it. A drop copies it into the open map
+    /// key and the maps that hold it. A drop on the viewport places it
+    /// (`app::place_bring`); one on a field copies it into the open map
     /// (`bring_preview_take`), as **Bring into** does.
     pub fn foreign_tag(&self, asset: &str) -> Option<(tags::repo::TagKey, Vec<String>)> {
         if !self.session.is_open() || asset_tag(&self.tags, asset).is_ok() {
@@ -1643,6 +1644,24 @@ impl App {
                     });
                 }
                 Ok(does.join("; "))
+            }
+            // An object of another map is placed at once, and comes in with
+            // the level's package.
+            (Payload::Tag(asset), Target::Viewport { at }) if self.brings_placed(asset) => {
+                if !at.iter().all(|x| x.is_finite()) {
+                    return Err("the drop point is not a finite position".into());
+                }
+                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open scenario")?;
+                let block = self.placing_block(key.group).ok_or("no level places this")?;
+                if let Some(why) = self.session.add_refusal(block) {
+                    return Err(why.to_owned());
+                }
+                Ok(format!(
+                    "place {} in {}, with what it needs from {}",
+                    tag_tree::leaf(&key.path),
+                    scenario_edit::layout::block(block).label,
+                    maps[0]
+                ))
             }
             // A tag the open map does not hold is copied into it first.
             (Payload::Tag(asset), Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
@@ -1736,6 +1755,11 @@ impl App {
             self.sync_tags();
         }
         self.drop_check(payload, target)?;
+        if let (Payload::Tag(asset), Target::Viewport { at }) = (payload, target)
+            && self.brings_placed(asset)
+        {
+            return self.drop_brought(asset, *at);
+        }
         if let Payload::Tag(asset) = payload
             && matches!(target, Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
             && let Some((key, _)) = self.foreign_tag(asset)

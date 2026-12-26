@@ -7,7 +7,6 @@ use ground_edit::{Look, Offer, Op, Paint, Repaint, Rule};
 
 use crate::app::App;
 use crate::app::brush_tool::BrushTool;
-use crate::app::interact::asset_tag;
 use crate::app::place_tools::Item;
 use crate::viewport::brush::Piece;
 
@@ -203,8 +202,8 @@ impl App {
         Ok(dress.missing.into_iter().map(ground_edit::Kind::words).collect())
     }
 
-    /// Picks `id` of the palettes for the brush, or takes it out. Only what
-    /// the open level holds can be laid with the pointer.
+    /// Picks `id` of the palettes for the brush, or takes it out. A thing
+    /// of another map comes in with what it needs (`App::bring_named`).
     pub fn paint_pick(&mut self, id: &str, on: bool) -> Result<(), String> {
         if !on {
             self.terrain.picked.ids.retain(|have| have != id);
@@ -217,6 +216,7 @@ impl App {
         if self.terrain.picked.ids.len() >= THINGS {
             return Err(format!("the brush lays up to {THINGS} things at once"));
         }
+        self.bring_named(id)?;
         self.paint_piece(id)?;
         self.terrain.picked.ids.push(id.to_owned());
         self.terrain.picked.found = None;
@@ -224,9 +224,8 @@ impl App {
     }
 
     fn paint_piece(&self, id: &str) -> Result<(Item, Piece), String> {
-        let tag = asset_tag(&self.tags, id)?;
-        let item = self.brush_item(tag.id)?;
-        let radius = self.desk().brush_radius(&item);
+        let item = self.brush_item(self.placing_tag(id)?)?;
+        let radius = self.thing_radius(&item);
         Ok((item, Piece { radius, ..Piece::default() }))
     }
 

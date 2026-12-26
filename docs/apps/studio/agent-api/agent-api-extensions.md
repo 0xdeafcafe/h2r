@@ -938,7 +938,7 @@ No level open is `NO_DOCUMENT`. A change that does not read or that the ground c
 
 ### Palettes
 
-What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings what another map holds and waits with it (`place.waiting`, `place.settle`, `place.unbring`; [editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
+What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings in what another map holds ([editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
 
 ### Plan
 

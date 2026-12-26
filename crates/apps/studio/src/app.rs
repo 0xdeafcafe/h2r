@@ -1122,7 +1122,7 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
-    /// Strokes of other maps' things, until the level holds them.
+    /// What the open level has from other maps.
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
@@ -1587,7 +1587,6 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
-        self.place_bring = place_bring::PlaceBring::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
@@ -3169,6 +3168,16 @@ impl App {
             }
             self.push_geometry_changes();
         }
+        // What the level places of other maps goes in before the level,
+        // which names it.
+        let brought = if self.level_goes_to_package() {
+            self.save_brought(id).unwrap_or_else(|e| {
+                missed.push(format!("other maps' things ({e})"));
+                None
+            })
+        } else {
+            None
+        };
         let level = if self.level_goes_to_package() {
             self.save_level(id).unwrap_or_else(|e| {
                 missed.push(e);
@@ -3190,6 +3199,7 @@ impl App {
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
         }
+        said.extend(brought);
         said.extend(level);
         said.extend(plants);
         said.extend(elsewhere);

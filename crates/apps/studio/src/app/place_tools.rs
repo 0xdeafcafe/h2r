@@ -334,8 +334,13 @@ impl Desk<'_> {
     /// The tag `item` places (`<group>:<path>`), where a palette says it.
     pub(crate) fn item_tag(&self, item: &Item) -> Option<String> {
         let listed = || self.session.scenario()?.block(item.block).palette.get(item.palette?).map(|r| r.id);
-        let tag = self.tags.tag(item.tag.or_else(listed)?)?;
-        Some(key_text(&TagKey::new(tag.group, &tag.name)))
+        let id = item.tag.or_else(listed)?;
+        if let Some(tag) = self.tags.tag(id) {
+            return Some(key_text(&TagKey::new(tag.group, &tag.name)));
+        }
+        // One of another map, which the open one does not hold.
+        let tag = self.session.scenario()?.tags.get(&id)?;
+        Some(key_text(&TagKey::new(tag.group, tag.name.as_deref()?)))
     }
 
     /// How far across the floor `item` reaches from where it is placed, at

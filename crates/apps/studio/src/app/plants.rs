@@ -154,7 +154,7 @@ impl App {
 
     /// Why no plants can be laid on the open level, if none can.
     pub fn plants_refusal(&self) -> Option<String> {
-        if !self.level_goes_to_package() || self.saved_path().is_some() || self.session.package_dir().is_some() {
+        if !self.kept_in_package() {
             return Some("plants are kept in a package, and this map is saved as a file of its own".into());
         }
         let file = &self.level_file.plants;
