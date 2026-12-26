@@ -1214,6 +1214,8 @@ impl Play {
         if self.paused {
             self.resume();
         }
+        // A machine snapshot cannot hold a copy loaded this way.
+        self.own_reloaded |= self.own_game();
         self.call(
             agent_proto::sim::method::MAP_RELOAD,
             json!({"file": file, "confirm_peers": self.edits.confirmed}),

@@ -452,6 +452,11 @@ pub struct Play {
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
+    /// The directory the own game was given its level in, a document
+    /// launch's only, and whether another copy was loaded over it since
+    /// (`play::rebuild::moment`).
+    own_copy: Option<PathBuf>,
+    own_reloaded: bool,
     /// The game has the store's sandbox image and a different tag index.
     sandbox_preview: bool,
     pub log_path: Option<PathBuf>,
@@ -572,6 +577,8 @@ impl Play {
             package_preview: None,
             script_preview: None,
             launched_copy: None,
+            own_copy: None,
+            own_reloaded: false,
             sandbox_preview: false,
             log_path: None,
             pending_spawn: None,
@@ -1299,6 +1306,8 @@ impl Play {
                 self.own_forge = l.forge;
                 self.package_preview = package;
                 app.forge_variants.live = Default::default();
+                self.own_copy = l.map_dir.clone().filter(|_| document);
+                self.own_reloaded = false;
                 self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
                     // edits to the document. Later edits keep this identity.
@@ -2866,6 +2875,7 @@ impl Play {
                 app.info(format!("game: {what}"));
             }
             (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
+            (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
