@@ -432,8 +432,7 @@ fn lay(
             target: target.door,
         });
     }
-    let own = Line::new(&edge.points);
-    let (have, want) = (own.length(), line.length());
+    let (have, want) = (edge.length, line.length());
     if have > want + LAST.worst {
         return Err(Refusal::Longer { by: have - want });
     }
@@ -448,6 +447,22 @@ fn lay(
     } else {
         vec![[0.0, have], [want - have, want]]
     };
+    // No turn changes how far an edge runs or climbs, so most edges are
+    // refused before they are measured.
+    let reach = |from: Vec3, to: Vec3| {
+        let d = sub(to, from);
+        [(d[0] * d[0] + d[1] * d[1]).sqrt(), d[2].abs()]
+    };
+    let own = reach(edge.points[0], edge.points[edge.points.len() - 1]);
+    let may = spans.iter().any(|span| {
+        let [from, to] = span.map(|s| line.point(line.at(s)));
+        let there = reach(from, to);
+        (0..2).all(|k| (there[k] - own[k]).abs() <= 2.0 * LAST.worst)
+    });
+    if !may {
+        return Err(Refusal::OtherWay);
+    }
+    let own = Line::new(&edge.points);
     let mut found = Vec::new();
     let mut nearest = Refusal::OtherWay;
     for mirror in [false, true] {
