@@ -792,6 +792,13 @@ The level shows the area's outline and each point while the section is
 open. **Place N** adds every point as one undo step and selects them. A
 scatter that falls short (crowded, no ground) says how many and why.
 
+### Paths
+
+**Path** (the World toolbar's More menu, Alt+L) repeats palette items along
+a curve: fences, lights, barriers. Its curve stays editable after the
+pieces are placed. See
+[studio-path-tool.md](../../tools/path-array/studio-path-tool.md).
+
 ### Launchers
 
 **Launcher** (the next fold in the same list) aims a gravity lift, jump pad or any placement

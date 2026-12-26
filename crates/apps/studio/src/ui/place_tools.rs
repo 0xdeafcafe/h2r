@@ -48,7 +48,7 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
 }
 
 /// A block's glyph: its type's, as the type table gives it.
-fn block_mark(block: BlockKind) -> Mark {
+pub(super) fn block_mark(block: BlockKind) -> Mark {
     Mark::Font(match block {
         BlockKind::Scenery => icon::MOUNTAIN,
         BlockKind::Crates => icon::BOX,
@@ -83,7 +83,7 @@ fn area_tip(kind: AreaKind) -> String {
     format!("{}: {how}", kind.label())
 }
 
-fn palette_name(app: &App, block: BlockKind, i: usize) -> String {
+pub(super) fn palette_name(app: &App, block: BlockKind, i: usize) -> String {
     let Some(s) = app.session.scenario() else { return format!("{i}") };
     s.block(block)
         .palette

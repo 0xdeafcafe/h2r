@@ -1,18 +1,95 @@
-# Studio's curve tool: the path maths
+# Studio's Path tool
 
-Status: Partly built. The maths crate is built; the `[path]` tool, the `path.*` API and the Level and Forge targets are design.
-Code: `crates/tools/path-array/src/` (`PathRecipe::place`, `Curve`). Tests: `crates/tools/path-array/tests/`.
+Status: Partly built. Built: the maths, the World's Path tool, the `path.*` API and the Level target. Design: the Forge target.
+Code: `crates/apps/studio/src/app/path_tool.rs` (state, writes, recipes), `crates/apps/studio/src/viewport/path_tool.rs` (the pointer and the drawing), `crates/apps/studio/src/ui/path_tool.rs` (the panel and piece picker), `crates/apps/studio/src/api/path.rs` (`path.*`), `crates/tools/path-array/src/` (`PathRecipe::place`, `Curve`).
 Switch: none.
 
-A path is a cubic bezier with a recipe: control points, the pieces to repeat and the spacing options. `path-array` turns the recipe into a list of placements (position, forward, up, piece index). Studio keeps the recipe live beside the group; the game and a baked path only ever see the placements as a plain group. The crate has no Studio, Forge or Halo dependency.
+The Path tool repeats scenery, crates, weapons or any other palette item along a curve drawn over the World. The level gets plain placements. Studio keeps the curve and its options, the recipe, so the path stays editable after it is placed.
+
+```
+ pointer, panel, path.* ──> PathDoc { recipe, pieces }
+                                 │ PathRecipe::place (path-array)
+                                 v
+                              Layout { placements } ──> boxes in the World, budget
+                                 │ Place, or a change to a placed path
+                                 v
+                    one scenario step: old entries out, new ones in
+                                 │ save, export
+                                 v
+                    the map, and its recipes in a JSON file beside it
+```
+
+## The tool
+
+**Path** is in the World toolbar's More menu, under Edit (Alt+L), and in the command bar as **Draw a path**. It needs an open level. Forge mode refuses it.
+
+| Input in the World | Does |
+|---|---|
+| Click the ground | adds a point after the last, with smooth handles |
+| Drag a point | moves it over the level; with Shift, straight up or down |
+| Drag a handle | bends the curve; a smooth point's other handle turns with it |
+| Click a placed path's curve | picks that path |
+| Click the ground with a path picked | picks none, ready for a new path |
+| Shift-click the ground with a path picked | adds a point to it |
+| Delete | takes the picked point out, unless a placement is selected |
+| Enter | places a new path |
+| Esc | steps out: the drag, the picked point, the picked path or drawing, then the tool |
+
+The panel down the picture's right edge holds the rest.
+
+| Section | Controls |
+|---|---|
+| Path | the level's placed paths, each with its piece count and how many were deleted by hand |
+| Pieces | the palette items used in turn and each one's length; the picker groups the level's palettes by block, with a search |
+| Spacing | **Touching**, **Gap** or **Count**; Start and End trims; **Closed loop**; **Reach the end** (`scale_to_fit`) |
+| Pieces' turn and offset | **Follow the curve** or **Stay upright**; Side, Lift, Roll |
+| Point | **Corner** or **Smooth**, Tilt, Scale, **Add a point after** (the curve keeps its shape), **Remove point** |
+| Result | the piece count, the length, each block's entries before and after with its limit, and why the path cannot be placed |
+
+A new path shows its pieces as boxes and writes nothing until **Place**. A change to a placed path is written when the gesture ends, as one undo step.
+
+## The Level target
+
+A placed path is a set of entries in the scenario's own placement blocks (scenery, crates, weapons and the rest). The game reads them as any other placement.
+
+| Rule | Code |
+|---|---|
+| Placing, changing or removing a path is one `Command`: the old entries leave from the last index down, then the new ones are added whole. Undo and Redo are the scenario's | `App::path_write` |
+| A path knows its entries by their placement identity, so other edits may move their indices. Its recipe goes with Undo and Redo: the newest revision with a piece still in the level is the one shown | `PathTool::placed`, `Revision` |
+| A piece moved by hand stays moved until the path is written again, which puts it back on the curve. One deleted by hand counts as `missing` until then | `App::paths_placed` |
+| A piece takes its model's length along X to start with, and sits with its model's middle on the curve | `App::path_piece` |
+| A block with a rotation takes yaw, pitch and roll; one with a facing takes yaw alone. A block with no scale field ignores the scale, and the panel says so | `App::path_entries` |
+| Each scenery piece gets an object id of its own | `App::path_entries` |
+| **Keep pieces only** (`path.bake`) forgets the recipe. The scenario does not change, so it is no undo step | `App::path_bake` |
+
+### Where the recipes are kept
+
+The recipes are JSON, written when the map that holds their pieces is written.
+
+| Map | File |
+|---|---|
+| A map package's | `sources/<map>/paths.json` in the package |
+| A map saved or exported to a file | `<name>.paths.json` beside it |
+
+On opening, each recipe finds its pieces again by tag and position (within 0.001 world units). A recipe with no piece where it put them is named in a notice and dropped at the next save. A file that does not read is named too, and is never overwritten. The placements load either way.
+
+## The `path.*` API
+
+`path.tool`, `path.list`, `path.preview`, `path.add`, `path.set`, `path.remove` and `path.bake` call the functions the pointer and the panel call. [agent-api-extensions.md](../../apps/studio/agent-api/agent-api-extensions.md#path) has their params, answers and refusals.
+
+## The Forge target
+
+Not built. A Forge variant is a `forge_doc::ForgeDoc`: its own edit log, with its own undo and no field for a path's recipe. The target needs its pieces written as that log's edits, one undo for the group, and a place for the recipe. Forge mode refuses the tool and the `path.*` writes, and points at the Forge palette.
+
+## The maths
+
+`path-array` turns a recipe into placements (position, forward, up, piece index). It has no Studio, Forge or Halo dependency.
 
 ```
  PathRecipe ──curve()──> Curve ──frame_at(s)──> Frame
      │                    arc table, RMF
      └──place()──> slots on [0, length] ──> Layout { placements }
 ```
-
-## How it works
 
 | Stage | What it does | Code |
 |---|---|---|
@@ -54,13 +131,21 @@ A path is a cubic bezier with a recipe: control points, the pieces to repeat and
 | `PathRecipe::curve()` | the curve alone, for the viewport's handles, the arc length and the point readout |
 | `Placement` | `position`, `forward`, `up`, `piece`, `scale`, `stretch`, `distance` (arc distance of the centre) |
 
-The `[path]` tool calls `place` on each recipe change for the live preview, counts the placements for the budget before commit, and writes them as one group.
+`App::path_preview` calls `place` on each recipe change, for the boxes and the budget, and `App::path_write` for the entries.
 
 ## Rules and limits
 
 `place` refuses by name, and places nothing: `TooFewPoints`, `NonFinite`, `ZeroLength`, `NoPieces`, `BadPieceLength` (under `MIN_STEP`, 1e-6), `BadSpacing` (a gap that swallows a piece), `BadOffset` (negative or not finite), `TooMany` (over `MAX_PLACEMENTS`, 100 000). Offsets that leave no room place nothing and are not an error.
 
 A piece's forward is the chord of its span, so a rigid piece on a tight curve sits inside the curve by the chord's sagitta.
+
+In Studio:
+
+- A placement cannot be stretched, so `scale_to_fit` spreads the pieces by its factor and leaves a small gap between them.
+- Points sit on the ground where they are clicked. The pieces between them follow the curve, not the ground.
+- The preview draws the first 1000 boxes (`PREVIEW_BOXES`); the budget counts them all.
+- A drawing that is not placed has no undo of its own and is not in the unsaved list.
+- Saving to an edit target stores no placements, and so no paths. **Export map** writes both.
 
 ## Evidence
 
@@ -72,11 +157,16 @@ A piece's forward is the chord of its span, so a rigid piece on a tight curve si
 | a figure of eight: both passes through the crossing, up never flips | Test `tests/figure_eight.rs` |
 | tilt and scale blend by arc length; bank and upright | Test `tests/tilt.rs` |
 | the recipe's JSON shape and defaults | Test `tests/recipe_json.rs` |
+| turning a frame into yaw, pitch and roll and back; a split point keeps the curve; a piece's middle sits on the curve | Test `app::path_tool::tests` in `studio` |
+| each write is one undo step; what cannot be placed changes nothing; recipes saved beside a map open with it; each `path.*` method and its refusals | Test `api::tests::path_tests` in `studio` |
+| a smooth point's handles turn together | Test `viewport::path_tool::tests` in `studio` |
 
 ## Not verified
+
+No placed path has been loaded in a game, and the recipe file of a map package has no test of its own.
 
 Whether a path that starts vertical wants a different start frame than world Z is open. Drag-time cost of `place` on a 100 000 piece recipe is not measured.
 
 ## Related
 
-The tool's design (buttons, inspector, storage, level and Forge targets, the `path.*` API) is section 4 of the Studio all-in-one plan. [modeling.md](../mesh-edit/modeling.md) holds the neighbouring mesh kernel.
+[editor-scenario.md](../../apps/studio/editor-scenario.md) covers placements, Scatter and saving. [modeling.md](../mesh-edit/modeling.md) holds the neighbouring mesh kernel.

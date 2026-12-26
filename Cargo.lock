@@ -11081,6 +11081,7 @@ dependencies = [
  "native-render",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "path-array",
  "pathfind",
  "plan-gen",
  "png 0.18.1",

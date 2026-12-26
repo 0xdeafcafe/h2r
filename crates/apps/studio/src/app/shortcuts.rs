@@ -385,6 +385,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt("C"), X::Scene, C::Tool("camera"), "Camera list"),
     shell(key("I"), X::Scene, C::Tool("inspect"), "Inspect mode"),
     shell(alt("G"), X::Scene, C::Tool("ground"), "Build AI ground"),
+    shell(alt("L"), X::Scene, C::Tool("path"), "Path tool: repeat pieces along a curve"),
     shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
     shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),

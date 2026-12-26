@@ -111,6 +111,7 @@ mod pose;
 mod physics_lab;
 mod environment;
 mod sky;
+mod path;
 mod place;
 mod water;
 mod inspect;

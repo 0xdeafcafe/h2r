@@ -72,8 +72,13 @@ fn degrees(v: [f32; 3]) -> Value {
 /// the viewport places it, `App::palette_slot`).
 fn item_of(app: &App, p: &P) -> Result<Item, agent_proto::RpcError> {
     let v = p.get("item").ok_or_else(|| invalid("item is required: {block, palette?, like?} or {tag, block?}"))?;
+    item_from(app, v, "item")
+}
+
+/// The item `v` names, the param `name` for what is wrong with it.
+pub(super) fn item_from(app: &App, v: &Value, name: &str) -> Result<Item, agent_proto::RpcError> {
     if !v.is_object() {
-        return Err(invalid(format!("item: expected {{block, palette?, like?}} or {{tag}}, not {v}")));
+        return Err(invalid(format!("{name}: expected {{block, palette?, like?}} or {{tag}}, not {v}")));
     }
     let i = P(v);
     if let Some(asset) = i.opt_str("tag")? {

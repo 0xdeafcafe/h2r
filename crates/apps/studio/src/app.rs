@@ -108,6 +108,7 @@ pub mod sky_pick;
 pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
+pub mod path_tool;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -396,6 +397,9 @@ pub enum Action {
     /// Environment > World > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
+    /// The Path tool in hand or away, on the open level (`path.tool {on}`;
+    /// docs/tools/path-array/studio-path-tool.md).
+    PathTool(bool),
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -1086,6 +1090,8 @@ pub struct App {
     pub place_tools: place_tools::PlaceTools,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
+    /// The Path tool: pieces repeated along a curve (`app::path_tool`).
+    pub path_tool: path_tool::PathTool,
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
@@ -1416,6 +1422,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             water: Default::default(),
+            path_tool: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
             highlighted: BTreeSet::new(),
@@ -1992,6 +1999,7 @@ impl App {
                 }
                 let r = self.session.save_as(&path);
                 if self.session_result(r).is_some() {
+                    self.paths_saved(&path_tool::paths_file_beside(&path));
                     self.saved_path = Some(path);
                 }
             }
@@ -2044,6 +2052,15 @@ impl App {
                     Err(why) => self.error(why),
                 }
             }
+            Action::PathTool(on) => match self.path_set_tool(on) {
+                Ok(()) if on => {
+                    if let Some(world) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == "viewport") {
+                        world.open(self);
+                    }
+                }
+                Ok(()) => {}
+                Err(why) => self.error(why),
+            },
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
@@ -3122,6 +3139,7 @@ impl App {
             Ok(n) => n,
             Err(e) => return self.error(e.to_string()),
         };
+        self.paths_saved(&path_tool::paths_file_beside(path));
         let home = match self.save_target() {
             SaveTarget::File(file) => Some(file.display().to_string()),
             SaveTarget::Package(dir) => Some(dir.display().to_string()),
@@ -3234,6 +3252,8 @@ impl App {
             .iter()
             .any(|e| e.key() == dir)
             .then(|| dir.to_owned());
+        let file = self.paths_file_in(&self.session.maps_dir().join(dir));
+        self.paths_saved(&file);
     }
 
     fn map_output_refusal(path: &Path) -> Option<String> {
