@@ -323,7 +323,7 @@ fn launch(m: &dyn GuestMemory, kit: &KitLayout, kind: ShipKind, squad: Place) ->
     let bounds = world_box(m).ok_or("the map's bounds are not known, so no ship can fly in")?;
     let route = Route::to(to, hover_height(kind), bounds)
         .ok_or_else(|| format!("the place of squad {slot} is outside the map"))?;
-    let home = home(m, ship, placement).map_err(|e| e.to_string())?;
+    let home = home(m, ship, placement).map_err(|e| format!("{e:?}"))?;
     let rest = squad.count;
     Ok((Trip { ship, squad, rest, route, home, leg: Leg::Boarding }, seats))
 }
