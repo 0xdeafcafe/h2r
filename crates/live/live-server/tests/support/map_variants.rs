@@ -36,7 +36,7 @@ pub fn document(title: &str, description: &str) -> Value {
     })
 }
 
-async fn call(
+pub async fn call(
     live: &Arc<Live>,
     method: &str,
     url: &str,
@@ -62,7 +62,7 @@ async fn call(
     )
 }
 
-async fn account(live: &Arc<Live>, gamertag: &str) -> (KeyPair, String) {
+pub async fn account(live: &Arc<Live>, gamertag: &str) -> (KeyPair, String) {
     let key = KeyPair::generate();
     let (status, row) = call(
         live,
@@ -75,6 +75,17 @@ async fn account(live: &Arc<Live>, gamertag: &str) -> (KeyPair, String) {
     assert_eq!(status, 201, "{row}");
     let issuer = row["id"].as_str().unwrap().to_string();
     (key, issuer)
+}
+
+/// The `MapId` of the map the document `id` builds.
+pub fn map_id(id: &str) -> String {
+    live_proto::map_variants::map_id(BASE, id).unwrap().to_string()
+}
+
+/// The names in a list, in its order.
+fn names(list: &Value) -> Vec<&str> {
+    let items = list["items"].as_array().unwrap();
+    items.iter().map(|i| i["name"].as_str().unwrap()).collect()
 }
 
 pub async fn exercise(live: Arc<Live>) {
@@ -101,6 +112,8 @@ pub async fn exercise(live: Arc<Live>) {
     assert_eq!(v["base_map"], "fixture");
     assert_eq!(v["base"], BASE);
     assert_eq!(v["tier"], "variant");
+    assert_eq!(v["map_id"], map_id(&id), "the map a client builds from it");
+    assert!(v.get("unlisted").is_none());
     assert_eq!(v["document_url"], format!("/v1/map-variants/{id}/document"));
     assert!(v.get("preview_url").is_none());
 
@@ -140,6 +153,14 @@ pub async fn exercise(live: Arc<Live>) {
     let (status, e) = publish(json!({"document": big}), Some(bearer(lxm::CONTENT_WRITE))).await;
     assert!(status == 400 || status == 413, "{status} {e}");
 
+    // A document that takes another map's blocks is a map, not a variant:
+    // refused, so no list has it.
+    let mut map = document("A map", "");
+    map["sources"] = json!([{"map": "other", "sha256": "2".repeat(64)}]);
+    let (status, e) = publish(json!({"document": map}), Some(bearer(lxm::CONTENT_WRITE))).await;
+    assert_eq!(status, 400, "{e}");
+    assert!(e["message"].as_str().unwrap().contains("not a map variant"), "{e}");
+
     // Reads: by id, the document, by base map, the author's list.
     let (status, read) = call(&live, "GET", &format!("/v1/map-variants/{id}"), None, vec![]).await;
     assert_eq!(status, 200, "{read}");
@@ -156,13 +177,7 @@ pub async fn exercise(live: Arc<Live>) {
     assert_eq!(doc_back["title"], "Castle");
     let (status, list) = call(&live, "GET", &format!("/v1/map-variants?base={BASE}"), None, vec![]).await;
     assert_eq!(status, 200, "{list}");
-    let names: Vec<&str> = list["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, ["Keep", "Castle"], "newest first");
+    assert_eq!(names(&list), ["Keep", "Castle"], "newest first");
     let (status, _) = call(&live, "GET", "/v1/map-variants", None, vec![]).await;
     assert_eq!(status, 400, "?base= is required");
     let (status, none) = call(
@@ -183,6 +198,17 @@ pub async fn exercise(live: Arc<Live>) {
     let (status, _) = call(&live, "GET", &format!("/v1/map-variants/{}", "3".repeat(64)), None, vec![]).await;
     assert_eq!(status, 404);
 
+    // By the map it builds, which is all a session names.
+    let by_map = |map: String| {
+        let live = live.clone();
+        async move { call(&live, "GET", &format!("/v1/map-variants/by-map/{map}"), None, vec![]).await }
+    };
+    let (status, read) = by_map(map_id(&id)).await;
+    assert_eq!(status, 200, "{read}");
+    assert_eq!(read, v);
+    assert_eq!(by_map("4".repeat(64)).await.0, 404);
+    assert_eq!(by_map("castle".into()).await.0, 404);
+
     // Only its author (or an admin) takes one down.
     let (other_key, other_issuer) = account(&live, "Other").await;
     let theirs = issue_token(&other_key, &other_issuer, "live.test", lxm::CONTENT_WRITE, now());
@@ -201,4 +227,116 @@ pub async fn exercise(live: Arc<Live>) {
     assert_eq!(status, 404);
     let (_, list) = call(&live, "GET", "/v1/accounts/Maker/map-variants", None, vec![]).await;
     assert_eq!(list["items"].as_array().unwrap().len(), 1);
+}
+
+/// A lobby's variant: uploaded unlisted by its host, answered by id and by
+/// the map it builds, and in no list until somebody lists it.
+pub async fn unlisted(live: Arc<Live>) {
+    let (host, host_id) = account(&live, "Host").await;
+    let (player, player_id) = account(&live, "Player").await;
+    let publish = |body: Value, key: &KeyPair, issuer: &str| {
+        let live = live.clone();
+        let bearer = issue_token(key, issuer, "live.test", lxm::CONTENT_WRITE, now());
+        async move {
+            let body = body.to_string().into_bytes();
+            call(&live, "POST", "/v1/map-variants", Some(bearer), body).await
+        }
+    };
+    let get = |url: String| {
+        let live = live.clone();
+        async move { call(&live, "GET", &url, None, vec![]).await }
+    };
+    let doc = document("Draft", "");
+    let (status, v) = publish(json!({"document": doc, "unlisted": true}), &host, &host_id).await;
+    assert_eq!(status, 201, "{v}");
+    assert_eq!(v["unlisted"], true);
+    let id = v["id"].as_str().unwrap().to_string();
+
+    // Its members get it.
+    assert_eq!(get(format!("/v1/map-variants/{id}")).await, (200, v.clone()));
+    assert_eq!(get(format!("/v1/map-variants/by-map/{}", map_id(&id))).await, (200, v));
+    let (status, back) = get(format!("/v1/map-variants/{id}/document")).await;
+    assert_eq!((status, back["title"].as_str()), (200, Some("Draft")));
+
+    // No list has it, and nobody can keep it.
+    let (_, list) = get(format!("/v1/map-variants?base={BASE}")).await;
+    assert!(names(&list).is_empty(), "{list}");
+    let (_, list) = get("/v1/accounts/Host/map-variants".into()).await;
+    assert!(names(&list).is_empty(), "{list}");
+    let token = issue_token(&player, &player_id, "live.test", lxm::CONTENT_WRITE, now());
+    let (status, _) = call(&live, "PUT", &format!("/v1/map-variants/{id}/saved"), Some(token), vec![]).await;
+    assert_eq!(status, 404);
+
+    // Uploading it for another lobby changes nothing.
+    let (status, _) = publish(json!({"document": doc, "unlisted": true}), &player, &player_id).await;
+    assert_eq!(status, 200);
+
+    // Shared, it is listed as the account's that shared it, and a lobby's
+    // upload does not hide it again.
+    let (status, v) = publish(json!({"document": doc}), &player, &player_id).await;
+    assert_eq!(status, 201, "{v}");
+    assert!(v.get("unlisted").is_none());
+    assert_eq!(v["author"]["gamertag"], "Player");
+    let (status, _) = publish(json!({"document": doc, "unlisted": true}), &host, &host_id).await;
+    assert_eq!(status, 200);
+    let (_, list) = get(format!("/v1/map-variants?base={BASE}")).await;
+    assert_eq!(names(&list), ["Draft"]);
+    let (_, list) = get("/v1/accounts/Player/map-variants".into()).await;
+    assert_eq!(names(&list), ["Draft"]);
+    let (_, list) = get("/v1/accounts/Host/map-variants".into()).await;
+    assert!(names(&list).is_empty(), "{list}");
+}
+
+/// Download: another's variant joins the account's own list until it is
+/// taken out, or its author takes it down.
+pub async fn saved(live: Arc<Live>) {
+    let (maker, maker_id) = account(&live, "Builder").await;
+    let (player, player_id) = account(&live, "Guest").await;
+    let mut ids = Vec::new();
+    for (title, key, issuer) in [
+        ("Castle", &maker, &maker_id),
+        ("Keep", &maker, &maker_id),
+        ("Mine", &player, &player_id),
+    ] {
+        let bearer = issue_token(key, issuer, "live.test", lxm::CONTENT_WRITE, now());
+        let body = json!({"document": document(title, "saved")}).to_string().into_bytes();
+        let (status, v) = call(&live, "POST", "/v1/map-variants", Some(bearer), body).await;
+        assert_eq!(status, 201, "{v}");
+        ids.push(v["id"].as_str().unwrap().to_string());
+    }
+    let keep = |method: &'static str, id: &str| {
+        let live = live.clone();
+        let url = format!("/v1/map-variants/{id}/saved");
+        let bearer = issue_token(&player, &player_id, "live.test", lxm::CONTENT_WRITE, now());
+        async move { call(&live, method, &url, Some(bearer), vec![]).await.0 }
+    };
+    let list = || {
+        let live = live.clone();
+        async move {
+            let (status, list) = call(&live, "GET", "/v1/accounts/Guest/map-variants", None, vec![]).await;
+            assert_eq!(status, 200, "{list}");
+            names(&list).into_iter().map(str::to_owned).collect::<Vec<_>>()
+        }
+    };
+    let (status, _) = call(&live, "PUT", &format!("/v1/map-variants/{}/saved", ids[0]), None, vec![]).await;
+    assert_eq!(status, 401, "signed out");
+    assert_eq!(keep("PUT", &"3".repeat(64)).await, 404);
+
+    // Its own first, then the last saved. Twice is once, and its own is
+    // already there.
+    for id in [&ids[0], &ids[1], &ids[0], &ids[2]] {
+        assert_eq!(keep("PUT", id).await, 200);
+    }
+    assert_eq!(list().await, ["Mine", "Keep", "Castle"]);
+    // The author's list is as it was.
+    let (_, theirs) = call(&live, "GET", "/v1/accounts/Builder/map-variants", None, vec![]).await;
+    assert_eq!(names(&theirs), ["Keep", "Castle"]);
+
+    assert_eq!(keep("DELETE", &ids[1]).await, 200);
+    assert_eq!(keep("DELETE", &ids[1]).await, 200, "already out");
+    assert_eq!(list().await, ["Mine", "Castle"]);
+    let bearer = issue_token(&maker, &maker_id, "live.test", lxm::CONTENT_WRITE, now());
+    let (status, _) = call(&live, "DELETE", &format!("/v1/map-variants/{}", ids[0]), Some(bearer), vec![]).await;
+    assert_eq!(status, 200);
+    assert_eq!(list().await, ["Mine"]);
 }

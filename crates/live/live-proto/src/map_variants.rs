@@ -6,11 +6,17 @@
 //! author or an admin with a [`DELETED`] tombstone on the same stream.
 //! A preview picture, when there is one, is a content-store blob the event
 //! names by hash.
+//!
+//! An unlisted variant is one a host uploaded so its lobby's members can
+//! fetch it: it answers by id and by [`MapId`], and is in no list. An
+//! account keeps variants of others in its own list with [`SAVED`] and
+//! [`UNSAVED`].
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::Xuid;
+use crate::maps::{MapId, Sha256};
 
 /// `ForgePublished`: an account published a map variant (server-signed).
 /// Data: [`Published`].
@@ -18,10 +24,15 @@ pub const PUBLISHED: &str = "ForgePublished";
 /// `ForgeDeleted`: its author (or an admin) took it down. Data:
 /// [`Deleted`].
 pub const DELETED: &str = "ForgeDeleted";
+/// `ForgeSaved`: an account put another's listed variant in its own list,
+/// which the game fetches into `live/`. Data: [`Saved`].
+pub const SAVED: &str = "ForgeSaved";
+/// `ForgeUnsaved`: it took the variant out of its list. Data: [`Saved`].
+pub const UNSAVED: &str = "ForgeUnsaved";
 
 /// Every event type of this module; only the server's own endpoints write
 /// them.
-pub const KINDS: [&str; 2] = [PUBLISHED, DELETED];
+pub const KINDS: [&str; 4] = [PUBLISHED, DELETED, SAVED, UNSAVED];
 
 /// The prefix of every map variant's stream.
 pub const STREAM_PREFIX: &str = "forge-";
@@ -35,9 +46,26 @@ pub fn stream(id: &str) -> String {
 pub const MAX_DOCUMENT: usize = 1 << 20;
 /// The most a preview picture is (the map packages' rule).
 pub const MAX_PREVIEW: usize = 512 * 1024;
-/// The most published map variants one account keeps (deleted ones do
-/// not count).
+/// The most published map variants one account keeps, listed and unlisted
+/// (deleted ones do not count).
 pub const MAX_PER_AUTHOR: usize = 200;
+/// The most variants of others one account keeps in its list.
+pub const MAX_SAVED: usize = 200;
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// The [`MapId`] of the map a variant builds, from its base map's hash and
+/// its own id. `None` when either is not 64 lowercase hex digits.
+pub fn map_id(base: &str, id: &str) -> Option<MapId> {
+    let hash = |s: &str| {
+        valid_id(s)
+            .then(|| s.parse::<Sha256>().ok())
+            .flatten()
+    };
+    Some(MapId::forge(hash(base)?, hash(id)?))
+}
 
 /// `ForgePublished` data.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,11 +87,21 @@ pub struct Published {
     /// The preview picture's content hash, when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// Kept for a lobby's members, and in no list.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unlisted: bool,
 }
 
 /// `ForgeDeleted` data.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Deleted {
+    pub id: String,
+    pub by: Xuid,
+}
+
+/// `ForgeSaved` and `ForgeUnsaved` data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
     pub id: String,
     pub by: Xuid,
 }
@@ -81,6 +119,9 @@ pub struct Author {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapVariant {
     pub id: String,
+    /// The map it builds ([`map_id`]), which is how a session and a
+    /// playlist entry name it.
+    pub map_id: MapId,
     pub name: String,
     pub description: String,
     pub author: Author,
@@ -95,6 +136,8 @@ pub struct MapVariant {
     /// `GET` this for the preview picture, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_url: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unlisted: bool,
 }
 
 /// The lists: newest first.
@@ -119,5 +162,38 @@ mod tests {
         assert!(!valid_id("ab"));
         assert_eq!(stream(&id), format!("forge-{id}"));
         assert!(KINDS.contains(&PUBLISHED));
+    }
+
+    #[test]
+    fn a_variants_map_id_is_its_builds() {
+        let (base, id) = ("11".repeat(32), "22".repeat(32));
+        assert_eq!(
+            map_id(&base, &id),
+            Some(MapId::forge(Sha256([0x11; 32]), Sha256([0x22; 32])))
+        );
+        assert_eq!(map_id(&base, "22"), None);
+        assert_eq!(map_id("base", &id), None);
+    }
+
+    #[test]
+    fn a_listed_variants_event_does_not_name_the_flag() {
+        let mut p = Published {
+            id: "22".repeat(32),
+            author: Xuid(1),
+            base_map: "fixture".into(),
+            base: "11".repeat(32),
+            name: "Castle".into(),
+            description: String::new(),
+            tier: "variant".into(),
+            counts: BTreeMap::new(),
+            document: "{}".into(),
+            preview: None,
+            unlisted: false,
+        };
+        let listed = serde_json::to_value(&p).unwrap();
+        assert!(listed.get("unlisted").is_none());
+        assert_eq!(serde_json::from_value::<Published>(listed).unwrap(), p);
+        p.unlisted = true;
+        assert_eq!(serde_json::to_value(&p).unwrap()["unlisted"], true);
     }
 }
