@@ -116,7 +116,6 @@ mod place;
 mod water;
 mod inspect;
 mod world_pick;
-pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 pub(crate) mod models;
