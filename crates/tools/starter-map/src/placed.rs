@@ -20,11 +20,11 @@ use structure_import::{Options, Scene};
 use structure_pack::along::{CHANNEL, FLAG_TYPE, GROUPS};
 use structure_pack::pack::{FOLDER, INDEX, file_of, picture_of};
 use structure_pack::placed::{Brought, FILE};
-use structure_pack::{Field, Index, Packed, Placed, Stand, Thing, ThingKind};
+use structure_pack::{Field, Index, Packed, Thing, ThingKind};
 
 use crate::{Error, Result};
 
-pub use structure_pack::Sketch;
+pub use structure_pack::{Placed, Sketch, Stand};
 pub use structure_pack::pack::Row;
 pub use structure_pack::placed::{Add, Change, Move, Placements};
 
