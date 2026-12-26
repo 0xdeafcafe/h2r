@@ -1,0 +1,45 @@
+[package]
+name = "level-view"
+description = "The level drawn by the renderer alone, in a process of its own: Studio's World before the game is up and after it ends (docs/apps/studio/level-view.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "level-view"
+path = "src/main.rs"
+
+# No game crate (`game-core`, `game-render`, `render-bridge`, `agent`,
+# `boot`): a renderer change rebuilds this and not the game
+# (tests/process.rs, `the_process_links_no_game_crate`).
+[dependencies]
+# The picture's transports and the socket's line protocol, as the game's.
+agent-proto = { path = "../../extensions/agent-proto" }
+# `render.view`'s params, `render.capture`'s answer and the PNG writer.
+agent-proto-render = { path = "../../extensions/agent-proto-render" }
+# The one widescreen rule, for a pose's lens.
+canvas-fit = { path = "../../platform/canvas-fit" }
+# The disc's `default.xbe` (`editor_core::MapSource::executable`).
+editor-core = { path = "../../tools/editor-core" }
+frame-scene = { path = "../../engine/frame-scene" }
+frame-types = { path = "../../platform/frame-types" }
+gfx = { path = "../../platform/gfx" }
+level-frame = { path = "../../engine/level-frame" }
+map.workspace = true
+native-render = { path = "../../engine/native-render" }
+scenario-edit = { path = "../../tools/scenario-edit" }
+serde.workspace = true
+serde_json.workspace = true
+sky-clouds = { path = "../../platform/sky-clouds" }
+# A level the tag store serves (`tags::repo::StoreFile`).
+tags.workspace = true
+wgpu = "30"
+xbe.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The process ends with the Studio that started it.
+libc.workspace = true
+
+[lints]
+workspace = true

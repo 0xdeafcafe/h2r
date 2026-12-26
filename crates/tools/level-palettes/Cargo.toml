@@ -1,0 +1,23 @@
+[package]
+name = "level-palettes"
+description = "Palettes for filling a level, file-free: everything the disc's maps place and the loose rocks and plants in their own geometry, sorted by what each is made of (docs/apps/studio/level-palettes.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/level-palettes.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads or native libraries here. The
+# caller decodes the disc's maps and hands in what each tag and level holds.
+[dependencies]
+# A level's faces as they are handed in, and a material by its name.
+building-kit = { path = "../building-kit" }
+serde.workspace = true
+# What a material is made of (`structure_pack::matter`).
+structure-pack = { path = "../structure-pack" }
+
+[lints]
+workspace = true

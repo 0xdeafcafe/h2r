@@ -236,8 +236,9 @@ The offline map, tag and script tools (`rules`, `variants`, `maps`, `tags`, `fir
 build`, `hud`, `shader` and the rest) are a second binary, `h2-tools`, that
 `h2` runs with the same words; `cargo h2-tools <tool>` builds and runs only
 that one ([cli-tools.md](../h2-tools/cli-tools.md)). `cargo h2-all` builds
-`h2` and Studio's `h2studio` in one invocation, so their shared crates
-compile once ([editor-play.md](../studio/editor-play.md#launching-studio)).
+`h2`, Studio's `h2studio` and the renderer it shows a level with,
+[`level-view`](../studio/level-view.md), in one invocation, so their shared
+crates compile once ([editor-play.md](../studio/editor-play.md#launching-studio)).
 To install `h2` and `h2studio`, use [`h2 update`](#fast-update) rather than
 `cargo install --path crates/apps/cli`: `cargo install` builds in a new
 temporary target every time, and installs no `h2studio`, so `h2 studio`
@@ -298,9 +299,9 @@ h2 update --no-install        # build and update the image, install nothing
 | Step | Does | Skipped when |
 | --- | --- | --- |
 | `pull` | `git pull --ff-only` with `--pull` | no `--pull`; a tree with uncommitted changes stops the update before anything is touched |
-| `rust` | `h2` and `h2studio` in one `cargo build --profile play`, the selection of `cargo h2-all` | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
+| `rust` | `h2`, `h2studio` and `level-view` in one `cargo build --profile play`, the selection of `cargo h2-all` | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
 | `image` | the new `h2` runs Play's module check (`boot::tier::plan`, then `boot::tier::prepare`) on Play's image folder (`--out`, else `$H2_IMAGE`, else `$TMPDIR/h2boot`) | its stamp matches: `image up to date`, with no compile |
-| `install` | copies `h2` and `h2studio` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another | `--no-install`, or the files there are already these |
+| `install` | copies `h2`, `h2studio` and `level-view` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another | `--no-install`, or the files there are already these |
 | `app` | macOS: writes [`ick.app`](#ick-in-the-dock) to `~/Applications` (`--app-dir DIR` picks another) to run the installed `h2 studio` | `--no-app`, `--no-install` |
 | `dock` | macOS, with `--dock` only: adds `ick.app` to the Dock | a Dock tile for that path is already there |
 
@@ -311,7 +312,7 @@ update: /src/h2recomp
 pull      1.4s  fast-forwarded 3 commit(s), 4bbc12b893 to 3c8a5db617
 rust     41.2s  built h2 and h2studio, 12 crate(s) compiled (crates/apps/studio/src/app.rs changed since 4bbc12b893)
 image     0.2s  image up to date (clang tier in /tmp/h2boot, H2_OPT=2)
-install   0.4s  copied h2 and h2studio into /Users/you/.cargo/bin
+install   0.4s  copied h2 and h2studio and level-view into /Users/you/.cargo/bin
 app       0.9s  wrote /Users/you/Applications/ick.app to run /Users/you/.cargo/bin/h2 studio
 ```
 

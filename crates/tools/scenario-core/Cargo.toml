@@ -1,0 +1,37 @@
+[package]
+name = "scenario-core"
+description = "A Halo 2 scenario as data: typed scnr placement blocks, undoable edits written as patched .map files, and the structure, markers and art a picture of it is made from"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+# No session, no recipes and no renderer: `scenario-edit` adds those and
+# re-exports this crate. A crate that only reads or writes scenarios depends
+# on this one, so an edit to `native-render` leaves it built
+# (docs/dev/crate-structure.md, "`scenario-core` and `scenario-edit`").
+[dependencies]
+hostfs.workspace = true
+map.workspace = true
+assets.workspace = true
+content-hash.workspace = true
+# The store's and the resolver's refusals (`Error`).
+content.workspace = true
+# A flag's and a spawn zone's area (src/scenario.rs, src/spawn_zones.rs).
+game-markers = { path = "../../formats/game-markers" }
+tags.workspace = true
+# A structure's sections from its `wgeo` tag on a wide twin (src/geometry.rs).
+level-geo = { path = "../../engine/level-geo" }
+tags-material.workspace = true
+thiserror.workspace = true
+bytemuck = { version = "1", features = ["derive"] }
+xiso.workspace = true
+# Decode pass state on the CPU.
+gfx = { path = "../../platform/gfx", default-features = false }
+# The textured level fixture's compiled room and its MOPP (fixture.rs).
+collision-build = { path = "../collision-build" }
+mopp = { path = "../../formats/mopp" }
+# The sun's one angles-to-direction conversion (scene.rs).
+sky-light = { path = "../../platform/sky-light" }
+
+[lints]
+workspace = true

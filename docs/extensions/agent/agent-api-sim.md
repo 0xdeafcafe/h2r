@@ -1836,7 +1836,7 @@ the id at execution, so a removed object or reused slot returns
   `crates` and `creatures`. Unsupported blocks return `REFUSED` before deletion.
   The placement and palette offsets and record stride come from
   `tags::object::OBJECT_TYPES`. The entry fields and palette stride follow
-  `crates/tools/scenario-edit/src/layout.rs`. The guest reads are in
+  `crates/tools/scenario-core/src/layout.rs`. The guest reads are in
   `crates/extensions/agent/src/sim/calls/placement.rs`.
   The placement builder's index flow is known. Calling it with a full
   scenario record requires its register and stack conventions.
