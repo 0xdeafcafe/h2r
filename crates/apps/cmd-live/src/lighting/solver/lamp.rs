@@ -292,15 +292,22 @@ pub struct Definition {
 
 impl Definition {
     pub fn of(light: &Light) -> Self {
+        Self::of_record(&light.raw)
+    }
+
+    /// The same of a `ligh` record's bytes, [`tags::effects::light::LIGHT_SIZE`]
+    /// of them.
+    pub fn of_record(raw: &[u8]) -> Self {
+        let r = Rec(raw);
         Self {
-            kind: light.kind,
-            lightmap: Rec(&light.raw).u16(0xa4),
-            radius: light.radius,
-            near_width: light.near_width,
-            height_stretch: light.height_stretch,
-            field_of_view: light.field_of_view,
-            falloff: light.falloff_distance,
-            cutoff: light.cutoff_distance,
+            kind: LightKind::from_raw(r.u16(4)),
+            lightmap: r.u16(0xa4),
+            radius: r.f32(0x18),
+            near_width: r.f32(0x20),
+            height_stretch: r.f32(0x24),
+            field_of_view: r.f32(0x28),
+            falloff: r.f32(0x2c),
+            cutoff: r.f32(0x30),
         }
     }
 }
@@ -388,7 +395,7 @@ impl Placement {
 
     /// The placed light, when the bake takes it: a sphere or a frustum its
     /// lightmap setting leaves in the lightmaps.
-    fn lamp(&self, name: String, light: &Definition) -> Result<PlacedLamp> {
+    pub fn lamp(&self, name: String, light: &Definition) -> Result<PlacedLamp> {
         self.modelled(&name, light)?;
         match self.lightmap(light) {
             0 => bail!("{name} is authored as dynamic-only and has no baked lamp to split"),

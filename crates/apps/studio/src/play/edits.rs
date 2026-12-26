@@ -89,9 +89,9 @@ pub(super) struct Edits {
     pub map_requested: bool,
     pub(super) epoch: Option<u64>,
     loaded: Option<std::sync::Arc<HashSet<TagId>>>,
-    /// World, placement, tag and raw document revisions, and whether the
+    /// World, placement, tag, raw and new light revisions, and whether the
     /// diff could send.
-    pub(super) last_diff: Option<(u64, u64, u64, u64, bool)>,
+    pub(super) last_diff: Option<(u64, u64, u64, u64, u64, bool)>,
     pub(super) checksum: Option<u32>,
     name: Option<String>,
     pub(super) world: Option<u64>,
@@ -134,11 +134,12 @@ impl Edits {
     }
 
     pub(super) fn document_changed(&self, app: &App) -> bool {
-        self.last_diff.is_none_or(|(world, placements, tags, raw, _)| {
+        self.last_diff.is_none_or(|(world, placements, tags, raw, lights, _)| {
             world != app.session.world_rev()
                 || placements != app.session.markers_rev()
                 || tags != app.tags.rev()
                 || raw != raw_sync::doc_rev(app)
+                || lights != app.play_lights_rev()
         })
     }
 
@@ -545,6 +546,7 @@ impl Play {
             app.session.markers_rev(),
             app.tags.rev(),
             raw_sync::doc_rev(app),
+            app.play_lights_rev(),
             writable,
         );
         if self.edits.last_diff.replace(revisions) == Some(revisions) && !self.edits.collision.due {
@@ -600,6 +602,12 @@ impl Play {
                 },
             );
             tag_sync::set_class(&mut row, crate::app::live::Class::Shape);
+            row["target"] = json!({"panel": "pending"});
+            pending.push(row);
+        }
+        if app.play_lights_changed() {
+            let why = "a new light changed since the play copy was made, and the game reads its tag as the level loads";
+            let mut row = tag_sync::row("scenario", tag.clone(), "light_fixtures", Effect::Reload, why);
             row["target"] = json!({"panel": "pending"});
             pending.push(row);
         }
@@ -1196,11 +1204,12 @@ impl Play {
         }
         // What the copy holds of the geometry, taken before the save.
         let raw = raw_sync::RawBaseline::of_copy(app);
-        let level = app.loaded_map().ok_or("open a scenario first")?;
-        let scenario = app.session.scenario().ok_or("open a scenario first")?;
         let before_epoch = self.edits.epoch.ok_or("waiting for the loaded map epoch")?;
         let id = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
         let dir = launch::scratch().join(format!("reload-{id}"));
+        app.sync_play_tags();
+        let level = app.loaded_map().ok_or("open a scenario first")?;
+        let scenario = app.session.scenario().ok_or("open a scenario first")?;
         let file = launch::write_copy(&app.session, level, &dir)?;
         // A reload's copy is exact too: the 3D sky's copied tags (its donor
         // sky and far models, in the map's package) are applied to it.
@@ -1243,7 +1252,7 @@ impl Play {
             json!({"file": file, "confirm_peers": self.edits.confirmed}),
             Purpose::Reload(id),
         );
-        app.say_left_out_of_play();
+        app.play_copy_made();
         Ok(())
     }
 

@@ -1,0 +1,219 @@
+//! The stairs of a building: level faces that climb one after the other by a
+//! step each. A cut may never leave a flight that is out of step, higher
+//! than the game's own, or that ends in the air.
+
+use std::collections::BTreeMap;
+
+use building_kit::geom::{Vec2, length};
+use serde::Serialize;
+
+use crate::mass::Mass;
+
+/// From one tread to the next, in units.
+const STEP: [f32; 2] = [0.04, 0.45];
+/// How deep a tread is, and the least it is wide.
+const TREAD: [f32; 2] = [0.06, 1.0];
+const WIDE: f32 = 0.4;
+/// How far apart level faces beside each other lie, and how far a tread may
+/// reach under the next.
+const BESIDE: f32 = 0.12;
+const UNDER: f32 = 0.3;
+/// The fewest treads of a flight.
+const LEAST: usize = 3;
+/// Treads this near in height are one.
+const SAME: f32 = 0.02;
+
+/// A building's flights, together.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Stairs {
+    pub flights: usize,
+    /// Flights whose foot or head meets nothing level.
+    pub broken: usize,
+    /// How high the highest climbs, in units.
+    pub rise: f32,
+    /// The least step over the greatest, of the flight furthest out of step.
+    pub even: f32,
+}
+
+/// Level faces that hang together.
+struct Level {
+    z: f32,
+    low: Vec2,
+    high: Vec2,
+}
+
+impl Level {
+    fn side(&self, k: usize) -> f32 {
+        self.high[k] - self.low[k]
+    }
+
+    fn is_tread(&self) -> bool {
+        let (a, b) = (self.side(0), self.side(1));
+        a.min(b) >= TREAD[0] && a.min(b) <= TREAD[1] && a.max(b) >= WIDE
+    }
+
+    /// How far apart the two are along x or y, less than 0 when they overlap.
+    fn gap(&self, other: &Level, k: usize) -> f32 {
+        self.low[k].max(other.low[k]) - self.high[k].min(other.high[k])
+    }
+
+    fn touches(&self, other: &Level) -> bool {
+        (0..2).all(|k| self.gap(other, k) <= BESIDE)
+    }
+
+    /// Whether `next` is the tread a step on, whichever way they climb.
+    fn leads_to(&self, next: &Level) -> bool {
+        (0..2).any(|k| {
+            let gap = self.gap(next, k);
+            let across = -self.gap(next, 1 - k);
+            let (a, b) = (self.side(1 - k), next.side(1 - k));
+            (-UNDER..=BESIDE).contains(&gap)
+                && gap > -0.7 * self.side(k).min(next.side(k))
+                && across >= 0.7 * a.max(b)
+        })
+    }
+}
+
+fn root(of: &mut [usize], mut i: usize) -> usize {
+    while of[i] != i {
+        of[i] = of[of[i]];
+        i = of[i];
+    }
+    i
+}
+
+/// Every level face that can be stood on above the ground.
+fn levels(mass: &Mass) -> Vec<Level> {
+    let mut of: Vec<usize> = Vec::new();
+    let mut boxes: Vec<Level> = Vec::new();
+    let mut corners: BTreeMap<[i32; 3], usize> = BTreeMap::new();
+    for s in &mass.skins {
+        let normal = s.normal();
+        let p = s.points();
+        if normal[2] < 0.98 * length(normal) || p[0][2] < -SAME {
+            continue;
+        }
+        let own = of.len();
+        of.push(own);
+        let side = |k: usize| p.map(|p| p[k]);
+        let low = |k: usize| side(k).into_iter().fold(f32::INFINITY, f32::min);
+        let high = |k: usize| side(k).into_iter().fold(f32::NEG_INFINITY, f32::max);
+        boxes.push(Level {
+            z: (p[0][2] + p[1][2] + p[2][2]) / 3.0,
+            low: [low(0), low(1)],
+            high: [high(0), high(1)],
+        });
+        for p in p {
+            let there = *corners
+                .entry(p.map(|x| (x * 64.0).round() as i32))
+                .or_insert(own);
+            let (a, b) = (root(&mut of, own), root(&mut of, there));
+            of[a.max(b)] = a.min(b);
+        }
+    }
+    let mut out: Vec<Level> = Vec::new();
+    let mut places: BTreeMap<usize, usize> = BTreeMap::new();
+    for (i, own) in boxes.into_iter().enumerate() {
+        let first = root(&mut of, i);
+        if let Some(there) = places.get(&first) {
+            let all = &mut out[*there];
+            for k in 0..2 {
+                all.low[k] = all.low[k].min(own.low[k]);
+                all.high[k] = all.high[k].max(own.high[k]);
+            }
+        } else {
+            places.insert(first, out.len());
+            out.push(own);
+        }
+    }
+    out.sort_by(|a, b| a.z.total_cmp(&b.z));
+    out
+}
+
+/// Finds the flights of a building and measures them.
+pub fn stairs(mass: &Mass) -> Stairs {
+    let found = levels(mass);
+    let levels = &found;
+    // Those within a step above a height.
+    let between = |low: f32, high: f32| {
+        let from = levels.partition_point(|l| l.z < low);
+        let to = levels.partition_point(|l| l.z <= high);
+        from..to.max(from)
+    };
+    let mut of: Vec<usize> = (0..levels.len()).collect();
+    for (i, tread) in levels.iter().enumerate().filter(|(_, l)| l.is_tread()) {
+        let next = between(tread.z + STEP[0], tread.z + STEP[1])
+            .find(|k| levels[*k].is_tread() && tread.leads_to(&levels[*k]));
+        if let Some(next) = next {
+            let (a, b) = (root(&mut of, i), root(&mut of, next));
+            of[a.max(b)] = a.min(b);
+        }
+    }
+    let mut flights: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for i in 0..levels.len() {
+        flights.entry(root(&mut of, i)).or_default().push(i);
+    }
+    let mut out = Stairs {
+        even: 1.0,
+        ..Stairs::default()
+    };
+    for flight in flights.values() {
+        let mut heights: Vec<f32> = flight.iter().map(|i| levels[*i].z).collect();
+        heights.dedup_by(|b, a| *b - *a < SAME);
+        if heights.len() < LEAST {
+            continue;
+        }
+        let steps = || heights.windows(2).map(|w| w[1] - w[0]);
+        let least = steps().fold(f32::INFINITY, f32::min);
+        let most = steps().fold(0.0, f32::max);
+        let (foot, head) = (heights[0], heights[heights.len() - 1]);
+        let meets = |tread: usize, low: f32, high: f32| {
+            between(low, high)
+                .filter(|k| !flight.contains(k))
+                .any(|k| levels[k].touches(&levels[tread]))
+        };
+        let at = |z: f32| {
+            flight
+                .iter()
+                .filter(move |i| (levels[**i].z - z).abs() < SAME)
+        };
+        let is_led_to = foot <= STEP[1] + SAME
+            || at(foot).any(|i| meets(*i, foot - STEP[1] - SAME, foot + SAME));
+        let leads_on = at(head).any(|i| meets(*i, head - SAME, head + STEP[1] + SAME));
+        out.flights += 1;
+        out.broken += usize::from(!is_led_to || !leads_on);
+        // One step more up to the lowest tread, and one to what it leads to.
+        let ends = if leads_on { 2.0 } else { 1.0 };
+        out.rise = out.rise.max(head - foot + ends * most);
+        out.even = out.even.min(least / most);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::flight;
+
+    #[test]
+    fn a_flight_is_found_with_its_rise_and_its_rhythm() {
+        let found = stairs(&flight(&[0.2; 8], true));
+        assert_eq!((found.flights, found.broken), (1, 0));
+        assert!((found.rise - 1.6).abs() < 1e-3, "{found:?}");
+        assert!(found.even > 0.99);
+    }
+
+    #[test]
+    fn a_step_twice_as_high_is_out_of_step() {
+        let found = stairs(&flight(&[0.2, 0.2, 0.2, 0.4, 0.2, 0.2], true));
+        assert_eq!(found.flights, 1);
+        assert!((found.even - 0.5).abs() < 0.02, "{found:?}");
+    }
+
+    #[test]
+    fn a_flight_that_ends_in_the_air_is_broken() {
+        let found = stairs(&flight(&[0.2; 8], false));
+        assert_eq!((found.flights, found.broken), (1, 1));
+        assert_eq!(stairs(&crate::fixtures::hall(3)).flights, 0);
+    }
+}

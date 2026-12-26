@@ -1193,6 +1193,8 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
     if sidebar_has_keys(app) || app.pairing.input.captured() || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
         return;
     }
+    // Tab walks the page's own zones, not the kit's ring.
+    crate::ui::kit::keys::hold_tab();
     if io.key_ctrl() || io.key_super() || io.key_alt() {
         return;
     }

@@ -1,11 +1,11 @@
 # The sky model with no guest
 
 Status: Built. Halo 3 skies' family parts are not drawn with no game.
-Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostSky`), `crates/engine/scene-extract/src/layout/sky_rows.rs` (`TagPose`, `SkyConstants`), `crates/engine/level-frame/src/lib.rs` (`SceneLayer`). Tests: `sky_rows::tests`, `level_frame::tests`, `crates/apps/studio/src/viewport/level.rs` (`tests`).
+Code: `crates/extensions/level-objects/src/host.rs` (`HostSky`), `crates/engine/scene-extract/src/layout/sky_rows.rs` (`TagPose`, `SkyConstants`), `crates/engine/level-frame/src/lib.rs` (`SceneLayer`). Tests: `sky_rows::tests`, `level_frame::tests`, `crates/apps/studio/src/viewport/level.rs` (`tests`).
 Switch: none.
 
 A host with no game (Studio's own drawing) draws the sky model with the walk's
-own code: `native_objects_glue::host::HostSky` loads the scenario's first
+own code: `level_objects::host::HostSky` loads the scenario's first
 `sky `'s render model through the walk's loader (`sky::load`), and plans it
 through the walk's planner (`sky::plan`) into the objects' late run
 (`ObjectsPass`, `ViewSlot::Late`). Only the rows change source: the guest's

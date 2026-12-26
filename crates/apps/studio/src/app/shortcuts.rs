@@ -1,4 +1,4 @@
-//! The one sholet pause: Vec<_> = rows.iter().filter(|r| r.chord == key("F6"))tcut table (docs/apps/studio/studio-redesign.md, "Interaction").
+//! The one shortcut table (docs/apps/studio/studio-redesign.md, "Interaction").
 //!
 //! Every key Studio answers is a row of [`TABLE`] (the mesh keymap's rows
 //! come from [`mesh_tool::KEYMAP`], its own list): the chord, the context
@@ -369,6 +369,12 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("A"), X::Scene, C::Take(T::Place), "Place"),
     shell(key("P"), X::Scene, C::Take(T::Path), "Path"),
     shell(key("V"), X::Scene, C::Take(T::Volume), "Volume"),
+    shell(key("T"), X::Scene, C::Take(T::Ground), "Ground: raise, dig, smooth and cut the land"),
+    shell(key("B"), X::Scene, C::Take(T::Paint), "Paint: rocks, plants, animals and what the ground is made of"),
+    panel(key("["), X::Scene, "A smaller brush"),
+    panel(key("]"), X::Scene, "A larger brush"),
+    panel(shift("["), X::Scene, "A weaker brush"),
+    panel(shift("]"), X::Scene, "A stronger brush"),
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
@@ -451,7 +457,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Backspace"), X::TagData, "Delete the element"),
     panel(alt("Up"), X::TagData, "Move the element up"),
     panel(alt("Down"), X::TagData, "Move the element down"),
-    panel(shift("/"), X::TagData, "Tag data shortcuts"),
+    panel(shift("/"), X::TagData, "Every key"),
     // The Browser.
     shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
     // A field being typed in (Dear ImGui's own).
@@ -873,7 +879,7 @@ mod tests {
     #[test]
     fn pause_has_its_key_and_no_other_row_shares_it() {
         let rows = all();
-        let pause: Vec<_> = rows.iter().filter(|r| r.chord == key("P")).collect();
+        let pause: Vec<_> = rows.iter().filter(|r| r.chord == key("F6")).collect();
         assert_eq!(pause.len(), 1, "{pause:?}");
         assert_eq!(pause[0].label, "Pause or resume the game");
         assert_eq!(pause[0].context, X::Global);

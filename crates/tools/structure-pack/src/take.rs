@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use building_kit::{Corner, Face, Part};
 use mesh_edit::math::{Vec3, cross, length, normalize, sub};
 
+use crate::hang::flat_sides;
 use crate::level::{EMPTY, Level, Light, grow, placement, points};
 use crate::matter::{Matter, Words, matter};
 use crate::recipe::{Recipe, Volume};
@@ -83,23 +84,33 @@ fn mix<const N: usize>(of: &Vec3, values: &[[f32; N]; 3]) -> [f32; N] {
 pub(crate) struct Volumes {
     shapes: Vec<(u16, Convex)>,
     rooms: BTreeSet<u32>,
+    /// Into the level's faces.
+    flats: BTreeSet<u32>,
     leave: bool,
 }
 
 impl Volumes {
-    pub fn new(volumes: &[Volume], leave: bool) -> Volumes {
+    pub fn new(level: &Level, volumes: &[Volume], leave: bool) -> Volumes {
         let mut out = Volumes {
             shapes: Vec::new(),
             rooms: BTreeSet::new(),
+            flats: BTreeSet::new(),
             leave,
         };
         for (i, v) in volumes.iter().enumerate() {
             match v {
                 Volume::Rooms { rooms } => out.rooms.extend(rooms),
+                Volume::Flats { flats } => out.flats.extend(flat_sides(level, flats)),
                 _ => out.shapes.extend(Convex::new(v).map(|c| (i as u16, c))),
             }
         }
         out
+    }
+
+    /// Whether a room's face comes whole: its room is named, or the flat side
+    /// it is of.
+    fn holds(&self, room: u32, face: u32) -> bool {
+        self.rooms.contains(&room) || self.flats.contains(&face)
     }
 
     /// Whether `p` is in one of the rooms.
@@ -155,6 +166,7 @@ struct Placed {
 /// Takes `recipe`'s structure out of `level`. The recipe is one of this
 /// level's: the caller has matched the name and the BSP.
 pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
+    let words = &words.of(recipe.kind);
     let matters: Vec<Matter> = level
         .structure
         .materials
@@ -175,8 +187,8 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
                 .any(|w| name.contains(w.as_str()))
         })
         .collect();
-    let cut = Volumes::new(&recipe.cut, false);
-    let leave = Volumes::new(&recipe.leave.volumes, true);
+    let cut = Volumes::new(level, &recipe.cut, false);
+    let leave = Volumes::new(level, &recipe.leave.volumes, true);
 
     let mut out = Taken {
         bounds: EMPTY,
@@ -203,8 +215,8 @@ pub fn take(level: &Level, recipe: &Recipe, words: &Words) -> Taken {
                 }
                 continue;
             }
-            Part::Room(room) if leave.rooms.contains(&room) => continue,
-            Part::Room(room) if cut.rooms.contains(&room) => vec![whole(points(face))],
+            Part::Room(room) if leave.holds(room, from as u32) => continue,
+            Part::Room(room) if cut.holds(room, from as u32) => vec![whole(points(face))],
             Part::Room(_) => cut.split(whole(points(face))).0,
         };
         let pieces: Vec<Vec<Node>> = pieces.into_iter().flat_map(|p| leave.split(p).1).collect();

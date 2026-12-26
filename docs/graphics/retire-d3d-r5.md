@@ -51,7 +51,7 @@ leaving the sky and every object undrawn.
 `0x0004c690` draws a part only when it is transparent (kind 4: it skips
 kinds 0, 1 and 5, and `0x0013d9f0` passes only 4 and 5), has a material,
 and its template has layer 15 (the mask bit at `0x0004c88a`). The load
-takes the same parts (`native_objects_glue::sky::sky_part`).
+takes the same parts (`level_objects::sky::sky_part`).
 
 Many skies are only blended layers: every Ascension sky shader is a
 transparent template (`sky_one_alpha_env`, `two_alpha_clouds`,
@@ -78,7 +78,7 @@ matrices so far (`m·w + sum`, the fourth weight `1 - sum`), then the
 section's node map over them. The guest reads that map from the loaded
 section (`+0x34`, its `+0x64`); the cut never runs `0x0003e380`, so that
 pointer stays null and the native draw passes the map of the section it
-read from the same raw block (`native_objects_glue::sky::Section`,
+read from the same raw block (`level_objects::sky::Section`,
 `tags::model::Section::node_map`). Every converted Halo 1 sky is such a
 section. A model with flag bit 2 (one matrix) is declined, `palette`; a
 group or record that does not read, `blend`; a node map that is empty or
@@ -121,7 +121,7 @@ its sky.
 | imported from Halo 3 | `halo3\...` | fog, then sky: the sky draws under its materials' own atmosphere ([objects.md](../games/h3/objects.md#the-skys-atmosphere)) |
 
 The loader marks a map's Halo 1 and Halo 3 sky models
-(`native_objects_glue::sky::unfogged_model_ids`); `late::draw` asks the
+(`level_objects::sky::unfogged_model_ids`); `late::draw` asks the
 host (`native_objects::sky_after_fog`, `Host::sky_draws_after_fog`) and
 draws such a sky after `native_fog_quad::draw_view`. The fog has already
 covered the clear behind it, and the dome's opaque picture replaces it.

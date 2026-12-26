@@ -200,6 +200,7 @@ impl Edits {
     /// thread.
     fn write(&mut self, app: &mut App, files: &Path) -> Result<(Receiver<Result<(), String>>, Job), String> {
         app.sync_modeling();
+        app.sync_play_tags();
         let Job { mut params, .. } = Job::of(app).ok_or("no level is open")?;
         let source = app.session.source().ok_or("no level is open")?.clone();
         let scenario = app.session.scenario().ok_or("the level has no scenario")?;

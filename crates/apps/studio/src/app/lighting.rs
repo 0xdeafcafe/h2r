@@ -26,7 +26,7 @@ use ::tags::registry::Kind as FieldKind;
 use ::tags::repo::TagKey;
 
 use super::light_inspect::{LightInfo, PICK_REACH};
-use super::new_light::Coming;
+use super::new_light::{Coming, InPlay};
 use super::{Action, App, TagAction, TagDoc, tag_api};
 
 /// The level's list of light placements.
@@ -293,6 +293,8 @@ pub struct Editor {
     /// The light tags the enabled packages add and the open map does not
     /// hold, by the id the open level places them by.
     pub(super) coming: BTreeMap<TagId, Coming>,
+    /// What the play copies hold of them.
+    pub(super) in_play: InPlay,
 }
 
 impl Editor {
@@ -845,6 +847,7 @@ fn coming_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrot
     if e.flicker == Some(true) {
         return Err(MAKE_FLICKER.into());
     }
+    app.lighting_tool.in_play.rev += 1;
     for (path, v) in look_sets(&|path| c.field(path), e)? {
         c.set(&path, &v)?;
         wrote.push(json!({"to": "tag", "path": path, "value": v}));

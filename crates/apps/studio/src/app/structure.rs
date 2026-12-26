@@ -1,14 +1,16 @@
 //! Mesh files in and out of a map's structure, as the window and the
 //! `structure.*` methods run them (docs/apps/studio/structure-import.md): a
-//! new map built over a mesh, a package's structure replaced, and a
-//! structure BSP written as a GLB. The builds are `start_new_map_mesh` and
-//! `start_restructure` (app/new_map.rs); the caller waits for one
+//! new map built over a mesh, a package's structure replaced, structures of
+//! the player's pack stood in it, and a structure BSP written as a GLB. The
+//! builds are `start_new_map_mesh`, `start_restructure` and
+//! `start_place_structures` (app/new_map.rs); the caller waits for one
 //! (`wait_new_map`, the API) or lets `poll_new_map` finish it (the window).
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use content::disc_mark::Way;
 use content_kit::stage::timing::{self, Timing};
+use starter_map::placed::{Change, Pack, Placements};
 use structure_import::Options;
 use structure_import::level::ExportOptions;
 
@@ -358,22 +360,9 @@ impl App {
         keep: bool,
         template: Option<&str>,
     ) -> Result<(), StructureError> {
-        let dir = self.structure_package_dir(name)?;
-        let report = read_report(&dir);
-        if report.is_null() {
-            return Err(Refused(format!(
-                "{}: no report.json; structure.import rebuilds a map made by map.new",
-                dir.display()
-            )));
-        }
-        let kind = starter_map::Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))
-            .map_err(|e| Refused(e.to_string()))?;
+        let (report, kind) = self.made_by_new_map(name, "structure.import rebuilds")?;
         if keep {
-            if self.opened_package() == Some(name) && self.session.is_dirty() {
-                return Err(Refused(format!(
-                    "{name} has unsaved edits; save it first: the structure is replaced in the saved package"
-                )));
-            }
+            self.saved_before(name, "the structure is replaced")?;
             let mesh = self.read_mesh(file, options)?;
             return self.start_restructure(name, kind, mesh).map_err(Refused);
         }
@@ -383,6 +372,79 @@ impl App {
             .unwrap_or("empty")
             .to_owned();
         self.start_mesh_map(&title, kind, mesh_template(&template)?, file, options, true)
+    }
+
+    /// The report and the kind of package `name`, which New map made.
+    /// `does` is what can only be done to such a map.
+    fn made_by_new_map(
+        &self,
+        name: &str,
+        does: &str,
+    ) -> Result<(serde_json::Value, starter_map::Kind), StructureError> {
+        let dir = self.structure_package_dir(name)?;
+        let report = read_report(&dir);
+        if report.is_null() {
+            return Err(Refused(format!(
+                "{}: no report.json; {does} a map made by map.new",
+                dir.display()
+            )));
+        }
+        let kind = starter_map::Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))
+            .map_err(|e| Refused(e.to_string()))?;
+        Ok((report, kind))
+    }
+
+    /// Refuses while package `name` is open with edits that are not saved:
+    /// `what` happens to the saved one.
+    fn saved_before(&self, name: &str, what: &str) -> Result<(), StructureError> {
+        if self.opened_package() == Some(name) && self.session.is_dirty() {
+            return Err(Refused(format!(
+                "{name} has unsaved edits; save it first: {what} in the saved package"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The player's pack of structures (docs/apps/studio/structure-pack.md).
+    pub fn structures_pack(&self) -> Result<Pack, StructureError> {
+        let data = self.data_root();
+        let there = Pack::is_there(&data);
+        Pack::open(&data).map_err(|e| match there {
+            true => Failed(e.to_string()),
+            false => NoDocument(e.to_string()),
+        })
+    }
+
+    /// The structures of the pack that stand in package `name`.
+    pub fn structures_placed(&self, name: &str) -> Result<Placements, StructureError> {
+        let dir = self.structure_package_dir(name)?;
+        starter_map::load_placed(&dir, name).map_err(|e| Failed(e.to_string()))
+    }
+
+    /// Start building package `name` with `change` made to the structures
+    /// that stand in it (`structure.place`), and give the number of each one
+    /// added. A structure is in a map only once this has built and saved it,
+    /// marked as built from the player's disc: there is no moment when it
+    /// stands in an unsaved, unmarked one.
+    pub fn place_structures(
+        &mut self,
+        name: &str,
+        change: &Change,
+    ) -> Result<Vec<u32>, StructureError> {
+        let (_, kind) = self.made_by_new_map(name, "structure.place builds")?;
+        self.saved_before(name, "structures are placed")?;
+        let mut placed = self.structures_placed(name)?;
+        // The last one can be taken away with no pack there.
+        let index = match self.structures_pack() {
+            Ok(pack) => pack.index,
+            Err(NoDocument(_)) if change.add.is_empty() && !change.renew => Default::default(),
+            Err(why) => return Err(why),
+        };
+        let ids = placed.change(&index, change).map_err(Invalid)?;
+        starter_map::placed::in_the_pack(&self.data_root(), &placed)
+            .map_err(|e| Refused(e.to_string()))?;
+        self.start_place_structures(name, kind, placed).map_err(Refused)?;
+        Ok(ids)
     }
 
     fn start_mesh_map(
@@ -395,7 +457,7 @@ impl App {
         replace: bool,
     ) -> Result<(), StructureError> {
         let mesh = self.read_mesh(file, options)?;
-        self.start_new_map_mesh(title, kind, replace, template, Some(mesh))
+        self.start_new_map_mesh(title, kind, replace, template, Some(mesh), false)
             .map_err(Refused)
     }
 

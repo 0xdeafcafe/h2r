@@ -58,7 +58,7 @@ pub const TAG_PAGE: &[Key] = &[
     k("duplicate", "Duplicate", "\u{2318}D"),
     k("revert", "Reset to saved", "\u{2318}\u{232b}"),
     k("revert_disc", "Reset to disc", "\u{2325}\u{2318}\u{232b}"),
-    k("help", "Tag data shortcuts", "?"),
+    k("help", "Every key", "?"),
     k("add", "Add an element", "+"),
     k("remove", "Delete the element", "\u{232b}"),
     k("move_up", "Move the element up", "\u{2325}\u{2191}"),
@@ -173,28 +173,6 @@ pub(crate) fn pressed(ui: &dear_imgui_rs::Ui) -> Option<&'static str> {
             && crate::ui::interact::key_of(c.key).is_some_and(|k| ui.is_key_pressed_with_repeat(k, repeat)))
             .then_some(*id)
     })
-}
-
-pub(in crate::ui) fn sheet(ui: &dear_imgui_rs::Ui, open: &mut bool) {
-    use crate::{theme, ui::controls};
-    controls::dialog(ui, "Tag data shortcuts###tag-shortcuts", open, [740.0, 400.0], [980.0, 620.0], || {
-        let width = ui.content_region_avail()[0] / 3.0;
-        let start = ui.cursor_pos();
-        let pitch = theme::row_h();
-        let rows = TAG_PAGE.len().div_ceil(3);
-        for (i, key) in TAG_PAGE.iter().enumerate() {
-            let x = start[0] + (i / rows) as f32 * width;
-            ui.set_cursor_pos([x, start[1] + (i % rows) as f32 * pitch]);
-            ui.text_colored(theme::ACCENT_BRIGHT, platform(key.keys));
-            ui.same_line_with_pos(x + 78.0);
-            let shown = controls::fit_text(ui, key.words, width - 84.0);
-            ui.text(&shown);
-            if shown != key.words {
-                ui.set_item_tooltip(key.words);
-            }
-        }
-        false
-    });
 }
 
 #[cfg(test)]

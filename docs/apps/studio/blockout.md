@@ -49,9 +49,9 @@ and has no part in this.
 
 ## The block-out tools
 
-Turn on **Block-out** in the viewport toolbar. Select a brush in the
-viewport to open its inspector. **Find placements** lists brushes under
-**Block-out**, with a search that matches brush names and groups.
+Turn on **Block-out** under **More** in the World's **More tools** pane. Select a brush in the
+viewport to have its settings in that pane. The [Level pane](frame.md#the-level-pane)
+lists brushes under **Block-out**, with a search that matches their names.
 See [One World](frame.md#one-world) for the viewport controls.
 
 The construction grid is drawn on the floor plane and hidden by geometry

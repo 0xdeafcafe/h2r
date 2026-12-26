@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use editor_core::MapSource;
 use map::{Map, TagId};
 use scenario_core::collision_view::{
-    collision_shaders, instance_surfaces, structure_collision, surfaces_of,
+    CollisionSurface, collision_shaders, instance_surfaces, structure_collision, surfaces_of,
 };
 use scenario_core::geometry::{Marker, markers, scenario_bsps};
 use scenario_core::scenario::{Scenario, Value};
@@ -137,12 +137,30 @@ fn collision<R: Read + Seek>(
                     .get(usize::from(s.material))
                     .is_some_and(Option::is_some)
                     .then_some(s.material),
-                ring: s.ring,
                 flags: s.flags,
                 placement: s.instance.map(|i| i as u32),
+                ring: wound(s),
             })
             .collect(),
     })
+}
+
+/// A surface's corners, counter-clockwise from the side it stops.
+fn wound(s: CollisionSurface) -> Vec<[f32; 3]> {
+    let normal = s.normal();
+    let mut ring = s.ring;
+    let around = ring.iter().zip(ring.iter().cycle().skip(1));
+    let area = around.fold([0.0; 3], |n, (a, b)| {
+        [
+            n[0] + a[1] * b[2] - a[2] * b[1],
+            n[1] + a[2] * b[0] - a[0] * b[2],
+            n[2] + a[0] * b[1] - a[1] * b[0],
+        ]
+    });
+    if (0..3).map(|k| area[k] * normal[k]).sum::<f32>() < 0.0 {
+        ring.reverse();
+    }
+    ring
 }
 
 /// A placement as something a structure may bring, unless a game is played

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::sync::atomic::{AtomicU8, Ordering};
 
+use level_objects::{GpuAssets, PENDING, RESIDENT};
 use map::{FourCC, TagId};
 use tags::geometry::TagView;
 use tags::object::{Metadata, OBJECT_TYPES};
@@ -32,34 +33,7 @@ pub(super) fn manifest(
     Ok(ids)
 }
 
-/// Every implementation named by a material needs its uploaded geometry
-/// and program. Record indices outside the native mask cannot be covered.
-pub(super) fn implementation_mask(indices: impl IntoIterator<Item = usize>) -> Option<u8> {
-    let mut mask = 0u8;
-    for index in indices {
-        if index >= u8::BITS as usize { return None; }
-        mask |= 1 << index;
-    }
-    (mask != 0).then_some(mask)
-}
-
-const PENDING: u8 = 0;
-const RESIDENT: u8 = 1;
-const FAILED: u8 = 2;
 const UNKNOWN: u8 = 3;
-
-/// One immutable set of model-local GPU buffers and material bindings.
-/// The loader publishes it once, after validating the uploaded programs.
-#[derive(Default)]
-pub(super) struct GpuAssets(AtomicU8);
-
-impl GpuAssets {
-    pub fn uploaded(&self) -> bool { self.0.load(Ordering::Acquire) == RESIDENT }
-
-    pub fn finish(&self, ok: bool) {
-        self.0.store(if ok { RESIDENT } else { FAILED }, Ordering::Release);
-    }
-}
 
 #[derive(Clone)]
 pub(super) enum Definition {
@@ -88,7 +62,7 @@ impl Counts {
                 Definition::Pending => out.pending += 1,
                 Definition::NoModel => out.no_model += 1,
                 Definition::Failed => out.failed += 1,
-                Definition::Model { gpu, all_parts } => match gpu.0.load(Ordering::Acquire) {
+                Definition::Model { gpu, all_parts } => match gpu.state() {
                     PENDING => out.pending += 1,
                     RESIDENT if *all_parts => out.resident += 1,
                     RESIDENT => out.partial += 1,
@@ -167,6 +141,7 @@ pub(super) fn activate(generation: u64, palette: &Arc<Palette>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use level_objects::implementation_mask;
 
     #[test]
     fn unpublished_pending_partial_invalid_and_resident_are_distinct() {

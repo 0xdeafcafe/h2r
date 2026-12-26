@@ -356,6 +356,7 @@ pub(crate) mod tests {
             style: Style::Forerunner,
             ground: Vec::new(),
             built: Vec::new(),
+            rock: Vec::new(),
         };
         vec![row("one"), row("two")]
     }

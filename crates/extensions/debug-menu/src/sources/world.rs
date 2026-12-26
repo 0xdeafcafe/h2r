@@ -4,7 +4,7 @@
 //!
 //! Time of day and Day cycle set the live sun's clock (`render.sun`'s
 //! `time` and `speed`): a private render override, so a co-op session keeps
-//! them. The clock moves the sun of Dynamic lighting and the 3D sky.
+//! them. The clock moves the sun of Evolve lighting and the 3D sky.
 //!
 //! Switch BSP lists the scenario's structure BSPs (`sim.bsps`) and
 //! switches to the pick as HaloScript's `switch_bsp` does
@@ -168,7 +168,7 @@ fn time_rows(a: &[Answer], menu: Option<&str>) -> Vec<Row> {
         times.insert(at, (json!(t), clock(t)));
     }
     let time = Row::choice("Time of day", now.map_or(json!(null), |t| json!(t)), times, Setter::new(RENDER_SUN, json!({}), "time"))
-        .about("moves the sun of Dynamic lighting and the 3D sky; the map's own puts the level's sun back");
+        .about("moves the sun of Evolve lighting and the 3D sky; the map's own puts the level's sun back");
     let speed = named(v["live"]["speed"].as_f64().unwrap_or(0.0), &CYCLES.map(|(s, _)| s));
     let mut cycles: Vec<_> = CYCLES.iter().map(|(s, name)| (json!(s), (*name).to_owned())).collect();
     if !CYCLES.iter().any(|(s, _)| *s == speed) {

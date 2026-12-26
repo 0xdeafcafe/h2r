@@ -743,7 +743,7 @@ mod tests {
     fn the_settings_line_is_the_games_and_wraps_at_the_top_edge() {
         let wm = Watermark::new().with_build(BUILD);
         assert!(wm.panels(None, None, "metal").settings.is_empty());
-        let line = "Gfx Custom \u{b7} Light Dynamic \u{b7} LM Rebaked (stale) \u{b7} Shadows High \u{b7} AO Off";
+        let line = "Gfx Custom \u{b7} Light Evolve \u{b7} LM Rebaked (stale) \u{b7} Shadows High \u{b7} AO Off";
         *wm.settings_handle().lock().unwrap() = line.into();
         assert_eq!(wm.panels(None, None, "metal").settings, vec![line]);
         let area = Viewport { x: 0, y: 0, width: 4000, height: 1600 };
@@ -785,7 +785,7 @@ mod tests {
     #[test]
     fn the_settings_rows_sit_below_the_banner_at_any_width() {
         use crate::overlay::{Notice, NoticeKind, notice_bottom, notice_rect};
-        let line = "Gfx Custom \u{b7} Light Dynamic \u{b7} LM Rebaked (stale) \u{b7} Shadows High \u{b7} AO Off \u{b7} FOV 90 \u{b7} LOD Highest";
+        let line = "Gfx Custom \u{b7} Light Evolve \u{b7} LM Rebaked (stale) \u{b7} Shadows High \u{b7} AO Off \u{b7} FOV 90 \u{b7} LOD Highest";
         let fps = Notice {
             kind: NoticeKind::Info,
             text: "30.0 fps p50 35 p99 55 max 90 ms | cpu 20 dec 3 enc 8 sub 2 gpu 6 pace 0 rt 0".into(),

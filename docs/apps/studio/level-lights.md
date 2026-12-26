@@ -1,7 +1,7 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
-Status: Partly built. Built: what reaches a spot (`lighting.at`), new lights (`light.new`). Design: lit and not lit, partial bakes.
-Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`). Tests: beside each.
+Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), partial bakes. Partial bakes are not yet run on a real level.
+Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
 Switch: none.
 
 The core under the [Lighting tool](lighting-editor.md): it says which lights
@@ -92,9 +92,18 @@ tag to come (`Scenario::expect_tag`):
 | a look edit | changes the source, when a drag ends. It is not an undo step |
 | Save | writes the row in the level as any other |
 | Undo of the new light | takes the row away. The tag stays in the package |
-| Studio's play copy | is made without it, and the log says so |
+| Studio's play copy | has it: the tag is built into the copy, as the tool holds it |
+| an edit of it while the game runs | waits for a reload, in the pending edits. The game reads a placed light's tag as the level loads |
 | a game that loads the level from the package | has it |
 | Export map | is refused, naming the tag |
+
+A play copy builds only the tags its placed lights need: each light tag, and
+what it names that a package adds and the map lacks (its beam). They come
+from the package's sources through the package build's own code
+(`workspace::new_tags`), and the writer of the copy adds them to the map
+(`MapEditor::add_tag`, [map-format.md](../../formats/map/map-format.md),
+"Adding a tag"). A light that names a tag nobody has is left out of the copy
+with its row, and a notice says which and why.
 
 Lengths are metres, angles degrees and flicker hertz. A world unit is 3.048 m.
 
@@ -132,21 +141,70 @@ round one when the map holds it, and otherwise has none, with a note.
 
 ### Lit and not lit
 
-One setting says whether 3D views show light. The lighting is **Retail** or
-**Evolve**.
+One setting says whether Studio's 3D views show light (`App::lit`). The light
+button, `Z` and `view.lighting {lit}` turn all of them at once. Studio starts
+lit.
+
+| View | Not lit |
+|---|---|
+| World, in and out of Play, `view.snapshot` | the renderer's `flat`: base colours, no lightmap, no sun |
+| Pose stage, `pose.render` | the Flat rig; the level's light under the spot is left off |
+| Animation stage, `anim.pose`, the face | base colours alone |
+| Model tab, Textured | base colours alone |
+| Model editor, Textured | the textures without the headlight |
+| Shader tab, a tag's model preview | base colours alone |
+
+These stay as they are:
+
+- Shaded, Solid and Wireframe in the Model tab and editor. Their shading is
+  the shape, not a light.
+- `model.render`, `model.grip_draft` and `shader.preview`, whose pictures are
+  compared with one another. `model.render` takes its own `lit`.
+- Thumbnails, a sky's dome and a menu's scene in the UI screens, which show
+  the menu as the game draws it.
+- The level behind a character in the Pose stage's Level background.
+
+It is the World's look underneath: not lit is Flat. Lightmap only, Texel
+density and Collision are debug looks of the World, and every other view stays
+lit under them.
+
+The lighting itself is **Retail** or **Evolve**, in Studio and in the game's
+Graphics page. Nothing else is offered. Evolve is stored as `dynamic`
+([graphics options](../../engine/native-render/post/graphics-options.md)).
 
 ### Partial bakes
 
-A changed light marks what it reached and what it reaches as out of date.
-Those clusters' pages are baked again and carried into the BSP's bundle.
+A light placed, moved, changed or removed marks the lightmap pages it fell on
+and falls on. The World's **Bake** bakes those pages alone and carries the
+others over from the bundle before, then the paired game reloads:
+
+```text
+light at A ──> pages under A ─┐
+light at B ──> pages under B ─┴─> bake --pages ──> this BSP's bundle: those pages new, the rest carried
+```
+
+The rest is marked out of date: the edit's bounce is not on it until the BSP
+bakes whole. The foot line reads "Lighting up to date where you edited · the
+rest is out of date", and `lighting.bake.status` answers `phase` `rest` and
+how many pages each BSP has left. A light drawn live only marks nothing.
+How it is told, kept and mended:
+[light-bake-background.md](light-bake-background.md#what-the-baker-can-and-cannot-do).
+
+A page is the smallest thing baked, so a level whose surfaces share few pages
+gains little.
 
 ## Limits
 
-- No game has drawn a light made this way. That a placed light draws its
+- No game has drawn a light made this way, and none has loaded a play copy
+  with a tag added (Test: the copy reads back, offline). That a placed light draws its
   beam is S: the game's own beams are on lights of objects.
 - An orthogonal light has one retail example and a pyramid none, so how the
   game draws a placed pyramid is not known.
-- Baked lights are in the lightmaps only once the level is baked again.
+- Baked lights are in the lightmaps only once their pages are baked again.
+- No level has been baked this way yet (Test: invented pages and a fake bake),
+  so the time it takes is not measured. The bake still reads the BSP and its
+  caches first; with no cache written it bakes the BSP whole and says so.
+- A light in more than one BSP bakes them whole.
 
 ## Related
 

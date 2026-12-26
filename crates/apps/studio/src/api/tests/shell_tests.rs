@@ -365,7 +365,7 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     assert_eq!((got["size"].clone(), got["scale"].clone()), (json!([1024.0, 700.0]), json!(2.0)));
     assert_eq!(got["scope"], "level");
     let windows = got["windows"].as_array().unwrap();
-    assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###viewport"))), "{got}");
+    assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###screen-world"))), "{got}");
     assert!(got["findings"].is_array());
     // The panels and widgets come with their rectangles, and the body the
     // frame drew is the one shell.tabs reports.

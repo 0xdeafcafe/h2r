@@ -19,15 +19,24 @@
 //! Only a custom map is kept (`light_bake::gate`): with any other map open
 //! nothing is scanned, nothing is dirty, the chip never asks and nothing
 //! starts; the status reads `not_custom` with the reason.
+//!
+//! A light's edit bakes the pages the light falls on ([`reach`]) and leaves
+//! the rest of its BSP marked ([`Auto::rest`]): the light that bounces off
+//! those pages is not on the others until the BSP bakes whole.
 use std::collections::BTreeMap;
 
-use level_light::bake_dirty::{self, Areas, Cause, Edit, Inputs, NoAreas, Piece, Reach};
+use level_light::bake_dirty::{self, Cause, Edit, Inputs, NoAreas, Piece, Reach};
 use level_light::bake_sched::{Config, Mode, RunState, Runner, Scheduler};
 use level_light::rebake_job::{Line, parse_line};
 use serde_json::{Value, json};
 
 use super::App;
 use super::light_bake::{BakeAsk, Bsps, DEFAULT_TIER};
+use kept::{Kept, Names};
+use reach::{LightAreas, Surfaces};
+
+mod kept;
+mod reach;
 
 /// Milliseconds since the epoch: the scheduler's clock.
 pub fn now_ms() -> u64 {
@@ -38,6 +47,13 @@ pub fn now_ms() -> u64 {
 const WAITING_WORDS: &str = "Lighting out of date \u{b7} updates after you stop the game";
 /// The foot line, and the chip's words, after Stop with edits waiting.
 pub const ASK_WORDS: &str = "Lighting out of date";
+/// The foot line once a light's edit is baked where the light falls alone.
+pub const REST_WORDS: &str = "Lighting up to date where you edited \u{b7} the rest is out of date";
+const UP_TO_DATE_WORDS: &str = "Lighting up to date";
+/// How long after the last edit a level that bakes by itself
+/// ([`Auto::enabled`]) bakes the rest: an edit sooner is then pages again,
+/// not a whole BSP.
+const REST_IDLE_MS: u64 = 30_000;
 
 /// Where a BSP's bundle stands against the inputs now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +70,10 @@ pub enum Bundle {
 pub struct Scan {
     pub inputs: Inputs,
     pub bundles: BTreeMap<u16, Bundle>,
+    /// The bundle each BSP's state names.
+    pub names: Names,
+    /// How many pages of each current bundle hold an earlier state's light.
+    pub carried: BTreeMap<u16, usize>,
 }
 
 /// The background bake's state on the app.
@@ -90,6 +110,12 @@ pub struct Auto {
     /// Why the open map is not kept: it is not a custom map
     /// (`light_bake::gate`). Nothing is scanned or baked while set.
     pub refused: Option<String>,
+    /// The pages of each BSP out of date behind a partial bake: they hold
+    /// the light from before the edit. Read from the bundles, so it is
+    /// there after a reopen.
+    pub rest: BTreeMap<u16, usize>,
+    surfaces: Surfaces,
+    kept: Kept,
 }
 
 impl Default for Auto {
@@ -109,6 +135,9 @@ impl Default for Auto {
             dismissed: false,
             last_edit_ms: 0,
             refused: None,
+            rest: BTreeMap::new(),
+            surfaces: Surfaces::default(),
+            kept: Kept::default(),
         }
     }
 }
@@ -125,12 +154,14 @@ impl Auto {
     /// Takes a scan of `map` in at `now_ms`: a map not seen before starts
     /// the scheduler with each BSP's bundle state, one seen takes the diff
     /// since its last scan.
-    pub fn observe(&mut self, map: &str, scan: Scan, areas: &dyn Areas, now_ms: u64) {
+    pub fn observe(&mut self, map: &str, scan: Scan, now_ms: u64) {
         let bsps: Vec<u16> = scan.bundles.keys().copied().collect();
+        let current = |b: &u16| scan.bundles.get(b) == Some(&Bundle::Current);
+        let mut edits = Vec::new();
         let fresh = self.map.as_deref() != Some(map) || self.sched.is_none();
         if fresh {
             let mut sched = Scheduler::new(self.config, bsps.iter().copied());
-            let edits: Vec<Edit> = scan
+            edits = scan
                 .bundles
                 .iter()
                 .filter_map(|(b, state)| match state {
@@ -144,15 +175,39 @@ impl Auto {
             self.dismissed = false;
             self.sched = Some(sched);
             self.map = Some(map.to_owned());
+            self.rest.clear();
+            self.surfaces = Surfaces::default();
+            self.kept = Kept::default();
         } else if let (Some(sched), Some(last)) = (self.sched.as_mut(), self.last.as_ref()) {
-            sched.set_bsps(bsps);
-            let edits = bake_dirty::diff(Some(last), &scan.inputs, areas);
-            if !edits.is_empty() {
+            let areas = LightAreas { pages: &self.surfaces.pages, lights: [&last.lights, &scan.inputs.lights] };
+            edits = bake_dirty::diff(Some(last), &scan.inputs, &areas);
+            // A light that falls on no page leaves the lightmaps as they are.
+            edits.retain(|e| !matches!(&e.reach, Reach::Areas { areas, .. } if areas.is_empty()));
+            if edits.is_empty() {
+                // Nothing changed since the last scan, so a whole bundle of
+                // this state was baked since (Bake lightmaps, the queue):
+                // what was marked of its BSP is mended.
+                sched.set_bsps(bsps.iter().copied().filter(|b| !current(b) || scan.carried.contains_key(b)));
+            } else {
                 self.last_edit_ms = now_ms;
                 self.dismissed = false;
             }
+            sched.set_bsps(bsps.iter().copied());
             sched.edited(&edits, now_ms);
         }
+        let reached = |b: u16| {
+            edits.iter().any(|e| match &e.reach {
+                Reach::Map => true,
+                Reach::Bsp(at) | Reach::Areas { bsp: at, .. } => *at == b,
+            })
+        };
+        self.kept.scanned(scan.names, &scan.bundles, reached);
+        self.rest = (bsps.iter())
+            .filter_map(|b| {
+                let held = if current(b) { &scan.carried } else { &self.rest };
+                Some((*b, *held.get(b).filter(|_| current(b) || self.kept.holds(*b))?))
+            })
+            .collect();
         self.last = Some(scan.inputs);
     }
 
@@ -176,7 +231,35 @@ impl Auto {
     /// The foot line's words, if the level is being kept.
     pub fn words(&self, now_ms: u64) -> Option<String> {
         let s = self.sched.as_ref()?;
-        Some(s.status(now_ms, &NoAreas, None).words())
+        Some(self.clean().map_or_else(|| s.status(now_ms, &NoAreas, None).words(), |(_, words)| words.to_owned()))
+    }
+
+    /// The phase and words of a level with nothing left to bake that the
+    /// scheduler does not know: the rest behind a partial bake, or none
+    /// while this holds the scheduler.
+    fn clean(&self) -> Option<(&'static str, &'static str)> {
+        if self.sched.is_none() || self.dirty() {
+            return None;
+        }
+        match (self.rest.is_empty(), self.gate) {
+            (false, _) => Some(("rest", REST_WORDS)),
+            (true, true) => Some(("up_to_date", UP_TO_DATE_WORDS)),
+            (true, false) => None,
+        }
+    }
+
+    /// Marks the BSPs a partial bake left out of date to bake whole.
+    fn bake_rest(&mut self, now_ms: u64) {
+        let edits: Vec<Edit> = self.rest.keys().map(|b| Edit { cause: Cause::Stale, reach: Reach::Bsp(*b) }).collect();
+        if let Some(sched) = self.sched.as_mut() {
+            sched.edited(&edits, now_ms);
+            self.rest.clear();
+        }
+    }
+
+    /// Reads the bundles again on the next tick: a bake ended.
+    pub fn look_again(&mut self) {
+        self.seen = (u64::MAX, u64::MAX, u64::MAX);
     }
 }
 
@@ -268,7 +351,7 @@ impl App {
             lights,
             ..Inputs::default()
         };
-        let mut bundles = BTreeMap::new();
+        let (mut bundles, mut names, mut carried) = (BTreeMap::new(), Names::new(), BTreeMap::new());
         for (i, (bsp_tag, _)) in pairs.iter().enumerate() {
             let bsp = u16::try_from(i).map_err(|_| "BSP index past u16".to_owned())?;
             let checksum = tags::structure::StructureRender::read(&mut open, *bsp_tag)
@@ -283,7 +366,11 @@ impl App {
                 version: recipe::BAKE_VERSION,
             });
             let path = level_packs::lightmap_bundle::path_for(&data, &name, bsp, &hash);
-            let state = if path.is_file() {
+            let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path).ok();
+            let state = if let Some(held) = &held {
+                if !held.carried.is_empty() {
+                    carried.insert(bsp, held.carried.len());
+                }
                 Bundle::Current
             } else if path.parent().is_some_and(|d| d.is_dir() && std::fs::read_dir(d).is_ok_and(|mut r| r.next().is_some())) {
                 Bundle::Stale
@@ -291,8 +378,9 @@ impl App {
                 Bundle::Missing
             };
             bundles.insert(bsp, state);
+            names.insert(bsp, (path, hash));
         }
-        Ok(Scan { inputs, bundles })
+        Ok(Scan { inputs, bundles, names, carried })
     }
 
     /// Advances the background bake: scans when the session, the packages
@@ -315,6 +403,7 @@ impl App {
                 auto.seen = (u64::MAX, u64::MAX, u64::MAX);
                 auto.asked = false;
                 auto.gate = false;
+                auto.rest.clear();
                 auto.refused = Some(why);
             }
             return;
@@ -322,13 +411,21 @@ impl App {
         self.light_bake.auto.refused = None;
         let mut auto = std::mem::take(&mut self.light_bake.auto);
         let seen = (self.session.world_rev(), self.package_sets.rev(), self.light_bake.recipe_saves());
-        if (auto.map.as_deref() != Some(map.as_str()) || auto.seen != seen) && now_ms >= auto.next_scan_ms {
+        // An edit made while the pages are read waits for them: told by its
+        // pages, it is a small bake.
+        let fresh = auto.map.as_deref() != Some(map.as_str());
+        let reading = auto.surfaces.reading();
+        if (fresh || (auto.seen != seen && !reading)) && now_ms >= auto.next_scan_ms {
             auto.seen = seen;
             auto.next_scan_ms = now_ms + 1_000;
             match self.light_bake_scan(&map) {
                 Ok(scan) => {
                     auto.scan_error = None;
-                    auto.observe(&map, scan, &NoAreas, now_ms);
+                    let structures = scan.inputs.structures.clone();
+                    auto.observe(&map, scan, now_ms);
+                    if let Some(source) = self.session.source() {
+                        auto.surfaces.want(&map, &structures, source);
+                    }
                 }
                 Err(e) => auto.scan_error = Some(e),
             }
@@ -348,6 +445,16 @@ impl App {
         // Held while a game is played, and unless baking runs by itself or
         // was asked for (the chip's Bake): then the scheduler is let go.
         let want_hold = playing || !(auto.enabled || auto.asked);
+        if let Err((bsp, why)) = auto.kept.step(!self.light_bake_running()) {
+            auto.scan_error = Some(format!("BSP {bsp}'s bundle was not kept: {why}"));
+            if let Some(sched) = auto.sched.as_mut() {
+                sched.edited(&[Edit { cause: Cause::Stale, reach: Reach::Bsp(bsp) }], now_ms);
+            }
+        }
+        if auto.enabled && !playing && !auto.dirty() && !auto.rest.is_empty() && now_ms.saturating_sub(auto.last_edit_ms) >= REST_IDLE_MS {
+            auto.bake_rest(now_ms);
+        }
+        let moving = auto.kept.moving();
         if let Some(sched) = auto.sched.as_mut() {
             if want_hold && !sched.held() {
                 sched.hold();
@@ -356,7 +463,11 @@ impl App {
                 sched.resume();
                 auto.gate = false;
             }
-            sched.tick(now_ms, &mut JobRunner(self), &NoAreas, None);
+            let areas = LightAreas { pages: &auto.surfaces.pages, lights: [&[], &[]] };
+            // A bake reads the folder a bundle is being filed in.
+            if !moving {
+                sched.tick(now_ms, &mut JobRunner(self), &areas, None);
+            }
             // The asked-for bake is done (or failed): the next edits ask again.
             let st = sched.status(now_ms, &NoAreas, None);
             let failed = matches!(st.phase, level_light::bake_sched::Phase::Failed(_)) && !sched.held();
@@ -368,8 +479,16 @@ impl App {
     }
 
     /// The chip's **Bake**: the dirty work runs now, whatever the game was.
+    /// With none, the rest a partial bake left does.
     pub fn light_bake_ask_accept(&mut self) {
         let auto = &mut self.light_bake.auto;
+        if !auto.dirty() {
+            auto.bake_rest(now_ms());
+        }
+        // Asked for, a big level does not wait for a save.
+        if let Some(s) = auto.scheduler_mut() {
+            s.save();
+        }
         auto.asked = true;
         auto.dismissed = false;
     }
@@ -391,14 +510,20 @@ impl App {
         if let Some(why) = &auto.refused {
             return json!({
                 "phase": "not_custom", "words": null, "refused": why, "playing": auto.playing, "ask": false,
-                "enabled": auto.enabled, "map": self.light_bake_map(None), "scan_error": null, "page_seam": false,
+                "enabled": auto.enabled, "map": self.light_bake_map(None), "scan_error": null, "page_seam": false, "page_seam_why": why, "rest": [],
                 "debounce_ms": auto.config.debounce_ms, "large_seconds": auto.config.large_seconds,
             });
         }
+        let areas = LightAreas { pages: &auto.surfaces.pages, lights: [&[], &[]] };
         let mut v = match auto.scheduler() {
-            Some(s) => s.status(now_ms, &NoAreas, None).json(),
+            Some(s) => s.status(now_ms, &areas, None).json(),
             None => json!({"phase": "no_level", "words": null}),
         };
+        if let Some((phase, words)) = auto.clean() {
+            v["phase"] = json!(phase);
+            v["words"] = json!(words);
+            v["error"] = Value::Null;
+        }
         // Held: a game is played (waiting for Stop), or baking waits to be asked for.
         if auto.gate && auto.dirty() {
             let (phase, words) = if auto.playing {
@@ -419,7 +544,10 @@ impl App {
         v["map"] = json!(auto.map);
         v["scan_error"] = json!(auto.scan_error);
         v["refused"] = Value::Null;
-        v["page_seam"] = json!(false);
+        let told = auto.surfaces.told();
+        v["page_seam"] = json!(told.is_ok());
+        v["page_seam_why"] = json!(told.err());
+        v["rest"] = auto.rest.iter().map(|(b, n)| json!({"bsp": b, "pages": n})).collect();
         v["debounce_ms"] = json!(auto.config.debounce_ms);
         v["large_seconds"] = json!(auto.config.large_seconds);
         v

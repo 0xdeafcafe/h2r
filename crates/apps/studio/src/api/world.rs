@@ -54,7 +54,7 @@ const ENGINE: MethodDef = def(
 
 const LIGHTING: MethodDef = def(
     m::WORLD_LIGHTING,
-    "The lighting of ick's own game (docs/apps/studio/game-view.md, \"Lighting\"): `retail` or `dynamic`, the World's Lighting menu. With no `mode` it reads the session's choice. Each choice sends `settings.set graphics.lighting` to the paired game, live. The choice is kept for the session and applies to each game ick starts; with no game it waits for the next start. No package, tag or sim state changes",
+    "The lighting of ick's own game (docs/apps/studio/game-view.md, \"Lighting\"): `retail` or `dynamic` (labelled Evolve), the World's Lighting menu. With no `mode` it reads the session's choice. Each choice sends `settings.set graphics.lighting` to the paired game, live. The choice is kept for the session and applies to each game ick starts; with no game it waits for the next start. No package, tag or sim state changes",
     r#"{"mode?":"retail|dynamic"}"#,
     r#"{"mode":"retail|dynamic|null","paired":"boolean","modes":"[{name,label,about}]"}"#,
     r#"{"mode":"dynamic"}"#,
@@ -62,7 +62,7 @@ const LIGHTING: MethodDef = def(
 
 const SUN: MethodDef = def(
     m::WORLD_SUN,
-    "The live sun of ick's own game (docs/apps/studio/game-view.md, \"Sun\"), the Sun strip under the Lighting menu's Dynamic: `time` (a fraction of the day, 0.5 noon, sent to the game as clock hours: the sun goes where the map's world has it, the moon at night), `yaw` and `pitch` in degrees (pitch -90 to 90; either stops the time), `scale` (0 to 2), `sweep` (seconds one day takes, `true` for the chosen speed, `false` to stop; the time of day advances each frame) and `reset` (the tag's sun at scale 1, applied first). With no params it reads. The values go to the paired game as one `render.sun` a frame while the Lighting choice is Dynamic; they are kept for the session and sent again to each game ick starts. A private render override: no package, tag or sim state changes. `tag` is the sky's own sun once the game has said it",
+    "The live sun of ick's own game (docs/apps/studio/game-view.md, \"Sun\"), the Sun strip under the Lighting menu's Evolve: `time` (a fraction of the day, 0.5 noon, sent to the game as clock hours: the sun goes where the map's world has it, the moon at night), `yaw` and `pitch` in degrees (pitch -90 to 90; either stops the time), `scale` (0 to 2), `sweep` (seconds one day takes, `true` for the chosen speed, `false` to stop; the time of day advances each frame) and `reset` (the tag's sun at scale 1, applied first). With no params it reads. The values go to the paired game as one `render.sun` a frame while the Lighting choice is Evolve; they are kept for the session and sent again to each game ick starts. A private render override: no package, tag or sim state changes. `tag` is the sky's own sun once the game has said it",
     r#"{"time?":"number (0 to 1, 0.5 noon)","yaw?":"number","pitch?":"number","scale?":"number","sweep?":"number|boolean","reset?":"boolean"}"#,
     r#"{"shown":"boolean","paired":"boolean","tag":"{yaw,pitch}|null","time":"number","hours":"number","by_time":"boolean","yaw":"number","pitch":"number","scale":"number","sweeping":"boolean","seconds":"number"}"#,
     r#"{"pitch":35,"scale":1.2}"#,
@@ -476,7 +476,7 @@ fn save(
 fn lighting(app: &mut App, p: &P) -> Reply {
     if let Some(text) = p.opt_str("mode")? {
         let mode = Lighting::parse(text)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("mode is retail or dynamic, not {text:?}")))?;
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("mode is retail or dynamic (Evolve), not {text:?}")))?;
         app.pairing.engine.choose_lighting(mode);
     }
     let modes: Vec<Value> = Lighting::ALL

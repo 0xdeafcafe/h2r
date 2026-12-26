@@ -177,7 +177,7 @@ impl PendingEdit {
                 draft.item,
                 Item::Font(_)
                     | Item::Rules { .. }
-                    | Item::Tab(Doc::Skulls | Doc::Campaigns)
+                    | Item::Tab(Doc::Skulls | Doc::Campaigns | Doc::Material(_))
                     | Item::Pixels { .. }
                     | Item::Authored { .. }
                     | Item::UiScreen { .. }
@@ -480,6 +480,10 @@ impl App {
             let item = Item::Rules { path: self.rules.path.clone(), title: self.rules.title.clone() };
             out.push(row(format!("Rules script · {}", self.rules.title), Some(self.doc_key(Doc::Rules)), item));
         }
+        for g in self.shader_graphs.all().iter().filter(|g| g.is_changed()) {
+            let doc = Doc::Material(g.id);
+            out.push(row(format!("Material · {}", g.title()), Some(self.doc_key(doc)), Item::Tab(doc)));
+        }
         if self.doc_dirty(Doc::Forge) {
             out.push(row("Forge variant".into(), Some(self.doc_key(Doc::Forge)), Item::Tab(Doc::Forge)));
         }
@@ -759,7 +763,7 @@ impl App {
         match &draft.item {
             Item::Font(_) => self.save_font_draft(),
             Item::Rules { .. } => self.game_type_save(Lens::Rules).map(|_| ()),
-            Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns)) => self.save_doc_edits(*doc),
+            Item::Tab(doc @ (Doc::Skulls | Doc::Campaigns | Doc::Material(_))) => self.save_doc_edits(*doc),
             Item::Pixels { tag } => self.pixels_save_draft(tag),
             Item::Shader { .. } => Err(SHADER_SAVE.into()),
             Item::Cinematic { .. } => Err(CINEMATIC_SAVE.into()),

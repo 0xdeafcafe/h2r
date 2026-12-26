@@ -41,57 +41,59 @@ enum Edit {
 
 /// The bench of `rest` (a package) in `r`.
 pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str, fonts: &Fonts, dialogs: bool) {
-    let window = pinned(ui.window("Plan###bench-plan"), r, WindowFlags::empty());
-    window.build(|| {
-        if app.blockout.map() != Some(rest) {
-            {
-                let _title = ui.push_font(fonts.title);
-                ui.text_wrapped(rest);
-            }
-            ui.text_colored(theme::WARN, "Open this package's block-out to draw its plan");
-            return;
+    pinned(ui.window("Plan###bench-plan"), r, WindowFlags::empty()).build(|| draw(ui, app, rest, fonts, dialogs));
+}
+
+/// The content of [`window`], in the window being drawn.
+pub(super) fn draw(ui: &Ui, app: &mut App, rest: &str, fonts: &Fonts, dialogs: bool) {
+    if app.blockout.map() != Some(rest) {
+        {
+            let _title = ui.push_font(fonts.title);
+            ui.text_wrapped(rest);
         }
-        let bench = app.plan_bench(rest);
-        let Some(edit) = body(ui, &bench, fonts, dialogs) else { return };
-        let done = match edit {
-            Edit::Tool(kind) => {
-                app.plan_tool(kind);
-                Ok(())
-            }
-            Edit::NewTip(s, tip) => {
-                app.plan.tool.set_tip(s, &tip);
-                Ok(())
-            }
-            Edit::Pick(id) => {
-                app.plan.tool.picked = Some(id);
-                Ok(())
-            }
-            Edit::MarkTip(id, tip) => app.desk_mut().plan_gesture(&Op::Tip { id, tip }).map(|_| ()),
-            Edit::Remove(id) => app.desk_mut().plan_gesture(&Op::Remove { id }).map(|_| ()),
-            Edit::Import(path) => app.plan_import_sketch(&path),
-            Edit::ScaleStart => {
-                app.plan_scale_start();
-                Ok(())
-            }
-            Edit::ScaleLength(v) => {
-                if let Some(s) = app.plan.tool.scale.as_mut() {
-                    s.length = v;
-                }
-                Ok(())
-            }
-            Edit::ScaleApply => app.plan_scale_apply(),
-            Edit::ScaleCancel => {
-                app.plan.tool.scale = None;
-                Ok(())
-            }
-            Edit::Generate => app.plan_bench_generate().map(|_| ()),
-            Edit::Accept(id) => app.plan_accept(id).map_err(|e| e.message),
-            Edit::Discard(id) => app.plan_discard(id).map_err(|e| e.message),
-        };
-        if let Err(e) = done {
-            app.error(format!("plan: {e}"));
+        ui.text_colored(theme::WARN, "Open this package's block-out to draw its plan");
+        return;
+    }
+    let bench = app.plan_bench(rest);
+    let Some(edit) = body(ui, &bench, fonts, dialogs) else { return };
+    let done = match edit {
+        Edit::Tool(kind) => {
+            app.plan_tool(kind);
+            Ok(())
         }
-    });
+        Edit::NewTip(s, tip) => {
+            app.plan.tool.set_tip(s, &tip);
+            Ok(())
+        }
+        Edit::Pick(id) => {
+            app.plan.tool.picked = Some(id);
+            Ok(())
+        }
+        Edit::MarkTip(id, tip) => app.desk_mut().plan_gesture(&Op::Tip { id, tip }).map(|_| ()),
+        Edit::Remove(id) => app.desk_mut().plan_gesture(&Op::Remove { id }).map(|_| ()),
+        Edit::Import(path) => app.plan_import_sketch(&path),
+        Edit::ScaleStart => {
+            app.plan_scale_start();
+            Ok(())
+        }
+        Edit::ScaleLength(v) => {
+            if let Some(s) = app.plan.tool.scale.as_mut() {
+                s.length = v;
+            }
+            Ok(())
+        }
+        Edit::ScaleApply => app.plan_scale_apply(),
+        Edit::ScaleCancel => {
+            app.plan.tool.scale = None;
+            Ok(())
+        }
+        Edit::Generate => app.plan_bench_generate().map(|_| ()),
+        Edit::Accept(id) => app.plan_accept(id).map_err(|e| e.message),
+        Edit::Discard(id) => app.plan_discard(id).map_err(|e| e.message),
+    };
+    if let Err(e) = done {
+        app.error(format!("plan: {e}"));
+    }
 }
 
 fn wrapped(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {

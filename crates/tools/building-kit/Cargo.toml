@@ -1,6 +1,6 @@
 [package]
 name = "building-kit"
-description = "Studio's building tool, UI-free: a level's own geometry put together into modules with roles and measured joins, which modules close a join, and a floor plan filled with them (docs/apps/studio/building-tool.md)"
+description = "Studio's building tool, UI-free: a level's own geometry put together into modules with roles and measured joins, which modules close a join, and the floor plan a person draws (docs/apps/studio/building-tool.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

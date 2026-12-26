@@ -120,6 +120,7 @@ mod map_variants;
 mod maps;
 mod model;
 mod modes;
+mod new_tags;
 mod onto;
 pub mod h2pkg;
 pub mod patch_layers;
@@ -133,6 +134,7 @@ mod primitives;
 pub mod vr_grip;
 pub mod vr_tuning;
 pub mod sky_light;
+pub mod material;
 pub mod material_look;
 pub mod lightmap;
 pub mod water;
@@ -275,6 +277,7 @@ pub use maps::{
     held_in, prepare, restrict, without_taken,
     write as write_map_package,
 };
+pub use new_tags::new_tags;
 pub use onto::{
     BuiltMap, StreamedMap, build_map, build_map_laid_out, build_map_settled, build_map_streamed,
     scope_of, scope_of_bytes,

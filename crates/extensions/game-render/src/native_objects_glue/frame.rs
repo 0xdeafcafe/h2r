@@ -9,43 +9,16 @@ use frame_scene::{
     InstanceInput, ItemKey, LayerItem, LayerOwner, LayerPass, Lighting, ObjectPlanInputs, SceneBuilder, SectionFade,
     StreamBytes, StructureLitSection, StructureStream, StructureStreams,
 };
-use gfx::state::{
-    CompareFunc, CullMode, DepthBufferMode, FillMode, FrontFace, RenderStateType as R,
-};
 use native_render::layer_sort::SortKey;
 use native_render::object_program_gpu::ObjectLayerEntry;
 use render_bridge::native_scene_lists::DisplayPart;
 use render_bridge::object_ledger::{self, DrawNote, Instanced};
 
-/// The opaque pass opens with depth writes and clockwise culling. The
-/// mounted material supplies each part's overrides when planning the draw.
-pub(crate) fn opaque_states() -> EntryStates {
-    EntryStates::read(|state| {
-        Some(match state {
-            R::ZEnable => DepthBufferMode::W.xbox_value(),
-            R::ZFunc => CompareFunc::LessEqual.xbox_value(),
-            R::ZWriteEnable | R::SrcBlend => 1,
-            R::ColorWriteEnable => 0x0101_0101,
-            R::CullMode => CullMode::Cw.xbox_value(),
-            R::FrontFace => FrontFace::Cw.xbox_value(),
-            R::FillMode | R::BackFillMode => FillMode::Solid.xbox_value(),
-            R::AlphaFunc | R::StencilFunc => CompareFunc::Always.xbox_value(),
-            R::StencilFail | R::StencilZFail | R::StencilPass => 0x1e00,
-            R::StencilMask | R::StencilWriteMask => 0xff,
-            R::BlendOp => 0x8006,
-            _ => 0,
-        })
-    })
-}
-
-/// The sorted list's layer: a part with it takes an entry, drawn in slot 9.
-pub(crate) const SORTED_LAYER: u8 = 15;
-
 /// The layers besides 3 an object part draws in as items of an object
 /// stage under one_frame, in the order their stages are pushed: 1 before
 /// layer 3 (it fills the accumulation target layer 3 samples), then 5, 8,
 /// 20 and 7 as the structure's (`scene_step`), 2 after the lights and 17
-/// with the transparents (`native_layers_glue::object_layer_slot`), then
+/// with the transparents (`level_objects::layers::layer_slot`), then
 /// the sorted list's ([`SORTED_LAYERS`]).
 pub(crate) const ITEM_LAYERS: [u8; 11] = [1, 5, 8, 20, 7, 2, 17, SORTED_LAYER, 18, 19, 21];
 
@@ -134,16 +107,6 @@ fn sort_key(handle: u32, model: u32, part: &DisplayPart) -> Option<SortKey> {
         plane: None,
         position: key.centre,
     })
-}
-
-/// A refusal of the object stage's own: logged once per message, the
-/// item or part skipped (render gaps never panic).
-pub(super) fn log_render_gap(what: String) {
-    static LOGGED: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
-    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
-    if logged.get_or_insert_with(HashSet::new).insert(what.clone()) {
-        eprintln!("native-objects: not drawn (render gap): {what}");
-    }
 }
 
 /// A dirty pose's gap, logged once per object (warn).
@@ -1037,18 +1000,6 @@ pub(crate) fn sorted_draws(
     out
 }
 
-/// Notes an armed object's draws in `set` as dropped before the encode
-/// (`render.object`'s `gpu` stage, [`native_render::object_tap`]).
-pub(super) fn tap_held<'a>(set: impl IntoIterator<Item = &'a (u32, PlannedDraw)>, view: u8, why: &str) {
-    let Some(armed) = native_render::object_tap::armed() else { return };
-    let label = format!("objects:view{view}:held");
-    for (_, d) in set.into_iter().filter(|(_, d)| d.instance.0 == armed) {
-        let mut tap = d.tapped(&label, (0, 0), None);
-        tap.reason = Some(why.to_owned());
-        native_render::object_tap::note(tap);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1098,12 +1049,12 @@ mod tests {
         let inputs = ObjectPlanInputs { fades, ..Default::default() };
         let owner = InstanceKey(7);
         for layer in [1, 3] {
-            let rows = super::super::plan::stipple(&inputs, owner, 2, layer).expect("masks");
+            let rows = level_objects::plan::stipple(&inputs, owner, 2, layer).expect("masks");
             assert_eq!((rows[0], rows[31]), (0x0101_0000, 0x0101_001f));
             assert_eq!(inputs.fade(5, 1), Some(rows));
         }
         for layer in [5, 7, 8, 15, 17, 20] {
-            assert_eq!(super::super::plan::stipple(&inputs, owner, 2, layer), None, "layer {layer}");
+            assert_eq!(level_objects::plan::stipple(&inputs, owner, 2, layer), None, "layer {layer}");
         }
         assert_eq!(inputs.fade(7, 3), None, "a solid record");
         assert_eq!(inputs.fade(7, 9), None, "a section without a record");

@@ -1,4 +1,4 @@
-//! The Outliner's tree (docs/apps/studio/frame.md, "The Outliner"): one
+//! The Outliner's tree (docs/apps/studio/frame.md, "The Level pane"): one
 //! flat run of [`Line`]s, every one a `drawer::Row` of the drawer panels'
 //! kit, so groups, folds and placements share one height, one indent step,
 //! one hover and one selection.

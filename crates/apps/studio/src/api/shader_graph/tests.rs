@@ -174,7 +174,7 @@ fn a_graph_is_made_wired_and_undone() {
     );
     assert_eq!(
         (&g["name"], &g["changed"], &g["problem"]),
-        (&json!("Strip"), &json!(true), &Value::Null)
+        (&json!("Strip"), &json!(false), &Value::Null)
     );
     assert_eq!(g["nodes"].as_array().unwrap().len(), 1);
     let id = g["graph"].clone();
@@ -298,6 +298,11 @@ fn a_graph_is_saved_and_opened_again() {
     let graph = json!({"graph": g["graph"]});
     let e = refusal(&mut api, &mut app, m::SHADER_GRAPH_SAVE, graph.clone());
     assert!(e.message.contains("no file yet"), "{e}");
+    let rename = json!([{"op": "rename", "name": "Strip"}]);
+    let edit = json!({"graph": g["graph"], "edits": rename});
+    call(&mut api, &mut app, m::SHADER_GRAPH_EDIT, edit);
+    let g = call(&mut api, &mut app, m::SHADER_GRAPH_READ, graph.clone());
+    assert_eq!(g["changed"], true);
     let e = refusal(&mut api, &mut app, m::SHADER_GRAPH_CLOSE, graph.clone());
     assert_eq!(e.code, code::REFUSED);
 
@@ -425,4 +430,70 @@ fn a_kind_is_found_and_a_graph_compiles() {
     let alone = call(&mut api, &mut app, m::SHADER_GRAPH_COMPILE, edges);
     assert_ne!(alone["wgsl"], whole["wgsl"]);
     assert_eq!(alone["pictures"], json!([]));
+}
+
+#[test]
+fn a_graph_is_drawn_on_a_shape() {
+    let t = Temp::new("render");
+    let (mut app, mut api) = open_floor(&t);
+    let made = call(
+        &mut api,
+        &mut app,
+        m::SHADER_GRAPH_NEW,
+        json!({"template": "metal"}),
+    );
+    let g = made["graph"].clone();
+    let out = t.0.join("ball.png");
+    let ask = json!({"graph": g, "size": [64, 48], "out": out});
+    let r = call(&mut api, &mut app, m::SHADER_GRAPH_RENDER, ask);
+    assert_eq!(
+        (&r["shape"], &r["materials"]),
+        (&json!("sphere"), &json!([]))
+    );
+    // Without a device the answer says so.
+    if r["png"].is_null() {
+        assert!(
+            r["notes"][0].as_str().unwrap().contains("no renderer here"),
+            "{r}"
+        );
+    } else {
+        assert!(out.is_file());
+        assert_eq!((&r["width"], &r["height"]), (&json!(64), &json!(48)));
+        assert!(r["covered"].as_u64().unwrap() > 200, "{r}");
+    }
+
+    let e = refusal(
+        &mut api,
+        &mut app,
+        m::SHADER_GRAPH_RENDER,
+        json!({"graph": g, "material": 9}),
+    );
+    assert!(e.message.contains("no part of this shape"), "{e}");
+    let e = refusal(
+        &mut api,
+        &mut app,
+        m::SHADER_GRAPH_RENDER,
+        json!({"graph": 99}),
+    );
+    assert_eq!(e.code, code::REFUSED);
+}
+
+#[test]
+fn a_graph_is_made_from_a_shader_of_the_map() {
+    let t = Temp::new("made");
+    let (mut app, mut api) = open_floor(&t);
+    let new = |p: Value| (m::SHADER_GRAPH_NEW, p);
+    let (method, params) = new(json!({"tag": FLOOR}));
+    let r = call(&mut api, &mut app, method, params);
+    assert_eq!((&r["name"], &r["problem"]), (&json!("floor"), &Value::Null));
+    let left = r["left"].to_string();
+    assert!(
+        left.contains("One colour") && left.contains("layered"),
+        "{left}"
+    );
+    let (method, params) = new(json!({"tag": FLOOR, "template": "metal"}));
+    assert_eq!(
+        refusal(&mut api, &mut app, method, params).code,
+        code::INVALID_PARAMS
+    );
 }

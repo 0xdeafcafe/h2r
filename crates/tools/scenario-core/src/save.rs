@@ -8,9 +8,11 @@
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
 use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
+use crate::scenario::play_tags::PlayTags;
 use crate::scenario::{Changes, GeometryChanges, Scenario};
 use crate::{Error, Result};
 use map::Map;
+use map::build::Block;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -325,14 +327,17 @@ pub struct PreviewSnapshot {
     size: u32,
     changes: Changes,
     area_record: Option<Vec<u8>>,
+    /// Tags the copy adds to the map's ([`Scenario::set_play_tags`]).
+    tags: Option<PlayTags>,
 }
 
 impl PreviewSnapshot {
-    /// What a play copy holds: the scenario without its placements of tags
-    /// a package has yet to add ([`Scenario::playable`]).
+    /// What a play copy holds: the scenario with the tags a package has yet
+    /// to add built into the copy, and without its placements of those that
+    /// are not ([`Scenario::playable`]).
     pub fn new(scenario: &Scenario) -> Self {
         match scenario.playable() {
-            Ok(Some(playable)) => Self::whole(&playable),
+            Ok(Some(playable)) => Self::whole(&playable).with_tags(&playable),
             // One that cannot leave them out is refused when it is written.
             Ok(None) | Err(_) => Self::whole(scenario),
         }
@@ -348,7 +353,7 @@ impl PreviewSnapshot {
     /// scenario keeps its own.
     pub fn showing(scenario: &Scenario, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Self {
         match scenario.playable() {
-            Ok(Some(playable)) => Self::of(&playable, playable.changes_with(geometry, bitmap)),
+            Ok(Some(playable)) => Self::of(&playable, playable.changes_with(geometry, bitmap)).with_tags(&playable),
             Ok(None) | Err(_) => Self::of(scenario, scenario.changes_with(geometry, bitmap)),
         }
     }
@@ -360,7 +365,23 @@ impl PreviewSnapshot {
             size: scenario.size,
             changes,
             area_record: scenario.area_record(),
+            tags: None,
         }
+    }
+
+    fn with_tags(mut self, playable: &Scenario) -> Self {
+        self.tags = playable.play_tags().cloned();
+        self
+    }
+
+    /// The tags the copy adds, built on `source`.
+    fn build_tags(&self, source: &MapSource) -> Result<Vec<Block>> {
+        let Some(tags) = &self.tags else { return Ok(Vec::new()) };
+        let blocks = (tags.build)(source).map_err(|why| Error::Declined(format!("building the level's new tags: {why}")))?;
+        if blocks.len() != tags.tags.len() {
+            return Err(Error::Save("the level's new tags were not all built"));
+        }
+        Ok(blocks)
     }
 
     /// Write the copy to `out` as [`save_preview`] does: the bytes of a
@@ -377,12 +398,13 @@ pub fn write_patched<R: Read + Seek>(
     scenario: &Scenario,
     out: &mut (impl Write + Seek),
 ) -> Result<u64> {
-    write_snapshot(map, &PreviewSnapshot::whole(scenario), out)
+    write_snapshot(map, &PreviewSnapshot::whole(scenario), &[], out)
 }
 
 fn write_snapshot<R: Read + Seek>(
     map: &mut Map<R>,
     scenario: &PreviewSnapshot,
+    new_tags: &[Block],
     out: &mut (impl Write + Seek),
 ) -> Result<u64> {
     let current = map.scenario().ok_or(Error::Save("map has no scenario"))?;
@@ -417,6 +439,15 @@ fn write_snapshot<R: Read + Seek>(
             return Err(Error::Save(
                 "a new string ID did not get the index it was given",
             ));
+        }
+    }
+    // Then the new tags: the palettes already name them by the ids the
+    // map's next index slots give (`Scenario::playable`).
+    let named = scenario.tags.iter().flat_map(|t| &t.tags);
+    for (n, ((group, path), block)) in named.zip(new_tags).enumerate() {
+        let id = editor.add_tag(*group, path, block)?;
+        if id.index() != editor.source().index_slots() as usize + n {
+            return Err(Error::Save("a new tag did not get the slot it was given"));
         }
     }
     // A tag written whole to a new place leaves its old bytes dead: a
@@ -561,8 +592,9 @@ pub fn save_as(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u6
 
 /// [`save_as`] for a copy that can be written again from the document (a
 /// play or reload copy). Flush and rename the same bytes without waiting
-/// for durable storage. Never for a map the user keeps: placements of tags
-/// a package has yet to add are left out ([`Scenario::playable`]).
+/// for durable storage. Never for a map the user keeps: tags a package has
+/// yet to add are built into it, or their placements left out
+/// ([`Scenario::playable`]).
 pub fn save_preview(source: &MapSource, scenario: &Scenario, out: &Path) -> Result<u64> {
     PreviewSnapshot::new(scenario).write(source, out)
 }
@@ -587,6 +619,7 @@ fn write_file(
     {
         return Err(Error::Save("refusing to overwrite the source map"));
     }
+    let new_tags = scenario.build_tags(source)?;
     let mut map = source.open()?;
     // A sibling may be a link or another writer's work. Only clean up
     // a file we created. Most map data already arrives in 1 MiB chunks,
@@ -604,7 +637,7 @@ fn write_file(
     };
     let result = (|| {
         let mut w = BufWriter::new(file);
-        let n = write_snapshot(&mut map, scenario, &mut w)?;
+        let n = write_snapshot(&mut map, scenario, &new_tags, &mut w)?;
         let file = w.into_inner().map_err(|e| e.into_error())?;
         if sync {
             file.sync_all()?;

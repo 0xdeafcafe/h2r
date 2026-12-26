@@ -519,6 +519,7 @@ pub mod method {
     pub const SHADER_GRAPH_COPY: &str = "shader.graph.copy";
     pub const SHADER_GRAPH_KINDS: &str = "shader.graph.kinds";
     pub const SHADER_GRAPH_COMPILE: &str = "shader.graph.compile";
+    pub const SHADER_GRAPH_RENDER: &str = "shader.graph.render";
     pub const SHADER_GRAPH_SAVE: &str = "shader.graph.save";
     pub const SHADER_GRAPH_CLOSE: &str = "shader.graph.close";
 
@@ -905,6 +906,15 @@ pub mod method {
     pub const WATER_REMOVE: &str = "water.remove";
     pub const WATER_LOOKS: &str = "water.looks";
     pub const WATER_APPLY: &str = "water.apply";
+    // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
+    pub const TERRAIN_STATE: &str = "terrain.state";
+    pub const TERRAIN_AT: &str = "terrain.at";
+    pub const TERRAIN_NEW: &str = "terrain.new";
+    pub const TERRAIN_DO: &str = "terrain.do";
+    pub const TERRAIN_LOOK: &str = "terrain.look";
+    pub const TERRAIN_UNDO: &str = "terrain.undo";
+    pub const TERRAIN_STOP: &str = "terrain.stop";
+    pub const TERRAIN_TOOL: &str = "terrain.tool";
     // The Path tool (api/path.rs; docs/tools/path-array/studio-path-tool.md).
     pub const PATH_TOOL: &str = "path.tool";
     pub const PATH_LIST: &str = "path.list";
@@ -929,6 +939,10 @@ pub mod method {
     pub const STRUCTURE_IMPORT: &str = "structure.import";
     pub const STRUCTURE_GET: &str = "structure.get";
     pub const STRUCTURE_EXPORT: &str = "structure.export";
+    // Structures of the player's pack (docs/apps/studio/structure-pack.md, "In a level").
+    pub const STRUCTURE_PACK: &str = "structure.pack";
+    pub const STRUCTURE_PLACED: &str = "structure.placed";
+    pub const STRUCTURE_PLACE: &str = "structure.place";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";

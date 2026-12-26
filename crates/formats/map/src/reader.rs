@@ -4,6 +4,14 @@ use hostfs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
+/// Any stream a map reads from, on any thread.
+pub trait MapReader: Read + Seek + Send {}
+impl<R: Read + Seek + Send> MapReader for R {}
+
+/// A map over whichever stream its opener chose: a file, a region of a disc
+/// or the game's live overlay.
+pub type NativeMap = Map<Box<dyn MapReader>>;
+
 const HEADER_SIZE: u64 = 0x800;
 // Retail tables are much smaller. Bound attacker-controlled eager allocations.
 const MAX_TABLE_BYTES: u64 = 64 * 1024 * 1024;
@@ -304,6 +312,10 @@ impl<R: Read + Seek> Map<R> {
     pub fn tag_entry_offset(&self, id: TagId) -> Result<u64> {
         self.tag(id)?;
         Ok(self.tag_table_offset + id.index() as u64 * 16)
+    }
+    /// File offset of the tag index's entry table.
+    pub(crate) fn tag_table_offset(&self) -> u64 {
+        self.tag_table_offset
     }
     /// Ordinary metadata translation (secondary magic); BSPs have their own
     /// [`TagLocation::space`]. An empty tag index has no metadata anchor.

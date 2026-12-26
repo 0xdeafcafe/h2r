@@ -896,8 +896,10 @@ One game session per Studio instance, launched or connected locally or through a
   `view.compare_renderers.status` has how many pixels differ, by how much, and
   both pictures and their difference as PNGs
   ([level-view.md](../level-view.md#the-same-picture-checked)).
-- **Lighting.** `view.lighting {}` returns `{mode, modes,
-  debug_modes}`. `mode` is a view of the renderer, on whichever picture
+- **Lighting.** `view.lighting {}` returns `{lit, mode, modes,
+  debug_modes}`. `lit` turns light on or off in every 3D view of Studio
+  ([level-lights.md](../level-lights.md), "Lit and not lit"); `lit` and
+  `mode` together are `INVALID_PARAMS`. `mode` is a view of the renderer, on whichever picture
   the World shows: `game`, `flat` (the base colour, unlit), `lightmap`
   (the lightmap term alone) or `collision` (the collision BSP,
   flat-shaded, in place of the world). What the renderer cannot draw is

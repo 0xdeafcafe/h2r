@@ -1,5 +1,6 @@
 //! The core of Studio's building tool (docs/apps/studio/building-tool.md):
-//! buildings made only from the game's own geometry.
+//! a level's own geometry as pieces and modules, and the plan a person draws.
+//! `building-chunks` makes the buildings.
 //!
 //! - [`structure`]: a level as this crate is handed it. Nothing here reads
 //!   a file; the caller decodes the owner's disc.
@@ -13,9 +14,7 @@
 //! - [`edge`]: which pieces close one open edge, for a structure cut out of
 //!   a level.
 //! - [`plan`]: `building.yaml`, the rooms, doorways and stairs a person
-//!   draws, and the pieces placed.
-//! - [`make`]: a plan filled with modules. What nothing closes is a gap.
-//! - [`check`](mod): what is wrong with a building as it stands.
+//!   draws.
 //! - [`report`]: a library in numbers, to judge a cut by.
 //!
 //! No face is ever made up: a piece is faces of the level, moved.
@@ -25,19 +24,12 @@
 //! clock.
 #![forbid(unsafe_code)]
 
-mod cells;
-pub mod check;
-mod crowd;
 mod cut;
 pub mod edge;
 pub mod fit;
-mod form;
 pub mod geom;
 mod group;
-pub mod make;
 pub mod modules;
-mod need;
-pub mod open;
 pub mod pieces;
 pub mod plan;
 mod profile;
@@ -45,21 +37,17 @@ pub mod report;
 mod role;
 pub mod structure;
 pub mod style;
-mod walk;
 
 #[cfg(test)]
 mod fixtures;
 
-pub use check::{Finding, Limits, Trouble, check};
 pub use cut::{Joined, Settings, Tees};
 pub use fit::{Ask, Fit, Fits, Grade, Refusal, Target, fit, fits};
 pub use geom::Transform;
 pub use group::{Grouping, Solid};
-pub use make::{Building, Gap, Seam, generate, vary};
 pub use modules::{Across, Join, Kind, Module, ModuleId, Passage, Segment, Surface, Turn};
-pub use open::{Choice, Choices, Counts, choices, counts, gaps};
 pub use pieces::{Library, Light, Piece, PieceFace, PieceId, Skipped};
-pub use plan::{Placed, Plan};
+pub use plan::Plan;
 pub use profile::{Beyond, Door, OpenEdge};
 pub use report::{Report, Tries};
 pub use role::Role;

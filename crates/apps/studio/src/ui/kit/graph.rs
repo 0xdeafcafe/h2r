@@ -7,14 +7,14 @@
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{ChildFlags, FocusedFlags, Key, MouseButton, MouseCursor, TextureId, Ui, WindowFlags, sys};
+use dear_imgui_rs::{FocusedFlags, Key, MouseButton, MouseCursor, TextureId, Ui, sys};
 use shader_edit::canvas::{self, Rect};
 
 use super::field::TextField;
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens as t;
-use super::touch::{Touch, aside, fill, label, line, text, tight, touch, wash};
+use super::touch::{Touch, aside, fill, label, line, still, text, tight, touch, wash};
 use crate::theme::{self, Paint, motion};
 
 /// Between two dots of the sheet, and what a node's place snaps to.
@@ -336,9 +336,8 @@ impl Canvas<'_> {
             let rects: Vec<Rect> = self.nodes.iter().filter(|n| !some || view.picked.contains(&n.id)).map(rect).collect();
             view.look_at(&rects, size);
         }
-        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         tight(ui, || {
-            ui.child_window(format!("##{}-sheet", self.id)).size(size).child_flags(ChildFlags::NAV_FLATTENED).flags(flags).build(ui, || {
+            still(ui, &format!("##{}-sheet", self.id), size, || {
                 self.sheet(ui, size, view, &mut hits);
             });
         });
@@ -877,7 +876,7 @@ impl Canvas<'_> {
         let _plain = ui.push_font_with_size(None, theme::FONT_SIZE);
         let mut ended = false;
         ui.set_cursor_screen_pos(at);
-        ui.child_window(format!("##{}-naming", self.id)).size([width, t::size::FIELD]).build(ui, || {
+        still(ui, &format!("##{}-naming", self.id), [width, t::size::FIELD], || {
             if first {
                 ui.set_keyboard_focus_here();
             }
@@ -984,7 +983,7 @@ impl Canvas<'_> {
         let faint = if n.off { 0.45 } else { 1.0 };
         let ink = |c: [f32; 4]| theme::faded(c, faint);
         let title = [b[0], a[1] + canvas::TITLE * z];
-        fill(dl, [a[0] + 2.0, a[1] + 2.0], [b[0] + 2.0, b[1] + 2.0], [0.0, 0.0, 0.0, 0.25]);
+        fill(dl, [a[0] + 2.0, a[1] + 2.0], [b[0] + 2.0, b[1] + 2.0], t::SHADE);
         fill(dl, a, b, t::PANE);
         wash(dl, a, title, eased(ui, &on.body, t::BAND, t::BUTTON_HOVER));
         fill(dl, [a[0], title[1] - 1.0], title, t::LINE);

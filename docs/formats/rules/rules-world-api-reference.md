@@ -501,7 +501,7 @@ nothing, and a pace is held to 60. The game type's `time_of_day`,
 them does is in
 [match-time-of-day.md](../../extensions/game/match-time-of-day.md).
 
-The light on the level follows with **Lighting** set to **Dynamic**. Retail
+The light on the level follows with **Lighting** set to **Evolve**. Retail
 lighting keeps the light baked into the level, whatever the script says.
 
 ### HUD

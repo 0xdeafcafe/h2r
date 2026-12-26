@@ -8,6 +8,7 @@ use editor_core::UndoStack;
 use serde::{Deserialize, Serialize};
 
 use super::kinds::{Kind, Unwired, Value};
+use super::templates::Template;
 use super::{End, Graph, Group, Look, MAX_NODES, Node, NodeId, Wire, wrong_value};
 use crate::{Result, refuse};
 
@@ -30,6 +31,10 @@ pub struct Placed {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Op {
+    /// Starts over from a template, or from a surface alone. The name stays.
+    Start {
+        template: Option<Template>,
+    },
     Add {
         kind: Kind,
         at: [f32; 2],
@@ -124,6 +129,10 @@ impl Op {
             n => format!("{n} nodes"),
         };
         match self {
+            Self::Start { template: Some(t) } => {
+                format!("start from {}", t.label().to_lowercase())
+            }
+            Self::Start { template: None } => "start from nothing".to_owned(),
             Self::Add { kind, .. } => format!("add {}", kind.label().to_lowercase()),
             Self::Remove { nodes } => format!("remove {}", count(nodes.len())),
             Self::TakeOut { nodes } => format!("take out {}", count(nodes.len())),
@@ -322,6 +331,23 @@ impl Graph {
     /// graph is half changed: the document drops it.
     fn apply(&mut self, op: &Op) -> Result<Vec<NodeId>> {
         match op {
+            Op::Start { template } => {
+                let mut fresh = template.map_or_else(|| Graph::new(""), Template::graph);
+                // A removed node's number is not used again, so these start
+                // after the last one.
+                let first = self.next;
+                fresh.nodes.iter_mut().for_each(|n| n.id.0 += first);
+                for w in &mut fresh.wires {
+                    w.to.node.0 += first;
+                    w.from.node.0 += first;
+                }
+                for g in &mut fresh.groups {
+                    g.nodes.iter_mut().for_each(|n| n.0 += first);
+                }
+                fresh.next += first;
+                fresh.name = std::mem::take(&mut self.name);
+                *self = fresh;
+            }
             Op::Add { kind, at } => {
                 if *kind == Kind::Surface {
                     return refuse("a shader has one surface");

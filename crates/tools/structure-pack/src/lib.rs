@@ -11,6 +11,7 @@
 //! - [`rim`]: where a structure is open, and what was across each edge.
 //! - [`foot`]: the line where it met the ground.
 //! - [`close`]: its holes closed with the level's own pieces, or listed.
+//! - [`joint`]: the openings another piece can join it at.
 //! - [`snap`]: a cut moved to the level's own corners and doorways.
 //! - [`collide`]: what of the level's collision is the structure's.
 //! - [`along`]: the doors, lights, scenery and the like that come with it.
@@ -28,6 +29,8 @@ pub mod close;
 pub mod collide;
 pub mod find;
 pub mod foot;
+mod hang;
+pub mod joint;
 pub mod level;
 pub mod matter;
 mod near;
@@ -49,8 +52,9 @@ mod fixtures;
 pub use along::{Along, Field, Thing, ThingKind, along};
 pub use close::{Closed, Hole, Patch, PatchFace, Unclosed, Was, close};
 pub use collide::{Collided, Collision, Solid, collide};
-pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number};
+pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number, stand_alone};
 pub use foot::{Foot, Loose, Rim, foot};
+pub use joint::{Joint, JointKind};
 pub use level::{Cluster, Level, Light};
 pub use matter::{Matter, Words, matter};
 pub use pack::{Index, Packed, Stand};

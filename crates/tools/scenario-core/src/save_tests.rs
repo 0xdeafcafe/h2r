@@ -244,3 +244,62 @@ fn a_store_map_opens_before_an_unrelated_raw_is_available() {
     assert_eq!(overlaid.base(), source);
     assert_eq!(overlaid.reader_region().unwrap().2, 3);
 }
+
+/// A tag to come is in the play copy when something builds it, under the id
+/// the copy's palette names, with the tags it needs before it. One nothing
+/// builds is left out with its placement. A kept save is refused either way.
+#[test]
+fn a_play_copy_holds_the_new_tags_it_is_given() {
+    use crate::fixture::{fixture_with_spare_weapon, index_before_metadata};
+    use crate::scenario::play_tags::PlayTags;
+    use map::{FourCC, build::Block, build::new_tag_id};
+    let t = Temp::new("new-tags");
+    let (_, source) = t.map("source.map", &index_before_metadata(fixture_with_spare_weapon()));
+    let mut s = read(&source);
+    let weap = FourCC(*b"weap");
+    for (path, at) in [("objects\\test\\new", 1.0), ("objects\\test\\other", 5.0)] {
+        let tag = s.expect_tag(weap, path);
+        let slot = s.palette_slot(tag).unwrap();
+        s.add_palette(slot.kind, slot.add.unwrap()).unwrap();
+        let mut entry = s.new_entry(slot.kind, None, Some([at, 2.0, 3.0])).unwrap();
+        entry[..2].copy_from_slice(&slot.index.to_le_bytes());
+        s.add(slot.kind, entry).unwrap();
+    }
+    assert_eq!(s.left_out_of_play().len(), 2);
+    let before = PreviewSnapshot::new(&s);
+
+    let first = new_tag_id(4).unwrap();
+    let tags = |key: u8, blocks: usize| PlayTags {
+        tags: vec![(weap, "objects\\test\\part".into()), (weap, "Objects\\Test\\New".into())],
+        key: [key; 32],
+        build: Arc::new(move |_| {
+            let mut new = Block::new(vec![7; 0x10]);
+            new.tag_ref(8, first);
+            Ok([Block::new(vec![5; 8]), new].into_iter().take(blocks).collect())
+        }),
+    };
+    s.set_play_tags(Some(tags(1, 2)));
+    assert_eq!(s.left_out_of_play(), [(BlockKind::Weapons, 3)]);
+    let snapshot = PreviewSnapshot::new(&s);
+    assert_ne!(snapshot, before);
+    let out = t.0.join("play.map");
+    snapshot.write(&source, &out).unwrap();
+    let mut copy = Map::open(&out).unwrap();
+    copy.validate_checksum().unwrap();
+    let play = Scenario::read(&mut copy).unwrap();
+    assert_eq!(play.block(BlockKind::Weapons).len(), 3);
+    let placed = play.object_tag(BlockKind::Weapons, 2).unwrap();
+    assert_eq!(placed.id, new_tag_id(5).unwrap());
+    assert_eq!(play.tags[&placed.id].name.as_deref(), Some("Objects\\Test\\New"));
+    let bytes = copy.read_tag_bytes(placed.id).unwrap();
+    assert_eq!((&bytes[..8], &bytes[12..]), (&[7u8; 8][..], &first.0.to_le_bytes()[..]));
+    assert_eq!(copy.read_tag_bytes(first).unwrap(), [5; 8]);
+
+    // The key says whether a copy that was made still fits.
+    s.set_play_tags(Some(tags(1, 2)));
+    assert_eq!(PreviewSnapshot::new(&s), snapshot);
+    s.set_play_tags(Some(tags(2, 1)));
+    assert_ne!(PreviewSnapshot::new(&s), snapshot);
+    assert!(PreviewSnapshot::new(&s).write(&source, &out).is_err(), "one of the two was not built");
+    assert!(save_as(&source, &s, &t.0.join("kept.map")).is_err());
+}

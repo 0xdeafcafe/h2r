@@ -119,8 +119,8 @@ pub fn collide(
             matches!(is, Matter::Ground | Matter::Plant | Matter::Water)
         })
         .collect();
-    let cut = Volumes::new(&recipe.cut, false);
-    let leave = Volumes::new(&recipe.leave.volumes, true);
+    let cut = Volumes::new(level, &recipe.cut, false);
+    let leave = Volumes::new(level, &recipe.leave.volumes, true);
     let objects: BTreeSet<u32> = taken.placements.iter().copied().collect();
     let its_own = Near::new(ITS_OWN, taken.faces.iter().map(|f| points(&f.face)));
     let mut names = Names::new(&level.collision.materials);

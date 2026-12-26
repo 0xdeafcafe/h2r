@@ -15,10 +15,11 @@ use building_kit::{Library, Style};
 use cli_help::Help;
 use editor_core::MapSource;
 use level_read::structures;
+use map::TagId;
 use structure_pack::pieces::{loose, pieces};
 use structure_pack::recipe::{FORMAT, LevelRow};
 use structure_pack::{
-    Found, Level, Proposal, Recipes, Settings, Taken, choose, find, number, take,
+    Found, Level, Proposal, Recipes, Settings, Taken, choose, find, number, stand_alone, take,
 };
 
 use super::structures_look::Looks;
@@ -34,8 +35,8 @@ const MATERIALS: usize = 40;
 pub(crate) static HELP: Help = Help {
     name: "h2 structures",
     usage: &[
-        "h2 structures find [LEVEL...] --out <DIR> [--most <N>] [--recipes <FILE>] [--disc <ISO>]",
-        "h2 structures show [LEVEL...] --out <DIR> [--recipes <FILE>] [--disc <ISO>]",
+        "h2 structures find [LEVEL...] --out <DIR> [--most <N>] [--no-pictures] [--recipes <FILE>] [--disc <ISO>]",
+        "h2 structures show [LEVEL...] --out <DIR> [--no-pictures] [--recipes <FILE>] [--disc <ISO>]",
         "h2 structures pack [LEVEL...] [--only <KEY>] [--recipes <FILE>] [--data <DIR>] [--disc <ISO>]",
     ],
     summary: "Cut whole structures from your disc's levels: propose them, draw them, and build your pack.",
@@ -71,6 +72,10 @@ pub(crate) static HELP: Help = Help {
             "find: proposals a level, and parts of each, the largest first (default 24)",
         ),
         (
+            "--no-pictures",
+            "find, show: write the lists only, which is much quicker",
+        ),
+        (
             "--recipes <FILE>",
             "the recipe file to read (default: the committed one)",
         ),
@@ -94,6 +99,7 @@ struct Opts {
     levels: Vec<String>,
     out: PathBuf,
     most: usize,
+    pictures: bool,
     recipes: Option<PathBuf>,
     disc: Option<PathBuf>,
 }
@@ -107,12 +113,14 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         Some(other) => return Err(HELP.error(format!("no command `{other}`"))),
         None => return Err(HELP.error("say what to do: find, show or pack")),
     };
+    let mut pictures = true;
     let (mut levels, mut out, mut most, mut recipes, mut disc) =
         (Vec::new(), None, MOST, None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "-h" | "--help" => HELP.exit(),
             "--out" => out = Some(PathBuf::from(args.next().context("--out needs DIR")?)),
+            "--no-pictures" => pictures = false,
             "--recipes" => {
                 recipes = Some(PathBuf::from(args.next().context("--recipes needs FILE")?))
             }
@@ -134,6 +142,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         levels,
         out,
         most,
+        pictures,
         recipes,
         disc,
     })
@@ -258,14 +267,14 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
     let start = Instant::now();
     let read = structures::level(source, &row.name, false)?;
     let levels = read.levels;
-    let mut looks = Looks::open(source, &row.name)?;
     let read_in = start.elapsed().as_secs_f32();
     let words = row.words();
 
     let mut report = format!("{} ({})", row.title, row.name);
     let (mut materials, mut holes) = (String::new(), String::new());
     let mut proposals = Vec::new();
-    let mut left = Vec::new();
+    let mut small = 0;
+    let (mut left, mut merged) = (Vec::new(), Vec::new());
     if o.find {
         let found: Vec<Found> = levels
             .iter()
@@ -274,20 +283,9 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         for (level, f) in levels.iter().zip(&found) {
             listed(&mut materials, level, f);
         }
-        let small = found.iter().map(|f| f.small).sum::<usize>();
+        small = found.iter().map(|f| f.small).sum::<usize>();
         proposals = found.into_iter().flat_map(|f| f.proposals).collect();
         left = choose(&mut proposals, o.most);
-        number(&mut proposals, row);
-        let whole = proposals.iter().filter(|p| p.of.is_none());
-        let (backdrop, whole): (Vec<_>, Vec<_>) = whole.partition(|p| p.backdrop.is_some());
-        let _ = write!(
-            report,
-            ": {}, {} of them, {} of backdrop, {} left out, {small} too small",
-            counted(whole.len(), "proposal"),
-            counted(proposals.len() - whole.len() - backdrop.len(), "part"),
-            counted(backdrop.len(), "piece"),
-            left.len()
-        );
     } else {
         for recipe in recipes.structures.iter().filter(|s| s.level == row.name) {
             let level = levels.get(recipe.bsp as usize);
@@ -301,43 +299,144 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
         }
         let _ = write!(report, ": {}", counted(proposals.len(), "structure"));
     }
+    let mut aside = String::new();
     if read.failed > 0 {
         let _ = write!(
-            report,
+            aside,
             ", {} did not decode",
             counted(read.failed, "section")
         );
     }
 
     for note in &read.notes {
-        let _ = write!(report, ", {note}");
+        let _ = write!(aside, ", {note}");
     }
 
     let found_in = start.elapsed().as_secs_f32();
-    let mut pictures = String::new();
-    let mut done: Vec<Proposal> = Vec::with_capacity(proposals.len());
-    for (level, shaders) in levels.iter().zip(&read.shaders) {
+    proposals = cut(&levels, row, proposals, o.find)?;
+    if o.find {
+        merged = stand_alone(&mut proposals);
+        number(&mut proposals, row);
+        let whole = proposals.iter().filter(|p| p.of.is_none());
+        let (backdrop, whole): (Vec<_>, Vec<_>) = whole.partition(|p| p.backdrop.is_some());
+        let _ = write!(
+            report,
+            ": {}, {} of them, {} of backdrop, {} left out, {} only in the whole, {small} too small",
+            counted(whole.len(), "proposal"),
+            counted(proposals.len() - whole.len() - backdrop.len(), "part"),
+            counted(backdrop.len(), "piece"),
+            left.len(),
+            counted(merged.len(), "part"),
+        );
+    }
+    report += &aside;
+    let cut_in = start.elapsed().as_secs_f32();
+    if o.pictures {
+        draw(source, row, &levels, &read.shaders, &proposals, &o.out)?;
+    }
+    let _ = writeln!(
+        report,
+        "; read in {read_in:.1} s, found in {:.1} s, cut in {:.1} s, drawn in {:.1} s",
+        found_in - read_in,
+        cut_in - found_in,
+        start.elapsed().as_secs_f32() - cut_in
+    );
+
+    let splits = side_by_side(proposals.len(), |i| {
+        let p = &proposals[i];
+        in_bsp(&levels, p).map(|level| (level, made_of(level, &p.taken)))
+    });
+    for (p, split) in proposals.iter().zip(splits) {
+        let Some((level, split)) = split else {
+            continue;
+        };
+        let [name, size, note] = structures_sheet::about(p);
+        let _ = writeln!(report, "  {}: {name}; {size}; {note}", p.recipe.bsp);
+        if !p.taken.straddling.is_empty() {
+            let _ = writeln!(
+                report,
+                "     left behind, partly inside: objects {:?}",
+                p.taken.straddling
+            );
+        }
+        for line in brought(level, p).iter().chain(&joined(p)).chain([&split]) {
+            let _ = writeln!(report, "     {line}");
+        }
+        open(&mut holes, p);
+    }
+    for (p, why) in &merged {
+        let _ = writeln!(report, "  {}; only in the whole: {why}", placed(p));
+    }
+    for p in &left {
+        let part = if p.of.is_some() { ", a part" } else { "" };
+        let _ = writeln!(report, "  {}; left out{part}", placed(p));
+    }
+    Ok(Done {
+        proposals,
+        report,
+        holes,
+        materials,
+    })
+}
+
+/// The structure BSP a structure is in.
+fn in_bsp<'a>(levels: &'a [Level], p: &Proposal) -> Option<&'a Level> {
+    levels.iter().find(|l| l.structure.bsp == p.recipe.bsp)
+}
+
+/// Each structure cut and closed: a proposal's cut is moved to the level's
+/// own edges first, a recipe's is kept as it is.
+fn cut(
+    levels: &[Level],
+    row: &LevelRow,
+    proposals: Vec<Proposal>,
+    proposed: bool,
+) -> Result<Vec<Proposal>> {
+    let words = row.words();
+    let style = Style::of_level(&row.name);
+    let libraries = side_by_side(levels.len(), |i| -> Result<Option<Library>> {
+        let structure = &levels[i].structure;
+        if !proposals.iter().any(|p| p.recipe.bsp == structure.bsp) {
+            return Ok(None);
+        }
+        let settings = building_kit::Settings::default();
+        let library = Library::read(&style, std::slice::from_ref(structure), &settings)?;
+        Ok(Some(library))
+    });
+    let libraries = libraries.into_iter().collect::<Result<Vec<_>>>()?;
+    let done = side_by_side(proposals.len(), |i| {
+        let mut p = proposals[i].clone();
+        let mut own = levels.iter().zip(&libraries);
+        let own = own.find(|(l, _)| l.structure.bsp == p.recipe.bsp);
+        if let Some((level, Some(library))) = own {
+            if proposed {
+                p.settle(level, &words, library);
+            } else {
+                p.close(level, &words, library);
+            }
+        }
+        p
+    });
+    Ok(done)
+}
+
+/// Draws each structure BSP's sheet, and each structure's own picture.
+fn draw(
+    source: &MapSource,
+    row: &LevelRow,
+    levels: &[Level],
+    shaders: &[Vec<TagId>],
+    proposals: &[Proposal],
+    out: &Path,
+) -> Result<()> {
+    let mut looks = Looks::open(source, &row.name)?;
+    let words = row.words();
+    for (level, shaders) in levels.iter().zip(shaders) {
         let bsp = level.structure.bsp;
         let here: Vec<&Proposal> = proposals.iter().filter(|p| p.recipe.bsp == bsp).collect();
         if here.is_empty() {
             continue;
         }
-        let library = Library::read(
-            &Style::of_level(&row.name),
-            std::slice::from_ref(&level.structure),
-            &building_kit::Settings::default(),
-        )?;
-        let here = side_by_side(here.len(), |i| {
-            let mut p = here[i].clone();
-            if o.find {
-                p.settle(level, &words, &library);
-            } else {
-                p.close(level, &words, &library);
-            }
-            let split = made_of(level, &p.taken);
-            (p, split)
-        });
-        let (here, splits): (Vec<Proposal>, Vec<String>) = here.into_iter().unzip();
         let drawn = Drawn {
             level,
             words: &words,
@@ -350,56 +449,39 @@ fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Resul
             counted(here.len(), "structure")
         );
         drawn
-            .sheet(&title, &here.iter().collect::<Vec<_>>())
-            .write(&sheet_file(&o.out, &row.name, bsp))?;
-        for (p, split) in here.iter().zip(&splits) {
-            let picture = drawn.single(p);
-            picture.write(&o.out.join("each").join(format!("{}.png", p.recipe.key)))?;
-            let [name, size, note] = structures_sheet::about(p);
-            let _ = writeln!(pictures, "  {bsp}: {name}; {size}; {note}");
-            if !p.taken.straddling.is_empty() {
-                let _ = writeln!(
-                    pictures,
-                    "     left behind, partly inside: objects {:?}",
-                    p.taken.straddling
-                );
-            }
-            for line in brought(level, p).iter().chain([split]) {
-                let _ = writeln!(pictures, "     {line}");
-            }
-            open(&mut holes, p);
-        }
-        done.extend(here);
+            .sheet(&title, &here)
+            .write(&sheet_file(out, &row.name, bsp))?;
+        let each = side_by_side(here.len(), |i| {
+            let file = format!("{}.png", here[i].recipe.key);
+            drawn.single(here[i]).write(&out.join("each").join(file))
+        });
+        each.into_iter().collect::<Result<Vec<_>>>()?;
     }
-    let _ = writeln!(
-        report,
-        "; read in {read_in:.1} s, found in {:.1} s, cut and drawn in {:.1} s",
-        found_in - read_in,
-        start.elapsed().as_secs_f32() - found_in
-    );
-    report += &pictures;
-    for p in &left {
-        let [low, high] = p.taken.bounds;
-        let _ = writeln!(
-            report,
-            "  {}: left out: {}, {} at {:.0} {:.0}{}",
-            p.recipe.bsp,
-            p.recipe.kind.key(),
-            structures_sheet::size(p),
-            0.5 * (low[0] + high[0]),
-            0.5 * (low[1] + high[1]),
-            if p.of.is_some() { ", a part" } else { "" }
-        );
-    }
-    // In the order they are numbered, whatever structure BSP each is in.
-    let order = |p: &Proposal| proposals.iter().position(|q| q.recipe.key == p.recipe.key);
-    done.sort_by_key(order);
-    Ok(Done {
-        proposals: done,
-        report,
-        holes,
-        materials,
-    })
+    Ok(())
+}
+
+/// Something that has no number: what it is, how large, and where.
+fn placed(p: &Proposal) -> String {
+    let [low, high] = p.taken.bounds;
+    format!(
+        "{}: {}, {} at {:.0} {:.0}",
+        p.recipe.bsp,
+        p.recipe.kind.key(),
+        structures_sheet::size(p),
+        0.5 * (low[0] + high[0]),
+        0.5 * (low[1] + high[1]),
+    )
+}
+
+/// Where another piece can join a structure.
+fn joined(p: &Proposal) -> Option<String> {
+    let joints = p.settled.joints.iter().map(|j| {
+        let [wide, high] = j.size.map(|x| x * structures_sheet::METRES);
+        let [x, y, z] = j.at;
+        format!("{} {wide:.1} x {high:.1} m at {x:.1} {y:.1} {z:.1}", j.name)
+    });
+    let joints: Vec<String> = joints.collect();
+    (!joints.is_empty()).then(|| format!("joints: {}", joints.join(", ")))
 }
 
 /// What came with a structure, and what is wrong with it, a line each.
@@ -561,6 +643,13 @@ mod tests {
                 .iter()
                 .all(|l| recipes.structures.iter().any(|s| s.level == *l))
         );
+    }
+
+    #[test]
+    fn pictures_are_drawn_unless_it_is_told_not_to() {
+        assert!(parse(words(&["find", "--out", "x"])).unwrap().pictures);
+        let o = parse(words(&["show", "--no-pictures", "--out", "x"])).unwrap();
+        assert!(!o.pictures && !o.find);
     }
 
     #[test]

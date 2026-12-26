@@ -392,6 +392,7 @@ impl Play {
             self.start_prepared(app, Ok(None));
             return;
         }
+        app.sync_play_tags();
         // The copy the open started, when it is still of this document.
         if let Some(copy) = early.filter(|c| c.matches(app)) {
             self.rest_copy = Some(copy);
@@ -420,6 +421,7 @@ impl Play {
                 return;
             }
         };
+        app.sync_play_tags();
         if !copy.matches(app) {
             // drive_rest asks once for the latest document.
             self.rest_tried = None;

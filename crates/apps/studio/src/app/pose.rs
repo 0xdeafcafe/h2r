@@ -1012,7 +1012,8 @@ impl App {
 /// (no sweep and no shadow: the preview has no backdrop pass), lit by
 /// `light`'s strongest lamp, as RGBA bytes: what `pose.render` writes when
 /// the game's renderer cannot draw. Transparent is drawn over black and
-/// over white, the difference its alpha (`pose_background::matte`).
+/// over white, the difference its alpha (`pose_background::matte`). Not
+/// `lit`, base colours alone (`App::lit`).
 pub fn draw(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1020,9 +1021,11 @@ pub fn draw(
     camera: &Camera,
     background: &super::pose_background::Background,
     light: super::stage_light::Rig,
+    lit: bool,
     size: [u32; 2],
 ) -> Result<(Vec<u8>, u32, u32), String> {
     let mut stage = preview::Portrait::new(device, queue, &model.piece, size);
+    stage.set_lit(lit);
     let key = light.main_toward(camera);
     let mut over = |clear: [f64; 3]| {
         stage.render(device, queue, &model.nodes, model.sphere, camera, key, clear);

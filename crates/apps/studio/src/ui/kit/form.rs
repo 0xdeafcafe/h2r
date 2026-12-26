@@ -11,7 +11,7 @@ use super::drag::{self, Cargo, Carried};
 use super::field::Change;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
-use super::tokens::{self as t, size, space};
+use super::tokens::{self as t, RAILS, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint};
 use crate::ui::controls::popup_anchor::Rect;
@@ -247,8 +247,6 @@ const RAIL_W: f32 = 3.0;
 /// The room before a row's name, and the bar in it that marks a change.
 pub(crate) const LEAD: f32 = 8.0;
 const BAR_W: f32 = 3.0;
-/// The rails' colours, in turn: two that touch never match.
-const RAILS: [[f32; 4]; 4] = [[0.247, 0.498, 0.71, 1.0], [0.361, 0.604, 0.314, 1.0], [0.725, 0.541, 0.227, 1.0], [0.541, 0.435, 0.753, 1.0]];
 
 /// The colour of the `n`th of a form's outermost sections, where it has
 /// several side by side: Object, then Unit, then Vehicle.

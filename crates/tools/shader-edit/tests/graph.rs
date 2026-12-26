@@ -1130,3 +1130,40 @@ fn bends_and_groups_are_for_looks_alone() {
     d.apply(&group(&[tint, glow], "")).expect("none");
     assert!(d.graph().groups.is_empty());
 }
+
+#[test]
+fn starting_over_keeps_the_name_and_uses_no_number_again() {
+    let (mut d, _) = chain();
+    let name = "Door paint";
+    d.apply(&Op::Rename { name: name.into() }).expect("named");
+    let before = d.graph().clone();
+    let last = before.nodes.iter().map(|n| n.id).max().expect("a node");
+    for template in [None, Some(Template::Metal)] {
+        d.apply(&Op::Start { template }).expect("started");
+        let g = d.graph();
+        assert_eq!(g.name, name);
+        assert!(g.nodes.iter().all(|n| n.id > last), "{template:?}");
+        let fresh = template.map_or_else(|| Graph::new(""), Template::graph);
+        assert_eq!(g.nodes.len(), fresh.nodes.len());
+        assert_eq!((g.wires.len(), g.look), (fresh.wires.len(), fresh.look));
+        check(g, "a fresh start");
+    }
+    let more = d
+        .apply(&Op::Add {
+            kind: Kind::Time,
+            at: [0.0; 2],
+        })
+        .expect("added");
+    assert!(
+        d.graph()
+            .nodes
+            .iter()
+            .filter(|n| n.id == more.nodes[0])
+            .count()
+            == 1
+    );
+    for _ in 0..3 {
+        d.undo();
+    }
+    assert_eq!(*d.graph(), before);
+}

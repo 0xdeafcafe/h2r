@@ -136,7 +136,7 @@ settings:
     number: 4105
     feed: ext.time_of_day
     title: Time of Day
-    help: "The hour the match is lit for. Seen with Dynamic lighting: Retail keeps the map's baked light. Not on System Link."
+    help: "The hour the match is lit for. Seen with Evolve lighting: Retail keeps the map's baked light. Not on System Link."
     default: 0
     options:
       - { value: 0, label: "As the Map" }
@@ -168,7 +168,7 @@ settings:
     number: 4106
     feed: ext.day_night
     title: Moving Sun
-    help: Whether the sun moves through the match. Seen with Dynamic lighting only. Not on System Link.
+    help: Whether the sun moves through the match. Seen with Evolve lighting only. Not on System Link.
     default: 0
     options:
       - { value: 0, label: "Default" }
@@ -177,7 +177,7 @@ settings:
     number: 4107
     feed: ext.day_length
     title: Day Length
-    help: How long a whole day takes while the sun moves. Seen with Dynamic lighting only. Not on System Link.
+    help: How long a whole day takes while the sun moves. Seen with Evolve lighting only. Not on System Link.
     default: 0
     options:
       - { value: 0, label: "As the Map" }

@@ -7,6 +7,7 @@
 //! undo step on the decoded tag, so a field no edit touched keeps its
 //! bytes, and an untouched document writes back the tag it read.
 
+mod as_graph;
 mod read;
 mod template;
 mod tree;

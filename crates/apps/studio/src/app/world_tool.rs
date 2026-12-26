@@ -6,12 +6,15 @@
 //! the old panels flip too, so [`App::world_tool`] reads those first: there
 //! is one answer to which tool is in hand, whoever took it.
 
+use scenario_edit::BlockKind;
 #[cfg(feature = "native")]
 use scenario_edit::native_view::Lighting;
 
 #[cfg(feature = "native")]
 use super::bsp_areas::{AreaAction, AreaMode};
 use super::shortcuts::{self, Command, Run};
+#[cfg(feature = "native")]
+use super::terrain::Holding;
 #[cfg(feature = "native")]
 use super::Action;
 use super::App;
@@ -137,6 +140,20 @@ pub struct WorldState {
     /// Place was taken: the Library brings its pieces in front, and clears
     /// this.
     pub pieces_asked: bool,
+    /// What Place puts down at a press: `tag:<class>:<path>`, as the
+    /// palettes name an entry, or `kind:<block>` for a new entry of a block
+    /// that has no tag. None before one is picked.
+    pub piece: Option<String>,
+}
+
+/// The piece that is a new entry of `kind`, with no tag of its own.
+pub fn block_piece(kind: BlockKind) -> String {
+    format!("kind:{}", kind.name())
+}
+
+/// The block a [`block_piece`] names. None for a tag.
+pub fn piece_block(piece: &str) -> Option<BlockKind> {
+    piece.strip_prefix("kind:").and_then(BlockKind::from_name)
 }
 
 #[cfg(feature = "native")]
@@ -169,6 +186,7 @@ impl App {
         match tool {
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
             WorldTool::Water => self.water_off(),
+            WorldTool::Ground | WorldTool::Paint if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
             WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
             WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
@@ -189,12 +207,15 @@ impl App {
         match before {
             WorldTool::Path => self.desk_mut().path_set_tool(false)?,
             WorldTool::Water => self.desk_mut().water_set_tool(false)?,
+            WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
             WorldTool::Geometry => self.leave_geometry(),
             _ => {}
         }
         match tool {
             WorldTool::Path => self.desk_mut().path_set_tool(true)?,
             WorldTool::Water => self.desk_mut().water_set_tool(true)?,
+            WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
+            WorldTool::Paint => self.paint_hold(None)?,
             WorldTool::Geometry => self.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry))),
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
@@ -203,12 +224,10 @@ impl App {
         Ok(())
     }
 
-    /// The light button, and Z: the game's lighting on, or the level plain.
+    /// The light button, and Z: every 3D view lit, or not (`app::lit`). From
+    /// a debug look of the World it goes back to the game's picture.
     pub fn other_light(&self) -> Action {
-        Action::SetLighting(match self.lighting {
-            Lighting::Game => Lighting::Flat,
-            _ => Lighting::Game,
-        })
+        Self::light_action(self.lighting != Lighting::Game)
     }
 }
 
@@ -307,6 +326,15 @@ mod tests {
         app.take_world_tool(WorldTool::Path).unwrap();
         app.dispatch(Action::PathTool(false));
         assert_eq!(app.world_tool(), WorldTool::Select, "put away elsewhere, Select is in hand");
+    }
+
+    #[test]
+    fn a_piece_is_a_tag_or_a_new_entry_of_a_block() {
+        let piece = block_piece(BlockKind::NetgameFlags);
+        assert_eq!(piece, "kind:netgame_flags");
+        assert_eq!(piece_block(&piece), Some(BlockKind::NetgameFlags));
+        assert_eq!(piece_block("tag:scen:objects\\rock"), None);
+        assert_eq!(piece_block("kind:nothing"), None);
     }
 
     #[test]

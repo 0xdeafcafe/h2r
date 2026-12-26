@@ -123,7 +123,9 @@ that cache is being written, the first bake of a BSP, every page bakes and
 (`--pages`, with `--bsp`, not `preview`) fills it from the BSP's newest bundle
 of another state with `Bundle::carry_pages_from`, which refuses a bundle with
 other suns, another density or another page size (`Bundle::carry_refusal`), and
-then the whole BSP bakes with the reason printed.
+then the whole BSP bakes with the reason printed. The manifest names the pages
+it took (`carried`): they hold the light of the earlier state, and a whole
+bake never keeps such a bundle in its place.
 
 The shade layers' gutter texels (page texels no triangle covers) are
 rewritten after the pages are stitched as the soft texel of the finished `V`

@@ -225,6 +225,7 @@ A bake is skipped, and the import stands lit flat, when `bake` is false, the bak
 |---|---|---|
 | `structure.import` | `file` (a path on this machine), `title?`, `base_environment?` (default false), `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `seconds`, `timings` |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
+| `structure.pack`, `structure.placed`, `structure.place` | [Ready-made structures](structure-pack.md#in-a-level) | |
 | `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes`, `seconds`, `timings` |
 
 `structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name.
@@ -272,6 +273,19 @@ The package's map with its edits applied is the base (`content_kit::stage::map::
 | Every `sbsp` and `ltmp`; the map's own sky, light and layout keys except the scenario; every tag under `bitmaps\import\` and `shaders\import\` (`rebuild_hidden`) | The scenario, through `own_scenario`: its one BSP descriptor must name the map's `sbsp` and `ltmp`; its section words and skies block are rewritten |
 
 The hidden shaders are left out of the shader match, so a material named for a shader of the last import takes the file's picture. A new picture whose key names a tag the map keeps is refused (`rebuild_free`). The package keeps its name, list entry, packs and image; its edit layer is empty, the new map being its first layer. `report.json` gets `imported`, `structure: null`, the new `stage` report and the note "structure replaced; the scenario kept".
+
+## Structures of the pack
+
+A structure of [the player's pack](structure-pack.md#in-a-level) stands in a map as part of the scene its structure is built from (`structure_import::join`).
+
+| Step | Code |
+|---|---|
+| The map's own scene: the mesh its package keeps, or its block-out's brushes with their collision | `starter_map::load_mesh`, `join::of_brushed` |
+| Each structure as a scene in the game's axes and units: its faces, and its collision as a mesh named `collision` | `join::mesh_of`, `join::collision_of`, `join::solid_name` |
+| Put into the first in that scene's own axes and units, so the same options build it | `join::join` |
+| Built as any import is | `structure_import::build` |
+
+A map's own mesh with no collision mesh is solid where it is drawn. A scene with a collision mesh is solid only there, so `join` copies the drawn faces that collide into a collision mesh of their own before it adds a structure that has one.
 
 ## Export
 

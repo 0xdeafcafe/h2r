@@ -613,7 +613,13 @@ impl Cx<'_, '_> {
         let n = names.len();
         let words = if n == 1 { "Copy field".to_owned() } else { format!("Copy {n} fields") };
         if MenuRow::new("copy-fields", &words).does("Copies the picked fields, to paste into another entry or tag").icon(Icon::Copy).show(ui) {
-            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields { tag: self.tag, element: element.clone(), names })));
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields { tag: self.tag, element: element.clone(), names: names.clone() })));
+        }
+        if self.form {
+            let why = matches!(f.kind, Kind::Block(_)).then_some("Copy its entries from the list's bar");
+            if MenuRow::new("copy-to", "Copy to other tags\u{2026}").does("Sets the picked fields in other tags of this class").icon(Icon::Duplicate).off(why).show(ui) {
+                self.st.copy_to = Some(super::CopyTo { tag: self.tag, element: element.clone(), names, find: String::new(), to: Default::default() });
+            }
         }
         let group = pick::fields_clip();
         let system = pick::system_text(ui);
@@ -657,6 +663,12 @@ impl Cx<'_, '_> {
             && MenuRow::new("show-as", "Show as...").does("Chooses how the value shows, for this field of every tag of the kind").icon(Icon::Show).show(ui)
         {
             self.open_picker(r, picker::What::ShowAs);
+        }
+        if self.form
+            && let Some(class) = self.doc.tag(self.tag).map(|t| crate::app::kinds::group_id(t.group))
+            && MenuRow::new("find-others", "Find who else sets it").does("Lists the field's value in every tag of this class, in every level").icon(Icon::Search).show(ui)
+        {
+            self.st.find_others = Some(format!("group:{} field:{}", class.trim(), f.name));
         }
         if MenuRow::new("show-bytes", "Show in Bytes").does("Shows the field in the Bytes tab").icon(Icon::Console).show(ui) {
             self.select(at, layout, r);

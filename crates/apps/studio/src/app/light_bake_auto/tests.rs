@@ -19,21 +19,159 @@ fn scan(bundles: &[(u16, Bundle)], sky: u8) -> Scan {
             materials: BTreeMap::new(),
         },
         bundles: bundles.iter().copied().collect(),
+        names: Names::new(),
+        carried: BTreeMap::new(),
     }
+}
+
+/// The bake's parts of one light at `x` along a floor, a metre over it:
+/// `lightmap` 0 is drawn live only, 1 live and baked.
+fn lamp(x: f32, lightmap: u8) -> Vec<(String, Vec<u8>)> {
+    let mut row = vec![0u8; 0x6c];
+    for (k, v) in [x, 1.0, 1.0].into_iter().enumerate() {
+        row[8 + 4 * k..12 + 4 * k].copy_from_slice(&f32::to_le_bytes(v));
+    }
+    // A sphere of 1.2 units; the setting is after the values and one hole.
+    let mut light = vec![0u8; 0xac];
+    light[0x18..0x1c].copy_from_slice(&1.2f32.to_le_bytes());
+    light[0x8c] = lightmap;
+    vec![(r"fixture[0] lights\lamp".into(), row), (r"ligh lights\lamp".into(), light)]
+}
+
+/// BSP 0's floor: tiles of 2 by 2 along `x`, a page each.
+fn floor() -> Surfaces {
+    let tile = |page: u32| {
+        let x = page as f32 * 2.0;
+        ([[x, 0.0, 0.0], [x + 2.0, 0.0, 0.0], [x + 2.0, 2.0, 0.0]], page)
+    };
+    Surfaces::of_test([(0, cmd_live::lighting::pages::Pages::new((0..8).map(tile).collect()))].into())
+}
+
+fn lit(bundle: Bundle, lights: Vec<(String, Vec<u8>)>) -> Scan {
+    let mut s = scan(&[(0, bundle)], 1);
+    s.inputs.lights = lights;
+    s
+}
+
+fn queue(auto: &Auto) -> Vec<Piece> {
+    let areas = LightAreas { pages: &auto.surfaces.pages, lights: [&[], &[]] };
+    auto.scheduler().unwrap().status(0, &areas, None).queue
+}
+
+#[test]
+fn a_moved_light_bakes_the_pages_under_where_it_was_and_where_it_is() {
+    let mut auto = Auto::default();
+    auto.observe("ascension", lit(Bundle::Current, lamp(1.0, 1)), 0);
+    auto.surfaces = floor();
+    auto.observe("ascension", lit(Bundle::Stale, lamp(7.0, 1)), 100);
+    let pages = std::collections::BTreeSet::from([0, 3]);
+    assert_eq!(queue(&auto), vec![Piece::Pages { bsp: 0, areas: pages.clone(), pages }]);
+    // Before the pages are read, the level.
+    let mut auto = Auto::default();
+    auto.observe("ascension", lit(Bundle::Current, lamp(1.0, 1)), 0);
+    auto.observe("ascension", lit(Bundle::Stale, lamp(7.0, 1)), 100);
+    assert_eq!(queue(&auto), vec![Piece::Bsp(0)]);
+}
+
+#[test]
+fn a_light_drawn_live_only_dirties_nothing_and_its_bsps_bundle_is_refiled() {
+    use content_hash::Sha256;
+    use level_packs::lightmap_bundle::{Bundle as File, Manifest};
+    let dir = std::env::temp_dir().join(format!("h2-bake-auto-refile-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let [was, is] = [&b"was"[..], b"is"].map(Sha256::of);
+    let named = |state: Sha256| -> Names { [(0, (dir.join(format!("{state}.h2lm")), state))].into() };
+    let path = |state: Sha256| named(state)[&0].0.clone();
+    File::halo2(Manifest::new("ascension", 1, 10, 0, was, "standard", 2, Vec::new()), Vec::new()).write(&path(was)).unwrap();
+    let mut auto = Auto::default();
+    let mut first = lit(Bundle::Current, lamp(1.0, 0));
+    first.names = named(was);
+    auto.observe("ascension", first, 0);
+    auto.surfaces = floor();
+    let mut moved = lit(Bundle::Stale, lamp(7.0, 0));
+    moved.names = named(is);
+    auto.observe("ascension", moved, 100);
+    assert!(!auto.dirty(), "no page holds its light");
+    // A bake that runs is let finish first.
+    auto.kept.step(false).unwrap();
+    assert!(!auto.kept.moving());
+    auto.kept.step(true).unwrap();
+    for _ in 0..400 {
+        if !auto.kept.moving() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+        auto.kept.step(true).unwrap();
+    }
+    assert_eq!(File::read_manifest(&path(is)).unwrap().state_hash, is);
+    assert!(!path(was).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_partial_bake_leaves_the_rest_marked_until_the_bsp_bakes_whole() {
+    let partly = || {
+        let mut s = scan(&[(0, Bundle::Current), (1, Bundle::Current)], 1);
+        s.carried = [(1, 5)].into();
+        s
+    };
+    let mut app = custom_app("rest");
+    app.loaded = Some("ascension".into());
+    app.light_bake.auto.observe("ascension", partly(), 0);
+    app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
+    let v = app.light_bake_auto_json(false, 10_000);
+    assert_eq!((v["phase"].clone(), v["words"].clone(), v["ask"].clone()), (json!("rest"), json!(REST_WORDS), json!(false)));
+    assert_eq!((v["rest"].clone(), v["error"].clone()), (json!([{"bsp": 1, "pages": 5}]), Value::Null));
+    assert_eq!(app.light_bake_words(10_000).as_deref(), Some(REST_WORDS));
+    assert!(app.lightmaps_stale().unwrap().starts_with("Partly out of date"));
+    nothing_started(&mut app, 60_000);
+    // Asked for, its BSP bakes whole.
+    app.light_bake_ask_accept();
+    assert_eq!(queue(&app.light_bake.auto), vec![Piece::Bsp(1)]);
+    // Whatever baked it, a whole bundle of the state is the end of it.
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 1), 70_000);
+    assert!(!app.light_bake.auto.dirty() && app.light_bake.auto.rest.is_empty());
+    assert_eq!(app.lightmaps_stale(), None);
+}
+
+#[test]
+fn a_level_that_bakes_by_itself_bakes_the_rest_once_edits_have_stopped() {
+    let mut app = custom_app("rest-idle");
+    app.loaded = Some("ascension".into());
+    let mut partly = scan(&[(0, Bundle::Current)], 1);
+    partly.carried = [(0, 2)].into();
+    app.light_bake.auto.observe("ascension", partly, 100_000);
+    app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
+    app.light_bake.auto.enabled = true;
+    app.light_bake_auto_tick(100_000 + REST_IDLE_MS - 1);
+    assert!(!app.light_bake.auto.dirty());
+    app.light_bake_auto_tick(100_000 + REST_IDLE_MS);
+    assert_eq!(queue(&app.light_bake.auto), vec![Piece::Bsp(0)]);
+}
+
+#[test]
+fn an_up_to_date_level_that_waits_to_be_asked_says_so() {
+    let mut app = custom_app("clean");
+    app.loaded = Some("ascension".into());
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current)], 1), 0);
+    app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
+    let v = app.light_bake_auto_json(false, 10_000);
+    assert_eq!((v["phase"].clone(), v["words"].clone()), (json!("up_to_date"), json!("Lighting up to date")));
+    assert_eq!(app.light_bake_words(10_000).as_deref(), Some("Lighting up to date"));
 }
 
 #[test]
 fn a_level_opened_current_is_up_to_date_and_one_opened_stale_is_not() {
     let mut auto = Auto::default();
-    auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 1), &NoAreas, 0);
+    auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 1), 0);
     assert_eq!(auto.words(10).as_deref(), Some("Lighting up to date"));
     let mut auto = Auto::default();
-    auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Stale)], 1), &NoAreas, 0);
+    auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Stale)], 1), 0);
     let s = auto.scheduler().unwrap().status(10, &NoAreas, None);
     assert_eq!(s.whole_bsps, vec![1]);
     assert_eq!(s.phase, Phase::Settling { at_ms: 2_000 });
     let mut auto = Auto::default();
-    auto.observe("ascension", scan(&[(0, Bundle::Missing)], 1), &NoAreas, 0);
+    auto.observe("ascension", scan(&[(0, Bundle::Missing)], 1), 0);
     assert_eq!(auto.words(10).as_deref(), Some("Lighting the level \u{b7} starts in a moment"));
 }
 
@@ -41,10 +179,10 @@ fn a_level_opened_current_is_up_to_date_and_one_opened_stale_is_not() {
 fn a_later_scan_dirties_what_changed_since_the_last() {
     let mut auto = Auto::default();
     let level = [(0, Bundle::Current), (1, Bundle::Current)];
-    auto.observe("ascension", scan(&level, 1), &NoAreas, 0);
-    auto.observe("ascension", scan(&level, 1), &NoAreas, 100);
+    auto.observe("ascension", scan(&level, 1), 0);
+    auto.observe("ascension", scan(&level, 1), 100);
     assert_eq!(auto.words(200).as_deref(), Some("Lighting up to date"), "the same scan is no edit");
-    auto.observe("ascension", scan(&level, 2), &NoAreas, 300);
+    auto.observe("ascension", scan(&level, 2), 300);
     let s = auto.scheduler().unwrap().status(400, &NoAreas, None);
     assert_eq!(s.whole_bsps, vec![0, 1], "the sky reaches every BSP");
     assert_eq!(s.causes.iter().map(Cause::words).collect::<Vec<_>>(), vec!["sky: clear".to_owned()]);
@@ -53,8 +191,8 @@ fn a_later_scan_dirties_what_changed_since_the_last() {
 #[test]
 fn another_map_starts_over() {
     let mut auto = Auto::default();
-    auto.observe("ascension", scan(&[(0, Bundle::Stale)], 1), &NoAreas, 0);
-    auto.observe("zanzibar", scan(&[(0, Bundle::Current)], 1), &NoAreas, 5);
+    auto.observe("ascension", scan(&[(0, Bundle::Stale)], 1), 0);
+    auto.observe("zanzibar", scan(&[(0, Bundle::Current)], 1), 5);
     assert_eq!(auto.words(10).as_deref(), Some("Lighting up to date"));
 }
 
@@ -90,7 +228,7 @@ fn the_scheduler_runs_a_piece_as_a_low_priority_job_and_cleans_it() {
         "echo 'lightmaps: ascension BSP 1: baking at standard'\necho 'lightmaps: progress 50%, about 3 s left'\necho 'lightmaps: ascension BSP 1 standard: baked in 0.1 s, 10 bytes'",
     ));
     let mut auto = Auto::default();
-    auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Stale)], 1), &NoAreas, 0);
+    auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Stale)], 1), 0);
     let mut sched = auto.sched.take().unwrap();
     let mut started = false;
     for step in 0..400u64 {
@@ -164,8 +302,8 @@ fn the_api_reports_the_background_bake_and_steers_it() {
     let v = api.call(&mut app, m::LIGHTING_BAKE_STATUS, json!({})).unwrap();
     assert_eq!((v["phase"].clone(), v["enabled"].clone(), v["page_seam"].clone()), (json!("no_level"), json!(false), json!(false)));
     // A level with edits waiting: the status names them and the foot line says so.
-    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 1), &NoAreas, 0);
-    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 2), &NoAreas, now_ms());
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 1), 0);
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 2), now_ms());
     app.loaded = Some("ascension".into());
     app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
     let v = api.call(&mut app, m::LIGHTING_BAKE_STATUS, json!({})).unwrap();
@@ -200,7 +338,7 @@ fn custom_app(name: &str) -> App {
 fn stale_level_app() -> App {
     let mut app = custom_app("stale");
     app.loaded = Some("ascension".into());
-    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Stale)], 1), &NoAreas, 0);
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Stale)], 1), 0);
     app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
     app
 }

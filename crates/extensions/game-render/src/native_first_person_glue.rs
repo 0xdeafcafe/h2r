@@ -956,6 +956,10 @@ impl crate::native_layers_glue::LayerModels for Models {
     fn lit(&self) -> &Mutex<Option<native_render::object_program_gpu::LitObjects>> {
         &self.lit
     }
+
+    fn projection_factor(&self) -> f32 {
+        crate::native_world_glue::projection_factor()
+    }
 }
 
 #[derive(Default)]

@@ -630,9 +630,10 @@ fn bake_one(
     // A bundle of this state that stands for the bake is kept, and nothing
     // is read or baked.
     phases.lap("state hash");
+    // One with pages of an earlier state is what a whole bake mends.
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
-        .filter(|m| keeps(&m.tier, tier.into(), b.resume))
+        .filter(|m| (m.carried.is_empty() || b.pages.is_some()) && keeps(&m.tier, tier.into(), b.resume))
         .map(|m| m.tier);
     if let Some(held) = held {
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());

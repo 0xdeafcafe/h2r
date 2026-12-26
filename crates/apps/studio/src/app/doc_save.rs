@@ -35,6 +35,7 @@ impl App {
                 lens => Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)),
             },
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
+            Doc::Material(id) => Action::Material(super::material::MaterialAction::Save(id)),
             Doc::Playlists => Action::SaveHopper,
             // UI Screens saves as its inspector's Save does: our screens'
             // files (typed text too), or the map for a retail screen.

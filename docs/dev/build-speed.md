@@ -73,6 +73,9 @@ the measurement plan and follow-up work.
   blends and blur, which took minutes at `opt-level = 0` in `game`. The
   crate has no dependency on `game` and compiles in seconds, so the tests
   run with the ordinary ones.
+- `opt-level = 2` for `scenario-core`: every level Studio and `level-view`
+  open goes through it, and it tests each collision surface against the
+  drawn triangles and traces the opening camera's sight lines.
 - To find what a run spends its time on, read the slowest tests from
   `<target>/nextest/xtask/junit.xml` (each `testcase`'s `time`), then
   `sample <pid>` a long one to see which functions are hot.

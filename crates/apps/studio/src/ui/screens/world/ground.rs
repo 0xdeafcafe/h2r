@@ -1,0 +1,383 @@
+//! Ground: the level's own land, raised, dug, smoothed, cut and weathered
+//! (docs/apps/studio/ground.md, "In the editor"). What a press does is
+//! `app::terrain`'s; the pointer is `viewport::terrain_tool`'s.
+
+use dear_imgui_rs::Ui;
+use ground_edit::sheet::MAX_BLOCKS;
+use ground_edit::{Falloff, Op, Side, Style, Symmetry};
+
+use super::hand::Hand;
+use super::land::{self, Draft};
+use crate::app::App;
+use crate::app::terrain::{Halves, ShapeTool, TerrainTool, Ways};
+use crate::app::world_tool::WorldTool;
+use crate::ui::kit::button::{self, Button, Tone};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tile::{self, Tile};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::scroll;
+use crate::ui::shell::{Cx, Pane, Place, Status};
+
+/// The pane's id.
+const PANE: &str = "ground";
+
+pub(super) struct Ground {
+    /// Which of the pane's parts are open: the tool's, the whole ground's,
+    /// the water's, the checks.
+    open: [bool; 4],
+    water: Draft<Option<f32>>,
+}
+
+impl Default for Ground {
+    fn default() -> Self {
+        Self { open: [true; 4], water: Draft::default() }
+    }
+}
+
+const fn icon(tool: ShapeTool) -> Icon {
+    match tool {
+        ShapeTool::Raise => Icon::Raise,
+        ShapeTool::Dig => Icon::Dig,
+        ShapeTool::Smooth => Icon::Smooth,
+        ShapeTool::Flatten => Icon::Flatten,
+        ShapeTool::Ramp => Icon::Ramp,
+        ShapeTool::Roughen => Icon::Noise,
+        ShapeTool::Erode => Icon::Erode,
+        ShapeTool::Copy => Icon::Clone,
+        ShapeTool::PullUp => Icon::Extrude,
+        ShapeTool::Slice => Icon::Slice,
+        ShapeTool::Mirror => Icon::Mirror,
+        ShapeTool::Lock => Icon::Lock,
+    }
+}
+
+const fn does(tool: ShapeTool) -> &'static str {
+    match tool {
+        ShapeTool::Raise => "Raises the ground along a drag",
+        ShapeTool::Dig => "Digs the ground along a drag",
+        ShapeTool::Smooth => "Evens out what is bumpy",
+        ShapeTool::Flatten => "Brings the ground to one height",
+        ShapeTool::Ramp => "Lays an even slope from where a drag starts to where it ends",
+        ShapeTool::Roughen => "Makes even ground bumpy",
+        ShapeTool::Erode => "Lets rain and falling earth wear the ground down",
+        ShapeTool::Copy => "Copies the ground from one place to another",
+        ShapeTool::PullUp => "Pulls a piece of ground straight up, or pushes it in",
+        ShapeTool::Slice => "Cuts the ground along a line and moves one side of the cut",
+        ShapeTool::Mirror => "Copies one half of the map onto the other",
+        ShapeTool::Lock => "Keeps ground as it is, whatever the other tools do",
+    }
+}
+
+/// What the next press would do.
+fn hint(tool: &TerrainTool) -> String {
+    const SIZE: &str = "[ and ] change the size.";
+    match tool.tool {
+        ShapeTool::Raise => format!("Drag raises. Hold Ctrl to dig, Shift to smooth. {SIZE}"),
+        ShapeTool::Dig => format!("Drag digs. Hold Ctrl to raise, Shift to smooth. {SIZE}"),
+        ShapeTool::Smooth => format!("Drag smooths. {SIZE}"),
+        ShapeTool::Flatten if tool.ways.level.is_some() => format!("Drag brings the ground to the height in the pane. {SIZE}"),
+        ShapeTool::Flatten => format!("Drag brings the ground to the height where you press. {SIZE}"),
+        ShapeTool::Roughen => format!("Drag makes the ground bumpy. Hold Shift to smooth. {SIZE}"),
+        ShapeTool::Ramp => "Drag from the foot of the ramp to its top.".into(),
+        ShapeTool::Erode => format!("Press to wear down what is under the brush. Escape stops it. {SIZE}"),
+        ShapeTool::Copy if tool.source.is_none() => format!("Press on the ground to copy. {SIZE}"),
+        ShapeTool::Copy => "Drag to where the copy goes. Option and a press picks other ground.".into(),
+        ShapeTool::PullUp => format!("Press on the ground and drag up, or down to push it in. {SIZE}"),
+        ShapeTool::Slice => "Drag a line. The ground on its left moves.".into(),
+        ShapeTool::Mirror => "Drag a line through the middle. What is on its left is copied over the rest.".into(),
+        ShapeTool::Lock => format!("Drag over ground to keep. Hold Ctrl to let it go again. {SIZE}"),
+    }
+}
+
+const FALLOFFS: [(Falloff, &str); 4] =
+    [(Falloff::Smooth, "Round"), (Falloff::Linear, "Cone"), (Falloff::Sphere, "Dome"), (Falloff::Constant, "Straight sides")];
+const SIDES: [(Side, &str); 3] = [(Side::Both, "Cut and fill"), (Side::Cut, "Only cut"), (Side::Fill, "Only fill")];
+const HALVES: [(Halves, &str); 4] =
+    [(Halves::One, "Off"), (Halves::EastWest, "East and west"), (Halves::NorthSouth, "North and south"), (Halves::HalfTurn, "Half a turn")];
+const SYMMETRIES: [(Symmetry, &str); 2] = [(Symmetry::Mirror, "As in a mirror"), (Symmetry::HalfTurn, "Turned half round")];
+
+const fn style(style: Style) -> &'static str {
+    match style {
+        Style::Hills => "Hills",
+        Style::Canyon => "Canyon",
+        Style::Coast => "Coast",
+        Style::Mesa => "Mesa",
+        Style::SnowRidges => "Snow ridges",
+    }
+}
+
+/// One of `of`, by its words.
+fn one<T: Copy + PartialEq, const N: usize>(ui: &Ui, id: &str, tip: Tip<'_>, of: &[(T, &str); N], value: &mut T) {
+    let on = of.iter().position(|(v, _)| v == value).unwrap_or(0);
+    if let Some(n) = land::choice(ui, id, tip, &of.map(|(_, words)| words), on) {
+        *value = of[n].0;
+    }
+}
+
+/// How the tool in hand works, beyond the brush.
+fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
+    let usual = Ways::default();
+    let units = "units";
+    if tool.brushes() {
+        one(ui, "ground-shape", Tip::new("Shape", "How the brush falls off from its middle to its edge"), &FALLOFFS, &mut w.falloff);
+    }
+    match tool {
+        ShapeTool::Raise | ShapeTool::Dig => {
+            let tip = Tip::new("Stop at", "The height a stroke does not go past");
+            land::optional(ui, "ground-stop", tip, "No limit", here, &mut w.stop_at, |n| n.step(0.05, 1).unit(units));
+        }
+        ShapeTool::Flatten => {
+            let tip = Tip::new("To", "The height the ground is brought to");
+            land::optional(ui, "ground-level", tip, "Where I press", here, &mut w.level, |n| n.step(0.05, 1).unit(units));
+            one(ui, "ground-side", Tip::new("Does", "Takes away what is above, fills what is below, or both"), &SIDES, &mut w.side);
+        }
+        ShapeTool::Ramp => {
+            one(ui, "ground-side", Tip::new("Does", "Takes away what is above, fills what is below, or both"), &SIDES, &mut w.side);
+        }
+        ShapeTool::Roughen => {
+            let tip = Tip::new("Bumps", "How far across the largest bumps are");
+            land::number(ui, "ground-bump", tip, usual.bump, &mut w.bump, |n| n.ends([0.5, 32.0]).unit(units));
+            let was = w.ridged.then_some("off");
+            let put_back = land::property(ui, "ground-ridged", Tip::new("Crests", "Bumps with sharp tops, as rock has"), was, |_| {
+                button::check(ui, "ground-ridged", &Tip::new("Sharp", "Bumps with sharp tops, as rock has"), &mut w.ridged, false, None);
+            });
+            w.ridged &= !put_back;
+        }
+        ShapeTool::Erode => weather(ui, w, ["ground-tool-rain", "ground-tool-settle"]),
+        ShapeTool::PullUp => {
+            wall(ui, w);
+            let was = w.flat.then_some("off");
+            let put_back = land::property(ui, "ground-flat", Tip::new("Top", "The top is level, not the shape of the ground it came from"), was, |_| {
+                button::check(ui, "ground-flat", &Tip::new("Level", "The top is level, not the shape of the ground it came from"), &mut w.flat, false, None);
+            });
+            w.flat &= !put_back;
+        }
+        ShapeTool::Slice => {
+            let tip = Tip::new("Move by", "How far up the left of the line goes, or down below 0");
+            land::number(ui, "ground-shift", tip, usual.shift, &mut w.shift, |n| n.step(0.05, 1).ends([-32.0, 32.0]).unit(units));
+            wall(ui, w);
+            let tip = Tip::new("Reach", "How far from the line the move eases out");
+            land::optional(ui, "ground-reach", tip, "The whole side", 16.0, &mut w.reach, |n| n.ends([1.0, 256.0]).unit(units));
+        }
+        ShapeTool::Mirror => {
+            one(ui, "ground-symmetry", Tip::new("Copies", "How the other half is turned"), &SYMMETRIES, &mut w.symmetry);
+            let tip = Tip::new("Blend", "How wide the two halves run into each other along the line");
+            land::number(ui, "ground-seam", tip, usual.seam, &mut w.seam, |n| n.ends([0.0, 32.0]).unit(units));
+        }
+        ShapeTool::Smooth | ShapeTool::Copy | ShapeTool::Lock => {}
+    }
+    if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode | ShapeTool::Copy) {
+        let tip = Tip::new("Mirror as I go", "Does the same on the other side of the map");
+        one(ui, "ground-halves", tip, &HALVES, &mut w.halves);
+    }
+}
+
+fn wall(ui: &Ui, w: &mut Ways) {
+    let tip = Tip::new("Wall", "How far across its foot a wall leans: the least is upright");
+    land::number(ui, "ground-wall", tip, Ways::default().wall, &mut w.wall, |n| n.ends([0.05, 16.0]).unit("units"));
+}
+
+fn weather(ui: &Ui, w: &mut Ways, [rain, settle]: [&str; 2]) {
+    let usual = Ways::default();
+    let tip = Tip::new("Rain", "How hard water cuts into the ground");
+    land::number(ui, rain, tip, usual.rain, &mut w.rain, |n| n.ends([0.0, 1.0]));
+    let tip = Tip::new("Settle", "How readily steep earth slides down");
+    land::number(ui, settle, tip, usual.settle, &mut w.settle, |n| n.ends([0.0, 1.0]));
+}
+
+/// New ground and weather over all of it, and how far that is.
+fn whole(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let mut w = cx.app.terrain.ways;
+    let words = Style::ALL.map(style);
+    let on = Style::ALL.iter().position(|s| *s == w.style).unwrap_or(0);
+    if let Some(n) = land::choice(ui, "ground-style", Tip::new("Style", "The land New ground makes"), &words, on) {
+        w.style = Style::ALL[n];
+    }
+    let mut seed = w.seed as f32;
+    let tip = Tip::new("Seed", "The same number makes the same ground again");
+    if land::number(ui, "ground-seed", tip, 1.0, &mut seed, |n| n.step(0.05, 0)) {
+        w.seed = seed.round().clamp(0.0, 1_000_000.0) as u32;
+    }
+    let tip = Tip::new("Height", "How high the land rises from its lowest place");
+    land::optional(ui, "ground-rise", tip, "As the style has it", 14.0, &mut w.rise, |n| n.ends([0.5, 64.0]).step(0.05, 1).unit("units"));
+    weather(ui, &mut w, ["ground-rain", "ground-settle"]);
+    cx.app.terrain.ways = w;
+
+    if let Some((name, done, of)) = cx.app.terrain.running() {
+        land::say(ui, Level::Info, &format!("{name}, step {done} of {of}"));
+        land::progress(ui, Some(done as f32 / of.max(1) as f32));
+        land::acts(ui, |_| {
+            if Button::new("ground-stop-run", "Stop here", "Keeps what is done so far, as one step of Undo").show(ui) {
+                cx.app.desk_mut().terrain_stop();
+            }
+        });
+        return;
+    }
+    let mut asked = Ok(());
+    land::acts(ui, |room| {
+        let half = ((room - space::WORD) * 0.5).floor();
+        if Button::new("ground-wear", "Wear it down", "Lets rain and falling earth shape the whole ground").width(half).show(ui) {
+            asked = cx.app.desk_mut().terrain_wear();
+        }
+        ui.same_line_with_spacing(0.0, space::WORD);
+        let new = Button::new("ground-new", "New ground", "Makes the whole ground again from the style and the seed").tone(Tone::Plain);
+        if new.width(half).show(ui) {
+            asked = cx.app.desk_mut().terrain_renew();
+        }
+    });
+    if let Err(why) = asked {
+        cx.app.info(why);
+    }
+}
+
+fn checks(ui: &Ui, app: &App) {
+    let tally = app.terrain.tally();
+    if !tally.whole {
+        land::say(ui, Level::Info, "Looking over the ground");
+    }
+    match tally.holes {
+        0 => land::say(ui, Level::Done, "The ground has no holes to fall through"),
+        _ => land::say(ui, Level::Warning, "The ground has holes someone could fall through"),
+    }
+    for (name, part) in &tally.steep {
+        let (level, words) = land::climbs(name, *part);
+        land::say(ui, level, &words);
+    }
+    let level = if tally.blocks * 10 >= MAX_BLOCKS * 9 { Level::Warning } else { Level::Done };
+    land::say(ui, level, &format!("{} of {MAX_BLOCKS} ground blocks used", tally.blocks));
+}
+
+impl Ground {
+    fn water(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(sheet) = cx.app.terrain.sheet() else { return };
+        let (now, start) = (sheet.ground().water(), sheet.recipe().z);
+        let tip = Tip::new("Fills below", "The height still water lies at. It fills every place lower than that");
+        let asked = self.water.show(ui, &now, |level| {
+            land::optional(ui, "ground-water", tip, "No water", start, level, |n| n.step(0.05, 1).unit("units"))
+        });
+        if let Some(level) = asked
+            && let Err(why) = cx.app.desk_mut().terrain_do("Water", vec![Op::Water { level }])
+        {
+            cx.app.info(why);
+        }
+    }
+
+    fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if !land::ready(cx) {
+            return;
+        }
+        let tools = ShapeTool::ALL.map(|tool| Tile {
+            id: tool.id(),
+            icon: icon(tool),
+            tip: Tip::new(tool.name(), does(tool)),
+            on: cx.app.terrain.tool == tool,
+            off: None,
+        });
+        if let Some(n) = tile::grid(ui, 4, &tools) {
+            cx.app.terrain.tool = ShapeTool::ALL[n];
+        }
+        let tool = cx.app.terrain.tool;
+        form::band(ui, "ground-tool", tool.name(), "", &mut self.open[0]);
+        if self.open[0] {
+            let here = cx.app.terrain.sheet().map_or(0.0, |s| s.recipe().z);
+            options(ui, tool, &mut cx.app.terrain.ways, here);
+        }
+        form::band(ui, "ground-whole", "Whole ground", "", &mut self.open[1]);
+        if self.open[1] {
+            whole(cx);
+        }
+        form::band(ui, "ground-water-band", "Water level", "", &mut self.open[2]);
+        if self.open[2] {
+            self.water(cx);
+        }
+        form::band(ui, "ground-checks", "Checks", "", &mut self.open[3]);
+        if self.open[3] {
+            checks(ui, cx.app);
+        }
+    }
+}
+
+impl Hand for Ground {
+    fn tool(&self) -> WorldTool {
+        WorldTool::Ground
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Ground
+    }
+
+    fn name(&self) -> &'static str {
+        "Ground"
+    }
+
+    fn does(&self) -> &'static str {
+        "Raises, digs, smooths and cuts the land"
+    }
+
+    fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        let tool = cx.app.terrain.tool;
+        if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror) {
+            return;
+        }
+        let strength = (tool.brushes() || tool == ShapeTool::Erode).then_some("Strength");
+        land::bristles(cx, strength, !matches!(tool, ShapeTool::PullUp | ShapeTool::Lock));
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new(PANE, "Ground", Icon::Ground, Place::Right).size(size::RIGHT.0)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        scroll(ui, "##ground-pane", room, || self.draw(cx));
+    }
+
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let under = app.terrain.under()?;
+        let blocks = under.blocks.as_ref().map(|why| format!("  {why}")).unwrap_or_default();
+        Some((app.terrain.tool.name().to_owned(), format!("{}  Slope {:.0}\u{b0}{blocks}", under.shape, under.slope)))
+    }
+
+    fn status(&self, app: &App) -> Status {
+        Status { hint: land::not_ready(app).unwrap_or_else(|| hint(&app.terrain)), cells: Vec::new() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_says_what_a_press_does_and_no_two_look_alike() {
+        let mut tool = TerrainTool::default();
+        let mut hints = Vec::new();
+        for (n, one) in ShapeTool::ALL.into_iter().enumerate() {
+            tool.tool = one;
+            hints.push(hint(&tool));
+            assert!(ShapeTool::ALL[..n].iter().all(|was| icon(*was) != icon(one)), "{one:?} has another's icon");
+            assert!(!does(one).ends_with('.'), "a tooltip is one sentence with no stop");
+        }
+        hints.sort();
+        hints.dedup();
+        assert_eq!(hints.len(), ShapeTool::ALL.len());
+    }
+
+    #[test]
+    fn the_copy_and_flatten_hints_follow_what_was_set() {
+        let mut tool = TerrainTool::default();
+        tool.tool = ShapeTool::Copy;
+        assert!(hint(&tool).starts_with("Press on the ground to copy"));
+        tool.source = Some([1.0, 2.0]);
+        assert!(hint(&tool).starts_with("Drag to where the copy goes"));
+        tool.tool = ShapeTool::Flatten;
+        let before = hint(&tool);
+        tool.ways.level = Some(3.0);
+        assert_ne!(hint(&tool), before);
+    }
+}

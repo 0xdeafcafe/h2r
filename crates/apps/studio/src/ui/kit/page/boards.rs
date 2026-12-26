@@ -1,17 +1,16 @@
-//! The page's node graph and timeline, small ones that can be tried: they
+//! The page's node graph, timeline and stage, small ones that can be tried: they
 //! do what the parts answer, as a screen does.
 
 use dear_imgui_rs::Ui;
 
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::timeline::{self, Clip, Clock, Key, Span, Timeline, Track, ink};
-use crate::ui::kit::tokens as t;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, wire::{COLOUR, NUMBER}};
 
-const COLOUR: [f32; 4] = [0.851, 0.604, 0.306, 1.0];
-const NUMBER: [f32; 4] = [0.561, 0.714, 0.851, 1.0];
-
-/// What the two hold.
+/// What they hold.
 pub(super) struct Boards {
     view: View,
     /// The nodes: a number, their name and their place.
@@ -25,6 +24,10 @@ pub(super) struct Boards {
     muted: bool,
     high: f32,
     range: Option<[f32; 2]>,
+    /// How the stage is turned, how near, and where it was last clicked.
+    turn: [f32; 2],
+    near: f32,
+    at: Option<[f32; 2]>,
 }
 
 const fn end(node: u32, row: usize, gives: bool) -> End {
@@ -46,6 +49,9 @@ impl Default for Boards {
             muted: false,
             high: 60.0,
             range: None,
+            turn: [0.0; 2],
+            near: 1.0,
+            at: None,
         }
     }
 }
@@ -105,6 +111,15 @@ impl Boards {
         }
     }
 
+    fn stage(&mut self, ui: &Ui, size: [f32; 2]) {
+        let words = format!("Turned {:.2}, {:.2}; {:.0}% as near", self.turn[0], self.turn[1], self.near * 100.0);
+        let tip = Tip::new("Stage", "Drag to turn it, wheel to go nearer");
+        let StageHit { turn, nearer, at, .. } = Stage { id: "kit-stage", tip, picture: None, icon: Icon::Material, words: &words, busy: false }.show(ui, size);
+        self.turn = [0, 1].map(|i| self.turn[i] + turn[i]);
+        self.near *= nearer;
+        self.at = at.or(self.at);
+    }
+
     fn time(&mut self, ui: &Ui, size: [f32; 2]) {
         let clip = |id: u32, name: &'static str, colour| {
             let [from, to] = self.clips.iter().find(|c| c.0 == id).map_or([0.0; 2], |c| c.1);
@@ -157,6 +172,9 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     ui.dummy([1.0, t::space::EDGE]);
     ui.text_colored(t::LABEL, "Timeline: drag a bar, its ends or its corners, drag keys, Shift on the ruler sets what repeats");
     b.time(ui, [900.0, 200.0]);
+    ui.dummy([1.0, t::space::EDGE]);
+    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, arrows and + and - with the keyboard on it");
+    b.stage(ui, [316.0, 180.0]);
 }
 
 #[cfg(test)]
@@ -235,6 +253,22 @@ mod tests {
         assert_eq!(see(picked).len(), 3, "a box picks what it touches");
         drag(&mut h, &mut app, "##kit-graph-value-2-1", "##kit-graph-value-2-1@60,10");
         assert!(see(|b| b.amount) > 0.7);
+    }
+
+    #[test]
+    fn a_stage_turns_goes_nearer_and_says_where_it_was_clicked() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        let stage = "###kit-stage";
+        h.step(&mut app, &Step::Click(stage.into(), Button::Left)).unwrap();
+        let at = see(|b| b.at).unwrap();
+        assert!(at.iter().all(|v| (0.4..0.6).contains(v)), "{at:?}");
+        assert_eq!(see(|b| b.turn), [0.0; 2]);
+        drag(&mut h, &mut app, &format!("{stage},40"), &format!("{stage},60"));
+        assert!(see(|b| b.turn[0] > 0.3 && b.turn[1] > 0.0));
+        assert_eq!(see(|b| b.at), Some(at), "a drag is no click");
+        h.step(&mut app, &Step::Wheel(1.0)).unwrap();
+        assert!(see(|b| b.near) > 1.05);
     }
 
     #[test]

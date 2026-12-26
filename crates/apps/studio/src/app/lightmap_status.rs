@@ -88,13 +88,16 @@ pub fn shadings() -> Vec<Value> {
 impl App {
     /// Why the bakes on disk are out of date, in the window's words: a
     /// recipe save since the last bake, or edits to the level's geometry or
-    /// lights the background bake has not baked yet (`bake_dirty`). `None`
+    /// lights the background bake has not baked yet (`bake_dirty`), or has
+    /// baked only where a light falls (`light_bake_auto::Auto::rest`). `None`
     /// while they are current or Studio does not know.
     pub fn lightmaps_stale(&self) -> Option<&'static str> {
         if self.light_bake.rebake_needed {
             Some("Out of date: the recipe changed since")
         } else if self.light_bake.auto.dirty() {
             Some("Out of date: the level's geometry or lights changed since")
+        } else if !self.light_bake.auto.rest.is_empty() {
+            Some("Partly out of date: only the pages a changed light falls on were baked since")
         } else {
             None
         }

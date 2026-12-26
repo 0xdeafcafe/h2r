@@ -46,6 +46,8 @@ native-render = { path = "../../engine/native-render", optional = true }
 # them directly until it loads looks through an engine seam.
 h1-render = { path = "../../games/h1-render", optional = true }
 h3-render = { path = "../../games/h3-render", optional = true }
+# The objects' and the sky's load, plans and stages, which a process with no game draws with too.
+level-objects = { path = "../level-objects", optional = true }
 # The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
 blockout-build = { path = "../../tools/blockout-build" }
 # The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
@@ -105,7 +107,7 @@ logging.workspace = true
 # default-features = false and passes its own.
 default = ["gpu"]
 desktop-runtime = ["game-core/desktop-runtime", "render-bridge/native-render"]
-gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "level-light/gpu", "dep:h1-render", "dep:h3-render", "dep:shaders", "dep:hud-edit"]
+gpu = ["game-core/gpu", "desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "level-light/gpu", "dep:h1-render", "dep:h3-render", "dep:level-objects", "dep:shaders", "dep:hud-edit"]
 movie-player = ["game-core/movie-player", "bink-hle/playback"]
 rules = ["game-core/rules", "dep:rules"]
 

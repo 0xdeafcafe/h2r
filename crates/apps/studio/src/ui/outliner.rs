@@ -1,4 +1,4 @@
-//! The Map home's Outliner (docs/apps/studio/frame.md, "The Outliner"):
+//! The Map home's Outliner (docs/apps/studio/frame.md, "The Level pane"):
 //! the level's card, the filter, then one pane that scrolls the **Level
 //! details** and the placement tree (`outliner/tree.rs`). With something
 //! selected, its Properties take the panel's lower part, a grip between

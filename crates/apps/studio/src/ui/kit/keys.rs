@@ -170,7 +170,7 @@ pub(super) fn draw(ui: &Ui) {
     for l in labels {
         let [w, h] = ui.calc_text_size(&l.chord);
         let (a, b) = place(l.min, l.max, [w + 8.0, h + 2.0], screen, &placed);
-        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] + 1.0, b[1] + 2.0], [0.0, 0.0, 0.0, 0.5]).filled(true).build();
+        dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] + 1.0, b[1] + 2.0], t::LABEL_SHADE).filled(true).build();
         dl.add_rect(a, b, t::TEXT).filled(true).build();
         dl.add_text([a[0] + 4.0, a[1] + 1.0], t::DOCUMENT, &l.chord);
         placed.push((a, b));

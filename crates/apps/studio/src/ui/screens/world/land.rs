@@ -1,0 +1,282 @@
+//! What the panes of Ground and Paint share: a property with its usual
+//! value, one that may be left unset, and a value that is dragged but is one
+//! step of Undo.
+
+use dear_imgui_rs::Ui;
+
+use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
+use crate::app::world_tool::WorldTool;
+use crate::app::App;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Button;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::{Change, Combo, Number};
+use crate::ui::kit::form::Property;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::end_at;
+use crate::ui::shell::Cx;
+
+/// A property's row. `was` is its usual value in words while it has another;
+/// answers whether the mark was pressed to put that back.
+pub(super) fn property(ui: &Ui, id: &str, tip: Tip<'_>, was: Option<&str>, field: impl FnOnce(f32)) -> bool {
+    let change = if was.is_some() { Change::Everywhere } else { Change::None };
+    Property { id, tip, change, was: was.unwrap_or_default(), ..Property::default() }.show(ui, |w, _| field(w)).reset
+}
+
+/// A number with a usual value. Whether it changed.
+pub(super) fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, look: impl FnOnce(Number<'_>) -> Number<'_>) -> bool {
+    let was = (*value != usual).then(|| format!("{usual}"));
+    let mut changed = false;
+    if property(ui, id, tip, was.as_deref(), |w| changed = look(Number::new(id, tip, w)).show(ui, value)) {
+        *value = usual;
+        changed = true;
+    }
+    changed
+}
+
+/// A number that may be left unset. Unset it is a button that says so in
+/// `unset`, and a press on it starts at `start`; the mark takes it away again.
+pub(super) fn optional(
+    ui: &Ui,
+    id: &str,
+    tip: Tip<'_>,
+    unset: &str,
+    start: f32,
+    value: &mut Option<f32>,
+    look: impl FnOnce(Number<'_>) -> Number<'_>,
+) -> bool {
+    let was = value.is_some().then_some(unset);
+    let mut changed = false;
+    let put_back = property(ui, id, tip, was, |w| changed = maybe(ui, id, tip, w, unset, start, value, look));
+    if put_back {
+        *value = None;
+    }
+    changed || put_back
+}
+
+/// The field of [`optional`], `width` wide.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn maybe(
+    ui: &Ui,
+    id: &str,
+    tip: Tip<'_>,
+    width: f32,
+    unset: &str,
+    start: f32,
+    value: &mut Option<f32>,
+    look: impl FnOnce(Number<'_>) -> Number<'_>,
+) -> bool {
+    match value {
+        Some(v) => look(Number::new(id, tip, width)).show(ui, v),
+        None => {
+            let set = Button::new(id, unset, tip.does).width(width).beside_field().show(ui);
+            if set {
+                *value = Some(start);
+            }
+            set
+        }
+    }
+}
+
+/// One of a few, with the first the usual. The one that was picked.
+pub(super) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
+    let was = (on != 0).then(|| words[0]);
+    let mut picked = None;
+    if property(ui, id, tip, was, |w| picked = Combo::new(id, tip, words[on], w).choose(ui, words, on)) {
+        picked = Some(0);
+    }
+    picked
+}
+
+/// Buttons under the fields, in their column. `draw` has the column's width.
+pub(super) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
+    let [x, y] = ui.cursor_screen_pos();
+    let left = size::LABEL_W + space::TAB;
+    let w = ui.content_region_avail()[0] - left - size::MARKER - 2.0 * space::FIELD;
+    ui.set_cursor_screen_pos([x + left, y + space::ICON]);
+    draw(w.max(1.0));
+    end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+}
+
+/// Words across the pane, with its inset.
+pub(super) fn say(ui: &Ui, level: Level, words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    ui.set_cursor_screen_pos([x + space::ICON, y]);
+    feedback::message(ui, level, words, w - 2.0 * space::ICON);
+    end_at(ui, [x, y + size::ROW]);
+}
+
+/// A line of progress across the pane.
+pub(super) fn progress(ui: &Ui, done: Option<f32>) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
+    feedback::progress(ui, w - 2.0 * space::ICON, done);
+    end_at(ui, [x, y + 3.0 * space::ICON]);
+}
+
+/// A value on its way to the ground: it shows as it is dragged or typed, and
+/// is laid once it is let go of, so that one drag is one step of Undo.
+#[derive(Debug)]
+pub(super) struct Draft<T>(Option<T>);
+
+impl<T> Default for Draft<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: Clone + PartialEq> Draft<T> {
+    /// `edit` changes what is shown, and answers whether it did. Answers the
+    /// value to lay, when `now` is no longer it.
+    pub(super) fn show(&mut self, ui: &Ui, now: &T, edit: impl FnOnce(&mut T) -> bool) -> Option<T> {
+        let mut value = self.0.clone().unwrap_or_else(|| now.clone());
+        if edit(&mut value) {
+            self.0 = Some(value);
+        }
+        self.settle(now, ui.is_any_item_active())
+    }
+
+    fn settle(&mut self, now: &T, held: bool) -> Option<T> {
+        if held {
+            return None;
+        }
+        self.0.take().filter(|v| v != now)
+    }
+}
+
+/// The brush's three numbers in the bar over the picture. `strength` is what
+/// the second is called, and `usual` what the tool starts with.
+pub(super) fn bristles(cx: &mut Cx<'_, '_>, strength: Option<&str>, soft: bool) {
+    let ui = cx.ui;
+    let brush: &mut Bristles = cx.app.terrain.bristles_mut();
+    bar::word(ui, "Size");
+    let tip = Tip::new("Size", "How far the brush reaches from its middle").key(Bound::Own("[ ]"));
+    let reach = Number::new("land-size", tip, 104.0).ends([LEAST, 32.0]).step(0.05, 1).unit("units");
+    bar::centred(ui, size::FIELD, || reach.show(ui, &mut brush.size));
+    if let Some(name) = strength {
+        bar::next(ui);
+        bar::word(ui, name);
+        let tip = Tip::new(name, "How much one stroke does").key(Bound::Own("Shift+[ ]"));
+        share(ui, "land-strength", tip, [5.0, 100.0], &mut brush.strength);
+    }
+    if soft {
+        bar::next(ui);
+        bar::word(ui, "Soft edge");
+        share(ui, "land-soft", Tip::new("Soft edge", "How much of the brush fades out"), [0.0, 100.0], &mut brush.soft);
+    }
+}
+
+/// A part of one in hundredths, on a bar.
+fn share(ui: &Ui, id: &str, tip: Tip<'_>, ends: [f32; 2], value: &mut f32) {
+    let mut shown = (*value * 100.0).round();
+    let part = Number::new(id, tip, 72.0).ends(ends).step(0.5, 0).unit("%");
+    if bar::centred(ui, size::FIELD, || part.show(ui, &mut shown)) {
+        *value = shown / 100.0;
+    }
+}
+
+/// The open level's name, for a sentence.
+pub(super) fn level(app: &App) -> String {
+    app.session.map_name().map_or_else(|| "This level".to_owned(), crate::app::terrain::coat::material_words)
+}
+
+/// What stands in the pane while the ground cannot be worked on: why it did
+/// not read, how far it has opened, or that there is none, with what can be
+/// done. Whether there is a ground to work on.
+pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
+    let ui = cx.ui;
+    if let Some(why) = cx.app.terrain.problem() {
+        say(ui, Level::Error, why);
+        return false;
+    }
+    if let Some((done, of)) = cx.app.terrain.opening() {
+        say(ui, Level::Info, &format!("Opening the ground, step {done} of {of}"));
+        progress(ui, Some(done as f32 / of.max(1) as f32));
+        return false;
+    }
+    if cx.app.terrain.sheet().is_none() {
+        let words = format!("{} has no ground sheet", level(cx.app));
+        let room = [ui.content_region_avail()[0], 7.0 * size::ROW];
+        let lay = ("Lay a ground sheet", "Puts level ground under the whole level, to shape and paint");
+        if feedback::empty(ui, "land-lay", Icon::Ground, &words, "Its ground is structure", Some(lay), room) {
+            let first = cx.app.desk_mut().terrain_first();
+            if let Err(why) = cx.app.desk_mut().terrain_lay(first) {
+                cx.app.error(why);
+            }
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let edit = Button::new("land-geometry", "Edit as geometry", "Changes the level's own ground, corner by corner");
+        ui.set_cursor_screen_pos([x + ((room[0] - edit.natural(ui)) * 0.5).max(0.0).round(), y + space::ICON]);
+        if edit.show(ui)
+            && let Err(why) = cx.app.take_world_tool(WorldTool::Geometry)
+        {
+            cx.app.info(why);
+        }
+        end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
+        return false;
+    }
+    if let Some(why) = &cx.app.terrain.game_refused {
+        say(ui, Level::Warning, &format!("The game does not show it: {why}"));
+    }
+    true
+}
+
+/// What the status bar says while the ground cannot be worked on.
+pub(super) fn not_ready(app: &App) -> Option<String> {
+    let tool = &app.terrain;
+    if tool.problem().is_some() {
+        return Some("The ground of this level does not read. The pane says why.".into());
+    }
+    if let Some((done, of)) = tool.opening() {
+        return Some(format!("Opening the ground, step {done} of {of}"));
+    }
+    if let Some((name, done, of)) = tool.running() {
+        return Some(format!("{name}: step {done} of {of}. Escape stops it there."));
+    }
+    tool.sheet().is_none().then(|| format!("{}.", no_sheet(&level(app))))
+}
+
+/// A part of the whole, for a person: `12%`, `under 1%`.
+pub(super) fn percent(part: f32) -> String {
+    match part * 100.0 {
+        p if p <= 0.0 => "0%".into(),
+        p if p < 1.0 => "under 1%".into(),
+        p => format!("{p:.0}%"),
+    }
+}
+
+/// What one climber cannot pass of the ground, and how bad that is.
+pub(super) fn climbs(name: &str, part: Option<f32>) -> (Level, String) {
+    let who = a_climber(name);
+    match part {
+        None => (Level::Info, format!("What {} climbs is not known", who.replacen('A', "a", 1))),
+        Some(p) if p > 0.0 => (Level::Warning, format!("{who} can't climb {} of the ground", percent(p))),
+        Some(_) => (Level::Done, format!("{who} gets everywhere")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dragged_value_is_laid_once_when_it_is_let_go() {
+        let mut draft = Draft(Some(4.0));
+        assert_eq!(draft.settle(&1.0, true), None, "it is still held");
+        assert_eq!(draft.settle(&1.0, false), Some(4.0));
+        assert_eq!(draft.settle(&1.0, false), None, "once");
+        assert_eq!(Draft(Some(1.0)).settle(&1.0, false), None, "nothing changed");
+    }
+
+    #[test]
+    fn a_part_is_said_as_a_person_would() {
+        assert_eq!([percent(0.0), percent(0.004), percent(0.184)], ["0%", "under 1%", "18%"]);
+        assert_eq!(climbs("warthog", Some(0.12)), (Level::Warning, "A Warthog can't climb 12% of the ground".into()));
+        assert_eq!(climbs("warthog", Some(0.0)).0, Level::Done);
+        assert_eq!(climbs("warthog", None).0, Level::Info);
+    }
+}

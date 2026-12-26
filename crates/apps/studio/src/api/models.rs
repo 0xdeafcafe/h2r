@@ -160,7 +160,7 @@ fn methods() -> Vec<MethodDef> {
                 def(
                     m::MODEL_RENDER,
                     "Draw an object or standalone render model offscreen with the viewport's renderer to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours alone, as the 3D views do when they are not lit)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
                     r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
@@ -526,6 +526,7 @@ impl Models {
             ));
         }
         let size = size(p)?;
+        let lit = if p.has("lit") { p.bool("lit")? } else { true };
         let o = self.open();
         let object = find_tag(&o.ctx, p.str("tag")?)?;
         let stem = o
@@ -597,6 +598,7 @@ impl Models {
                 &scene.camera,
                 size,
                 BACKGROUND,
+                lit,
             )
         } else {
             let placed: Vec<_> = scene.pieces.iter().map(|(pc, at)| (pc, *at)).collect();
@@ -607,6 +609,7 @@ impl Models {
                 &scene.camera,
                 size,
                 BACKGROUND,
+                lit,
             )
         };
         let rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, &texture)

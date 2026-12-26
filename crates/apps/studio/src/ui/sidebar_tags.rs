@@ -24,7 +24,7 @@ use map::TagId;
 use super::kit::feedback;
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
-use super::kit::row::Row;
+use super::kit::row::{self, Row};
 use super::kit::tokens::size;
 use super::kit::touch::scroll;
 use super::tag_explorer::{self, Ask};
@@ -486,13 +486,13 @@ fn by_type(
     let mut toggle = None;
     scroll(ui, "##map-tags-tool", [0.0, tag_explorer::list_height(ui, foot)], || {
         if lines.is_empty() {
-            tag_explorer::heading(ui, if doc.tags().is_empty() { "No tags" } else { "No tags match" });
+            row::group(ui, if doc.tags().is_empty() { "No tags" } else { "No tags match" });
             return;
         }
         for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
             match &lines[i] {
-                Line::Head(title, None) => tag_explorer::heading(ui, title),
-                Line::Head(title, Some(count)) => tag_explorer::heading(ui, &format!("{title}  {}", super::library::grouped(*count))),
+                Line::Head(title, None) => row::group(ui, title),
+                Line::Head(title, Some(count)) => row::group(ui, &format!("{title}  {}", super::library::grouped(*count))),
                 Line::Group(g, open) => {
                     let title = group_title(&crate::fields::row::kind_name(doc, g.group), g.group);
                     let kind = plural_title(&title);

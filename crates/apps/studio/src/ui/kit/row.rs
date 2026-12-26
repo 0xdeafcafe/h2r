@@ -2,10 +2,11 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
+use super::button::Tool;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::{Bound, Tip};
-use super::touch::{Touch, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// What a row's fill says: selected, in a pane that has the keyboard or
@@ -39,6 +40,7 @@ pub(crate) struct Row<'a> {
     id: &'a str,
     words: &'a str,
     icon: Option<Icon>,
+    of: &'a str,
     note: &'a str,
     depth: usize,
     open: Option<bool>,
@@ -48,6 +50,7 @@ pub(crate) struct Row<'a> {
     changed: bool,
     dim: bool,
     trail: Option<(Icon, &'a str, &'a str)>,
+    trail_waits: bool,
     does: &'a str,
     off: Option<&'a str>,
 }
@@ -59,6 +62,12 @@ impl<'a> Row<'a> {
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Dim words after its name: whose it is, of several with that name.
+    pub(crate) fn of(mut self, of: &'a str) -> Self {
+        self.of = of;
         self
     }
 
@@ -110,6 +119,12 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// The same, seen only while the pointer or the keyboard is on the row.
+    pub(crate) fn trail_on_hover(mut self, icon: Icon, name: &'a str, does: &'a str) -> Self {
+        self.trail_waits = true;
+        self.trail(icon, name, does)
+    }
+
     pub(crate) fn off(mut self, why: Option<&'a str>) -> Self {
         self.off = why;
         self
@@ -153,14 +168,20 @@ impl<'a> Row<'a> {
             let faint = if self.dim && !lit { 0.5 } else { 1.0 };
             icon::draw_at(ui, icon, [at, icon_y], size::ICON, faint);
             at += size::ICON + space::ICON;
+        } else if self.list {
+            at = x + space::EDGE;
         }
         let end = x + w - trail - space::ICON;
         // The name keeps at least half of the row.
         let note = theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0));
         let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
-        text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
+        let name_w = text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
+        let of_at = at + name_w + space::WORD;
+        if !self.of.is_empty() && of_at < end - note_w {
+            text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, note_ink, self.of);
+        }
         text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, &note);
         on.ring(ui, &dl, lit);
         hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && hit.fold.is_none()) || on.key(ui, Key::Enter);
@@ -168,12 +189,43 @@ impl<'a> Row<'a> {
         if let Some((icon, name, does)) = self.trail {
             ui.same_line_with_spacing(0.0, 0.0);
             let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW], &Tip::new(name, does)));
-            icon::draw(ui, icon, [mid(side.min[0], size::ROW, size::ICON), icon_y]);
+            if !self.trail_waits || on.hovered || on.focused || side.hovered || side.focused {
+                icon::draw(ui, icon, [mid(side.min[0], size::ROW, size::ICON), icon_y]);
+            }
             side.ring(ui, &dl, lit);
             hit.trail = side.clicked;
         }
         hit
     }
+}
+
+/// The name of a group over its rows.
+pub(crate) fn group(ui: &Ui, words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let room = ui.content_region_avail()[0] - space::EDGE;
+    text(ui, &theme::paint(), x + space::EDGE, y, size::ROW, room, t::DIM, words);
+    end_at(ui, [x, y + size::ROW]);
+}
+
+/// The head of a list that a search made: how many it found (`9 fields
+/// with`), what was asked for, strong, and a cross that puts the list
+/// away. Whether it was pressed.
+pub(crate) fn found(ui: &Ui, id: &str, count: &str, asked: &str) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let dl = theme::paint();
+    let end = x + w - size::TOOL - space::ICON;
+    let at = x + space::EDGE;
+    let count_w = text(ui, &dl, at, y, size::PANE_TOOLS, end - at, t::TEXT, count);
+    {
+        let _bold = theme::push_bold(ui);
+        let at = at + count_w + space::FIELD;
+        text(ui, &dl, at, y, size::PANE_TOOLS, (end - at).max(0.0), t::TEXT, asked);
+    }
+    ui.set_cursor_screen_pos([end, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    let close = Tool::new(id, Icon::Close, "Close", "Empties the search and puts its list away").key(Bound::Own("Esc")).show(ui);
+    end_at(ui, [x, y + size::PANE_TOOLS]);
+    close
 }
 
 /// A table's column: its title, its width (0 takes what is left) and
@@ -225,7 +277,7 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
         }
     }
     fill(&dl, [x, y + size::BAND - 1.0], [x + w, y + size::BAND], t::LINE);
-    super::touch::end_at(ui, [x, y + size::BAND]);
+    end_at(ui, [x, y + size::BAND]);
     hit
 }
 

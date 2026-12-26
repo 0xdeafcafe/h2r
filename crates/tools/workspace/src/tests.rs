@@ -563,6 +563,7 @@ fn every_kind_has_a_builder_in_manifest_order() {
             Kind::VrTuning,
             Kind::SkyLight,
             Kind::MaterialLook,
+            Kind::Material,
             Kind::Sandbox,
             Kind::Card,
             Kind::Strings,

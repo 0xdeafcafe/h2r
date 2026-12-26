@@ -651,7 +651,7 @@ and saved in the level document like any other:
 |---|---|
 | level document | written, by the tag's path. Opening it needs the tag expected again |
 | map (`save_as`, `write_patched`) | refused, naming the tag |
-| play copy (`save_preview`) | left out with its palette entry (`Scenario::playable`), so the rest plays |
+| play copy (`save_preview`) | in, with its tag built into the copy, when `Scenario::set_play_tags` says what builds it. Else left out with its palette entry, so the rest plays (`Scenario::playable`) |
 
 Its ID counts up from `0xffff0000` and never reaches a file.
 

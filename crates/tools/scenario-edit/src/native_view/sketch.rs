@@ -327,6 +327,24 @@ pub fn take_bakes(source: &MapSource, loads: &mut [NativeLoad], custom: bool, ro
     Ok(())
 }
 
+/// What the scenario places, read without anything of the structure.
+pub struct Placed {
+    pub markers: Vec<Marker>,
+    /// Every object tag a placement can name, repeats among them
+    /// ([`crate::Session::placed_object_tags`]).
+    pub objects: Vec<TagId>,
+}
+
+impl Placed {
+    pub fn read(source: &MapSource) -> Result<Self, String> {
+        let mut map = source.open().map_err(|e| e.to_string())?;
+        let scenario = crate::Scenario::read(&mut map).map_err(|e| e.to_string())?;
+        let markers = crate::geometry::markers(&scenario);
+        let objects = crate::session::placed_objects(&scenario, &markers);
+        Ok(Self { markers, objects })
+    }
+}
+
 /// The sun and fog of the scenario's sky, without the rest of its scene.
 pub fn atmosphere(source: &MapSource) -> Result<crate::scene::Atmosphere, String> {
     let mut map = source.open().map_err(|e| e.to_string())?;

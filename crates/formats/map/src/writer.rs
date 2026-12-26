@@ -5,13 +5,15 @@
 //! last tag (growing the ordinary metadata region in place, see
 //! [`MapEditor::append_metadata`]); nothing that exists moves, except a
 //! tag whose index entry is pointed at a new whole copy of it there
-//! ([`MapEditor::move_tag`], a bitmap that gained images). New raw data
+//! ([`MapEditor::move_tag`], a bitmap that gained images) and, when tags are
+//! added ([`MapEditor::add_tag`]), the tag index's entry table. New raw data
 //! may be inserted before the tag index ([`MapEditor::append_raw`]): the
 //! index and metadata move down the file, and nothing that a raw pointer, a
 //! BSP descriptor or a virtual address names moves. This is not a general
 //! tag-graph relocator.
-use crate::{AddressSpace, Error, Map, Result, TagId, checksum::XorChecksum};
-use std::collections::BTreeMap;
+use crate::build::{Block, FixupKind};
+use crate::{AddressSpace, Error, FourCC, Map, Result, TagId, checksum::XorChecksum};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Seek, SeekFrom, Write};
 
 const CHUNK: u64 = 1024 * 1024;
@@ -75,6 +77,8 @@ impl<R: Read + Seek> Map<R> {
             appended: Vec::new(),
             raw: Vec::new(),
             strings: Vec::new(),
+            added: Vec::new(),
+            header: Vec::new(),
             growth: crate::arena::GROWTH,
         }
     }
@@ -95,8 +99,21 @@ pub struct MapEditor<'a, R> {
     raw: Vec<u8>,
     /// New string IDs, after the source's.
     strings: Vec<String>,
+    /// New tags, in the slots after the source's.
+    added: Vec<Added>,
+    /// Header bytes that name tables written as raw data
+    /// ([`MapEditor::place_tables`]), by offset.
+    header: Vec<(usize, Vec<u8>)>,
     /// The arena growth the edit is bounded for ([`MapEditor::for_arena_growth`]).
     growth: u32,
+}
+
+/// A tag [`MapEditor::add_tag`] laid out in the appended metadata.
+struct Added {
+    group: FourCC,
+    id: TagId,
+    address: u32,
+    size: u32,
 }
 
 /// Growth granularity of the ordinary metadata region: every size the
@@ -409,6 +426,156 @@ impl<R: Read + Seek> MapEditor<'_, R> {
         self.queue_unprotected(at, &entry)
     }
 
+    /// Add `group` tag `name` after the map's tags (and those added before)
+    /// and return its id, the one [`crate::build::new_tag_id`] gives its slot
+    /// and `TagSet::add_tag` gives the same tag in a rebuild.
+    ///
+    /// `block` is laid out at the end of the ordinary metadata
+    /// ([`Self::append_metadata`]). It may refer to the map's tags, to tags
+    /// added before it, to string IDs (a new one is added,
+    /// [`Self::add_string`]) and to raw data by its offset. On write the
+    /// whole entry table goes after the appended metadata and the index
+    /// header points there, as `map::build` places a table that outgrew its
+    /// index (docs/formats/map/map-builder.md, "Adding tags to a pinned
+    /// map"). The rebuilt name and string tables go before the index with
+    /// the new raw data ([`Self::append_raw`]). Refused for a group the map
+    /// does not declare, a name a tag of the group has, and a map whose
+    /// metadata cannot grow.
+    pub fn add_tag(&mut self, group: FourCC, name: &str, block: &Block) -> Result<TagId> {
+        if !self.map.groups().iter().any(|g| g.class == group) {
+            return Err(Error::Invalid("the map does not declare the new tag's group"));
+        }
+        if name.is_empty() || name.as_bytes().contains(&0) || name.len() >= MAX_TABLE {
+            return Err(Error::Invalid("a new tag's name is empty, too long or with a NUL"));
+        }
+        let first = self.map.index_slots() as usize;
+        let taken = self.map.tags().iter().any(|t| t.group == group && t.name.as_deref() == Some(name))
+            || self
+                .added
+                .iter()
+                .enumerate()
+                .any(|(n, t)| t.group == group && self.names.get(&(first + n)).is_some_and(|had| had == name));
+        if taken {
+            return Err(Error::Invalid("the map has a tag of that name"));
+        }
+        let slot = first + self.added.len();
+        let id = crate::build::new_tag_id(slot)?;
+
+        let mut wanted = Vec::new();
+        block.visit(&mut |k| {
+            if let FixupKind::StringId(s) = k {
+                wanted.push(s.clone());
+            }
+        });
+        let mut strings = HashMap::new();
+        for s in wanted {
+            if strings.contains_key(&s) {
+                continue;
+            }
+            let have = self.map.strings().iter().position(|t| t.as_deref() == Some(s.as_str()));
+            let own = || self.strings.iter().position(|t| *t == s).map(|i| i + self.map.strings().len());
+            let index = match have.or_else(own) {
+                Some(i) => i,
+                None => (self.add_string(&s)? & 0x00ff_ffff) as usize,
+            };
+            strings.insert(s, index);
+        }
+        let mut groups: HashMap<_, _> = self.map.tags().iter().map(|t| (t.id, t.group)).collect();
+        groups.extend(self.added.iter().map(|t| (t.id, t.group)));
+        groups.insert(id, group);
+
+        let base = self.next_metadata_address(16)?;
+        let (bytes, at) = crate::build::lay_out(block, base, groups, strings)?;
+        if self.append_metadata(&bytes, 16)? != base {
+            return Err(Error::Invalid("a new tag did not land where it was laid out"));
+        }
+        let size = u32::try_from(bytes.len()).map_err(|_| Error::Limit)? - at;
+        self.added.push(Added { group, id, address: base + at, size });
+        self.names.insert(slot, name.to_owned());
+        Ok(id)
+    }
+
+    /// Queue the entry table with the added tags, after the appended
+    /// metadata, and the index header's words that find it.
+    fn place_entries(&mut self) -> Result<()> {
+        if self.added.is_empty() {
+            return Ok(());
+        }
+        let index = u64::from(self.map.header().index_offset);
+        let base = self.map.index_space().virtual_base;
+        let head = self.map.read_file_range(index, 32)?;
+        let word = |o: usize| u32::from_le_bytes([head[o], head[o + 1], head[o + 2], head[o + 3]]);
+        let slots = self.map.index_slots();
+        let old = self.map.tag_table_offset();
+        let mut table = self.map.read_file_range(old, u64::from(slots) * 16)?;
+        // The table's own patches (a moved tag's address) go with it.
+        let end = old + table.len() as u64;
+        let own: Vec<u64> = self.patches.range(old..end).map(|(&at, _)| at).collect();
+        for at in own {
+            let bytes = self.patches.remove(&at).unwrap_or_default();
+            let to = (at - old) as usize;
+            table
+                .get_mut(to..to + bytes.len())
+                .ok_or(Error::Invalid("an edit runs past the tag entries"))?
+                .copy_from_slice(&bytes);
+        }
+        for t in &self.added {
+            for v in [t.group.as_u32(), t.id.0, t.address, t.size] {
+                table.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        // The index is found by the table right after its header. That is the
+        // group table, unless an earlier build put it in the metadata: then
+        // it goes back, over the entries that just left.
+        let groups = self.map.groups().len() as u32 * 12;
+        if word(0) != base + 32 {
+            let space = self.map.metadata_space().ok_or(Error::Invalid("map has no metadata region"))?;
+            if groups > slots * 16 || old != index + 32 {
+                return Err(Error::Invalid("the map's group table has no room in its index"));
+            }
+            let at = space.translate(word(0), groups)?;
+            let bytes = self.map.read_file_range(at, groups.into())?;
+            self.queue_unprotected(index + 32, &bytes)?;
+            self.queue_unprotected(index, &(base + 32).to_le_bytes())?;
+        }
+        let at = self.append_metadata(&table, 16)?;
+        self.place_tables()?;
+        self.queue_unprotected(index + 8, &at.to_le_bytes())?;
+        self.queue_unprotected(index + 24, &(slots + self.added.len() as u32).to_le_bytes())
+    }
+
+    /// Queue the rebuilt name and string tables as raw data, before the
+    /// index, so the metadata still ends the file and the result can be
+    /// edited and rebuilt as its source can.
+    fn place_tables(&mut self) -> Result<()> {
+        let mut header = vec![0; 0x800];
+        let base = self.next_sector();
+        let names = self.rebuild_names(&mut header, base)?;
+        self.place_table(&names, base)?;
+        self.header.push((0x2c0, header[0x2c0..0x2d0].to_vec()));
+        self.names.clear();
+        if !self.strings.is_empty() {
+            let base = self.next_sector();
+            let strings = self.rebuild_strings(&mut header, base)?;
+            self.place_table(&strings, base)?;
+            self.header.push((0x160, header[0x160..0x174].to_vec()));
+            self.strings.clear();
+        }
+        Ok(())
+    }
+
+    /// Where raw data that starts a sector goes next.
+    fn next_sector(&self) -> u64 {
+        (u64::from(self.map.header().index_offset) + self.raw.len() as u64).next_multiple_of(0x200)
+    }
+
+    fn place_table(&mut self, table: &[u8], base: u64) -> Result<()> {
+        if u64::from(self.append_raw(table, 0x200)?.offset) != base {
+            return Err(Error::Invalid("a rebuilt table did not land where it was laid out"));
+        }
+        Ok(())
+    }
+
     /// The bytes [`Self::append_metadata`] has queued, before padding.
     pub fn appended_len(&self) -> usize {
         self.appended.len()
@@ -566,6 +733,7 @@ impl<R: Read + Seek> MapEditor<'_, R> {
     /// The caller handles truncation/atomic replacement and flush/sync policy.
     /// Returns the byte length written, leaving the cursor at the end.
     pub fn write_to(mut self, out: &mut (impl Write + Seek)) -> Result<u64> {
+        self.place_entries()?;
         if self.patches.is_empty()
             && self.names.is_empty()
             && self.appended.is_empty()
@@ -592,6 +760,9 @@ impl<R: Read + Seek> MapEditor<'_, R> {
         }
         let origin = out.stream_position()?;
         let mut header = self.map.read_file_range(0, 0x800)?;
+        for (at, bytes) in &self.header {
+            header[*at..*at + bytes.len()].copy_from_slice(bytes);
+        }
         // Raw data goes where the index was; the index, the metadata and
         // every patch at or past it follow (`append_raw`).
         let index_offset = self.map.header().index_offset;
@@ -756,7 +927,8 @@ impl<R: Read + Seek> MapEditor<'_, R> {
             .read_file_range(table.data_offset.into(), table.data_size.into())?;
         let mut offsets = Vec::new();
         let mut names = Vec::new();
-        for slot in 0..self.map.index_slots() as usize {
+        let slots = self.map.index_slots() + self.added.len() as u32;
+        for slot in 0..slots as usize {
             let name = if let Some(name) = self.names.get(&slot) {
                 Some(name.as_bytes())
             } else if slot < table.count as usize {
@@ -804,7 +976,7 @@ impl<R: Read + Seek> MapEditor<'_, R> {
         append[at..at + offsets.len()].copy_from_slice(&offsets);
         for (at, value) in [
             (8, length32),
-            (0x2c0, self.map.index_slots()),
+            (0x2c0, slots),
             (0x2c4, data_offset as u32),
             (0x2c8, names.len() as u32),
             (0x2cc, index_offset as u32),

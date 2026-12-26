@@ -60,13 +60,15 @@ pub struct GameViewUi {
     vr: Option<Texture>,
 }
 
+/// Whether the picture leaves room under it for a line of words. The
+/// cutscene stage and the World say theirs elsewhere.
+pub(super) fn keeps_line(app: &App) -> bool {
+    !super::frame::cinematics_in_front(app) && !super::screens::world::shows(app)
+}
+
 /// One measurement for both the launch and later resize requests.
 pub(super) fn pane(ui: &Ui, app: &App) -> ([f32; 2], [u32; 2]) {
-    let footer = if super::frame::cinematics_in_front(app) {
-        0.0
-    } else {
-        ui.text_line_height_with_spacing() + super::tool_options::footer_height(app)
-    };
+    let footer = if keeps_line(app) { ui.text_line_height_with_spacing() + super::tool_options::footer_height(app) } else { 0.0 };
     let avail = ui.content_region_avail();
     let room = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
     let scale = ui.io().display_framebuffer_scale();

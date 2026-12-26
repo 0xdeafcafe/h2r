@@ -72,9 +72,9 @@ pub struct Browse {
     pub preview: Option<(TagId, Result<Arc<Picture>, String>)>,
 }
 
-/// A map reader of any kind.
-pub trait ReadSeek: Read + Seek {}
-impl<T: Read + Seek> ReadSeek for T {}
+/// A map reader of any kind. A worker can have it.
+pub trait ReadSeek: Read + Seek + Send {}
+impl<T: Read + Seek + Send> ReadSeek for T {}
 /// A map opened through [`ReadSeek`].
 pub type AnyMap = Map<Box<dyn ReadSeek>>;
 
@@ -189,6 +189,64 @@ fn source_raw_files(source: &MapSource, map: &str) -> assets::ResourceFiles {
         let _ = files.set(file, assets::Region { path, base, length });
     }
     files
+}
+
+/// What opens a map: its reader, its region in it, a name for its errors.
+type Reader = (Box<dyn ReadSeek>, Option<(u64, u64)>, String);
+
+/// The map `reader` opens with `patches` laid over it, by address.
+fn open_edited(reader: impl Fn() -> Result<Reader, String>, patches: Vec<(u32, Vec<u8>)>) -> Result<AnyMap, String> {
+    let (r, region, name) = reader()?;
+    if patches.is_empty() {
+        return open_reader(r, region, &name);
+    }
+    let plain = open_reader(r, region, &name)?;
+    let base = region.map_or(0, |(at, _)| at);
+    let mut runs = Vec::with_capacity(patches.len());
+    for (address, bytes) in patches {
+        let len = u32::try_from(bytes.len()).map_err(|_| "an edit too long to place")?;
+        let at = plain
+            .file_offset(address, len)
+            .map_err(|e| format!("the edit at {address:#010x}: {e}"))?;
+        runs.push((base + at, bytes));
+    }
+    let (r, region, name) = reader()?;
+    open_reader(Box::new(Patched::new(r, runs)), region, &name)
+}
+
+enum At {
+    File { path: std::path::PathBuf, region: Option<(u64, u64)>, files: assets::ResourceFiles },
+    Open(scenario_edit::MapSource),
+}
+
+/// The shown map as it is now, to be opened on a worker ([`App::shown_map`]).
+pub(crate) struct ShownMap {
+    at: At,
+    patches: Vec<(u32, Vec<u8>)>,
+}
+
+impl ShownMap {
+    /// The map, and the files its raw pointers select.
+    pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
+        match self.at {
+            At::File { path, region, files } => {
+                let reader = || Ok((file_reader(&path)?, region, path.display().to_string()));
+                Ok((open_edited(reader, self.patches)?, files))
+            }
+            At::Open(source) => {
+                let reader = || session_reader(&source);
+                let map = open_edited(reader, self.patches)?;
+                let mut files = assets::ResourceFiles::new();
+                scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
+                Ok((map, files))
+            }
+        }
+    }
+}
+
+fn session_reader(source: &scenario_edit::MapSource) -> Result<Reader, String> {
+    let (reader, base, len) = source.reader_region().map_err(|e| e.to_string())?;
+    Ok((Box::new(reader), Some((base, len)), "the open scenario".to_owned()))
 }
 
 impl App {
@@ -480,28 +538,26 @@ impl App {
     /// file until the save appends it). The Shader tab's read and preview
     /// read through it (docs/apps/studio/rich-editors.md, "Shaders").
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
-        let patches = self.shown_tags().patches();
-        if patches.is_empty() {
-            return self.open_shown_map();
-        }
-        let plain = self.open_shown_map()?;
-        let (r, region, name) = self.shown_reader()?;
-        let base = region.map_or(0, |(at, _)| at);
-        let mut runs = Vec::with_capacity(patches.len());
-        for (address, bytes) in patches {
-            let len = u32::try_from(bytes.len()).map_err(|_| "an edit too long to place")?;
-            let at = plain
-                .file_offset(address, len)
-                .map_err(|e| format!("the edit at {address:#010x}: {e}"))?;
-            runs.push((base + at, bytes));
-        }
-        let r: Box<dyn ReadSeek> = Box::new(Patched::new(r, runs));
-        open_reader(r, region, &name)
+        open_edited(|| self.shown_reader(), self.shown_tags().patches())
+    }
+
+    /// The shown map for a worker, which opens it: with its document's edits
+    /// laid over it as [`Self::open_shown_map_edited`] has them.
+    pub(crate) fn shown_map(&self) -> Result<ShownMap, String> {
+        let at = match &self.tag_browse {
+            Some(b) => {
+                let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
+                let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
+                At::File { path, region, files: source_raw_files(src, &b.map) }
+            }
+            None => At::Open(self.session.source().ok_or("no scenario is open")?.clone()),
+        };
+        Ok(ShownMap { at, patches: self.shown_tags().patches() })
     }
 
     /// The shown map's reader, its region in that reader (none for the
     /// whole of it) and a name for its errors.
-    pub(super) fn shown_reader(&self) -> Result<(Box<dyn ReadSeek>, Option<(u64, u64)>, String), String> {
+    pub(super) fn shown_reader(&self) -> Result<Reader, String> {
         if let Some(b) = &self.tag_browse {
             let src = self
                 .source
@@ -510,9 +566,7 @@ impl App {
             let (path, r) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
             return Ok((file_reader(&path)?, r, path.display().to_string()));
         }
-        let s = self.session.source().ok_or("no scenario is open")?;
-        let (reader, base, len) = s.reader_region().map_err(|e| e.to_string())?;
-        Ok((Box::new(reader), Some((base, len)), "the open scenario".to_owned()))
+        session_reader(self.session.source().ok_or("no scenario is open")?)
     }
 
     /// The files the shown map's raw pointers select: the map itself and

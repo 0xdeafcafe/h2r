@@ -249,6 +249,10 @@ opt-level = 2
 [profile.dev.package.light-bake]
 opt-level = 2
 
+# A level's read: the collision against what is drawn, and the opening view.
+[profile.dev.package.scenario-core]
+opt-level = 2
+
 # The structure import compiles a level's collision BSP and cuts its faces
 # into rooms (the starter-map disc tests); unoptimised that is half a minute
 # for a multiplayer level and minutes for a campaign one.

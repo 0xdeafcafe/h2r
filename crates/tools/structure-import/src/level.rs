@@ -35,7 +35,7 @@ use crate::scene::{Material, Mesh, Picture, Scene, Triangle, Up};
 use crate::{Error, Result};
 
 /// Metres to a world unit.
-const METRES_PER_UNIT: f32 = 3.048;
+pub const METRES_PER_UNIT: f32 = 3.048;
 
 /// The name of the mesh that holds a level's collision.
 pub const COLLISION_MESH: &str = "collision";
@@ -217,10 +217,10 @@ pub fn export<R: Read + Seek>(
 }
 
 /// The scene's materials by name, so a name is one material.
-struct ByName(HashMap<String, u32>);
+pub(crate) struct ByName(HashMap<String, u32>);
 
 impl ByName {
-    fn new(materials: &[Material]) -> Self {
+    pub(crate) fn new(materials: &[Material]) -> Self {
         let index = materials.iter().enumerate().map(|(i, m)| (m.name.clone(), i as u32));
         Self(index.collect())
     }
@@ -391,8 +391,8 @@ fn read_portals(bytes: &[u8], address: u32) -> std::result::Result<Vec<RawPortal
 }
 
 /// The collision mesh and what it holds.
-struct CollisionOut {
-    mesh: Mesh,
+pub(crate) struct CollisionOut {
+    pub(crate) mesh: Mesh,
     triangles: usize,
     /// Surfaces of placed instances written.
     instance_surfaces: usize,
@@ -400,7 +400,7 @@ struct CollisionOut {
 
 /// `surfaces` as one mesh, each ring a fan wound as its surface faces,
 /// named by `shaders`, the shader path of each collision material row.
-fn collision_mesh(
+pub(crate) fn collision_mesh(
     surfaces: Vec<CollisionSurface>,
     shaders: &[Option<String>],
     names: &mut ByName,
@@ -505,7 +505,7 @@ fn portal_mesh(
     (mesh, written)
 }
 
-fn empty_mesh(name: &str) -> Mesh {
+pub(crate) fn empty_mesh(name: &str) -> Mesh {
     Mesh {
         name: name.into(),
         positions: Vec::new(),
@@ -516,7 +516,7 @@ fn empty_mesh(name: &str) -> Mesh {
 }
 
 /// Adds `ring` to `mesh` as a fan from its first corner.
-fn fan(mesh: &mut Mesh, ring: &[[f32; 3]], material: u32) {
+pub(crate) fn fan(mesh: &mut Mesh, ring: &[[f32; 3]], material: u32) {
     let base = mesh.positions.len() as u32;
     mesh.positions.extend_from_slice(ring);
     for k in 1..ring.len().saturating_sub(1) as u32 {

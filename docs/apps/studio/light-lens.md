@@ -23,7 +23,7 @@ page's subject; every value is dragged, none is typed into a box
  ◎ Environment                                                  the dock's head names the tool
  [Time, sky and light]                                              the kit's header, untitled: the kind,
  [● environment/<map>.json · This map  2 unsaved] [Save] [Revert] [Reset to game]   then the write chip and the commands, which wrap as one group under the chip
- [Retail|Dynamic] Lighting                                          the lighting, then a line: what it draws, what it is compared against
+ [Retail|Evolve]  Lighting                                          the lighting, then a line: what it draws, what it is compared against
  ┌──────────────────────────────────────────────────┐
  │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
  └──────────────────────────────────────────────────┘
@@ -57,7 +57,7 @@ page's subject; every value is dragged, none is typed into a box
 | Part | Holds |
 |---|---|
 | Header | the data-view kit's page header ([design-standards.md](design-standards.md), "Data views"; `ui::light_env::header`) with no title of its own, since the dock's head over the panel names **Environment**: the kind, and the write chip, the one place the file is named: `environment/<map>.json · This map` with a dot and the count of what is unsaved: the draft's values its file lacks (`ui::light_env::unsaved`, from the docs themselves as `EnvState::dirty` compares them, the clouds left out), plus the fields of a cloud or world draft over its `content/sky` source (`ui::light_env::env_write`), each named under the header with the file it saves into; a faint ring when none are. Then **Save** (the time of day, then each cloud or world draft into its source: `environment::save_all`), **Revert** (all of them back: `environment::revert_all`) and **Reset to game**, greyed with the reason while there is nothing to do. When the chip and the three commands do not share a row, the chip takes the row and the commands wrap together under it. A failed save is a Failed band under it with the reason and **Save again**, kept until a save goes through or nothing is unsaved. No other line of the tool says the environment is saved |
-| Lighting | **Retail \| Dynamic** as segments named **Lighting**, and under them one visible line: the lighting shown, what it draws, and the one it is compared against with what that draws (`ui::light::mode_line`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under the game's own lighting) |
+| Lighting | **Retail \| Evolve** as segments named **Lighting**, and under them one visible line: the lighting shown, what it draws, and the one it is compared against with what that draws (`ui::light::mode_line`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under the game's own lighting) |
 | The day | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
 | Sun | the ball with the yaw and pitch dials and the strength beside it; under them the sweep and its speed, then the sun's height over the day, both rows as wide as the panel (`ui::light_env::sun`) |
 | Sky | the sky and atmosphere dials and their **Save to scenario…** |
@@ -260,7 +260,7 @@ line that wraps at the panel's edge.
 A null coverage has a reason when there is no usable shadow map.
 
 The Environment clock accepts an exact time and steps in 15-minute
-intervals across midnight. Beside it **Compare with Dynamic** (or **with
+intervals across midnight. Beside it **Compare with Evolve** (or **with
 Retail**) shows the same camera under the other lighting without
 resetting the draft or the cycle; its tooltip says what that lighting
 draws. The agent equivalent is
@@ -543,9 +543,9 @@ sections.
 | Control | Does |
 |---|---|
 | **A \| B** | turns a slot on and applies it; the `\` key flips while no text field has focus |
-| **A: …▾**, **B: …▾** | what the slot flips to: Retail, Dynamic (`graphics.lighting`, the dials left as they are), or one of the map's sets |
+| **A: …▾**, **B: …▾** | what the slot flips to: Retail, Evolve (`graphics.lighting`, the dials left as they are), or one of the map's sets |
 | **Save set** | keeps every dial set now, the lighting chosen and the Sun strip's pose (once set) as a named set of this map's; a set of the same name is replaced |
-| **Apply set▾**, **Delete set▾** | a set on the game, or gone (a slot naming it goes back to Retail or Dynamic) |
+| **Apply set▾**, **Delete set▾** | a set on the game, or gone (a slot naming it goes back to Retail or Evolve) |
 
 A set is the whole look: applying it sets its dials, puts every other set
 dial back to the game's default, and chooses its lighting and sun
@@ -560,7 +560,7 @@ takes its place by a new `SetStore` and that one function.
 
 ## Term views
 
-**All terms | Ambient term**: Dynamic's light whole, or the ambient term alone. Each sets `lightmap.view` and chooses Lighting Dynamic (`light_sets::Term::sets`):
+**All terms | Ambient term**: Evolve's light whole, or the ambient term alone. Each sets `lightmap.view` and chooses Lighting Dynamic (`light_sets::Term::sets`):
 
 | View | `lightmap.view` |
 |---|---|

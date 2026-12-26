@@ -103,7 +103,7 @@ pub fn gate<'a>(g: &Game<'a>) -> Result<&'a str, String> {
         return Err(format!("This game does not offer {RENDER_CLUSTER_INFO}"));
     }
     if !g.dynamic {
-        return Err("Select Dynamic to see cluster light".into());
+        return Err("Select Evolve to see cluster light".into());
     }
     Ok(map)
 }
@@ -812,7 +812,7 @@ mod tests {
         let other = Game { open: Some("ascension"), ..game(true) };
         assert!(gate(&other).unwrap_err().contains("open the same level"));
         assert!(gate(&Game { loading: true, ..game(true) }).is_err());
-        assert!(gate(&Game { dynamic: false, ..game(true) }).unwrap_err().contains("Dynamic"));
+        assert!(gate(&Game { dynamic: false, ..game(true) }).unwrap_err().contains("Evolve"));
         assert!(gate(&Game { offered: false, ..game(true) }).is_err());
     }
 

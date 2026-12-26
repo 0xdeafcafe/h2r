@@ -98,6 +98,8 @@ game = { package = "game-core", path = "../../extensions/game-core", default-fea
 vr-tuning = { path = "../../platform/vr-tuning" }
 sky-light = { path = "../../platform/sky-light" }
 material-look = { path = "../../platform/material-look" }
+# The `material` builder's document (`shader_edit::graph::Graph`).
+shader-edit = { path = "../shader-edit" }
 
 # The `vr-grip` builder's document (`vr_grip::VrGripDoc`).
 vr-grip.workspace = true

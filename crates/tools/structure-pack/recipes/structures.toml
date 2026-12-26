@@ -13,6 +13,7 @@ style = "forerunner"
 name = "beavercreek"
 title = "Beaver Creek"
 style = "forerunner"
+rock = ["arch"]
 
 [[level]]
 name = "burial_mounds"

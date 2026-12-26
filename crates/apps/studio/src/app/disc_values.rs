@@ -78,7 +78,7 @@ pub fn search(app: &App, text: &str, any: bool, limit: usize) -> Result<Results,
 
 fn parse(text: &str, any: bool, limit: usize) -> Result<Query, String> {
     let query = Query::parse(text, any);
-    if query.terms().is_empty() {
+    if query.terms().is_empty() && !query.names_fields() {
         return Err("Type a field value to search for.".into());
     }
     if limit == 0 {
@@ -177,6 +177,16 @@ fn scan_map(
     }
 }
 
+/// Whether a field holds nothing: zeroes, or a reference to no tag.
+fn unset(kind: &Kind, bytes: &[u8]) -> bool {
+    let all = |bytes: &[u8], with: u8| bytes.iter().all(|b| *b == with);
+    match kind {
+        Kind::TagRef { .. } => bytes.get(4..8).is_none_or(|id| all(id, 0xff) || all(id, 0)),
+        Kind::Datum { .. } => all(bytes, 0xff) || all(bytes, 0),
+        _ => all(bytes, 0),
+    }
+}
+
 struct Root<'a> {
     doc: &'a TagDoc,
     tag: &'a TagEntry,
@@ -266,6 +276,10 @@ impl<'a> Scan<'a> {
             if self.stopped() {
                 break;
             }
+            // A field of another name can still be a list that has it.
+            if !matches!(f.kind, Kind::Block(_)) && !self.query.includes_field(&f.name) {
+                continue;
+            }
             let width = f.kind.width();
             let Some(end) = f.offset.checked_add(width).filter(|&end| end <= size) else {
                 continue;
@@ -316,6 +330,10 @@ impl<'a> Scan<'a> {
                 _ => {}
             }
             let field_bytes = &bytes[f.offset as usize..end as usize];
+            // With no words, every tag that sets the field.
+            if self.query.terms().is_empty() && unset(&f.kind, field_bytes) {
+                continue;
+            }
             let value = tag_api::value_of(root.doc, root.tag.id, at, f, field_bytes);
             let reference = reference_display(root.doc, &f.kind, field_bytes);
             let raw = match &value {
@@ -430,6 +448,11 @@ mod tests {
             && h.display == "No tag"
             && h.value.is_null()
             && h.target.is_none()));
+        // A field by its name, in the tags of a class, whatever it holds.
+        let set = find(&doc, "group:weap field:item", 10).hits;
+        assert!(set.iter().all(|h| h.field.rsplit('.').next() == Some("item")) && set.iter().any(|h| h.display == "kit"));
+        assert!(set.iter().all(|h| h.display != "No tag"), "a reference to nothing does not set it");
+        assert!(find(&doc, "62418 field:item", 10).hits.is_empty());
         assert!(find(&doc, "62418 in:another", 1).hits.is_empty());
         assert!(find(&doc, "62418 group:itmc", 1).hits.is_empty());
     }

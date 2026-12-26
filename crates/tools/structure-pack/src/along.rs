@@ -142,8 +142,8 @@ pub fn along(level: &Level, recipe: &Recipe, taken: &Taken, words: &Words) -> Al
     if level.things.is_empty() {
         return out;
     }
-    let cut = Volumes::new(&recipe.cut, false);
-    let leave = Volumes::new(&recipe.leave.volumes, true);
+    let cut = Volumes::new(level, &recipe.cut, false);
+    let leave = Volumes::new(level, &recipe.leave.volumes, true);
     let faces = Near::new(ON_IT, taken.faces.iter().map(|f| points(&f.face)));
     for (i, thing) in level.things.iter().enumerate() {
         if !cut.nearly_hold(level, thing.at, PAST) || leave.nearly_hold(level, thing.at, 0.0) {

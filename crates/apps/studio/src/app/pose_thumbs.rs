@@ -184,7 +184,7 @@ fn draw(object: TagId) -> Result<Picture, String> {
         let (yaw, pitch) = Angle::ThreeQuarter.yaw_pitch();
         let camera = preview::framing_fill(bounds, yaw, pitch, size, FILL);
         let clear = STAGE.map(f64::from);
-        let texture = preview::render(&ctx.device, &ctx.queue, &[(&piece, Matrix::IDENTITY)], &camera, size, clear);
+        let texture = preview::render(&ctx.device, &ctx.queue, &[(&piece, Matrix::IDENTITY)], &camera, size, clear, true);
         let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &texture).map_err(|e| format!("{e:#}"))?;
         if preview::covered(&rgba, clear) == 0 {
             return Err("nothing of its model draws".to_owned());

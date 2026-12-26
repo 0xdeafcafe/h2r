@@ -26,7 +26,7 @@ impl Provider for Disc {
             ),
             def(
                 m::DISC_VALUES,
-                "Search decoded field values, including list elements, across the source.",
+                "Search decoded field values, including list elements, across the source. `group:weap`, `in:lockout` and `field:speed` in the query keep to a class, a level or a field; `field:` with no words lists every tag that sets it.",
                 r#"{"query":"string","any?":"boolean"}"#,
                 r#"{"hits":"[{map,tag,name,group,path,field,value,display,target}]","truncated":"boolean","problems":"[string]"}"#,
                 r#"{"query":"blaster"}"#,

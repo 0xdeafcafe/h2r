@@ -439,7 +439,6 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
         };
-        let narrow = size[0] < 1200.0;
 
         // Nothing open, no tag store: Home with the whole width. Shown, the
         // library lies over it and says so.
@@ -465,8 +464,8 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
         let front = app.front_page();
         snap(&mut h, &mut app, &mut found, "beside-world");
         assert_eq!(app.front_page(), front, "showing the sidebar changes no page");
-        assert!(body_width(&h).is_some());
-        assert!(h.scene.find("win:viewport").is_ok(), "the World keeps the rest");
+        assert!(h.scene.find("win:pane-world-library").is_ok(), "it is a pane of the World");
+        assert!(body_width(&h).is_none() && h.scene.find("win:screen-world").is_ok());
 
         // Everything: the library's tree.
         app.show_library(Some(LibraryScope::Everything));
@@ -511,20 +510,11 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
             assert!(body_width(&h).is_none());
         }
 
-        // Folded on World: a rail 40 points wide; narrow, a click on it opens it over the page.
+        // The World has it as a pane: no rail stands beside it.
         app.open_page("world").unwrap();
         app.frame.library.fold();
-        snap(&mut h, &mut app, &mut found, "folded");
-        assert!(window(&h, "tag-library-strip"));
-        assert!(body_width(&h).is_none());
-        if narrow {
-            h.step(&mut app, &Step::Click("##tag-library-open".into(), Button::Left)).unwrap();
-            snap(&mut h, &mut app, &mut found, "overlay-over-the-page");
-            assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)));
-            assert!(body_width(&h).is_some());
-            assert!(window(&h, "tag-library-strip"), "the strip stays under the overlay");
-            app.frame.library.fold();
-        }
+        snap(&mut h, &mut app, &mut found, "world-again");
+        assert!(!window(&h, "tag-library-strip") && body_width(&h).is_none());
     }
     drop(turn);
     found.done();
@@ -576,7 +566,8 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
-        h.step(&mut app, &Step::Click("###tag-library-scope-1".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###library-scope".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###library-scope-3".into(), Button::Left)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
         h.step(&mut app, &Step::Key(Key::F, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
@@ -586,10 +577,6 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         cmd_l(&mut h, &mut app);
         assert!(app.frame.library.showing() && !app.frame.library.inside);
         assert_eq!(app.front_page(), page);
-        h.step(&mut app, &Step::Click("##tag-library-Hide".into(), Button::Left)).unwrap();
-        assert!(!app.frame.library.showing());
-        h.frames(&mut app, 3).unwrap();
-        snap(&mut h, &mut app, &mut found, "folded-by-its-title");
 
         // Cmd+W closes pages, never the sidebar.
         app.show_library(None);

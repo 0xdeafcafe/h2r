@@ -246,13 +246,13 @@ pub struct IdleNote {
 }
 
 /// The file's axes and units to the game's.
-struct Space {
+pub(crate) struct Space {
     y_up: bool,
     scale: f32,
 }
 
 impl Space {
-    fn new(scene: &Scene, opts: &Options) -> Result<Self> {
+    pub(crate) fn new(scene: &Scene, opts: &Options) -> Result<Self> {
         let scale = opts
             .scale
             .unwrap_or_else(|| scene.metres.unwrap_or(1.0) / METRES_PER_UNIT);
@@ -264,18 +264,22 @@ impl Space {
     }
 
     /// A direction in the game's axes.
-    fn turn(&self, v: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn turn(&self, v: [f32; 3]) -> [f32; 3] {
         if self.y_up { [v[0], -v[2], v[1]] } else { v }
     }
 
-    fn point(&self, p: [f32; 3]) -> [f32; 3] {
+    pub(crate) fn point(&self, p: [f32; 3]) -> [f32; 3] {
         self.turn(p).map(|c| c * self.scale)
     }
 
     /// A point in the game's axes and units back in the file's.
-    fn back(&self, p: [f32; 3]) -> [f32; 3] {
-        let p = p.map(|c| c / self.scale);
-        if self.y_up { [p[0], p[2], -p[1]] } else { p }
+    pub(crate) fn back(&self, p: [f32; 3]) -> [f32; 3] {
+        self.turn_back(p.map(|c| c / self.scale))
+    }
+
+    /// A direction in the game's axes back in the file's.
+    pub(crate) fn turn_back(&self, v: [f32; 3]) -> [f32; 3] {
+        if self.y_up { [v[0], v[2], -v[1]] } else { v }
     }
 }
 

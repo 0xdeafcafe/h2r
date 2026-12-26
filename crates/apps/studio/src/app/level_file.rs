@@ -111,6 +111,7 @@ impl App {
     pub(super) fn open_saved_level(&mut self) {
         self.level_file = LevelFile::default();
         self.lighting_tool.coming.clear();
+        self.lighting_tool.in_play = Default::default();
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
         if !self.level_goes_to_package() {

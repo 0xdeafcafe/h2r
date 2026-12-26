@@ -21,10 +21,12 @@ use building_kit::{Library, Part};
 use mesh_edit::math::{Vec3, add, cross, dot, length, scale, sub};
 use pathfind::interior::{self, Chunk, Surface};
 
+use crate::hang::{hanging, stem, together};
+use crate::joint::JointKind;
 use crate::level::{EMPTY, Level, grow, placement, points};
 use crate::matter::{Matter, Words, matter};
 use crate::plan::{Grid, clipped, holds, parted, root};
-use crate::recipe::{Kind, Leave, LevelRow, Recipe, State, Style, Volume, hundredth};
+use crate::recipe::{Kind, Leave, LevelRow, Recipe, State, Style, Volume, fine, hundredth};
 use crate::settle::{Settled, moved, settle};
 use crate::shell::backs;
 use crate::take::{Taken, take};
@@ -64,6 +66,16 @@ pub struct Settings {
     pub backs: f32,
     /// Anything this far from where players go is backdrop.
     pub far: f32,
+    /// What is mostly further than this from where players go is out of
+    /// their reach, and backdrop when it hangs on a structure by a line.
+    pub reach: f32,
+    /// A structure that covers less than this share of itself all the way
+    /// down for `stem` or more ends above that.
+    pub thin: f32,
+    pub stem: f32,
+    /// With this share of what is built, and of where players go, it is its
+    /// level.
+    pub level: f32,
 }
 
 impl Default for Settings {
@@ -84,6 +96,10 @@ impl Default for Settings {
             near: 0.4,
             backs: 0.25,
             far: 25.0,
+            reach: 6.0,
+            thin: 0.06,
+            stem: 8.0,
+            level: 0.6,
         }
     }
 }
@@ -94,6 +110,15 @@ const WELL: f32 = 4.0;
 const DOORWAY: f32 = 2.5;
 /// A part with this share of its whole is the whole again.
 const NEARLY_ALL: f32 = 0.9;
+/// Ground this near a structure is looked at for what stands on it.
+const ROUND: f32 = 1.0;
+/// Loose ends smaller than this each way are only left behind.
+const SCRAP: f32 = 4.0;
+/// How much of a part must hold together, how many joints it may have, and
+/// the length of what may be open besides.
+const ONE_BODY: f32 = 0.85;
+const JOINTS: usize = 4;
+const OPEN: f32 = 1.0;
 /// Fewer places than this do not say where players go.
 const FEW_PLACES: usize = 8;
 /// The first proposal of a structure BSP is this times its number.
@@ -123,6 +148,8 @@ pub enum Backdrop {
     Shell(f32),
     /// This far from anywhere players go.
     Far(f32),
+    /// Nobody can reach it, and next to nothing joins it to a structure.
+    Hangs,
 }
 
 impl Proposal {
@@ -170,6 +197,8 @@ struct Measured {
     objects: BTreeMap<u32, Object>,
     /// The middle of all that is built.
     middle: [f32; 2],
+    /// It is natural rock that is looked for.
+    rocks: bool,
 }
 
 struct Object {
@@ -191,11 +220,13 @@ struct Draft {
     /// Whether it may be backdrop: it stands on its own, nobody goes there,
     /// and it is not rooms, which are seen from inside.
     unused: bool,
+    /// It came off a structure, so it is backdrop.
+    hangs: bool,
 }
 
 /// Proposes structures. `row` is the level's row of the recipe file.
 pub fn find(level: &Level, row: &LevelRow, settings: &Settings) -> Found {
-    let measured = Measured::new(level, row);
+    let measured = Measured::new(level, &row.words());
     let mut found = Found {
         materials: measured.materials(level),
         ..Found::default()
@@ -207,14 +238,24 @@ pub fn find(level: &Level, row: &LevelRow, settings: &Settings) -> Found {
         measured: &measured,
     };
     let chunks = look.chunks();
-    let mut drafts = look.standing(&chunks, &mut found);
+    let mut drafts = Vec::new();
+    look.standing(&chunks, &mut drafts, &mut found);
     let standing = drafts.len();
     look.rooms(&chunks, &mut drafts, &mut found);
     look.props(standing, &mut drafts);
+    if !row.rock.is_empty() {
+        let rocks = Measured::new(level, &row.words().of(Kind::Rock));
+        let look = Look {
+            measured: &rocks,
+            ..look
+        };
+        look.standing(&[], &mut drafts, &mut found);
+    }
     let mut kin = Kin::default();
     for draft in drafts {
         look.propose(draft, &mut kin, &mut found);
     }
+    look.name_the_level(&mut found);
     found
 }
 
@@ -228,13 +269,12 @@ struct Kin {
 }
 
 impl Measured {
-    fn new(level: &Level, row: &LevelRow) -> Measured {
-        let words = row.words();
+    fn new(level: &Level, words: &Words) -> Measured {
         let matters: Vec<Matter> = level
             .structure
             .materials
             .iter()
-            .map(|m| matter(m, &words))
+            .map(|m| matter(m, words))
             .collect();
         let faces: Vec<(Vec3, f32)> = level
             .structure
@@ -280,6 +320,7 @@ impl Measured {
             faces,
             objects,
             middle: [0.0; 2],
+            rocks: words.rocks,
         };
         let mut bounds = EMPTY;
         for i in (0..out.faces.len()).filter(|i| out.belongs(level, *i)) {
@@ -326,6 +367,7 @@ impl Measured {
     }
 }
 
+#[derive(Copy, Clone)]
 struct Look<'a> {
     level: &'a Level,
     row: &'a LevelRow,
@@ -352,6 +394,12 @@ struct Mass {
     neck: bool,
     /// The mass it is a part of.
     of: u32,
+    /// What hangs on it and stays behind: a place on each flat side, and the
+    /// placed objects.
+    flats: Vec<Vec3>,
+    without: Vec<u32>,
+    /// It goes no lower than this.
+    floor: Option<f32>,
 }
 
 impl Mass {
@@ -362,6 +410,9 @@ impl Mass {
             faces: masses.iter().flat_map(|m| &m.faces).copied().collect(),
             neck: false,
             of: masses[0].of,
+            flats: masses[0].flats.clone(),
+            without: masses[0].without.clone(),
+            floor: masses[0].floor,
         }
     }
 }
@@ -383,12 +434,13 @@ impl Look<'_> {
             of,
             width,
             unused: false,
+            hangs: false,
         });
         id
     }
 
     /// The structures that stand, whole and in their parts.
-    fn standing(&self, chunks: &[Chunk], found: &mut Found) -> Vec<Draft> {
+    fn standing(&self, chunks: &[Chunk], out: &mut Vec<Draft>, found: &mut Found) {
         let (level, s) = (self.level, self.settings);
         let faces = &level.structure.faces;
         let mine: Vec<bool> = (0..faces.len())
@@ -399,7 +451,7 @@ impl Look<'_> {
             points(f).into_iter().for_each(|p| grow(&mut bounds, p));
         }
         if bounds[0][0] > bounds[1][0] {
-            return Vec::new();
+            return;
         }
         let grid = Grid::over(&bounds, s.cell, 2.0);
         let columns = self.columns(&grid, &mine);
@@ -430,6 +482,9 @@ impl Look<'_> {
                 faces: Vec::new(),
                 neck: necks.contains(id),
                 of: wholes[cell],
+                flats: Vec::new(),
+                without: Vec::new(),
+                floor: None,
             });
             mass.cells.push(cell as u32);
         }
@@ -446,12 +501,12 @@ impl Look<'_> {
             columns,
             owner,
         };
+        let shed = self.shed(&mut masses);
 
         let mut groups: BTreeMap<u32, Vec<&Mass>> = BTreeMap::new();
         for mass in masses.values() {
             groups.entry(mass.of).or_default().push(mass);
         }
-        let mut out = Vec::new();
         for group in groups.values() {
             let whole = Mass::joined(group);
             let Some(recipe) = self.stands(&plan, &whole) else {
@@ -460,9 +515,10 @@ impl Look<'_> {
             };
             let width = self.width(&whole);
             let rooms = self.roofed(&plan.grid, &whole, chunks);
-            let top = self.draft(&mut out, recipe, None, width);
-            out[top as usize % IDS as usize].unused = !rooms && !self.played(&plan.grid, &whole);
-            if group.len() == 1 || (rooms && width > s.wide) {
+            let top = self.draft(out, recipe, None, width);
+            out[top as usize % IDS as usize].unused =
+                !self.measured.rocks && !rooms && !self.played(&plan.grid, &whole);
+            if group.len() == 1 || self.measured.rocks || (rooms && width > s.wide) {
                 continue;
             }
             let lots = self.lots(&plan, group);
@@ -476,19 +532,167 @@ impl Look<'_> {
             };
             for lot in lots {
                 let members: Vec<&Mass> = lot.iter().map(|i| group[*i]).collect();
-                let Some(of) = part(&Mass::joined(&members), top, &mut out) else {
+                let Some(of) = part(&Mass::joined(&members), top, &mut *out) else {
                     continue;
                 };
                 for i in lot {
                     lone[i] = false;
-                    part(group[i], of, &mut out);
+                    part(group[i], of, &mut *out);
                 }
             }
             for (mass, _) in group.iter().zip(&lone).filter(|(_, lone)| **lone) {
-                part(mass, top, &mut out);
+                part(mass, top, &mut *out);
+            }
+        }
+        for (recipe, width) in shed {
+            let id = self.draft(out, recipe, None, width);
+            out[id as usize % IDS as usize].hangs = true;
+        }
+    }
+
+    /// Takes off each standing thing what nobody can reach and a line holds,
+    /// and the thin stem it goes on down as. What of that is large is a
+    /// recipe of its own, with how wide it is.
+    fn shed(&self, masses: &mut BTreeMap<u32, Mass>) -> Vec<(Recipe, f32)> {
+        let (level, s) = (self.level, self.settings);
+        let mut out = Vec::new();
+        if self.measured.rocks || level.played.len() < FEW_PLACES {
+            return out;
+        }
+        let mut wholes: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for mass in masses.values() {
+            wholes.entry(mass.of).or_default().push(mass.id);
+        }
+        for ids in wholes.values() {
+            let faces: Vec<u32> = ids
+                .iter()
+                .flat_map(|id| &masses[id].faces)
+                .copied()
+                .collect();
+            let bounds = self.bounds(&faces);
+            let ground: Vec<u32> = (0..level.structure.faces.len())
+                .filter(|i| self.measured.matter(level, *i) == Matter::Ground)
+                .filter(|i| {
+                    let own = self.bounds(&[*i as u32]);
+                    (0..3).all(|k| {
+                        own[0][k] <= bounds[1][k] + ROUND && own[1][k] >= bounds[0][k] - ROUND
+                    })
+                })
+                .map(|i| i as u32)
+                .collect();
+            let hangs = hanging(level, &faces, &ground, s.reach);
+            let gone: BTreeSet<u32> = hangs.iter().flat_map(|h| &h.faces).copied().collect();
+            let flats: Vec<Vec3> = hangs.iter().flat_map(|h| &h.flats).map(place).collect();
+            let without: Vec<u32> = hangs.iter().flat_map(|h| &h.objects).copied().collect();
+            let kept: Vec<u32> = faces
+                .iter()
+                .filter(|i| !gone.contains(i))
+                .copied()
+                .collect();
+            let floor = stem(level, &kept, s.thin, s.stem);
+            for id in ids {
+                if let Some(mass) = masses.get_mut(id) {
+                    mass.faces.retain(|i| !gone.contains(i));
+                    mass.flats.clone_from(&flats);
+                    mass.without.clone_from(&without);
+                    mass.floor = floor;
+                }
+            }
+
+            for h in &hangs {
+                let bounds = self.bounds(&h.faces);
+                let size: Vec3 = std::array::from_fn(|k| bounds[1][k] - bounds[0][k]);
+                if size[0].max(size[1]).max(size[2]) < SCRAP {
+                    continue;
+                }
+                let mut recipe = self.off(&h.faces, h.objects.clone());
+                if !h.flats.is_empty() {
+                    recipe.cut = vec![Volume::Flats {
+                        flats: h.flats.iter().map(place).collect(),
+                    }];
+                }
+                out.push((recipe, size[0].max(size[1])));
+            }
+            if let Some(floor) = floor {
+                let below = |i: &&u32| {
+                    let own = self.bounds(&[**i]);
+                    own[1][2] <= floor + 0.5
+                };
+                let stem: Vec<u32> = kept.iter().filter(below).copied().collect();
+                let bounds = self.bounds(&stem);
+                if stem.is_empty() {
+                    continue;
+                }
+                let [x, y, u, v] = [bounds[0][0], bounds[0][1], bounds[1][0], bounds[1][1]];
+                let objects = self.measured.objects.iter();
+                let objects = objects.filter(|(_, o)| o.built && o.bounds[1][2] <= floor + 0.5);
+                let inside = |o: &Object| {
+                    let [a, b, _] = o.middle;
+                    a >= x && a <= u && b >= y && b <= v
+                };
+                let objects = objects.filter(|(_, o)| inside(o)).map(|(n, _)| *n);
+                let mut recipe = self.off(&stem, objects.collect());
+                let edge = 0.05;
+                recipe.cut = vec![Volume::Prism {
+                    prism: [
+                        [x - edge, y - edge],
+                        [u + edge, y - edge],
+                        [u + edge, v + edge],
+                        [x - edge, v + edge],
+                    ]
+                    .map(|p| p.map(hundredth))
+                    .to_vec(),
+                    from: hundredth(bounds[0][2] - edge),
+                    to: hundredth(floor),
+                }];
+                out.push((recipe, (u - x).max(v - y)));
             }
         }
         out
+    }
+
+    /// A recipe, without its volume, for what came off a structure.
+    fn off(&self, faces: &[u32], objects: Vec<u32>) -> Recipe {
+        let bounds = self.bounds(faces);
+        let at = [0, 1].map(|k| 0.5 * (bounds[0][k] + bounds[1][k]));
+        let front = self.front(faces, at);
+        let [long, _] = self.spans(faces, front);
+        let kind = if bounds[1][2] - bounds[0][2] > long {
+            Kind::Tower
+        } else {
+            Kind::Wall
+        };
+        let mut recipe = self.recipe(kind, bounds[0][2], objects);
+        recipe.style = self.style(faces);
+        recipe.front = front;
+        recipe
+    }
+
+    /// Calls what is most of a level by the level's name.
+    fn name_the_level(&self, found: &mut Found) {
+        let played = &self.level.played;
+        if played.len() < FEW_PLACES {
+            return;
+        }
+        let alone = |p: &&mut Proposal| {
+            p.of.is_none() && p.backdrop.is_none() && p.recipe.kind != Kind::Rock
+        };
+        let area = |p: &Proposal| p.taken.area * (1 + p.twins.len()) as f32;
+        let all: f32 = found
+            .proposals
+            .iter_mut()
+            .filter(alone)
+            .map(|p| area(p))
+            .sum();
+        for p in found.proposals.iter_mut().filter(alone) {
+            let [low, high] = p.taken.bounds;
+            let on_it = |q: &&Vec3| (0..2).all(|k| q[k] >= low[k] && q[k] <= high[k]);
+            let there = played.iter().filter(on_it).count() as f32;
+            let share = self.settings.level;
+            if p.taken.area >= share * all && there >= share * played.len() as f32 {
+                p.recipe.kind = Kind::Level;
+            }
+        }
     }
 
     fn columns(&self, grid: &Grid, mine: &[bool]) -> Vec<Column> {
@@ -861,6 +1065,7 @@ impl Look<'_> {
             .measured
             .objects
             .iter()
+            .filter(|(number, _)| !mass.without.contains(*number))
             .filter(|(_, o)| {
                 o.built
                     && grid
@@ -870,16 +1075,25 @@ impl Look<'_> {
             .map(|(number, _)| *number)
             .collect();
         let front = self.front(&mass.faces, middle(&grid.outline(&mass.cells, 8)));
-        let kind = self.kind(plan, mass, front);
+        let kind = if self.measured.rocks {
+            Kind::Rock
+        } else {
+            self.kind(plan, mass, front)
+        };
         let mut recipe = self.recipe(kind, met.unwrap_or(bounds[0][2]), placements);
         recipe.style = self.style(&mass.faces);
         recipe.front = front;
         let outline = self.outline(plan, &mass.cells, front);
         recipe.cut = vec![Volume::Prism {
             prism: outline.iter().map(|p| p.map(hundredth)).collect(),
-            from: hundredth(bounds[0][2] - 0.05),
+            from: hundredth(mass.floor.unwrap_or(bounds[0][2] - 0.05)),
             to: hundredth(bounds[1][2] + 0.05),
         }];
+        if !mass.flats.is_empty() {
+            recipe.leave.volumes.push(Volume::Flats {
+                flats: mass.flats.clone(),
+            });
+        }
         Some(recipe)
     }
 
@@ -1184,7 +1398,10 @@ impl Look<'_> {
             kin.gone.insert(draft.id);
             return;
         }
-        let backdrop = draft.unused.then(|| self.backdrop(&taken)).flatten();
+        let backdrop = match draft.hangs {
+            true => Some(Backdrop::Hangs),
+            false => draft.unused.then(|| self.backdrop(&taken)).flatten(),
+        };
         if backdrop.is_some() {
             // Only whole: its parts are nothing to build with.
             kin.gone.insert(draft.id);
@@ -1218,6 +1435,11 @@ impl Look<'_> {
         let far = played.iter().map(off).fold(f32::INFINITY, f32::min);
         (far > s.far).then_some(Backdrop::Far(far))
     }
+}
+
+/// A place as a recipe file has it.
+fn place(p: &Vec3) -> Vec3 {
+    p.map(fine)
 }
 
 /// The middle of an outline's box.
@@ -1321,6 +1543,52 @@ pub fn choose(proposals: &mut Vec<Proposal>, most: usize) -> Vec<Proposal> {
     left
 }
 
+/// Takes out the parts that do not stand on their own, once they are settled:
+/// a part is one body, and open only where another piece can join it, at a
+/// doorway, the end of a walkway or between two floors. The good parts of a
+/// part taken out are its whole's. Returns those taken out, each with why.
+pub fn stand_alone(proposals: &mut Vec<Proposal>) -> Vec<(Proposal, String)> {
+    let mut wholes: BTreeMap<u32, Option<u32>> = BTreeMap::new();
+    let mut out = Vec::new();
+    for mut p in std::mem::take(proposals) {
+        // A whole comes before its parts, so what is over it is known.
+        while let Some(of) = p.of
+            && let Some(over) = wholes.get(&of)
+        {
+            p.of = *over;
+        }
+        match p.of.and_then(|_| lacking(&p)) {
+            Some(why) => {
+                wholes.insert(p.id, p.of);
+                out.push((p, why));
+            }
+            None => proposals.push(p),
+        }
+    }
+    out
+}
+
+/// Why a settled part does not stand on its own.
+fn lacking(p: &Proposal) -> Option<String> {
+    let (closed, joints) = (&p.settled.closed, &p.settled.joints);
+    let bays = joints.iter().filter(|j| j.kind == JointKind::Bay).count();
+    if bays > 0 {
+        return Some("it is cut through the middle of a building".into());
+    }
+    let open: f32 = closed.left.iter().map(|(hole, _)| hole.length).sum();
+    if open > OPEN {
+        return Some(match closed.left.len() {
+            1 => "1 hole is left open".into(),
+            n => format!("{n} holes are left open"),
+        });
+    }
+    if joints.len() > JOINTS {
+        return Some(format!("it is open at {} joints", joints.len()));
+    }
+    let body = together(&p.taken);
+    (body < ONE_BODY).then(|| format!("only {:.0}% of it hangs together", 100.0 * body))
+}
+
 /// Gives each its key and a name to go by until a person names it: `2-1` is
 /// the first part of the second. A whole comes before its parts, as
 /// [`choose`] puts them.
@@ -1345,6 +1613,8 @@ pub fn number(proposals: &mut [Proposal], row: &LevelRow) {
         p.recipe.key = format!("{level}-{mark}");
         p.recipe.name = if p.backdrop.is_some() {
             format!("{} backdrop {backdrops}", row.title)
+        } else if p.recipe.kind == Kind::Level {
+            format!("Whole {}", row.title)
         } else {
             format!("{} {} {mark}", row.title, p.recipe.kind.key())
         };

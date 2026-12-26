@@ -55,7 +55,8 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
 use starter_map::{
-    Census, Kind, Mesh, Request, Template, build_with, load_mesh, package_map, restructure, write,
+    Census, Kind, Mesh, Request, Template, build_with, load_mesh, load_placed, package_map, place_structures, restructure,
+    write, write_again,
 };
 use structure_import::Mesh as SceneMesh;
 use structure_import::level::ExportOptions;
@@ -378,6 +379,124 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     );
     assert_eq!(twice.drawn_triangles, out.drawn_triangles);
     Ok(())
+}
+
+/// A structure of a pack, made up here, stands in a map of brushes: the map
+/// is marked, keeps its scenario and says which and where; taken away, the
+/// map is as it was and unmarked.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_structure_stands_in_a_map_and_leaves_it() -> Res<()> {
+    use content::disc_mark;
+    use structure_pack::pack::{FOLDER, INDEX, file_of};
+    use structure_pack::{Index, Packed, Placements, Stand};
+
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+    let data = tempfile::tempdir()?;
+    let request = Request::new("Placed", Kind::Multiplayer)?;
+    let built = build_with(&Template::named("courtyard")?, &request, &disc, None)?;
+    let written = write(&built, data.path(), false)?;
+    let plain = package_map(data.path(), &written.name)?;
+    let census = |bytes: Vec<u8>| -> Res<Census> {
+        let source = scenario_edit::MapSource {
+            path: "placed.map".into(),
+            region: None,
+            store: None,
+            bytes: Some(std::sync::Arc::from(bytes)),
+            shared: None,
+        };
+        let mut s = scenario_edit::Session::new();
+        s.build_scenes = false;
+        s.open_derived(source, "placed", None, "")?;
+        Ok(Census::read(s.scenario().ok_or("no scenario")?)?)
+    };
+    let before = census(plain.clone())?;
+    assert!(!disc_mark::holds(&plain));
+
+    // A pack of one box, two units across and three high.
+    let mut packed = Packed::decode(&invented_box()?)?;
+    packed.summary.recipe.key = "box".into();
+    let mut index = Index::default();
+    index.renew(vec![packed.row()]);
+    let dir = data.path().join(FOLDER);
+    std::fs::create_dir_all(dir.join("structures"))?;
+    std::fs::write(dir.join(INDEX), disc_mark::seal(&index.encode()))?;
+    std::fs::write(dir.join(file_of("box")), disc_mark::seal(&packed.encode()))?;
+
+    let mut placed = Placements::default();
+    let id = placed.add(&packed.summary.recipe, Stand { at: [0.0, 0.0, 0.02], turn: 30.0 });
+    place_structures(data.path(), &written.name, &placed, &disc)?;
+    let with = package_map(data.path(), &written.name)?;
+    assert!(disc_mark::holds(&with), "the built map is marked");
+    assert!(disc_mark::holds(&std::fs::read(written.dir.join("placed.map"))?));
+    assert_eq!(census(with)?, before);
+    assert_eq!(load_placed(&written.dir, &written.name)?, placed);
+    let report: serde_json::Value = serde_json::from_slice(&std::fs::read(written.dir.join("report.json"))?)?;
+    say!("placed: {}", serde_json::to_string_pretty(&report["imported"])?);
+    assert_eq!(report["placed_structures"]["triangles"], 12);
+
+    // The same map built again keeps them, another in its place does not.
+    write_again(&built, data.path(), &disc)?;
+    assert_eq!(load_placed(&written.dir, &written.name)?, placed);
+    assert!(disc_mark::holds(&package_map(data.path(), &written.name)?));
+
+    let again = placed.clone();
+    placed.remove(id);
+    place_structures(data.path(), &written.name, &placed, &disc)?;
+    let without = package_map(data.path(), &written.name)?;
+    assert!(!disc_mark::holds(&without), "nothing of the disc is in it any more");
+    assert_eq!(census(without)?, before);
+    assert!(load_placed(&written.dir, &written.name)?.placed.is_empty());
+
+    place_structures(data.path(), &written.name, &again, &disc)?;
+    write(&built, data.path(), true)?;
+    assert!(!disc_mark::holds(&package_map(data.path(), &written.name)?));
+    assert!(load_placed(&written.dir, &written.name)?.placed.is_empty());
+    Ok(())
+}
+
+/// A box as a file of the pack, cut from an invented level.
+fn invented_box() -> Res<Vec<u8>> {
+    use building_kit::{Corner, Face, Library, Material, Part, Settings, Structure, Style};
+    use structure_pack::{Level, Packed, Proposal, Solid, Words, take};
+
+    let faces: [([[f32; 3]; 4], [f32; 3]); 6] = [
+        ([[0., 0., 0.], [2., 0., 0.], [2., 0., 3.], [0., 0., 3.]], [0., -1., 0.]),
+        ([[2., 2., 0.], [0., 2., 0.], [0., 2., 3.], [2., 2., 3.]], [0., 1., 0.]),
+        ([[0., 2., 0.], [0., 0., 0.], [0., 0., 3.], [0., 2., 3.]], [-1., 0., 0.]),
+        ([[2., 0., 0.], [2., 2., 0.], [2., 2., 3.], [2., 0., 3.]], [1., 0., 0.]),
+        ([[0., 0., 3.], [2., 0., 3.], [2., 2., 3.], [0., 2., 3.]], [0., 0., 1.]),
+        ([[0., 2., 0.], [2., 2., 0.], [2., 0., 0.], [0., 0., 0.]], [0., 0., -1.]),
+    ];
+    let mut level = Level {
+        structure: Structure {
+            level: "invented".into(),
+            materials: vec![Material::new("stone_wall", false)],
+            ..Structure::default()
+        },
+        ..Level::default()
+    };
+    level.collision.materials = vec!["stone_wall".into()];
+    for (p, normal) in faces {
+        for t in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]] {
+            let corners = t.map(|position| Corner { position, normal, uv: [position[0] + position[1], position[2]] });
+            level.structure.faces.push(Face { corners, material: 0, part: Part::Room(0) });
+        }
+        level.collision.solids.push(Solid { ring: p.to_vec(), material: Some(0), flags: 0, placement: None });
+    }
+    let recipes = "format = 1\n\n[[level]]\nname = \"invented\"\ntitle = \"Invented\"\nstyle = \"human\"\n\n\
+        [[structure]]\nkey = \"box\"\nname = \"Box\"\nlevel = \"invented\"\nstyle = \"human\"\nkind = \"tower\"\n\
+        state = \"named\"\nground = 0\nfront = 0\n\
+        cut = [{ prism = [[-1, -1], [3, -1], [3, 3], [-1, 3]], from = -1, to = 4 }]\n";
+    let recipes = structure_pack::Recipes::parse(recipes)?;
+    let (recipe, words) = (recipes.structures[0].clone(), Words::default());
+    let style = Style::new("invented", "Invented", &["invented"], &[]);
+    let library = Library::read(&style, &[], &Settings::default())?;
+    let taken = take(&level, &recipe, &words);
+    let mut proposal = Proposal::new(recipe, taken);
+    proposal.close(&level, &words, &library);
+    Ok(Packed::new(&level, &proposal, "Invented", &|_| None).encode())
 }
 
 /// A level of the disc goes out as a GLB and comes back as a new map's

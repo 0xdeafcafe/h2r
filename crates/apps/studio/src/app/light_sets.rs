@@ -118,8 +118,8 @@ impl Term {
         }
     }
 
-    /// The lens's label. Dynamic's is "All terms": the A/B slots already
-    /// name a "Dynamic", and a control's name is its own in the lens.
+    /// The lens's label. The live light's is "All terms": the A/B slots already
+    /// name an "Evolve", and a control's name is its own in the lens.
     pub fn label(self) -> &'static str {
         match self {
             Self::Dynamic => "All terms",

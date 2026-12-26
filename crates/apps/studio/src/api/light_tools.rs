@@ -23,7 +23,7 @@ const SETS: MethodDef = def(
 
 const VIEW: MethodDef = def(
     m::LIGHT_VIEW,
-    "The Environment tool's term views (docs/apps/studio/light-lens.md, \"Term views\"): `dynamic` (every term: `lightmap.view` back to the game's default) or `ambient` (`lightmap.view` 5), each with Lighting Dynamic chosen. With no `term` it reads the term the view dials show (null when they show another) and each term's `off` reason. REFUSED with no game paired or when the game lists no view dial for the term; INVALID_PARAMS for an unknown term",
+    "The Environment tool's term views (docs/apps/studio/light-lens.md, \"Term views\"): `dynamic` (every term: `lightmap.view` back to the game's default) or `ambient` (`lightmap.view` 5), each with Lighting Evolve chosen. With no `term` it reads the term the view dials show (null when they show another) and each term's `off` reason. REFUSED with no game paired or when the game lists no view dial for the term; INVALID_PARAMS for an unknown term",
     r#"{"term?":"dynamic|ambient"}"#,
     r#"{"paired":"boolean","term":"string|null","lighting":"string|null","sets?":"[{name,value}]","terms":"[{name,label,off}]"}"#,
     r#"{"term":"ambient"}"#,

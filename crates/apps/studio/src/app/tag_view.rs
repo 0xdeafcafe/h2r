@@ -111,12 +111,12 @@ pub struct TagView {
     /// The selected row's address.
     pub selected: Option<FieldAddr>,
     pub drawn: PaneRects,
-    /// The field search's chips, scope, results and selection
-    /// (`ui/tags/search.rs`): another tab starts empty.
+    /// What the field search looks in, its results and the one selected
+    /// (`ui/screens/tag/find.rs`): another tab starts empty.
     pub find: FindView,
 }
 
-/// What the field search looks through (docs/apps/studio/tag-editing.md,
+/// What the field search looks through (docs/apps/studio/tag-fields.md,
 /// "Finding a field"). **Changed** is the form's `changed` setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FindMode {
@@ -149,7 +149,7 @@ pub struct FindKey {
     pub refs: bool,
 }
 
-/// One tab's field search (`ui/tags/search.rs`).
+/// One tab's field search (`ui/screens/tag/find.rs`).
 #[derive(Clone, Debug, Default)]
 pub struct FindView {
     pub mode: FindMode,
@@ -157,8 +157,8 @@ pub struct FindView {
     /// The result selected (its key): Up and Down, Cmd+G and Shift+Cmd+G
     /// step it, and the list stays while the form goes there.
     pub selected: Option<String>,
-    /// Escape gave the outline back; the query is kept, and a new query
-    /// shows the results again.
+    /// The list was put away for the form, on a narrow page. The words are
+    /// kept, and new ones or a press in their box bring it back.
     pub hidden: bool,
     /// The query the last frame searched for.
     pub last_query: String,

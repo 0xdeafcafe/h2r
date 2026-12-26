@@ -4,10 +4,12 @@
 //! [`ReadMap`] and touches no [`Session`]; [`Session::install`] makes it
 //! the open map. [`Session::open_named`] is the two back to back.
 use std::sync::Arc;
+use std::time::Duration;
+
+use timeline::host_clock::Instant;
 
 use super::{
-    Doc, FRAME_ASPECT, SCENE_CACHE, Session, opening_bounds, opening_points, placed_objects,
-    scene_key,
+    Doc, FRAME_ASPECT, SCENE_CACHE, Session, opening_camera, placed_objects, scene_key,
 };
 use crate::edit::History;
 use crate::geometry::{self, Camera};
@@ -83,6 +85,8 @@ pub struct ReadMap {
     /// The scene built for the cache, under its key (none when the scene
     /// came from the cache, or no scene was built).
     new_scene: Option<(String, Arc<Scene>)>,
+    /// What each part of the read took, in order.
+    times: Vec<(&'static str, Duration)>,
 }
 
 // A read crosses to the UI thread, with the options it was given.
@@ -102,6 +106,12 @@ impl ReadMap {
     /// The map's name, as a package's base names it.
     pub fn name(&self) -> &str {
         &self.doc.name
+    }
+
+    /// What each part of the read took, for the log: `the scenario 31 ms, …`.
+    pub fn times(&self) -> String {
+        let each = self.times.iter().map(|(what, took)| format!("{what} {} ms", took.as_millis()));
+        each.collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -133,7 +143,9 @@ pub fn read_map_offering(
     progress: &mut dyn FnMut(ReadStage) -> bool,
     snapshot: Option<&mut dyn FnMut(&MapSource, PreviewSnapshot)>,
 ) -> Result<ReadMap> {
+    let mut began: Vec<(&'static str, Instant)> = Vec::new();
     let mut stage = |s: ReadStage| {
+        began.push((s.label(), Instant::now()));
         if progress(s) {
             Ok(())
         } else {
@@ -158,7 +170,7 @@ pub fn read_map_offering(
     }
     stage(ReadStage::Structure)?;
     let mut raw = geometry::RawFiles::open(&source)?;
-    let started = timeline::host_clock::Instant::now();
+    let started = Instant::now();
     let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
     let world_failed = lit.failed;
     let world = geometry::opaque_triangles(&lit.parts);
@@ -198,18 +210,16 @@ pub fn read_map_offering(
     } else {
         None
     };
+    began.push(("the opening camera", Instant::now()));
     let (camera, fitted_aspect) = match options.opening_camera.and_then(|read| read(&mut map)) {
         Some(camera) => (camera, None),
         None => {
-            let camera = Camera::frame_play_clear(
-                &opening_bounds(&world, &markers),
-                options.opening_aspect,
-                &world,
-                &opening_points(&markers),
-            );
+            let camera = opening_camera(&world, &markers, options.opening_aspect);
             (camera, Some(options.opening_aspect))
         }
     };
+    let ends = began.iter().skip(1).map(|(_, at)| *at).chain([Instant::now()]);
+    let times = began.iter().zip(ends).map(|((what, at), end)| (*what, end.duration_since(*at))).collect();
     let art = match &scene {
         Some(s) => format!(
             "{}{}, {} of {} objects modelled ({} ms)",
@@ -273,6 +283,7 @@ pub fn read_map_offering(
         fitted_aspect,
         status,
         new_scene,
+        times,
     })
 }
 
@@ -301,6 +312,7 @@ impl Session {
             fitted_aspect: _,
             status,
             new_scene,
+            times: _,
         } = read;
         if let Some(hit) = doc.scene.as_ref() {
             // Newest last: a hit moves to the end, a new scene joins it.

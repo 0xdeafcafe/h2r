@@ -1,0 +1,38 @@
+[package]
+name = "level-objects"
+description = "A level's placed objects and its sky model drawn by the renderer with no game: the models read from the map, their programs, the plans and the stages, for the game, Studio and the level-view process (docs/engine/native-render/objects/native-objects-host.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# No `game-core`, `game-render`, `render-bridge`, `agent` or `boot`: what the
+# running game answers comes in as `Seams` (src/seams.rs), so a process with
+# no game draws the same objects.
+[dependencies]
+assets.workspace = true
+# The object lighting's and the object functions' kernels.
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
+frame-scene = { path = "../../engine/frame-scene" }
+frame-types = { path = "../../platform/frame-types" }
+gfx = { path = "../../platform/gfx" }
+# The game families' looks and object parts; the same known gap as
+# game-render's (docs/dev/multi-game.md).
+h1-render = { path = "../../games/h1-render" }
+h3-render = { path = "../../games/h3-render" }
+level-light = { path = "../../engine/level-light" }
+logging.workspace = true
+map.workspace = true
+mem-watch.workspace = true
+native-render = { path = "../../engine/native-render" }
+scene-extract = { path = "../../engine/scene-extract" }
+shaders = { path = "../../formats/shaders" }
+sky-clouds = { path = "../../platform/sky-clouds" }
+sky-light = { path = "../../platform/sky-light" }
+tags.workspace = true
+tags-material.workspace = true
+timeline = { path = "../../runtime/timeline" }
+wgpu = "30"
+
+[lints]
+workspace = true

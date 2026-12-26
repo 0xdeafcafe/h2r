@@ -610,17 +610,23 @@ impl App {
     }
 
     /// `shader` drawn alone on `shape` at preview-clock time `time` seconds
-    /// from the shown map with its edits, ready to draw ([`preview::render_material`]).
+    /// from the shown map with its edits, ready to draw ([`preview::render_material`]),
+    /// lit as the 3D views are ([`Self::lit`]).
     pub fn shader_preview(
         &self,
         shader: TagId,
         shape: Shape,
         time: f64,
     ) -> Result<MaterialPreview, String> {
-        self.shader_preview_rigged(shader, shape, time, None)
+        let mut made = self.shader_preview_rigged(shader, shape, time, None)?;
+        if !self.lit() {
+            made.lighting = scenario_edit::native_view::Lighting::Flat;
+        }
+        Ok(made)
     }
 
-    /// [`Self::shader_preview`] on a rig (`shader.preview {rig}`).
+    /// `shader.preview`'s, on its rig: its pictures compare with one another,
+    /// so what the 3D views show does not change them.
     pub fn shader_preview_rigged(
         &self,
         shader: TagId,

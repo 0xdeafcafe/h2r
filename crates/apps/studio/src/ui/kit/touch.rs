@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, sys};
+use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, WindowFlags, sys};
 
 use super::tips::{self, Tip};
 use super::tokens as t;
@@ -207,7 +207,28 @@ pub(crate) fn over(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
 /// A child window of `size` whose parts are part of the window's own
 /// keyboard order: Tab goes in and out of it.
 pub(crate) fn scroll(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).build(ui, body);
+    child(ui, id, size, WindowFlags::empty(), body);
+}
+
+/// [`scroll`] for a sheet that moves in its own way: no bars, and the
+/// wheel is its own.
+pub(crate) fn still(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    child(ui, id, size, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, body);
+}
+
+fn child(ui: &Ui, id: &str, size: [f32; 2], flags: WindowFlags, body: impl FnOnce()) {
+    ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).flags(flags).build(ui, body);
+}
+
+/// The part just drawn shows `shown`, its words cut to fit: what the tests
+/// measure is what is on the screen.
+pub(crate) fn cut_to(words: &str, shown: &str) {
+    #[cfg(feature = "native")]
+    if words != shown {
+        crate::probe::shown_last_item(shown);
+    }
+    #[cfg(not(feature = "native"))]
+    let _ = (words, shown);
 }
 
 /// The parts drawn in one frame that the keyboard should reach, for the

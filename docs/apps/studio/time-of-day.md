@@ -20,7 +20,7 @@ To try a cycle for one match, choose **Game Setup → Quick Options → Day-nigh
 in a game type such as Siege. A [game type script](../../formats/variants/rules-variants.md#quick-options-in-the-lobby)
 can set `day_night = true` in its settings, or an hour with `time_of_day = dusk`
 ([match-time-of-day.md](../../extensions/game/match-time-of-day.md)).
-Choose **Dynamic** lighting in the
+Choose **Evolve** lighting in the
 game to see the colours of the sky and fog follow the clock.
 
 ## What the map saves

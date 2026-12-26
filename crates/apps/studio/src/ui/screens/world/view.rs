@@ -1,0 +1,200 @@
+//! The right end of the bar over the picture, the same with every tool:
+//! where it is seen from, what it shows, and its light.
+
+use scenario_edit::BlockKind;
+use scenario_edit::layers::{LayerId, Layers, Preset};
+use scenario_edit::native_view::Lighting;
+
+use crate::app::Action;
+use crate::app::shortcuts::Command;
+use crate::camera;
+use crate::play::engine;
+use crate::ui::kit::bar;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::size;
+use crate::ui::shell::Cx;
+
+const VIEW_W: f32 = 100.0;
+const SHOW_W: f32 = 68.0;
+const MODE_W: f32 = 72.0;
+
+/// How wide it all is.
+pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::GAP + size::TOOL + bar::NEXT + MODE_W;
+
+/// The ways to look at the level: the word, `App::look_from`'s axis and the
+/// side it is seen from.
+const SIDES: [(&str, &str, &str); 5] = [
+    ("Top", "top", "Looks straight down"),
+    ("North", "+y", "Looks at it from the north"),
+    ("South", "-y", "Looks at it from the south"),
+    ("East", "+x", "Looks at it from the east"),
+    ("West", "-x", "Looks at it from the west"),
+];
+
+/// How fast the camera flies, and how wide it sees, as the menu offers
+/// them.
+const SPEEDS: [f32; 6] = [2.0, 5.0, 10.0, 25.0, 60.0, 150.0];
+const FOVS: [f32; 5] = [50.0, 60.0, 70.0, 85.0, 100.0];
+
+pub(super) fn draw(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let tip = Tip::new("View", "Where the level is seen from, and how the camera moves");
+    Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || view_rows(cx));
+    bar::next(ui);
+    let tip = Tip::new("Show", "What the picture shows of the level, and what it marks");
+    Combo::new("world-show", tip, "Show", SHOW_W).bar().list(ui, || show_rows(cx));
+    bar::gap(ui);
+    let lit = cx.app.lighting == Lighting::Game;
+    let does = "The game's light, or the level's plain colours";
+    if Tool::new("world-light", Icon::Light, "Light", does).switch(lit).key(Bound::Own("Z")).show(ui) {
+        cx.actions.push(cx.app.other_light());
+    }
+    bar::next(ui);
+    let modes = [engine::Lighting::Retail, engine::Lighting::Dynamic];
+    let words = ["Retail", "Evolve"];
+    let on = usize::from(cx.app.pairing.engine.lighting_shown() == modes[1]);
+    let tip = Tip::new("Lighting", "Lights the level as it shipped, or with Evolve");
+    let off = (!lit).then_some("The light is off: press the lamp first");
+    if let Some(n) = Combo::new("world-lighting", tip, words[on], MODE_W).bar().off(off).choose(ui, &words, on) {
+        cx.app.pairing.engine.choose_lighting(modes[n]);
+    }
+}
+
+fn view_rows(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    for (words, axis, does) in SIDES {
+        if MenuRow::new(&format!("view-{axis}"), words).does(does).show(ui) {
+            cx.app.look_from(axis);
+        }
+    }
+    menu::rule(ui);
+    if MenuRow::new("view-all", "Show the whole level").does("Moves back until all of it is in the picture").key(Bound::Shell(Command::FrameAll)).show(ui) {
+        cx.actions.push(Action::FrameAll);
+    }
+    let off = (super::parts::count(cx.app) == 0).then_some("Select something first");
+    if MenuRow::new("view-selected", "Go to what is selected").does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).off(off).show(ui) {
+        cx.actions.push(Action::FocusSelected);
+    }
+    menu::rule(ui);
+    menu::sub(ui, "view-speed", "Flying speed", "How fast the camera flies", None, || {
+        let now = cx.app.fly_speed();
+        for speed in SPEEDS.into_iter().filter(|s| (camera::MIN_SPEED..=camera::MAX_SPEED).contains(s)) {
+            if MenuRow::new(&format!("speed-{speed}"), &format!("{speed} units a second")).radio(speed == now).show(ui) {
+                cx.actions.push(Action::SetFlySpeed(speed));
+            }
+        }
+    });
+    menu::sub(ui, "view-fov", "Field of view", "How wide the camera sees", None, || {
+        let now = cx.app.camera_fov();
+        for fov in FOVS.into_iter().filter(|f| (camera::MIN_FOV..=camera::MAX_FOV).contains(f)) {
+            if MenuRow::new(&format!("fov-{fov}"), &format!("{fov}\u{b0}")).radio(fov == now).show(ui) {
+                cx.actions.push(Action::SetCameraFov(fov));
+            }
+        }
+    });
+}
+
+/// What the picture is asked to mark most.
+fn often() -> [(&'static str, &'static str, Vec<LayerId>); 7] {
+    [
+        ("Player starts", "Where players come into the game", vec![LayerId::SpawnPoints]),
+        ("Flags and goals", "Flags, hills and the other places a game type uses", vec![LayerId::Flags]),
+        ("Volumes", "The boxes scripts and rules read", LayerId::VOLUMES.to_vec()),
+        ("Lights", "Every light of the level", vec![LayerId::Placement(BlockKind::LightFixtures)]),
+        ("Sounds", "Where the level's sounds come from", vec![LayerId::Placement(BlockKind::SoundScenery)]),
+        ("Collision", "What players and shots meet", vec![LayerId::LevelCollision]),
+        ("Walkable ground", "Where a bot can walk", vec![LayerId::BotNav]),
+    ]
+}
+
+/// The state one press of a row leaves.
+fn flip(layers: &mut Layers, ids: &[LayerId]) {
+    let on = ids.iter().any(|id| layers.marked(*id));
+    layers.set_solo(None);
+    for id in ids {
+        layers.set_mark(*id, !on);
+    }
+}
+
+fn show_rows(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let mut layers = cx.app.layers.clone();
+    if MenuRow::new("show-names", "Names").does("Writes its name beside everything marked").check(layers.all_labels).show(ui) {
+        layers.all_labels = !layers.all_labels;
+    }
+    for (n, (words, does, ids)) in often().into_iter().enumerate() {
+        let on = ids.iter().any(|id| layers.marked(*id));
+        if MenuRow::new(&format!("show-often-{n}"), words).does(does).check(on).show(ui) {
+            flip(&mut layers, &ids);
+        }
+    }
+    menu::rule(ui);
+    menu::sub(ui, "show-preset", "Show for", "Shows and marks what one kind of work needs", None, || {
+        for preset in Preset::ALL {
+            if MenuRow::new(&format!("preset-{}", preset.id()), preset.label()).show(ui) {
+                layers.apply(preset);
+            }
+        }
+    });
+    let mut groups: Vec<&'static str> = Vec::new();
+    for id in LayerId::all() {
+        if !groups.contains(&id.group()) {
+            groups.push(id.group());
+        }
+    }
+    for group in groups {
+        menu::sub(ui, &format!("show-{group}"), group, "Each of its kinds on its own", None, || {
+            for id in LayerId::all().filter(|id| id.group() == group) {
+                if MenuRow::new(&format!("show-{}", id.id()), id.label()).check(layers.marked(id)).show(ui) {
+                    flip(&mut layers, &[id]);
+                }
+            }
+        });
+    }
+    menu::sub(ui, "show-drawing", "Drawing", "How the picture draws what it marks", None, || {
+        for (id, words, does, on) in [
+            ("show-xray", "Marks through walls", "Draws the marks over what hides them", &mut layers.xray),
+            ("show-glass", "Glass and other see-through faces", "Draws them, or leaves them out", &mut layers.transparent_geometry),
+            ("show-plane", "Building grid", "The grid a block-out is drawn on", &mut layers.construction_grid),
+            ("show-edges", "Block-out edges", "Lines along a block-out's edges", &mut layers.blockout_edges),
+        ] {
+            if MenuRow::new(id, words).does(does).check(*on).show(ui) {
+                *on = !*on;
+            }
+        }
+        let guides = &mut cx.app.blockout.show_gauges;
+        if MenuRow::new("show-guides", "Size guides").does("A player and a vehicle beside a block-out, for its size").check(*guides).show(ui) {
+            *guides = !*guides;
+        }
+    });
+    if layers != cx.app.layers {
+        cx.actions.push(Action::SetLayers(layers));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_of_show_marks_all_it_names_and_a_second_press_takes_them_off() {
+        let mut layers = Layers::default();
+        for (words, _, ids) in often() {
+            flip(&mut layers, &ids);
+            assert!(ids.iter().all(|id| layers.marked(*id)), "{words} on");
+            flip(&mut layers, &ids);
+            assert!(!ids.iter().any(|id| layers.marked(*id)), "{words} off");
+        }
+    }
+
+    #[test]
+    fn every_side_is_one_the_camera_can_stand_at() {
+        for (words, axis, _) in SIDES {
+            assert!(camera::axis_pose(axis).is_some(), "{words}");
+        }
+    }
+}

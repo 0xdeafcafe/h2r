@@ -1,0 +1,253 @@
+//! The pieces Place can put down, as the Library pane lists them
+//! (docs/apps/studio/level-palettes.md): the level's palettes off the
+//! owner's disc, the favourites and the last placed, and the new entries
+//! that need no tag. A press takes one in hand; a drag carries it.
+
+use std::collections::BTreeSet;
+
+use level_palettes::{Entry, Filter, Kind, Palette, Place as Spot, Source, Within};
+
+use crate::app::world_tool::{self, WorldTool};
+use crate::theme;
+use crate::ui::kit::drag::{self, Cargo, Carried};
+use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::shell::Cx;
+use crate::viewport::tools::PLACEABLE;
+
+/// A palette shows this many until it is asked for the rest.
+const FEW: usize = 60;
+
+/// What the list keeps between frames (`Studio::pieces`).
+#[derive(Default)]
+pub(in crate::ui) struct Pieces {
+    open: BTreeSet<&'static str>,
+    whole: BTreeSet<&'static str>,
+    /// Why the disc was not read, until it is tried again.
+    why: Option<String>,
+    /// What the last search found: the words, how many entries there were,
+    /// and which of them each palette has.
+    found: Option<(String, usize, Vec<Vec<usize>>)>,
+}
+
+/// What a press or the star of a row asks.
+enum Did {
+    Take(String),
+    Star(String, bool),
+}
+
+/// Each palette's icon.
+fn icon(palette: Palette) -> Icon {
+    match palette {
+        Palette::Rocks => Icon::Rock,
+        Palette::Vehicles => Icon::Vehicle,
+        Palette::Weapons => Icon::Weapon,
+        Palette::Lights => Icon::Light,
+        Palette::Plants | Palette::Animals => Icon::Scenery,
+        _ => Icon::Crate,
+    }
+}
+
+/// Why `entry` cannot be put down, if it cannot.
+fn off(entry: &Entry) -> Option<&'static str> {
+    match (&entry.source, entry.kind) {
+        (_, Kind::Decorator) => Some("It is painted over the ground: use Paint"),
+        (Source::Level(_), _) => Some("It is part of another level's ground, which Place cannot bring over"),
+        _ => None,
+    }
+}
+
+/// How large it is, for the end of its row.
+fn note(entry: &Entry) -> String {
+    match entry.extents {
+        Some([x, y, z]) => format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}"),
+        None => String::new(),
+    }
+}
+
+/// Draw the pieces that fit `find`, one row under another.
+pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
+    let find = find.trim();
+    let mut state = std::mem::take(&mut cx.studio.pieces);
+    let mut did = Vec::new();
+    plain(cx, &mut state, find, &mut did);
+    if cx.app.palettes.known().is_none() {
+        waiting(cx, &mut state);
+    } else {
+        palettes(cx, &mut state, find, &mut did);
+    }
+    cx.studio.pieces = state;
+    for asked in did {
+        match asked {
+            Did::Take(piece) => match cx.app.take_world_tool(WorldTool::Place) {
+                Ok(()) => cx.app.world.piece = Some(piece),
+                Err(why) => cx.app.info(why),
+            },
+            Did::Star(id, on) => {
+                if let Err(why) = cx.app.palette_favour(&id, on) {
+                    cx.app.info(why);
+                }
+            }
+        }
+    }
+}
+
+/// The disc is being read, or could not be.
+fn waiting(cx: &mut Cx<'_, '_>, state: &mut Pieces) {
+    let ui = cx.ui;
+    let w = cx.room[0];
+    if state.why.is_none() {
+        match cx.app.palettes_stand() {
+            Ok((_, reading)) => {
+                let reading = reading.unwrap_or_default();
+                let words = match reading.of {
+                    0 => "Reading the pieces off the disc".to_owned(),
+                    of => format!("Reading the pieces off the disc: {} of {of} maps", reading.done),
+                };
+                feedback::message(ui, feedback::Level::Info, &words, w);
+                let done = (reading.of > 0).then(|| reading.done as f32 / reading.of as f32);
+                feedback::progress(ui, w, done);
+                crate::perf::keep_drawing("palettes");
+                return;
+            }
+            Err(why) => state.why = Some(why),
+        }
+    }
+    let why = state.why.as_deref().unwrap_or_default();
+    let room = [w, 5.0 * size::ROW + size::BUTTON + space::WORD];
+    if feedback::empty(ui, "pieces-broken", Icon::Warning, "The disc's pieces are not here", why, Some(("Try again", "Reads the disc again")), room) {
+        state.why = None;
+    }
+}
+
+/// A group's row. Whether its rows follow.
+fn group(cx: &Cx<'_, '_>, state: &mut Pieces, key: &'static str, words: &str, icon: Icon, count: usize, finding: bool) -> bool {
+    if count == 0 && finding {
+        return false;
+    }
+    let open = count > 0 && (finding || state.open.contains(key));
+    let note = if count == 0 { "none".to_owned() } else { theme::thousands(count) };
+    let hit = Row::new(key, words).icon(icon).note(&note).tree(0, (count > 0).then_some(open)).dim(count == 0).show(cx.ui);
+    if count > 0 && !finding && (hit.clicked || hit.fold.is_some()) {
+        if hit.fold.unwrap_or(!open) {
+            state.open.insert(key);
+        } else {
+            state.open.remove(key);
+        }
+    }
+    open
+}
+
+/// The new entries that need no tag of their own.
+fn plain(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<Did>) {
+    let fits = |words: &str| words.to_lowercase().contains(&find.to_lowercase());
+    let kinds: Vec<_> = PLACEABLE.into_iter().filter(|(_, words)| fits(words)).collect();
+    if !group(cx, state, "new-entries", "New entries", Icon::New, kinds.len(), !find.is_empty()) {
+        return;
+    }
+    for (kind, words) in kinds {
+        let piece = world_tool::block_piece(kind);
+        let on = cx.app.world.piece.as_deref() == Some(piece.as_str());
+        let refused = cx.app.session.add_refusal(kind);
+        let hit =
+            Row::new(&piece, words).icon(Icon::Add).tree(1, None).selected(on, cx.focused).off(refused).does("Each press in the picture puts a new one down").show(cx.ui);
+        if hit.clicked {
+            did.push(Did::Take(piece));
+        }
+    }
+}
+
+fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<Did>) {
+    let Some(catalogue) = cx.app.palettes.known() else { return };
+    let entries = &catalogue.entries;
+    let fresh = state.found.as_ref().is_none_or(|(words, count, _)| words != find || *count != entries.len());
+    if fresh {
+        let filter = Filter { within: Within::Palettes, text: find.to_owned(), ..Filter::default() };
+        let mut found = vec![Vec::new(); Palette::ALL.len()];
+        for (n, entry) in entries.iter().enumerate().filter(|(_, e)| filter.takes(e)) {
+            if let Spot::Palette(palette) = entry.place
+                && let Some(at) = Palette::ALL.iter().position(|p| *p == palette)
+            {
+                found[at].push(n);
+            }
+        }
+        state.found = Some((find.to_owned(), entries.len(), found));
+    }
+    let finding = !find.is_empty();
+    if !finding {
+        let shelf = cx.app.palettes.shelf();
+        for (key, words, icon, ids) in [("pieces-favourites", "Favourites", Icon::Star, &shelf.favourites), ("pieces-recent", "Last placed", Icon::Clock, &shelf.recent)]
+        {
+            let kept: Vec<&Entry> = ids.iter().filter_map(|id| catalogue.get(id)).collect();
+            if group(cx, state, key, words, icon, kept.len(), false) {
+                for entry in kept {
+                    row(cx, entry, key, did);
+                }
+            }
+        }
+    }
+    // Taken out while the rows draw: a group's row changes the rest.
+    let Some((words, count, found)) = state.found.take() else { return };
+    let mut any = false;
+    for (palette, found) in Palette::ALL.into_iter().zip(&found) {
+        any |= !found.is_empty();
+        if !group(cx, state, palette.key(), palette.title(), icon(palette), found.len(), finding) {
+            continue;
+        }
+        let whole = found.len() <= FEW || state.whole.contains(palette.key());
+        for n in found.iter().take(if whole { found.len() } else { FEW }) {
+            row(cx, &entries[*n], palette.key(), did);
+        }
+        let all = format!("Show all {}", theme::thousands(found.len()));
+        if !whole && Row::new(&format!("{}-all", palette.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
+            state.whole.insert(palette.key());
+        }
+    }
+    state.found = Some((words, count, found));
+    if finding && !any {
+        feedback::empty(cx.ui, "pieces-none", Icon::Search, "No piece by that name", "Try what it is made of, or its tag", None, [cx.room[0], 5.0 * size::ROW]);
+    }
+}
+
+/// One piece, in the group `of`.
+fn row(cx: &Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
+    let id = entry.id();
+    let on = cx.app.world.piece.as_deref() == Some(id.as_str());
+    let kept = cx.app.palettes.shelf().is_favourite(&id);
+    let path = match &entry.source {
+        Source::Tag { path, .. } => path.as_str(),
+        Source::Level(_) => entry.why.as_str(),
+    };
+    let does = format!("{path}. In {}", entry.maps.join(", "));
+    let icon = match entry.place {
+        Spot::Palette(palette) => icon(palette),
+        _ => Icon::Crate,
+    };
+    let large = note(entry);
+    let line = format!("{of}-{id}");
+    let part = Row::new(&line, &entry.name).icon(icon).note(&large).tree(1, None).selected(on, cx.focused).does(&does).off(off(entry));
+    let part = if kept {
+        part.trail(Icon::Star, "Not a favourite", "Takes it off your favourites")
+    } else {
+        part.trail_on_hover(Icon::Star, "Favourite", "Keeps it at the top of the pieces")
+    };
+    let hit = part.show(cx.ui);
+    if hit.trail {
+        did.push(Did::Star(id, !kept));
+        return;
+    }
+    if let (Source::Tag { group, path }, None) = (&entry.source, off(entry)) {
+        drag::carry(cx.ui, &hit.at, || Carried {
+            what: Cargo::Tag { path: path.clone(), class: group.clone() },
+            name: entry.name.clone(),
+            icon,
+            picture: None,
+            count: 1,
+        });
+        if hit.clicked {
+            did.push(Did::Take(id));
+        }
+    }
+}

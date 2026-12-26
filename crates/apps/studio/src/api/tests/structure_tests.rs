@@ -1,5 +1,6 @@
 //! `structure.import`, `.get` and `.export` (docs/apps/studio/structure-import.md): the
-//! methods listed and the refusals that need no Halo 2 base map. The import's
+//! methods listed and the refusals that need no Halo 2 base map, and those of
+//! `.pack`, `.placed` and `.place` (docs/apps/studio/structure-pack.md). The import's
 //! build is `starter-map`'s and `structure-import`'s tests; reading a level
 //! from a disc is a game's (not run here).
 
@@ -17,7 +18,14 @@ fn the_structure_methods_are_listed() {
         .iter()
         .filter_map(|v| v["name"].as_str())
         .collect();
-    for name in [m::STRUCTURE_IMPORT, m::STRUCTURE_GET, m::STRUCTURE_EXPORT] {
+    for name in [
+        m::STRUCTURE_IMPORT,
+        m::STRUCTURE_GET,
+        m::STRUCTURE_EXPORT,
+        m::STRUCTURE_PACK,
+        m::STRUCTURE_PLACED,
+        m::STRUCTURE_PLACE,
+    ] {
         assert!(names.contains(&name), "{name} is in session.methods");
     }
 }
@@ -70,6 +78,72 @@ fn a_package_with_no_structure_has_no_document() {
     assert_eq!(r["map"], "yard");
     assert_eq!(r["document"]["origin"], "level.glb");
     assert_eq!(r["imported"]["problems"], json!([]));
+}
+
+/// A map made by New map with a tower of the pack standing in it.
+const PLACED: &str = "format = 1\n\n[[placed]]\nid = 1\nkey = \"tower\"\nat = [1.0, 2.0, 0.5]\nturn = 90.0\n\n\
+    [[structure]]\nkey = \"tower\"\nname = \"Tower\"\nlevel = \"invented\"\nstyle = \"human\"\nkind = \"tower\"\n\
+    ground = 0.0\ncut = [{ rooms = [3] }]\n";
+
+#[test]
+fn the_structures_of_a_map_are_listed_without_a_pack_or_a_disc() {
+    let t = Temp::new("structure-placed");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_PLACED, json!({}))), code::NO_DOCUMENT);
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_PLACED, json!({"map": "../yard"}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_PACK, json!({}))), code::NO_DOCUMENT);
+
+    let sources = t.path("data").join("maps").join("yard").join("sources").join("yard");
+    std::fs::create_dir_all(&sources).unwrap();
+    let r = call(&mut api, &mut app, m::STRUCTURE_PLACED, json!({"map": "yard"}));
+    assert_eq!((&r["structures"], &r["built"]), (&json!([]), &Value::Null));
+    std::fs::write(sources.join("placed.toml"), PLACED).unwrap();
+    let r = call(&mut api, &mut app, m::STRUCTURE_PLACED, json!({"map": "yard"}));
+    assert_eq!(
+        r["structures"],
+        json!([{"id": 1, "key": "tower", "name": "Tower", "at": [1.0, 2.0, 0.5], "turn": 90.0, "things": 0}])
+    );
+    std::fs::write(sources.join("placed.toml"), "format = 1\nfaces = []\n").unwrap();
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_PLACED, json!({"map": "yard"}))), code::FAILED);
+}
+
+#[test]
+fn a_placing_names_what_is_wrong_before_it_builds() {
+    let t = Temp::new("structure-place");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let dir = t.path("data").join("maps").join("yard");
+    let sources = dir.join("sources").join("yard");
+    std::fs::create_dir_all(&sources).unwrap();
+    std::fs::write(sources.join("placed.toml"), PLACED).unwrap();
+    let add = json!({"map": "yard", "add": [{"key": "gate", "at": [0, 0, 0]}]});
+    // A package with no report.json was not made by map.new.
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_PLACE, add.clone())), code::REFUSED);
+
+    std::fs::write(dir.join("report.json"), r#"{"kind":"multiplayer"}"#).unwrap();
+    for (params, want) in [
+        (json!({"map": "yard"}), code::INVALID_PARAMS),
+        (json!({"map": "yard", "add": [{"at": [0, 0, 0]}]}), code::INVALID_PARAMS),
+        (json!({"map": "yard", "add": [{"key": "gate", "at": [0, 0]}]}), code::INVALID_PARAMS),
+        (json!({"map": "yard", "move": [{"id": 1, "to": [0, 0, 0]}]}), code::INVALID_PARAMS),
+        (json!({"map": "yard", "remove": 1}), code::INVALID_PARAMS),
+        (json!({"map": "yard", "renew": "yes"}), code::INVALID_PARAMS),
+        // No structure 9 stands there.
+        (json!({"map": "yard", "remove": [9]}), code::INVALID_PARAMS),
+        // There is no pack to take one from, or to build the map with.
+        (add, code::NO_DOCUMENT),
+        (json!({"map": "yard", "move": [{"id": 1, "turn": 45}]}), code::REFUSED),
+        // The last one can go without a pack, but the build needs the disc.
+        (json!({"map": "yard", "remove": [1]}), code::REFUSED),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_PLACE, params.clone())), want, "{params}");
+    }
+    assert!(app.new_map_running().is_none());
+    // What stands there is as it was.
+    assert_eq!(std::fs::read_to_string(sources.join("placed.toml")).unwrap(), PLACED);
 }
 
 #[test]

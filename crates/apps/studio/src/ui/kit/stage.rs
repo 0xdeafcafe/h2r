@@ -1,0 +1,129 @@
+//! A picture that is looked round: a material on a ball, an effect in a
+//! room. A drag turns it and the wheel goes nearer; with the keyboard on it
+//! the arrows turn, and + and - go nearer and further. The screen that
+//! shows one keeps where it is looked at from and draws the picture again;
+//! the stage says what was asked ([`StageHit`]).
+
+use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui, sys};
+
+use super::feedback;
+use super::icon::{self, Icon};
+use super::tips::Tip;
+use super::tokens::{self as t, size, space};
+use super::touch::{Touch, fill, label, line, text, touch};
+use crate::theme;
+
+/// How far a press goes before it is a drag, in points.
+const SLOP: f32 = 3.0;
+/// A turn for each point of a drag, and for each press of an arrow.
+const TURN: f32 = 0.01;
+const ARROW: f32 = 0.1;
+/// How much nearer a step of the wheel, or a key, goes.
+const STEP: f32 = 1.12;
+/// The strip a build under way sweeps along the foot.
+const WORK_H: f32 = 3.0;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stage<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    /// The picture, or while there is none the icon and [`Stage::words`].
+    pub picture: Option<TextureId>,
+    pub icon: Icon,
+    /// Why there is no picture, or what is being made; over a picture, a
+    /// line at its foot.
+    pub words: &'a str,
+    /// Work is under way on the next picture.
+    pub busy: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct StageHit {
+    /// Turned by this much, round and up, in radians.
+    pub turn: [f32; 2],
+    /// How much nearer: over 1 is nearer, 1 is as it was.
+    pub nearer: f32,
+    /// Where it was clicked, 0 to 1 from the top left.
+    pub at: Option<[f32; 2]>,
+    pub touch: Touch,
+}
+
+impl StageHit {
+    /// It is looked at from somewhere else.
+    pub(crate) fn moved(&self) -> bool {
+        self.turn != [0.0; 2] || self.nearer != 1.0
+    }
+}
+
+impl Stage<'_> {
+    pub(crate) fn show(&self, ui: &Ui, size: [f32; 2]) -> StageHit {
+        let on = touch(ui, &label("", self.id), size, &self.tip);
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, t::WELL);
+        match self.picture {
+            Some(tex) => ui.get_window_draw_list().add_image(tex, on.min, on.max, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
+            None => self.nothing(ui, &on),
+        }
+        if self.picture.is_some() && !self.words.is_empty() {
+            let a = [on.min[0], on.max[1] - size::ROW];
+            fill(&dl, a, on.max, t::GLASS);
+            text(ui, &dl, a[0] + space::EDGE, a[1], size::ROW, size[0] - 2.0 * space::EDGE, t::LABEL, self.words);
+        }
+        if self.busy {
+            ui.set_cursor_screen_pos([on.min[0], on.max[1] - WORK_H]);
+            feedback::progress(ui, size[0], None);
+            ui.set_cursor_screen_pos([on.min[0], on.max[1]]);
+        }
+        line(&dl, on.min, on.max, t::LINE);
+        on.ring(ui, &dl, false);
+        self.answer(ui, on)
+    }
+
+    fn nothing(&self, ui: &Ui, on: &Touch) {
+        const SIDE: f32 = 24.0;
+        let dl = theme::paint();
+        let room = on.max[0] - on.min[0] - 2.0 * space::EDGE;
+        let words = theme::fit(ui, self.words, room);
+        let mid = [0, 1].map(|i| (on.min[i] + on.max[i]) * 0.5);
+        icon::draw_at(ui, self.icon, [(mid[0] - SIDE * 0.5).floor(), (mid[1] - SIDE).floor()], SIDE, 0.6);
+        let x = (mid[0] - ui.calc_text_size(&words)[0] * 0.5).floor();
+        text(ui, &dl, x, mid[1] + space::ICON, size::ROW, room, t::DIM, &words);
+    }
+
+    fn answer(&self, ui: &Ui, on: Touch) -> StageHit {
+        let mut hit = StageHit { nearer: 1.0, touch: on, ..StageHit::default() };
+        if theme::posed().is_some() {
+            return hit;
+        }
+        if on.held && ui.is_mouse_dragging_with_threshold(MouseButton::Left, SLOP) {
+            hit.turn = ui.io().mouse_delta().map(|d| d * TURN);
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
+        }
+        if on.clicked && on.hovered && ui.is_mouse_released(MouseButton::Left) {
+            // SAFETY: reads the UI thread's own input state.
+            let far = unsafe { (*sys::igGetIO_Nil()).MouseDragMaxDistanceSqr[MouseButton::Left as usize] };
+            if far < SLOP * SLOP {
+                let p = ui.io().mouse_pos();
+                hit.at = Some([0, 1].map(|i| (p[i] - on.min[i]) / (on.max[i] - on.min[i]).max(1.0)));
+            }
+        }
+        if on.hovered {
+            // SAFETY: names the wheel's owner on the UI thread's context, so
+            // the pane round the stage does not scroll as well.
+            unsafe { sys::igSetKeyOwner(sys::ImGuiKey_MouseWheelY as sys::ImGuiKey, on.id, 0) };
+            hit.nearer = STEP.powf(ui.io().mouse_wheel());
+        }
+        for (key, by) in [(Key::LeftArrow, [-ARROW, 0.0]), (Key::RightArrow, [ARROW, 0.0]), (Key::UpArrow, [0.0, -ARROW]), (Key::DownArrow, [0.0, ARROW])] {
+            if on.key(ui, key) {
+                hit.turn = by;
+            }
+        }
+        for (keys, by) in [([Key::Equal, Key::KeypadAdd], STEP), ([Key::Minus, Key::KeypadSubtract], STEP.recip())] {
+            if keys.iter().any(|k| on.key(ui, *k)) {
+                hit.nearer = by;
+            }
+        }
+        hit
+    }
+}
+

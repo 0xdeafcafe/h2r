@@ -59,9 +59,10 @@ drawn.
 Nothing in the game draws a `Cooked` yet. These are the pieces, in the order
 they build on each other.
 
-1. **A content item.** A kind beside `material-look`
-   (`crates/formats/content/src/package/manifest.rs`) that names a shader
-   tag by path and a cooked file. Client scope, and it changes no map.
+1. **What it goes on.** A `material` item
+   (`crates/formats/content/src/package/manifest.rs`; client scope, changes no
+   map) holds a graph. It has to name the shader tags it takes the place of,
+   and the loader has to cook it.
 2. **Claiming parts.** A part whose shader tag has an item goes to the new
    stage, as `native_objects_glue::is_family` and `family_parts` send a
    Halo 3 part to its own. `h3_render::objects::vertices` reads the vertices.

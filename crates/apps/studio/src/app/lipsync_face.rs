@@ -515,6 +515,11 @@ impl FaceRenderer {
         self.portrait.texture()
     }
 
+    /// Whether the next picture shows light (`App::lit`).
+    pub fn set_lit(&mut self, lit: bool) {
+        self.portrait.set_lit(lit);
+    }
+
     pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, model: &PoseModel, view: &FaceView) {
         let camera = face_camera(self.bounds, view, [self.texture().width(), self.texture().height()]);
         self.portrait.render(device, queue, &model.nodes, model.sphere, &camera, lights(&camera)[0].0, BACKGROUND);
@@ -546,11 +551,12 @@ pub fn sizes(size: [u32; 2]) -> ([u32; 2], [u32; 2]) {
 }
 
 /// `model` drawn as the face: framed on the head from `view`, `size`
-/// pixels, on `gpu` when given (module docs).
+/// pixels, on `gpu` when given (module docs), with light or not `lit`.
 pub fn draw(
     model: &PoseModel,
     view: &FaceView,
     size: [u32; 2],
+    lit: bool,
     gpu: Option<(&wgpu::Device, &wgpu::Queue)>,
     notes: &mut Vec<String>,
 ) -> (Vec<u8>, u32, u32, [u32; 2], bool, Framing) {
@@ -559,6 +565,7 @@ pub fn draw(
     let camera = face_camera(bounds, view, drawn);
     let textured = gpu.and_then(|(device, queue)| {
         let mut portrait = preview::Portrait::new(device, queue, &model.piece, drawn);
+        portrait.set_lit(lit);
         portrait.render(device, queue, &model.nodes, model.sphere, &camera, lights(&camera)[0].0, BACKGROUND);
         match crate::headless::read_texture(device, queue, portrait.texture()) {
             Ok(rgba) if rgba.len() == (drawn[0] * drawn[1] * 4) as usize => Some(rgba),
@@ -771,7 +778,7 @@ impl App {
             )));
         };
         let mut notes = face.pose.notes.clone();
-        let (rgba, width, height, drawn, gpu, framing) = draw(&model, view, size, gpu, &mut notes);
+        let (rgba, width, height, drawn, gpu, framing) = draw(&model, view, size, self.lit(), gpu, &mut notes);
         Ok(FaceShot {
             rgba,
             width,

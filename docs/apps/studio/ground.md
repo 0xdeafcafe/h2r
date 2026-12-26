@@ -1,7 +1,7 @@
 # The ground tool: one height sheet, shaped and sent live
 
-Status: Partly built. The core is written; the Studio screen and the calls to the running game are not.
-Code: `crates/tools/ground-edit/src/lib.rs` (`Ground`, `Op`). Tests: `crates/tools/ground-edit/src/tests/`.
+Status: Partly built. The core, the editor's Ground and Paint, their calls and the sending to a running game are written; a level is not built from a sheet.
+Code: `crates/tools/ground-edit/src/lib.rs` (`Ground`, `Op`); in Studio, `app/terrain.rs`. Tests: `crates/tools/ground-edit/src/tests/`, `app/terrain/tests.rs`, `api/tests/terrain_tests.rs`.
 Switch: none.
 
 A level's ground is one sheet of heights over the whole map. The crate
@@ -265,8 +265,66 @@ the player's from the base map's tags, a vehicle's slope only from a
 measurement (`measured.climb`). Without one the answer is "not known",
 with what is missing.
 
+## In the editor
+
+Ground (T) and Paint (B) are two of the World's tools
+([screens.md](screens.md), "The World's tools"). Both work on the same
+sheet, one for each level.
+
+```
+ pointer ──► viewport::terrain_tool ─┐
+ panes   ──► ui::screens::world      ├──► app::terrain ──► Op ──► Ground
+ calls   ──► api::terrain ───────────┘         │
+                                               ├──► sources/<map>/terrain.json
+                                               └──► play::terrain ──► world.patch.set
+```
+
+| Part | How it is |
+|---|---|
+| No sheet | A level from the disc has none: its ground is structure, and the pane says so. New ground there lays a level sheet under all of the level, at its lowest place. The structure stays, so the sheet lies with it |
+| The file | `sources/<map>/terrain.json` in the package edits go to: where the sheet is, and the steps that made it, not the heights. The same steps give the same ground on every machine. It opens a few milliseconds a frame |
+| A step | One drag, press or setting is one step of Undo. It counts once it is written: one that cannot be written is taken back |
+| The game | Each block is one live patch. The changed ones go up to 16 in a call, one call at a time. Every 2 seconds the game's patches are listed, and what a map load dropped is sent again |
+| No game | The picture shows the sheet's lines round the pointer, not its materials |
+
+### Ground's tools
+
+| Tool | A press or drag | Held |
+|---|---|---|
+| Raise, Dig | shapes along the drag | Ctrl does the other, Shift smooths |
+| Smooth, Roughen | evens out, or makes bumpy | Shift smooths |
+| Flatten | brings to the height of the press, or the one in the pane | Shift smooths |
+| Ramp | from its foot to its top | |
+| Erode | wears down what is under the brush; Escape stops it | |
+| Copy | the first press picks the ground, a drag places the copy | Option picks other ground |
+| Pull up | up, or down to push in | |
+| Slice | a line: the ground on its left moves | |
+| Mirror | a line: what is on its left is copied over the rest | |
+| Lock | keeps ground as it is | Ctrl lets it go |
+
+`[` and `]` change the brush's size, with Shift its strength. After a Raise
+or Dig an arrow stands on the hill: dragging it changes that stroke's height.
+**Mirror as I go** does each stroke on the other half as well. The pane also
+has New ground and weather over the whole sheet, the water level, and the
+checks: holes, and how much of the ground each vehicle cannot climb.
+
+### Paint's two sides
+
+| Side | Lays |
+|---|---|
+| Ground | Up to 4 layers of the level's own materials. The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser, fill and pick work on the picked layer. **Start from** lays a look's layers ([Looks](#looks)) |
+| Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it |
+
+A layer's row shows an icon: there are no pictures of materials. Layers
+cannot be put in another order.
+
+The calls are `terrain.*`
+([agent-api-extensions.md](agent-api/agent-api-extensions.md#ground-and-paint)).
+`ground.*` is another feature, the AI ground.
+
 ## Not verified
 
+- How the panes, the ring and the marks look on screen. No picture of them has been taken.
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.
 - No stroke has gone to a running game, and no level has been built from a sheet.

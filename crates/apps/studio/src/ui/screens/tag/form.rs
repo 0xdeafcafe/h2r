@@ -4,9 +4,10 @@
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 
-use super::{View, bar, front, show};
+use super::{View, copy_to, find, front, jump, show};
 use crate::app::disc::DiscAction;
 use crate::app::panel_state::Panel;
+use crate::app::shell::LinkPage;
 use crate::app::tag_doc::{Access, TagEntry};
 use crate::app::tag_view::PaneRects;
 use crate::app::tags_side::{self, lost_query};
@@ -20,7 +21,7 @@ use crate::ui::kit::pane::Splitter;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
-use crate::ui::tags::{self, SheetDrawn, TagsUi, keys, layout, receipt, search};
+use crate::ui::tags::{self, SheetDrawn, TagsUi, keys, layout, receipt};
 use crate::ui::{bring, interact, states};
 
 /// Under this the results of a search take the form's place.
@@ -51,8 +52,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     st.panel.curve_docked = true;
     st.panel.block_keys |= fields::curve::is_open(&st.panel);
     pressed(ui, app, st);
-    keys::sheet(ui, &mut st.shortcut_sheet);
-    bar::jump(ui, app, st, t.id, actions);
+    jump::draw(ui, app, st, t.id, actions);
+    copy_to::draw(ui, app, st, actions);
+    if let Some(query) = st.panel.find_others.take() {
+        find::others(app, st, query, actions);
+    }
 
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
     let mut over = 0.0;
@@ -70,12 +74,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     st.panel.follow_level(app, t.id);
     let restore = st.restoring();
     let mut drawn = PaneRects { path_bar: app.tag_views.live.drawn.path_bar, ..PaneRects::default() };
-    let settings = &st.panel.settings;
-    let find = &app.tag_views.live.find;
-    let filtering = !settings.search.is_empty() || settings.changed;
-    // Escape leaves the words in the box and puts the results away.
-    let found = filtering && (!find.hidden || find.last_query != settings.search);
-    let alone = found && w < BESIDE_FROM;
+    st.found.alone = w < BESIDE_FROM;
+    let found = find::open(app, st);
+    let alone = found && st.found.alone;
     let mut left = 0.0;
     if found {
         let (usual, ends) = size::LEFT;
@@ -83,8 +84,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         if alone {
             across = w;
         }
-        theme::placed_pane(ui, "##tag-found", [x + space::EDGE, top], [across - space::EDGE, tall], WindowFlags::empty(), ChildFlags::NONE, || {
-            search::results(ui, app, st, t.id, actions);
+        theme::placed_pane(ui, "##tag-found", [x, top], [across, tall], WindowFlags::empty(), ChildFlags::NONE, || {
+            find::draw(ui, app, st, t.id, actions);
         });
         drawn.found = Some([x, top, x + across, top + tall]);
         if !alone {
@@ -153,7 +154,7 @@ fn pressed(ui: &Ui, app: &mut App, st: &mut TagsUi) {
     }
     match key {
         "bytes" => show(app, View::Form.other().lens()),
-        "help" => st.shortcut_sheet = true,
+        "help" => app.open_tool_page(LinkPage::Shortcuts),
         // A jump from the keyboard lands on a row: it wears the outline.
         "jump" => {
             st.jump.open = true;

@@ -27,7 +27,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn words(self) -> &'static str {
+    /// What it is called in a sentence.
+    pub fn words(self) -> &'static str {
         match self {
             Kind::Grass => "grass",
             Kind::Dirt => "dirt",

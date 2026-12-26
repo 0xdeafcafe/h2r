@@ -1054,3 +1054,26 @@ fn a_shaders_nodes_have_places_and_its_wires_run_right() {
     let text = serde_json::to_value(&view).expect("a view goes out as text");
     assert_eq!(text["nodes"].as_array().map(Vec::len), Some(places.len()));
 }
+
+#[test]
+fn a_shader_becomes_a_graph_and_says_what_is_left_out() {
+    let (graph, left) = open(sliding()).as_graph().expect("a graph");
+    assert_eq!(graph.name, "blade_metal");
+    assert!(graph.problems().is_empty(), "{:?}", graph.problems());
+    let of = |id| graph.node(id).expect("a node");
+    let surface = graph.surface().expect("a surface").id;
+
+    // The base map goes through the fine picture into the surface.
+    let detail = of(graph.source(surface, "colour").expect("a colour").node);
+    assert_eq!(detail.kind.picture(), Some("art\\plate_detail"));
+    let base = of(graph.source(detail.id, "colour").expect("under it").node);
+    assert_eq!(base.kind.picture(), Some("art\\plate_dif"));
+    assert_eq!(graph.nodes.len(), 3);
+
+    let left = left.join("\n");
+    for words in ["2 colours", "2 sets of numbers", "move", "plain_metal"] {
+        assert!(left.contains(words), "{words} is not in {left}");
+    }
+    let (_, still) = open(shad(&[])).as_graph().expect("a graph");
+    assert!(!still.iter().any(|l| l.contains("move")), "{still:?}");
+}

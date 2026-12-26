@@ -346,6 +346,12 @@ pub struct Manifest {
     pub tier: String,
     /// Page size against the retail bitmap: 1, 2 or 4.
     pub scale: u8,
+    /// The pages a bake of some pages only took from the bundle before it
+    /// ([`Bundle::carry_pages_from`]), in page order: they hold the light of
+    /// an earlier state, so what changed since does not bounce onto them.
+    /// Empty for a whole bake.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carried: Vec<u32>,
     /// A [`Basis::Halo2`] bake's transfer to the retail page's value.
     /// `None` for Halo 3's, and for a Halo 2 bundle baked before its light
     /// was in page units, which the game refuses.
@@ -517,6 +523,7 @@ impl Manifest {
             state_hash,
             tier: tier.to_owned(),
             scale,
+            carried: Vec::new(),
             suns,
             pages: Vec::new(),
             streams: Vec::new(),
@@ -941,7 +948,8 @@ impl Bundle {
 
     /// Fills this bundle, which holds the pages of a bake of some pages
     /// only, with `previous`'s pages for every index in `all` it lacks, in
-    /// page order. Returns how many were carried. An error names the page
+    /// page order. Returns how many were carried, which the manifest then
+    /// names ([`Manifest::carried`]). An error names the page
     /// that is not in `previous` or is another size: the bake is then
     /// whole.
     pub fn carry_pages_from(&mut self, previous: &Bundle, all: &[(u32, [u32; 2])]) -> Result<usize, String> {
@@ -953,7 +961,7 @@ impl Bundle {
                 return Err(format!("page {index}'s charts lie elsewhere in the bundle before it"));
             }
         }
-        let mut carried = 0;
+        let mut carried = Vec::new();
         let mut pages = Vec::with_capacity(all.len());
         for &(index, size) in all {
             if let Some(i) = self.pages.iter().position(|p| p.index == index) {
@@ -972,10 +980,11 @@ impl Bundle {
                 ));
             }
             pages.push(old.clone());
-            carried += 1;
+            carried.push(index);
         }
         self.pages = pages;
-        Ok(carried)
+        self.manifest.carried = carried;
+        Ok(self.manifest.carried.len())
     }
 
     /// Coordinates `uv` of retail lightmap page `page`, on the bundle's
@@ -1243,6 +1252,22 @@ impl Bundle {
             .collect();
         stale.sort();
         Ok(stale)
+    }
+
+    /// Files the bundle at `from` under state `state`, at `to`: for a BSP
+    /// whose lighting a change left alone, though the change is in the state
+    /// (every BSP's hash takes every light of the scenario). The file at
+    /// `from` goes once `to` is written. A bundle already at `to` stands.
+    pub fn refile(from: &Path, to: &Path, state: &Sha256) -> Result<(), BundleError> {
+        if !to.is_file() {
+            let mut bundle = Self::read(from)?;
+            bundle.manifest.state_hash = *state;
+            bundle.write(to)?;
+        }
+        if from != to {
+            fs::remove_file(from).map_err(|source| BundleError::Io { path: from.to_owned(), source })?;
+        }
+        Ok(())
     }
 
     /// The manifest at the head of a bundle file, without reading or

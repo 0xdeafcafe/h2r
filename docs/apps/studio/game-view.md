@@ -1666,14 +1666,14 @@ row "Lighting"):
 | Choice | Reaches the game as |
 |---|---|
 | Retail | `settings.set {"key":"graphics.lighting","value":"retail"}`, live |
-| Dynamic | the same with `dynamic`, live |
+| Evolve | the same with `dynamic`, live |
 
 The choice starts as the game's own (`Engine::lighting` is `None`, shown as
 `Lighting::game_default`, which reads what the game reads at launch:
 Retail), so a fresh game is sent no lighting. A choice is the session's
 (`Engine::choose_lighting`) and applies to each game Studio starts: the pump sends a live choice once per
 launch (`Play::engine_pump`, `engine::lighting_params`), Dynamic included. A change that needs the live sun
-(the time of day, the sun, a Dynamic term view) chooses Dynamic.
+(the time of day, the sun, a Dynamic term view) chooses Evolve.
 
 A game Studio did not start is sent nothing until the next own start. With no
 game the choice waits too. `world.lighting {mode?}` does the same for agents

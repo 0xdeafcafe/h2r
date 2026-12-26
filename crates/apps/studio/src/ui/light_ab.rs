@@ -101,7 +101,7 @@ fn quick_sun(ui: &Ui, app: &mut App, s: SunDial) {
     }
 }
 
-/// A slot's menu: the three lightings and the map's sets.
+/// A slot's menu: Retail, Evolve and the map's sets.
 fn slot_menu(ui: &Ui, app: &mut App, b: bool, sets: &[light_sets::DialSet]) -> Option<Snapshot> {
     let slot = if b { "B" } else { "A" };
     let now = app.pairing.light_tools.slot(b).clone();
@@ -211,5 +211,5 @@ fn term_row(ui: &Ui, app: &mut App, st: &mut AbUi) {
             Err(why) => why,
         });
     }
-    ui.set_item_tooltip("Dynamic's light whole, or one term alone (puts Lighting on Dynamic)");
+    ui.set_item_tooltip("Evolve's light whole, or one term alone (puts Lighting on Evolve)");
 }

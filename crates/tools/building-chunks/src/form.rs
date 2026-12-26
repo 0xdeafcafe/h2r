@@ -31,7 +31,10 @@ impl Form {
     pub fn new(style: &str, seed: u64, base: usize, steps: &[Step], sources: &[Source]) -> Form {
         let base = &sources[base].key;
         let uses = |s: &&Source| {
-            let joined = |step: &Step| matches!(step, Step::Join { with, .. } if *with == s.key);
+            let joined = |step: &Step| match step {
+                Step::Join { with, .. } | Step::Attach { with, .. } => *with == s.key,
+                _ => false,
+            };
             s.key == *base || steps.iter().any(joined)
         };
         Form {

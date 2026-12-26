@@ -88,6 +88,8 @@ mod spots_overlay;
 #[cfg(feature = "native")]
 pub(crate) mod status_rows;
 #[cfg(feature = "native")]
+pub(crate) mod terrain_tool;
+#[cfg(feature = "native")]
 pub(crate) mod water_tool;
 #[cfg(feature = "native")]
 mod world_pick;
@@ -463,6 +465,12 @@ pub struct ViewportView {
     /// The next left click places this ground label there, facing the way
     /// the camera looks (the AI and objectives group).
     pub placing_label: Option<scenario_edit::LabelKind>,
+    /// Each left click places this tag there (`tag:<class>:<path>`), until
+    /// it is put away.
+    pub placing_tag: Option<String>,
+    /// The ray under the pointer, wherever it is, as the last picture was
+    /// drawn: what a thing carried over the picture lands on.
+    pub(crate) under: Option<geometry::Ray>,
     /// The open world revision in which the next click places editor text.
     placing_text: Option<u64>,
     /// The next left drag on the level draws a trigger volume
@@ -545,6 +553,8 @@ impl ViewportView {
             panning: false,
             placing: None,
             placing_label: None,
+            placing_tag: None,
+            under: None,
             placing_text: None,
             drawing_volume: false,
             volume_from: None,
@@ -703,6 +713,7 @@ impl ViewportView {
         let m = io.mouse_pos();
         let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
         let ray = drawn_by.ray(uv[0], uv[1], aspect);
+        self.under = Some(ray);
         if hovered && stage.desk().tool_options.readout {
             let hit = stage.desk().session.surface_hit_visible(&ray, stage.desk().layers);
             stage.desk_mut().tool_options.pointer = hit.map(|p| if self.snap.grid { snap_to_grid(p, self.snap.grid_step) } else { p });

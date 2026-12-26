@@ -13,12 +13,12 @@ use anyhow::{Context, Result, anyhow, bail};
 use building_chunks::chunk::faces;
 use building_chunks::grow::Miss;
 use building_chunks::step::unmet;
-use building_chunks::{Axis, Judged, Made, Mass, Palette, Source, Study, Styled, Wish};
+use building_chunks::{Axis, Chunk, Judged, Made, Mass, Palette, Source, Study, Styled, Wish};
 use building_kit::geom::Vec3;
 use building_kit::{Library, Plan, Style};
 use editor_core::MapSource;
 use level_read::{side_by_side, structures};
-use structure_pack::{Proposal, Recipes, Settings, choose, find, number};
+use structure_pack::{Kind, Proposal, Recipes, Settings, choose, find, number};
 
 use super::building_cmd::{self, HELP};
 use super::building_sheet::{Paint, Pane, Rgb, Sheet, View};
@@ -152,7 +152,10 @@ impl Read {
                 p
             });
             for p in settled {
-                if p.taken.area < SMALL {
+                // What stands by itself with nobody having built it, and what
+                // only lies about, is no building.
+                let kind = p.recipe.kind;
+                if p.taken.area < SMALL || matches!(kind, Kind::Rock | Kind::Props) {
                     continue;
                 }
                 let made = Source::new(level, &p, &words, &mut self.palette);
@@ -263,8 +266,12 @@ fn numbers(j: &Judged) -> String {
     let rhythm = j
         .rhythm
         .map_or("-".into(), |r| format!("{:.0}%", 100.0 * r));
+    let stairs = match j.stairs.flights {
+        0 => "-".to_string(),
+        n => format!("{n}, {:.1} m", j.stairs.rise * METRES),
+    };
     format!(
-        "{:>17}{:>8}{:>7.0}%{:>9.1}{:>6}{:>7.0}%{:>7}{:>8}{:>6.0}%{:>7.1}{:>9.1}",
+        "{:>17}{:>8}{:>7.0}%{:>9.1}{:>6}{:>7.0}%{:>7}{:>8}{stairs:>12}{:>6.0}%{:>7.1}{:>9.1}",
         metres(j.size),
         j.faces,
         100.0 * j.depth,
@@ -281,7 +288,7 @@ fn numbers(j: &Judged) -> String {
 
 fn heads(what: &str) -> String {
     format!(
-        "{what:<26}{:>17}{:>8}{:>8}{:>9}{:>6}{:>8}{:>7}{:>8}{:>7}{:>7}{:>9}",
+        "{what:<26}{:>17}{:>8}{:>8}{:>9}{:>6}{:>8}{:>7}{:>8}{:>12}{:>7}{:>7}{:>9}",
         "size",
         "faces",
         "depth",
@@ -290,6 +297,7 @@ fn heads(what: &str) -> String {
         "leaning",
         "doors",
         "evenly",
+        "stairs",
         "backs",
         "open",
         "hanging"
@@ -298,12 +306,13 @@ fn heads(what: &str) -> String {
 
 /// The game's own structures and what each could be cut into.
 fn of_the_game(styled: &Styled) -> String {
-    let mut out = heads("The game's own") + "  bays storeys plain  built from\n";
+    let mut out = heads("The game's own") + "  bays storeys plain wings  built from\n";
     let mut largest: Vec<String> = Vec::new();
     for (i, s) in styled.sources.iter().enumerate() {
         let study = &styled.studies[i];
         let all = &study.chunks;
-        let count = |name: &str| all.iter().filter(|c| c.name() == name).count();
+        let own = |c: &&Chunk| c.cut.wing.is_none();
+        let count = |name: &str| all.iter().filter(own).filter(|c| c.name() == name).count();
         let mut why = Vec::new();
         if s.backdrop {
             why.push("backdrop".to_string());
@@ -314,6 +323,10 @@ fn of_the_game(styled: &Styled) -> String {
         if s.buried > 0.5 {
             why.push(format!("foot runs {:.1} m down", s.buried * METRES));
         }
+        if !s.joints.is_empty() {
+            let names: Vec<&str> = s.joints.iter().map(|j| j.name.as_str()).collect();
+            why.push(format!("open at {}", names.join(", ")));
+        }
         let used = match (styled.is_good(i), s.backdrop) {
             (true, _) => "yes",
             (_, true) => "no",
@@ -321,16 +334,17 @@ fn of_the_game(styled: &Styled) -> String {
         };
         let _ = writeln!(
             out,
-            "{:<26}{}{:>6}{:>8}{:>6}  {used}{}{}",
+            "{:<26}{}{:>6}{:>8}{:>6}{:>6}  {used}{}{}",
             s.key,
             numbers(&study.judged),
             count("bay"),
             count("storey"),
             count("plain stretch"),
+            all.len() - all.iter().filter(own).count(),
             if why.is_empty() { "" } else { ": " },
             why.join(", ")
         );
-        let changing = all.iter().filter(|c| !c.plain);
+        let changing = all.iter().filter(own).filter(|c| !c.plain);
         if let Some(c) = changing.max_by_key(|c| faces(&s.mass, c)) {
             largest.push(format!(
                 "  {}: a {} of {:.1} m, {} triangles",
