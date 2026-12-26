@@ -1203,6 +1203,12 @@ pub mod method {
     // Time, loop, mirror, foot lock and layers of an open document.
     pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
     pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
+    // A render model's bones, markers and weights (the same page).
+    pub const RIG_READ: &str = "rig.read";
+    pub const RIG_BIND: &str = "rig.bind";
+    pub const RIG_PAINT: &str = "rig.paint";
+    pub const RIG_WEIGHTS: &str = "rig.weights";
+    pub const RIG_MARKERS: &str = "rig.markers";
     // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
     // character of the map posed bone by bone, its mouth by hand or by a
     // sound, presets, mirror, and the stage drawn.

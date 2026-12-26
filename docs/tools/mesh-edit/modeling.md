@@ -199,6 +199,7 @@ selected face on one side only), `Vb` the verts on `B`.
 | `TrisToQuads` | pairs of selected triangles sharing a two-face edge join when their normals differ by at most `angle` degrees (default 1), they are of one material and group, continuous in both coordinates across the edge, and the quad is convex; flattest pair first, ties by lowest edge id, a triangle joins once. The lower face id keeps its id and corners; it refuses when nothing joins (`crates/tools/mesh-edit/src/ops/quads.rs`) | F -pairs, E -pairs |
 | `Triangulate` | a convex face as a fan from its first corner, any other by ear clipping from its first corner | F +(n-3) per face |
 | `SetMaterial` | assigns the face material | none |
+| `BindWeights`, `PaintWeights`, `SetWeights` | which nodes a vertex follows and how much: from the bones, by a brush, or exactly. A vertex's weights still sum to 255 on at most four nodes (`ops/weights.rs`; [the rig](../anim-edit/animation-documents.md#weights)) | none |
 | `UvTransform` | applies two affine rows to selected, unpinned corners in UV space | none |
 | `UvProject` | projects in mesh space onto XY (planar), the face normal's dominant plane (box), or around Z with Z as V (cylindrical) | none |
 | `UvSelectIsland`, `UvPin` | extends the selection across edges whose UVs match at both ends, or pins and unpins selected corners for subsequent UV operations | none |
@@ -1263,8 +1264,8 @@ the window does.
   ([scenario-editor.md](../scenario-edit/scenario-editor.md) §5).
 
 Out of scope: modifiers, boolean operations, subdivision
-surfaces, animation and rigging (`jmad`, nodes, weight painting), new
-tags (a new model, bitmap or shader; tags are made by the converters and
+surfaces, animation ([its own page](../anim-edit/animation-documents.md)),
+adding bones to a model, new tags (a new model, bitmap or shader; tags are made by the converters and
 `map::build`), shader editing beyond the Tags tool's fields, decorators,
 water and fog planes, portal and cluster authoring, a lightmap bake that
 matches retail, import and export of mesh files (OBJ or glTF; a later

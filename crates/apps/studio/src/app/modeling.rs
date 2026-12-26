@@ -128,6 +128,14 @@ pub enum ModelAction {
         ops: Vec<MeshOp>,
         merge: Option<u64>,
     },
+    /// Edit how much of an open model section follows each bone, as one
+    /// undo step or a merged one
+    /// (docs/tools/anim-edit/animation-documents.md, "The rig").
+    Rig {
+        target: Target,
+        edit: geometry_edit::RigEdit,
+        merge: Option<u64>,
+    },
     /// Replace a collision BSP with the current mesh of a render section.
     CollisionFromRender {
         render: Target,
@@ -296,6 +304,12 @@ impl App {
                 }
                 done
             }
+            ModelAction::Rig { target, edit, merge } => self
+                .modeling
+                .session
+                .rig(target, &edit, merge)
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
             ModelAction::RedoLast { ops } => self.redo_last_op(ops),
             ModelAction::CollisionFromRender { render, target, materials } => self
                 .modeling
