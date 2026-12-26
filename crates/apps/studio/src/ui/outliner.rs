@@ -79,7 +79,7 @@ impl super::Studio {
         let _flush = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         theme::fixed_pane(ui, "##placement-hierarchy", [0.0, tree_h], || {
             let _spacing = ui.push_style_var(StyleVar::ItemSpacing(theme::space().item_spacing));
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             super::interact::panel(ui, super::interact::Panel::Outliner);
             if app.halo1_view().is_none() && app.session.scenario().is_some() {
                 self.level_details_fold(ui, app, gpu, folded);
@@ -95,7 +95,7 @@ impl super::Studio {
         let height = ui.content_region_avail()[1].max(1.0);
         theme::fixed_pane(ui, "##outliner-properties", [0.0, height], || {
             let _spacing = ui.push_style_var(StyleVar::ItemSpacing(theme::space().item_spacing));
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             super::interact::panel(ui, super::interact::Panel::TagData);
             drawer::head(ui, "Properties", None).end();
             if let Some(view) = app.halo1_view() {

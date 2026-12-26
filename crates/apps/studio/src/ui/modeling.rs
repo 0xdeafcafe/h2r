@@ -23,14 +23,16 @@ pub(super) mod physics;
 pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
-    let Some(target) = crate::viewport::mesh_tool::mesh_target(app) else {
+    let Some(target) = crate::viewport::mesh_tool::mesh_target(&app.modeling) else {
         return;
     };
     let Some(mesh) = app.modeling.session.mesh(target) else {
         return;
     };
     if let Some(key) = tools::viewport_row(ui, mesh, app.geometry_kind(target)) {
-        viewport.mesh_command(app, target, key, actions);
+        let mut asked = Vec::new();
+        viewport.mesh_command(app, target, key, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
     }
 }
 
@@ -382,7 +384,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
         .collect();
     let now = Falloff::ALL.iter().position(|f| *f == b.falloff);
     let picked = controls::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
-        dl.add_rect(a, c, theme::INPUT).filled(true).build();
+        dl.add_rect(a, c, theme::WELL).filled(true).build();
         let points: Vec<[f32; 2]> = (0..=16)
             .map(|k| {
                 let x = k as f32 / 16.0;

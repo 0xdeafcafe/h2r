@@ -206,11 +206,11 @@ it.
 
 **Handlers by label.** `on enter`, `on leave` and `on bounce` may name a
 zone label in the zone's place, and `on pickup`, `on drop`, `on press`
-and `on edit` an object label in the object's place. A script may have
-one handler per label and one without a label. The compiler merges them
-into the event's one IR handler, in source order, each body under
-`label_of(arg) == <index>`, so the IR's rule of one handler per event
-stands. A handler may leave trailing arguments unnamed: `on enter(goal)`.
+and `on edit` an object label in the object's place. A script may answer
+one event as often as it likes, by label or without one, and one timer
+too. The compiler merges the handlers into the event's one IR handler, in
+source order, a label's body under `label_of(arg) == <index>`, so the
+IR's rule of one handler per event stands. A handler may leave trailing arguments unnamed: `on enter(goal)`.
 
 **A fn takes a set** when its parameter's type is `objects`, `zones` or
 `spawns`; the argument is a label's name. (A `path` parameter is not

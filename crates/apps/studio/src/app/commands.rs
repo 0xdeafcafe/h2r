@@ -904,7 +904,7 @@ impl App {
             }
             self.close_tool(tool);
         }
-        let before = self.logged;
+        let before = self.log.mark();
         let asked = self.playlist_table.ask.is_some();
         self.run(action);
         // A Save that left edits a package cannot hold says so in its
@@ -914,8 +914,7 @@ impl App {
         if !asked {
             self.playlist_table.ask = None;
         }
-        let new = (self.logged - before).min(self.log.len() as u64) as usize;
-        let lines = &self.log[self.log.len() - new..];
+        let lines = self.log.since(before);
         let errors: Vec<String> = lines
             .iter()
             .filter(|l| l.status.is_error() && !l.notice)
@@ -931,7 +930,7 @@ impl App {
     /// is an error: what a caller that saves on someone's behalf (the
     /// Changes page's unsaved list) says back, rather than pointing at the log.
     pub(super) fn run_logged(&mut self, action: Action) -> Vec<(bool, String)> {
-        let before = self.logged;
+        let before = self.log.mark();
         self.run(action);
         self.logged_since(before)
     }
@@ -939,13 +938,12 @@ impl App {
     /// The lines logged since the count was `before`, each with whether it
     /// is an error (a notice is not: the change it follows is done).
     pub(super) fn logged_since(&self, before: u64) -> Vec<(bool, String)> {
-        let new = (self.logged - before).min(self.log.len() as u64) as usize;
-        self.log[self.log.len() - new..].iter().map(|l| (l.status.is_error() && !l.notice, l.status.text().to_owned())).collect()
+        self.log.since(before).iter().map(|l| (l.status.is_error() && !l.notice, l.status.text().to_owned())).collect()
     }
 
     /// The log's count of lines, for [`Self::logged_since`].
     pub(super) fn log_mark(&self) -> u64 {
-        self.logged
+        self.log.mark()
     }
 
     /// [`Action::SetField`].

@@ -123,7 +123,7 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
     let dl = theme::paint();
     if let Some(m) = mark {
         let gw = ui.calc_text_size(m.glyph)[0];
-        dl.add_text([(x + (GLYPH - gw) * 0.5).round(), ty], theme::ACCENT, m.glyph);
+        dl.add_text([(x + (GLYPH - gw) * 0.5).round(), ty], theme::ACCENT_BRIGHT, m.glyph);
     }
     {
         let _medium = theme::push_medium(ui);
@@ -153,7 +153,7 @@ pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], select
     ui.dummy([GLYPH, h]);
     let ty = text_y(ui, y, h);
     let gw = ui.calc_text_size(glyph)[0];
-    theme::paint().add_text([(x + (GLYPH - gw) * 0.5).round(), ty], theme::ACCENT, glyph);
+    theme::paint().add_text([(x + (GLYPH - gw) * 0.5).round(), ty], theme::ACCENT_BRIGHT, glyph);
     let mut end = x + GLYPH;
     let mut picked = None;
     let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, theme::space().item_spacing[1]]));

@@ -11,6 +11,8 @@ use std::sync::Arc;
 use dear_imgui_rs::Context;
 use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 use dear_imgui_winit::{HiDpiMode, WinitPlatform};
+use gfx::context::{GfxContext, GfxError, web_instance};
+use gfx::options::GfxOptions;
 use wasm_bindgen::JsCast;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -29,8 +31,8 @@ struct Win {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    /// The game's own device request, which the viewport's renderer needs.
+    gpu: GfxContext,
     platform: WinitPlatform,
     renderer: WgpuRenderer,
     studio: WebStudio,
@@ -50,29 +52,17 @@ fn err(what: &str, e: impl std::fmt::Display) -> String {
 
 impl Win {
     async fn new(window: Arc<Window>) -> Result<Self, String> {
-        let instance =
-            wgpu::util::new_instance_with_webgpu_detection(wgpu::InstanceDescriptor::new_without_display_handle())
-                .await;
+        // Before the first device: no compile threads, no cache file.
+        gfx::options::set(GfxOptions::web());
+        let instance = web_instance().await;
         let surface = instance.create_surface(window.clone()).map_err(|e| err("create_surface", e))?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            })
-            .await
-            .map_err(|e| format!("ick in the browser needs WebGPU, and this browser offers no adapter ({e})."))?;
-        // Dear ImGui needs no compute or storage: WebGL2-sized limits with
-        // the adapter's own texture sizes and alignment, as the
-        // dear-imgui-rs web demo asks for.
-        let required_limits = wgpu::Limits::downlevel_webgl2_defaults()
-            .using_resolution(adapter.limits())
-            .using_alignment(adapter.limits());
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor { required_limits, ..Default::default() })
-            .await
-            .map_err(|e| err("request_device", e))?;
-        let caps = surface.get_capabilities(&adapter);
+        let gpu = GfxContext::new(instance, Some(&surface)).await.map_err(|e| match e {
+            GfxError::Adapter(e) => {
+                format!("ick in the browser needs WebGPU, and this browser offers no adapter ({e}).")
+            }
+            e => err("WebGPU device", e),
+        })?;
+        let caps = surface.get_capabilities(&gpu.adapter);
         let format = caps
             .formats
             .iter()
@@ -92,26 +82,26 @@ impl Win {
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
         };
-        surface.configure(&device, &config);
+        surface.configure(&gpu.device, &config);
 
         let (mut ctx, _fonts) = crate::context(None);
         let mut platform = WinitPlatform::new(&mut ctx).map_err(|e| err("platform", e))?;
         platform
             .attach_window(window.clone(), HiDpiMode::Default, &mut ctx)
             .map_err(|e| err("attach window", e))?;
-        let mut renderer = WgpuRenderer::new(WgpuInitInfo::new(device.clone(), queue.clone(), format), &mut ctx)
+        let mut renderer = WgpuRenderer::new(WgpuInitInfo::new(gpu.device.clone(), gpu.queue.clone(), format), &mut ctx)
             .map_err(|e| err("renderer", e))?;
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         let studio = WebStudio::new();
         let title = studio.title();
-        Ok(Self { window, surface, config, device, queue, platform, renderer, studio, title, ctx })
+        Ok(Self { window, surface, config, gpu, platform, renderer, studio, title, ctx })
     }
 
     fn resize(&mut self, w: u32, h: u32) {
         if w > 0 && h > 0 {
             self.config.width = w;
             self.config.height = h;
-            self.surface.configure(&self.device, &self.config);
+            self.surface.configure(&self.gpu.device, &self.config);
         }
     }
 
@@ -130,7 +120,7 @@ impl Win {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
-                self.surface.configure(&self.device, &self.config);
+                self.surface.configure(&self.gpu.device, &self.config);
                 return Ok(());
             }
             wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return Ok(()),
@@ -144,7 +134,7 @@ impl Win {
         self.platform.prepare_render(ui, &self.window).map_err(|e| err("prepare render", e))?;
 
         let view = frame.texture.create_view(&Default::default());
-        let mut enc = self.device.create_command_encoder(&Default::default());
+        let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("h2r-studio"),
@@ -171,10 +161,10 @@ impl Win {
                 .render(pending, &mut pass, FramebufferExtent::from_texture(&frame.texture))
                 .map_err(|e| err("render", e))?;
         }
-        self.queue.submit([enc.finish()]);
-        self.queue.present(frame);
+        self.gpu.queue.submit([enc.finish()]);
+        self.gpu.queue.present(frame);
         if reconfigure {
-            self.surface.configure(&self.device, &self.config);
+            self.surface.configure(&self.gpu.device, &self.config);
         }
 
         // Asked after the frame, inside the user-activation window of the
@@ -295,6 +285,7 @@ pub fn start() {
         web_sys::console::error_1(&message.as_str().into());
         page::status(Some(&message));
     }));
+    page::install_clock();
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
         Err(e) => {

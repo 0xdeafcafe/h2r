@@ -142,7 +142,7 @@ fn place(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, 
     let Some(hit) = viewport.menus.hit else {
         return app.error("place it on the level: nothing is under the cursor");
     };
-    actions.extend(viewport.place_at_hit(app, kind, like, hit));
+    actions.extend(crate::viewport::action::queued(viewport.place_at_hit(app, kind, like, hit)));
 }
 
 fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {

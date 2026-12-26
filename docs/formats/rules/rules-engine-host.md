@@ -54,11 +54,11 @@ not do yet (`runtime::host_refusal`): an event other than `init`,
 `arrive`, `damage`, `pickup` and `drop`; a read other than the scores,
 kills, deaths, `alive`, `team_of`, `lives`, `round_time_left`,
 `is_objective`, `carrier_of`, the label reads (`label_number`,
-`label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos` and `object_vel`; an
-action other than `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
+`label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel` and
+`time_of_day`; an action other than `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
 `role_traits`, `spawn_objective`, `reset_objective`, `delete`, the bot orders, the messages,
-`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `move_to` and `stop`; a variant field other than `team_play`, `score_limit`,
-`time_limit` and `lives`, whose record offsets are not traced; a
+`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `move_to` and `stop`; a variant field other than `team_play`, `score_limit`,
+`time_limit`, `lives`, `time_of_day`, `day_night` and `day_length`, whose record offsets are not traced; a
 `grant`; a script that calls `set_loadout` and names a weapon off the
 multiplayer weapon list (`rules::weapons`), by the weapon's path; a script
 that plays a sound while the host has no lookup of a sound tag by its

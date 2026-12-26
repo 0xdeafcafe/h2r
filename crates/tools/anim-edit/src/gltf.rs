@@ -127,7 +127,7 @@ pub fn read_gltf_bytes(bytes: &[u8], dir: Option<&Path>, index: usize) -> Result
 }
 
 fn read_file(path: &Path) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+    hostfs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn array<'a>(value: &'a Value, key: &str) -> &'a [Value] {

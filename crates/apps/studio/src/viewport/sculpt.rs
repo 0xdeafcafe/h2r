@@ -10,8 +10,9 @@ use geometry_edit::TargetKind;
 use geometry_edit::mesh_edit::MeshOp;
 use scenario_edit::geometry::Camera;
 
+use super::StageAction;
 use crate::app::modeling::ModelAction;
-use crate::app::{Action, App};
+use crate::app::App;
 
 /// Segments of a drawn ring.
 const SEGMENTS: usize = 48;
@@ -71,8 +72,8 @@ impl SculptBrush {
         if self.drawing && !ui.is_mouse_down(MouseButton::Left) {
             self.drawing = false;
             let points = std::mem::take(&mut self.points);
-            app.dispatch(Action::Model(ModelAction::Seal));
-            app.dispatch(Action::Model(ModelAction::Apply {
+            app.stage_dispatch(StageAction::Model(ModelAction::Seal));
+            app.stage_dispatch(StageAction::Model(ModelAction::Apply {
                 target,
                 ops: vec![MeshOp::Sculpt(settings.stroke(points))],
                 merge: None,

@@ -1,7 +1,7 @@
 # The editor in the browser
 
 Status: Partly built; the disc path is not yet run in a browser ("Not verified"). live.forbes.red/couch/halo2/edit/ is Studio itself, built for `wasm32-unknown-unknown`: its theme, docking shell and menu bar over the visitor's disc image or game folder, which the site's worker reads where it is, with the disc's maps, the tag tree, the tag fields, fixed-length edits with undo, and a patched copy to download. The scenario viewport and every native-only tool are gated (see "Limits").
-Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `tree.rs`, `gated.rs`, `page.rs`, `run.rs`), `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
+Code: `crates/apps/studio/src/web.rs` and `src/web/` (`shell.rs`, `files.rs`, `tree.rs`, `gated.rs`, `page.rs`, `run.rs`), `crates/apps/studio-web/src/lib.rs`, `crates/apps/h2-web/src/doc.rs` (`WebDoc`), `crates/apps/h2-web/src/ranges.rs` (the recorded load and the patch save), `crates/apps/h2-web/src/scenario.rs` (a level's scenario document), `crates/apps/h2-web/src/api.rs`, `crates/apps/h2-web/src/lib.rs` (`h2w_doc_open`, `h2w_doc_save`), `web/couch/halo2/edit/index.html`, `web/src/halo2/studio/` (`main.ts`, `host.ts`, `model.ts`), `web/src/halo2/worker.ts`, `scripts/studio-web.sh`. Tests: `crates/apps/studio/src/web.rs` (`tests`), `crates/apps/h2-web/src/ranges/tests.rs`, `crates/apps/h2-web/src/api/tests.rs`, `web/test/halo2/studio.test.ts`.
 Switch: `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` (build only; [switches.md](../../runtime/switches.md)).
 
 Studio is one crate with two builds. The `native` feature (the default) is `h2studio`, the whole suite. The `web` feature, built with `--no-default-features --features web`, compiles `theme`, `context()` and `web` only; every native dependency is optional and belongs to `native`. The web build's tag document is the web editor's `WebDoc` and its methods are `h2_web::api`'s, Studio's agent API methods by the same names, params and value forms.
@@ -17,7 +17,7 @@ Nothing is uploaded and nothing from the game is hosted: the visitor's disc is r
 | What has to build for wasm32 | `studio` with `--features web`: Dear ImGui, wgpu, winit, `h2-web`, `map`, `tags` | `map` and `tags` |
 | Shared with Studio | the shell, the theme, the fonts, the docking layout and the command set | the format crates and the command set |
 
-Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's own tag document (`crates/apps/studio/src/app/tag_doc.rs`) sits behind `scenario-edit`, which pulls in wgpu and native-render, so the web build uses `WebDoc`, the subset it needs, until the model moves into a crate both builds use (slice 2).
+Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's own tag document (`crates/apps/studio/src/app/tag_doc.rs`) is a module of the native build, so the web build uses `WebDoc`, the subset it needs, until the model moves into a crate both builds use (slice 2).
 
 ## What blocks wasm32
 
@@ -30,14 +30,11 @@ Route (a) is the design: one editor, one look, and each native part moves to the
 | `content`, `host-dirs` | pulled in by `tags` | filesystem and `process::id` behind calls the browser does not make; `host-dirs` reads only the environment | clean |
 | `h2-web` | `WebDoc`, `api`, `ranges` | the page imports (`h2w.read_at`) and `h2w_*` exports, behind its `module` feature, and the boot load behind `boot`, both of which Studio leaves off | clean |
 | `dear-imgui-rs`, `-wgpu`, `-winit` 0.23 | the UI | `wasm` feature: cimgui from the `imgui-sys-v1` provider; no test engine, multi-viewport, clipboard or ini file on wasm32; the font atlas needs `wasm-font-atlas-experimental` | clean with the provider |
-| `editor-core` | map sources, undo, tag bundles | `h1-assets` takes `gfx` with its default `gpu` feature (wgpu); sources open paths | gate: `gfx` without defaults, an in-memory source |
-| `workspace` | package builds onto a `TagSet` | `game` always pulls `zstd` (C); `live-proto` needs wasm-bindgen on wasm32; `Instant::now` in `kits.rs` and `project_build.rs` | hard until `zstd` and `live-proto` are gated |
-| `anim-edit`, `sound-edit`, `bitmap-edit` | edit documents | none found (`audio` without its `cpal` default) | clean |
-| `geometry-edit`, `hopper-edit` | modelling writes, playlists | inherit `editor-core`; `hopper-edit` also `live-proto` | gate |
-| `scenario-edit`, `hud-edit` | placements, HUD | direct `wgpu`, `native-render`, `Instant::now` in `session.rs` | hard: split the render half out |
+| `editor-core`, `workspace`, `scenario-edit` without `native-preview`, `anim-edit`, `sound-edit`, `bitmap-edit`, `geometry-edit`, `hopper-edit`, `hud-edit`, `content-kit` | the tools' documents | none in the build: files go through `hostfs`, zstd through `zstd-any`, clocks through `timeline::host_clock`; the page gives them the open map's file, with the bytes the tag document reads ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | clean |
+| `scenario-edit` with `native-preview` | the viewport | wgpu and native-render ([studio-crates.md](studio-crates.md#the-viewport)) | hard |
 | `studio` (`native`) | the rest of `h2studio` | the test engine, `rfd`, the agent API's Unix socket and threads, `libc::kill`, `std::process::Command`, `portable-pty`, `cpal`, `ureq` with TLS, `std::fs` paths, multi-viewport | gated by the `native` feature |
 
-The verdicts are read from the manifests and sources; see "Not verified".
+Every crate Studio links, with its state, is in [studio-crates.md](studio-crates.md). The verdicts are read from the manifests and sources; see "Not verified".
 
 ## How it runs
 
@@ -60,8 +57,8 @@ sequenceDiagram
 ```
 
 - The page is a Vite input (`web/couch/halo2/edit/index.html`). `studio/main.ts` sizes the canvas, refuses a browser without `navigator.gpu`, installs the host, imports the provider through the importmap's name and starts the glue with `studio-web_bg.wasm`'s URL from `siteUrl` (a blob on live.forbes.red).
-- The page's importmap points `imgui-sys-v1` and `env` at the provider's wrapper, which owns one fixed 256 MiB `WebAssembly.Memory` and the function table. Rust's data and stack sit below 64 MiB, the provider's `GLOBAL_BASE`; Rust's table entries start at 4096. The global allocator is `dear_imgui_rs::sys::WasmProviderAllocator` (`studio-web`).
-- `run::start` sets a panic hook that writes to the console and the page's status line, makes the window on `#studio-canvas` with `WindowAttributesExtWebSys::with_canvas`, and runs `EventLoopExtWebSys::spawn_app`. The device is made in a `spawn_local` task (`new_instance_with_webgpu_detection`, WebGL2-sized limits with the adapter's resolution and alignment) and handed to the loop through a thread-local.
+- The page's importmap points `imgui-sys-v1` and `env` at the provider's wrapper, which owns one fixed 512 MiB `WebAssembly.Memory` (`memory_mib` in `scripts/studio-web.sh`) and the function table. Rust's data and stack sit below 64 MiB, the provider's `GLOBAL_BASE`; Rust's table entries start at 4096. The global allocator is `dear_imgui_rs::sys::WasmProviderAllocator` (`studio-web`).
+- `run::start` sets a panic hook that writes to the console and the page's status line, makes the page's `performance.now()` and `Date.now()` the host clock (`page::install_clock`), makes the window on `#studio-canvas` with `WindowAttributesExtWebSys::with_canvas`, and runs `EventLoopExtWebSys::spawn_app`. The device is made in a `spawn_local` task (`gfx::GfxContext::new` on `gfx::context::web_instance`, with `GfxOptions::web()` set first: the game's own features and limits, and no compile threads or cache file) and handed to the loop through a thread-local.
 - Each frame follows `h2studio`'s `Win::draw`: `prepare_frame`, `Context::frame`, `WebStudio::frame`, `prepare_render`, `try_render` into one render pass, `present`. After the frame, the shell's `Request`s go to the page: the file picker, a download, a link.
 
 ## How files get in
@@ -84,7 +81,7 @@ sequenceDiagram
     W->>W: ranges::record: WebDoc::load over a Recorder
     W-->>H: the ranges buffer (transferred)
     H-->>S: {kind: "opened", ranges}
-    S->>S: ranges::replay: the same WebDoc over a Replay
+    S->>S: files.rs: /maps/<name>.map, and WebDoc over it
     S->>H: request("save", name, patches)
     H->>W: doc.save {handle, inside, patches}
     W->>D: read_at the whole map
@@ -94,7 +91,8 @@ sequenceDiagram
 
 - **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and the Maps panel's button, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
 - **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them in the Maps panel. A disc with one map opens it at once.
-- **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (80 MiB) before copying it into the shared memory, and the shell loads the same document over a `Replay` of it (`ranges::replay`): the same reads, the same answers, and a read outside the ranges is an error that names the offset, not a stall. Nothing of the map is kept in the worker.
+- **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which the same document opens by its path: the same reads, the same answers, and a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
+- **A level.** The Viewport panel's **Read the level** asks the worker for the open map's scenario document (`h2w_scenario_open`): it opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)).
 - **Unsaved edits.** Picking another map while the open one has edits warns in the log; picking it again opens it and drops them.
 - **The save.** File > Save patched copy (Ctrl or Cmd S) sends the document's patches (`WebDoc::patches`, `ranges::encode_patches`: `"H2RP"`, then each metadata address, length and bytes) to the worker, whose `h2w_doc_save` reads the map from the disc again and writes it through the lossless `MapEditor` (`ranges::save_patched`, the writer `WebDoc::save` uses). The patched map is made in the worker's memory and comes back as a `Blob`, which the host downloads as `<map>.edited.map`. A map with no edits is not saved.
 
@@ -102,8 +100,8 @@ Between Studio and the host (`globalThis.h2rStudioHost`):
 
 | Direction | Form | Kinds |
 |---|---|---|
-| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `saved {name, bytes}`, `remembered {name \| null}`, `failed {why}` |
-| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `save` (the file name, the patches) |
+| host to Studio, taken each frame (`take()`) | `{kind, ...}` | `reading {name}`, `disc {name, maps: [{path, name, kind, scenario, bytes}]}`, `opened {file, ranges: Uint8Array}`, `scenario {file, files: Uint8Array}`, `saved {name, bytes}`, `remembered {name \| null}`, `failed {why}` |
+| Studio to host (`request(kind, text, bytes?)`) | a kind, a text, a buffer | `pickDisc`, `pickFolder`, `pickMap`, `continue`, `openMap` (the map's path), `openScenario`, `save` (the file name, the patches) |
 
 A failure in the host, the worker or the module comes back as `failed`; closing a picker says nothing.
 
@@ -115,7 +113,7 @@ A failure in the host, the worker or the module comes back as `failed`; closing 
 | Maps | the open disc's maps by file and kind, the open one selected, the path, scenario and size as a tooltip; with no disc, Continue with *name* and the two pickers |
 | Tags | a filter on `group:path`, or the tree by group and folder (`tree::TagTree`) |
 | Tag data | breadcrumbs, then the rows of `tag.data`: lists open their elements, enums are combos, flags are checkboxes, the rest is typed text written by `tag.set` on Enter; read-only rows say why |
-| Viewport | "The scenario viewport is not in the browser yet." |
+| Viewport | the open map's level: a button that reads it, then its triangle and placement counts. "The scenario viewport is not in the browser yet." |
 | Log | each open, write, undo, save, refusal and failure |
 | Not in the browser | the table of `gated::GATED` |
 
@@ -142,10 +140,10 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 
 | Part | Why not in the browser | Instead |
 |---|---|---|
-| Scenario viewport | native-render and gfx need a device made synchronously, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../web-runtime/wasm32-port.md)) | the Viewport panel says so |
-| HUD editor | `hud-edit` draws its preview through wgpu and native-render | the HUD's tags in the fields |
-| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their documents sit on `editor-core`, `scenario-edit`, `workspace` (table above) | their tags in the fields |
-| Packages and projects | built by `workspace`, which does not build for wasm32 yet (`zstd`, `live-proto`) | the disc's maps |
+| Scenario viewport | native-render and gfx need the native window's app, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../web-runtime/wasm32-port.md)) | the Viewport panel says so |
+| HUD editor | its panel is native; `hud-edit` draws its picture on the CPU and builds for wasm32 | the HUD's tags in the fields |
+| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag and scenario documents read ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags in the fields |
+| Packages and projects | the page has no way to put a package folder in its files | the disc's maps |
 | Native file dialogs | `rfd` | the browser's file and folder pickers, or a drop |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
@@ -163,7 +161,7 @@ The document's own rules:
 - Writes are fixed length and in the ordinary metadata only: a list's count and address, data lengths and raw pointers are shown and refused (`api::STRUCTURAL`).
 - The scenario tag is read only (`doc::SCENARIO_OWNED`); tags in a structure BSP region and tags with no data here show no fields.
 - A string ID takes only a string the map has; the web editor does not add strings (`MapEditor::add_string` is the later path).
-- WebAssembly memory does not shrink, and Studio's is fixed at 256 MiB, so a map whose ranges are over 80 MiB is refused before they are copied in. A retail map's tags are well under that (Xbox tag memory is about 23 MiB).
+- WebAssembly memory does not shrink, and Studio's is fixed, so a map whose tags take over 32 MiB is refused before they are copied in, and so is a level whose files are too big for the memory ([studio-crates.md](studio-crates.md#memory)). Its log line gives both sizes. The largest retail map sends 8.5 MiB ([document-memory.md](notes/document-memory.md)).
 - The download is `<map>.edited.map`, so it never replaces the visitor's file by its name alone.
 - The renderer is WebGPU only. A browser without `navigator.gpu` gets the page's message.
 
@@ -173,13 +171,13 @@ The document's own rules:
 
 | Step | Command | Output |
 |---|---|---|
-| the module | `cargo rustc -p studio-web --lib --release --target wasm32-unknown-unknown -- -C link-arg=--import-memory -C link-arg=--export-memory -C link-arg=--initial-memory=67108864 -C link-arg=--max-memory=268435456 -C link-arg=--import-table -C link-arg=--growable-table -C link-arg=--table-base=4096` | `studio_web.wasm` |
+| the module | `cargo rustc -p studio-web --lib --release --target wasm32-unknown-unknown -- -C link-arg=--import-memory -C link-arg=--export-memory -C link-arg=--initial-memory=67108864 -C link-arg=--max-memory=536870912 -C link-arg=--import-table -C link-arg=--growable-table -C link-arg=--table-base=4096` | `studio_web.wasm` |
 | the glue | `wasm-bindgen --target web --no-typescript --out-name studio-web` (wasm-bindgen-cli 0.2.130, the lock's) | `studio-web.js`, `studio-web_bg.wasm` |
-| the provider | in a dear-imgui-rs v0.23.0 checkout with submodules: `cargo run -p xtask -- build-cimgui-provider --out-dir web/public/halo2/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
+| the provider | in a dear-imgui-rs v0.23.0 checkout with submodules and `SHARED_MEMORY_SIZE` set to the module's memory: `cargo run -p xtask -- build-cimgui-provider --out-dir web/public/halo2/studio` (Emscripten 7.0.1, libclang for bindgen) | `imgui-sys-v1.js`, `.wasm`, `-wrapper.js` |
 
-The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site, but the step after it writes an error annotation on the run; the page then says Studio could not start. The page's host and the worker are the site's own, built by `bun run build`, and `h2-web.wasm` (`bun run wasm`) carries `h2w_doc_open` and `h2w_doc_save`.
+The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site, but the step after it writes an error annotation on the run; the page then says Studio could not start. The page's host and the worker are the site's own, built by `bun run build`, and `h2-web.wasm` (`bun run wasm`) carries `h2w_doc_open`, `h2w_scenario_open` and `h2w_doc_save`.
 
-CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` for wasm32 on every push and pull request, so a change that breaks the web build fails there. On the host, `cargo xtask test -p studio` and `cargo xtask check` run `cargo check -p studio --no-default-features --features web` (`studio_web_check` in `crates/tools/xtask/src/main.rs`), the one build of the web feature set that needs no wasm32 toolchain: a native-gated module reached from `theme`, `web` or `h2-web` fails it.
+CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` and, in a step of their own, the tools' documents for wasm32 on every push and pull request, so a change that breaks either fails there. On the host, `cargo xtask test -p studio` and `cargo xtask check` run `cargo check -p studio --no-default-features --features web` (`studio_web_check` in `crates/tools/xtask/src/main.rs`), the one build of the web feature set that needs no wasm32 toolchain: a native-gated module reached from `theme`, `web` or `h2-web` fails it.
 
 Live reuses a complete Pages bundle from the same master commit ([deploy from CI](../../live/live-worker/live-worker-deploy.md#deploy-from-ci)). Otherwise the deploy workflow (`.github/workflows/live-deploy.yml`) runs the script in its own job (`web (studio)`), also `continue-on-error` with an error annotation when it fails (and a check that the module and the provider's three files exist), hands `web/public/halo2/studio/` to the deploy job as an artifact, and ships the site at live.forbes.red, so Studio is at /couch/halo2/edit/ there too; `/sofa/halo2/edit` and the old `/halo2/editor/` go there ([web-play.md](../h2-web/web-play.md#on-liveforbesred)). The page's importmap names the public files' path (`/halo2/studio/`) and the rest goes through `publicPath` (`web/src/halo2/siteBlobs.ts`). There `studio-web_bg.wasm` is a blob in R2: `main.ts` asks `siteUrl` and hands the glue `/halo2/blob/<sha256>`; the provider's `imgui-sys-v1.wasm` stays a static asset ([web-play.md](../h2-web/web-play.md#heavy-files)).
 
@@ -192,8 +190,8 @@ Live reuses a complete Pages bundle from the same master commit ([deploy from CI
 | 3 | disc images and game folders in Studio through the site's worker, the recorded load and the worker's save, the disc remembered with the game's (this page) | `h2-web`'s `ranges` |
 | 3b | the loose tag repository in the browser ("The tag repository in the browser"), and Studio reading tags from it | slice 2 |
 | 4 | list add, remove, duplicate and growth; new strings | slice 2 |
-| 5 | `editor-core` on wasm32, and the tools on it | `gfx` without defaults in `h1-assets`, an in-memory map source |
-| 6 | the scenario viewport | native-render on WebGPU ([wasm32-port.md](../web-runtime/wasm32-port.md)) |
+| 5 | the tools' panels over their documents | the worker recording those documents' reads ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) |
+| 6 | the scenario viewport | [studio-crates.md](studio-crates.md#the-viewport), and native-render on WebGPU ([wasm32-port.md](../web-runtime/wasm32-port.md)) |
 
 ## The tag repository in the browser
 
@@ -210,12 +208,13 @@ Slice 3b, the owner's "non-built maps" direction ([tag-repo.md](../../formats/ta
 
 - Nothing of Studio's web build has been compiled or run; the shell, the theme and `h2-web` were read for native-only modules, not built. The checks: `cargo check -p studio --tests` and `cargo xtask test -p studio` (native, with the 0.23 upgrade; the web shell's host tests are in the native test build), `cargo check -p studio --no-default-features --features web` (host) and the same with `--target wasm32-unknown-unknown`, `scripts/studio-web.sh`, and `bun run build` in `web/`.
 - That the dear-imgui-rs 0.23 font atlas path (`wasm-font-atlas-experimental`) loads Studio's fonts, and that Studio's docking layout and tables draw through the provider, is read from the crates' sources and the upstream web demo, not from a run.
-- No retail disc has been opened in Studio in a browser; no retail map has been opened, edited or saved there, and no saved copy has been played. The recorded load, its replay and the worker's save are proven on a small built map at an offset in an image (`h2-web` `ranges::tests`, `studio` `web::tests`), and the host's events and drop routing in `bun test` (`studio.test.ts`); the host, the worker's `doc.open` and `doc.save` and `page.rs` have not run.
+- No retail disc has been opened in Studio in a browser; no retail map has been opened, edited or saved there, and no saved copy has been played. The recorded load, the file made of it and the worker's save are proven on a small built map at an offset in an image (`h2-web` `ranges::tests`, `studio` `web::tests`), and the host's events and drop routing in `bun test` (`studio.test.ts`); the host, the worker's `doc.open` and `doc.save` and `page.rs` have not run.
 - `page.rs` and `run.rs` (wasm32 only) and `h2-web`'s exports have not been compiled for wasm32 with these changes: `cargo check -p studio-web --target wasm32-unknown-unknown`, `cargo build -p h2-web --target wasm32-unknown-unknown`.
-- The bytes a retail map's load reads, and so what Studio holds for it, are not measured.
+- The module's memory with a map open is not measured in a browser.
 
 ## Related
 
+- [studio-crates.md](studio-crates.md): every crate Studio links and whether it builds for wasm32, and the plan for the viewport.
 - [web-play.md](../h2-web/web-play.md): the site, its picker, the remembered disc, the worker and the module Studio reads the disc through.
 - [editor.md](../studio/editor.md): Studio, the native editor.
 - [agent-api.md](../studio/agent-api/agent-api.md): Studio's socket API, whose methods the web build answers in-process.

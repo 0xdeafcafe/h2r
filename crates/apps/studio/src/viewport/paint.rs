@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use map::TagId;
 use scenario_edit::render::Viewport;
 
-use crate::app::App;
+use super::desk::Desk;
+
 
 /// What the viewport has drawn of each open bitmap.
 #[derive(Default)]
@@ -37,9 +38,9 @@ pub(super) struct Synced {
 impl Painted {
     /// Draws every open bitmap that changed since the last call. A bitmap
     /// opened and never painted is not drawn: the level has its pixels.
-    pub fn sync(&mut self, vp: &mut Viewport, queue: &wgpu::Queue, app: &App) -> Synced {
+    pub fn sync(&mut self, vp: &mut Viewport, queue: &wgpu::Queue, desk: &Desk<'_>) -> Synced {
         let mut out = Synced::default();
-        let textures = &app.textures;
+        let textures = desk.textures;
         if self.seen.keys().any(|t| !textures.open.contains_key(t)) {
             out.reload = true;
             return out;

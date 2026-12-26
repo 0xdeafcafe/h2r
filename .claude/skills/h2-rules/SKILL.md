@@ -140,7 +140,7 @@ own powers.
 The fixed list (`h2 rules caps`): `game.traits`, `player.traits`,
 `player.team`, `player.spawn`, `player.weapons`, `player.disguise`,
 `player.camera`, `player.pick`, `objects.create`, `objects.delete`, `objects.move`,
-`ai.squads`, `vehicles.drive`, `hud.message`, `game.rounds`, `firefight.director`, and the four
+`ai.squads`, `vehicles.drive`, `sky.time`, `hud.message`, `game.rounds`, `firefight.director`, and the four
 **grantable** `forge.move`, `forge.delete`, `forge.place`, `forge.scale`.
 
 - Only a `forge.*` capability can be given to a player:
@@ -397,6 +397,16 @@ h2 agent rules.state     # last_reload: mode, hash, tick, reasons
 
 Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/rules/rules-engine.md#reloading-a-running-script).
 
+## Events as a list
+
+A block between `// ---- events ----` and `// ---- end of events ----` is an
+events list (`rules::events`): triggers, conditions, delays and actions an
+editor shows as rows. Edit its numbers, texts and action lines freely; leave
+the `_done`, `_wait`, `_who`, `_up` and `_clock` lines and the name comments
+as they are, or the list refuses to read it. What a list can say, and what
+a game plays of it:
+[rules-events.md](../../../docs/formats/rules/rules-events.md).
+
 ## Pitfalls
 
 - **The verifier rejects the unbounded.** No `while`, no recursion, no
@@ -448,7 +458,7 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/ru
   reads only scores, kills, deaths, `alive`, `team_of`, `lives`,
   `round_time_left`, `is_objective`, `carrier_of`, the label reads,
   `inside`, `player_of`, `object_pos`, `object_vel` and the three biped reads; makes only `score`, `end_round`, `next_round`, `set_lives`,
-  `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `sound_at` (one at a point), `music` and `music_stop` (one looping sound for everyone), `say` (an AI unit's own line), `announce` (one of the game's own events about a player), `set_loadout` (the
+  `respawn`, `role_traits`, `spawn_objective`, `reset_objective`, `delete`, `sound_to`, `sound_to_team` and `sound_to_all` (a `sound` of the map, played at the audience's units), `sound_at` (one at a point), `music` and `music_stop` (one looping sound for everyone), `set_time_of_day` and `reset_time_of_day` (the sun's hour on every machine), `say` (an AI unit's own line), `announce` (one of the game's own events about a player), `set_loadout` (the
   multiplayer weapon list's tags only), `spawn_areas` and `spawn_near`
   (a team's spawn rule, read at each spawn), `set_body` (a team's body,
   Spartan or Elite, at each spawn), `show_area` and `hide_area` (a zone's
@@ -462,8 +472,8 @@ Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/ru
   `message`, `message_team` and `message_all`, which it shows to the host's
   own players and sends to clients as a show cue
   (docs/formats/rules/rules-world-api.md, "The show channel"); reads only
-  `variant.team_play`, `score_limit`, `time_limit`
-  and `lives`; and refuses Forge labels and any `grant`. A zone is a
+  `variant.team_play`, `score_limit`, `time_limit`,
+  `lives`, `time_of_day`, `day_night` and `day_length`; and refuses Forge labels and any `grant`. A zone is a
   labelled netgame flag (`game::rules::world::zones`). Calls land at the
   next tick boundary, so a score read back in the same handler is the
   old one; a script that ends on a total counts it in a variable. While

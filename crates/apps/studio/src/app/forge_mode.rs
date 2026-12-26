@@ -170,7 +170,8 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     if matches!(method, "script.compile" | "script.undo") {
         return Some(HIDDEN[3].1);
     }
-    if matches!(method, "tag.set" | "tag.reset" | "tag.take" | "tag.import" | "tag.new_from")
+    if matches!(method, "tag.set" | "tag.reset" | "tag.level.clear" | "tag.level.move" | "tag.take" | "tag.import" | "tag.new_from")
+        || matches!(method, "string_id.new" | "string_id.rename" | "string_id.merge")
         || method.starts_with("tag.block.")
     {
         return Some(HIDDEN[2].1);
@@ -732,11 +733,7 @@ impl App {
             }
             // The status line that said the mode was on goes; the Log keeps
             // both. The tab closes unless the variant has edits to keep.
-            for line in self.log.iter_mut() {
-                if matches!(&line.status, editor_core::Status::Info(m) if m.starts_with("Forge mode on")) {
-                    line.quiet = true;
-                }
-            }
+            self.log.quieten("Forge mode on");
             self.log_only("Forge mode off");
             if !self.doc_dirty(Doc::Forge) {
                 self.close_doc(Doc::Forge);

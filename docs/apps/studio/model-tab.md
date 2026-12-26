@@ -89,13 +89,39 @@ the variant. Save leaves hidden regions unchanged.
 
 | Command | Writes (one undo step each) |
 |---|---|
-| Save | each region's pick as the variant's one permutation at probability 1; a variant region and its `region_map` entry are added where the variant lacks them |
-| New | a variant with a blank `region_map` (all -1) and the name; then the picks, as Save, a second step |
+| Save | the regions picked over the variant, and no other. The pick gets probability 1 and the region's other choices 0, their damage states kept. A region with one choice has it replaced; a pick the variant does not list among several is added; a variant region and its `region_map` entry are added where the variant lacks them |
+| Copy | the whole variant under a new name: every choice, chance, damage state and child object (`tag_structure`'s deep copy). Refused, with nothing changed, where the copy has no room |
+| Chance (`model.setup.set {chance}`) | one permutation's probability among a region's choices, listing it when it is not; the last choice with a chance cannot lose it |
+| New | a variant that draws exactly the picture: a blank `region_map` (all -1) and the name; then every region's pick, a second step |
 | Delete | removes the variant element |
 | Rename | the variant's `name` string ID |
 
 Writes use `tag_api::set_field` and `tag_api::block` through
-`App::tag_step`. A browsed map is refused.
+`App::tag_step`. A browsed map is refused. A choice is written with its
+place in the `hlmt`'s region (`runtime_model_permutation_index`), which
+the game draws by; -1 with no name draws nothing.
+
+A model's lists are full on a retail map. A copy, and a choice added to a
+variant that is itself new, need a list to grow inside room that is not
+saved yet, which a save cannot write: both are refused with that reason.
+
+### Damage
+
+`model.damage.read` (`app/model_damage.rs`) says what damage does to the
+model, from the document's own bytes, with each part's `tag.set` path:
+
+| Part | From | Says |
+|---|---|---|
+| Health, shields | `new_damage_info` | the most of each, the pause after a hit, the time to come back |
+| Sections | `damage_sections` | a section's share of the health and the materials that hit it |
+| Responses | `instant_responses` | what is left of the section when each runs, the damage that takes, and what it does: a region's new state, effects, a seat emptied, the object killed |
+| Looks | the variant's `regions` | each choice's share of the draws, and the permutation of each damage state |
+
+A section holds `maximum_vitality × vitality_percentage`. A response runs
+when what is left is down to `damage_threshold` (1 untouched, 0 nothing),
+so `0.25` on a section of 200 is 150 damage
+(`sim_objects::damage::section::amount`). The notes name a state a section
+puts a region in that the variant has no look for.
 
 ### Playing
 

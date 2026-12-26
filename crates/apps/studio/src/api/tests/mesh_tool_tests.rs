@@ -18,7 +18,7 @@ fn key(app: &mut App, view: &mut ViewportView, command: ToolKey) {
     let mut actions = Vec::new();
     view.mesh_command(app, target, command, &mut actions);
     for action in actions {
-        app.dispatch(action);
+        app.stage_dispatch(action);
     }
 }
 
@@ -110,7 +110,7 @@ fn a_lasso_drawn_on_the_picture_selects_what_it_holds() {
             view.tool_input(app, GizmoSurface::Picture, &pointer, press, &Default::default(), &mut actions);
         }
         let sent = !actions.is_empty();
-        actions.into_iter().for_each(|a| app.dispatch(a));
+        actions.into_iter().for_each(|a| app.stage_dispatch(a));
         (sent, app.modeling.session.mesh(target).unwrap().selection().faces().count())
     };
     let released = Press { released: true, ..Press::default() };
@@ -145,7 +145,7 @@ fn the_pointer_selects_the_open_mesh_on_the_viewport_and_the_picture() {
             let mut actions = Vec::new();
             view.tool_input(app, surface, &pointer, press, &std::collections::BTreeSet::new(), &mut actions);
             for action in actions {
-                app.dispatch(action);
+                app.stage_dispatch(action);
             }
         };
         let selected = |app: &App| {

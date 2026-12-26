@@ -1168,6 +1168,8 @@ pub fn add_method(agent: &agent::Agent) {
 
 #[cfg(feature = "gpu")]
 pub use gpu::{batch, register};
+#[cfg(feature = "gpu")]
+pub(crate) use gpu::{hill_look, hill_vertex, publish_editor_strips};
 
 #[cfg(feature = "gpu")]
 mod gpu {
@@ -1208,14 +1210,14 @@ mod gpu {
     }
 
     /// A strip's vertex as the native renderer uploads it.
-    fn hill_vertex(v: &game_markers::hill_strip::StripVertex) -> native_render::markers::HillVertex {
+    pub(crate) fn hill_vertex(v: &game_markers::hill_strip::StripVertex) -> native_render::markers::HillVertex {
         native_render::markers::HillVertex { position: v.position, uv: v.uv, colour: v.colour }
     }
 
     /// The running map's hill look (`native_render::markers_hill`), read
     /// from its file once a map load; none when the map has no hill
     /// shader or it does not read, logged once with the cause.
-    fn hill_look(guest: &dyn GuestMemory) -> Option<Arc<native_render::markers_hill::HillLook>> {
+    pub(crate) fn hill_look(guest: &dyn GuestMemory) -> Option<Arc<native_render::markers_hill::HillLook>> {
         static HILL: Mutex<Option<(u64, Option<Arc<native_render::markers_hill::HillLook>>)>> = Mutex::new(None);
         let generation = render_bridge::native_map_work::generation();
         let mut cached = HILL.lock().unwrap_or_else(|e| e.into_inner());
@@ -1240,6 +1242,28 @@ mod gpu {
         };
         *cached = Some((generation, look.clone()));
         look
+    }
+
+    /// The strips of the areas an editor sent (`editor_glue`), drawn with
+    /// the walls' in the map's hill look.
+    static EDITOR_STRIPS: Mutex<Option<Arc<Vec<native_render::markers::HillVertex>>>> = Mutex::new(None);
+    static EDITOR_STRIPS_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+    /// The editor's strips from now on, in place of the last; none (or an
+    /// empty list) clears them.
+    pub(crate) fn publish_editor_strips(strips: Option<Arc<Vec<native_render::markers::HillVertex>>>) {
+        let strips = strips.filter(|s| !s.is_empty());
+        let was = EDITOR_STRIPS_ACTIVE.swap(strips.is_some(), Ordering::AcqRel);
+        if was || strips.is_some() {
+            *EDITOR_STRIPS.lock().unwrap_or_else(|e| e.into_inner()) = strips;
+        }
+    }
+
+    fn editor_strips() -> Option<Arc<Vec<native_render::markers::HillVertex>>> {
+        if !EDITOR_STRIPS_ACTIVE.load(Ordering::Acquire) {
+            return None;
+        }
+        EDITOR_STRIPS.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn register(host: &mut crate::Host) {
@@ -1275,6 +1299,7 @@ mod gpu {
                 || SCRIPT_ACTIVE.load(Ordering::Acquire)
                 || PLAY_ACTIVE.load(Ordering::Acquire)
                 || PLAY_STALE.load(Ordering::Acquire)
+                || EDITOR_STRIPS_ACTIVE.load(Ordering::Acquire)
                 || crate::forge_view::pieces_active();
             if !on {
                 // Nothing to draw: the frame graph's batch goes too.
@@ -1294,7 +1319,8 @@ mod gpu {
             let (mut groups, mut report) = draw(&entries, [&p.aimed, &p.held], eye, &palette, BUDGET);
             // The running map's hill look, read once a map load; none
             // (logged once) draws the plain walls.
-            let look = if walls.is_empty() { None } else { hill_look(guest) };
+            let editor = editor_strips();
+            let look = if walls.is_empty() && editor.is_none() { None } else { hill_look(guest) };
             let strips = if look.is_some() { wall_strips(&walls, eye, &palette) } else { Vec::new() };
             native_render::markers::publish_hill(look.clone());
             let (walls, shown) = draw_walls_with(&walls, eye, &palette, look.is_some());
@@ -1310,6 +1336,9 @@ mod gpu {
             // the graph is not drawing, the window draws the lines.
             let mut native = batch(&groups, eye);
             native.hill = strips.iter().map(hill_vertex).collect();
+            if look.is_some() {
+                native.hill.extend(editor.iter().flat_map(|s| s.iter().copied()));
+            }
             native.hill_time = native_render::layer_pass::render_time(&crate::world_read::ReadMemory(guest));
             native_render::markers::publish(Some(native));
             if groups.is_empty() {

@@ -815,14 +815,15 @@ fn a_stopped_script_takes_its_shows_off_the_host_and_the_clients() {
     assert!(r.marker_cue.is_none(), "the clients were told");
     drop(r);
 
-    assert!(parting_cues(false, false, false, &[]).is_empty(), "nothing sent is nothing to say");
+    assert!(parting_cues(false, false, false, false, &[]).is_empty(), "nothing sent is nothing to say");
     let offer = PickOffer { slot: 1, title: 2, rows: vec![3] };
-    let cues = parting_cues(true, true, true, &[offer]);
-    assert_eq!(cues.len(), 3 + MARKER_PARTS);
+    let cues = parting_cues(true, true, true, true, &[offer]);
+    assert_eq!(cues.len(), 4 + MARKER_PARTS);
     for cue in cues {
         let empty = match &cue {
             Cue::Walls(shown) | Cue::Markers { shown, .. } => shown.is_empty(),
             Cue::Music(music) => music.is_none(),
+            Cue::Sun(sun) => sun.is_none(),
             Cue::Pick(offer) => offer.slot == 1 && offer.rows.is_empty(),
             _ => false,
         };

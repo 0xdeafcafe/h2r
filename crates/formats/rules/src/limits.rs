@@ -44,8 +44,8 @@ pub enum Write {
     Squad,
     /// `seat`, `eject`, `unload` and `place_squad_in`.
     Seat,
-    /// A message, a sound, a spoken line, an announcement or a change of the
-    /// music.
+    /// A message, a sound, a spoken line, an announcement, or a change of the
+    /// music or the time of day.
     Cue,
     /// A sound, which is a cue as well.
     Sound,
@@ -53,7 +53,7 @@ pub enum Write {
     Hud,
     /// An order to one bot.
     Bot,
-    /// A walls, markers, music or picker cue on a client: the host sends each
+    /// A walls, markers, music, clock or picker cue on a client: the host sends each
     /// again while it stands, so no script call is one.
     Standing,
 }

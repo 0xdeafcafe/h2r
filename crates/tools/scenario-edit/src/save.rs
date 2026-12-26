@@ -7,25 +7,45 @@
 //! header sizes that grow with it), and the header checksum at `+0x2d0`,
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
+use hostfs::{File, FileOps, Fs, OpenFlags, PathExt};
 use crate::scenario::{Changes, Scenario};
 use crate::{Error, Result};
 use map::Map;
-use std::fs::File;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tags::repo::StoreFile;
 
-/// A level's immutable store image. Comparing sources never
-/// reads raw resources or scans the skeleton.
-#[derive(Clone, Debug)]
-pub struct StoreSource(Arc<StoreFile>);
+/// What serves a source in place of the disk: a level's immutable store
+/// image, or a file system the caller has ([`MapSource::on`]). Comparing
+/// sources never reads raw resources or scans the skeleton.
+#[derive(Clone)]
+pub struct StoreSource(Served);
+
+#[derive(Clone)]
+enum Served {
+    Image(Arc<StoreFile>),
+    Files(Arc<dyn Fs>),
+}
+
+impl std::fmt::Debug for StoreSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Served::Image(s) => f.debug_tuple("StoreSource").field(s).finish(),
+            Served::Files(_) => f.write_str("StoreSource(files)"),
+        }
+    }
+}
 
 impl PartialEq for StoreSource {
     fn eq(&self, other: &Self) -> bool {
-        self.0.map() == other.0.map()
-            && self.0.file_hash() == other.0.file_hash()
-            && self.0.len() == other.0.len()
+        match (&self.0, &other.0) {
+            (Served::Image(a), Served::Image(b)) => {
+                a.map() == b.map() && a.file_hash() == b.file_hash() && a.len() == b.len()
+            }
+            (Served::Files(a), Served::Files(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
     }
 }
 
@@ -53,13 +73,30 @@ pub enum MapReader {
     File(BufReader<File>),
     Memory(Cursor<Arc<[u8]>>),
     Store(StoreFile),
+    Page(BufReader<PageFile>),
 }
+
+/// An open file of a caller's file system ([`MapSource::on`]).
+pub struct PageFile(Box<dyn FileOps>);
+
+impl Read for PageFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+impl Seek for PageFile {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(pos)
+    }
+}
+
 impl Read for MapReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             Self::File(f) => f.read(buf),
             Self::Memory(m) => m.read(buf),
             Self::Store(s) => s.read(buf),
+            Self::Page(f) => f.read(buf),
         }
     }
 }
@@ -69,6 +106,7 @@ impl Seek for MapReader {
             Self::File(f) => f.seek(pos),
             Self::Memory(m) => m.seek(pos),
             Self::Store(s) => s.seek(pos),
+            Self::Page(f) => f.seek(pos),
         }
     }
 }
@@ -87,6 +125,13 @@ impl MapSource {
             shared: None,
         }
     }
+    /// The file at `path` of `fs`, with its shared caches beside it there:
+    /// what the browser's disc worker and Studio's web build read a level
+    /// from (docs/apps/studio-web/studio-crates.md, "Opening a map in a
+    /// document"), on every target.
+    pub fn on(fs: Arc<dyn Fs>, path: impl Into<PathBuf>) -> Self {
+        Self { store: Some(StoreSource(Served::Files(fs))), ..Self::file(path) }
+    }
     /// This source with its shared caches taken from `shared` (a disc image
     /// or a directory of maps).
     pub fn with_shared(mut self, shared: Option<PathBuf>) -> Self {
@@ -97,7 +142,7 @@ impl MapSource {
     /// shared resources. Each open shares the skeleton and extent index.
     pub fn with_store(mut self, file: StoreFile) -> Self {
         self.bytes = None;
-        self.store = Some(StoreSource(Arc::new(file)));
+        self.store = Some(StoreSource(Served::Image(Arc::new(file))));
         self
     }
     /// The opened map is the store image itself, with no package over it.
@@ -105,7 +150,18 @@ impl MapSource {
         self.store_file().is_some()
     }
     pub(crate) fn store_file(&self) -> Option<&StoreFile> {
-        self.store.as_ref().filter(|_| self.bytes.is_none()).map(|s| s.0.as_ref())
+        match &self.store.as_ref().filter(|_| self.bytes.is_none())?.0 {
+            Served::Image(s) => Some(s.as_ref()),
+            Served::Files(_) => None,
+        }
+    }
+    /// The file system [`Self::on`] named, which its shared caches are on
+    /// too.
+    pub(crate) fn files(&self) -> Option<&Arc<dyn Fs>> {
+        match &self.store.as_ref()?.0 {
+            Served::Files(fs) => Some(fs),
+            Served::Image(_) => None,
+        }
     }
     /// The stem the game uses to find this image in the store.
     pub fn store_name(&self) -> Option<&str> {
@@ -125,8 +181,17 @@ impl MapSource {
         if let Some(b) = &self.bytes {
             return Ok((MapReader::Memory(Cursor::new(b.clone())), 0, b.len() as u64));
         }
-        if let Some(store) = &self.store {
-            return Ok((MapReader::Store(store.0.reader()), 0, store.0.len()));
+        match self.store.as_ref().map(|s| &s.0) {
+            Some(Served::Image(s)) => return Ok((MapReader::Store(s.reader()), 0, s.len())),
+            Some(Served::Files(fs)) => {
+                let file = fs.open(&self.path, OpenFlags { read: true, ..OpenFlags::default() })?;
+                let (at, len) = match self.region {
+                    Some(r) => r,
+                    None => (0, file.len()?),
+                };
+                return Ok((MapReader::Page(BufReader::new(PageFile(file))), at, len));
+            }
+            None => {}
         }
         let file = File::open(&self.path)?;
         let (at, len) = match self.region {
@@ -485,10 +550,10 @@ fn write_file(
     name.push(".partial");
     let mut tmp = out.with_file_name(&name);
     // Neither the destination nor the temporary file may be the source.
-    if let Ok(from) = source.path.canonicalize()
+    if let Ok(from) = source.path.fs_canonicalize()
         && [out, &tmp]
             .iter()
-            .any(|p| p.canonicalize().is_ok_and(|p| p == from))
+            .any(|p| p.fs_canonicalize().is_ok_and(|p| p == from))
     {
         return Err(Error::Save("refusing to overwrite the source map"));
     }
@@ -501,7 +566,7 @@ fn write_file(
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             use std::sync::atomic::{AtomicU64, Ordering};
             static NEXT: AtomicU64 = AtomicU64::new(0);
-            name.push(format!(".{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            name.push(format!(".{}.{}", hostfs::tmp_id(), NEXT.fetch_add(1, Ordering::Relaxed)));
             tmp = out.with_file_name(name);
             File::create_new(&tmp)?
         }
@@ -515,11 +580,11 @@ fn write_file(
             file.sync_all()?;
         }
         drop(file);
-        std::fs::rename(&tmp, out)?;
+        hostfs::rename(&tmp, out)?;
         Ok(n)
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = hostfs::remove_file(&tmp);
     }
     result
 }

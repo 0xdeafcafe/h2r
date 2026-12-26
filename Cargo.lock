@@ -277,6 +277,7 @@ dependencies = [
 name = "anim-edit"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -539,6 +540,7 @@ name = "assets"
 version = "0.1.0"
 dependencies = [
  "gfx",
+ "hostfs",
  "map",
  "mem-watch",
  "png 0.18.1",
@@ -2036,6 +2038,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "hostfs",
  "map",
  "png 0.18.1",
  "pogo",
@@ -2048,6 +2051,7 @@ dependencies = [
  "tag-writers",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
  "toml 0.9.12+spec-1.1.0",
  "workspace",
  "xiso",
@@ -3122,6 +3126,7 @@ dependencies = [
  "anyhow",
  "content",
  "content-hash",
+ "hostfs",
  "map",
  "serde",
  "serde_json",
@@ -3367,7 +3372,7 @@ dependencies = [
  "sha2 0.10.9",
  "timeline",
  "url",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -3406,6 +3411,7 @@ dependencies = [
  "firefight",
  "h1-campaign",
  "h1-convert",
+ "hostfs",
  "hs",
  "libm",
  "map",
@@ -3562,6 +3568,7 @@ dependencies = [
  "forge-doc",
  "forge-shapes",
  "game-markers",
+ "hostfs",
  "map",
  "scenario-edit",
  "tag-defs-data",
@@ -4167,7 +4174,7 @@ dependencies = [
  "vfs",
  "wgpu",
  "xapi",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -4892,6 +4899,7 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "game-registry",
+ "ground-edit",
  "h1-game",
  "h2-game",
  "h3-game",
@@ -4911,6 +4919,7 @@ dependencies = [
  "shaders",
  "sim-collision-bridge",
  "sound-clips",
+ "structure-pack",
  "studio-director",
  "studio-proto",
  "superbounce",
@@ -4935,9 +4944,11 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "font",
+ "hostfs",
  "infinitier_bik_decoder",
  "level-geo",
  "map",
+ "scenario-edit",
  "serde",
  "serde_json",
  "studio-proto",
@@ -5277,6 +5288,7 @@ dependencies = [
  "anyhow",
  "editor-core",
  "firefight",
+ "hostfs",
  "live-proto",
  "map",
  "thiserror 2.0.21",
@@ -5440,6 +5452,7 @@ dependencies = [
  "assets",
  "font",
  "frame-scene",
+ "hostfs",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -6140,6 +6153,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "key-curves"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "khronos-egl"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6269,7 +6290,7 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -6513,6 +6534,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hkdf 0.12.4",
  "hmac 0.12.1",
+ "hostfs",
  "rules",
  "serde",
  "serde_json",
@@ -6794,6 +6816,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 name = "map"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "thiserror 2.0.21",
 ]
 
@@ -9658,6 +9681,7 @@ dependencies = [
  "frame-scene",
  "game-markers",
  "gfx",
+ "hostfs",
  "level-geo",
  "level-light",
  "map",
@@ -10034,6 +10058,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "shader-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "map",
+ "naga",
+ "serde",
+ "serde_json",
+ "shaders",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -10517,7 +10556,7 @@ dependencies = [
  "runtime",
  "thiserror 2.0.21",
  "timeline",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -10827,6 +10866,7 @@ dependencies = [
  "forge-doc",
  "forge-shapes",
  "h1-convert",
+ "hostfs",
  "map",
  "pathfind",
  "scenario-edit",
@@ -10840,6 +10880,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "timeline",
  "xiso",
 ]
 
@@ -10988,6 +11029,7 @@ dependencies = [
  "collision-build",
  "content",
  "content-kit",
+ "hostfs",
  "level-geo",
  "map",
  "mesh-edit",
@@ -10998,6 +11040,19 @@ dependencies = [
  "serde_yaml_ng",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
+]
+
+[[package]]
+name = "structure-pack"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "game-markers",
+ "mesh-edit",
+ "pathfind",
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
@@ -11085,6 +11140,7 @@ dependencies = [
  "h3-tags",
  "hopper-edit",
  "host-dirs",
+ "hostfs",
  "hot-render",
  "hs",
  "hud-edit",
@@ -11141,6 +11197,7 @@ dependencies = [
  "tempfile",
  "term-core",
  "term-keys",
+ "timeline",
  "ureq",
  "variants",
  "vfs",
@@ -12290,6 +12347,7 @@ version = "0.1.0"
 dependencies = [
  "content",
  "content-hash",
+ "hostfs",
  "iced-x86",
  "map",
  "rules",
@@ -12818,6 +12876,7 @@ dependencies = [
  "xapi",
  "xbe",
  "xiso",
+ "zstd-any",
 ]
 
 [[package]]
@@ -14148,6 +14207,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20cc960326ece64f010d2d2107537f26dc589a6573a316bd5b1dba685fa5fde4"
 dependencies = [
  "zstd-safe",
+]
+
+[[package]]
+name = "zstd-any"
+version = "0.1.0"
+dependencies = [
+ "ruzstd",
+ "zstd",
 ]
 
 [[package]]

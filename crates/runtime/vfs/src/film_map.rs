@@ -68,6 +68,24 @@ impl FilmMapSource {
     pub(crate) fn region(file: File, offset: u64) -> Self {
         Self::new(Bytes::Region(file, offset))
     }
+    /// [`Self::region`] of a package file, or [`Self::immutable_region`] with
+    /// its fixed length. `None` in the browser, whose files have no
+    /// positional reads: the observer reads through the backend there.
+    pub(crate) fn package_region(file: &hostfs::File, offset: u64, immutable: Option<u64>) -> Result<Option<Self>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let file = file.try_clone()?;
+            Ok(Some(match immutable {
+                Some(len) => Self::immutable_region(file, offset, len),
+                None => Self::region(file, offset),
+            }))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (file, offset, immutable);
+            Ok(None)
+        }
+    }
     pub(crate) fn immutable_region(file: File, offset: u64, len: u64) -> Self {
         let mut source = Self::region(file, offset);
         source.immutable_len = Some(len);

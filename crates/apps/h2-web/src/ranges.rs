@@ -5,8 +5,9 @@
 //! (`FileReaderSync` is a worker's only). So the worker loads the
 //! document over a [`Recorder`], which keeps every byte range the load
 //! read, and sends those ranges as one buffer ([`Ranges::encode`]). Studio
-//! loads the same document over a [`Replay`] of them: the same reads, the
-//! same answers, and a read outside them is an error, not a stall. Only
+//! gives them a path in its file system as a [`SentMap`] and loads the same
+//! document from it: the same reads, the same answers, and a read outside
+//! them is an error, not a stall. Only
 //! the map's header, index, strings and metadata cross, not the map.
 //!
 //! The save goes the other way: Studio sends the document's edits as
@@ -37,7 +38,7 @@ pub struct Ranges {
     pub len: u64,
     /// The container's length, as `SeekFrom::End` answers it.
     pub end: u64,
-    runs: BTreeMap<u64, Vec<u8>>,
+    pub(crate) runs: BTreeMap<u64, Vec<u8>>,
 }
 
 impl Ranges {
@@ -49,6 +50,11 @@ impl Ranges {
     /// The runs, by offset.
     pub fn runs(&self) -> impl Iterator<Item = (u64, &[u8])> {
         self.runs.iter().map(|(&o, b)| (o, b.as_slice()))
+    }
+
+    /// Keep `run`, which touches no run kept before it.
+    pub(crate) fn keep_run(&mut self, offset: u64, run: Vec<u8>) {
+        self.runs.insert(offset, run);
     }
 
     /// Keep `bytes` read at `offset`, merged with the runs they touch.
@@ -93,7 +99,18 @@ impl Ranges {
     /// One buffer: `"H2RR"`, version, base, len, end, the run count, then
     /// each run's offset, length and bytes. Little-endian.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(36 + self.held() as usize + self.runs.len() * 12);
+        let mut out = Vec::with_capacity(self.encoded_len());
+        self.encode_into(&mut out);
+        out
+    }
+
+    /// How long [`Ranges::encode`]'s buffer is.
+    pub fn encoded_len(&self) -> usize {
+        36 + self.held() as usize + self.runs.len() * 12
+    }
+
+    /// [`Ranges::encode`] at the end of `out`.
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&VERSION.to_le_bytes());
         for v in [self.base, self.len, self.end] {
@@ -105,7 +122,6 @@ impl Ranges {
             out.extend_from_slice(&(b.len() as u32).to_le_bytes());
             out.extend_from_slice(b);
         }
-        out
     }
 
     /// The ranges [`Ranges::encode`] wrote.
@@ -132,19 +148,19 @@ impl Ranges {
     }
 }
 
-struct Cursor<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub(crate) struct Cursor<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) at: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         let end = self.at.checked_add(n).filter(|&e| e <= self.bytes.len()).ok_or("the buffer ends early")?;
         let s = &self.bytes[self.at..end];
         self.at = end;
         Ok(s)
     }
-    fn u32(&mut self) -> Result<u32, String> {
+    pub(crate) fn u32(&mut self) -> Result<u32, String> {
         Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("four bytes")))
     }
     fn u64(&mut self) -> Result<u64, String> {
@@ -190,41 +206,36 @@ impl<R: Seek> Seek for Recorder<R> {
     }
 }
 
-/// A reader over recorded [`Ranges`]: a read outside them is an error.
-pub struct Replay<'a> {
-    ranges: &'a Ranges,
-    pos: u64,
-}
+/// A map as a file made of the [`Ranges`] a load read: offset zero is the
+/// map's first byte, the size is the map's, and a read outside the ranges
+/// is an error.
+pub struct SentMap(Ranges);
 
-impl<'a> Replay<'a> {
-    pub fn new(ranges: &'a Ranges) -> Self {
-        Self { ranges, pos: 0 }
+impl SentMap {
+    /// Refused when the map does not fit the container the ranges name.
+    pub fn new(ranges: Ranges) -> Result<Self, String> {
+        match ranges.base.checked_add(ranges.len) {
+            Some(end) if end <= ranges.end => Ok(Self(ranges)),
+            _ => Err(format!("a map of {} bytes does not fit its container's {}", ranges.len, ranges.end)),
+        }
     }
 }
 
-impl Read for Replay<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if buf.is_empty() || self.pos >= self.ranges.end {
+impl hostfs::ReadOnly for SentMap {
+    fn size(&self) -> u64 {
+        self.0.len
+    }
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.0.len.saturating_sub(offset);
+        let want = buf.len().min(usize::try_from(left).unwrap_or(usize::MAX));
+        if want == 0 {
             return Ok(0);
         }
-        let got = self.ranges.at(self.pos, buf.len()).ok_or_else(|| {
-            io::Error::other(format!("{:#x}: not among the bytes the disc worker sent", self.pos))
+        let got = self.0.at(self.0.base + offset, want).ok_or_else(|| {
+            io::Error::other(format!("{offset:#x}: not among the bytes the disc worker sent"))
         })?;
         buf[..got.len()].copy_from_slice(got);
-        self.pos += got.len() as u64;
         Ok(got.len())
-    }
-}
-
-impl Seek for Replay<'_> {
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let next = match to {
-            SeekFrom::Start(n) => Some(n),
-            SeekFrom::End(d) => self.ranges.end.checked_add_signed(d),
-            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
-        };
-        self.pos = next.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before the start"))?;
-        Ok(self.pos)
     }
 }
 
@@ -243,12 +254,6 @@ pub fn record<R: Read + Seek>(
     drop(map);
     let ranges = Rc::try_unwrap(ranges).map(RefCell::into_inner).unwrap_or_else(|rc| rc.borrow().clone());
     Ok((doc, ranges))
-}
-
-/// The document [`record`] loaded, from its ranges alone.
-pub fn replay(ranges: &Ranges, registry: &'static Registry) -> Result<WebDoc, String> {
-    let mut map = Map::from_region(Replay::new(ranges), ranges.base, ranges.len).map_err(|e| e.to_string())?;
-    WebDoc::load(&mut map, registry).map_err(|e| e.to_string())
 }
 
 /// Patches as one buffer: `"H2RP"`, the count, then each patch's

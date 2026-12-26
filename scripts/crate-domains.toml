@@ -13,7 +13,7 @@
 about = "Disc, tag and file formats, ours and the game's: plain data, no guest, no host"
 uses = []
 crates = [
-    "asf", "campaign-cards", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hostfs", "hs", "jma", "level-packs", "level-store", "map", "vista-mcc-map", "mappack-layout", "vista-mcc-tags", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tag-repo-build", "tag-writers", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma",
+    "asf", "campaign-cards", "content", "content-hash", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hostfs", "hs", "jma", "key-curves", "level-packs", "level-store", "map", "vista-mcc-map", "mappack-layout", "vista-mcc-tags", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tag-defs-data", "tag-repo-build", "tag-writers", "tags", "tags-material", "variants", "vr-grip", "xbe", "xiso", "xma", "zstd-any",
 ]
 
 [recompiler]
@@ -81,7 +81,7 @@ live_owned = ["bot-glue", "net-glue", "theater"]
 about = "Offline work on game data: the editor cores, the profiler; and xtask, the workspace's test runner"
 uses = ["formats", "recompiler", "runtime", "platform", "engine", "live"]
 crates = [
-    "building-kit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "scenario-edit", "starter-templates", "weapon-glyph", "xtask",
+    "building-kit", "editor-core", "firefight-kit", "forge-build", "geometry-edit", "ground-edit", "hopper-edit", "hud-edit", "hud-kit", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "scenario-edit", "starter-templates", "structure-pack", "weapon-glyph", "xtask",
 ]
 live_owned = ["live-art"]
 

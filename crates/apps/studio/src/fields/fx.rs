@@ -502,7 +502,7 @@ impl Canvas {
             size: [width, height],
         };
         let dl = ui.get_window_draw_list();
-        dl.add_rect(origin, c.corner(), theme::INPUT)
+        dl.add_rect(origin, c.corner(), theme::WELL)
             .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
@@ -775,7 +775,7 @@ fn render_picture(
             Framing::Orbit => format!("Rendered  \u{b7}  {count} particles at {:.2} s  \u{b7}  the game's particle draw", st.time),
             Framing::Strip { .. } => "Rendered  \u{b7}  one life of 1 s, birth to death  \u{b7}  the game's particle draw".to_owned(),
         };
-        dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], if st.light_stage { theme::INPUT } else { theme::TEXT }, head);
+        dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], if st.light_stage { theme::WELL } else { theme::TEXT }, head);
     }
     if draws.is_empty() {
         ui.text_disabled("No particle systems at this time: sounds, decals, lights and other parts are not drawn here");
@@ -994,7 +994,7 @@ fn tracks(
     let width = ui.content_region_avail()[0].max(LABELS + 120.0);
     let origin = ui.cursor_screen_pos();
     let dl = ui.get_window_draw_list();
-    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
+    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::WELL)
         .rounding(theme::CONTROL_R)
         .filled(true)
         .build();
@@ -1072,7 +1072,7 @@ fn tracks(
             dl.add_rect([x(*start), y + 5.0], [x(*end).max(x(*start) + 2.0), y + ROW - 5.0], colour)
                 .filled(true)
                 .build();
-            dl.add_text([x(*start) + 4.0, y + 3.0], theme::INPUT, doc.tag_label(s.particle.0));
+            dl.add_text([x(*start) + 4.0, y + 3.0], theme::WELL, doc.tag_label(s.particle.0));
             let text = format!("  particles ({} emitters)", s.emitters.len());
             if label(ui, row, format!("##fx-sys-{i}-{}", s.index), &text, colour) {
                 st.event = Some(i);

@@ -18,6 +18,7 @@
 //! [`facts_from_set`] reads the facts from a map's tags; Studio reads them
 //! from the open map. [`into_package`] writes the items. [`preview`] draws
 //! the slot before and after at a mip, from the same fit the build uses.
+use hostfs::PathExt;
 use std::path::Path;
 
 use bitmap_edit::resample;
@@ -335,7 +336,7 @@ pub fn into_package(
     decode(png).map_err(|e| Refused(format!("the art: {e}")))?;
     let id = file_stem(id, "art");
     let manifest_path = dir.join(MANIFEST_FILE);
-    let text = std::fs::read_to_string(&manifest_path)
+    let text = hostfs::read_to_string(&manifest_path)
         .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
     let mut manifest = Manifest::from_toml(&text)
         .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
@@ -352,7 +353,7 @@ pub fn into_package(
     let art = format!("art/{id}.png");
     let edits = format!("edits/{id}.yaml");
     for rel in [&art, &edits] {
-        if dir.join(rel).exists() {
+        if dir.join(rel).fs_exists() {
             return Err(Refused(format!("{} exists", dir.join(rel).display())));
         }
     }
@@ -371,7 +372,7 @@ pub fn into_package(
     let mut written: Vec<std::path::PathBuf> = Vec::new();
     let undo = |written: &[std::path::PathBuf], e: String| {
         for f in written {
-            let _ = std::fs::remove_file(f);
+            let _ = hostfs::remove_file(f);
         }
         Failed(e)
     };
@@ -379,8 +380,8 @@ pub fn into_package(
         let path = dir.join(rel);
         let put = path
             .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, bytes));
+            .map_or(Ok(()), hostfs::create_dir_all)
+            .and_then(|()| hostfs::write(&path, bytes));
         if let Err(e) = put {
             return Err(undo(&written, format!("{}: {e}", path.display())));
         }
@@ -412,10 +413,10 @@ pub fn into_package(
     manifest
         .validate()
         .map_err(|e| undo(&written, e.to_string()))?;
-    std::fs::write(&manifest_path, manifest.to_toml())
+    hostfs::write(&manifest_path, manifest.to_toml())
         .map_err(|e| undo(&written, format!("{}: {e}", manifest_path.display())))?;
     let loaded = crate::Loaded::from_dir(dir).map_err(|e| Failed(e.to_string()))?;
-    std::fs::write(dir.join(LOCK_FILE), loaded.package.lock.to_toml())
+    hostfs::write(dir.join(LOCK_FILE), loaded.package.lock.to_toml())
         .map_err(|e| Failed(format!("{LOCK_FILE}: {e}")))?;
     Ok(Written {
         art,

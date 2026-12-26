@@ -2,7 +2,7 @@
 //! a flag's area is, setting and clearing it, and converting a retail
 //! hill's corners to one centre flag with an area. Each is one undo step;
 //! a drag of a handle merges into one.
-use game_markers::Area;
+use game_markers::{Area, Kind};
 
 use super::*;
 use crate::edit::{Op, SetField};
@@ -33,7 +33,8 @@ impl Session {
 
     /// The area of netgame flag `index` as the handles edit it: its own,
     /// else the default of a flag of a hill, territory or site type that
-    /// is not a corner of a hill with corners. With the flag's place.
+    /// is not a corner of a hill with corners. A race checkpoint has none:
+    /// the rules fix its ball. With the flag's place.
     pub fn editable_area(&self, index: usize) -> Option<(Vec3, Area, AreaFrom)> {
         let scenario = self.scenario()?;
         let m = self
@@ -44,7 +45,8 @@ impl Session {
             return Some((m.position, a.clone(), AreaFrom::Stored));
         }
         let ty = Gameplay::of(Some(scenario), m).flag_type?;
-        let default = flag_kind(ty).and_then(|k| k.area().cloned())?;
+        let kind = flag_kind(ty).filter(|k| !matches!(k, Kind::Checkpoint(_)))?;
+        let default = kind.area().cloned()?;
         (!scenario.is_hill_corner(index)).then_some((m.position, default, AreaFrom::Default))
     }
 

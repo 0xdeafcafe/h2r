@@ -49,7 +49,7 @@ fn a_stroke_changes_the_texels_its_cover_says_and_no_others() {
         }
     }
     // The image under the paint layer is untouched.
-    assert_eq!(d.layers()[0].rgba, base);
+    assert_eq!(d.layers()[0].rgba(), base);
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn a_half_transparent_stroke_blends_over_what_is_under_it() {
     };
     d.stroke(0, Tool::Brush, &brush, &[[0.5, 0.5]]).unwrap();
     let want = over([0, 0, 0, 255], [200, 0, 0, 128], 1.0);
-    assert_eq!(at(&d.layers()[0].rgba, 8, 0, 0), want);
+    assert_eq!(at(&d.layers()[0].rgba(), 8, 0, 0), want);
     assert_eq!(want[3], 255);
     assert_eq!(want[0], 100);
 }
@@ -131,7 +131,7 @@ fn resize_and_format_are_steps_and_a_bad_format_is_refused() {
     let mut d = doc();
     d.resize(16, 4).unwrap();
     assert_eq!((d.width(), d.height()), (16, 4));
-    assert_eq!(d.layers()[0].rgba.len(), 16 * 4 * 4);
+    assert_eq!(d.layers()[0].rgba().len(), 16 * 4 * 4);
     d.set_format("DXT5").unwrap();
     assert_eq!(d.format(), "dxt5");
     assert!(d.set_format("p8").is_err());
@@ -147,12 +147,12 @@ fn an_imported_png_is_the_image_or_a_layer() {
     let mut d = doc();
     d.import_base(&png).unwrap();
     assert_eq!((d.width(), d.height()), (2, 2));
-    assert_eq!(at(&d.layers()[0].rgba, 2, 1, 1), [10, 11, 12, 255]);
+    assert_eq!(at(&d.layers()[0].rgba(), 2, 1, 1), [10, 11, 12, 255]);
     let l = d.import_layer("art", &png).unwrap();
     assert_eq!(l, 1);
-    assert_eq!(d.composite(), d.layers()[1].rgba);
+    assert_eq!(d.composite(), d.layers()[1].rgba());
     d.set_visible(1, false).unwrap();
-    assert_eq!(d.composite(), d.layers()[0].rgba);
+    assert_eq!(d.composite(), d.layers()[0].rgba());
 }
 
 #[test]

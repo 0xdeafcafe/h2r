@@ -258,7 +258,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
     let hovered = ui.is_item_hovered();
     let active = ui.is_item_active();
     let dl = ui.get_window_draw_list();
-    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
+    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::WELL).rounding(theme::CONTAINER_R).filled(true).build();
     let Some((_, drawn)) = &st.shown else { return };
     let drawn = match drawn {
         Ok(d) => d,
@@ -389,9 +389,9 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
         }
         if ui.is_item_hovered() {
             ui.tooltip_text(if edited {
-                "Write the picks into this variant (one undo step)"
+                "Write the picks into this variant (one undo step). Regions you did not pick keep their choices"
             } else {
-                "Write the picks into this variant: nothing is changed yet"
+                "Nothing is picked over this variant"
             });
         }
         ui.same_line();
@@ -406,7 +406,7 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
             ui.tooltip_text("Drop the picks: the variant's permutations again");
         }
         ui.same_line();
-        if let Some(_m) = controls::menu(ui, "More", "model-variant-more", "New and Rename") {
+        if let Some(_m) = controls::menu(ui, "More", "model-variant-more", "New, Copy and Rename") {
             ui.text_disabled("New variant with these picks");
             ui.set_next_item_width(200.0);
             ui.input_text("##model-new-name", &mut st.new_name).hint("name").build();
@@ -414,6 +414,14 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
             if controls::action(ui, "New", "model-variant-new") {
                 let name = std::mem::take(&mut st.new_name);
                 edit(app, tag, st, SetupEdit::New { name });
+            }
+            ui.same_line();
+            if controls::action(ui, "Copy", "model-variant-copy") {
+                let name = std::mem::take(&mut st.new_name);
+                edit(app, tag, st, SetupEdit::Copy { index: shown, name });
+            }
+            if ui.is_item_hovered() {
+                ui.tooltip_text("Copy this variant with every choice, chance and damage state");
             }
             ui.separator();
             ui.text_disabled("Rename this variant");
@@ -580,7 +588,7 @@ fn scrub(ui: &Ui, at: f32, last: f32, width: f32) -> Option<f32> {
     let cy = y + h * 0.5;
     let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(theme::pill_r(4.0)).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::WELL).rounding(theme::pill_r(4.0)).filled(true).build();
     dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(theme::pill_r(4.0)).filled(true).build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
     (ui.is_item_active() && last > 0.0).then(|| {

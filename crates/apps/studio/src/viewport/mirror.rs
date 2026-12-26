@@ -8,12 +8,15 @@ use map::TagId;
 use scenario_edit::geometry::{
     self, Bounds, Camera, Gameplay, Vec3, add, cross, dot, normalize, scale, sub, transform,
 };
-use scenario_edit::gameplay_view::{Annotation, Projected, Target};
+use scenario_edit::gameplay_view::{Annotation, Projected, Shape, Target};
 use scenario_edit::layers::LayerId;
+use scenario_edit::marker_view::GoalRole;
+use scenario_edit::marker_view::game_markers::{Source, SpawnUse};
 use scenario_edit::render::{Instance, object_light};
 use scenario_edit::{BlockKind, Session};
 
 use crate::{App, theme};
+use super::desk::Desk;
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 
 #[derive(Clone, Copy)]
@@ -441,16 +444,16 @@ fn relevant(game: &Gameplay, ty: Option<variants::GameType>) -> bool {
 
 /// The game type being edited. Game types are scripts, which name no fixed
 /// type, so none is: every marker kind draws on hover only.
-pub(crate) fn edited_game_type(_app: &App) -> Option<variants::GameType> {
+pub(crate) fn edited_game_type() -> Option<variants::GameType> {
     None
 }
 
 /// Build the captions from the same logical objects as the batches. A hull
 /// has one caption at its centre, even when a different corner is selected.
-pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
+pub(crate) fn label_sources(desk: &Desk<'_>, index: &[Annotation]) -> Vec<Label> {
     let [r, g, b, _] = theme::TEXT;
     let colour = [r, g, b].map(|c| (c * 255.0).round() as u8);
-    let mut labels: Vec<_> = app
+    let mut labels: Vec<_> = desk
         .map_text
         .labels()
         .iter()
@@ -461,19 +464,19 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
             label
         })
         .collect();
-    let markers: HashMap<_, _> = app
+    let markers: HashMap<_, _> = desk
         .session
         .markers()
         .iter()
         .map(|m| ((m.block, m.index), m))
         .collect();
-    let selection: BTreeSet<_> = app.session.selection().into_iter().collect();
-    let ty = edited_game_type(app);
+    let selection: BTreeSet<_> = desk.session.selection().into_iter().collect();
+    let ty = edited_game_type();
     for a in index {
         let at = a.anchor();
         let mut label = match a.target {
             Target::Volume(i) => {
-                let (Some(volumes), LayerId::Volume(kind)) = (app.session.volumes(), a.layer())
+                let (Some(volumes), LayerId::Volume(kind)) = (desk.session.volumes(), a.layer())
                 else {
                     continue;
                 };
@@ -486,7 +489,7 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                     format!("{} · {name}", zone.title()),
                     theme::volume_color(kind).map(|c| (255.0 * c).round() as u8),
                 );
-                label.selected = app.session.selected_volume() == Some(i);
+                label.selected = desk.session.selected_volume() == Some(i);
                 let roles = volumes
                     .caption(i)
                     .strip_prefix(&name)
@@ -507,11 +510,30 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 label.base = false;
                 label
             }
+            Target::SpawnZone(i) => {
+                let zones = desk.session.scenario().map(|s| s.spawn_zones());
+                let Some(zone) = zones.and_then(|z| z.zones.get(i)) else {
+                    continue;
+                };
+                let title = match zone.spawn {
+                    SpawnUse::Respawn => "Respawn zone",
+                    SpawnUse::Start => "Initial spawn zone",
+                };
+                let text = match &zone.name {
+                    Some(name) => format!("{title} · {name}"),
+                    None => title.to_owned(),
+                };
+                let colour = theme::placement_color(BlockKind::StartingLocations, zone.team().map(i64::from));
+                let mut label = Label::new(at, text, colour.map(|c| (255.0 * c).round() as u8));
+                label.detail = format!("weight {}", zone.weight);
+                label.base = false;
+                label
+            }
             Target::Placement(block, i) => {
                 let Some(marker) = markers.get(&(block, i)) else {
                     continue;
                 };
-                let game = Gameplay::of(app.session.scenario(), marker);
+                let game = Gameplay::of(desk.session.scenario(), marker);
                 let text = game.label().unwrap_or_else(|| {
                     format!("{} [{i}]", scenario_edit::layout::block(block).label)
                 });
@@ -523,24 +545,42 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
                 label.detail = game.detail().unwrap_or_default();
                 label.selected = a.members.iter().any(|m| selection.contains(m));
                 label.base = relevant(&game, ty);
+                if label.selected && let Some(material) = borrowed_material(desk, a) {
+                    let gap = if label.detail.is_empty() { "" } else { " · " };
+                    label.detail = format!("{}{gap}{material}", label.detail);
+                }
                 label
             }
         };
         label.target = Some(a.target);
-        label.show_detail = label.selected || app.layers.function;
+        label.show_detail = label.selected || desk.layers.function;
         label.base |= label.selected
-            || app.layers.all_labels
-            || (app.layers.function && !label.detail.is_empty());
+            || desk.layers.all_labels
+            || (desk.layers.function && !label.detail.is_empty());
         labels.push(label);
     }
     labels
+}
+
+/// What a selected area's caption says of its boundary when it is not the
+/// game's own for that marker, or the open map has no shader for it.
+fn borrowed_material(desk: &Desk<'_>, a: &Annotation) -> Option<&'static str> {
+    let Shape::Marker { placed, .. } = &a.shape else { return None };
+    let boundary = placed.boundary()?;
+    if placed.goal == GoalRole::Unused {
+        return Some("no flag or bomb rule uses it, so the game draws no ring");
+    }
+    if super::gameplay::hill_shader(desk.tags).is_none() {
+        return Some("no hill shader in this map, drawn as a plain glow");
+    }
+    (boundary.source == Source::Nearest).then_some("drawn with the hill's boundary")
 }
 
 #[cfg(test)]
 pub(crate) fn fixture_labels(app: &App) -> Vec<Label> {
     let sources = super::gameplay::Sources::read(&app.session);
     let index = sources.index(app.session.markers(), &app.layers, &Default::default());
-    label_sources(app, &index)
+    label_sources(&app.desk(), &index)
 }
 
 /// Refresh only camera-dependent state. The map annotations keep their
@@ -1463,7 +1503,7 @@ mod tests {
             |_| None,
         );
         let index = gameplay_view::index(placed, &[], &app.layers);
-        let labels = label_sources(&app, &index);
+        let labels = label_sources(&app.desk(), &index);
         assert_eq!(labels.len(), 1);
         assert_eq!(labels[0].position, [1.0, 1.0, 0.0]);
         assert!(labels[0].selected);

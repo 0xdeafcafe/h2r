@@ -105,6 +105,44 @@ fn the_plan_is_the_profile_and_target_the_h2_came_from() {
     assert_eq!((plan.profile.as_str(), plan.h2), ("release", target.join("release/h2")));
 }
 
+/// A rebuild uses the loop's profile where the checkout has it, beside the
+/// game's own binary, with incremental state on whatever the shell says.
+#[test]
+fn a_rebuild_uses_the_loop_profile_unless_the_game_is_a_dev_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("tree");
+    checkout(&root);
+    std::fs::write(root.join("Cargo.toml"), "[profile.engine-loop]\ninherits = \"release\"\n").unwrap();
+    let target = root.join("target");
+    let h2 = |profile: &str| {
+        std::fs::create_dir_all(target.join(profile).join(".fingerprint")).unwrap();
+        let h2 = target.join(profile).join("h2");
+        std::fs::write(&h2, "").unwrap();
+        h2
+    };
+    let set = |plan: &Plan, name: &str| {
+        plan.command(None).get_envs().any(|(k, v)| k == name && v == Some("1".as_ref()))
+    };
+
+    let plan = Plan::of(&h2("release"), None, false).unwrap();
+    assert_eq!((plan.profile.as_str(), &plan.h2, plan.first), ("engine-loop", &target.join("engine-loop/h2"), true));
+    assert!(set(&plan, "CARGO_INCREMENTAL") && set(&plan, "KACHE_PRESERVE_INCREMENTAL"));
+    let plan = Plan::of(&h2("engine-loop"), None, false).unwrap();
+    assert_eq!((plan.profile.as_str(), plan.first), ("engine-loop", false));
+
+    let plan = Plan::of(&target.join("release/h2"), Some("release"), false).unwrap();
+    assert_eq!((plan.profile.as_str(), plan.first), ("release", false));
+    assert!(!set(&plan, "CARGO_INCREMENTAL"));
+    let plan = Plan::of(&h2("debug"), None, false).unwrap();
+    assert_eq!((plan.profile.as_str(), plan.h2), ("dev", target.join("debug/h2")));
+}
+
+/// The checkout this is built from has the profile a rebuild asks for.
+#[test]
+fn this_checkout_has_the_loop_profile() {
+    assert!(has_loop_profile(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")));
+}
+
 /// A target directory outside the checkout is named to cargo, and the
 /// build is admitted by `scripts/agent-build` where the checkout has it.
 #[cfg(unix)]

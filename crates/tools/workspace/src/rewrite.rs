@@ -453,11 +453,11 @@ impl PackageRewrite {
         base_len: u64,
     ) -> Option<(Overlay, Receipt, PathBuf)> {
         let (splice, receipt) = self.files(base, key)?;
-        let receipt: Receipt = serde_json::from_slice(&std::fs::read(receipt).ok()?).ok()?;
+        let receipt: Receipt = serde_json::from_slice(&hostfs::read(receipt).ok()?).ok()?;
         if receipt.key != *key || receipt.base > base_len {
             return None;
         }
-        let bytes = std::fs::read(&splice).ok()?;
+        let bytes = hostfs::read(&splice).ok()?;
         if Sha256::of(&bytes) != receipt.map
             || receipt.runs.iter().map(|r| r.1).sum::<u64>() != bytes.len() as u64
         {
@@ -475,7 +475,7 @@ impl PackageRewrite {
         }
         // A hit: the tidy sweep expires entries by their last use.
         for p in [&splice, &self.files(base, key)?.1] {
-            if let Ok(f) = std::fs::File::options().write(true).open(p) {
+            if let Ok(f) = hostfs::File::options().write(true).open(p) {
                 let _ = f.set_modified(timeline::host_clock::system_now());
             }
         }
@@ -682,7 +682,7 @@ impl PackageRewrite {
             let sha = original.sha256().map_err(|e| format!("reading the map: {e}"))?;
             if let Some((id, file)) = &kept {
                 let text = format!("{id}\n{sha}\n");
-                if let Err(e) = file.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| content::store::write_atomic(file, text.as_bytes())) {
+                if let Err(e) = file.parent().map_or(Ok(()), hostfs::create_dir_all).and_then(|()| content::store::write_atomic(file, text.as_bytes())) {
                     eprintln!("packages: could not keep the hash of {name}: {e}");
                 }
             }
@@ -709,7 +709,7 @@ const BASE_IDS_DIR: &str = "base-ids";
 /// The hash kept in `file` for the source named `identity`, if the file
 /// names that source.
 fn read_base_id(file: &Path, identity: &str) -> Option<Sha256> {
-    let text = std::fs::read_to_string(file).ok()?;
+    let text = hostfs::read_to_string(file).ok()?;
     let (named, sha) = text.split_once('\n')?;
     (named == identity).then(|| sha.trim().parse().ok())?
 }

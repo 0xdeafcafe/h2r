@@ -74,7 +74,8 @@ number; the table grows by appending names.
 **Where a setting is stored.** A row is either a record setting (a
 `variants::record::SettingId` per engine) or a field of the `hx` block
 (`variants::ext::Ext`): `gravity`, `damage`, `shield`, `health`, `speed`,
-`unlimited_grenades` and `day_night`, the extras the game applies
+`unlimited_grenades`, `day_night`, `time_of_day` and `day_length`, the
+extras the game applies
 ([game-options.md](../../extensions/game/game-options.md#showing-them)). `team_count` is the
 record's setting 93. The block's `superbounce` flag has no row: a script
 asks for the mode with `requires hud.superbounce`.
@@ -285,16 +286,21 @@ Moved to [rules-variants-lineup.md](rules-variants-lineup.md).
 
 ### Quick Options in the lobby
 
-**Day-night cycle** appears at the end of the dialog when the script
-has Quick Options marks and a slot is free after its own rows. Pick
-**On** to run the [map clock](../../engine/native-render/lighting/day-night.md#map-and-match-defaults)
+**Day-night cycle**, then **Time of day**, appear at the end of the dialog
+when the script has Quick Options marks and a slot is free after its own
+rows. **Time of day** is the hour the match is lit for
+([match-time-of-day.md](../../extensions/game/match-time-of-day.md)).
+**As the Map** clears it. For the cycle, pick **On** to run the [map clock](../../engine/native-render/lighting/day-night.md#map-and-match-defaults)
 or **Map default** to clear the override. The five lines on the lobby
-panel keep the script's marks. A script can start with the cycle on,
-including one using a built-in game type, by adding this to its settings.
+panel keep the script's marks. A script can start at an hour with the sun
+moving, including one using a built-in game type, by adding this to its
+settings.
 
 ```text
 settings {
+    time_of_day = dusk
     day_night = true
+    day_length = 10
 }
 ```
 

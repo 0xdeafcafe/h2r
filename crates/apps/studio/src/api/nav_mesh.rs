@@ -298,7 +298,7 @@ fn hit_row(app: &App, pick: NavPick) -> Value {
         o.insert("kind".into(), json!(pick.kind()));
         o.insert(
             "label".into(),
-            json!(crate::viewport::nav::label(app, pick)),
+            json!(crate::viewport::nav::label(&app.session, pick)),
         );
     }
     row
