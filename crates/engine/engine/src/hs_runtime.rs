@@ -132,7 +132,6 @@ pub const GUEST_CALLS: &[u32] = &[
     sim_objects::object_delete::callee::UNLINK,
     sim_objects::object_delete::callee::WAKE,
     sim_objects::object_delete::callee::CELLS,
-    sim_objects::object_delete::callee::TAIL,
     // The light link a body's unhide asks for (`light_link`): its callees.
     sim_objects::light_link::addr::NAME,
     sim_objects::light_link::addr::C0840,

@@ -1,6 +1,4 @@
-//! The camera, cinematic and fade call bodies (`natives::cinematic_calls`):
-//! each names the guest call its evaluator makes, with the registers, XMM
-//! singles and stack words the disassembly sets.
+//! Typed cinematic requests and the remaining camera and fade calls.
 use super::*;
 
 /// (entry, eax, ebx, edx, esi, edi, xmm, stack) of a call recorded.
@@ -64,9 +62,17 @@ fn fade_in_takes_the_real_in_xmm0_and_the_short_in_ax() {
 }
 
 #[test]
-fn the_titles_and_the_subtitle() {
-    assert_eq!(one(0x002a_9870, &[J]), (0x13c1e0, 0, 0, 0, 0, 0, vec![], vec![7, 0]));
-    assert_eq!(one(0x002a_98c0, &[J, 4]), (0x13c1e0, 0, 0, 0, 0, 0, vec![], vec![7, 4]));
+fn titles_take_the_first_free_slot_and_start_at_the_negated_tick_delay() {
+    let mut m = Mock { rate: 30, titles: [(1, 2), (-1, 99), (3, 4), (-1, 99)], ..Mock::default() };
+    call(&mut m, 0x002a_9870, &[J]);
+    call(&mut m, 0x002a_98c0, &[0xabcd_fffe, 0.25f32.to_bits()]);
+    call(&mut m, 0x002a_9870, &[8]);
+    assert_eq!(m.titles, [(1, 2), (7, 0), (3, 4), (-2, -8)]);
+    assert!(m.sound_calls.is_empty());
+}
+
+#[test]
+fn subtitle_passes_the_string_and_duration() {
     assert_eq!(one(0x002a_9960, &[8, 9]), (0x13cb50, 8, 0, 0, 0, 0, vec![], vec![9]));
 }
 
@@ -77,15 +83,28 @@ fn game_won_takes_no_arguments_and_game_lost_takes_a_byte() {
 }
 
 #[test]
-fn depth_of_field_takes_one_real_in_xmm0_and_six_on_the_stack() {
-    let a: Vec<u32> = (1..=7).map(|i| (i as f32).to_bits()).collect();
-    let rest = a[1..].to_vec();
-    assert_eq!(one(0x002a_b210, &a), (0x1fc30, 0, 0, 0, 0, 0, vec![(0, a[0])], rest));
+fn depth_of_field_preserves_skipped_blends_and_adds_before_rounding() {
+    let mut m = Mock { camera_settings: true, frame_time: 16_777_217.0, ..Mock::default() };
+    call(&mut m, 0x002a_b210, &[-1.0, 2.0, 3.0, -1.0, 5.0, 6.0, 1.0].map(f32::to_bits));
+    assert_eq!(m.focus, Some(0.0));
+    assert_eq!(m.blurs, [(cinematic::BlurSide::Far, [5.0, 6.0, 16_777_216.0, 16_777_218.0])]);
+    assert!(m.sound_calls.is_empty());
 }
 
 #[test]
-fn the_bitmap_and_long_real_calls() {
-    assert_eq!(one(0x002a_b4e0, &[3]), (0x204b0, 0, 0, 3, 0, 0, vec![], vec![]));
+fn only_nonempty_cube_maps_replace_the_environment_bitmap() {
+    let mut m = Mock { camera_settings: true, ..Mock::default() };
+    m.bitmaps.extend([(J, (2, 1)), (1, (1, 1)), (2, (2, -1))]);
+    call(&mut m, 0x002a_b4e0, &[J]);
+    for bitmap in [NONE, 1, 2] {
+        call(&mut m, 0x002a_b4e0, &[bitmap]);
+        assert_eq!(m.environment_bitmap, Some(J));
+    }
+    assert!(m.sound_calls.is_empty());
+}
+
+#[test]
+fn cinematic_layer_passes_the_layer_and_both_reals() {
     assert_eq!(one(0x002a_b620, &[3, 4, 5]), (0x204f0, 0, 0, 0, 3, 0, vec![(5, 4)], vec![5]));
 }
 

@@ -410,7 +410,7 @@ exception before reading its operand. An unmodelled conversion preserves the des
 | Render passes | Retain particle methods reached through both object tables. | `render_pass_methods.rs` |
 
 The shift handler owns the completion buttons' return at `0x238bdb`. The cursor fingerprint includes `0x237f0e`.
-`ai_swarm_methods::usb_tree` owns USB callbacks. Voice requests use `voice_dispatch_methods` and completions call `voice_participant_methods`.
+Desktop bypasses [Xbox USB enumeration](retired-xbox.md). Voice requests use `voice_dispatch_methods` and completions call `voice_participant_methods`.
 
 Boot owns the lift plan and passes selected addresses and a byte reader to the bridge, which handles SIMD and x87.
 Boot reads `screen_bridge::FAMILIES` and `physics_bridge::FAMILIES` for entries and targets. The `guest-callback` installer checks fingerprints and return sites before binding a family.

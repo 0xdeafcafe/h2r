@@ -9,7 +9,8 @@ mod alloc;
 mod answer;
 mod colors;
 mod havok;
-mod island_solve;
+#[cfg(feature = "differential")]
+pub mod island_solve;
 mod world_passes;
 pub mod contact_commit;
 pub mod contact_point;
@@ -17,6 +18,7 @@ pub mod convex_agent;
 pub mod convex_query;
 pub mod deactivation;
 pub mod havok_registration;
+#[cfg(feature = "differential")]
 pub mod island_integrate;
 pub mod structure_polygon;
 mod solver_rows;
@@ -42,7 +44,7 @@ mod world;
 
 pub type Result<T> = std::result::Result<T, GuestFault>;
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Controls { Integer, Sse, Mixed, Trig, Camera, World, Memory, Island }
+enum Controls { Integer, Sse, Mixed, Trig, Camera, World, Memory }
 
 pub struct Port {
     pub point: &'static Point,
@@ -93,28 +95,17 @@ pub const PORTS: &[Port] = {
     ]
 };
 
-/// The island integrate's frame replay: runs a call the integrate arm
-/// (`parity::integrate_enter`) declines. Installed by the arm's implementation, not with
-/// [`PHYSICS_PORTS`], because both share the entry.
-pub const ISLAND_INTEGRATE: Port =
-    port(&points::HAVOK_ISLAND_INTEGRATE, "sim.native.physics", Controls::World, world::INTEGRATE_SITES, world::integrate_island);
-
 /// The Havok world entries of phase 5, always installed
 /// (docs/engine/sim-havok/sim-rewrite-havok.md §7.8): the world passes, which replay
 /// the retail frame, and the leaves below. The step wrapper, the collide
 /// phase, the island collide and its passes, and the integrate phase are
-/// Rust in `crate::havok_shell`; the island integrate is
-/// [`ISLAND_INTEGRATE`].
+/// Rust in `crate::havok_shell`, including island integration and solving.
 pub const PHYSICS_PORTS: &[Port] = {
     use points::*;
     &[
         port(&HAVOK_PENDING_MERGES, "sim.native.physics", Controls::World, world_passes::MERGE_SITES, world_passes::merges),
         port(&HAVOK_ENTITY_REMOVALS, "sim.native.physics", Controls::World, world_passes::ENTITY_RELEASE_SITES, world_passes::entity_release),
         port(&HAVOK_CONSTRAINT_REMOVALS, "sim.native.physics", Controls::World, world_passes::CONSTRAINT_RELEASE_SITES, world_passes::constraint_release),
-        // The island solve: no guest call inside; an island the model does
-        // not cover runs the lifted entry and is counted
-        // (`sim_havok::island_solve::fallbacks`).
-        port(&HAVOK_ISLAND_SOLVE, "sim.native.physics", Controls::Island, &[], island_solve::run),
         // The memory system's virtuals: Halo's builders call them too
         // (docs/engine/sim-havok/havok-step.md, "Allocator"). No guest call inside.
         port(&HAVOK_ALLOC, "sim.native.physics", Controls::Memory, &[], alloc::run),
@@ -232,8 +223,6 @@ pub fn supported(port: &Port, cpu: &CpuAbi, guest: &Guest) -> bool {
     match port.controls {
         Integer => true,
         Memory => alloc::supported(port.point.base, cpu, guest),
-        // The entry appends a monitor record while the stream is on.
-        Island => world::monitor_off(guest) && island_solve::supported(cpu, guest),
         Sse => cpu.mxcsr & 0x1f80 == 0x1f80,
         World => {
             let masked = x87_masked && cpu.mxcsr & 0x1f80 == 0x1f80;
@@ -254,7 +243,6 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::node_matrices", node_matrices::GUEST_CALLS),
     ("engine::sim_physics::unit_aim", unit_aim::GUEST_CALLS),
     ("engine::sim_physics::weapon_slots", weapon_slots::GUEST_CALLS),
-    ("engine::sim_physics::world", world::GUEST_CALLS),
     ("engine::sim_physics::weld_leaves", weld_leaves::GUEST_CALLS),
     ("engine::sim_physics::weld", weld::GUEST_CALLS),
     ("engine::sim_physics::havok_registration", havok_registration::GUEST_CALLS),

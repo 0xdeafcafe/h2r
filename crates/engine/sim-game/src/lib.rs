@@ -8,6 +8,7 @@
 //! module, in the order of its fields.
 #![deny(clippy::disallowed_methods)]
 
+pub mod default_rules;
 pub mod cheats;
 pub mod clock;
 pub mod clusters;

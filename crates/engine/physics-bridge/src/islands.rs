@@ -1,7 +1,7 @@
 //! The simulation island (`hkSimulationIsland`): its size totals, the entities,
 //! constraints and actions it owns, its broad phase pairs and its lifetime.
-//! Calls stay guest calls. The integrate step `0x316a20` is a hook point and is
-//! not here. See docs/engine/sim-havok/sim-rewrite-havok.md.
+//! Calls stay guest calls. The shell owns island integration.
+//! See docs/engine/sim-havok/sim-rewrite-havok.md.
 //!
 //! EIP is set to the retail instruction before each access, so a fault
 //! reports it.
