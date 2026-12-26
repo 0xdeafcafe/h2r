@@ -1,10 +1,10 @@
 //! The stairs of a building: level faces that climb one after the other by a
-//! step each. A cut may never leave a flight that is out of step, higher
+//! step each, and its ramps. A cut may never leave a flight that is out of step, higher
 //! than the game's own, or that ends in the air.
 
 use std::collections::BTreeMap;
 
-use building_kit::geom::{Vec2, length};
+use building_kit::geom::{Vec2, Vec3, length};
 use serde::Serialize;
 
 use crate::mass::Mass;
@@ -22,6 +22,13 @@ const UNDER: f32 = 0.3;
 const LEAST: usize = 3;
 /// Treads this near in height are one.
 const SAME: f32 = 0.02;
+/// A ramp is no steeper than one in one and a half and no flatter than one
+/// in six, as the cosines of its lean; is at least this large, climbs this
+/// far, and ends this near something level.
+const LEAN: [f32; 2] = [0.83, 0.987];
+const LARGE: f32 = 1.5;
+const CLIMB: [f32; 2] = [0.4, 6.0];
+const LANDS: f32 = 0.15;
 
 /// A building's flights, together.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize)]
@@ -33,6 +40,8 @@ pub struct Stairs {
     pub rise: f32,
     /// The least step over the greatest, of the flight furthest out of step.
     pub even: f32,
+    /// Slopes from the ground or something level to something level.
+    pub ramps: usize,
 }
 
 /// Level faces that hang together.
@@ -130,7 +139,77 @@ fn levels(mass: &Mass) -> Vec<Level> {
     out
 }
 
-/// Finds the flights of a building and measures them.
+/// How many slopes lead from the ground or something level up to something
+/// level.
+fn ramps(mass: &Mass, levels: &[Level]) -> usize {
+    /// Faces of one slope that share corners.
+    struct Slope {
+        area: f32,
+        low: Vec3,
+        high: Vec3,
+    }
+    let mut slopes: Vec<Slope> = Vec::new();
+    let mut of: Vec<usize> = Vec::new();
+    // By corner and the way the face leans.
+    let mut corners: BTreeMap<([i32; 3], [i32; 3]), usize> = BTreeMap::new();
+    for s in &mass.skins {
+        let normal = s.normal();
+        let long = length(normal);
+        let p = s.points();
+        let is_sloping = (LEAN[0]..=LEAN[1]).contains(&(normal[2] / long.max(1e-9)));
+        if !is_sloping || p.iter().all(|p| p[2] < SAME) {
+            continue;
+        }
+        let own = of.len();
+        of.push(own);
+        let side = |best: fn(f32, f32) -> f32| -> Vec3 {
+            std::array::from_fn(|k| best(best(p[0][k], p[1][k]), p[2][k]))
+        };
+        slopes.push(Slope {
+            area: 0.5 * long,
+            low: side(f32::min),
+            high: side(f32::max),
+        });
+        let way = normal.map(|x| (x / long * 16.0).round() as i32);
+        for p in p {
+            let at = p.map(|x| (x * 64.0).round() as i32);
+            let there = *corners.entry((at, way)).or_insert(own);
+            let (a, b) = (root(&mut of, own), root(&mut of, there));
+            of[a.max(b)] = a.min(b);
+        }
+    }
+    let mut whole: BTreeMap<usize, Slope> = BTreeMap::new();
+    for (i, own) in slopes.into_iter().enumerate() {
+        let all = whole.entry(root(&mut of, i)).or_insert(Slope {
+            area: 0.0,
+            low: own.low,
+            high: own.high,
+        });
+        all.area += own.area;
+        for k in 0..3 {
+            all.low[k] = all.low[k].min(own.low[k]);
+            all.high[k] = all.high[k].max(own.high[k]);
+        }
+    }
+    let is_ramp = |s: &&Slope| {
+        let own = Level {
+            z: s.high[2],
+            low: [s.low[0], s.low[1]],
+            high: [s.high[0], s.high[1]],
+        };
+        let lands = |z: f32| {
+            let near = |l: &&Level| (l.z - z).abs() <= LANDS;
+            levels.iter().filter(near).any(|l| l.touches(&own))
+        };
+        s.area >= LARGE
+            && (CLIMB[0]..=CLIMB[1]).contains(&(s.high[2] - s.low[2].max(0.0)))
+            && lands(s.high[2])
+            && (s.low[2] <= LANDS || lands(s.low[2]))
+    };
+    whole.values().filter(is_ramp).count()
+}
+
+/// Finds the flights and ramps of a building and measures them.
 pub fn stairs(mass: &Mass) -> Stairs {
     let found = levels(mass);
     let levels = &found;
@@ -155,6 +234,7 @@ pub fn stairs(mass: &Mass) -> Stairs {
     }
     let mut out = Stairs {
         even: 1.0,
+        ramps: ramps(mass, levels),
         ..Stairs::default()
     };
     for flight in flights.values() {
@@ -193,7 +273,7 @@ pub fn stairs(mass: &Mass) -> Stairs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::flight;
+    use crate::fixtures::{flight, quad};
 
     #[test]
     fn a_flight_is_found_with_its_rise_and_its_rhythm() {
@@ -208,6 +288,32 @@ mod tests {
         let found = stairs(&flight(&[0.2, 0.2, 0.2, 0.4, 0.2, 0.2], true));
         assert_eq!(found.flights, 1);
         assert!((found.even - 0.5).abs() < 0.02, "{found:?}");
+    }
+
+    #[test]
+    fn a_slope_up_to_something_level_is_a_ramp_and_a_roof_is_not() {
+        let slope = |landing: bool| {
+            let mut m = Mass::default();
+            let p = [
+                [0.0, 0.0, 0.0],
+                [4.0, 0.0, 1.2],
+                [4.0, 2.0, 1.2],
+                [0.0, 2.0, 0.0],
+            ];
+            quad(&mut m, p);
+            if landing {
+                let p = [
+                    [4.0, 0.0, 1.2],
+                    [7.0, 0.0, 1.2],
+                    [7.0, 2.0, 1.2],
+                    [4.0, 2.0, 1.2],
+                ];
+                quad(&mut m, p);
+            }
+            stairs(&m)
+        };
+        assert_eq!((slope(true).ramps, slope(true).flights), (1, 0));
+        assert_eq!(slope(false).ramps, 0);
     }
 
     #[test]
