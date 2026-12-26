@@ -118,7 +118,7 @@ impl Kind {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
-    /// The finder wrote it. It is not built into the pack.
+    /// The finder wrote it, and its name says only which it is.
     #[default]
     Proposed,
     /// A person kept and named it.
@@ -295,7 +295,7 @@ fn word_problem(word: &str) -> Option<String> {
 }
 
 impl Recipe {
-    fn problems(&self) -> Vec<String> {
+    pub(crate) fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
         let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
         if self.key.is_empty() || !self.key.chars().all(plain) {
@@ -320,7 +320,7 @@ impl Recipe {
         out
     }
 
-    fn write(&self, out: &mut String) {
+    pub(crate) fn write(&self, out: &mut String) {
         let _ = write!(
             out,
             "\n[[structure]]\nkey = {}\nname = {}\nlevel = {}\nbsp = {}\nstyle = \"{}\"\nkind = \"{}\"\nstate = \"{}\"\nground = {}\nfront = {}\n",

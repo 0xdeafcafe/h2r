@@ -74,7 +74,9 @@ building-kit = { path = "../../tools/building-kit" }
 level-read = { path = "../../tools/level-read" }
 # `h2 structures` (docs/apps/studio/structure-pack.md).
 structure-pack = { path = "../../tools/structure-pack" }
-# Its pictures: each material's own colour, from its texture.
+# Its pictures: each material's own colour, from its texture, and the
+# pictures its pack keeps (`structure_import::level::shader_picture`).
+structure-import = { path = "../../tools/structure-import" }
 assets.workspace = true
 # `h2 palettes` (docs/apps/studio/level-palettes.md), with the Forge items
 # browser's names.
@@ -100,6 +102,10 @@ agent-proto = { path = "../../extensions/agent-proto" }
 studio-proto = { path = "../studio-proto" }
 # `h2 rules editors install` downloads the extensions' release.
 ureq = { version = "2", default-features = false, features = ["tls"] }
+
+[dev-dependencies]
+# The pack is written to a temporary directory.
+tempfile.workspace = true
 
 [lints]
 workspace = true

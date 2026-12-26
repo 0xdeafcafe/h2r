@@ -99,6 +99,7 @@ pub(crate) fn names_registry() -> &'static Registry {
             "test",
             "\
 group itmc 0xc
+  0x0 unknown 0x8
   0x8 string label
 group weap 0x10
   0x0 string label

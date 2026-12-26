@@ -4,11 +4,13 @@
 //! event again from what it read and holds that to the source token by
 //! token, so a change it did not understand is a finding and never a loss.
 
+use std::collections::BTreeMap;
+
 use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, WAIT, WHO, Words, otherwise};
-use super::write::{Line, action, braces, render};
+use super::write::{Base, Line, action, braces, render};
 use super::{
     Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, Part, Placing, Problem, Repeat,
-    Ticks, Trigger, Who,
+    Thing, Ticks, Trigger, Who,
 };
 use crate::ide::scan::{K, scan, words};
 use crate::lang::lex::{self, Tok};
@@ -29,6 +31,9 @@ pub struct Script {
     /// The script without its events block, which [`super::write`] takes.
     pub base: String,
     pub list: EventList,
+    /// What each name of the list was when the block was written, for
+    /// [`super::Known`].
+    pub things: BTreeMap<String, Thing>,
 }
 
 /// The lines of the block, without its first and last.
@@ -85,7 +90,7 @@ fn at_line(event: Option<(usize, &str)>, part: Part, problem: Problem) -> Findin
 pub fn read(source: &str) -> Result<Script, Vec<Finding>> {
     let (base, block) = split(source);
     let Some(block) = block else {
-        return Ok(Script { base, list: EventList::default() });
+        return Ok(Script { base, list: EventList::default(), things: BTreeMap::new() });
     };
     if !block.ended {
         return Err(vec![at_line(None, Part::Event, Problem::NoEnd)]);
@@ -157,7 +162,25 @@ pub fn read(source: &str) -> Result<Script, Vec<Finding>> {
         }
         findings.extend(dropped(&base, &list, &names, &declared));
     }
-    if findings.is_empty() { Ok(Script { base, list }) } else { Err(findings) }
+    if !findings.is_empty() {
+        return Err(findings);
+    }
+    let things = things(&base, names.things);
+    Ok(Script { base, list, things })
+}
+
+/// Each name with the label the source has for it. One whose label the
+/// script round the block declares has only its word in the block.
+fn things(base: &str, named: Vec<Named>) -> BTreeMap<String, Thing> {
+    let own = Base::of(base).labels;
+    let of_word = |word: &str| own.iter().find(|(_, w, _)| w == word).map(|(text, ..)| text.clone());
+    named
+        .into_iter()
+        .map(|t| {
+            let label = if t.label.is_empty() { of_word(&t.word).unwrap_or_default() } else { t.label };
+            (t.name, Thing { kind: t.kind, label })
+        })
+        .collect()
 }
 
 /// Whether `line` declares the word an event remembers having happened by.
@@ -315,16 +338,20 @@ fn declaration(text: &str, names: &mut Names) -> Result<Option<String>, bool> {
         return Ok(Some(set));
     }
     let Some(kind) = Kind::of_word(&kind) else { return Err(false) };
+    let mut label = String::new();
     let kind = match (kind, &code[..]) {
         // The slot is a `u8` in the list; the writer holds it to 15.
         (Kind::Squad(_), ["const", w, "=", slot]) if *w == word => Kind::Squad(slot.parse().map_err(|_| true)?),
         (Kind::Squad(_), _) => return Err(true),
         // A label of the script's own.
         (kind, []) => kind,
-        (kind, ["label", w, ":", ..]) if *w == word => kind,
+        (kind, ["label", w, ":", .., text]) if *w == word => {
+            label = text.trim_matches('"').to_owned();
+            kind
+        }
         _ => return Err(true),
     };
-    names.things.push(Named { name, word: word.clone(), kind });
+    names.things.push(Named { name, word: word.clone(), kind, label });
     Ok(Some(word))
 }
 

@@ -192,7 +192,7 @@ fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
     let mut library = app.frame.library.clone();
     if let Some(value) = fields.get("scope") {
         library.scope = value.as_str().and_then(frame::LibraryScope::parse)
-            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario, all or changed"))?;
+            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario, all, changed or favourites"))?;
         if library.scope == frame::LibraryScope::Scenario && !app.session.is_open() {
             return Err(err(code::REFUSED, "library.scope: open a scenario first"));
         }

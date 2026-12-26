@@ -1,13 +1,13 @@
-# The macOS menu bar
+# The menus
 
 Status: Built (written without a macOS build or run; check it in the window).
 Code: `crates/apps/studio/src/ui/native_menu.rs` (the menus as data, the Studio side), `src/ui/native_menu/appkit.rs` (the NSMenu), `src/ui/menu_commands.rs`, `src/app/commands/catalogue.rs`, `src/app/commands/menu_bar.rs`. Tests: `src/ui/native_menu.rs`.
 Switch: none.
 
-On macOS Studio's menus are the system menu bar's. Elsewhere, and in the
-headless screenshots, they are drawn in the window (`Studio::menu_bar`).
-The app menu is named for ick (the binary is `h2studio`, launched with
-`h2 studio`), from `brand::PRODUCT`.
+The window draws its menus in a row under its title on every host
+(`Studio::menu_row`, `kit::menu::bar`). On macOS the system's menu bar has
+them too. Its app menu is named for ick (the binary is `h2studio`, launched
+with `h2 studio`), from `brand::PRODUCT`.
 
 ## One command list
 
@@ -15,7 +15,7 @@ The app menu is named for ick (the binary is `h2studio`, launched with
 (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)): each menu's
 groups in order, a separator between them, and a submenu for the groups
 `catalogue::SUBMENUS` names (File New, Open, Import, Export; View Gizmo,
-Snapping, Layout). Each item is an `Entry`:
+Snapping, Layout; Game Game types, Start the game, Inspect). Each item is an `Entry`:
 
 | Entry | Is | Runs |
 |---|---|---|
@@ -23,25 +23,14 @@ Snapping, Layout). Each item is an `Entry`:
 | `Panel(Panel)` | a row of View → Panels: a side or drawer panel (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
 | `RulesFind`, `RulesSelectAll` | Edit's Find and Select All while the Rules editor has the keys | its Monaco model |
 
-Agent-only rows (Codex, Account) are not in the menu bar. An off item's
+The Codex rows are for agents and are in no menu. An off item's
 tooltip in the window's menus says why; on macOS the reason is in the
 command bar and `shell.menus`.
 
-| Menu | Holds |
-|---|---|
-| ick | About ick, Hide ick, Hide Others, Show All, Quit ick |
-| File | New ▸, Open ▸, Sources (Games, Imports...), Save, Close scenario, Import ▸, Export ▸ |
-| Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
-| View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |
-| Go | Command bar, Quick open, Home, World, Back, Forward, Next and Previous tab |
-| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits, Inspect (Session, Rendering, Objects, VR) |
-| Tools | Component kit (a page of the strip, [frame.md](frame.md#tool-pages)) |
-| Window | Minimize, Zoom, Bring All to Front |
-| Help | Keyboard shortcuts (a page of the strip, [frame.md](frame.md#tool-pages)) |
-
-Maps, Modes and Assets are the global bar's ribbons, not menu bar menus.
-Without the system menu bar (`native_menu` off) `window_menu_bar` draws the
-same rows, keys and states in the window.
+What each menu holds is in [frame.md](frame.md#menus). The window's row
+(`window_rows`) leaves out the system's own items and what the signed-in
+account is not shown, and has no app menu: About ends Help and Quit ends
+File. `shell.capture {menu}` draws one open, by its title.
 
 ## About
 
@@ -148,8 +137,7 @@ The scanlines fade out where a line would be under 3 px.
 ## Frame protocol
 
 At startup `Studio::install_native_menu` builds the NSMenu (`appkit::install`)
-and sets `native_menu`; `menu_bar` then draws nothing. Each item's tag is
-its index in `native_menu::flat`.
+and sets `native_menu`. Each item's tag is its index in `native_menu::flat`.
 
 Every frame `native_menu_frame` works out
 each item's `State`: enabled, checked and its title. The title is the
@@ -159,7 +147,7 @@ run.
 
 `appkit::sync` sets only what changed since the last frame, so AppKit
 sees a `setTitle:` only when an owner changes. The frame then runs the picks queued since
-(`appkit::take_picks`). The window-drawn bar shows the same titles.
+(`appkit::take_picks`). The window's row shows the same titles.
 
 The AppKit target records the tag and its destination when the user picks
 the item. `about_to_wait` wakes the redraw so the next frame can deliver

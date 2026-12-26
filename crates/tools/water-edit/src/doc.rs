@@ -31,6 +31,26 @@ pub struct Waters {
     pub looks: Vec<Look>,
 }
 
+/// What it is like under water.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Under {
+    /// How far one sees, in world units.
+    pub fog: f32,
+    /// The colour it fades to, in linear light, 0 to 1.
+    pub colour: [f32; 3],
+    /// A sound of the game's, by name, for as long as the eye is under.
+    pub sound: Option<String>,
+    /// Whether a player who stays under drowns.
+    pub drown: bool,
+}
+
+impl Default for Under {
+    fn default() -> Under {
+        Under { fog: 6.0, colour: [0.01, 0.03, 0.045], sound: None, drown: false }
+    }
+}
+
 /// The water everything below the ground's water level is under.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -45,11 +65,12 @@ pub struct Level {
     pub past: f32,
     /// How deep it is out there.
     pub deep: f32,
+    pub under: Under,
 }
 
 impl Default for Level {
     fn default() -> Level {
-        Level { look: "sea".into(), floats: true, flow: [0.0; 2], past: 0.0, deep: 8.0 }
+        Level { look: "sea".into(), floats: true, flow: [0.0; 2], past: 0.0, deep: 8.0, under: Under::default() }
     }
 }
 
@@ -80,6 +101,8 @@ pub struct Body {
     /// it, as in a building.
     #[serde(default = "deep")]
     pub deep: f32,
+    #[serde(default)]
+    pub under: Under,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -241,6 +264,7 @@ impl Waters {
         flows("water level", self.level.flow)?;
         within("water level's reach past the map", self.level.past, 0.0, 65_536.0)?;
         within("water level's depth past the map", self.level.deep, 0.0, MAX_Z)?;
+        self.level.under.check("water level")?;
         for (i, body) in self.bodies.iter().enumerate() {
             let id = &body.id;
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -259,6 +283,7 @@ impl Waters {
             known(id, &body.look)?;
             flows(id, body.flow)?;
             within(&format!("{id}'s depth"), body.deep, 0.0, MAX_Z)?;
+            body.under.check(id)?;
             body.shape.check(id)?;
         }
         Ok(())
@@ -267,6 +292,16 @@ impl Waters {
 
 fn flows(who: &str, flow: [f32; 2]) -> Result<()> {
     flow.into_iter().try_for_each(|v| within(&format!("{who}'s flow"), v, -100.0, 100.0).map(drop))
+}
+
+impl Under {
+    fn check(&self, who: &str) -> Result<()> {
+        within(&format!("{who}'s fog under water"), self.fog, 0.01, 1_000.0)?;
+        for v in self.colour {
+            within(&format!("{who}'s colour under water"), v, 0.0, 1.0)?;
+        }
+        Ok(())
+    }
 }
 
 impl Shape {

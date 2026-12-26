@@ -1,0 +1,233 @@
+//! Shaders as documents (docs/tools/shader-edit/shader-documents.md): a
+//! retail `shad` of the shown map, edited through `app::tag_record` so a
+//! batch is one undo step of the tag, and the graphs of our own that are
+//! open, which are files with an undo of their own.
+
+use std::path::{Path, PathBuf};
+
+use map::TagId;
+use shader_edit::graph::{Applied, Document, Graph, Op, Template as GraphTemplate};
+use shader_edit::instance::{Edit, SHAD, SPAS, STEM, ShaderTag, Template};
+use tags::repo::{LooseTag, TagKey};
+
+use super::effect_edit::batch_label;
+use super::{App, tag_api};
+
+/// The ending of a saved graph.
+pub(crate) const GRAPH_FILE: &str = "h2shader";
+
+/// A retail shader, and why its template is not with it when it is not.
+pub(crate) struct OpenShader {
+    pub shader: ShaderTag,
+    pub no_template: Option<String>,
+}
+
+/// A graph of our own that is open.
+pub(crate) struct OpenGraph {
+    pub id: u64,
+    pub path: Option<PathBuf>,
+    pub doc: Document,
+    /// As it was last saved or opened.
+    saved: Option<Graph>,
+}
+
+impl OpenGraph {
+    pub(crate) fn is_changed(&self) -> bool {
+        self.saved.as_ref() != Some(self.doc.graph())
+    }
+}
+
+/// The graphs that are open, by number. A number is not used again.
+#[derive(Default)]
+pub(crate) struct ShaderGraphs {
+    open: Vec<OpenGraph>,
+    next: u64,
+}
+
+impl ShaderGraphs {
+    pub(crate) fn all(&self) -> &[OpenGraph] {
+        &self.open
+    }
+
+    pub(crate) fn get(&self, id: u64) -> Result<&OpenGraph, String> {
+        let found = self.open.iter().find(|g| g.id == id);
+        found.ok_or_else(|| self.missing(id))
+    }
+
+    fn get_mut(&mut self, id: u64) -> Result<&mut OpenGraph, String> {
+        match self.open.iter().position(|g| g.id == id) {
+            Some(i) => Ok(&mut self.open[i]),
+            None => Err(self.missing(id)),
+        }
+    }
+
+    fn missing(&self, id: u64) -> String {
+        format!("no shader graph {id} is open (shader.graph.list has those that are)")
+    }
+
+    fn take(&mut self, doc: Document, path: Option<PathBuf>) -> u64 {
+        self.next += 1;
+        let saved = path.is_some().then(|| doc.graph().clone());
+        self.open.push(OpenGraph {
+            id: self.next,
+            path,
+            doc,
+            saved,
+        });
+        self.next
+    }
+
+    /// A new graph: a template, or a surface alone.
+    pub(crate) fn start(
+        &mut self,
+        template: Option<GraphTemplate>,
+        name: Option<&str>,
+    ) -> Result<u64, String> {
+        let mut graph = template.map_or_else(|| Graph::new("New shader"), GraphTemplate::graph);
+        if let Some(name) = name {
+            name.trim().clone_into(&mut graph.name);
+        }
+        let doc = Document::open(graph).map_err(|e| e.to_string())?;
+        Ok(self.take(doc, None))
+    }
+
+    /// Opens a saved graph; one that is open already is the same number.
+    pub(crate) fn load(&mut self, path: &Path) -> Result<u64, String> {
+        if let Some(g) = self.open.iter().find(|g| g.path.as_deref() == Some(path)) {
+            return Ok(g.id);
+        }
+        let graph = read(path)?;
+        let doc = Document::open(graph).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(self.take(doc, Some(path.to_owned())))
+    }
+
+    /// Makes changes, one undo step, all or none; `run` names a drag.
+    pub(crate) fn edit(
+        &mut self,
+        id: u64,
+        ops: &[Op],
+        run: Option<u64>,
+    ) -> Result<Applied, String> {
+        if ops.is_empty() {
+            return Err("no edit was given".into());
+        }
+        let g = self.get_mut(id)?;
+        g.doc
+            .apply_all(ops, run)
+            .map_err(|(i, e)| format!("edit {i}: {e}"))
+    }
+
+    /// Undoes a step, or does it again. False when there is none.
+    pub(crate) fn step(&mut self, id: u64, redo: bool) -> Result<bool, String> {
+        let doc = &mut self.get_mut(id)?.doc;
+        Ok(if redo { doc.redo() } else { doc.undo() })
+    }
+
+    /// Writes a graph to its file, or to `to`, which becomes its file.
+    pub(crate) fn save(&mut self, id: u64, to: Option<&Path>) -> Result<PathBuf, String> {
+        let g = self.get_mut(id)?;
+        let path = match (to, &g.path) {
+            (Some(to), _) => to.to_owned(),
+            (None, Some(path)) => path.clone(),
+            (None, None) => return Err("this shader has no file yet: say where to save it".into()),
+        };
+        if path.extension().is_none_or(|e| e != GRAPH_FILE) {
+            return Err(format!(
+                "a shader graph is saved as a .{GRAPH_FILE} file, not {}",
+                path.display()
+            ));
+        }
+        let mut text = serde_json::to_string_pretty(g.doc.graph()).map_err(|e| e.to_string())?;
+        text.push('\n');
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        g.saved = Some(g.doc.graph().clone());
+        g.path = Some(path.clone());
+        Ok(path)
+    }
+
+    /// Closes a graph. One with changes nobody saved needs `discard`.
+    pub(crate) fn close(&mut self, id: u64, discard: bool) -> Result<(), String> {
+        if self.get(id)?.is_changed() && !discard {
+            return Err(
+                "this shader has changes that are not saved: save it, or close it with discard"
+                    .into(),
+            );
+        }
+        self.open.retain(|g| g.id != id);
+        Ok(())
+    }
+}
+
+fn read(path: &Path) -> Result<Graph, String> {
+    let named = |e: String| format!("{}: {e}", path.display());
+    let text = std::fs::read_to_string(path).map_err(|e| named(e.to_string()))?;
+    serde_json::from_str(&text).map_err(|e| named(format!("this is not a shader graph: {e}")))
+}
+
+impl App {
+    /// The tag a loose tag's reference names, whole, when this map has its
+    /// data.
+    fn loose_named(&self, key: &TagKey) -> Result<LooseTag, String> {
+        let name = format!("{}:{}", tags::defs::fourcc_text(key.group), key.path);
+        let id = tag_api::find_tag(self.shown_tags(), &name)
+            .ok_or_else(|| format!("this map has no {name}"))?;
+        self.loose_tag(id)
+    }
+
+    /// The template a shader names, with its passes.
+    fn shader_template(&self, shader: &ShaderTag) -> Result<Template, String> {
+        let path = shader
+            .template_path()
+            .ok_or("this shader names no template")?;
+        let stem = self.loose_named(&TagKey::new(STEM, path))?;
+        let pass = &mut |key: &TagKey| self.loose_named(&TagKey::new(SPAS, key.path.clone())).ok();
+        Template::read(&stem, pass).map_err(|e| e.to_string())
+    }
+
+    /// The shader `tag` with its unsaved edits, and its template when this
+    /// map has one that fits.
+    pub(crate) fn shader_doc(&self, tag: TagId) -> Result<OpenShader, String> {
+        let t = self.shown_tags().tag(tag).ok_or("no such tag")?;
+        if t.group != SHAD {
+            return Err(format!(
+                "{} is not a shader (shad)",
+                self.shown_tags().tag_label(tag.0)
+            ));
+        }
+        let loose = self.loose_tag(tag)?;
+        let alone = ShaderTag::open(loose.clone(), None).map_err(|e| e.to_string())?;
+        let with = self
+            .shader_template(&alone)
+            .and_then(|t| ShaderTag::open(loose, Some(t)).map_err(|e| e.to_string()));
+        Ok(match with {
+            Ok(shader) => OpenShader {
+                shader,
+                no_template: None,
+            },
+            Err(why) => OpenShader {
+                shader: alone,
+                no_template: Some(why),
+            },
+        })
+    }
+
+    /// Runs `edits` on the shader `tag` as one undo step, all or none.
+    /// `run` names a drag.
+    pub(crate) fn edit_shader(
+        &mut self,
+        tag: TagId,
+        edits: &[Edit],
+        run: Option<u64>,
+    ) -> Result<(), String> {
+        let labels: Vec<String> = edits.iter().map(Edit::label).collect();
+        let label = batch_label(&labels, "shader edits")?;
+        let template = self.shader_doc(tag)?.shader.template().cloned();
+        self.edit_loose(tag, label, run, |loose| {
+            let mut shader = ShaderTag::open(loose, template).map_err(|e| e.to_string())?;
+            for (i, edit) in edits.iter().enumerate() {
+                shader.apply(edit).map_err(|e| format!("edit {i}: {e}"))?;
+            }
+            Ok((shader.write().map_err(|e| e.to_string())?, ()))
+        })
+    }
+}

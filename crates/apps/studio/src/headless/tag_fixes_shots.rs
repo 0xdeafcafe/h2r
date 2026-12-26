@@ -137,7 +137,7 @@ fn the_tag_page_fixes_at_two_windows() {
         let dir = temp(&format!("weapon-{}", size[0]));
         let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, source(), registry());
         tag_data(&mut h, &mut app).unwrap();
-        expect(&h, "##bench-status", "the page", size, &mut missing);
+        expect(&h, "win:###status-tag", "the page", size, &mut missing);
         shot(&mut h, &mut app, "name-text", size, &mut missing);
         shot(&mut h, &mut app, "weapon-types", size, &mut missing);
 
@@ -152,7 +152,7 @@ fn the_tag_page_fixes_at_two_windows() {
         step(&mut h, &mut app, Step::Click("Name###name-name".into(), Button::Left), "select Name", &mut missing);
         shot(&mut h, &mut app, "status-data", size, &mut missing);
         selected(&app, "status on Tag data", false, size, &mut missing);
-        step(&mut h, &mut app, Step::Click("##tag-tab-bytes".into(), Button::Left), "the Bytes tab", &mut missing);
+        step(&mut h, &mut app, Step::Click("###tag-lens-2".into(), Button::Left), "the Bytes tab", &mut missing);
         shot(&mut h, &mut app, "status-bytes", size, &mut missing);
         selected(&app, "status on Bytes", true, size, &mut missing);
 

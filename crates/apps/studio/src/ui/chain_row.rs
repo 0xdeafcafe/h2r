@@ -1,114 +1,20 @@
-//! Breadcrumbs in the global bar (docs/apps/studio/frame.md, "The chain").
-//! Following a link restores its bench, and hovering it offers a peek.
-//! The bar's level menu also returns to the scenario or Content.
+//! The level picker the toolbar's Open tool opens, and the peek card over a
+//! place the editor has been (docs/apps/studio/frame.md, "The chain").
 
 use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 
 use crate::app::App;
-use crate::app::crumbs::{self, Crumb};
 use crate::app::frame;
 use crate::app::level_catalog::{Entry, OpenWith, What};
-use super::controls::{self, MenuItem};
+use super::controls;
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
-use crate::theme::{self, icon};
-
-/// The chain links shown beside the global controls.
-pub(super) fn links(app: &App) -> Vec<Crumb> {
-    crumbs::shown(&app.frame.chain.links, app.frame.chain.cursor, app.loaded_map(), 3)
-}
-
-/// Draw the links up to `edge` (the window's x).
-pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
-    app.frame.hovered = None;
-    if crumbs.is_empty() {
-        return;
-    }
-    controls::strip_rule(ui);
-    let index = app.index().ok();
-    let ix = index.as_deref();
-    let here = app.loaded_map().map(str::to_owned);
-    let links: Vec<_> = app.frame.chain.links.clone();
-    let cursor = app.frame.chain.cursor;
-    let package = app.edit_target();
-    let style = ui.clone_style();
-    let pad = style.frame_padding()[0] * 2.0;
-    let spacing = style.item_spacing()[0];
-    let separator = 13.0;
-    // A link that follows keeps at least a short stub of room.
-    let stub = ui.calc_text_size(controls::ELLIPSIS)[0] + pad + separator;
-    let last = crumbs.len().saturating_sub(1);
-    for (n, crumb) in crumbs.iter().enumerate() {
-        if n > 0 {
-            controls::crumb_separator(ui);
-        }
-        match crumb {
-            Crumb::Hidden(hidden) => {
-                let picked = controls::rich_menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links", || {
-                    hidden
-                        .iter()
-                        .map(|&i| {
-                            let name = crumbs::own_name(&links[i], here.as_deref())
-                                .map_or_else(|| frame::display_name(&links[i].address, here.as_deref()), str::to_owned);
-                            let word = crumbs::kind_word(&links[i].address);
-                            let (glyph, _) = theme::type_glyph::address(&links[i].address);
-                            MenuItem::new(i, format!("chain-hidden-{i}"), glyph, name, format!("{word} \u{b7} earlier in the chain")).row()
-                        })
-                        .collect()
-                });
-                if let Some(i) = picked {
-                    app.frame.chain.restore(Some(i));
-                }
-            }
-            Crumb::Link { index: i, kind_word } => {
-                let (i, link) = (*i, &links[*i]);
-                let full = crumbs::own_name(link, here.as_deref())
-                    .map_or_else(|| frame::display_name(&link.address, here.as_deref()), str::to_owned);
-                let word = crumbs::kind_word(&link.address);
-                // Keep the type glyph inside the same hit target as the name.
-                let glyph = theme::type_glyph::address(&link.address);
-                let behind = (last - n) as f32;
-                let room = edge - ui.cursor_pos()[0] - behind * stub - pad - ui.calc_text_size(glyph.0)[0] - spacing;
-                let suffix = if *kind_word { format!(" {word}") } else { String::new() };
-                let name = controls::fit_text(ui, &full, (room - ui.calc_text_size(&suffix)[0]).max(0.0));
-                if controls::type_crumb(ui, glyph, &name, &format!("chain-link-{i}"), cursor == Some(i)) {
-                    app.frame.chain.restore(Some(i));
-                }
-                let pinned = app.frame.chain.close_off(i);
-                if ui.is_item_hovered() {
-                    app.frame.hovered = Some(link.address.clone());
-                    let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
-                    let peek = frame::peek_text(&p);
-                    let peek = if name == full { peek } else { format!("{full} \u{b7} {peek}") };
-                    let hint = pinned.unwrap_or("Middle-click or right-click to close");
-                    ui.set_item_tooltip(controls::tooltip(&format!("{peek} · {hint}")));
-                }
-                // Closing a link drops it and the links hopped to from it.
-                if pinned.is_none() {
-                    let mut close = ui.is_item_clicked_with_button(MouseButton::Middle);
-                    if let Some(_popup) = controls::context_menu(ui, &format!("chain-{i}"))
-                        && theme::MenuEntry::new("Close").icon(icon::CLOSE).show(ui)
-                    {
-                        close = true;
-                    }
-                    if close {
-                        let _ = app.frame.chain.close(i);
-                    }
-                }
-                if *kind_word {
-                    ui.same_line_with_spacing(0.0, 4.0);
-                    ui.align_text_to_frame_padding();
-                    controls::readout(ui, word, Some(theme::FAINT));
-                }
-            }
-        }
-    }
-}
+use crate::theme;
 
 /// The picker's width, points: four cards and a scrollbar.
 const PICKER_WIDTH: f32 = 4.0 * theme::MAP_CARD_W + 3.0 * theme::MAP_CARD_GAP + 2.0 * theme::POPUP_PADDING[0] + 16.0;
 
-/// The popup the Maps ribbon's Scenarios row opens (`ui::bar`).
+/// The list the toolbar's Open tool opens (`shell::toolbar`).
 pub(super) const MAPS_POPUP: &str = "##bar-maps-list";
 
 /// The Maps picker's own state: the search and the tab shown (a
@@ -124,11 +30,11 @@ pub struct LevelPicker {
     tab: Option<String>,
 }
 
-/// The Maps picker, opened by the Maps ribbon's Scenarios row: a search, the groups as segments,
+/// The Maps picker, opened by the toolbar's Open tool: a search, the groups as segments,
 /// then a grid of level cards, each with its picture (or its kind's glyph),
 /// its name, and its file and kind. The list grows to its rows and then
 /// scrolls. Arrows move between cards; Enter in the search opens the first
-/// match. It opens at `at`, under the Maps ribbon's button.
+/// match. It opens at `at`, under the tool.
 pub(super) fn maps_popup(
     ui: &Ui,
     app: &mut App,
@@ -584,7 +490,7 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
         };
         (controls::Host::point(at), anchor, [16.0, 16.0])
     } else {
-        (main, controls::Anchor::TopLeft, [10.0, theme::BAR + 6.0])
+        (main, controls::Anchor::TopLeft, [10.0, super::shell::chrome::HEIGHT + 6.0])
     };
     controls::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {

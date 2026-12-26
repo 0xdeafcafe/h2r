@@ -155,7 +155,7 @@ impl Studio {
         right -= FOLD + GAP;
         let st = &mut self.tags;
         let form = tab == "data" || (tab != "bytes" && tab != "live" && tab != "changes" && kind.is_some_and(|k| k.rich.is_some()));
-        let drawer = (form && width < sheet::WIDE && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key)));
+        let drawer = (form && width < sheet::layout::MEDIUM_FROM && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key)));
         if let Some(labels) = &drawer {
             // The words where they stand clear of the tabs, else the icons.
             let tabs_end = x - TAB_GAP * 0.5 + GAP;

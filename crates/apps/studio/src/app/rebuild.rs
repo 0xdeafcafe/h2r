@@ -40,6 +40,38 @@ const TAIL: usize = 40;
 /// command line.
 const MAX_MESSAGE: usize = 2000;
 
+/// Which of the two processes that draw the level is built and restarted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Part {
+    /// `h2`: the game, with the simulation.
+    #[default]
+    Game,
+    /// `level-view`: the renderer alone (docs/apps/studio/level-view.md).
+    Renderer,
+}
+
+impl Part {
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Game, Self::Renderer].into_iter().find(|part| part.name() == name)
+    }
+
+    /// `game.rebuild`'s `target`, and the word for it in a sentence.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Game => "game",
+            Self::Renderer => "renderer",
+        }
+    }
+
+    /// Cargo's package and binary.
+    fn package(self) -> [&'static str; 2] {
+        match self {
+            Self::Game => ["cli", "h2"],
+            Self::Renderer => [level_view::BIN, level_view::BIN],
+        }
+    }
+}
+
 /// Where the loop is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Phase {
@@ -88,14 +120,14 @@ impl End {
     }
 }
 
-/// The game that runs once a rebuild has ended.
+/// Which build of the part runs once a rebuild has ended.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Running {
-    /// The game that ran before the build, or its binary started again.
+    /// The one that ran before the build, or its binary started again.
     #[default]
     Old,
     New,
-    /// None: none ran to restart, or neither binary's game came up.
+    /// None: none ran to restart, or neither binary came up.
     None,
 }
 
@@ -131,16 +163,18 @@ impl Moment {
 /// What a rebuild gave (`game.rebuild.status`' `result`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
+    pub part: Part,
     pub end: End,
     /// One sentence: why it failed or was cancelled, or what of the
     /// restart was left out.
     pub why: Option<String>,
     pub check: bool,
-    pub game: Running,
+    pub running: Running,
     pub build_s: f64,
-    /// From the old game's stop to the new one in its level.
+    /// From the old game's stop to the new one in its level; from the old
+    /// renderer's to the new one answering.
     pub boot_s: Option<f64>,
-    /// From the old game's stop to the new one's first picture.
+    /// From the old one's stop to the new one's first picture.
     pub first_picture_s: Option<f64>,
     /// The crates cargo compiled, in the order it began them.
     pub crates: Vec<String>,
@@ -158,7 +192,7 @@ impl Outcome {
             "stage": self.end.stage(),
             "why": self.why,
             "check": self.check,
-            "game": self.game.name(),
+            "running": self.running.name(),
             "build_s": secs(self.build_s),
             "boot_s": self.boot_s.map(secs),
             "first_picture_s": self.first_picture_s.map(secs),
@@ -180,8 +214,8 @@ impl Outcome {
             End::Done if self.check => format!("Rebuild: the check passed in {:.1} s, {crates}", self.build_s),
             End::Done => format!("Rebuild: built in {:.1} s, {crates}", self.build_s),
             End::BuildFailed if self.check => "Rebuild: the check failed".to_owned(),
-            End::BuildFailed => "Rebuild: the build failed; the game runs on as it was".to_owned(),
-            End::StartFailed => "Rebuild: built, but its game did not start".to_owned(),
+            End::BuildFailed => format!("Rebuild: the build failed; the {} runs on as it was", self.part.name()),
+            End::StartFailed => format!("Rebuild: built, but its {} did not start", self.part.name()),
             End::Cancelled => "Rebuild: cancelled".to_owned(),
         };
         if let Some(s) = self.first_picture_s {
@@ -249,6 +283,7 @@ impl BuildError {
 /// What is built, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
+    pub part: Part,
     /// The checkout cargo runs in.
     pub root: PathBuf,
     /// The target directory the binary lands under.
@@ -256,7 +291,7 @@ pub struct Plan {
     /// Cargo's name for the profile (`dev`, `release`, `play`).
     pub profile: String,
     /// The binary the build writes.
-    pub h2: PathBuf,
+    pub binary: PathBuf,
     pub check: bool,
     /// Nothing was built in this profile here before: cargo compiles every
     /// crate, not just the edited one and those above it.
@@ -306,15 +341,15 @@ fn profile_name(name: &str) -> Result<String, String> {
 }
 
 impl Plan {
-    /// Build the `h2` a game was started from: in its target directory, in
+    /// Build the binary a process was started from: in its target directory, in
     /// the checkout it is under. One that cargo did not put where it is
     /// (`cargo install`, the lab's copy) is built in this checkout's
-    /// `target`. The profile is [`LOOP_PROFILE`] unless one is named, the
-    /// game is a `dev` build or the checkout has none: then the game's own.
-    pub fn of(h2: &Path, profile: Option<&str>, check: bool) -> Result<Plan, String> {
-        let dir = profile_dir(h2);
-        let real = std::fs::canonicalize(h2).ok();
-        let root = [Some(h2), real.as_deref()]
+    /// `target`. The profile is [`LOOP_PROFILE`] unless one is named, it is
+    /// a `dev` build or the checkout has none: then the binary's own.
+    pub fn of(part: Part, from: &Path, profile: Option<&str>, check: bool) -> Result<Plan, String> {
+        let dir = profile_dir(from);
+        let real = std::fs::canonicalize(from).ok();
+        let root = [Some(from), real.as_deref()]
             .into_iter()
             .flatten()
             .flat_map(Path::ancestors)
@@ -327,20 +362,23 @@ impl Plan {
         let profile = profile_name(profile.unwrap_or(usual))?;
         let folder = if profile == "dev" { "debug" } else { profile.as_str() };
         let first = !target.join(folder).join(".fingerprint").is_dir();
-        let h2 = target.join(folder).join(format!("h2{}", std::env::consts::EXE_SUFFIX));
-        Ok(Plan { root, target, profile, h2, check, first })
+        let [_, name] = part.package();
+        let binary = target.join(folder).join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        Ok(Plan { part, root, target, profile, binary, check, first })
     }
 
     fn args(&self) -> Vec<String> {
         let verb = if self.check { "check" } else { "build" };
-        [verb, "-p", "cli", "--bin", "h2", "--profile", &self.profile, "--message-format=json"]
+        let [package, binary] = self.part.package();
+        [verb, "-p", package, "--bin", binary, "--profile", &self.profile, "--message-format=json"]
             .map(str::to_owned)
             .into()
     }
 
     /// Where the binary from before the build is kept.
     fn kept(&self) -> PathBuf {
-        self.h2.with_file_name(format!("h2-before{}", std::env::consts::EXE_SUFFIX))
+        let [_, name] = self.part.package();
+        self.binary.with_file_name(format!("{name}-before{}", std::env::consts::EXE_SUFFIX))
     }
 
     /// The command: `scripts/agent-build cargo ...` where the checkout has
@@ -551,6 +589,34 @@ struct Reading {
     running: Option<Stamp>,
 }
 
+/// One part's binaries: what its last process ran and what its next one runs.
+#[derive(Debug, Default)]
+struct Binaries {
+    /// What the last process was started from, and whether its build can be
+    /// found.
+    launched: Option<PathBuf>,
+    offered: bool,
+    /// The next start's binary in place of the one found: another profile's,
+    /// or the old one after a build that did not start.
+    run_instead: Option<PathBuf>,
+    /// The binary that starts again when the new one does not: a copy from
+    /// before the build, or another profile's, which the build leaves alone.
+    old: Option<PathBuf>,
+    /// The copy is what runs: the next build must not write the broken
+    /// binary over it.
+    on_kept: bool,
+}
+
+impl Binaries {
+    fn launched_from(&mut self, binary: &Path) {
+        let kept = self.on_kept && self.run_instead.as_deref() == Some(binary);
+        if !kept && self.launched.as_deref() != Some(binary) {
+            self.launched = Some(binary.to_owned());
+            self.offered = profile_dir(binary).is_some();
+        }
+    }
+}
+
 /// The engine edit loop, on [`super::App::rebuild`].
 #[derive(Default)]
 pub struct Rebuild {
@@ -566,19 +632,8 @@ pub struct Rebuild {
     build_s: f64,
     output: Output,
     last: Option<Outcome>,
-    /// The `h2` the last game was started from, and whether its build can
-    /// be found: the bar's button shows then.
-    launched: Option<PathBuf>,
-    offered: bool,
-    /// The next start's `h2` in place of the one found: another profile's,
-    /// or the old one after a build whose game did not start.
-    run_instead: Option<PathBuf>,
-    /// The binary that starts again when the new one does not: a copy from
-    /// before the build, or another profile's, which the build leaves alone.
-    old: Option<PathBuf>,
-    /// The copy is what runs: the next build must not write the broken
-    /// binary over it.
-    on_kept: bool,
+    /// The game's and the renderer's, by [`Part`].
+    binaries: [Binaries; 2],
     /// The binary the running game was started from, as it was then.
     launched_as: Option<Stamp>,
     reading: Option<Reading>,
@@ -609,71 +664,102 @@ impl Rebuild {
         self.last.as_ref()
     }
 
-    /// Whether the game's build is found, so a button for it can do something.
+    /// What the rebuild under way or the last one builds.
+    pub fn part(&self) -> Part {
+        self.plan.as_ref().map_or(Part::Game, |plan| plan.part)
+    }
+
+    fn of(&self, part: Part) -> &Binaries {
+        &self.binaries[part as usize]
+    }
+
+    fn of_mut(&mut self, part: Part) -> &mut Binaries {
+        &mut self.binaries[part as usize]
+    }
+
+    /// Whether the game's build is found, so the bar's button for it can do
+    /// something.
     pub fn offered(&self) -> bool {
-        self.offered
+        self.of(Part::Game).offered
     }
 
-    /// The `h2` the next start runs in place of the one it finds.
-    pub(crate) fn run_instead(&self) -> Option<&Path> {
-        self.run_instead.as_deref()
+    /// The binary `part`'s next start runs in place of the one it finds.
+    pub(crate) fn run_instead(&self, part: Part) -> Option<&Path> {
+        self.of(part).run_instead.as_deref()
     }
 
-    /// A game was started from `h2`.
-    pub(crate) fn launched_from(&mut self, h2: &Path) {
-        let kept = self.on_kept && self.run_instead.as_deref() == Some(h2);
-        self.launched_as = stamp(h2);
-        if !kept && self.launched.as_deref() != Some(h2) {
-            self.launched = Some(h2.to_owned());
-            self.offered = profile_dir(h2).is_some();
+    /// A process of `part` was started from `binary`.
+    pub(crate) fn launched_from(&mut self, part: Part, binary: &Path) {
+        if part == Part::Game {
+            self.launched_as = stamp(binary);
         }
+        self.of_mut(part).launched_from(binary);
     }
 
     /// Another `h2` was named in the Game panel: the next start finds it.
     pub(crate) fn use_found(&mut self) {
-        self.run_instead = None;
-        self.on_kept = false;
+        let game = self.of_mut(Part::Game);
+        (game.run_instead, game.on_kept) = (None, false);
     }
 
-    /// Start a build: `game.rebuild` and the bar's **Rebuild game**. The
-    /// game runs on until it has worked.
-    pub fn start(&mut self, profile: Option<&str>, check: bool, from_window: bool) -> Result<(), String> {
+    /// The binary whose build is found and made again: what `part`'s last
+    /// process ran, else the one its next would. A renderer that was never
+    /// built belongs beside the game.
+    fn made_again(&self, part: Part) -> Result<PathBuf, String> {
+        if let Some(launched) = &self.of(part).launched {
+            return Ok(launched.clone());
+        }
+        let h2 = match &self.of(Part::Game).launched {
+            Some(h2) => Some(h2.clone()),
+            None => crate::play::launch::find_h2(None),
+        };
+        if part == Part::Game {
+            return h2.ok_or_else(|| crate::play::launch::NO_H2.to_owned());
+        }
+        let exe = std::env::current_exe().ok();
+        crate::play::level_view::find_beside(exe.as_deref(), h2.as_deref())
+            .or_else(|| Some(h2.or(exe)?.with_file_name(format!("{}{}", level_view::BIN, std::env::consts::EXE_SUFFIX))))
+            .ok_or_else(|| "no h2 and no program of ick's own to build the renderer beside".to_owned())
+    }
+
+    /// Start a build: `game.rebuild` and the bar's **Rebuild game**. What
+    /// runs is left alone until it has worked.
+    pub fn start(&mut self, part: Part, profile: Option<&str>, check: bool, from_window: bool) -> Result<(), String> {
         match self.phase {
             Phase::Idle => {}
             Phase::Building | Phase::Cancelling => {
                 return Err("a rebuild is already running: game.rebuild.cancel stops it".into());
             }
             Phase::Built | Phase::Restarting | Phase::GoingBack => {
-                return Err("the last rebuild's game is still starting".into());
+                return Err(format!("the last rebuild's {} is still starting", self.part().name()));
             }
         }
         if cfg!(test) && self.builder.is_none() {
             return Err("a test names its builder: none is started here".into());
         }
-        let h2 = match &self.launched {
-            Some(h2) => h2.clone(),
-            None => crate::play::launch::find_h2(None).ok_or(crate::play::launch::NO_H2)?,
-        };
-        let plan = Plan::of(&h2, profile, check)?;
+        let from = self.made_again(part)?;
+        let plan = Plan::of(part, &from, profile, check)?;
+        let on_kept = self.of(part).on_kept;
         // Read before cargo starts: it writes over the file.
-        let running = stamp(&h2).filter(|s| !self.on_kept && self.launched_as == Some(*s));
-        if check || self.on_kept {
+        let running = stamp(&from).filter(|s| !on_kept && self.launched_as == Some(*s));
+        if check || on_kept {
             // Nothing is written, or the copy from an earlier build runs.
-        } else if plan.h2.is_file() && same_file(&plan.h2, &h2) {
-            // Cargo writes over the binary the game runs. This copy is what
+        } else if plan.binary.is_file() && same_file(&plan.binary, &from) {
+            // Cargo writes over the binary that runs. This copy is what
             // starts again when the new one does not (a clone on APFS). It
             // is a new file: macOS stops a program whose signed file is
             // written over.
             let _ = std::fs::remove_file(plan.kept());
-            std::fs::copy(&plan.h2, plan.kept())
-                .map_err(|e| format!("keeping {} from before the build: {e}", plan.h2.display()))?;
-            self.old = Some(plan.kept());
+            std::fs::copy(&plan.binary, plan.kept())
+                .map_err(|e| format!("keeping {} from before the build: {e}", plan.binary.display()))?;
+            self.of_mut(part).old = Some(plan.kept());
         } else {
-            self.old = Some(h2);
+            self.of_mut(part).old = Some(from);
         }
         let job = ChildJob::spawn_command(plan.command(self.builder.as_deref()), "cargo")
             .map_err(|e| format!("Could not start the build. Check that cargo is installed. {e}"))?;
-        self.reading = (!check).then(|| {
+        // The renderer has no state to carry over.
+        self.reading = (!check && part == Part::Game).then(|| {
             let root = plan.root.clone();
             Reading { since: SystemTime::now(), thread: std::thread::spawn(move || StateCode::read(&root)), running }
         });
@@ -689,7 +775,7 @@ impl Rebuild {
         Ok(())
     }
 
-    /// Stop the build. The game was never touched.
+    /// Stop the build. What runs was never touched.
     pub fn cancel(&mut self) -> Result<(), String> {
         match (self.phase, &mut self.child) {
             (Phase::Building, Some(job)) => {
@@ -699,7 +785,11 @@ impl Rebuild {
             }
             (Phase::Cancelling, _) => Ok(()),
             (Phase::Built | Phase::Restarting | Phase::GoingBack, _) => {
-                Err("the build is done and its game is starting: game.stop ends it".into())
+                Err(match self.part() {
+                    Part::Game => "the build is done and its game is starting: game.stop ends it",
+                    Part::Renderer => "the build is done and its renderer is starting",
+                }
+                .into())
             }
             _ => Err("no rebuild is running".into()),
         }
@@ -753,7 +843,7 @@ impl Rebuild {
             _ => code.older_than(running.1).then_some(code.hash),
         });
         self.state_code_changed = !settled || before != Some(code.hash);
-        let built = self.plan.as_ref().and_then(|p| stamp(&p.h2));
+        let built = self.plan.as_ref().and_then(|p| stamp(&p.binary));
         self.built_from = built.filter(|_| settled).map(|binary| (binary, code.hash));
     }
 
@@ -762,12 +852,13 @@ impl Rebuild {
         self.state_code_changed
     }
 
-    fn outcome(&self, end: End, why: Option<String>, game: Running) -> Outcome {
+    fn outcome(&self, end: End, why: Option<String>, running: Running) -> Outcome {
         Outcome {
+            part: self.part(),
             end,
             why,
             check: self.plan.as_ref().is_some_and(|p| p.check),
-            game,
+            running,
             build_s: self.build_s,
             boot_s: None,
             first_picture_s: None,
@@ -778,8 +869,8 @@ impl Rebuild {
         }
     }
 
-    fn finish(&mut self, end: End, why: Option<String>, game: Running) {
-        let outcome = self.outcome(end, why, game);
+    fn finish(&mut self, end: End, why: Option<String>, running: Running) {
+        let outcome = self.outcome(end, why, running);
         self.finish_with(outcome);
     }
 
@@ -789,10 +880,10 @@ impl Rebuild {
         self.phase = Phase::Idle;
     }
 
-    /// The restart ended with `game` running: the answer, with what the
-    /// game link measured.
-    pub(crate) fn settle(&mut self, end: End, why: Option<String>, game: Running, with: impl FnOnce(&mut Outcome)) {
-        let mut outcome = self.outcome(end, why, game);
+    /// The restart ended with `running`: the answer, with what the restart
+    /// measured.
+    pub(crate) fn settle(&mut self, end: End, why: Option<String>, running: Running, with: impl FnOnce(&mut Outcome)) {
+        let mut outcome = self.outcome(end, why, running);
         with(&mut outcome);
         self.finish_with(outcome);
     }
@@ -801,18 +892,20 @@ impl Rebuild {
     /// It is named only when the usual search would not find it.
     pub(crate) fn begin_restart(&mut self) {
         self.phase = Phase::Restarting;
-        self.on_kept = false;
-        let Some(built) = self.plan.as_ref().map(|p| p.h2.clone()) else { return };
-        let found = self.run_instead.is_none() && self.launched.as_deref().is_some_and(|h2| same_file(h2, &built));
-        self.run_instead = (!found).then_some(built);
+        let Some((part, built)) = self.plan.as_ref().map(|p| (p.part, p.binary.clone())) else { return };
+        let of = self.of_mut(part);
+        of.on_kept = false;
+        let found = of.run_instead.is_none() && of.launched.as_deref().is_some_and(|binary| same_file(binary, &built));
+        of.run_instead = (!found).then_some(built);
     }
 
-    /// The new game did not start: the next start runs the old binary.
+    /// The new one did not start: the next start runs the old binary.
     /// False when there is none.
     pub(crate) fn go_back(&mut self) -> bool {
-        let Some(old) = self.old.clone().filter(|p| p.is_file()) else { return false };
-        self.on_kept = self.launched.as_ref() != Some(&old);
-        self.run_instead = Some(old);
+        let of = self.of_mut(self.part());
+        let Some(old) = of.old.clone().filter(|p| p.is_file()) else { return false };
+        of.on_kept = of.launched.as_ref() != Some(&old);
+        of.run_instead = Some(old);
         self.phase = Phase::GoingBack;
         true
     }
@@ -843,8 +936,8 @@ impl Rebuild {
         match self.phase {
             Phase::Idle => String::new(),
             Phase::Cancelling => "stopping".into(),
-            Phase::Built | Phase::Restarting => "starting the new game".into(),
-            Phase::GoingBack => "starting the game from before the build".into(),
+            Phase::Built | Phase::Restarting => format!("starting the new {}", self.part().name()),
+            Phase::GoingBack => format!("starting the {} from before the build", self.part().name()),
             Phase::Building if self.output.said.is_empty() => self.output.krate.clone(),
             Phase::Building => self.output.said.lines().next().unwrap_or_default().to_owned(),
         }
@@ -862,9 +955,10 @@ impl Rebuild {
         let (done, total) = self.count().unzip();
         json!({
             "id": self.id,
+            "target": self.part().name(),
             "state": state,
             "build": self.plan.as_ref().map(|p| json!({
-                "h2": p.h2, "profile": p.profile, "target": p.target, "root": p.root, "check": p.check, "first": p.first,
+                "binary": p.binary, "profile": p.profile, "target": p.target, "root": p.root, "check": p.check, "first": p.first,
             })),
             "progress": self.busy().then(|| json!({
                 "crate": self.output.krate, "step": self.step(), "done": done, "total": total,
@@ -911,8 +1005,8 @@ impl super::App {
     }
 
     /// [`Rebuild::start`], with the errors of the last build off the list.
-    pub fn start_rebuild(&mut self, profile: Option<&str>, check: bool, from_window: bool) -> Result<(), String> {
-        self.rebuild.start(profile, check, from_window)?;
+    pub fn start_rebuild(&mut self, part: Part, profile: Option<&str>, check: bool, from_window: bool) -> Result<(), String> {
+        self.rebuild.start(part, profile, check, from_window)?;
         self.problems.replace_rows(AREA, Vec::new());
         if let Some(plan) = self.rebuild.plan.as_ref().filter(|p| p.first) {
             let line = format!("The first build in the {} profile compiles every crate. Later ones are much shorter.", plan.profile);

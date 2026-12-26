@@ -30,8 +30,8 @@ impl PerfOverlay {
         let Some((_, s)) = &self.shown else { return };
         let mut open = true;
         let mut reset = false;
-        // Over the work area's top right corner, under the bar, growing left and down.
-        controls::anchored_window(ui, "Performance###perf-overlay", controls::Host::main(ui), controls::Anchor::TopRight, [12.0, crate::theme::BAR + 8.0], WindowFlags::NO_FOCUS_ON_APPEARING)
+        // Over the work area's top right corner, under the window's top rows, growing left and down.
+        controls::anchored_window(ui, "Performance###perf-overlay", controls::Host::main(ui), controls::Anchor::TopRight, [12.0, super::shell::chrome::HEIGHT + 8.0], WindowFlags::NO_FOCUS_ON_APPEARING)
             .size([360.0, 0.0], Condition::FirstUseEver)
             .opened(&mut open)
             .build(|| {

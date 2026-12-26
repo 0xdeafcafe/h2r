@@ -7,6 +7,7 @@ use scenario_edit::marker_view::{self, Placed, game_markers::Palette};
 use scenario_edit::{BlockKind, Session, geometry};
 
 use super::desk::Desk;
+#[cfg(feature = "native")]
 use crate::app::tag_doc::{TagDoc, TagEntry};
 
 type Row = (BlockKind, usize);
@@ -77,6 +78,7 @@ impl Sources {
 /// The annotations the outliner's filter names (`Desk::filter`, matched
 /// as the outliner matches a row): each with a member row the filter
 /// names. Empty with no filter or no map; a trigger volume has no row.
+#[cfg(feature = "native")]
 pub(super) fn filtered(desk: &Desk<'_>, index: &[Annotation]) -> BTreeSet<Target> {
     let query = desk.filter.trim();
     let Some(scenario) = desk.session.scenario().filter(|_| !query.is_empty()) else {
@@ -91,6 +93,12 @@ pub(super) fn filtered(desk: &Desk<'_>, index: &[Annotation]) -> BTreeSet<Target
         })
         .map(|a| a.target)
         .collect()
+}
+
+/// No outliner filters what this build draws.
+#[cfg(not(feature = "native"))]
+pub(super) fn filtered(_desk: &Desk<'_>, _index: &[Annotation]) -> BTreeSet<Target> {
+    BTreeSet::new()
 }
 
 /// Keep the current viewing angle and lens when framing a count. In an
@@ -217,17 +225,20 @@ const MULG_RUNTIME_CONSTANTS: u32 = 0x530;
 /// gives Forge's markers, over the shared stand-ins
 /// (`game_markers::look::TEAMS`) for a team the map has none for.
 /// `Palette::default()` with no map or no team colours.
+#[cfg(feature = "native")]
 pub(crate) fn map_palette(tags: &TagDoc) -> Palette {
     palette_of(&map_team_colours(tags).unwrap_or_default())
 }
 
 /// The tag the datum at `address` in `tag`'s payload names.
+#[cfg(feature = "native")]
 fn tag_at(tags: &TagDoc, tag: map::TagId, address: u32) -> Option<&TagEntry> {
     let datum = tags.read(tag, address, 4)?;
     tags.tag(map::TagId(u32::from_le_bytes(datum.try_into().ok()?)))
 }
 
 /// The multiplayer globals the map's globals name.
+#[cfg(feature = "native")]
 fn multiplayer_globals(tags: &TagDoc) -> Option<&TagEntry> {
     let matg = tags.tags().iter().find(|t| t.group == map::FourCC(*b"matg"))?;
     tag_at(tags, matg.id, matg.address.checked_add(MATG_MULTIPLAYER_GLOBALS_DATUM)?)
@@ -238,6 +249,7 @@ fn multiplayer_globals(tags: &TagDoc) -> Option<&TagEntry> {
 /// tag path: the multiplayer globals' `hill_shader`, which both of Halo 2's
 /// strips read (`game_markers::boundary::SHADER_FIELD`). `None` for a map
 /// that names none, such as a campaign level.
+#[cfg(feature = "native")]
 pub(crate) fn hill_shader(tags: &TagDoc) -> Option<&str> {
     let mulg = multiplayer_globals(tags)?;
     let first = |at: u32| tags.pair(mulg.id, at).filter(|&(count, _)| count > 0).map(|(_, at)| at);
@@ -251,6 +263,7 @@ pub(crate) fn hill_shader(tags: &TagDoc) -> Option<&str> {
 /// The bytes of the map's team colour block, or `None` where a link of
 /// the chain (globals, multiplayer globals, its universal element) is
 /// missing.
+#[cfg(feature = "native")]
 fn map_team_colours(tags: &TagDoc) -> Option<Vec<u8>> {
     let mulg = multiplayer_globals(tags)?;
     let (n, universal) = tags.pair(mulg.id, mulg.address.checked_add(MULG_UNIVERSAL)?)?;
@@ -277,7 +290,7 @@ pub(crate) fn palette_of(block: &[u8]) -> Palette {
     palette
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

@@ -62,7 +62,7 @@ impl Kind {
             words(part).iter().find_map(|w| match w.as_str() {
                 // Words that only begin like one of those below.
                 "sandstone" => Some(Kind::Rock),
-                w if starts(w, &["rocket"]) => None,
+                w if starts(w, &["rocket", "dirty", "frosted"]) => None,
                 w if starts(w, &["grass", "moss", "lawn", "turf"]) => Some(Kind::Grass),
                 w if starts(w, &["dirt", "mud", "soil"]) => Some(Kind::Dirt),
                 w if starts(w, &["sand", "beach", "dune"]) => Some(Kind::Sand),

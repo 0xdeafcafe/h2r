@@ -11,20 +11,12 @@ use serde_json::{Value, json};
 
 use crate::app::{Action, App, NavAction, SelectionRevision};
 use crate::viewport::StageAction;
+pub(crate) use crate::viewport::live_records::Hit;
 use crate::viewport::mirror::WorldPoses;
 
 /// Eye above the unit origin in world units until the stream supplies its camera.
 pub(crate) const EYE_HEIGHT: f32 = 0.6;
 pub(crate) const AIM_DWELL: Duration = Duration::from_millis(600);
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Hit {
-    pub object: u32,
-    pub placement: Option<(BlockKind, usize)>,
-    pub tag: Option<u32>,
-    pub point: Vec3,
-    pub distance: f32,
-}
 
 impl Hit {
     pub(crate) fn json(&self) -> Value {

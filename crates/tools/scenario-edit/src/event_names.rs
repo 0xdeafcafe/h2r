@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use forge_doc::{CENSUS_FLAG_LIMIT, FlagRow, MapRows, VolumeFault, VolumeRow, labelled};
+use map::scenario_layout::flag_rules::FLAGS;
 use rules::events::{Kind, Resolver, Thing};
 use rules::labels::{Class, of_name};
 use tags::bytes::{i16_at, u16_at};
@@ -47,7 +48,8 @@ impl LevelNames {
         let rows = MapRows {
             flags: (0..flags.len().min(CENSUS_FLAG_LIMIT as usize))
                 .filter_map(|i| flags.entry(i))
-                .map(|e| FlagRow { kind: u16_at(e, 0x10), team: u16_at(e, 0x12), identifier: i16_at(e, 0x14) })
+                // As the host's census: one no setting uses has no label.
+                .map(|e| FlagRow::of(u16_at(e, 0x10), u16_at(e, 0x12), i16_at(e, 0x14), u16_at(e, FLAGS as usize)))
                 .collect(),
             names: names
                 .iter()
@@ -230,6 +232,14 @@ mod tests {
         assert_eq!(names.find("main_gate"), None, "the list has the level's spelling");
         let flag = flag(&names);
         assert_eq!(names.find(&flag), thing(Kind::Area, &flag));
+    }
+
+    #[test]
+    fn a_flag_no_setting_uses_is_not_offered() {
+        let mut s = level();
+        let flag = flag(&LevelNames::of(&s));
+        s.set(BlockKind::NetgameFlags, 0, "flags", Value::Int(0)).unwrap();
+        assert_eq!(LevelNames::of(&s).find(&flag), None);
     }
 
     #[test]

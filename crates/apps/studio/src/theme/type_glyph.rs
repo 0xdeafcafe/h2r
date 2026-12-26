@@ -50,6 +50,7 @@ pub fn tag(group: FourCC) -> Glyph {
     })
 }
 
+#[cfg(feature = "native")]
 pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
     use crate::app::level_tab::LevelTab::*;
     let group = match tab {
@@ -89,6 +90,7 @@ pub fn placement(kind: BlockKind) -> Glyph {
 }
 
 /// The same mark follows a document through links and the navigation path.
+#[cfg(feature = "native")]
 pub fn address(address: &crate::app::graph::Address) -> Glyph {
     use crate::app::graph::Address;
     match address {
@@ -114,6 +116,7 @@ pub fn address(address: &crate::app::graph::Address) -> Glyph {
 /// the same in the strip, the chain and the menus that open it
 /// (`app::commands::catalogue`), so a strip of glyphs alone still tells
 /// them apart.
+#[cfg(feature = "native")]
 fn destination(kind: &str, rest: &str) -> &'static str {
     match (kind, rest) {
         ("pkg" | "patch", _) => icon::PACKAGE,
@@ -154,7 +157,7 @@ pub fn lead(ui: &Ui, (shape, colour): Glyph) {
     ui.same_line_with_spacing(0.0, 4.0);
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use std::collections::HashSet;

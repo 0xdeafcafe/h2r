@@ -36,6 +36,8 @@ fn a_name_says_what_a_material_is() {
         ("starter/forerunner_floor", Some(Kind::ForerunnerFloor)),
         ("starter/forerunner_metal", Some(Kind::ForerunnerWall)),
         (r"weapons\rocket_launcher\device", None),
+        (r"scenarios\shaders\test\tower_metal_dirty", None),
+        ("frosted_glass", None),
         ("coag_ground", None),
         ("dev", None),
     ] {

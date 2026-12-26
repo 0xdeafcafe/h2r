@@ -79,6 +79,10 @@ document by name.
 | Close | Puts it away. **View** has every pane |
 | Edge | Sizes it. Double click gives the usual size |
 
+The left pane's first tab is what is in the document in front, and is named for
+it: Level, Model, Bones, Clips, Lines, Cinematic. Library and Package follow, and
+stay as you change document.
+
 ⌥1 is the left pane, ⌥2 the right, ⌥3 the bottom, ⌥0 the document. F11 folds
 every pane away and back. What is open where is kept for each kind of document.
 

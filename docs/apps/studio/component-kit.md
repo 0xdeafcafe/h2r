@@ -191,6 +191,7 @@ short shows its whole name.
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
+| Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
 | Find box | Opens the command pane; the typing happens there | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
@@ -208,11 +209,86 @@ short shows its whole name.
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
-| Timeline clip | Selects and moves the playhead's snap to it | The middle moves it, an end trims, the top corner fades | Arrows move a frame, Shift ten |
-| Timeline ruler | Moves the playhead | Scrubs the picture and the sound | Space plays, I and O set the range |
+| Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
+| Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
+| Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
+| [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |
+
+## The timeline
+
+One part, in Effect, Clip, Lips, Cinematic and Sound. A screen gives it tracks and
+says what may be dropped. It never draws its own.
+
+```text
+ 28 tools    start play end repeat  Speed | key snap split | [Clips|Curves] [Seconds|Frames]      fit
+ 24 ruler    4.90 of 13.70 s    |0 s   |1 s  ===range===  V playhead              |end, dark after it
+ 20 track    > icon name  note  |[ clip      ][ clip     ]    <> key       |mark
+```
+
+| Size | Points |
+|---|---|
+| Names | 240, drags 160 to 480 |
+| A track, a clip in it | 20, 16 |
+| A curve or a wave opened | 44, drags 20 to 240 |
+| A key | 10, with 20 to hit |
+| Ruler | Lines 8 and 4 high, names at least 40 apart |
+| Fade and trim ends | 6 wide inside the clip |
+
+| Colour | Track |
+|---|---|
+| `3a668f` | Camera |
+| `4a7343` | A character or thing moving |
+| `80632f` | Speech and words |
+| `2f7067` | Sound and music |
+| `8a5230` | Effects |
+| `746a2a` | Light |
+| `8a3c36` | Script and events |
+| `5a5a63` | Titles |
+| `66508c` | The face |
+| `4d5f87` | A part of a model |
+
+Keys are gold diamonds, a picked one white. The playhead is one white line
+through every track. Picked clips have a white edge.
+
+| Gesture | Does |
+|---|---|
+| Click, drag the ruler | Goes there, scrubs the picture and the sound |
+| ⇧ drag the ruler, I, O | Sets the range that plays and repeats |
+| Click a clip, box, ⇧ click | Picks |
+| Drag a clip, its end, its top corner | Moves, trims, fades. It catches on clips, keys, the playhead and whole seconds; ⌘ lets go |
+| ⌥ drag | Copies |
+| Drag to another track | Goes there, if that track takes it |
+| Double click a clip | Opens what it plays |
+| Double click a track's empty part | A key or a clip there |
+| Click a name, its triangle | Picks the track, opens it |
+| Drag a name | Reorders |
+| Hover a name | Mute, only this, lock |
+| Wheel, ⌘ wheel, middle drag | Up and down, zooms on the pointer, pans |
+| Right click | Split, trim to here, copy, paste, delete, close the gap |
+
+| Key | Does |
+|---|---|
+| Space | Plays and stops |
+| Home, End | The start, the end |
+| `,` and `.` | One frame back, one on; ⇧ is ten |
+| J, L | The key or edge before, after |
+| K | A key on the picked track |
+| ⌘B | Splits at the playhead |
+| Up, Down | The track above, below |
+| Left, Right | The clip before, after |
+| ⌥ with arrows | Moves what is picked by a frame |
+| M | Mutes the track |
+| F | Fits what is picked; ⇧F all of it |
+
+**Curves** shows the picked tracks' curves together, with numbers at the left.
+Drag a point; its handles show when it is picked. Smooth, straight, held and
+eased are in the right click menu.
+
+Time shows as the screen's own: seconds for Effect, Sound and Cinematic, frames for a
+Clip. The game runs 30 a second and everything lands on one of them.
 
 ## Tag forms
 

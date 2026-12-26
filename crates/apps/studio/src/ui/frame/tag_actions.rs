@@ -49,7 +49,7 @@ impl Studio {
     /// `unsaved` changes and in `maps` maps; a pick runs at once or opens
     /// its dialog.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn tag_actions(
+    pub(in crate::ui) fn tag_actions(
         &mut self,
         ui: &Ui,
         app: &mut App,
@@ -79,7 +79,9 @@ impl Studio {
         if in_world && world {
             rows.push(row(Act::World, "tag-act-world", icon::MAP, "Open in World".into()).row());
         }
-        if world {
+        // The form has the whole document; only an old editor stands beside
+        // the World.
+        if world && frame::tab_of(&l.address, &l.lens) != "data" {
             rows.push(row(Act::Beside, "tag-world-beside", icon::MAXIMIZE, "World beside".into()).checked(beside).row());
         }
         rows.push(controls::MenuRow::Rule);
@@ -203,7 +205,7 @@ impl Studio {
 
     /// The dialogs a row of the menu opened: Export's two options, and a
     /// checkpoint's name.
-    pub(super) fn tag_action_dialogs(&mut self, ui: &Ui, app: &mut App, t: Option<&TagEntry>, actions: &mut Vec<Action>) {
+    pub(in crate::ui) fn tag_action_dialogs(&mut self, ui: &Ui, app: &mut App, t: Option<&TagEntry>, actions: &mut Vec<Action>) {
         let Some(open) = DIALOG.with(|d| d.borrow().clone()) else { return };
         let Some(t) = t else {
             DIALOG.with(|d| *d.borrow_mut() = None);

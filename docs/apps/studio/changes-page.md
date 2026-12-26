@@ -7,8 +7,8 @@ Switch: none.
 A package is a group of changes you want to release. The Changes page
 shows every local package's changes in one place and moves them between
 packages after the fact. It is the link page `LinkPage::Packages` (`pkg:`
-in an address); the package chip's **All packages…** and **Open Changes**
-open it ([frame.md](frame.md#the-package-chip)). A move takes rows out of
+in an address); the toolbar's **Saves to** box, **All packages...** and **Open Changes**
+open it ([frame.md](frame.md#saves-to)). A move takes rows out of
 one package and files them in the other: nothing is copied and left
 behind.
 
@@ -104,6 +104,6 @@ order, by asset, over the API.
 
 ## Related
 
-[frame.md](frame.md#the-package-chip) (the package chip),
+[frame.md](frame.md#saves-to) (Saves to),
 [tag-editing.md](tag-editing.md#save-and-live) (Save and its receipt),
 [tag-workspace.md](../../tools/workspace/tag-workspace.md#patches) (the patch model).

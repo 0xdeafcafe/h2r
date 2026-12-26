@@ -7,7 +7,9 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+#[cfg(feature = "native")]
 use agent_proto_render::{PickRecord, WorldPick};
+#[cfg(feature = "native")]
 use assets::ResourceFiles;
 use dear_imgui_rs::Ui;
 use scenario_edit::{BlockKind, MapSource};
@@ -15,17 +17,20 @@ use scenario_edit::geometry::{Camera, Ray, Vec3};
 
 use super::StageAction;
 use super::desk::{Desk, DeskMut};
+use super::gizmo_mark::GizmoMark;
+use super::live_records::Hit;
 use super::mirror::ModelBounds;
+use super::placed::Placed;
 use crate::app::Refused;
-use crate::app::environment::{CycleKind, EnvState, SkyPick};
-use crate::app::interact::{Payload, Target};
-use crate::app::sky_pick::Lights;
-use crate::app::tag_browse::AnyMap;
-use crate::app::world_pick::{Picked, Source};
-use crate::play::presence::CameraMode;
-use crate::play::presence::gizmo::GizmoMark;
-use crate::play::presence::placements::Placed;
-use crate::play::select::Hit;
+#[cfg(feature = "native")]
+use crate::app::{
+    environment::{CycleKind, EnvState, SkyPick},
+    interact::{Payload, Target},
+    sky_pick::Lights,
+    tag_browse::AnyMap,
+    world_pick::{Picked, Source},
+};
+use crate::camera::CameraMode;
 
 /// What holds the level the viewport edits. The calls without a body are
 /// the ones no viewport works without; a build that has none of the rest
@@ -40,6 +45,7 @@ pub(crate) trait Stage {
     /// drops unsaved edits.
     fn perform(&mut self, action: StageAction) -> Result<(), Refused>;
     /// What dropping `payload` on `target` does, or why it does nothing.
+    #[cfg(feature = "native")]
     fn drop_check(&self, payload: &Payload, target: &Target) -> Result<String, String>;
     /// The free camera's speed, in world units a second.
     fn fly_speed(&self) -> f32;
@@ -56,9 +62,11 @@ pub(crate) trait Stage {
         None
     }
     /// The level's time of day and clouds, where they can be changed.
+    #[cfg(feature = "native")]
     fn sky(&self) -> Option<&dyn Sky> {
         None
     }
+    #[cfg(feature = "native")]
     fn sky_mut(&mut self) -> Option<&mut dyn Sky> {
         None
     }
@@ -108,6 +116,7 @@ pub(crate) trait Stage {
 }
 
 /// The level's time of day, its sun and its clouds.
+#[cfg(feature = "native")]
 pub(crate) trait Sky {
     /// Reads the open level's; false with none open.
     fn ensure(&mut self) -> bool;
@@ -143,9 +152,11 @@ pub(crate) trait Sky {
 pub(crate) trait MapFiles {
     /// The map the tags on show are of.
     fn shown_name(&self) -> Option<&str>;
+    #[cfg(feature = "native")]
     fn open_shown(&self) -> Result<AnyMap, String>;
     /// The bitmaps' and models' bytes of the map on show, with the shared
     /// maps'.
+    #[cfg(feature = "native")]
     fn shown_raw(&self) -> Result<ResourceFiles, String>;
     /// The map named `name`, ignoring case, under the name the source has.
     fn map(&self, name: &str) -> Option<(String, MapSource)>;
@@ -192,19 +203,28 @@ pub(crate) trait Live {
     fn show_gizmo(&mut self, mark: GizmoMark);
 
     /// What the game drew under the picture point `uv`, but the sky.
+    #[cfg(feature = "native")]
     fn seen_at(&self, uv: [f32; 2]) -> Option<&PickRecord>;
     /// The game's whole answer for `uv`.
+    #[cfg(feature = "native")]
     fn answer_at(&self, uv: [f32; 2]) -> Option<&WorldPick>;
     /// Asks the game what it draws at `uv`; `None` stops asking.
+    #[cfg(feature = "native")]
     fn hover(&mut self, uv: Option<[f32; 2]>);
     /// Whether the hover is asking.
+    #[cfg(feature = "native")]
     fn hovering(&self) -> bool;
     /// Selects what the game answers for `uv` once it does.
+    #[cfg(feature = "native")]
     fn click_at(&mut self, uv: [f32; 2]);
     /// What Studio opens for `record`.
+    #[cfg(feature = "native")]
     fn source_of(&mut self, record: &PickRecord) -> Source;
     /// The record picked, while the selection is still it.
+    #[cfg(feature = "native")]
     fn picked(&self) -> Option<&Picked>;
+    #[cfg(feature = "native")]
     fn pick_record(&mut self, record: PickRecord, under: Vec<PickRecord>);
+    #[cfg(feature = "native")]
     fn drop_pick(&mut self);
 }

@@ -77,6 +77,12 @@ pub(crate) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     SHEET.with(|s| s.set(id));
 }
 
+/// A square picture of the product's own (its mark) with its top left at
+/// `at`, `side` points wide.
+pub(crate) fn mark(ui: &Ui, picture: TextureId, at: [f32; 2], side: f32) {
+    ui.get_window_draw_list().add_image(picture, at, [at[0] + side, at[1] + side], [0.0; 2], [1.0; 2], crate::theme::IMAGE);
+}
+
 /// The part of the sheet `icon` takes at `s` pixels a point.
 fn uv(icon: Icon, s: u32) -> ([f32; 2], [f32; 2]) {
     let n = Icon::ALL.iter().position(|i| *i == icon).unwrap_or(0);

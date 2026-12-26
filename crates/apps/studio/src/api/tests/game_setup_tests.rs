@@ -340,9 +340,9 @@ fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
 }
 
 #[test]
-fn the_maps_and_modes_ribbons_list_forge_and_game_types() {
+fn the_level_and_game_menus_list_forge_and_game_types() {
     let rows = crate::app::commands::menu_bar::entries(&App::new());
-    for (id, label, place) in [("menu:forge", "Forge", "Maps · "), ("menu:game-content", "Game types", "Modes · ")] {
+    for (id, label, place) in [("menu:forge", "Forge", "Level \u{203a} Variant · "), ("menu:game-content", "Game types", "Game \u{203a} Game types · ")] {
         let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
         assert_eq!(row.label, label);
         assert!(row.detail.starts_with(place), "{id}: {}", row.detail);

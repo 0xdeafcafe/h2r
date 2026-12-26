@@ -6,7 +6,7 @@ Switch: none.
 
 A game type is one `.rules` file: its rules and its presets, `preset`
 blocks of named values ([rules-presets.md](../../formats/rules/rules-presets.md)).
-**Modes > Game types** lists every game type, a row per file. A row
+**Game > Game types > Game types** lists every game type, a row per file. A row
 opens its game type page, whose lenses are **Rules** (the script),
 **Presets** (the file's presets, each a form) and, for Firefight and
 Siege, **Map setup** (the open map's layout). Rules and Presets are one file and
@@ -14,11 +14,11 @@ save together; Map setup saves the map's own variant. A `.h2variant` file
 is an export of a preset (for a playlist or Live) and an import from
 Halo 2, not something Studio keeps on its own.
 
-The rest of **Modes** opens skulls and campaigns; its **Rules script**,
+The rest of **Game > Game types** opens skulls and campaigns; its **Rules script**,
 **Firefight** and **Siege** rows open the current script and the map
-editors, or Game content on the mode when the map cannot take one. **Maps > Forge**
-edits the objects placed on a map. Playlists are a Live admin's: **Modes → Playlists** and the bar's Live
-menu's **Playlists...** show to an admin account only
+editors, or Game content on the mode when the map cannot take one. **Level > Forge**
+edits the objects placed on a map. Playlists are a Live admin's: **Game → Game types → Playlists** and **Playlists** in
+**Tools > Live account** show to an admin account only
 ([editor-play.md](editor-play.md)).
 
 Every Game content entry is a tab of its own, drawn over the Engine bench as
@@ -191,7 +191,7 @@ the missions, the level states, Add mission and the mission inspector.
 
 ### Game content
 
-**Modes > Game types** (`SetupAction::Hub`) shows every game type over
+**Game > Game types > Game types** (`SetupAction::Hub`) shows every game type over
 the whole bench (`Doc::GameContent`, titled Game content, with no Save and
 no dirty mark of its own; `App::game_content_rows`, cached until a save or
 **Refresh**). A row is one `.rules` file:

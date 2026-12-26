@@ -27,9 +27,9 @@ before its slice starts.
 
 | Part | State | Where |
 |---|---|---|
-| The window: the document bar, View > Editors, a dock layout per surface, the command bar, the game link (SH5) | built | `ui/bar.rs`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
+| The window: the document bar, View > Editors, a dock layout per surface, the command bar, the game link (SH5) | built | `ui/shell/`, `ui/layout.rs`, `ui/palette.rs`, `app::Surface` |
 | One command layer for the window and the API | built | `App::dispatch`, `App::perform` (`app.rs`), `api/mod.rs` |
-| Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built, with a strip below the global bar | `app/shell.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
+| Document tabs: a tab per open document, each with its own undo stack; a tag's editor from its group; `shell.tabs`, `shell.open`, `shell.focus`, `shell.close` (SH1) | built, with a strip below the toolbar | `app/shell.rs`, `api/shell.rs`, `TagDoc::undo_tag` |
 | The browser's rows: the Tags root by path with variants over `TagRepo`, the Packages and Live roots, Kind, Map, search, badges, `asset.list`, `asset.thumb` (a package's PNG bitmap item, a bitmap tag of the open map), `asset.copy`, `asset.where_used`, `asset.edits`, `asset.drop` (SH2, FL13, FL16, FL17) | built | `app/assets.rs`, `app/assets/{browse,thumbs,drop}.rs`, `api/assets.rs` |
 | The browser panel: the three roots, the Kind and Map pickers, the search box, rows with badges and variant lines, open by double-click, **New from this...**, **Open as Tag data**, the **Where used** and **Show edits** views, bitmap thumbnails, a dropped source file (SH2, FL11, FL13, FL15 to FL17) | built | `ui/browser.rs`, `Action::OpenAsset`, `Action::CreateAsset`, `Action::OpenFields`, `Action::WhereUsed`, `Action::ShowEdits`, `Action::DropFile` |
 | Forge map variants as documents saved as `map-variant` items, and the Forge palette as a Browser kind (FL14, FL18) | built | `app/forge_variants.rs`, `app/assets/forge.rs`, `ui/forge_variant.rs`, `api/forge_variants.rs` ([studio-flow.md](studio-flow.md), "Forge variants and items") |
@@ -71,11 +71,11 @@ the calls before it):
 
 ## Two homes
 
-Built. Code: `crates/apps/studio/src/ui/document_tabs.rs` (the homes'
+Built. Code: `crates/apps/studio/src/ui/shell/doc_tabs.rs` (the homes'
 tabs), `ui/frame/level_panel.rs` (the Scenario home's tool panel and its rail),
 `app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Scenario tags),
 `ui/library.rs` (the tag library), `ui/frame.rs` (`show_map`,
-`show_repository`, `open_in_tags`, the footer), `app/interact.rs`
+`show_repository`, `open_in_tags`), `app/interact.rs`
 (`drop_check`, `foreign_tag`), `app/graph.rs` (`sharing_text`). Tests:
 `api::tests::chain_tests`, `headless::frame_shots`.
 
@@ -114,7 +114,7 @@ footer drawer or a second library.
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
 | Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag library** |
-| Work waiting or running | the footer: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the footer's row |
+| Work waiting or running | the edge tabs: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the window's foot |
 
 **One editor per tag.** A tag opens the same editor from either home, in
 a document tab. No editor lives only under the scenario: the Scenario home's
@@ -139,28 +139,17 @@ and no viewport.
 
 ### The document strip
 
-Code: `crates/apps/studio/src/ui/document_tabs.rs` (the strip),
-`ui/document_tabs/fit.rs` (what fits), `ui/document_tabs/words.rs` (marks
-and hover notes), `ui/document_tabs/paint.rs` (the rules and
-hairlines). Tests: `ui::document_tabs::fit::tests`,
-`ui::document_tabs::words::tests`, `ui::document_tabs::paint::tests`,
-`headless` (the header's one structure).
-
-One row, `theme::control_h` high, that never wraps. An accent line marks
-the active tab. Hover adds a neutral background.
-
-```text
-zanzibar.scenario │ Home   World   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
-                                                          ‾‾‾‾‾‾‾
-```
+Code: `crates/apps/studio/src/ui/shell/doc_tabs.rs` (the strip and what
+fits), `ui/shell/tab_words.rs` (the tooltips), `ui/shell/tab_menu.rs` (the
+right-click menu). Tests: in those files, and `headless` (the header's one
+structure). How it looks and what a tab carries:
+[frame.md](frame.md#documents).
 
 | Part | Looks | Does |
 |---|---|---|
-| Map name | bold scenario filename with a leading star for unsaved edits | identifies the open scenario when space permits |
 | **Workspace switch** | flat tabs with icons | Home stays pinned first (`page-home`). With a level open, World is pinned next (`document-Map`), followed by Scripts and Cinematics (`document-scripts`, `document-cinematics`). Other link pages (`page-<key>`) close with a middle-click or **Close page** |
-| Rules | inset `theme::RULE_STRONG` lines | separate the scenario name, workspaces and open documents |
-| **Documents** | flat tabs with hairlines between them, the active title in Medium | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close page**, **Close other saved documents**. The lit tab is the page the body draws ([frame.md](frame.md#pages-and-focus)) |
-| `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
+| **Documents** | tabs with the document's icon, `*` for unsaved work, a pin and a cross; the front one is filled with the accent | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close page**, **Close other saved documents**. The lit tab is the page the body draws ([frame.md](frame.md#pages-and-focus)) |
+| The arrow | at the end | lists every open document, the front one marked, with where its edits land |
 
 **Scope marks.** A tag edited for this scenario carries no chip: the tag
 head under the strip already reads **<map> only** on its write chip. A shared
@@ -293,13 +282,11 @@ have no right column and no Game):
   Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
-- **The bar** (`ui/bar.rs`) is one row: **Go to…**,
-  the **Workspace**, **Content**, **Engine** and **Package** menus, then the
-  chain breadcrumbs. At the right end, the active game's menu holds End,
-  Pause, Resume and Step. The document strip below the global bar groups the
-  scenario name, workspace switch and open documents
-  ([The document strip](#the-document-strip)).
-  [Frame controls](frame.md#controls)
+- **The rows over the page** (`ui/shell/`) are the title with the find box,
+  the menus, one toolbar and the open documents
+  ([The document strip](#the-document-strip)); the running game's menu, with
+  Pause, Resume and Step, is the status bar's last cell.
+  [The window](frame.md#the-window)
 - **The strip**, one row over a document and the only one
   (`ui/doc_header.rs`, sizes in `theme.rs`). Over the viewport it holds
   the tools as well (`ui/toolbar.rs`):
@@ -356,7 +343,7 @@ have no right column and no Game):
 - **Browser** (left). One tree for everything Studio can open, in place
   of the Maps list, the Tags tab, the Variants and Playlists lists, the
   screen folders and the HUD list.
-- **Documents.** One tab per open document, on the bar's one strip. Each
+- **Documents.** One tab per open document, on one strip. Each
   has its own undo stack, as `doc.list` reports them. A tag's editor is
   the one `app::kinds::KINDS` names for its group; a group with no editor
   of its own gets the field panel full width.
@@ -1954,7 +1941,7 @@ Rows are in build order.
 | SN3 (built) | **Waveform edits** (built: `crates/tools/sound-edit`, `app/sound_edit.rs`, `api/sound_edit.rs`): the edit list, `sound.edit`, `sound.render`, permutations as files | M | SN1, SN2 | each op on an invented wave gives the expected samples; the source file's bytes never change; reorder and undo give the earlier render |
 | SN4 (built: `App::voice_commit_sound`, `api/voice.rs`) | **Voices into packages**: `voice.commit` and cloned lines to the edit target | S | PK7 | a committed line is a `sound` item; a dataset or weights path is refused |
 | SN5 | **Sound in the game** (built: the game's `audio.play`, `game.preview {what: "sound"}`): the game's `audio.play` (**E first**), `game.preview {what: "sound"}` | S | SN2, SH4 | on the fake game the preview plays, samples `audio.voices` and returns both measures |
-| SH5 (built: no tool tabs; `ui.rs` and `ui/bar.rs` draw by `app::Surface`; `Doc::Rules`; the docs. `ToolKind` stands in `app` and the API; the screenshots list is not yet from documents) | **Old tools removed**: the tool tabs and floating windows; the script editor as the `.rules` document; [editor.md](editor.md) and [editor-guide.md](guide/editor-guide.md) describe the tree and the editors | M | SH2, PK7, SN1 | `headless.rs`' screenshots list regenerates from documents; no `ToolKind` match is left in `ui.rs` |
+| SH5 (built: no tool tabs; `ui.rs` draws by `app::Surface`; `Doc::Rules`; the docs. `ToolKind` stands in `app` and the API; the screenshots list is not yet from documents) | **Old tools removed**: the tool tabs and floating windows; the script editor as the `.rules` document; [editor.md](editor.md) and [editor-guide.md](guide/editor-guide.md) describe the tree and the editors | M | SH2, PK7, SN1 | `headless.rs`' screenshots list regenerates from documents; no `ToolKind` match is left in `ui.rs` |
 
 SH1, W3, M1, PK2, GT0 and GT1 need nothing unbuilt and run together; SH2 follows SH1, PK1 and W3; PK3 follows PK2, and PK11,
 PK4 and PK5 follow it side by side. The other editors' slices keep their own pages' order and

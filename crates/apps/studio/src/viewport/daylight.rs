@@ -20,7 +20,7 @@
 //! day path the bar follows its hour, off it the bar reads "Custom sun"
 //! with Reset. A scripted map's bar says which script moves the sun.
 //! The state is `app::environment`'s; this only draws and reads the mouse.
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 

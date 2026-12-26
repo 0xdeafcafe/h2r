@@ -113,7 +113,7 @@ fn the_sun_handle_picks_the_sun_where_the_shared_projection_puts_it() {
     tag_sun(&mut app, Some(sun));
     look(&mut app, sun);
 
-    let lights = sky_pick::lights(&mut app, std::time::Instant::now()).expect("a sky sun");
+    let lights = sky_pick::lights(&mut app, timeline::host_clock::Instant::now()).expect("a sky sun");
     let camera = *app.session.camera();
     let h = sky_pick::handles(&camera, SIZE[0] / SIZE[1], &lights, crate::viewport::daylight::foot(SIZE[1]));
     let at = h.sun.expect("the sun stands in the picture");

@@ -1,26 +1,28 @@
-//! The menu bar (docs/apps/studio/native-menu.md): the system's on macOS,
-//! drawn in the window elsewhere (`Studio::window_menu_bar`). [`menus`]
+//! The menu bar (docs/apps/studio/native-menu.md): the window's own row
+//! (`Studio::menu_row`), and the system's too on macOS. [`menus`]
 //! lists the menus from the command catalogue
 //! (`app::commands::catalogue`): every command of a menu bar menu, under
 //! its one label and key, in its group (a submenu or a section between
 //! rules). `appkit` builds them as an NSMenu, and a pick comes back as
-//! the index of its [`Entry`], run by the code the bar's popovers, the
+//! the index of its [`Entry`], run by the code the window's rows, the
 //! command bar and `shell.menu` run. The model is plain data, so it is
 //! tested on every host.
 
 use dear_imgui_rs::Ui;
 
-use super::{Studio, interact};
+use super::kit::icon::Icon;
+use super::kit::menu::MenuRow;
+use super::kit::tips::Bound;
+use super::{Studio, interact, kit};
 use crate::app::commands::MenuCommand;
-use crate::app::commands::catalogue::{self, Def, Menu as Place, Run, SUBMENUS};
+use crate::app::commands::catalogue::{self, Bind, Def, Menu as Place, Run, SUBMENUS};
 #[cfg(target_os = "macos")]
 use crate::app::commands::catalogue::System as Std;
-use crate::app::commands::menu_bar::WindowItem;
+use crate::app::commands::menu_bar::{ACCOUNT, WindowItem};
 use crate::app::dock::Panel;
 use crate::app::rules_view::RulesViewCommand;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, App};
-use crate::theme;
 
 #[cfg(target_os = "macos")]
 mod appkit;
@@ -212,6 +214,55 @@ fn key_text(entry: Entry) -> String {
     }
 }
 
+/// The keys a command's row shows.
+pub(super) fn bound(d: &Def) -> Bound {
+    match d.key {
+        Bind::None => Bound::None,
+        Bind::Shell(k) => Bound::Shell(k),
+        Bind::Panel(label) => Bound::Panel(label),
+    }
+}
+
+/// A command's picture in its menu: only where a toolbar or a page shows
+/// the same one, so a menu's icons teach the tools.
+fn picture(id: &str) -> Option<Icon> {
+    Some(match id {
+        "new-map" => Icon::New,
+        "open-source" => Icon::Disc,
+        "open-folder" => Icon::FolderOpen,
+        "open-package" => Icon::Package,
+        "save" => Icon::Save,
+        "save-all" => Icon::SaveAll,
+        "undo" => Icon::Undo,
+        "redo" => Icon::Redo,
+        "copy" => Icon::Copy,
+        "paste" => Icon::Paste,
+        "duplicate" => Icon::Duplicate,
+        "delete" => Icon::Delete,
+        "command-bar" => Icon::Search,
+        "back" => Icon::Back,
+        "forward" => Icon::Forward,
+        "home" => Icon::Home,
+        "world" | "maps" => Icon::Level,
+        "move-gizmo" => Icon::Move,
+        "rotate-gizmo" => Icon::Rotate,
+        "scale-gizmo" => Icon::Scale,
+        "light-lens" => Icon::Sky,
+        "lightmaps" => Icon::Light,
+        "place-water" => Icon::Water,
+        "path-tool" => Icon::Path,
+        "text" => Icon::Text,
+        "play" => Icon::Play,
+        "pause" => Icon::Pause,
+        "stop" => Icon::Stop,
+        "pose" => Icon::Players,
+        "new-cinematic" => Icon::Film,
+        "device-builds" => Icon::Device,
+        "cheat-sheet" => Icon::Help,
+        _ => return None,
+    })
+}
+
 fn title(entry: Entry) -> String {
     match entry {
         Entry::Def(d) => d.label.to_owned(),
@@ -303,63 +354,114 @@ pub(crate) fn titles(app: &App) -> Vec<(&'static str, Vec<&'static str>)> {
         .collect()
 }
 
-/// The menus, in the bar's order: Studio, File, Edit, View, Go, Game,
-/// Window, Help. Each is its catalogue rows, group by group: a group of
-/// [`SUBMENUS`] is a submenu, any other a section between rules. View
-/// ends with the dock's panels.
+/// An entry's row, with its label and key.
+fn item(entry: Entry) -> Row {
+    let key = if keeps_key_in_window(entry) { None } else { Key::parse(&key_text(entry)) };
+    Row::Item(Item { entry, title: title(entry), key })
+}
+
+/// The menus, in the bar's order (`catalogue::Menu::ALL`), each its
+/// [`rows`].
 pub(super) fn menus(_app: &App) -> Vec<Menu> {
-    let item = |entry: Entry| {
-        let key = if keeps_key_in_window(entry) { None } else { Key::parse(&key_text(entry)) };
-        Row::Item(Item { entry, title: title(entry), key })
+    Place::ALL.into_iter().map(|menu| Menu { title: menu.title(), rows: rows(menu) }).collect()
+}
+
+/// A menu's catalogue rows, group by group: a group of [`SUBMENUS`] is a
+/// submenu, any other a section between rules. View ends with the dock's
+/// panels.
+fn rows(menu: Place) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    // Whether the last group drawn was a submenu: two submenus sit
+    // together, anything else has a rule between.
+    let mut last_sub: Option<bool> = None;
+    let mut add = |rows: &mut Vec<Row>, sub: bool, group: Vec<Row>| {
+        if last_sub.is_some_and(|last| !(last && sub)) {
+            rows.push(Row::Separator);
+        }
+        last_sub = Some(sub);
+        rows.extend(group);
     };
-    Place::ALL
-        .into_iter()
-        .filter(|menu| menu.native())
-        .map(|menu| {
-            let mut rows: Vec<Row> = Vec::new();
-            // Whether the last group drawn was a submenu: two submenus
-            // sit together, anything else has a rule between.
-            let mut last_sub: Option<bool> = None;
-            let mut add = |rows: &mut Vec<Row>, sub: bool, group: Vec<Row>| {
-                if last_sub.is_some_and(|last| !(last && sub)) {
-                    rows.push(Row::Separator);
-                }
-                last_sub = Some(sub);
-                rows.extend(group);
-            };
-            for (group, ids) in catalogue::groups(menu) {
-                let mut group_rows = Vec::new();
-                for id in ids {
-                    let d = catalogue::get(id);
-                    // The agent methods are dialog rows, not menu items.
-                    if matches!(d.run, Run::Methods(_)) {
-                        continue;
-                    }
-                    group_rows.push(item(Entry::Def(d)));
-                    // The Rules spike's own Select All and Find.
-                    if cfg!(all(feature = "rules-web", target_os = "macos")) && id == "paste" {
-                        group_rows.push(item(Entry::RulesSelectAll));
-                        group_rows.push(item(Entry::RulesFind));
-                    }
-                }
-                if group_rows.is_empty() {
-                    continue;
-                }
-                if SUBMENUS.contains(&(menu, group)) {
-                    add(&mut rows, true, vec![Row::Submenu(group, group_rows)]);
-                } else {
-                    add(&mut rows, false, group_rows);
-                }
+    for (group, ids) in catalogue::groups(menu) {
+        let mut group_rows = Vec::new();
+        for id in ids {
+            let d = catalogue::get(id);
+            // The agent methods are dialog rows, not menu items. The Live
+            // account's row opens its fields.
+            if matches!(d.run, Run::Methods(_)) && id != ACCOUNT {
+                continue;
             }
-            if menu == Place::View {
-                // The panels that can hide (`Panel::closable`); the main
-                // region's page is always there.
-                let panels = Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| item(Entry::Panel(p))).collect();
-                add(&mut rows, true, vec![Row::Submenu("Panels", panels)]);
+            group_rows.push(item(Entry::Def(d)));
+            // The Rules spike's own Select All and Find.
+            if cfg!(all(feature = "rules-web", target_os = "macos")) && id == "paste" {
+                group_rows.push(item(Entry::RulesSelectAll));
+                group_rows.push(item(Entry::RulesFind));
             }
-            Menu { title: menu.title(), rows }
-        })
-        .collect()
+        }
+        if group_rows.is_empty() {
+            continue;
+        }
+        if SUBMENUS.contains(&(menu, group)) {
+            add(&mut rows, true, vec![Row::Submenu(group, group_rows)]);
+        } else {
+            add(&mut rows, false, group_rows);
+        }
+    }
+    if menu == Place::View {
+        // The panels that can hide (`Panel::closable`); the main region's
+        // page is always there.
+        let panels = Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| item(Entry::Panel(p))).collect();
+        add(&mut rows, true, vec![Row::Submenu("Panels", panels)]);
+    }
+    rows
+}
+
+/// The menus of the window's own row. The product's menu is the system's:
+/// here About is in Help and Quit in File.
+fn window_heads() -> impl Iterator<Item = Place> {
+    Place::ALL.into_iter().filter(|m| *m != Place::Studio)
+}
+
+/// The window's menus in a row, their titles in lower case.
+pub(crate) fn menu_titles() -> Vec<String> {
+    window_heads().map(|m| m.title().to_lowercase()).collect()
+}
+
+/// The menu of the window's row a word names, in any case.
+pub(crate) fn menu_titled(word: &str) -> Option<&'static str> {
+    window_heads().map(|m| m.title()).find(|t| t.eq_ignore_ascii_case(word))
+}
+
+/// A menu's [`rows`] as the window draws them: without the system's own
+/// items and without what this editor is not shown.
+fn window_rows(app: &App, menu: Place) -> Vec<Row> {
+    fn kept(app: &App, rows: Vec<Row>) -> Vec<Row> {
+        let mut out: Vec<Row> = Vec::new();
+        for row in rows {
+            match row {
+                Row::Item(Item { entry: Entry::Def(d), .. }) if matches!(d.run, Run::System(_)) || !(d.shown)(app) => {}
+                Row::Separator if matches!(out.last(), None | Some(Row::Separator)) => {}
+                Row::Submenu(title, rows) => {
+                    let rows = kept(app, rows);
+                    if !rows.is_empty() {
+                        out.push(Row::Submenu(title, rows));
+                    }
+                }
+                row => out.push(row),
+            }
+        }
+        if matches!(out.last(), Some(Row::Separator)) {
+            out.pop();
+        }
+        out
+    }
+    let mut out = kept(app, rows(menu));
+    let last = match menu {
+        Place::File => "quit",
+        Place::Help => "about",
+        _ => return out,
+    };
+    out.extend([Row::Separator, item(Entry::Def(catalogue::get(last)))]);
+    out
 }
 
 /// Every item's entry, submenus' included, in order: the index is the
@@ -389,8 +491,7 @@ impl Studio {
         appkit::name_process();
     }
 
-    /// Put the menus in the system menu bar and stop drawing them in the
-    /// window. Hosts with no system menu bar draw them in the window.
+    /// Put the menus in the system menu bar too, where there is one.
     pub fn install_native_menu(&mut self, app: &App) {
         let menus = menus(app);
         if appkit::install(&menus) {
@@ -477,47 +578,61 @@ impl Studio {
         }
     }
 
-    /// The menus drawn in the window, where the system has none (and in
-    /// the headless screenshots): the same rows, keys and states.
-    pub(super) fn window_menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let Some(_bar) = ui.begin_main_menu_bar() else {
-            return;
-        };
-        for menu in menus(app) {
-            if let Some(_menu) = ui.begin_menu(menu.title) {
-                self.window_rows(ui, app, &menu.rows, actions);
+    /// The menus in the window (docs/apps/studio/frame.md, "Menus"): the
+    /// same rows, keys and states as the system's. `ask` opens one, by its
+    /// title in lower case.
+    pub(super) fn menu_row(&mut self, ui: &Ui, app: &mut App, ask: Option<&str>, actions: &mut Vec<Action>) {
+        let places: Vec<Place> = window_heads().collect();
+        let heads: Vec<&str> = places.iter().map(|m| m.marked()).collect();
+        let ask = ask.and_then(|word| places.iter().position(|m| m.title().eq_ignore_ascii_case(word)));
+        kit::menu::bar(ui, "menus", &heads, ask, |ui, n| {
+            let rows = window_rows(app, places[n]);
+            self.draw_rows(ui, app, &rows, actions);
+        });
+    }
+
+    /// The File > New rows, for the toolbar's New.
+    pub(super) fn new_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        for row in window_rows(app, Place::File) {
+            if let Row::Submenu("New", rows) = row {
+                self.draw_rows(ui, app, &rows, actions);
             }
         }
     }
 
-    fn window_rows(&mut self, ui: &Ui, app: &mut App, rows: &[Row], actions: &mut Vec<Action>) {
+    fn draw_rows(&mut self, ui: &Ui, app: &mut App, rows: &[Row], actions: &mut Vec<Action>) {
         for row in rows {
             match row {
-                Row::Separator => ui.separator(),
+                Row::Separator => kit::menu::rule(ui),
                 Row::Submenu(title, rows) => {
-                    if let Some(_menu) = ui.begin_menu(title) {
-                        self.window_rows(ui, app, rows, actions);
-                    }
+                    let id = format!("group-{}", title.to_lowercase().replace(' ', "-"));
+                    kit::menu::sub(ui, &id, title, "Opens its menu", None, || self.draw_rows(ui, app, rows, actions));
                 }
                 Row::Item(item) => {
                     let state = self.native_state(app, item.entry);
-                    // The words change (Undo names its owner); the id stays
-                    // the row's label.
-                    // An off row says why (`theme::menu_item`); one that can
-                    // run says what it does.
-                    let label = format!("{}###{}", state.title, item.title);
-                    let key = key_text(item.entry);
-                    if theme::menu_item(ui, label, Some(&key), state.checked, state.why.as_deref()) {
+                    let does = self.entry_line(ui, app, item.entry).unwrap_or_default();
+                    let (id, key) = match item.entry {
+                        Entry::Def(d) => (d.id.to_owned(), bound(d)),
+                        Entry::Panel(p) => (format!("panel-{}", p.label().to_lowercase().replace(' ', "-")), Bound::None),
+                        Entry::RulesFind => ("rules-find".to_owned(), Bound::Shell(K::Find)),
+                        Entry::RulesSelectAll => ("rules-select-all".to_owned(), Bound::Own("Cmd+A")),
+                    };
+                    // The words change (Undo names its owner); the id stays.
+                    let mut row = MenuRow::new(&id, &state.title).does(&does).key(key).mark(state.checked).off(state.why.as_deref());
+                    if let Some(icon) = picture(&id) {
+                        row = row.icon(icon);
+                    }
+                    if row.show(ui) {
                         self.run_native(ui, app, item.entry, actions);
-                    } else if state.enabled
-                        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP)
-                        && let Some(line) = self.entry_line(ui, app, item.entry)
-                    {
-                        ui.tooltip_text(line);
                     }
                 }
             }
         }
+    }
+
+    /// Run the command `id` as its menu row does.
+    pub(super) fn run_command(&mut self, ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>) {
+        self.run_native(ui, app, Entry::Def(catalogue::get(id)), actions);
     }
 
     fn run_native(&mut self, ui: &Ui, app: &mut App, entry: Entry, actions: &mut Vec<Action>) {
@@ -528,6 +643,8 @@ impl Studio {
                     let context = interact::context();
                     actions.extend(self.clip_command(ui, app, command, context));
                 }
+                // Its row opens the sign-in fields (`shell::account`).
+                Run::Methods(_) if d.id == ACCOUNT => app.live_account.open_menu = true,
                 // The system runs its own; the rest are not menu items.
                 Run::System(_) | Run::Methods(_) => {}
                 Run::Command(_) | Run::Page(_) | Run::Row(_) | Run::Act(_) => {
@@ -612,12 +729,25 @@ mod tests {
             assert_eq!(item.title, d.label, "{}", d.id);
             *seen.entry(d.id).or_default() += 1;
         }
-        for d in catalogue::CATALOGUE.iter().filter(|d| d.menu.native() && !matches!(d.run, Run::Methods(_))) {
+        for d in catalogue::CATALOGUE.iter().filter(|d| d.id == ACCOUNT || !matches!(d.run, Run::Methods(_))) {
             assert_eq!(seen.get(d.id), Some(&1), "{}", d.id);
         }
-        for &window in WindowItem::ALL {
-            let d = window.def();
-            assert!(!d.menu.native() || seen.get(d.id) == Some(&1), "{}", d.id);
+    }
+
+    /// The window's row has every command the system's menus have, but the
+    /// system's own and a Live admin's: About is in Help and Quit in File.
+    #[test]
+    fn the_windows_menus_hold_every_command() {
+        let app = App::new();
+        let menus: Vec<Menu> = window_heads().map(|m| Menu { title: m.title(), rows: window_rows(&app, m) }).collect();
+        let shown: Vec<&str> = items(&menus).iter().filter_map(|(_, i)| i.entry.id()).collect();
+        for d in catalogue::CATALOGUE {
+            let here = !matches!(d.run, Run::System(_) | Run::Methods(_)) || d.id == ACCOUNT;
+            assert_eq!(shown.iter().filter(|id| **id == d.id).count(), usize::from(here && (d.shown)(&app)), "{}", d.id);
+        }
+        for m in &menus {
+            assert!(!matches!(m.rows.first(), None | Some(Row::Separator)), "{}", m.title);
+            assert!(!matches!(m.rows.last(), Some(Row::Separator)), "{}", m.title);
         }
     }
 
@@ -626,7 +756,7 @@ mod tests {
         let app = App::new();
         let menus = menus(&app);
         let titles: Vec<_> = menus.iter().map(|m| m.title).collect();
-        assert_eq!(titles, [crate::brand::PRODUCT, "File", "Edit", "View", "Go", "Game", "Tools", "Window", "Help"]);
+        assert_eq!(titles, [crate::brand::PRODUCT, "File", "Edit", "View", "Level", "Tag", "Game", "Animate", "Tools", "Window", "Help"]);
         let all = items(&menus);
         let menu_of = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).map(|(m, _)| *m);
         assert_eq!(menu_of("quit"), Some(crate::brand::PRODUCT));
@@ -647,13 +777,12 @@ mod tests {
         for id in ["engine-session", "engine-rendering", "engine-objects", "engine-vr"] {
             assert_eq!(menu_of(id), Some("Game"), "{id}");
         }
-        // Go owns Home, the history and the tab moves.
-        for id in ["home", "back", "forward", "next-tab", "previous-tab"] {
-            assert_eq!(menu_of(id), Some("Go"), "{id}");
-        }
-        // The layout moved from the cut Workspace menu to View.
-        for id in ["lock-layout", "side-panel", "dock-side", "reset-layout"] {
+        // View owns Home, the history and the layout; the tabs are Window's.
+        for id in ["home", "back", "forward", "lock-layout", "side-panel", "dock-side", "reset-layout"] {
             assert_eq!(menu_of(id), Some("View"), "{id}");
+        }
+        for id in ["next-tab", "previous-tab", "close-page"] {
+            assert_eq!(menu_of(id), Some("Window"), "{id}");
         }
         let clip: Vec<_> = all
             .iter()
@@ -661,10 +790,10 @@ mod tests {
             .map(|(_, i)| i.title.as_str())
             .collect();
         assert_eq!(clip, ["Cut", "Copy", "Paste"]);
-        // Window keeps the system's three; the panels are View's.
-        let window: Vec<_> = all.iter().filter(|(m, _)| *m == "Window").collect();
-        assert_eq!(window.len(), 3);
-        assert!(window.iter().all(|(_, i)| matches!(i.entry.run(), Some(Run::System(_)))));
+        // Window keeps the system's three beside the tabs; the panels are
+        // View's.
+        let system = all.iter().filter(|(m, i)| *m == "Window" && matches!(i.entry.run(), Some(Run::System(_)))).count();
+        assert_eq!(system, 3);
         let panels = all.iter().filter(|(m, i)| *m == "View" && matches!(i.entry, Entry::Panel(_))).count();
         assert_eq!(panels, Panel::ALL.iter().filter(|p| p.closable()).count());
         // The submenus of File and View.
@@ -769,8 +898,7 @@ mod tests {
     }
 
     /// An off row always says why, in real words: every system menu row
-    /// and every catalogue row (the menu bar's, the ribbons', the command
-    /// bar's), with no scenario open and with one.
+    /// and every catalogue row, with no scenario open and with one.
     #[test]
     fn native_rows_say_why_when_off() {
         let t = crate::app::shell_tests::Temp::new("menu-why");
@@ -806,7 +934,7 @@ mod tests {
             }
         }
         assert!(seen_off > 0, "a fresh window has rows that are off");
-        // The examples the owner named: Maps > Forge and Lightmaps.
+        // The examples the owner named: Level > Forge and Lightmaps.
         let fresh = App::new();
         for id in ["forge", "lightmaps"] {
             let d = catalogue::find(id).unwrap();

@@ -27,7 +27,6 @@ pub type Focus = Option<(String, TagId, String)>;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Scroll {
     pub form: f32,
-    pub outline: f32,
     pub aside: f32,
 }
 
@@ -57,11 +56,11 @@ impl DrawerPart {
     }
 }
 
-/// The widths the user dragged the outline and the aside to; `None`
-/// follows the page's width class.
+/// The widths the user dragged the search's results and the aside to;
+/// `None` is their usual one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaneWidths {
-    pub outline: Option<f32>,
+    pub found: Option<f32>,
     pub aside: Option<f32>,
 }
 
@@ -70,12 +69,12 @@ pub struct PaneWidths {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaneRects {
     pub path_bar: Option<[f32; 4]>,
-    pub outline: Option<[f32; 4]>,
+    /// The search's results, at the form's left.
+    pub found: Option<[f32; 4]>,
     pub form: Option<[f32; 4]>,
     pub aside: Option<[f32; 4]>,
     /// The folded aside's rail.
     pub rail: Option<[f32; 4]>,
-    pub second: Option<[f32; 4]>,
     pub drawer: Option<[f32; 4]>,
 }
 
@@ -115,9 +114,6 @@ pub struct TagView {
     /// The field search's chips, scope, results and selection
     /// (`ui/tags/search.rs`): another tab starts empty.
     pub find: FindView,
-    /// The Changes second pane on a wide page: `None` follows the tag
-    /// (beside the form while it has changes), else the user's choice.
-    pub changes_beside: Option<bool>,
 }
 
 /// What the field search looks through (docs/apps/studio/tag-editing.md,
@@ -192,7 +188,6 @@ impl Default for TagView {
             selected: None,
             drawn: PaneRects::default(),
             find: FindView::default(),
-            changes_beside: None,
         }
     }
 }
@@ -218,18 +213,17 @@ impl TagView {
             })),
             "path_bar": self.path_bar,
             "top_row": self.top_row,
-            "scroll": {"form": self.scroll.form, "outline": self.scroll.outline, "aside": self.scroll.aside},
+            "scroll": {"form": self.scroll.form, "aside": self.scroll.aside},
             "class": self.class,
             "own_first": self.own_first,
             "drawer": self.drawer.map(DrawerPart::id),
-            "widths": {"outline": self.widths.outline, "aside": self.widths.aside},
+            "widths": {"found": self.widths.found, "aside": self.widths.aside},
             "panes": {
                 "path_bar": rect(self.drawn.path_bar),
-                "outline": rect(self.drawn.outline),
+                "found": rect(self.drawn.found),
                 "form": rect(self.drawn.form),
                 "aside": rect(self.drawn.aside),
                 "rail": rect(self.drawn.rail),
-                "second": rect(self.drawn.second),
                 "drawer": rect(self.drawn.drawer),
             },
         })

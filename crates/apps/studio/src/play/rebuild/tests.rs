@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use crate::api::Api;
+use crate::app::rebuild::Part;
 use crate::app::{Action, App};
 use crate::play::testing::{Temp, fake::Game};
 use crate::play::tests::move_flag;
@@ -168,7 +169,7 @@ impl Rig {
     }
 
     /// Frames of the window, the build's among them.
-    fn until(&mut self, what: &str, mut done: impl FnMut(&Play, &mut App) -> bool) {
+    pub fn until(&mut self, what: &str, mut done: impl FnMut(&Play, &mut App) -> bool) {
         let end = Instant::now() + Duration::from_secs(40);
         while Instant::now() < end {
             self.app.poll_jobs();
@@ -186,14 +187,18 @@ impl Rig {
         );
     }
 
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
+    pub fn call(&mut self, method: &str, params: Value) -> Result<Value, RpcError> {
         Api::new().call(&mut self.app, method, params)
     }
 
     /// Rebuild with `builder` and give the end's status.
     pub fn rebuild(&mut self, builder: &str) -> Value {
+        self.rebuild_with(json!({}), builder)
+    }
+
+    pub fn rebuild_with(&mut self, params: Value, builder: &str) -> Value {
         script(&self.t.0.join("builder"), builder);
-        let v = self.call(m::GAME_REBUILD, json!({})).unwrap();
+        let v = self.call(m::GAME_REBUILD, params).unwrap();
         assert_eq!(v["state"], "building", "{v}");
         self.until("the rebuild's end", |_, app| !app.rebuild.busy());
         self.call(m::GAME_REBUILD_STATUS, Value::Null).unwrap()
@@ -214,7 +219,7 @@ rm target/release/h2 && cp new-h2 target/release/h2
 echo '{"reason":"build-finished","success":true}'
 "#;
 
-fn shade(path: &Value) -> u8 {
+pub(super) fn shade(path: &Value) -> u8 {
     let bytes = std::fs::read(path.as_str().expect("a picture's path")).unwrap();
     bitmap_edit::decode_png(&bytes).unwrap().2[0]
 }
@@ -234,7 +239,7 @@ fn a_rebuild_starts_the_new_game_where_the_old_one_was() {
 
     let v = rig.rebuild(BUILDS);
     let r = &v["result"];
-    assert_eq!((&v["state"], &r["game"]), (&json!("done"), &json!("new")), "{v}");
+    assert_eq!((&v["state"], &r["running"]), (&json!("done"), &json!("new")), "{v}");
     assert_eq!(r["crates"], json!(["clock", "cli"]), "{v}");
     assert_eq!(r["why"], Value::Null, "{v}");
     for key in ["build_s", "boot_s", "first_picture_s"] {
@@ -277,7 +282,7 @@ echo 'error: could not compile `clock` (lib) due to 1 previous error' >&2
 exit 101
 "#,
     );
-    assert_eq!((&v["state"], &v["result"]["stage"], &v["result"]["game"]), (&json!("failed"), &json!("build"), &json!("old")), "{v}");
+    assert_eq!((&v["state"], &v["result"]["stage"], &v["result"]["running"]), (&json!("failed"), &json!("build"), &json!("old")), "{v}");
     assert_eq!(
         v["errors"],
         json!([{"file": file, "line": 12, "col": 5, "crate": "clock", "code": "E0308",
@@ -305,7 +310,7 @@ fn a_new_game_that_does_not_start_gives_the_old_one_back() {
     script(&rig.root().join("new-h2"), "[ \"$1\" = settings ] && exit 1\necho 'the clock stopped'\nexit 3\n");
     let v = rig.rebuild(BUILDS);
     let r = &v["result"];
-    assert_eq!((&v["state"], &r["stage"], &r["game"]), (&json!("failed"), &json!("start"), &json!("old")), "{v}");
+    assert_eq!((&v["state"], &r["stage"], &r["running"]), (&json!("failed"), &json!("start"), &json!("old")), "{v}");
     let why = r["why"].as_str().unwrap();
     assert!(why.contains("exited with code 3: the clock stopped"), "{why}");
     assert!(why.contains("from before the build runs again"), "{why}");
@@ -313,17 +318,17 @@ fn a_new_game_that_does_not_start_gives_the_old_one_back() {
     assert_eq!((&r["after"], &r["boot_s"]), (&Value::Null, &Value::Null), "{v}");
     assert!(rig.play.is_paired() && rig.pid().is_some());
     let kept = rig.root().join("target/release/h2-before");
-    assert_eq!(rig.app.rebuild.run_instead(), Some(kept.as_path()));
+    assert_eq!(rig.app.rebuild.run_instead(Part::Game), Some(kept.as_path()));
 
     // A second bad build does not write the broken binary over the kept one,
     // and a good one runs from its own place again.
     let v = rig.rebuild(BUILDS);
-    assert_eq!(v["result"]["game"], "old", "{v}");
+    assert_eq!(v["result"]["running"], "old", "{v}");
     assert_eq!(std::fs::read(&kept).unwrap(), good);
     let body = rig.new.h2(&rig.t);
     script(&rig.root().join("new-h2"), &body);
     let v = rig.rebuild(BUILDS);
-    assert_eq!((&v["state"], &v["result"]["game"]), (&json!("done"), &json!("new")), "{v}");
+    assert_eq!((&v["state"], &v["result"]["running"]), (&json!("done"), &json!("new")), "{v}");
 }
 
 #[test]
@@ -344,7 +349,7 @@ fn a_cancelled_build_leaves_the_game_and_its_binary_alone() {
     assert_eq!(rig.call(m::GAME_REBUILD_CANCEL, Value::Null).unwrap()["requested"], true);
     rig.until("the build's end", |_, app| !app.rebuild.busy());
     let v = rig.call(m::GAME_REBUILD_STATUS, Value::Null).unwrap();
-    assert_eq!((&v["state"], &v["result"]["game"]), (&json!("cancelled"), &json!("old")), "{v}");
+    assert_eq!((&v["state"], &v["result"]["running"]), (&json!("cancelled"), &json!("old")), "{v}");
     assert_eq!(rig.pid(), pid);
     assert_eq!(std::fs::read(&h2).unwrap(), was);
 }
@@ -378,6 +383,6 @@ fn stopping_the_new_game_ends_the_rebuild() {
     rig.call(m::GAME_STOP, Value::Null).unwrap();
     rig.until("the rebuild's end", |_, app| !app.rebuild.busy());
     let v = rig.call(m::GAME_REBUILD_STATUS, Value::Null).unwrap();
-    assert_eq!((&v["state"], &v["result"]["game"]), (&json!("cancelled"), &json!("none")), "{v}");
+    assert_eq!((&v["state"], &v["result"]["running"]), (&json!("cancelled"), &json!("none")), "{v}");
     assert!(rig.play.child.is_none());
 }

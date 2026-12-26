@@ -376,6 +376,29 @@ impl Resolver for BTreeMap<String, Thing> {
     }
 }
 
+/// The level's names, and behind them those a script already has
+/// ([`Script::things`]). An editor writes with it, so an event that names a
+/// thing the level has lost keeps it and the others can still be edited;
+/// [`check`] with the level alone then says what is gone.
+pub struct Known<'a> {
+    pub level: &'a dyn Resolver,
+    pub script: &'a BTreeMap<String, Thing>,
+}
+
+impl Resolver for Known<'_> {
+    fn find(&self, name: &str) -> Option<Thing> {
+        self.level.find(name).or_else(|| self.script.get(name).cloned())
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.level.names()
+    }
+
+    fn why_not(&self, name: &str) -> Option<String> {
+        self.level.why_not(name)
+    }
+}
+
 /// The part of an event a finding is about. Conditions and actions count
 /// from 0 here and from 1 in a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

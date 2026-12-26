@@ -25,6 +25,9 @@ disc levels ─► their own geometry ─► Structure ─► loose ─┘
 | Vehicles | `vehicles` | Every vehicle and fixed gun |
 | Weapons | `weapons` | Weapons, grenades, ammunition, power-ups |
 | Lights and effects | `lights` | Lamps, and fires, smoke, sparks, waterfalls and sounds with a place |
+| Game | `game` | What a game is played with: flags and their bases, balls, bombs, teleporters |
+| Wreckage | `wreckage` | Crashed, burned and broken things, whoever made them |
+| Decals and stains | `decals` | Decals, and decorator sets that paint marks: scorches, blood, stains, tracks |
 
 Each thing is in one palette. Its style (`Look`) is kept apart, so a vehicle
 is in Vehicles and still Covenant.
@@ -36,21 +39,23 @@ A living character (`bipd`) is not in the catalogue: a squad places it.
 `sort` asks in this order and stops at the first answer. Each entry keeps the
 reason (`Entry::why`).
 
-1. **What the tag is.** A vehicle, a weapon, a pickup, a creature or a sound
-   goes by its tag group. A creature goes by its own side, so an infection
-   form is Flood and a Sentinel is Forerunner.
+1. **What the tag is.** A vehicle, a weapon, a pickup, a creature, a sound or
+   a decal goes by its tag group. A creature goes by its own side, so an
+   infection form is Flood and a Sentinel is Forerunner. A decorator set with
+   a mark among its materials (tracks, scorches, blood, stains, decals) is a
+   decal, whatever it is a picture of.
 2. **Whether it draws anything.** A model with only hidden materials is what it
    carries: a light, an effect or a sound.
-3. **Its materials.** Each is read as rock, plant, lamp or someone's work
+3. **What it is for.** The game's folders for its flags, balls and teleporters
+   are Game. A name or a folder that says wrecked, crashed or destroyed is
+   Wreckage.
+4. **Its materials.** Each is read as rock, plant, lamp or someone's work
    (`structure_pack::matter`, then `maker`), and the most common wins. When
    two are level, the path chooses between them. A thing is a light when it is
    named as one, or when it carries a light and half its materials are lamps.
-4. **Its path**, for a thing whose materials say nothing.
+5. **Its path**, for a thing whose materials say nothing.
 
 A thing nothing speaks for is unsorted, and the reason names its materials.
-A decorator set that paints marks (wheel tracks, scorches, blood, stains,
-decals) is unsorted as well: a mark is not a thing to fill a level with,
-whatever it is a picture of.
 
 `maker` reads a path in three steps: a folder that names who made it, then a
 word in a name, then the level the folder is named after.
@@ -153,7 +158,7 @@ id. An id the disc's catalogue lacks is named, not dropped.
 | `here` | The level holds the tag |
 | `bring` | Another map holds it: it comes in with everything it reaches |
 | `structure` | A level's own geometry: the structure pack builds its recipe |
-| `no` | A decorator set, which the game paints over the ground, or a piece of a level's ground |
+| `no` | A decorator set, which the game paints over the ground, a decal, which has to face out of its surface, or a piece of a level's ground |
 
 ## In the editor
 
@@ -167,7 +172,7 @@ again when it changes; two that want it together read the disc once.
 |---|---|
 | There is no catalogue yet | A list is empty, and its `reading` says how many reads are done of how many. A call that needs an entry is refused with the same. The footer shows it too ([activity.md](activity.md)) |
 | The disc is read again (`palettes.read`) | They answer with the catalogue there is |
-| The file is another version's | As with no catalogue: a new one is made |
+| The file is another version's, or sorted by older rules (`Catalogue`'s `rules`) | As with no catalogue: a new one is made |
 | No Halo 2 disc is at hand | They are refused, asking for one |
 
 The disc is the open source, or the one kept for a level that has none, or

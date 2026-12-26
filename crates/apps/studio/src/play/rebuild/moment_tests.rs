@@ -106,7 +106,7 @@ fn rig(tag: &str, first: u32) -> (Rig, Invented) {
 /// The end's `result`, of a rebuild that worked.
 fn rebuilt(rig: &mut Rig) -> Value {
     let v = rig.rebuild(BUILDS);
-    assert_eq!((&v["state"], &v["result"]["game"]), (&json!("done"), &json!("new")), "{v}");
+    assert_eq!((&v["state"], &v["result"]["running"]), (&json!("done"), &json!("new")), "{v}");
     assert_eq!(v["result"]["why"], Value::Null, "{v}");
     v["result"].clone()
 }
@@ -215,7 +215,7 @@ fn the_old_game_comes_back_at_its_own_moment() {
     let (mut rig, machine) = rig("moment-back", 7770);
     script(&rig.root().join("new-h2"), "[ \"$1\" = settings ] && exit 1\nexit 3\n");
     let v = rig.rebuild(BUILDS);
-    assert_eq!((&v["state"], &v["result"]["game"]), (&json!("failed"), &json!("old")), "{v}");
+    assert_eq!((&v["state"], &v["result"]["running"]), (&json!("failed"), &json!("old")), "{v}");
     assert_eq!(v["result"]["moment"]["held"], true, "{v}");
     assert_eq!(machine.asked(), ["save", "load"]);
 }

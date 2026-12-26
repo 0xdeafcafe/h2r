@@ -561,7 +561,7 @@ fn draw_framed(
     // view's overlays over it; a map with no native world draws no level.
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
-        let inputs = crate::app::environment::level_inputs(app, std::time::Instant::now());
+        let inputs = crate::app::environment::level_inputs(app, timeline::host_clock::Instant::now());
         // The sky and the objects load off the UI thread and their
         // pipelines are visible a frame after they compile: a fresh view
         // draws again (a bounded number of times) until they have.
@@ -696,7 +696,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
     let bar = lit && uv[1] > crate::viewport::daylight::foot(size[1]);
 
     // The handles take the click first, unless the map's script moves the sun.
-    let lights = sky_pick::lights(app, std::time::Instant::now());
+    let lights = sky_pick::lights(app, timeline::host_clock::Instant::now());
     let light = lights.filter(|l| !l.scripted && !bar && lit).and_then(|l| {
         let h = sky_pick::handles(&camera, aspect, &l, crate::viewport::daylight::foot(size[1]));
         sky_pick::light_at(&h, uv, size)

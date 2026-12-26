@@ -1,18 +1,23 @@
 //! What the viewport asks for: the commands its tools, picks and gizmos
 //! make, apart from [`Action`], which names every document Studio has.
-//! Natively each is an [`Action`] and runs through the one dispatcher
-//! (docs/apps/studio-web/viewport-desk.md, "`StageAction`").
+//! Each is an [`Action`] and runs through the one dispatcher
+//! (docs/apps/studio-web/viewport-desk.md, "`StageAction`"). The commands
+//! of the tools a build leaves out are left out with them.
 
 use scenario_edit::marker_view::game_markers::Area;
 use scenario_edit::nav_view::NavPick;
 use scenario_edit::session::{SlideOffsets, SlideOpts};
 use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 
-use crate::app::bsp_areas::AreaAction;
-use crate::app::bsp_edit::BspAction;
-use crate::app::interact::{Payload, Target};
-use crate::app::modeling::ModelAction;
-use crate::app::{Action, App, CinematicAction, EncounterAction, Refused};
+use crate::app::{Action, App, Refused};
+#[cfg(feature = "native")]
+use crate::app::{
+    CinematicAction, EncounterAction,
+    bsp_areas::AreaAction,
+    bsp_edit::BspAction,
+    interact::{Payload, Target},
+    modeling::ModelAction,
+};
 
 /// One command the viewport makes. Each does what the [`Action`] of its
 /// name does.
@@ -24,6 +29,7 @@ pub enum StageAction {
     SelectVolume(Option<usize>),
     SelectSurface(Option<usize>),
     SelectNav(Option<NavPick>),
+    #[cfg(feature = "native")]
     SelectLive { object: u32, tag: Option<map::TagId> },
     FocusSelected,
 
@@ -41,17 +47,25 @@ pub enum StageAction {
     AddVolume { frame: Option<volumes::Frame>, kill: bool },
     PlaceAt(BlockKind, Option<usize>, [f32; 3]),
     PlaceLabelAt { kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16 },
+    #[cfg(feature = "native")]
     PlaceMapTextAt([f32; 3]),
+    #[cfg(feature = "native")]
     Drop { payload: Payload, target: Target },
 
     // The level's geometry.
+    #[cfg(feature = "native")]
     Model(ModelAction),
+    #[cfg(feature = "native")]
     Bsp(BspAction),
+    #[cfg(feature = "native")]
     Area(AreaAction),
+    #[cfg(feature = "native")]
     LeaveGeometry,
 
     // The tools with documents of their own.
+    #[cfg(feature = "native")]
     Encounter(EncounterAction),
+    #[cfg(feature = "native")]
     Cinematic(CinematicAction),
 }
 
@@ -64,6 +78,7 @@ impl From<StageAction> for Action {
             S::SelectVolume(index) => Self::SelectVolume(index),
             S::SelectSurface(index) => Self::SelectSurface(index),
             S::SelectNav(pick) => Self::SelectNav(pick),
+            #[cfg(feature = "native")]
             S::SelectLive { object, tag } => Self::SelectLive { object, tag },
             S::FocusSelected => Self::FocusSelected,
             S::GestureSet { position, ypr } => Self::GestureSet { position, ypr },
@@ -77,13 +92,21 @@ impl From<StageAction> for Action {
             S::AddVolume { frame, kill } => Self::AddVolume { frame, kill },
             S::PlaceAt(block, like, at) => Self::PlaceAt(block, like, at),
             S::PlaceLabelAt { kind, at, facing, team, phase } => Self::PlaceLabelAt { kind, at, facing, team, phase },
+            #[cfg(feature = "native")]
             S::PlaceMapTextAt(at) => Self::PlaceMapTextAt(at),
+            #[cfg(feature = "native")]
             S::Drop { payload, target } => Self::Drop { payload, target },
+            #[cfg(feature = "native")]
             S::Model(action) => Self::Model(action),
+            #[cfg(feature = "native")]
             S::Bsp(action) => Self::Bsp(action),
+            #[cfg(feature = "native")]
             S::Area(action) => Self::Area(action),
+            #[cfg(feature = "native")]
             S::LeaveGeometry => Self::LeaveGeometry,
+            #[cfg(feature = "native")]
             S::Encounter(action) => Self::Encounter(action),
+            #[cfg(feature = "native")]
             S::Cinematic(action) => Self::Cinematic(action),
         }
     }
@@ -108,7 +131,7 @@ pub(crate) fn queued(actions: Vec<StageAction>) -> impl Iterator<Item = Action> 
     actions.into_iter().map(Action::from)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::app::bsp_areas::AreaMode;

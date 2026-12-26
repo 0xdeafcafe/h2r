@@ -163,10 +163,10 @@ Notes on some:
   scroll, class, own_first, drawer, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
   bar's crumbs as drawn (the tag's name first, alone while nothing is selected),
-  `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`, `outline`,
+  `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`,
   `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
-  `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
-  `form`, `aside`, `rail` while folded, `second`, `drawer`)
+  `panes` each pane's rectangle as last drawn (`path_bar`, `found`,
+  `form`, `aside`, `rail` while folded, `drawer`)
   ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
 - **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
   level of the tag page's outline (`ui/tags/outline.rs`): with no `at`

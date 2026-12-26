@@ -391,7 +391,7 @@ properties, and the game's saved files in the command bar.
 ### Forge mode
 
 A mode of the World for the open scenario: the scenario is edited as a Forge
-map variant, with only what a variant can hold. **Maps > Forge** turns it on for the open level and brings the variant forward
+map variant, with only what a variant can hold. **Level > Forge** turns it on for the open level and brings the variant forward
 (`Action::OpenForge`; the command bar's `menu:forge`), as does the switch in the
 viewport strip's More list (and in the strip while the mode is on), the switch
 in the variant's header, and `forge.mode {on}`. The Forge document is one column
@@ -498,7 +498,7 @@ Kind columns, at most 760 pt wide (`ui/package.rs`).
 **Check**, **Build**, **Play** and **Export...** use the corresponding
 `package.*` calls. The page and the status bar say what each did in words
 (`package_doc::receipt`: "Renamed Review to ReviewUX. Package ID stays
-ux-5."); the Log keeps the reply. The global bar's package chip names the
+ux-5."); the Log keeps the reply. The toolbar's **Saves to** box names the
 working package by its display name, its tooltip adding the ID. Build takes a map of the open
 source or all applicable maps. Play takes one map and uses the paired
 game. Export creates a folder with the manifest, lock and named files.

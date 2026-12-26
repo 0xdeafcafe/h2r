@@ -18,9 +18,9 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | Moment | What Studio shows |
 |---|---|
-| A level opening, the live view starting | The footer's activity element shows `Opening <level> · <stage>` with a bar that fills by the stages read, and **Cancel**, after 750 ms of reading ([activity.md](activity.md)). The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage number or engine map name (`mainmenu`) |
+| A level opening, the live view starting | The status bar shows `Opening <level> · <stage>` with a bar that fills by the stages read, and **Cancel**, after 750 ms of reading ([activity.md](activity.md)). The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The status bar's game cell and the Game panel keep the same quiet line. No loading screen, percentage number or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
+| It failed | A centred explanation with **Restart** in the empty World; the status bar's game cell reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
 | A Halo 1 map read from its disc | A card names the map, read only, and the way to a live view: **Open imported level**, **Import Halo 1** or **Show Imports** ([frame-world.md](frame-world.md#a-halo-1-map-read-from-its-source)); never **Enable Live World**, which cannot start on it |
 | Someone else's engine | Found but not paired, and said so: `Engine found · unpaired`, `Engine on <map> · unpaired`, `N engines found · unpaired` |
 | The live view on another level | `Live view of <map>` with **Open in ick** |
@@ -87,16 +87,10 @@ Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
-Maps, Modes and Assets use the same command ribbon
-(`ui/controls/ribbon.rs`): each group a 300 pt column of rich rows under
-its heading, with a distinct icon tint. A group with no name has no
-heading; the three ribbons are one such list each, as the owner laid
-them out. The groups and rows come from the command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
-which also gives their order in `shell.menus`.
-
-A row explains the command or why it is off. The ribbon marks the current page. An
-explanation is at most 44 characters, the column's room (the catalogue's
-test holds it). When width runs short, the columns wrap as units.
+A menu row explains its command, or why it is off, in its tooltip. An
+explanation is at most 44 characters (the catalogue's test holds it). The
+rows come from the command catalogue (`app/commands/catalogue.rs`,
+[frame.md](frame.md#menus)).
 
 ### Popups open beside their button
 
@@ -123,7 +117,7 @@ Studio places it against the button instead
 | Width | never narrower than the button; a caller's own size bounds still hold |
 | Closing | **Escape** closes it, in the frame the key is pressed (`controls::popup_anchor::AnchoredPopup`, returned by every popup's Begin: `begin_popup_below` and `begin_placed`, which the menu, dropdown, context menu and pane-dot helpers go through; a dropdown's list closes the same way in `theme::combo_face`). A body with an Escape of its own sees the key first, and a text field in it (a filter) keeps the key. Dear ImGui's own cancel does not close a popup in Studio: before this, only bodies that handled the key themselves closed |
 
-`controls::menu`, `drop_menu`, `field_menu`, `ribbon` and the pane menus
+`controls::menu`, `drop_menu`, `field_menu` and the pane menus
 do this for every menu they draw. A site with its own popup opens it with
 `controls::open_popup_below` (which keeps the last item as the anchor)
 and begins it with `controls::begin_popup_below`, or places the popup and
@@ -134,10 +128,10 @@ on a draw list with its own hit test opens with
 layout items after its button wraps them in
 `popup_anchor::keep_last_item`, so the button stays the anchor.
 
-The bar's game link pill opens its menu under it with right edges level
-(`controls::next_popup_under_right`), and the Maps and VR scene pickers
-open under the Maps ribbon's button (`chain_row::popup_at`). A page can
-open the pill's menu with a state's button (`Fix::PairGame`).
+The status bar's game cell opens its menu over it with right edges level,
+and the level picker opens under the toolbar's **Open**
+(`chain_row::popup_at`). A page can open the game's menu with a state's
+button (`Fix::PairGame`).
 
 A right-click menu opens beside the item it belongs to, by the same
 rule (`controls::context_menu`): a tab's under the tab, a row's under the
@@ -227,20 +221,16 @@ The checks, in `anchored.rs`'s tests:
 
 ### Menu bars
 
-The menus of the global bar (Maps, Modes, Assets, Live, the Package menu
-named for the write target, and the status pill) and of the World toolbar
-(More, Camera, View and the others beside them) act as one menu bar, as on
-macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);
-every `menu`, `drop_menu` and `status_menu` drawn meanwhile is a member.
+The window's menus act as one menu bar, as on macOS (`kit::menu::bar`):
 
 | Input | Result |
 |---|---|
-| Pointer over a member while a sibling is open | The member opens and the sibling closes; no click |
-| Pointer over a member while none is open | The member takes its hover look and shows a one-line tooltip of what it holds (at most 90 characters, no full stop) |
-| Left or Right with a member open | The neighbour opens, wrapping at the ends; not while a text field has the keyboard |
+| Pointer over a title while another menu is open | That one opens and the other closes; no click |
+| Pointer over a title while none is open | The title takes its hover look |
+| Left or Right with a menu open | The neighbour opens, wrapping at the ends, unless the keyboard is in a submenu |
+| F10, or Option and a title's underlined letter | Opens the first menu, or that one; not while a text field has the keyboard |
 
-Menus outside a bar (inspector values, a panel's own dropdowns) are not
-members and keep click to open.
+Every other menu keeps click to open.
 
 ## Home
 

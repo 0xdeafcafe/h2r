@@ -140,7 +140,9 @@ impl Entry {
             (_, Kind::Decorator) => {
                 Route::No("a decorator set is painted over the ground, not placed one by one")
             }
-
+            (_, Kind::Decal) => {
+                Route::No("a decal lies on a surface and faces out of it: the brush cannot turn it")
+            }
             (Source::Tag { group, path }, _) if holds(group, path) => Route::Here { group, path },
             (Source::Tag { group, path }, _) => Route::Bring { group, path },
             (Source::Level(_), _) => self.recipe.as_ref().map_or(
@@ -384,5 +386,7 @@ mod tests {
         assert_eq!(gull.entries[0].route(|_, _| false).key(), "bring");
         let grass = build(vec![tag(Kind::Decorator, "DECR", "a\\grass", "one", "x")]);
         assert_eq!(grass.entries[0].route(|_, _| true).key(), "no");
+        let scorch = build(vec![tag(Kind::Decal, "deca", "a\\scorch", "one", "x")]);
+        assert_eq!(scorch.entries[0].route(|_, _| true).key(), "no");
     }
 }

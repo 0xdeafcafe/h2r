@@ -1037,3 +1037,20 @@ fn an_edit_is_the_same_as_json() {
         assert_eq!(serde_json::from_str::<Edit>(&text).unwrap(), e, "{text}");
     }
 }
+
+#[test]
+fn a_shaders_nodes_have_places_and_its_wires_run_right() {
+    let s = open(shad(&[]));
+    let view = s.view(0).expect("a view");
+    let places = view.places();
+    assert_eq!(places.len(), view.nodes.len());
+    for w in &view.wires {
+        let line = view.line(w, &places).expect("a curve");
+        assert!(line[0][0] < line[3][0], "{w:?}");
+    }
+    for (i, a) in places.iter().enumerate() {
+        assert!(places[i + 1..].iter().all(|b| !a.meets(b)));
+    }
+    let text = serde_json::to_value(&view).expect("a view goes out as text");
+    assert_eq!(text["nodes"].as_array().map(Vec::len), Some(places.len()));
+}

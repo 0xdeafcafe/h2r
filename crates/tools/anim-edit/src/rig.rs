@@ -19,10 +19,10 @@ use tags::anim_sample::NodeDefault;
 use crate::clip::{Body, ease_over};
 use crate::fit::near;
 use crate::ik::{
-    self, Limb, add, any_normal, arc, cross, dot, len, norm, part, rotate, scale, sub,
+    self, Limb, add, any_normal, arc, cross, dot, len, norm, part, scale, sub,
 };
 use crate::skeleton::parent_of;
-use crate::turn::{IDENTITY, conj, hamilton, unit};
+use crate::turn::{IDENTITY, conj, hamilton, rotate, unit};
 use crate::worn::{Local, rekey, worn};
 use crate::{AnimDoc, Node};
 

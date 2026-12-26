@@ -187,7 +187,7 @@ fn the_level_frame_follows_env_set_and_env_sun_under_dynamic() {
     let t = Temp::new("env-frame");
     let (mut app, mut api) = ready(&t);
     app.pairing.engine.lighting = None;
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
 
     call(&mut api, &mut app, m::ENV_SET, json!({"time": 18.0}));
     let inputs = level_inputs(&mut app, now);

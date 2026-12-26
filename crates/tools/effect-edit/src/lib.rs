@@ -21,7 +21,7 @@ mod templates;
 mod view;
 
 pub use clip::Clip;
-pub use curve::{Carries, Shape, WAVES, Wave, Written, write as fit};
+pub use curve::{Carries, Line, Shape, WAVES, Wave, Written, write as fit};
 pub use drive::{Combine, CurveId, CurveName, Drive, INPUTS, Modifier};
 pub use edit::Edit;
 pub use fields::{Field, Plain};

@@ -1,5 +1,5 @@
 use super::{body, lake, river};
-use crate::{Error, Level, Look, Op, Shape, Waters};
+use crate::{Error, Level, Look, Op, Shape, Under, Waters};
 
 fn some() -> Waters {
     let own = Look { name: "tar".into(), ..Look::presets().remove(0) };
@@ -60,6 +60,7 @@ fn water_that_cannot_be_is_refused_and_changes_nothing() {
         Op::Remove { id: "none such".into() },
         Op::RemoveLook { name: "lake".into() },
         Op::Level { level: Level { look: "none such".into(), ..Level::default() } },
+        Op::Level { level: Level { under: Under { fog: 0.0, ..Under::default() }, ..Level::default() } },
         Op::PutLook { look: Look { clarity: 0.0, ..Look::presets().remove(1) }, at: None },
     ] {
         let mut waters = some();
@@ -99,4 +100,14 @@ fn every_preset_is_a_look_a_map_can_have() {
         assert_eq!(waters.look(&look.name), Some(look.clone()));
         waters.apply(&Op::PutLook { look, at: None }).expect("a look");
     }
+}
+
+#[test]
+fn an_author_is_told_what_is_not_drawn() {
+    let parts = |w: &Waters, level: bool| w.shows(level).iter().map(|r| r.part).collect::<Vec<_>>();
+    assert!(parts(&Waters::default(), false).is_empty());
+    assert_eq!(parts(&Waters::default(), true), ["level", "look", "foam", "floating", "under water", "split screen"]);
+    let all = parts(&some(), false);
+    assert_eq!(all, ["lake", "river", "look", "foam", "flow", "floating", "under water", "split screen"]);
+    assert!(crate::game::ROWS.iter().all(|r| (r.shows == crate::game::Shows::Yes) == r.needs.is_empty()));
 }

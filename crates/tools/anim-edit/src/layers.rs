@@ -423,6 +423,7 @@ impl AnimDoc {
             nodes: self.nodes.clone(),
             tracks,
             layers: Arc::default(),
+            limits: self.limits.clone(),
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,

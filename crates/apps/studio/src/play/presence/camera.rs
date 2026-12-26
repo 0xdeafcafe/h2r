@@ -5,39 +5,8 @@ use scenario_edit::geometry::{Camera, Exact, Ray, Vec3, add, dot, normalize, sca
 use serde_json::json;
 
 use crate::App;
+pub(crate) use crate::camera::CameraMode;
 use crate::play::{Play, playtest::Waiting, select, surface_under_ray};
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum CameraMode {
-    #[default]
-    Free,
-    Follow,
-    Eyes,
-    /// A game view's camera from the stream's `camera` layer, exactly.
-    Game,
-}
-
-impl CameraMode {
-    pub(crate) const ALL: [Self; 4] = [Self::Free, Self::Follow, Self::Eyes, Self::Game];
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Free => "free",
-            Self::Follow => "follow",
-            Self::Eyes => "eyes",
-            Self::Game => "game",
-        }
-    }
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Free => "Free",
-            Self::Follow => "Follow player",
-            Self::Eyes => "Player's eyes",
-            Self::Game => "Game camera",
-        }
-    }
-}
 
 #[derive(Debug, Default)]
 pub(crate) struct SharedCamera {

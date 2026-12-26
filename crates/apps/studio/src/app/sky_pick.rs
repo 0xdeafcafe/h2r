@@ -8,7 +8,7 @@
 //!
 //! Studio's viewport draws no volumetric clouds, so the clouds are a
 //! band of the open sky, not a shape on the picture.
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use scenario_edit::geometry::Camera;
 

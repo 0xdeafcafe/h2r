@@ -7,10 +7,13 @@
 //!   the bytes it read.
 //! - [`graph`]: a shader of our own, as nodes and wires, compiled to WGSL
 //!   for our renderer.
+//! - [`canvas`]: where the nodes and wires of both lie, for whoever draws
+//!   them.
 //!
 //! Nothing here reads a file, a clock or the game: the owner hands in tags
 //! and takes tags and text back, so the crate builds for the browser.
 
+pub mod canvas;
 pub mod graph;
 pub mod instance;
 

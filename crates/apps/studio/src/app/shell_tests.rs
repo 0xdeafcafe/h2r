@@ -1154,7 +1154,7 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
     assert!(app.open_page("no-such-page").is_err());
 }
 
-/// The pages the Assets ribbon and Game > Inspect open, with what each is.
+/// The pages the menus open, with what each is.
 fn menu_pages() -> [(&'static str, Page); 12] {
     [
         ("engine-session", Page::Link(LinkPage::Session)),
@@ -1187,7 +1187,7 @@ fn each_menu_page_opens_once_from_its_row_and_its_key() {
     assert_eq!(app.front_page(), Page::World);
     for (id, page) in menu_pages() {
         let key = app.page_key(page);
-        // Devices is the bar's own button (`ui::bar`), its key the same.
+        // Devices has no row of its own here, its key the same.
         let action = match bar_target(&app, id) {
             Some(BarTarget::Action(action)) => action,
             _ if id == "devices" => Action::OpenPage(key.clone()),

@@ -12,7 +12,8 @@ use shader_program::{
     sampler_binding, texture_binding,
 };
 
-use super::kinds::{Combine, Kind, ObjectColour, Sum, Type, Unwired, Value, Wave};
+use super::kinds::{Combine, Kind, ObjectColour, Port, Sum, Type, Unwired, Value, Wave};
+use super::whole::Given;
 use super::{Graph, Node, NodeId};
 use crate::{Result, refuse};
 
@@ -61,7 +62,9 @@ impl Graph {
             body: String::new(),
         };
         for node in order.iter().filter_map(|id| self.node(*id)) {
-            w.node(node)?;
+            if !node.off {
+                w.node(node)?;
+            }
         }
         let Writer {
             graph: _,
@@ -160,23 +163,29 @@ impl Writer<'_> {
         let Some(port) = node.kind.input(id) else {
             return "0.0".to_owned();
         };
-        let wired = self.graph.source(node.id, id).and_then(|from| {
-            let source = self.graph.node(from.node)?;
-            let given = source.kind.output(&from.port)?.ty;
-            Some((read(source, &from.port), given))
-        });
-        if let Some((text, given)) = wired {
-            return if given == Type::Number && port.ty == Type::Colour {
-                format!("vec3<f32>({text})")
-            } else {
-                text
-            };
+        let (text, given) = match self.graph.given(node.id, id) {
+            Some(Given::Output(source, out)) => (read(source, out.id), out.ty),
+            Some(Given::Own(past, own)) => (self.own(past, own), own.ty),
+            None => (self.own(node, port), port.ty),
+        };
+        if given == Type::Number && port.ty == Type::Colour {
+            format!("vec3<f32>({text})")
+        } else {
+            text
         }
+    }
+
+    /// What an input nothing is wired to reads.
+    fn own(&self, node: &Node, port: &Port) -> String {
         match port.unwired {
             Unwired::ModelUv => "px.uv".to_owned(),
             Unwired::ModelNormal => "face".to_owned(),
             Unwired::Value(v) => {
-                let slot = self.slots.get(&(node.id, id)).copied().unwrap_or_default();
+                let slot = self
+                    .slots
+                    .get(&(node.id, port.id))
+                    .copied()
+                    .unwrap_or_default();
                 format!("graph_material.values[{slot}].{}", v.ty().wgsl())
             }
         }

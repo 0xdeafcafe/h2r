@@ -37,8 +37,8 @@ inside: never a window, a pane's title, a tab, a splitter or a bar.
 | `bars` | which of the next two it has | neither |
 | `tools` | the bar over the document: what can be done to it, left to right | not called |
 | `strip` | the upright bar at the document's left: the tools the pointer can take in hand | not called |
-| `status` | what the next press does, and cells at the right of the status bar | an empty bar |
-| `pressed` | what a status cell with `acts` does | nothing |
+| `status` | what the next press does, and cells of the [status bar](frame.md#the-status-bar) | nothing said |
+| `pressed` | what a status cell with `acts` does, called the frame after the press | nothing |
 
 `Cx` is what each drawing method is handed:
 
@@ -80,7 +80,9 @@ narrows it, a tool, a status line and its tests.
 
 1. Write `ui/screens/<name>.rs` with a struct that holds the screen's own
    state, and `impl Screen` for it.
-2. Add it to `all()` in `ui/screens/mod.rs`.
+2. Add it to `all()` in `ui/screens/mod.rs`, to the browser build's too when
+   it names only what that build has
+   ([viewport-desk.md](../studio-web/viewport-desk.md#the-shell)).
 3. Delete the old panel: its file, its field on `Studio`, its arm in
    `ui/frame.rs` or `ui/tool_pages.rs`, and its line in
    `ui/kit/raw_counts.txt`. Move its tests to the screen.
@@ -100,8 +102,8 @@ narrows it, a tool, a status line and its tests.
 - A document narrower than 320 points or lower than 160 is never made: the
   panes give way first.
 - Tests find a screen's parts by window: `screen-<id>` is the document,
-  `pane-<id>-<pane>` a pane, `tools-<id>` and `strip-<id>` its bars and `status-<id>` its
-  status line, as in `pane-shortcuts-places>###place-all`.
+  `pane-<id>-<pane>` a pane, `tools-<id>` and `strip-<id>` its bars and `##status-row` the
+  status bar, as in `pane-shortcuts-places>###place-all`.
 
 ## Evidence
 

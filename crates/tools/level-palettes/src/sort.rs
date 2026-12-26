@@ -25,10 +25,16 @@ pub enum Palette {
     Vehicles,
     Weapons,
     Lights,
+    /// What a game is played with: flags and their bases, balls, bombs,
+    /// teleporters.
+    Game,
+    Wreckage,
+    /// Marks on a surface: scorches, stains, blood, tracks.
+    Decals,
 }
 
 impl Palette {
-    pub const ALL: [Palette; 10] = [
+    pub const ALL: [Palette; 13] = [
         Palette::Rocks,
         Palette::Plants,
         Palette::Animals,
@@ -39,6 +45,9 @@ impl Palette {
         Palette::Vehicles,
         Palette::Weapons,
         Palette::Lights,
+        Palette::Game,
+        Palette::Wreckage,
+        Palette::Decals,
     ];
 
     /// The word a command or a call takes.
@@ -54,6 +63,9 @@ impl Palette {
             Palette::Vehicles => "vehicles",
             Palette::Weapons => "weapons",
             Palette::Lights => "lights",
+            Palette::Game => "game",
+            Palette::Wreckage => "wreckage",
+            Palette::Decals => "decals",
         }
     }
 
@@ -69,6 +81,9 @@ impl Palette {
             Palette::Vehicles => "Vehicles",
             Palette::Weapons => "Weapons",
             Palette::Lights => "Lights and effects",
+            Palette::Game => "Game",
+            Palette::Wreckage => "Wreckage",
+            Palette::Decals => "Decals and stains",
         }
     }
 
@@ -201,12 +216,40 @@ fn lit(name: &str) -> bool {
 }
 
 /// A mark a decorator set paints on the ground or a wall, which is not a thing
-/// to fill a level with: tracks, scorches, blood, stains.
-const MARKS: &[&str] = &["tracks", "blast*", "blood*", "stain*", "decal*"];
+/// to stand in a level: tracks, scorches, blood, stains.
+const MARKS: &[&str] = &["tracks", "blast*", "blood*", "stain*", "decal*", "goo"];
 
 fn is_mark(material: &str) -> bool {
     let name = lower(last(material));
     MARKS.iter().any(|w| says(&name, w))
+}
+
+/// The folders of what a game is played with.
+const GAME: &[&str] = &[r"objects\multi\", r"objects\weapons\multiplayer\"];
+
+fn is_game(path: &str) -> bool {
+    let path = lower(path);
+    GAME.iter().any(|folder| path.starts_with(folder))
+}
+
+/// What a wreck is called, in its own name or its folder's. What something
+/// breaks into while a game runs is set aside before this is asked.
+const WRECKS: &[&str] = &[
+    "wreck*",
+    "debris",
+    "crashed",
+    "destroyed",
+    "damaged",
+    "broken",
+    "burned",
+    "rubble",
+    "junk",
+];
+
+fn is_wreck(path: &str) -> bool {
+    let path = lower(path);
+    path.split('\\')
+        .any(|part| WRECKS.iter().any(|w| says(part, w)))
 }
 
 /// What the words of a thing's own path say, as a material would.
@@ -289,15 +332,7 @@ pub fn sort(e: &Evidence) -> Sorted {
             why: why.to_string(),
         };
     }
-    let read: Vec<(&str, Says)> = e
-        .materials
-        .iter()
-        .map(|m| {
-            // A decal of rubble is a picture of rubble.
-            let mark = e.kind == Kind::Decorator && is_mark(m);
-            (m.as_str(), if mark { Says::Nothing } else { read(m) })
-        })
-        .collect();
+    let read: Vec<(&str, Says)> = e.materials.iter().map(|m| (m.as_str(), read(m))).collect();
     let count = Count::of(&read);
     // Who made it: its materials, then its name.
     let look = count.look().or(made);
@@ -306,7 +341,23 @@ pub fn sort(e: &Evidence) -> Sorted {
         look,
         why: why.to_string(),
     };
+    let game = "it is one of the pieces a game is played with";
     match e.kind {
+        Kind::Weapon | Kind::Equipment if is_game(&e.path) => {
+            return palette(Palette::Game, made, game);
+        }
+        Kind::Decal => return palette(Palette::Decals, made, "it is a decal"),
+        // Most of what it paints is a picture on a surface, whatever it is a
+        // picture of.
+        Kind::Decorator if e.materials.iter().any(|m| is_mark(m)) => {
+            let marks = e.materials.iter().filter(|m| is_mark(m)).take(3);
+            let names: Vec<&str> = marks.map(|m| last(m)).collect();
+            return palette(
+                Palette::Decals,
+                look,
+                &format!("it paints marks ({})", names.join(", ")),
+            );
+        }
         // A vehicle's or a weapon's name says who made it better than the
         // metal it is drawn with.
         Kind::Vehicle => return palette(Palette::Vehicles, made.or(look), "it is a vehicle"),
@@ -367,6 +418,14 @@ pub fn sort(e: &Evidence) -> Sorted {
         };
     }
 
+    if is_game(&e.path) {
+        return palette(Palette::Game, look, game);
+    }
+    // Litter painted over the ground stays with who left it.
+    if e.kind != Kind::Decorator && is_wreck(&e.path) {
+        return palette(Palette::Wreckage, look, "its name is a wreck's");
+    }
+
     // Many things have a lamp on them. A light is called one, or is mostly lamp
     // and carries a light.
     let called = lower(&e.path).split('\\').any(lit);
@@ -410,11 +469,7 @@ fn by_path(e: &Evidence, look: Option<Look>) -> Sorted {
         Place::Unsorted if e.materials.is_empty() => {
             "it names no material, and its path says nothing".to_string()
         }
-        Place::Unsorted if e.kind == Kind::Decorator && e.materials.iter().any(|m| is_mark(m)) => {
-            let marks = e.materials.iter().filter(|m| is_mark(m)).take(3);
-            let names: Vec<&str> = marks.map(|m| last(m)).collect();
-            format!("it paints marks, not things ({})", names.join(", "))
-        }
+
         Place::Unsorted => {
             let names: Vec<&str> = e.materials.iter().take(3).map(|m| last(m)).collect();
             format!(
@@ -660,7 +715,78 @@ mod tests {
     }
 
     #[test]
-    fn a_decorator_set_of_marks_is_kept_and_sorted_nowhere() {
+    fn what_a_game_is_played_with_is_in_game() {
+        let game = Place::Palette(Palette::Game);
+        assert_eq!(
+            place(&scenery(r"objects\multi\gate\gate", &["gate", "gate_glow"])),
+            game
+        );
+        let e = Evidence {
+            model: true,
+            ..Evidence::new(
+                Kind::Weapon,
+                "weap",
+                r"objects\weapons\multiplayer\bomb\bomb",
+                "one",
+            )
+        };
+        assert_eq!(place(&e), game);
+        // A level made for more than one player has rocks of its own, and a
+        // box that draws nothing is still only a helper.
+        let rock = scenery(
+            r"scenarios\objects\multi\a\rock_a\rock_a",
+            &[r"base\nature\rocks\rock"],
+        );
+        assert_eq!(place(&rock), Place::Palette(Palette::Rocks));
+        let clear = scenery(r"objects\multi\clear_box\clear_box", &["invisible_box"]);
+        assert_eq!(place(&clear), Place::Aside(Aside::Helper));
+    }
+
+    #[test]
+    fn a_wreck_is_wreckage_whoever_made_it() {
+        for (path, material, look) in [
+            (r"a\debris_a\debris_a", "burned_metal", None),
+            (
+                r"a\ship_debris\ship_debris",
+                r"base\covenant\metals\hull",
+                Some(Look::Covenant),
+            ),
+            (
+                r"a\pelican\crashed\strut\strut",
+                r"base\human\metals\grey",
+                Some(Look::Human),
+            ),
+            (
+                r"a\hall_destroyed\panel\panel",
+                r"base\human\metals\grey",
+                Some(Look::Human),
+            ),
+        ] {
+            let sorted = sort(&scenery(path, &[material]));
+            assert_eq!(
+                (sorted.place, sorted.look),
+                (Place::Palette(Palette::Wreckage), look),
+                "{path}"
+            );
+        }
+        let mut fire = scenery(r"a\crashed\fire", &["invisible"]);
+        fire.attachments = vec!["effe".into()];
+        assert_eq!(place(&fire), Place::Palette(Palette::Lights));
+        // What a game breaks something into is no wreck to place.
+        assert_eq!(
+            place(&scenery(r"a\pod\garbage\pod_destroyed", &["burned"])),
+            Place::Aside(Aside::Broken)
+        );
+        assert_eq!(
+            place(&scenery(r"a\unbroken\box", &[r"base\human\metals\grey"])),
+            Place::Palette(Palette::Human)
+        );
+    }
+
+    #[test]
+    fn a_decal_and_a_decorator_set_of_marks_are_decals() {
+        let decal = Evidence::new(Kind::Decal, "deca", r"effects\decals\scorch", "one");
+        assert_eq!(place(&decal), Place::Palette(Palette::Decals));
         for (path, shaders) in [
             (
                 r"scenarios\decorators\car_tracks\car_tracks",
@@ -674,6 +800,7 @@ mod tests {
                 r"scenarios\decorators\fight\fight",
                 &["blastmark_big", "bloodsplat", "bits"][..],
             ),
+            (r"scenarios\decorators\flood\flood_goo", &["flood_goo"][..]),
             // Without the word for a mark, the second would be rock.
             (
                 r"scenarios\decorators\debris\debris",
@@ -686,7 +813,12 @@ mod tests {
                 ..Evidence::new(Kind::Decorator, "DECR", path, "one")
             };
             let sorted = sort(&e);
-            assert_eq!(sorted.place, Place::Unsorted, "{path}: {}", sorted.why);
+            assert_eq!(
+                sorted.place,
+                Place::Palette(Palette::Decals),
+                "{path}: {}",
+                sorted.why
+            );
             assert!(sorted.why.contains("marks"), "{path}: {}", sorted.why);
         }
         // A stained wall is still somebody's wall.

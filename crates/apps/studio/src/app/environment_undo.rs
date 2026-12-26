@@ -12,10 +12,11 @@
 //! last change joins the step before it. A typed value commits as one
 //! change, so it is a step of its own, and Cmd+Z right after it takes it
 //! back: nothing waits for the field to let go.
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use map::TagId;
 use sky_light::world::SkyWorld;
+use timeline::host_clock::Instant;
 
 use super::App;
 use super::environment::{self as env, CycleKind, EnvDoc};

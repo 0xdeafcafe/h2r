@@ -85,7 +85,7 @@ impl Studio {
                     dear_imgui_rs::ChildFlags::NONE, || {
                         // The script lights the scene: no time-of-day bar
                         // over the picture, which sits on the transport.
-                        self.viewport.no_daylight = true;
+                        self.viewport.tools.no_daylight = true;
                         // Live in a frame: the stage looks through the
                         // shot camera at the shown tick (the skim's, else
                         // the playhead's) until it steps out to a free
@@ -135,7 +135,7 @@ impl Studio {
                             stage_actions.push(super::cinematic_frame::step_action(app));
                         }
                         app.cinematics.in_shot = false;
-                        self.viewport.no_daylight = false;
+                        self.viewport.tools.no_daylight = false;
                         theme::settle_cursor(ui);
                     });
             });

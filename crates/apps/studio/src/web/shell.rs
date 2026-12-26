@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use dear_imgui_rs::{
-    DockLayout, DockLayoutApply, DockSplit, Key, ListClipper, StyleColor, TableColumnFlags,
+    DockLayout, DockLayoutApply, DockNodeFlags, DockSplit, Id, Key, ListClipper, StyleColor, TableColumnFlags,
     TableFlags, Ui, WindowKey,
 };
 use h2_web::api;
@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use super::files::Files;
 use super::gated::{self, GATED};
+use super::level::{Gpu, Level, Screens};
 use super::tree::{self, Folder, TagTree};
 use crate::theme::{self, icon};
 
@@ -188,7 +189,7 @@ struct Opened {
     tree: TagTree,
     /// The level itself, once asked for. It is read from the disc's bytes,
     /// so tag edits do not show in it.
-    scenario: Option<Session>,
+    level: Option<Level>,
 }
 
 /// The open disc image or game folder.
@@ -264,7 +265,12 @@ pub struct WebStudio {
     keys: Keys,
     layout: DockLayout,
     apply: DockLayoutApply,
+    /// The dockspace, once it was drawn.
+    dock: Option<Id>,
     shown: Shown,
+    /// The level's screens, and whether they are in front of the panels.
+    screens: Screens,
+    level_front: bool,
     disc: Option<Disc>,
     /// The disc or folder the site remembers, for File > Continue.
     remembered: Option<String>,
@@ -305,6 +311,9 @@ impl WebStudio {
             keys,
             layout,
             apply: DockLayoutApply::IfMissing,
+            dock: None,
+            screens: Screens::new(),
+            level_front: false,
             shown: Shown { maps: true, tags: true, fields: true, viewport: true, log: true, gated: true },
             disc: None,
             remembered: None,
@@ -392,7 +401,7 @@ impl WebStudio {
                     Tone::Good,
                     format!("Opened {file}: {} ({}), {} tags.", doc.name, doc.scenario_path, doc.tags().len()),
                 );
-                self.open = Some(Opened { doc, file, tree, scenario: None });
+                self.open = Some(Opened { doc, file, tree, level: None });
                 self.select(None);
                 self.hits = None;
             }
@@ -402,7 +411,7 @@ impl WebStudio {
 
     /// Ask the page for the open map's scenario document.
     pub fn ask_scenario(&mut self) {
-        if self.open.as_ref().is_some_and(|o| o.scenario.is_none()) && self.reading.is_none() {
+        if self.open.as_ref().is_some_and(|o| o.level.is_none()) && self.reading.is_none() {
             self.requests.push(Request::OpenScenario);
         }
     }
@@ -437,7 +446,8 @@ impl WebStudio {
                 self.files = files;
                 self.say(Tone::Good, format!("Read the level {file}: {}.", level.status()));
                 if let Some(o) = self.open.as_mut() {
-                    o.scenario = Some(level);
+                    o.level = Some(Level::on(level));
+                    self.level_front = true;
                 }
             }
             Err(e) => self.say(Tone::Bad, format!("{file}: its level: {e}")),
@@ -446,27 +456,64 @@ impl WebStudio {
 
     /// The open map's scenario document, once it is read.
     pub fn scenario(&self) -> Option<&Session> {
-        self.open.as_ref()?.scenario.as_ref()
+        Some(self.level()?.session())
+    }
+
+    fn level(&self) -> Option<&Level> {
+        self.open.as_ref()?.level.as_ref()
+    }
+
+    fn level_mut(&mut self) -> Option<&mut Level> {
+        self.open.as_mut()?.level.as_mut()
+    }
+
+    /// Whether the level's screens are in front of the tag panels.
+    pub fn level_in_front(&self) -> bool {
+        self.level_front && self.level().is_some()
+    }
+
+    /// Bring the open map's level to the front, reading it first if it is
+    /// not there: it comes to the front when it is.
+    pub fn show_level(&mut self) {
+        match self.level_mut() {
+            Some(level) => {
+                level.show();
+                self.level_front = true;
+            }
+            None => self.ask_scenario(),
+        }
+    }
+
+    /// Bring the maps, the tags and their fields to the front.
+    pub fn show_tags(&mut self) {
+        self.level_front = false;
     }
 
     /// Ask the page for the map at `path` of the open disc. With edits to
     /// the open map, the first ask warns and the second opens it.
     pub fn ask_map(&mut self, path: &str) {
-        let edited = self.open.as_ref().filter(|o| o.doc.can_undo()).map(|o| o.file.clone());
-        if let Some(file) = edited
+        let edited = self.open.as_ref().and_then(|o| {
+            let file = &o.file;
+            if o.level.as_ref().is_some_and(Level::edited) {
+                return Some(format!(
+                    "The level {file} has changes, which the browser cannot save. Pick {path} again to open it and drop them."
+                ));
+            }
+            o.doc.can_undo().then(|| {
+                format!("{file} has edits that are not saved. Pick {path} again to open it and drop them, or File > Save patched copy first.")
+            })
+        });
+        if let Some(why) = edited
             && self.switch_to.as_deref() != Some(path)
         {
-            self.say(
-                Tone::Bad,
-                format!("{file} has edits that are not saved. Pick {path} again to open it and drop them, or File > Save patched copy first."),
-            );
+            self.say(Tone::Bad, why);
             self.switch_to = Some(path.to_owned());
             return;
         }
         self.switch_to = None;
         // The level before goes first: two do not fit beside each other.
         if let Some(o) = self.open.as_mut() {
-            o.scenario = None;
+            o.level = None;
         }
         self.requests.push(Request::OpenMap(path.to_owned()));
     }
@@ -485,7 +532,7 @@ impl WebStudio {
     pub fn title(&self) -> String {
         match &self.open {
             None => crate::brand::title(None),
-            Some(o) if o.doc.can_undo() => crate::brand::title(Some(&format!("* {}", o.file))),
+            Some(o) if o.doc.can_undo() || o.level.as_ref().is_some_and(Level::edited) => crate::brand::title(Some(&format!("* {}", o.file))),
             Some(o) => crate::brand::title(Some(&o.file)),
         }
     }
@@ -518,7 +565,23 @@ impl WebStudio {
         self.hits = None;
     }
 
+    /// What Undo and Redo can do: to the level while it is in front, to the
+    /// tags otherwise.
+    fn can_undo_redo(&self) -> (bool, bool) {
+        if self.level_front
+            && let Some(level) = self.level()
+        {
+            return (level.can_undo(), level.can_redo());
+        }
+        self.open.as_ref().map_or((false, false), |o| (o.doc.can_undo(), o.doc.can_redo()))
+    }
+
     fn undo(&mut self) {
+        if self.level_front
+            && let Some(level) = self.level_mut()
+        {
+            return level.undo();
+        }
         let Some(o) = self.open.as_mut() else { return };
         if let Some(label) = o.doc.undo() {
             self.say(Tone::Info, format!("Undid {label}."));
@@ -527,6 +590,11 @@ impl WebStudio {
     }
 
     fn redo(&mut self) {
+        if self.level_front
+            && let Some(level) = self.level_mut()
+        {
+            return level.redo();
+        }
         let Some(o) = self.open.as_mut() else { return };
         if let Some(label) = o.doc.redo() {
             self.say(Tone::Info, format!("Redid {label}."));
@@ -550,13 +618,36 @@ impl WebStudio {
         self.requests.push(Request::Save { name, patches: ranges::encode_patches(&patches) });
     }
 
-    /// One frame of the window.
-    pub fn frame(&mut self, ui: &Ui) {
+    /// One frame of the window: the menu bar, and under it the level's
+    /// screens or the docked panels.
+    pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
         self.shortcuts(ui);
         self.menu_bar(ui);
+        match self.open.as_mut().and_then(|o| o.level.as_mut()) {
+            Some(level) if self.level_front => {
+                // The panels keep their places while they are not drawn. A
+                // dockspace over the whole window would take the level's
+                // clicks.
+                if let Some(id) = self.dock {
+                    ui.dock_space_raw(id, [0.0, 0.0], DockNodeFlags::KEEP_ALIVE_ONLY, None);
+                }
+                let area = ui.main_viewport();
+                self.screens.frame(ui, gpu, level, area.work_pos(), area.work_size());
+                for (tone, text) in level.news() {
+                    self.say(tone, text);
+                }
+                return;
+            }
+            Some(_) => {}
+            None => {
+                self.level_front = false;
+                self.screens.close(gpu);
+            }
+        }
         let apply = std::mem::replace(&mut self.apply, DockLayoutApply::IfMissing);
-        if let Err(e) = ui.dockspace().layout(&self.layout, apply).build() {
-            self.say(Tone::Bad, format!("dockspace: {e}"));
+        match ui.dockspace().layout(&self.layout, apply).build() {
+            Ok(id) => self.dock = Some(id),
+            Err(e) => self.say(Tone::Bad, format!("dockspace: {e}")),
         }
         // The window labels borrow the keys as the panels borrow `self`.
         let keys = self.keys.clone();
@@ -653,10 +744,7 @@ impl WebStudio {
             }
         }
         if let Some(_m) = ui.begin_menu("Edit") {
-            let (can_undo, can_redo) = self
-                .open
-                .as_ref()
-                .map_or((false, false), |o| (o.doc.can_undo(), o.doc.can_redo()));
+            let (can_undo, can_redo) = self.can_undo_redo();
             if theme::menu_item(ui, format!("{} Undo", icon::UNDO), Some("Ctrl+Z"), false, (!can_undo).then_some("Nothing to undo")) {
                 self.undo();
             }
@@ -687,12 +775,18 @@ impl WebStudio {
             if theme::MenuEntry::new("Reset layout").icon(icon::LAYERS).show(ui) {
                 self.shown = Shown { maps: true, tags: true, fields: true, viewport: true, log: true, gated: true };
                 self.apply = DockLayoutApply::Replace;
+                self.show_tags();
             }
         }
         if let Some(_m) = ui.begin_menu("Tools") {
-            theme::MenuEntry::new("Tags").icon(icon::BOX).checked(true).show(ui);
+            if theme::MenuEntry::new("Tags").icon(icon::BOX).checked(!self.level_front).show(ui) {
+                self.show_tags();
+            }
+            let no_map = (!open).then_some("Open a map first");
+            if theme::menu_item(ui, format!("{} Scenario", icon::MAP), None, self.level_front, no_map) {
+                self.show_level();
+            }
             ui.separator();
-            gated_item(ui, &format!("{} Scenario", icon::MAP), "Scenario viewport");
             gated_item(ui, "HUD", "HUD editor");
             for tool in ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation", "Sound"] {
                 gated_item(ui, tool, "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools");
@@ -702,8 +796,16 @@ impl WebStudio {
             gated_item(ui, "Console", "Console");
         }
         if let Some(_m) = ui.begin_menu("Help") {
+            let no_level = self.level().is_none().then_some("Open a level first: Tools > Scenario");
+            if theme::menu_item(ui, "Keyboard shortcuts", None, false, no_level)
+                && let Some(level) = self.level_mut()
+            {
+                level.show_keys();
+                self.level_front = true;
+            }
             if theme::MenuEntry::new("What is not in the browser").icon(icon::INFO).show(ui) {
                 self.shown.gated = true;
+                self.show_tags();
             }
             ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
         }
@@ -773,29 +875,30 @@ impl WebStudio {
         }
     }
 
-    /// What is read of the level, until it can be drawn.
+    /// The open map's level: what was read of it, and the way to it.
     fn viewport_panel(&mut self, ui: &Ui) {
         let mut ask = false;
         match self.open.as_ref() {
-            None => ui.text_wrapped("Pick a map in the Maps panel to read its level."),
-            Some(o) => match o.scenario.as_ref() {
+            None => ui.text_wrapped("Pick a map in the Maps panel to open its level."),
+            Some(o) => match o.level.as_ref() {
                 Some(level) => {
                     ui.text(o.file.as_str());
-                    ui.text_wrapped(level.status());
-                    ui.text_disabled("Read from the disc: edits to its tags do not show here.");
+                    ui.text_wrapped(level.session().status());
+                    ask = theme::ButtonKind::Secondary.draw(ui, format!("{} Show the level", icon::MAP));
+                    ui.text_disabled("Read from the disc: edits to its tags do not show there.");
                 }
                 None if self.reading.is_some() => ui.text_disabled("Reading..."),
                 None => {
-                    ask = theme::ButtonKind::Secondary.draw(ui, format!("{} Read the level", icon::MAP));
+                    ask = theme::ButtonKind::Secondary.draw(ui, format!("{} Open the level", icon::MAP));
                     ui.text_disabled("Its placements and structure, read where they are on the disc.");
                 }
             },
         }
         if ask {
-            self.ask_scenario();
+            self.show_level();
         }
         ui.separator();
-        no_viewport(ui);
+        level_limits(ui);
     }
 
     fn tags_panel(&mut self, ui: &Ui) {
@@ -1137,20 +1240,20 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
     }
 }
 
-/// The scenario viewport's place: not in the browser yet.
-fn no_viewport(ui: &Ui) {
-    ui.text("The scenario viewport is not in the browser yet.");
-    ui.spacing();
-    if let Some(g) = gated::find("Scenario viewport") {
-        ui.text_wrapped(format!("It {}.", g.why));
+/// What a level lacks here, beside the way to it.
+fn level_limits(ui: &Ui) {
+    for name in ["The level's art", "Saving a level"] {
+        if let Some(g) = gated::find(name) {
+            ui.text(g.name);
+            ui.text_wrapped(format!("Not in the browser: {}.", g.why));
+            ui.spacing();
+        }
     }
-    ui.spacing();
-    ui.text_disabled("Tags and their fields work without it; see Not in the browser.");
 }
 
 /// Every part the browser build leaves out, and what stands in for it.
 fn gated_panel(ui: &Ui) {
-    ui.text_wrapped("ick in the browser is the native editor's shell, its tag tree and its tag fields. These parts stay in h2studio for now:");
+    ui.text_wrapped("ick in the browser is the native editor's shell, its tag tree, its tag fields and its level viewport. These parts stay in h2studio for now:");
     ui.spacing();
     let flags = TableFlags::BORDERS_INNER_V | TableFlags::ROW_BG | TableFlags::RESIZABLE;
     let Some(_t) = ui.begin_table_with_flags("##gated", 2, flags) else {

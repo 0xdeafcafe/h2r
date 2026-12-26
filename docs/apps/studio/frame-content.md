@@ -102,50 +102,16 @@ allowing for the inset of the picture. Keep the 1 pt bevel around the pane and p
 
 ## Content
 
-### Ribbons
-
-The bar's three ribbons are one list each, with no group headings:
-
-| Ribbon | Rows |
-|---|---|
-| **Maps** | Scenarios, New scenario..., Forge, Lightmaps |
-| **Modes** | Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists |
-| **Assets** | Tag library, Strings, Fonts, UI screens, HUD, Pose, Extract, Captures |
-
-Each row shows its explanation, or why it is off, and the page in front
-is marked ([frame.md](frame.md#menus)). Only Forge and Lightmaps need an
-open scenario. **Game types** lists every game type, a row per `.rules`
-file, with its presets under Presets on its page; a Firefight or Siege
-row also has its map setup ([game-setup.md](game-setup.md#game-content)).
-**Captures** holds Theater's clips. **Playlists** is drawn for a Live
-admin alone, and is also under the bar's **Live** menu
-([editor-play.md](editor-play.md#playlists)). The running game's pages
-(Session, Rendering, Objects, VR) are **Game → Inspect**; Games and
-Imports... are **File → Sources**.
-
-The sky and water are the level's Environment tool's (**View →
-Environment**, Shift+Cmd+L; the command bar finds **Place water**);
-**File → New picture** holds the picture generator and its Codex
-settings.
-
 ### Drawer
 
-The footer (`ui/frame/footer.rs`) shares one vertical centre across its
-tabs, counts and status slot. Tabs collapse to icons when the labels
-would crowd the slot. The slot holds, from the right, running work (a
-bar, the task, its share and `and n more`; a click opens Jobs), an
-unseen error (kept until opened or dismissed; its context menu copies
-it) and a quiet message or hint in the room left
-([activity.md](activity.md)). Hover to see counts, every running task or
-a full message.
-
-Drawer-only panels use the footer as their tab strip, with dragging
-and a context menu for docking. Imports stays in the footer. Mixed docks
-keep their own strip.
+The edge tabs at the window's foot (`ui/shell/foot.rs`) open the drawer's
+panels, each with its count after its name. A press on the open one puts it
+away. **Chat** opens the Console on its Chat view. Running work, errors and
+messages are the [status bar](frame.md#the-status-bar)'s.
 
 Every panel has the same head, rows and empty state
 ([Drawer panels](design-standards.md#drawer-panels)); its tab and its head
-show the same glyph and count.
+show the same count.
 
 | Panel | Head | Body |
 |---|---|---|
@@ -296,10 +262,10 @@ no fonts, or none for an icon, the list and preview draw an outlined box the
 size of a glyph with `?` in it, its code `‹E123›` on hover (`ui::text::draw_runs`),
 and the picker says why. The field keeps the token.
 
-**Assets → Fonts** opens the Font editor on the open source's `maps/fonts`
+**Tag → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
-**Assets → Captures** opens the browser of the owner's films and
+**Animate → Captures** opens the browser of the owner's films and
 screenshots, the film player and the screenshot viewer ([films.md](films.md)).
 
 To place editor text, choose **More → Add map text…** in the map viewport
@@ -394,8 +360,9 @@ bench shows; none is Here alone.
 | hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |
-| a click on a link | the cursor to that link |
-| close (`chain.close`, `Chain::close`) | a middle-click or right-click Close on a link: drops it and the links past it; a cursor on or past it moves to the link before, or to Here |
+| a place picked in the list beside **Back** | the cursor to that link |
+| clear (`Chain::clear`) | **Clear history** in that list: drops every link but the one showing |
+| close (`chain.close`, `Chain::close`) | drops a link and the links past it; a cursor on or past it moves to the link before, or to Here |
 
 ## Peek and edit strip
 
@@ -434,8 +401,6 @@ the full chain.
 |---|---|
 | Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move. On Tag data an outlined row takes Space first ([Keys](tag-editing.md#keys)); with no row outlined Space peeks |
 | Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
-
-The chain row's links are the chips Space reaches today (`Frame::hovered`).
 
 ## Command bar
 
@@ -531,11 +496,11 @@ a change ([tag-editing.md](tag-editing.md#changes)). The patch model is in
 
 ## The package stack
 
-The global bar (`ui/package_bar.rs`) carries the package part of the frame:
+The toolbar's **Saves to** box (`ui/package_bar.rs`) and the Changes page carry the package part of the frame:
 
 | Control | Does |
 |---|---|
-| The package chip, `Package: <name> · <n>  • <k> unsaved`: the working package every save goes to (its tooltip adds the ID; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages…** (the Changes page, `[K]`), **New package…**, **Save to ›** and **Open Changes** ([frame.md](frame.md#the-package-chip)) |
+| **Saves to**: the working package every save goes to (its tooltip adds its ID, its changes and the unsaved edits; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages...** (the Changes page, `[K]`), **New package...**, **Save to** and **Open Changes** ([frame.md](frame.md#saves-to)) |
 | The Changes page | the link page for `pkg:` addresses ([changes-page.md](changes-page.md)): local packages at the left, then **Now** for unsaved edits and package rows, **History** for the shown package's journal, **Against disc** for what it does to each map and **Stack** for the load order. Its header holds **Import…** (reads a `.h2pkg`) and **New package…** |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |

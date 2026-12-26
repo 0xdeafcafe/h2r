@@ -851,3 +851,25 @@ fn names_that_make_one_word_get_a_word_each() {
     }
     compiles(&events);
 }
+
+#[test]
+fn a_name_the_level_lost_stays_in_the_script_and_the_check_says_so() {
+    let events = list(vec![
+        Event::new("In", enters("Yard", Who::Players), vec![door(Door::Open)]),
+        Event::new("Wave", Trigger::RoundStart, vec![Action::Spawn { squads: vec![placing(2)] }]),
+    ]);
+    // One of the labels is the script's own.
+    let base = format!("{BASE}label gate: object = \"main_gate\"\n");
+    let written = write(&base, &events, &level()).unwrap().source;
+    let script = read(&written).unwrap();
+    for (name, thing) in &script.things {
+        assert_eq!(level().get(name), Some(thing), "{name}");
+    }
+    assert_eq!(script.things.len(), 4);
+
+    let bare: BTreeMap<String, Thing> = BTreeMap::new();
+    let known = Known { level: &bare, script: &script.things };
+    assert_eq!(write(&script.base, &script.list, &known).unwrap().source, written);
+    let lost = check(&script.base, &script.list, &bare);
+    assert!(matches!(&lost[0].problem, Problem::Unknown { name, .. } if name == "Yard"), "{}", shown(&lost));
+}

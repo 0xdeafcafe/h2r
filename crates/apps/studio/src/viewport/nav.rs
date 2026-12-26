@@ -254,7 +254,7 @@ pub(crate) fn label(session: &Session, pick: NavPick) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use scenario_edit::nav_view::{BotLink, BotLinkKind, BotPoly};

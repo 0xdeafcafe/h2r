@@ -100,16 +100,7 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     };
     let control = Arc::new(Control::default());
     let mut view = LevelView { enabled: true, ..Default::default() };
-    view.process = Some(Process {
-        child: std::process::Command::new("sleep").arg("60").spawn().unwrap().into(),
-        socket: t.0.join("socket"),
-        control: Arc::clone(&control),
-        picture: Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, now)),
-        reopen: None,
-        started: now,
-        log: PathBuf::new(),
-        files: tempfile::tempdir().unwrap(),
-    });
+    view.process = Some(process(&t, &control, Picture::with_ring(Ring::open(&path).unwrap(), opened, now), now));
     let say = |reading| {
         *control.said() = Said {
             connected: true,
@@ -138,6 +129,21 @@ fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
     assert!(view.catching_up(world), "a capture waits for the last change");
     view.unwatched = true;
     assert_eq!(step(&mut view), Some(2));
+}
+
+/// A process that is not the renderer, with `picture` as its picture.
+#[cfg(unix)]
+pub(super) fn process(t: &Temp, control: &Arc<Control>, picture: Picture, now: Instant) -> Process {
+    Process {
+        child: std::process::Command::new("sleep").arg("60").spawn().unwrap().into(),
+        socket: t.0.join("socket"),
+        control: Arc::clone(control),
+        picture: Some(picture),
+        reopen: None,
+        started: now,
+        log: PathBuf::new(),
+        files: tempfile::tempdir().unwrap(),
+    }
 }
 
 #[test]

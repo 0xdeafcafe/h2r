@@ -89,20 +89,20 @@ fn the_plan_is_the_profile_and_target_the_h2_came_from() {
     std::fs::create_dir_all(target.join("debug/.fingerprint")).unwrap();
     let h2 = target.join("debug/h2");
     std::fs::write(&h2, "").unwrap();
-    let plan = Plan::of(&h2, None, false).unwrap();
-    assert_eq!((plan.profile.as_str(), &plan.h2, &plan.root, &plan.target), ("dev", &h2, &root, &target));
+    let plan = Plan::of(Part::Game, &h2, None, false).unwrap();
+    assert_eq!((plan.profile.as_str(), &plan.binary, &plan.root, &plan.target), ("dev", &h2, &root, &target));
     assert!(!plan.command(None).get_envs().any(|(k, _)| k == "CARGO_TARGET_DIR"), "the checkout's own target");
 
-    let plan = Plan::of(&h2, Some("play"), false).unwrap();
-    assert_eq!((plan.profile.as_str(), plan.h2), ("play", target.join("play/h2")));
-    assert!(Plan::of(&h2, Some("--config=x"), false).unwrap_err().contains("not a cargo profile"));
+    let plan = Plan::of(Part::Game, &h2, Some("play"), false).unwrap();
+    assert_eq!((plan.profile.as_str(), plan.binary), ("play", target.join("play/h2")));
+    assert!(Plan::of(Part::Game, &h2, Some("--config=x"), false).unwrap_err().contains("not a cargo profile"));
 
     // A binary cargo did not build there is built in the checkout.
     let copied = root.join("bin/h2");
     std::fs::create_dir_all(copied.parent().unwrap()).unwrap();
     std::fs::write(&copied, "").unwrap();
-    let plan = Plan::of(&copied, None, false).unwrap();
-    assert_eq!((plan.profile.as_str(), plan.h2), ("release", target.join("release/h2")));
+    let plan = Plan::of(Part::Game, &copied, None, false).unwrap();
+    assert_eq!((plan.profile.as_str(), plan.binary), ("release", target.join("release/h2")));
 }
 
 /// A rebuild uses the loop's profile where the checkout has it, beside the
@@ -124,17 +124,17 @@ fn a_rebuild_uses_the_loop_profile_unless_the_game_is_a_dev_build() {
         plan.command(None).get_envs().any(|(k, v)| k == name && v == Some("1".as_ref()))
     };
 
-    let plan = Plan::of(&h2("release"), None, false).unwrap();
-    assert_eq!((plan.profile.as_str(), &plan.h2, plan.first), ("engine-loop", &target.join("engine-loop/h2"), true));
+    let plan = Plan::of(Part::Game, &h2("release"), None, false).unwrap();
+    assert_eq!((plan.profile.as_str(), &plan.binary, plan.first), ("engine-loop", &target.join("engine-loop/h2"), true));
     assert!(set(&plan, "CARGO_INCREMENTAL") && set(&plan, "KACHE_PRESERVE_INCREMENTAL"));
-    let plan = Plan::of(&h2("engine-loop"), None, false).unwrap();
+    let plan = Plan::of(Part::Game, &h2("engine-loop"), None, false).unwrap();
     assert_eq!((plan.profile.as_str(), plan.first), ("engine-loop", false));
 
-    let plan = Plan::of(&target.join("release/h2"), Some("release"), false).unwrap();
+    let plan = Plan::of(Part::Game, &target.join("release/h2"), Some("release"), false).unwrap();
     assert_eq!((plan.profile.as_str(), plan.first), ("release", false));
     assert!(!set(&plan, "CARGO_INCREMENTAL"));
-    let plan = Plan::of(&h2("debug"), None, false).unwrap();
-    assert_eq!((plan.profile.as_str(), plan.h2), ("dev", target.join("debug/h2")));
+    let plan = Plan::of(Part::Game, &h2("debug"), None, false).unwrap();
+    assert_eq!((plan.profile.as_str(), plan.binary), ("dev", target.join("debug/h2")));
 }
 
 /// The checkout this is built from has the profile a rebuild asks for.
@@ -160,9 +160,9 @@ fn a_linked_binary_builds_in_its_own_target_directory() {
     let link = root.join("bin/h2");
     std::os::unix::fs::symlink(target.join("release/h2"), &link).unwrap();
 
-    let plan = Plan::of(&link, None, false).unwrap();
+    let plan = Plan::of(Part::Game, &link, None, false).unwrap();
     assert_eq!(plan.root, root);
-    assert!(same_file(&plan.h2, &link));
+    assert!(same_file(&plan.binary, &link));
     let cmd = plan.command(None);
     assert_eq!(cmd.get_program(), root.join("scripts/agent-build").as_os_str());
     assert_eq!(cmd.get_args().next(), Some("cargo".as_ref()));
@@ -172,5 +172,5 @@ fn a_linked_binary_builds_in_its_own_target_directory() {
 
 #[test]
 fn a_test_never_starts_cargo() {
-    assert!(Rebuild::default().start(None, false, false).unwrap_err().contains("builder"));
+    assert!(Rebuild::default().start(Part::Game, None, false, false).unwrap_err().contains("builder"));
 }

@@ -26,7 +26,7 @@ pub(crate) static HELP: Help = Help {
     options: &[
         (
             "--palette <NAME>",
-            "one palette: rocks, plants, animals, human, covenant, forerunner, flood, vehicles, weapons or lights",
+            "one palette: rocks, plants, animals, human, covenant, forerunner, flood, vehicles, weapons, lights, game, wreckage or decals",
         ),
         ("--unsorted", "only what could not be sorted, with why"),
         (

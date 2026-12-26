@@ -6,11 +6,15 @@
 //! the old panels flip too, so [`App::world_tool`] reads those first: there
 //! is one answer to which tool is in hand, whoever took it.
 
+#[cfg(feature = "native")]
 use scenario_edit::native_view::Lighting;
 
+#[cfg(feature = "native")]
 use super::bsp_areas::{AreaAction, AreaMode};
 use super::shortcuts::{self, Command, Run};
-use super::{Action, App};
+#[cfg(feature = "native")]
+use super::Action;
+use super::App;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum WorldTool {
@@ -135,6 +139,7 @@ pub struct WorldState {
     pub pieces_asked: bool,
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// The tool in hand.
     pub fn world_tool(&self) -> WorldTool {
@@ -198,6 +203,37 @@ impl App {
         Ok(())
     }
 
+    /// The light button, and Z: the game's lighting on, or the level plain.
+    pub fn other_light(&self) -> Action {
+        Action::SetLighting(match self.lighting {
+            Lighting::Game => Lighting::Flat,
+            _ => Lighting::Game,
+        })
+    }
+}
+
+/// The browser's: the tools `viewport/no_tools.rs` leaves, and no level
+/// closed (docs/apps/studio-web/viewport-desk.md, "The shell").
+#[cfg(not(feature = "native"))]
+impl App {
+    pub fn world_tool(&self) -> WorldTool {
+        self.world.hand
+    }
+
+    pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
+        (!tool.arranges() && tool != WorldTool::Volume).then(|| "This tool is not in the browser yet".into())
+    }
+
+    pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
+        if let Some(why) = self.world_tool_off(tool) {
+            return Err(why);
+        }
+        self.world.hand = tool;
+        Ok(())
+    }
+}
+
+impl App {
     /// `tool`'s key went down at `now`, in seconds. It is in hand at once.
     pub fn press_world_tool(&mut self, tool: WorldTool, now: f64) {
         let before = self.world_tool();
@@ -205,14 +241,6 @@ impl App {
             Ok(()) => self.world.pressed = (before != tool).then_some(Pressed { tool, before, since: now }),
             Err(why) => self.info(why),
         }
-    }
-
-    /// The light button, and Z: the game's lighting on, or the level plain.
-    pub fn other_light(&self) -> Action {
-        Action::SetLighting(match self.lighting {
-            Lighting::Game => Lighting::Flat,
-            _ => Lighting::Game,
-        })
     }
 
     /// The tool whose key is still to come up.

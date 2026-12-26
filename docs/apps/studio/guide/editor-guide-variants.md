@@ -8,7 +8,7 @@ Sections 5 and 6 of the editor guide: game type scripts and the matchmaking play
 
 A game type is a script: its rules, options and settings are written in
 the rules language, and the game runs the script on top of the engine.
-Studio's workspace for it opens from the bar's **Game types** menu
+Studio's workspace for it opens from **Game > Game types**
 (**Rules script**), from **Game Types** on Home, or from a script item in the
 Browser's **Game types** kind. A level only picks the mode its game
 starts in: **Launch**'s game type, or the start mode in the Jobs
@@ -267,8 +267,8 @@ variant pairs it picks from, with how often each comes up.
 This only matters if you run a Live server (see
 [live-admin.md](../../../live/live-server/admin/live-admin.md)). The game doesn't read the file
 from your computer: you publish it to your server. So the tool is for
-Live admins: sign in to Live as an admin account in the bar's **Live**
-menu, and the menu shows **Playlists...**. Signed out, or signed in as an
+Live admins: sign in to Live as an admin account in **Tools >
+Live account**, which then shows **Playlists**. Signed out, or signed in as an
 account that isn't an admin, there is no such row and no
 `Open editor: Playlists` in the command bar, `--hopper` opens nothing,
 and agents get `not_admin` from every `playlist.*` call and from opening

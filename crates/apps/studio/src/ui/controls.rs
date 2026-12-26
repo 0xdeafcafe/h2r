@@ -9,7 +9,7 @@
 //! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::theme;
 
@@ -21,10 +21,6 @@ pub use list::*;
 mod form;
 pub use form::*;
 pub mod sheet;
-mod ribbon;
-pub use ribbon::ribbon;
-mod menu_bar;
-pub use menu_bar::Bar;
 mod visual;
 pub use visual::*;
 mod pane;
@@ -32,8 +28,12 @@ pub use pane::*;
 pub mod drawer;
 mod page;
 pub use page::*;
+pub mod overlay;
+pub use overlay::{OverlayText, check_overlay, fit_text, overlay_texts, record_overlay, record_overlay_block};
+pub(crate) use overlay::card_keep_out;
 pub mod popup_anchor;
-pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
+pub use popup_anchor::{begin_popup_below, context_menu, enter_pressed, next_popup_at, next_popup_size, next_popup_under_right, open_popup_below, open_popup_from};
+use popup_anchor::next_window_bounds;
 pub mod page_head;
 pub use page_head::{page_head, stat_line};
 pub mod card;
@@ -97,81 +97,6 @@ pub struct Chip {
 thread_local! {
     static DRAWN: RefCell<Option<Vec<Drawn>>> = const { RefCell::new(None) };
     static CHIPS: RefCell<Option<Vec<Chip>>> = const { RefCell::new(None) };
-    static OVERLAY: RefCell<Option<Vec<OverlayText>>> = const { RefCell::new(None) };
-    /// The width [`next_popup_size`] asked of the next popup, so it opens
-    /// clear of the window's right edge ([`anchor_below`]).
-    static NEXT_POPUP_W: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
-    /// The labels [`fit_text`] cut this frame, while recording.
-    static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
-}
-
-/// A line of text drawn over the World's picture, with the rectangle it
-/// takes (x0, y0, x1, y1).
-#[derive(Clone, Debug, PartialEq)]
-pub struct OverlayText {
-    pub text: String,
-    pub rect: [f32; 4],
-}
-
-/// Record a thing drawn over the World's picture that text must keep off (a
-/// face handle) for the gate ([`check_overlay`]): it takes part in the
-/// overlap check, not the off-picture or glyph checks.
-pub fn record_overlay_block(what: &str, at: [f32; 2], size: [f32; 2]) {
-    OVERLAY.with(|d| {
-        if let Some(v) = d.borrow_mut().as_mut() {
-            v.push(OverlayText { text: format!("{BLOCK}{what}"), rect: [at[0], at[1], at[0] + size[0], at[1] + size[1]] });
-        }
-    });
-}
-
-/// Marks an [`OverlayText`] that is a drawn thing, not text.
-const BLOCK: &str = "\u{1}";
-
-/// Record a line of World overlay text for the gate ([`check_overlay`]).
-pub fn record_overlay(text: &str, at: [f32; 2], size: [f32; 2]) {
-    OVERLAY.with(|d| {
-        if let Some(v) = d.borrow_mut().as_mut() {
-            v.push(OverlayText { text: text.to_owned(), rect: [at[0], at[1], at[0] + size[0], at[1] + size[1]] });
-        }
-    });
-}
-
-/// The World overlay text drawn since [`begin`].
-pub fn overlay_texts() -> Vec<OverlayText> {
-    OVERLAY.with(|d| d.borrow().clone().unwrap_or_default())
-}
-
-/// Overlay text that overlaps other overlay text, or runs past the World's
-/// picture (`bounds`: x0, y0, x1, y1), one finding each.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn check_overlay(texts: &[OverlayText], bounds: Option<[f32; 4]>) -> Vec<String> {
-    let mut out = Vec::new();
-    for (i, a) in texts.iter().enumerate() {
-        let a_block = a.text.starts_with(BLOCK);
-        #[cfg(feature = "native")]
-        if !a_block {
-            let missing = crate::theme::missing_glyphs(&a.text);
-            if !missing.is_empty() {
-                out.push(format!("World text {:?} has glyphs the font lacks: {missing:?}", a.text));
-            }
-        }
-        for b in &texts[i + 1..] {
-            if a_block && b.text.starts_with(BLOCK) {
-                continue;
-            }
-            let (x, y) = (a.rect[0].max(b.rect[0]) < a.rect[2].min(b.rect[2]), a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]));
-            if x && y {
-                out.push(format!("World text {:?} overlaps {:?}", a.text.trim_start_matches(BLOCK), b.text.trim_start_matches(BLOCK)));
-            }
-        }
-        if let Some(w) = bounds
-            && !a_block
-            && (a.rect[0] < w[0] - 0.5 || a.rect[2] > w[2] + 0.5 || a.rect[1] < w[1] - 0.5 || a.rect[3] > w[3] + 0.5)
-        {
-            out.push(format!("World text {:?} runs off the picture", a.text));
-        }
-    }
-    out
 }
 
 /// Duplicate IDs Dear ImGui counted (`Headless::id_conflicts`): two visible
@@ -201,8 +126,7 @@ pub fn check_empty_kinds(items: &[crate::probe::Item], show_empty: bool) -> Vec<
 pub fn begin() {
     DRAWN.with(|d| *d.borrow_mut() = Some(Vec::new()));
     CHIPS.with(|d| *d.borrow_mut() = Some(Vec::new()));
-    OVERLAY.with(|d| *d.borrow_mut() = Some(Vec::new()));
-    CUTS.with(|d| *d.borrow_mut() = Some(Vec::new()));
+    overlay::begin();
 }
 
 /// The controls drawn since [`begin`].
@@ -213,16 +137,6 @@ pub fn drawn() -> Vec<Drawn> {
 /// The row chips drawn since [`begin`].
 pub fn chips() -> Vec<Chip> {
     CHIPS.with(|d| d.borrow().clone().unwrap_or_default())
-}
-
-/// A row's chip (a tag type, a kind): a small badge before the row's text.
-/// `group` is the type the row's group stands for ("" when the group
-/// mixes types). A chip says only what the row's place does not: the
-/// caller leaves out a chip equal to `group`, and the gate
-/// ([`check_chips`]) fails one that is drawn.
-pub fn row_chip(ui: &Ui, chip: &str, group: &str) {
-    theme::link_badge(ui, crate::play::LinkTone::View, chip);
-    record_chip(chip, group);
 }
 
 /// Record a chip a row draws by hand.
@@ -251,7 +165,7 @@ pub(super) fn record(kind: Kind, label: &str) {
 fn record_shown(kind: Kind, label: &str, shown: &str) {
     DRAWN.with(|d| {
         if let Some(v) = d.borrow_mut().as_mut() {
-            let cut = CUTS.with(|c| c.borrow().as_ref().is_some_and(|c| c.iter().any(|t| t == shown)));
+            let cut = overlay::was_cut(shown);
             v.push(Drawn {
                 kind,
                 label: label.to_owned(),
@@ -262,21 +176,6 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
             });
         }
     });
-}
-
-/// `text` cut to fit `max` points, ending in [`ELLIPSIS`] (…) when it had to be
-/// cut; whole when it already fits. Show the whole text as the tooltip of
-/// what draws it.
-pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
-    let out = theme::fit(ui, text, max);
-    if out != text {
-        CUTS.with(|c| {
-            if let Some(v) = c.borrow_mut().as_mut() {
-                v.push(out.clone());
-            }
-        });
-    }
-    out
 }
 
 /// A navigation tab or segment. The current item has a neutral selected
@@ -297,41 +196,9 @@ pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
     clicked
 }
 
-/// A document in the open-documents strip. Its selected fill identifies the active editor.
-pub(super) fn document_tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::tab_button(ui, &label, selected, true, None);
-    record(Kind::Tab, &label);
-    clicked
-}
-
-/// A tag's document tab: its type glyph, its name and its edit scope chip;
-/// a preview tab's name is faint and dotted (`theme::document_tab_marked`).
-pub(super) fn document_tab_marked(
-    ui: &Ui,
-    text: &str,
-    id: &str,
-    selected: bool,
-    glyph: Option<theme::type_glyph::Glyph>,
-    chip: Option<&str>,
-    preview: bool,
-) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::document_tab_marked(ui, &label, selected, glyph, chip, preview);
-    record(Kind::Tab, &label);
-    clicked
-}
-
 /// A named object in the navigation path, with the current one underlined.
 pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Breadcrumb)
-}
-
-pub(super) fn type_crumb(ui: &Ui, glyph: theme::type_glyph::Glyph, text: &str, id: &str, selected: bool) -> bool {
-    let label = format!("{text}###{id}");
-    let clicked = theme::tab_button(ui, &label, selected, false, Some(glyph));
-    record(Kind::Breadcrumb, &label);
-    clicked
 }
 
 fn navigation(ui: &Ui, text: &str, id: &str, selected: bool, kind: Kind) -> bool {
@@ -373,15 +240,6 @@ pub fn strip_rule(ui: &Ui) {
         .filled(true)
         .build();
     ui.same_line_with_spacing(0.0, RULE_GAP);
-}
-
-/// The global bar's bottom edge, independent of its contents.
-pub(super) fn bar_bottom_rule(ui: &Ui) {
-    let [x, y] = ui.window_pos();
-    let [w, h] = ui.window_size();
-    ui.get_window_draw_list()
-        .add_line([x, y + h - 0.5], [x + w, y + h - 0.5], theme::RULE)
-        .build();
 }
 
 /// Tabs side by side as one segmented control; the index clicked.
@@ -560,8 +418,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     };
     // The list always opens from this button, however it was opened.
     let anchor = popup_anchor::last_item_rect(ui);
-    let bar_open = field_width.is_none() && menu_bar::visit(ui, &list, menu_bar::hovered(ui), ui.is_popup_open(&list));
-    if clicked || bar_open || (!ui.is_popup_open(&list) && drag_over()) {
+    if clicked || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
@@ -582,76 +439,11 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     popup
 }
 
-/// The right-click menu of the last item (a tab, a row, a tree item, a
-/// field): opened against that item, never over it
-/// ([`popup_anchor::place`]), with the menus' look and padding. Its rows
-/// are [`theme::MenuEntry`]s. `id` names the menu, one per item.
-pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
-    let list = format!("##{id}-context");
-    if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
-        popup_anchor::open_popup_below(ui, &list);
-    }
-    popup_anchor::place_next_popup(ui, &list);
-    let style = theme::popup_style(ui);
-    let popup = popup_anchor::begin_placed(ui, &list);
-    drop(style);
-    popup
-}
-
 /// Put the next popup against the last item, its button
 /// ([`popup_anchor::place`]): Dear ImGui opens a popup at the mouse, on
 /// top of the button it came from.
 fn anchor_below(ui: &Ui, id: &str) {
     popup_anchor::place_next_popup_against(ui, id, popup_anchor::last_item_rect(ui));
-}
-
-/// Put the next popup at `at` (screen), its x kept inside the window as
-/// [`anchor_below`] does: for a popup a menu's row opens, which has no
-/// button of its own to sit under.
-pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
-    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
-    let room = ui.io().display_size()[0] - wide;
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
-            dear_imgui_rs::sys::ImGuiCond_Always,
-            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
-        );
-    }
-}
-
-/// Put the next popup's top right corner at `at` (screen): for a menu
-/// whose trigger ends a row, so the list opens under it instead of over
-/// it at the mouse. Dear ImGui keeps the popup inside the display.
-pub fn next_popup_under_right(at: [f32; 2]) {
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: at[0], y: at[1] },
-            dear_imgui_rs::sys::ImGuiCond_Always,
-            dear_imgui_rs::sys::ImVec2_c { x: 1.0, y: 0.0 },
-        );
-    }
-}
-
-/// Bound the size of the next popup (the one a [`menu`] opens next): at
-/// least `min` and at most `max` wide and tall, scrolling past `max`.
-pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
-    NEXT_POPUP_W.with(|w| w.set(min[0]));
-    next_window_bounds(min, max);
-}
-
-fn next_window_bounds(min: [f32; 2], max: [f32; 2]) {
-    // SAFETY: sets the next window's constraint on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowSizeConstraints(
-            dear_imgui_rs::sys::ImVec2_c { x: min[0], y: min[1] },
-            dear_imgui_rs::sys::ImVec2_c { x: max[0], y: max[1] },
-            None,
-            std::ptr::null_mut(),
-        );
-    }
 }
 
 /// What a [`MenuItem`] marks (an icon control's glyph is a [`Mark`]).
@@ -992,25 +784,6 @@ pub(super) fn same_line_with_room(ui: &Ui, width: f32) {
     }
 }
 
-/// The game status opens a list. An idle session has a hollow dot.
-pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, list: &str) -> bool {
-    let label = format!("{text}###{id}");
-    let open = ui.is_popup_open(list);
-    let clicked = theme::menu_button_with_dot(ui, &label, open, Some(!matches!(tone, crate::play::LinkTone::Idle)));
-    let clicked = clicked | menu_bar::visit(ui, list, menu_bar::hovered(ui), open);
-    record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
-    clicked
-}
-
-/// The size of the game status menu, including its dot and chevron.
-pub(super) fn status_menu_width(ui: &Ui, text: &str) -> f32 {
-    theme::menu_button_width(ui, text, true)
-}
-
-pub(super) fn status_menu_height(ui: &Ui, text: &str) -> f32 {
-    theme::menu_button_height(ui, text)
-}
-
 /// A picker opens a dialog and carries a single trailing ellipsis.
 pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
     let label = format!("{text}{ELLIPSIS}###{id}");
@@ -1157,15 +930,9 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 }
 
 /// The windows whose every labelled widget must be one of the kinds: the
-/// global bar and its breadcrumbs, the document strip and its level menu,
-/// the Bench header, the Map home's rail of tools and the drawer row.
-pub const CHROME: [&str; 5] = [
-    "##studio-bar",
-    super::document_tabs::WINDOW,
-    "##bench-head",
-    "##side-rail",
-    "##drawer-row",
-];
+/// Bench header and the Map home's rail of tools, which the kit does not draw
+/// yet.
+pub const CHROME: [&str; 2] = ["##bench-head", "##side-rail"];
 
 /// What a label shows: the part before its `##` id.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -1217,10 +984,8 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     let mut seen: Vec<(String, &Drawn)> = Vec::new();
-    // Breadcrumbs and document tabs name assets. Two open tags can share a
-    // leaf name, and a document may be named after a fixed control.
+    // Breadcrumbs name assets: two open tags can share a leaf name.
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
-        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
         // The Open level picker's game tabs are the games' names, which differ by a number.
         && !d.label.contains("###here-tabs-")
         // So are the Imports page's: Halo 1 and Halo 3.
@@ -1336,18 +1101,6 @@ fn close_popup_unshown(id: &str) {
             sys::igClosePopupToLevel(level, true);
         }
     }
-}
-
-/// Enter (the main key or the keypad's), alone, while no text field has
-/// the keys: a dialog's default action, the button
-/// [`theme::enter_ring`] marks. Escape stays Cancel.
-pub fn enter_pressed(ui: &Ui) -> bool {
-    let io = ui.io();
-    !io.want_text_input()
-        && !io.key_super()
-        && !io.key_ctrl()
-        && !io.key_alt()
-        && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
 }
 
 /// A content-sized dialog whose caller owns its popup and close logic.
@@ -1550,7 +1303,7 @@ mod tests {
     #[test]
     fn a_handle_under_a_label_is_found_but_two_handles_are_not() {
         let r = |x: f32, y: f32| [x, y, x + 8.0, y + 8.0];
-        let handle = |rect| OverlayText { text: format!("{BLOCK}face handle"), rect };
+        let handle = |rect| OverlayText { text: format!("{}face handle", overlay::BLOCK), rect };
         let label = OverlayText { text: "stand 72 u".into(), rect: rect(0.0, 0.0, 60.0, 14.0) };
         assert_eq!(check_overlay(&[label.clone(), handle(r(20.0, 4.0))], None).len(), 1);
         assert!(check_overlay(&[handle(r(0.0, 0.0)), handle(r(2.0, 2.0))], None).is_empty());
@@ -1588,14 +1341,12 @@ mod tests {
     #[test]
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
-            d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Maps \u{25be}###bar-menu-maps", "##studio-bar"),
-            d(Kind::Menu, "Modes \u{25be}###bar-menu-modes", "##studio-bar"),
-            d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
-            d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
-            d(Kind::Tab, "example###document-Map", "##document-tabs"),
+            d(Kind::Tool, "\u{e151}##bar-studio", "##bench-head"),
+            d(Kind::Menu, "Maps \u{25be}###bar-menu-maps", "##bench-head"),
+            d(Kind::Menu, "Modes \u{25be}###bar-menu-modes", "##bench-head"),
+            d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##bench-head"),
+            d(Kind::Menu, "Example level \u{25be}###link-pill", "##bench-head"),
             d(Kind::Tab, "Tag data###lens-primary", "##bench-head"),
-            d(Kind::Tab, "Jobs (0)###drawer-jobs", "##drawer-row"),
             d(Kind::Tab, "Changes###lens-changes", "##bench-head"),
             d(Kind::Readout, "EDITS GO TO scratch", "##bench-head"),
         ];
@@ -1606,25 +1357,25 @@ mod tests {
     #[test]
     fn the_check_finds_a_wrong_look_a_control_without_a_kind_and_a_shared_name() {
         let drawn = [
-            d(Kind::Action, "Find...###find", "##studio-bar"),
-            d(Kind::Tab, "Packages \u{25be}###tab", "##studio-bar"),
-            d(Kind::Menu, "Package###package", "##studio-bar"),
-            d(Kind::Picker, "Level###level", "##studio-bar"),
+            d(Kind::Action, "Find...###find", "##bench-head"),
+            d(Kind::Tab, "Packages \u{25be}###tab", "##bench-head"),
+            d(Kind::Menu, "Package###package", "##bench-head"),
+            d(Kind::Picker, "Level###level", "##bench-head"),
             d(Kind::Tab, "Packages###lens", "##bench-head"),
-            d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##studio-bar"),
+            d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##bench-head"),
         ];
-        let items = [item("New...###new", "##document-tabs"), item("##hidden", "##studio-bar")];
+        let items = [item("New...###new", "##side-rail"), item("##hidden", "##bench-head")];
         let found = check(&items, &drawn);
         let has = |s: &str| found.iter().any(|f| f.contains(s));
         assert!(has("Find...###find"), "{found:?}");
-        assert!(has("\"Packages \u{25be}###tab\" in ##studio-bar: only a menu"), "{found:?}");
+        assert!(has("\"Packages \u{25be}###tab\" in ##bench-head: only a menu"), "{found:?}");
         assert!(has("a menu ends in"), "{found:?}");
         assert!(has("a picker ends in"), "{found:?}");
-        assert!(has("New...###new\" in ##document-tabs is drawn without a kind"), "{found:?}");
+        assert!(has("New...###new\" in ##side-rail is drawn without a kind"), "{found:?}");
         assert!(has("share the name \"packages\""), "{found:?}");
         // A menu's ▾ is drawn, not in its Dear ImGui label: what shows counts.
-        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-bar") };
-        assert_eq!(check(&[item("Levels###levels", "##studio-bar")], &[drawn_mark]), Vec::<String>::new());
+        let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##bench-head") };
+        assert_eq!(check(&[item("Levels###levels", "##bench-head")], &[drawn_mark]), Vec::<String>::new());
         assert!(!has("##hidden"), "{found:?}");
     }
 

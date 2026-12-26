@@ -376,7 +376,7 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   window's thread.
 - **States.** `offline` names the page under its glyph and offers the one
   way to get a game: **Start the game** on an open level, else **Pair a
-  game...**, which opens the bar's game link menu (`Fix::PairGame`);
+  game...**, which opens the status bar's game menu (`Fix::PairGame`);
   `waiting`; `failed` with the reason; `ready`. Each part of Objects keeps
   its last value and its own age when its call fails (a map load refuses
   `world.query`), and the failed calls are listed under the age line. A

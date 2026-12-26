@@ -1371,7 +1371,7 @@ picture with the camera the game drew it from, so the pointer, the
 snapping and the actions are Studio's. The handles are the game's. Each
 frame the viewport records the placement's or volume's gizmo
 (`ViewportView::decorate` leaves a `GizmoMark` in `Published`,
-`play/presence/gizmo.rs`): the matrix's origin, the world's axes (or the
+`viewport/gizmo_mark.rs`): the matrix's origin, the world's axes (or the
 matrix's, in local mode), the tool (translate, rotate or scale), the length of
 an axis in world units (`GIZMO_POINTS` over the points one unit spans at the
 centre, so it keeps its size on screen), the handle under the pointer (`hot`)
@@ -1518,7 +1518,7 @@ whole geometry again each time it changes.
 The markers' glyphs, fills,
 wires and the areas' strips are packed once in world space with no camera in them
 (`gameplay_view::pack_selection`, `picture_marks::PictureMarks::refresh`;
-`play/presence/placements.rs`: wires grouped by look, triangles as ten
+`viewport/placed.rs`: wires grouped by look, triangles as ten
 numbers a vertex, an area's strip as one triangle strip), under a revision that changes only when the placements,
 the layers, the selection, the palette or the map's tags do. The viewport
 leaves them in `Published` each frame; `play::presence` puts them in the

@@ -112,9 +112,10 @@ no menu bar of its own: the menus are the system's
   HUD or Textures editor), gizmo mode (move, rotate, scale) and local or
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
-- **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
-  one row with the **Maps**, **Modes** and **Assets** ribbons, **Devices**, **Live** and **Package**, breadcrumbs for the chain of
-  links, and the game at the right edge. [Frame controls](frame.md#controls)
+- **The title, menus and toolbar** (`ui/shell/`): the find box, every
+  command, then Back, New, Open, Save, Undo, Play and the package saves go to.
+  The running game is the status bar's last cell.
+  [The window](frame.md#the-window)
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
@@ -122,9 +123,9 @@ no menu bar of its own: the menus are the system's
   Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Go → Home** (Cmd+1) brings the pinned first tab forward. The strip below the global bar
-  switches between the open level, tags and other documents. The level menu on
-  the bar, named for the open level, opens the level picker.
+- **View → Home** (Cmd+1) brings the pinned first tab forward. The strip below the toolbar
+  switches between the open level, tags and other documents. The toolbar's
+  **Open** opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared
@@ -135,7 +136,7 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the toolbar with the one search, its filters and Compare, and its fields, editable at once, with the path bar over them and the outline, the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). The page lays out by width: the outline, the form and the aside side by side from 1100 points, a drawer under that.
+- **Tag sheet** shows the tag's fields, editable at once, under one bar: the way down to the selected field, which levels an edit applies to, the search, and the switch to its bytes. The Library stands at its left, its preview, Changes, Links and History at its right ([tag-editing.md](tag-editing.md#the-tag-sheet)).
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`, `ui/outliner/tree.rs`): the placement
@@ -547,8 +548,8 @@ studio crate only draws them and turns input into actions.
     camera input, picking, placing, snapping and the gizmo.
   - `play.rs` and `play/`: Play and pair (above): the `h2 play` command
     and socket discovery (`launch`), the agent link thread (`link`), the
-    tag and placement diffs sent as `edit.batch` (`tag_sync`, `sync`). `ui/bar.rs` draws the
-    link and transport. `ui/play.rs` draws the Game panel and the live
+    tag and placement diffs sent as `edit.batch` (`tag_sync`, `sync`). `ui/shell/` draws the
+    link and Play. `ui/play.rs` draws the Game panel and the live
     viewport frame.
   - `theme.rs`: colours, spacing, fonts (Inter 15 pt with a Lucide icon
     subset merged in; Dear ImGui 1.92 rasterises at the framebuffer scale,

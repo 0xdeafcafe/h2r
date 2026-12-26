@@ -265,7 +265,7 @@ impl SceneCache {
             let revision = live.revision;
             let changed_records = self.display_revision != revision
                 || revision.is_none()
-                    && (!crate::play::display::same_records(sample, &self.objects, &self.players)
+                    && (!super::live_records::same_records(sample, &self.objects, &self.players)
                         || sample.cameras != self.cameras);
             if self.inputs != inputs || changed_records {
                 let mut scene = Scene::of(desk, &live);
@@ -446,6 +446,9 @@ pub(crate) fn edited_game_type() -> Option<variants::GameType> {
 pub(crate) fn label_sources(desk: &Desk<'_>, index: &[Annotation]) -> Vec<Label> {
     let [r, g, b, _] = theme::TEXT;
     let colour = [r, g, b].map(|c| (c * 255.0).round() as u8);
+    #[cfg(not(feature = "native"))]
+    let mut labels: Vec<Label> = Vec::new();
+    #[cfg(feature = "native")]
     let mut labels: Vec<_> = desk
         .map_text
         .labels()
@@ -563,13 +566,13 @@ fn borrowed_material(desk: &Desk<'_>, a: &Annotation) -> Option<&'static str> {
     if placed.goal == GoalRole::Unused {
         return Some("no flag or bomb rule uses it, so the game draws no ring");
     }
-    if super::gameplay::hill_shader(desk.tags).is_none() {
+    if !desk.has_hill_shader() {
         return Some("no hill shader in this map, drawn as a plain glow");
     }
     (boundary.source == Source::Nearest).then_some("drawn with the hill's boundary")
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 pub(crate) fn fixture_labels(app: &crate::App) -> Vec<Label> {
     let sources = super::gameplay::Sources::read(&app.session);
     let index = sources.index(app.session.markers(), &app.layers, &Default::default());
@@ -1228,7 +1231,7 @@ impl Pixels<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::App;

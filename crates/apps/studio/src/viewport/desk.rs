@@ -4,34 +4,23 @@
 //! `App`'s fields have. A file that takes a [`Desk`] or a [`DeskMut`] names
 //! no `App`, so any holder of these pieces can draw and edit with it.
 use std::collections::BTreeSet;
+#[cfg(feature = "native")]
 use std::path::{Path, PathBuf};
 
 use scenario_edit::{BlockKind, Session};
+#[cfg(feature = "native")]
 use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
-use crate::app::blockout::Blockout;
-use crate::app::blockout_plan::Plans;
-use crate::app::bsp_areas::BspAreas;
-use crate::app::bsp_edit::BspEdit;
-use crate::app::bsp_surgery::Surgery;
-use crate::app::cinematics::CinematicsTool;
-use crate::app::encounters::EncountersTool;
-use crate::app::game_setup::GameSetup;
-use crate::app::level_tab::LevelTab;
-use crate::app::lighting::Editor;
 use crate::app::log::Log;
-use crate::app::map_text::MapText;
-use crate::app::modeling::Modeling;
-use crate::app::path_tool::PathTool;
-use crate::app::physics_lab::PhysicsLab;
-use crate::app::place_tools::PlaceTools;
-use crate::app::playtest_shown::Shown;
-use crate::app::playtest_static::Readiness;
-use crate::app::tag_doc::TagDoc;
-use crate::app::textures::Textures;
-use crate::app::water::Water;
-use crate::app::{NavHistory, NavLocation};
+#[cfg(feature = "native")]
+use crate::app::{
+    NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
+    cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab, lighting::Editor, map_text::MapText,
+    modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
+    playtest_static::Readiness, tag_doc::TagDoc, textures::Textures, water::Water,
+};
+use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
 
 /// Shared borrows, so a copy costs nothing and any function that holds the
@@ -43,57 +32,124 @@ pub(crate) struct Desk<'a> {
     pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
     /// The outliner's filter.
+    #[cfg(feature = "native")]
     pub(crate) filter: &'a str,
     /// The playtest result on show.
+    #[cfg(feature = "native")]
     pub(crate) playtest: &'a Shown,
     /// The level check.
+    #[cfg(feature = "native")]
     pub(crate) readiness: &'a Readiness,
+    #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
+    #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
     /// The bitmaps open in the Textures tool.
+    #[cfg(feature = "native")]
     pub(crate) textures: &'a Textures,
+    #[cfg(feature = "native")]
     pub(crate) nav: &'a NavHistory,
     /// The map the Tags tool browses, when it is not the open one.
+    #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
     /// The open level's tab, with a level open.
+    #[cfg(feature = "native")]
     pub(crate) level_tab: Option<LevelTab>,
     /// Forge mode is on: its panel places, not the level's tools.
+    #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
+    #[cfg(feature = "native")]
     pub(crate) water: &'a Water,
     /// Scatter and the launcher.
+    #[cfg(feature = "native")]
     pub(crate) place_tools: &'a PlaceTools,
+    #[cfg(feature = "native")]
     pub(crate) blockout: &'a Blockout,
     /// Block-out's plan layer and its drafts.
+    #[cfg(feature = "native")]
     pub(crate) plan: &'a Plans,
+    #[cfg(feature = "native")]
     pub(crate) areas: &'a BspAreas,
+    #[cfg(feature = "native")]
     pub(crate) bsp: &'a BspEdit,
     /// The geometry session.
+    #[cfg(feature = "native")]
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
+    #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
+    #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
+    #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
+    #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
+    #[cfg(feature = "native")]
     pub(crate) lighting_tool: &'a Editor,
     /// How new entries land, and the footer's readout.
     pub(crate) tool_options: &'a ToolOptions,
     /// The recorded physics samples, for their trail.
+    #[cfg(feature = "native")]
     pub(crate) physics_lab: &'a PhysicsLab,
+    #[cfg(feature = "native")]
     pub(crate) path_tool: &'a PathTool,
 }
 
 impl<'a> Desk<'a> {
     /// Where the inspector is, if that is still a place in the level as it
     /// stands. With none it shows the selected placements, and no tag.
+    #[cfg(feature = "native")]
     pub(crate) fn location(&self) -> Option<&'a NavLocation> {
         self.nav.at(self.session)
+    }
+
+    /// What the outliner finds rows by; empty finds none.
+    pub(crate) fn filter(&self) -> &'a str {
+        #[cfg(feature = "native")]
+        return self.filter;
+        #[cfg(not(feature = "native"))]
+        ""
+    }
+
+    /// Rises when the open map's tags change.
+    pub(crate) fn tags_rev(&self) -> u64 {
+        #[cfg(feature = "native")]
+        return self.tags.rev();
+        #[cfg(not(feature = "native"))]
+        0
+    }
+
+    /// Rises when the map text does.
+    pub(crate) fn text_rev(&self) -> u64 {
+        #[cfg(feature = "native")]
+        return self.map_text.rev;
+        #[cfg(not(feature = "native"))]
+        0
+    }
+
+    /// The open map's marker colours.
+    pub(crate) fn palette(&self) -> Palette {
+        #[cfg(feature = "native")]
+        return super::gameplay::map_palette(self.tags);
+        #[cfg(not(feature = "native"))]
+        Palette::default()
+    }
+
+    /// The open map has a shader for its boundaries, or none is known to be
+    /// missing.
+    pub(crate) fn has_hill_shader(&self) -> bool {
+        #[cfg(feature = "native")]
+        return super::gameplay::hill_shader(self.tags).is_some();
+        #[cfg(not(feature = "native"))]
+        true
     }
 }
 
 /// Where a tool keeps its document: the edited package and the files beside
 /// the open map. A build with neither answers that there is nothing, and
 /// the document stays in memory.
+#[cfg(feature = "native")]
 pub(crate) trait ToolStore {
     /// The package an edit goes to.
     fn package(&self) -> String;
@@ -123,40 +179,66 @@ pub(crate) struct DeskMut<'a> {
     /// The placements a tag's uses name, squared on the ground.
     pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
+    #[cfg(feature = "native")]
     pub(crate) filter: &'a str,
+    #[cfg(feature = "native")]
     pub(crate) playtest: &'a Shown,
+    #[cfg(feature = "native")]
     pub(crate) readiness: &'a Readiness,
+    #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
+    #[cfg(feature = "native")]
     pub(crate) map_text: &'a MapText,
+    #[cfg(feature = "native")]
     pub(crate) textures: &'a Textures,
+    #[cfg(feature = "native")]
     pub(crate) nav: &'a NavHistory,
+    #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
+    #[cfg(feature = "native")]
     pub(crate) level_tab: Option<LevelTab>,
+    #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
     /// The map open in the scenario tool, by the name it was loaded under.
+    #[cfg(feature = "native")]
     pub(crate) loaded_map: Option<&'a str>,
+    #[cfg(feature = "native")]
     pub(crate) water: &'a mut Water,
     /// Scatter and the launcher.
+    #[cfg(feature = "native")]
     pub(crate) place_tools: &'a mut PlaceTools,
+    #[cfg(feature = "native")]
     pub(crate) blockout: &'a mut Blockout,
     /// Block-out's plan layer and its drafts.
+    #[cfg(feature = "native")]
     pub(crate) plan: &'a mut Plans,
+    #[cfg(feature = "native")]
     pub(crate) areas: &'a mut BspAreas,
+    #[cfg(feature = "native")]
     pub(crate) bsp: &'a mut BspEdit,
     /// The geometry session.
+    #[cfg(feature = "native")]
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
+    #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
+    #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
+    #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
+    #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
+    #[cfg(feature = "native")]
     pub(crate) lighting_tool: &'a mut Editor,
     /// How new entries land, and the footer's readout.
     pub(crate) tool_options: &'a mut ToolOptions,
     /// The recorded physics samples, for their trail.
+    #[cfg(feature = "native")]
     pub(crate) physics_lab: &'a PhysicsLab,
+    #[cfg(feature = "native")]
     pub(crate) path_tool: &'a mut PathTool,
+    #[cfg(feature = "native")]
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
 }
@@ -167,35 +249,60 @@ impl DeskMut<'_> {
             session: self.session,
             highlighted: self.highlighted,
             layers: self.layers,
+            #[cfg(feature = "native")]
             filter: self.filter,
+            #[cfg(feature = "native")]
             playtest: self.playtest,
+            #[cfg(feature = "native")]
             readiness: self.readiness,
+            #[cfg(feature = "native")]
             tags: self.tags,
+            #[cfg(feature = "native")]
             map_text: self.map_text,
+            #[cfg(feature = "native")]
             textures: self.textures,
+            #[cfg(feature = "native")]
             nav: self.nav,
+            #[cfg(feature = "native")]
             browsing: self.browsing,
+            #[cfg(feature = "native")]
             level_tab: self.level_tab,
+            #[cfg(feature = "native")]
             forge_mode: self.forge_mode,
+            #[cfg(feature = "native")]
             water: self.water,
+            #[cfg(feature = "native")]
             place_tools: self.place_tools,
+            #[cfg(feature = "native")]
             blockout: self.blockout,
+            #[cfg(feature = "native")]
             plan: self.plan,
+            #[cfg(feature = "native")]
             areas: self.areas,
+            #[cfg(feature = "native")]
             bsp: self.bsp,
+            #[cfg(feature = "native")]
             modeling: self.modeling,
+            #[cfg(feature = "native")]
             surgery: self.surgery,
+            #[cfg(feature = "native")]
             encounters: self.encounters,
+            #[cfg(feature = "native")]
             cinematics: self.cinematics,
+            #[cfg(feature = "native")]
             game_setup: self.game_setup,
+            #[cfg(feature = "native")]
             lighting_tool: self.lighting_tool,
             tool_options: self.tool_options,
+            #[cfg(feature = "native")]
             physics_lab: self.physics_lab,
+            #[cfg(feature = "native")]
             path_tool: self.path_tool,
         }
     }
 
     /// The BSP area the ray meets first.
+    #[cfg(feature = "native")]
     pub(crate) fn area_at(&mut self, ray: &Ray) -> Option<geometry_edit::Target> {
         self.areas.hover_at(self.session, ray.origin, ray.dir).map(|(target, _)| target)
     }

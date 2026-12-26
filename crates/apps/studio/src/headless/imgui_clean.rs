@@ -92,17 +92,17 @@ fn visit(h: &mut Headless, app: &mut App, opened: &mut Opened, page: &str) {
 
 /// Every menu of the bar, and each submenu shown under the pointer.
 fn menus(h: &mut Headless, app: &mut App, page: &str) {
-    for (title, subs) in crate::ui::native_menu::titles(app) {
+    for (n, (title, subs)) in crate::ui::native_menu::titles(app).into_iter().skip(1).enumerate() {
         let what = format!("the {title} menu");
         close_all(h, app, page, &what);
-        if !step(h, app, page, &what, Step::Click(format!("##MainMenuBar>{title}"), Button::Left)) {
+        if !step(h, app, page, &what, Step::Click(format!("##menu-row>###menus-head-{n}"), Button::Left)) {
             eprintln!("{page}: no {title} menu drawn in the window's bar");
             continue;
         }
         frames(h, app, &format!("{page}, {what}"), 3);
         for sub in subs {
             let what = format!("{title} > {sub}");
-            step(h, app, page, &what, Step::Move(format!("##Menu_>{sub}")));
+            step(h, app, page, &what, Step::Move(format!("###menu-group-{}", sub.to_lowercase().replace(' ', "-"))));
             frames(h, app, &format!("{page}, {what}"), 3);
         }
         close_all(h, app, page, &what);

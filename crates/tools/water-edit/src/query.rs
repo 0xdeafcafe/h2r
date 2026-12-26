@@ -8,7 +8,7 @@ use ground_edit::sheet::CELL;
 use ground_edit::{Climber, Ground};
 use serde::Serialize;
 
-use crate::lay::Pools;
+use crate::lay::{Laid, Pools, Region};
 use crate::{Result, within};
 
 /// The water at a place.
@@ -21,6 +21,18 @@ pub struct Wet {
     pub depth: f32,
     /// World units a second, along x and y.
     pub flow: [f32; 2],
+}
+
+/// How large a body is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Extent {
+    /// Its box along x and y, in world units.
+    pub size: [f32; 2],
+    /// Where it is deepest, and how deep.
+    pub deepest: [f32; 2],
+    pub depth: f32,
+    /// Square world units of water.
+    pub area: f32,
 }
 
 /// Something that stands on the map.
@@ -93,7 +105,48 @@ pub struct Parts {
     pub needs: Option<String>,
 }
 
+impl Laid {
+    /// How large it is and how deep, by the samples it covers; for a level,
+    /// on the map only.
+    pub fn extent(&self, ground: &Ground) -> Extent {
+        let (grid, mut out) = (&self.grid, Extent::default());
+        if let Region::Outline(outline) = &self.region {
+            // Over no ground it is what was drawn.
+            if !grid.inside {
+                let (lo, hi) = outline.bounds();
+                let deepest = [0, 1].map(|a| ((lo[a] + hi[a]) / 2.0) as f32);
+                let size = [0, 1].map(|a| (hi[a] - lo[a]) as f32);
+                return Extent { size, deepest, depth: self.deep as f32, area: outline.area() as f32 };
+            }
+        }
+        let place = |i: usize| ground.place(grid.first[0] + i % grid.size[0], grid.first[1] + i / grid.size[0]);
+        let (mut lo, mut hi, mut count) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2], 0);
+        for (i, &depth) in grid.depth.iter().enumerate().filter(|d| *d.1 > 0.0) {
+            let p = place(i);
+            for a in 0..2 {
+                (lo[a], hi[a]) = (lo[a].min(p[a]), hi[a].max(p[a]));
+            }
+            if depth > out.depth {
+                (out.depth, out.deepest) = (depth, p.map(|v| v as f32));
+            }
+            count += 1;
+        }
+        if count > 0 {
+            out.size = [0, 1].map(|a| (hi[a] - lo[a]) as f32);
+            out.area = (f64::from(count) * CELL * CELL) as f32;
+        }
+        out
+    }
+}
+
 impl Pools {
+    /// The water an eye is under; the one whose surface is highest over it.
+    pub fn over(&self, ground: &Ground, eye: [f32; 3]) -> Option<&Laid> {
+        let p = [f64::from(eye[0]), f64::from(eye[1])];
+        let over = self.all.iter().filter_map(|l| Some((l.wet(ground, p)?.z, l)));
+        over.filter(|(z, _)| *z > eye[2]).max_by(|a, b| a.0.total_cmp(&b.0)).map(|w| w.1)
+    }
+
     /// The water at a place; the highest, where there is more than one.
     pub fn at(&self, ground: &Ground, p: [f32; 2]) -> Option<Wet> {
         let p = p.map(f64::from);

@@ -35,6 +35,10 @@ const COMPRESSION: u32 = 0x14;
 /// `DECR +0`: the shaders its variants draw with, a tag reference each.
 const DECORATOR_SHADER: u32 = 8;
 
+/// `deca +0x10`: its least and most radius. `+0x88`: its bitmap.
+const DECAL_RADIUS: u32 = 0x10;
+const DECAL_BITMAP: u32 = 0x88;
+
 /// What to read.
 pub struct Ask<'a> {
     /// The maps by name; none for every one the source has.
@@ -210,6 +214,15 @@ fn one<R: Read + Seek>(
         return Ok(e);
     }
 
+    if kind == Kind::Decal {
+        let radius = ctx.meta.slice(address + DECAL_RADIUS, 8)?;
+        e.radius = widest([0, 4].map(|o| f32::from_bits(u32_at(radius, o))));
+        let bitmap = TagId(u32_at(ctx.meta.slice(address + DECAL_BITMAP, 8)?, 4));
+        e.materials = names(ctx, &[bitmap]);
+        e.needs = need(ctx, bitmap).into_iter().collect();
+        return Ok(e);
+    }
+
     let object = ctx.resolve_object(id)?;
     let header = &object.header;
     e.radius = header.bounding_radius;
@@ -306,6 +319,14 @@ fn spans(compression: &[u8]) -> Option<[f32; 3]> {
     (sound && out.iter().any(|s| *s > 0.0)).then_some(out)
 }
 
+/// The larger of a decal's two radii; 0 for one that has none.
+fn widest(radii: [f32; 2]) -> f32 {
+    radii
+        .into_iter()
+        .filter(|r| r.is_finite())
+        .fold(0.0, f32::max)
+}
+
 /// The elements of the block whose count and address are at `at`.
 fn block(meta: &Metadata, at: u32, size: u32) -> tags::Result<&[u8]> {
     let head = meta.slice(at, 8)?;
@@ -366,6 +387,13 @@ mod tests {
         assert_eq!(spans(&[]), None);
         assert_eq!(spans(&floats(&[1.0; 6])), None);
         assert_eq!(spans(&floats(&[2.0, 1.0, 0.0, 1.0, 0.0, 1.0])), None);
+    }
+
+    #[test]
+    fn a_decal_is_as_wide_as_its_larger_radius() {
+        assert_eq!(widest([0.5, 2.0]), 2.0);
+        assert_eq!(widest([3.0, 0.0]), 3.0);
+        assert_eq!(widest([f32::NAN, -1.0]), 0.0);
     }
 
     #[test]

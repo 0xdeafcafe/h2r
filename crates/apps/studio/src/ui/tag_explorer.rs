@@ -89,7 +89,7 @@ pub(super) fn scopes(ui: &Ui, app: &mut App, changed: usize) {
     let level = level.unwrap_or_else(|| "Level".to_owned());
     let changed = if changed == 0 { "Changed".to_owned() } else { format!("Changed {}", super::library::grouped(changed)) };
     let words = [("All tags", None), (level.as_str(), off), (changed.as_str(), None)];
-    let on = ORDER.iter().position(|s| *s == app.library_scope()).unwrap_or(0);
+    let on = ORDER.iter().position(|s| *s == app.library_scope()).unwrap_or(ORDER.len());
     let width = ui.content_region_avail()[0];
     if let Some(n) = tabs::scope_tabs(ui, "tag-library-scope", &words, on, Some(1), width) {
         app.set_library_scope(ORDER[n]);

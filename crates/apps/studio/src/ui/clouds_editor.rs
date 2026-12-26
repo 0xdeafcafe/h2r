@@ -18,7 +18,7 @@
 //! over. No row is a number box: a bar's fill is its value, its number
 //! shows only while it is dragged, and a double-click on it types one
 //! (docs/apps/studio/design-standards.md, "Visual tools").
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imgui_wgpu::ExternalTextureId;

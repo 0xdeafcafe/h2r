@@ -1,17 +1,22 @@
 //! Our own shaders: nodes and wires, checked as they are made, and compiled
 //! to WGSL (docs/tools/shader-edit/shader-documents.md, "Our own shaders").
 
+mod canvas;
 mod compile;
 mod document;
+mod find;
 mod kinds;
 mod templates;
+mod whole;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub use canvas::{Hit, Shape};
 pub use compile::{HOST_PREVIEW, ValueSlot};
-pub use document::{Applied, Clip, Document, Op};
+pub use document::{Applied, Clip, Document, Op, Placed};
+pub use find::{Found, Loose, find};
 pub use kinds::{Combine, Kind, ObjectColour, Out, Port, Sum, Type, Unwired, Value, Wave};
 pub use shader_program::{
     Cooked, Cover, Look, MAX_FUNCTIONS, MAX_TEXTURES, MAX_VALUES, ObjectBlock, Picture, Program,
@@ -42,6 +47,9 @@ pub struct Node {
     /// The inputs' own values where they differ from the kind's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub values: BTreeMap<String, Value>,
+    /// It is turned off: what it is given goes past it unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
 }
 
 impl Node {
@@ -86,11 +94,23 @@ pub struct Wire {
     pub to: End,
     /// The output.
     pub from: End,
+    /// Where it goes on its way, for looks alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bends: Vec<[i32; 2]>,
+}
+
+/// Nodes framed together under a name, for looks alone. A node is in one
+/// at most.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    pub name: String,
+    pub nodes: Vec<NodeId>,
 }
 
 /// What is wrong with a graph, and where.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Problem {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<NodeId>,
     pub why: String,
 }
@@ -107,6 +127,8 @@ pub struct Graph {
     /// By input.
     #[serde(default)]
     pub wires: Vec<Wire>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
     /// The number the next node takes.
     #[serde(default)]
     next: u32,
@@ -121,6 +143,7 @@ impl Graph {
             look: Look::default(),
             nodes: Vec::new(),
             wires: Vec::new(),
+            groups: Vec::new(),
             next: 0,
         };
         out.add(Kind::Surface, [0.0, 0.0]);
@@ -163,14 +186,22 @@ impl Graph {
             name: String::new(),
             at,
             values: BTreeMap::new(),
+            off: false,
         });
         id
     }
 
     /// Wires an output to an input, in place of what was there.
     fn wire(&mut self, from: End, to: End) {
+        if self.wires.iter().any(|w| w.to == to && w.from == from) {
+            return;
+        }
         self.wires.retain(|w| w.to != to);
-        self.wires.push(Wire { to, from });
+        self.wires.push(Wire {
+            to,
+            from,
+            bends: Vec::new(),
+        });
         self.wires.sort();
     }
 
@@ -322,6 +353,9 @@ impl Graph {
                     }
                 }
             }
+            if n.off && n.kind == Kind::Surface {
+                say(Some(n.id), "the surface is turned off".to_owned());
+            }
             if !n.at.iter().all(|v| v.is_finite()) {
                 say(
                     Some(n.id),
@@ -338,6 +372,15 @@ impl Graph {
         for w in &self.wires {
             if let Some(why) = self.misfit(&w.from, &w.to) {
                 say(Some(w.to.node), why);
+            }
+        }
+        let mut framed = std::collections::BTreeSet::new();
+        for id in self.groups.iter().flat_map(|g| &g.nodes) {
+            if self.node(*id).is_none() || !framed.insert(*id) {
+                say(
+                    None,
+                    "a group names a node that is not here, or one in another group".to_owned(),
+                );
             }
         }
         if let Err(at) = self.order(self.nodes.iter().map(|n| n.id)) {

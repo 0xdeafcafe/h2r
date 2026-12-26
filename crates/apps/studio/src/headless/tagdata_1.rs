@@ -49,14 +49,11 @@ fn capture_page(h: &mut Headless, app: &mut App, id: TagId, path: &Path, beside:
     h.screenshot(app, 8, path)?;
     anyhow::ensure!(app.front_doc() == Some(Doc::Tag(id)), "wrong document");
     anyhow::ensure!(app.tag_tab_shown(id).is_some_and(|s| s.tab == "data"), "wrong tab");
-    let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
-    anyhow::ensure!(form[2] - form[0] <= 800.5, "form too wide: {form:?}");
     anyhow::ensure!(h.scene.items.iter().any(|i| i.label.contains("###section-")), "no sections");
     Ok(())
 }
 
-/// The review window, with the library folded and World beside the
-/// inspector: the opening view, then the first numbers in view.
+/// The review window: the opening view, then the first numbers in view.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_data_narrow_inspector() -> Result<()> {
@@ -74,7 +71,7 @@ fn disc_tag_data_narrow_inspector() -> Result<()> {
     eprintln!("Narrow inspector in {}", path.display());
     opened?;
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
-    anyhow::ensure!((368.0..480.0).contains(&(form[2] - form[0])), "expected the narrow inspector: {form:?}");
+    anyhow::ensure!((480.0..640.0).contains(&(form[2] - form[0])), "expected a narrow form: {form:?}");
     crate::api::Api::new()
         .call(&mut app, "tag.view", serde_json::json!({"tag": id.0, "tab": "data", "field": "turn_on_time"}))
         .map_err(|e| anyhow!("tag.view: {e:?}"))?;

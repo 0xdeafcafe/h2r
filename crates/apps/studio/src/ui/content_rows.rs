@@ -14,7 +14,7 @@ use crate::app::{Action, App};
 /// A menu row run by [`run`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// Maps > Scenarios: the picker of scenarios (the window's popup).
+    /// Level > Scenarios: the picker of scenarios (the window's popup).
     Maps,
     /// File > Sources > Games: the Games page.
     Games,
@@ -22,7 +22,7 @@ pub enum Row {
     All,
     /// Scenario tags: the open scenario's tags.
     MapTags,
-    /// Maps > Lightmaps: the World's Environment tool on its Bake section.
+    /// Level > Lightmaps: the World's Environment tool on its Bake section.
     Lightmaps,
     /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,

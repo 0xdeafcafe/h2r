@@ -61,8 +61,8 @@ impl Shots {
         if let Err(e) = h.frames(&mut level, 3) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
-        self.step(h, &mut level, Step::Click("##studio-bar>###bar-menu-modes".into(), Button::Left));
-        self.save(h, &mut level, "popover", &["###bar-skulls"]);
+        self.step(h, &mut level, Step::Click("##menu-row>###menus-head-3".into(), Button::Left));
+        self.save(h, &mut level, "popover", &["###menu-maps"]);
     }
 
     fn changes(&mut self, h: &mut Headless, t: &Temp) {
@@ -75,17 +75,12 @@ impl Shots {
     }
 
     fn tag(&mut self, h: &mut Headless, t: &Temp) {
-        // Include a block so there is an outline where the page fits it.
         let (mut app, ..) = crate::app::tag_tests::app(&t.0);
         app.frame.aside_folded = false;
         if let Err(e) = tag_fixes_shots::tag_data(h, &mut app) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
-        let mut targets = vec!["win:##tag-form", "win:##bench-status"];
-        if app.tag_views.live.drawn.outline.is_some() {
-            targets.extend(["win:##tag-outline", "##tag-aside-fold"]);
-        }
-        self.save(h, &mut app, "tag-data", &targets);
+        self.save(h, &mut app, "tag-data", &["win:##tag-form", "win:###status-tag", "win:###pane-tag-library"]);
     }
 
     fn world(&mut self, h: &mut Headless, t: &Temp) {

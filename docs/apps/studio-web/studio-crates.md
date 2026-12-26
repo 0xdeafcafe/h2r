@@ -1,10 +1,10 @@
 # Studio's crates in the browser
 
-Status: Partly built. The crates behind Studio's documents take their files and clocks from the browser's layers and have a CI check; the tools' panels, the viewport and the crates under "No check" stay native.
+Status: Partly built. The crates behind Studio's documents take their files and clocks from the browser's layers and have a CI check; the tools' panels and the crates under "No check" stay native.
 Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
 Switch: none.
 
-Studio's native build links 217 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
+Studio's native build links 219 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
 
 | State | Crates | Meaning |
 |---|---|---|
@@ -13,7 +13,7 @@ Studio's native build links 217 crates of this workspace. This page says which o
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
-The required check also names `building-kit`, `effect-edit` and `shader-edit`, which Studio does not link.
+The required check also names `building-kit`, which Studio does not link.
 
 ## What a document stands on
 
@@ -60,7 +60,7 @@ The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers 
 
 | Crate | Dependency | What it needs |
 |---|---|---|
-| `studio` (`native`) | everything in this table, `rfd`, `portable-pty`, `ureq` with TLS, Dear ImGui's test engine and ImGuizmo (C++) | the panels move to the `web` feature as their documents do |
+| `studio` (`native`) | everything in this table, `rfd`, `portable-pty`, `ureq` with TLS, Dear ImGui's test engine (C++) | the panels move to the `web` feature as their documents do |
 | `apps/app` | `cpal`; `gilrs` with `gamepads` | nothing: it is the desktop window |
 | `live/live-server` | `tokio`, `axum-server`, `rustls` (`ring`), `sqlx` (SQLite), `libwebp-sys`, `meshopt` | nothing: it is a server |
 | `apps/cmd-live` | `live-server`, `tokio`, `ureq`, `meshopt` | its account and catalogue calls in a crate over `live-net` |
@@ -212,7 +212,7 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag and scena
 | 7 | `editor_core::MapSource` | opens the same path; `h2-web` needs a recorded load for each document over it | design |
 | 8 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
 
-The level is read when asked for (the Viewport panel's **Read the level**), because a campaign level's files are many times its tags. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. It is the disc's level: the tag document's edits are not in it. Asking for another map drops it first.
+The level is read when asked for (Tools > Scenario), because a campaign level's files are many times its tags. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. It is the disc's level: the tag document's edits are not in it. Asking for another map drops it first.
 
 `scenario_edit::MapSource::on` names a file of a file system the caller has, with its shared caches beside it, on every target. The worker, Studio and the host tests all open the level through it.
 
@@ -291,9 +291,9 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 |---|---|---|
 | 1 (built) | `Win::new` on `GfxContext`; the shell unchanged on the larger limits | the page draws as before |
 | 2 (built) | a map opened as a `scenario_edit::Session` ("Opening a map in a document") | the Viewport panel's counts |
-| 3 | `viewport.rs` and `viewport/level.rs` built under `web`; what they take of `App` comes through `Desk` and `Stage` ([viewport-desk.md](viewport-desk.md)) | they compile without `native` |
-| 4 | the edit overlays (`scenario_edit::render::Viewport`) with no level | placements and volumes drawn, picked and moved |
-| 5 | the level (`LevelView`) with queued loads and budgeted compiles | a level drawn in the page |
+| 3 (written) | `viewport.rs` built under `web`; what it takes of `App` comes through `Desk` and `Stage` ([viewport-desk.md](viewport-desk.md)) | it compiles without `native` |
+| 4 (written) | the edit overlays (`scenario_edit::render::Viewport`) with no level | placements and volumes drawn, picked and moved |
+| 5 | `viewport/level.rs` under `web`: the level (`LevelView`) with queued loads and budgeted compiles | a level drawn in the page |
 | 6 | the stored pipeline list | fewer stalls on the second visit |
 
 ### Memory

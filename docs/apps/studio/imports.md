@@ -14,7 +14,7 @@ failed and why, and what each conversion left out. Studio reads the files
 under `<data>/tags/<game>/` for conversions run by `h2 import`, `h2 play`
 or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
 
-While a conversion runs, the footer's activity element shows it with the
+While a conversion runs, the status bar shows it with the
 other running work ([activity.md](activity.md)). A click on the activity
 element, while the conversion leads it, opens the Imports page
 (`App::imports_task`); the page's running band names what converts, its
@@ -229,7 +229,7 @@ game has no conversion log, and an import's progress is
 `imports.view {open: true}` brings the page to the front, opening it in the
 strip the first time; `{open: false}` closes it. `shell.open {page:
 "imports"}`, `shell.panel {panel: "imports"}`, File →
-**Imports...**, a Halo 1 map's **Show Imports** card and the footer's
+**Imports...**, a Halo 1 map's **Show Imports** card and the status bar's
 activity element reach the same page. `chain.layout {drawer: "imports"}`
 is refused: Imports is not a drawer tab.
 

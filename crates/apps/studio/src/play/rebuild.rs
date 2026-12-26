@@ -15,6 +15,8 @@
 //! live `render.param` values, the sun and the lighting go to every new
 //! game Studio starts (`engine::live_pump`). Only the mode is chosen here
 //! ([`How`]).
+//!
+//! The renderer's own process has its restart in [`renderer`].
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -22,9 +24,10 @@ use std::time::{Duration, Instant};
 use super::pair::Request;
 use super::{Play, PlayState, launch, picture};
 use crate::app::App;
-use crate::app::rebuild::{self, End, Phase, Running};
+use crate::app::rebuild::{self, End, Part, Phase, Running};
 
 mod moment;
+pub(super) mod renderer;
 use moment::{Moment, Step};
 
 /// How long a new game may take to show its first picture. A boot is
@@ -72,7 +75,7 @@ impl Play {
     /// The `h2` the next start of the own game runs: the rebuild's, else
     /// the one the Game panel names, else the one found.
     pub(super) fn next_h2(&self, app: &App) -> Option<PathBuf> {
-        match app.rebuild.run_instead().filter(|p| p.is_file()) {
+        match app.rebuild.run_instead(Part::Game).filter(|p| p.is_file()) {
             Some(h2) => Some(h2.to_owned()),
             None => launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref()),
         }
@@ -81,6 +84,9 @@ impl Play {
     /// Once a frame: a finished build starts its game, and a starting game
     /// is watched to its picture or its failure.
     pub(super) fn drive_rebuild(&mut self, app: &mut App, now: Instant) {
+        if app.rebuild.part() == Part::Renderer {
+            return renderer::drive(&mut self.renderer_restart, app, now);
+        }
         match app.rebuild.phase() {
             Phase::Built => self.begin_restart(app, now),
             Phase::Restarting | Phase::GoingBack => self.watch_restart(app, now),
@@ -116,12 +122,7 @@ impl Play {
         } else {
             How::Ask(Request::StartOwn)
         };
-        let id = app.rebuild.id();
-        if let Some(old) = id.checked_sub(KEPT) {
-            for which in ["before", "after"] {
-                let _ = std::fs::remove_file(app.rebuild.picture_path(old, which));
-            }
-        }
+        drop_old_pictures(app);
         let (before, note) = match self.keep_picture(app, "before", now) {
             Ok(path) => (Some(path), None),
             Err(why) => (None, Some(format!("No picture from before: {why}."))),
@@ -319,17 +320,32 @@ impl Play {
     /// The World's picture now, as a PNG.
     fn keep_picture(&self, app: &mut App, which: &str, now: Instant) -> Result<PathBuf, String> {
         let out = app.rebuild.picture_path(app.rebuild.id(), which);
-        let picture: &mut picture::Picture = app.pairing.picture.as_mut().ok_or("the game shows none")?;
-        let frame = picture.snapshot(now).ok_or("the game has drawn none yet")?;
-        if frame.rgba.is_empty() {
-            return Err("its pixels did not read".into());
+        write_picture(app.pairing.picture.as_mut().ok_or("the game shows none")?, out, now)
+    }
+}
+
+/// The picture's newest frame, as a PNG at `out`.
+fn write_picture(picture: &mut picture::Picture, out: PathBuf, now: Instant) -> Result<PathBuf, String> {
+    let frame = picture.snapshot(now).ok_or("none is drawn yet")?;
+    if frame.rgba.is_empty() {
+        return Err("its pixels did not read".into());
+    }
+    crate::headless::write_png(&out, &frame.rgba, frame.width, frame.height).map_err(|e| format!("{e:#}"))?;
+    Ok(out)
+}
+
+/// The pictures of the rebuild [`KEPT`] before this one.
+fn drop_old_pictures(app: &App) {
+    if let Some(old) = app.rebuild.id().checked_sub(KEPT) {
+        for which in ["before", "after"] {
+            let _ = std::fs::remove_file(app.rebuild.picture_path(old, which));
         }
-        crate::headless::write_png(&out, &frame.rgba, frame.width, frame.height).map_err(|e| format!("{e:#}"))?;
-        Ok(out)
     }
 }
 
 #[cfg(all(test, unix))]
 mod moment_tests;
+#[cfg(all(test, unix))]
+mod renderer_tests;
 #[cfg(all(test, unix))]
 pub(super) mod tests;

@@ -1,4 +1,5 @@
-//! `h2 structures find|show [LEVEL...] --out DIR`: proposes whole
+//! `h2 structures find|show [LEVEL...] --out DIR`, with `pack` in
+//! `structures_pack.rs`: proposes whole
 //! structures to cut from the disc's levels, and draws them, or the recipe
 //! file's own, for a person to judge (docs/apps/studio/structure-pack.md).
 //! The pictures are the game's own geometry, so the folder must be outside
@@ -35,8 +36,9 @@ pub(crate) static HELP: Help = Help {
     usage: &[
         "h2 structures find [LEVEL...] --out <DIR> [--most <N>] [--recipes <FILE>] [--disc <ISO>]",
         "h2 structures show [LEVEL...] --out <DIR> [--recipes <FILE>] [--disc <ISO>]",
+        "h2 structures pack [LEVEL...] [--only <KEY>] [--recipes <FILE>] [--data <DIR>] [--disc <ISO>]",
     ],
-    summary: "Propose whole structures to cut from the disc's levels, and draw them to judge.",
+    summary: "Cut whole structures from your disc's levels: propose them, draw them, and build your pack.",
     commands: &[
         (
             "find [LEVEL...]",
@@ -46,11 +48,23 @@ pub(crate) static HELP: Help = Help {
             "show [LEVEL...]",
             "draw the recipe file's own rows the same way",
         ),
+        (
+            "pack [LEVEL...]",
+            "build the pack Studio places structures from (default: every level)",
+        ),
     ],
     options: &[
         (
             "--out <DIR>",
-            "where the files go; not inside the Git checkout",
+            "find, show: where the files go; not inside the Git checkout",
+        ),
+        (
+            "--only <KEY>",
+            "pack: this structure only, and leave the rest as it is; repeat it for more",
+        ),
+        (
+            "--data <DIR>",
+            "pack: the data directory (default: where Studio keeps its packages)",
         ),
         (
             "--most <N>",
@@ -69,6 +83,7 @@ pub(crate) static HELP: Help = Help {
     examples: &[
         "h2 structures find --out ~/structures",
         "h2 structures find zanzibar lockout --most 40 --out ~/structures",
+        "h2 structures pack",
     ],
     see: &["docs/apps/studio/structure-pack.md"],
 };
@@ -90,7 +105,7 @@ fn parse(args: Vec<String>) -> Result<Opts> {
         Some("show") => false,
         Some("-h" | "--help") => HELP.exit(),
         Some(other) => return Err(HELP.error(format!("no command `{other}`"))),
-        None => return Err(HELP.error("say what to do: find or show")),
+        None => return Err(HELP.error("say what to do: find, show or pack")),
     };
     let (mut levels, mut out, mut most, mut recipes, mut disc) =
         (Vec::new(), None, MOST, None, None);
@@ -124,17 +139,23 @@ fn parse(args: Vec<String>) -> Result<Opts> {
     })
 }
 
-pub(super) fn run(args: Vec<String>) -> Result<()> {
+/// The recipes of `file`, or the committed ones.
+pub(super) fn committed_or(file: Option<&Path>) -> Result<Recipes> {
+    let Some(file) = file else {
+        return Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"));
+    };
+    let text = std::fs::read_to_string(file).with_context(|| format!("read {}", file.display()))?;
+    Recipes::parse(&text).map_err(|e| anyhow!("{}: {e}", file.display()))
+}
+
+pub(super) fn run(mut args: Vec<String>) -> Result<()> {
+    if args.first().is_some_and(|a| a == "pack") {
+        args.remove(0);
+        return super::structures_pack::run(args);
+    }
     let o = parse(args)?;
     hud_kit::preview::guard(&o.out)?;
-    let recipes = match &o.recipes {
-        Some(file) => {
-            let text = std::fs::read_to_string(file)
-                .with_context(|| format!("read {}", file.display()))?;
-            Recipes::parse(&text).map_err(|e| anyhow!("{}: {e}", file.display()))?
-        }
-        None => Recipes::built_in().map_err(|e| anyhow!("the committed recipes: {e}"))?,
-    };
+    let recipes = committed_or(o.recipes.as_deref())?;
     let rows = rows(&recipes, &o)?;
     if rows.is_empty() {
         bail!("the recipe file has no structures to show; `h2 structures find` proposes some");

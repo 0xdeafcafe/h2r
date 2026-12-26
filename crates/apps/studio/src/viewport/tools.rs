@@ -224,7 +224,11 @@ impl ViewportView {
                 self.disarm();
             } else if press.pressed {
                 if let Some(at) = self.level_at(stage, pointer) {
+                    // Nothing arms this in a build without map text.
+                    #[cfg(feature = "native")]
                     actions.push(StageAction::PlaceMapTextAt(at));
+                    #[cfg(not(feature = "native"))]
+                    let _ = at;
                     self.disarm();
                 } else {
                     stage.desk_mut().error("Click a visible surface to place map text");
@@ -243,22 +247,7 @@ impl ViewportView {
             self.volume_input(stage, surface, pointer, press, actions);
             return;
         }
-        // Edit mode: the pointer selects the open mesh's elements, not
-        // placements.
-        if !self.tool_armed()
-            && let Some(target) = super::mesh_tool::mesh_target(stage.desk().modeling)
-        {
-            self.mesh_input(&stage.desk(), target, surface, pointer, press, actions);
-            return;
-        }
-        // The geometry mode, or the level editor's BSP tab: the pointer
-        // picks the BSP area under it, not a placement
-        // (viewport/bsp_area.rs).
-        if !self.tool_armed()
-            && surface == GizmoSurface::Viewport
-            && (stage.desk().areas.mode == crate::app::bsp_areas::AreaMode::Geometry || super::bsp_area::bsp_tab(&stage.desk()))
-        {
-            self.area_input(&mut stage.desk_mut(), pointer, press, actions);
+        if self.geometry_takes(stage, surface, pointer, press, actions) {
             return;
         }
         if !press.pressed {
@@ -274,7 +263,7 @@ impl ViewportView {
                         .desk()
                         .session
                         .scenario()
-                        .map_or((0, 0), |s| crate::app::ground::next_team_phase(s, kind));
+                        .map_or((0, 0), |s| super::placing::next_team_phase(s, kind));
                     actions.push(StageAction::PlaceLabelAt {
                         kind,
                         at,
@@ -310,32 +299,14 @@ impl ViewportView {
         if press.double
             && !press.extend
             && matches!(&actions[before..], [StageAction::Select(None)])
-            && let Some(target) = stage.desk_mut().area_at(&pointer.ray)
+            && let Some(action) = super::level_tools::area_at(stage, &pointer.ray)
         {
             actions.truncate(before);
-            actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
+            actions.push(action);
         }
-        // Nothing of Studio's own under a plain click: what the game drew
-        // there, the paired game's `world.pick` (viewport/world_pick.rs).
+        // The game's own things there, and the sky.
         if surface == GizmoSurface::Viewport && !press.extend {
-            super::world_pick::click(stage, pointer, skip, actions, before);
-        }
-        // On the viewport a plain click that picks nothing and meets no
-        // shown surface is on open sky: it picks the sky, or the clouds
-        // high up, for the inspector's Sky panels, and clears the
-        // selection as a click on empty space does. Any other click lets
-        // go of a sky pick (docs/apps/studio/light-lens.md, "Sky, clouds
-        // and sun in the viewport").
-        if surface == GizmoSurface::Viewport && !press.extend {
-            let sky = matches!(&actions[before..], [StageAction::Select(None)])
-                && stage.desk().session.surface_hit_visible(&pointer.ray, stage.desk().layers).is_none();
-            // Quietly: no tool, tab or editor changes with it. The
-            // Clouds editor opens from Environment > Clouds or a
-            // double-click on the clouds.
-            if let Some(state) = stage.sky_mut() {
-                let pick = sky.then(|| crate::app::sky_pick::open_sky_pick(pointer.ray.dir, state.has_clouds()));
-                state.pick(pick);
-            }
+            super::level_tools::after_pick(stage, pointer, skip, actions, before);
         }
     }
 
@@ -376,7 +347,7 @@ impl ViewportView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 

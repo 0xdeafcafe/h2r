@@ -248,7 +248,7 @@ impl ViewportView {
         } else {
             return false;
         };
-        let answer = self.palette.run(ui, origin, size, &mode);
+        let answer = self.tools.palette.run(ui, origin, size, &mode);
         match answer.picked {
             Some("select") => {
                 self.disarm();

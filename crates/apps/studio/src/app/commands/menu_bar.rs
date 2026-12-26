@@ -373,9 +373,9 @@ mod tests {
         let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
         assert_eq!(find("codex")["menu"], "File");
         assert_eq!(find("codex")["group"], "New picture");
-        assert_eq!(find("game-content")["menu"], "Modes");
+        assert_eq!(find("game-content")["menu"], "Game");
         assert_eq!(find("playlists")["why"], "Sign in to Live as an admin first");
-        assert_eq!(rows.iter().filter(|r| r["menu"] == "Account").count(), 1);
+        assert_eq!(find(ACCOUNT)["menu"], "Tools");
         assert_eq!(find("engine-patches")["why"], "Open a scenario first: it is tested in one");
         assert_eq!(account_method("codex-test"), Some("codex.test"));
         assert_eq!(account_method(CODEX), None);
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(resolve("copy"), None);
     }
 
-    /// Firefight and Siege are Modes rows, on without a map: they
+    /// Firefight and Siege are Game rows, on without a map: they
     /// open the map mode, or Game content on the mode, which says how to
     /// get one.
     #[test]
@@ -397,7 +397,7 @@ mod tests {
         for id in ["firefight", "siege"] {
             let row = rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id}"));
             assert_eq!(row["enabled"], true, "{id}");
-            assert_eq!(row["menu"], "Modes", "{id}");
+            assert_eq!(row["menu"], "Game", "{id}");
         }
         let Some(BarTarget::Action(action)) = bar_target(&app, "siege") else { panic!("siege runs an action") };
         app.dispatch(action);

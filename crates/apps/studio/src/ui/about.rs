@@ -99,6 +99,8 @@ thread_local! {
     static TEXTURE: Cell<Option<TextureId>> = const { Cell::new(None) };
     /// The mark's texture, once uploaded.
     static MARK: Cell<Option<TextureId>> = const { Cell::new(None) };
+    /// The mark the title row draws, 20 points at three pixels a point.
+    static TITLE_MARK: Cell<Option<TextureId>> = const { Cell::new(None) };
     static ABOUT_WANTED: Cell<bool> = const { Cell::new(false) };
     static DRAWER_WANTED: Cell<bool> = const { Cell::new(false) };
     /// When "Copy version info" was last pressed (`Ui::time`).
@@ -134,6 +136,10 @@ fn mark() -> &'static Arc<Picture> {
 /// (`Studio::frame`, which has the GPU). The pictures cache keeps the
 /// textures.
 pub(super) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+    const SIDE: u32 = 60;
+    static PICTURE: OnceLock<Arc<Picture>> = OnceLock::new();
+    let small = PICTURE.get_or_init(|| Arc::new(Picture { width: SIDE, height: SIDE, rgba: app_icon::ick::icon(SIDE) }));
+    TITLE_MARK.with(|t| t.set(pictures.picture(gpu, "title:ick", small)));
     if DRAWER_WANTED.with(|w| w.replace(false)) {
         let id = photo().and_then(|p| pictures.picture(gpu, "about:ass", p));
         TEXTURE.with(|t| t.set(id));
@@ -231,6 +237,11 @@ fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<
     if hovered {
         ui.tooltip_text("After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format");
     }
+}
+
+/// The mark for the title row, once it is on the GPU.
+pub(super) fn title_mark() -> Option<TextureId> {
+    TITLE_MARK.with(Cell::get)
 }
 
 /// ick's mark, `size` points square (a plain plate before the upload).
