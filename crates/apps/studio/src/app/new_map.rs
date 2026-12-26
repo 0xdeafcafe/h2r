@@ -164,7 +164,7 @@ impl App {
         kind: Kind,
         mesh: starter_map::Mesh,
     ) -> Result<(), String> {
-        self.start_rebuild(name, kind, format!("replacing the structure of {name}..."), move |data, name, disc| {
+        self.start_map_work(name, kind, format!("replacing the structure of {name}..."), move |data, name, disc| {
             starter_map::restructure(data, name, &mesh, disc)
         })
     }
@@ -178,7 +178,7 @@ impl App {
         kind: Kind,
         placed: starter_map::placed::Placements,
     ) -> Result<(), String> {
-        self.start_rebuild(name, kind, format!("standing structures in {name}..."), move |data, name, disc| {
+        self.start_map_work(name, kind, format!("standing structures in {name}..."), move |data, name, disc| {
             starter_map::place_structures(data, name, &placed, disc)
         })
     }
@@ -186,7 +186,7 @@ impl App {
     /// Start `work` on package `name` on its own thread, saying `doing`. It
     /// is given the data directory, the name and a reader of the open
     /// source's shared caches.
-    fn start_rebuild(
+    fn start_map_work(
         &mut self,
         name: &str,
         kind: Kind,

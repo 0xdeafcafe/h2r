@@ -268,7 +268,10 @@ pub const FAILED: u8 = 2;
 pub struct GpuAssets(AtomicU8);
 
 impl GpuAssets {
-    pub fn uploaded(&self) -> bool { self.0.load(Ordering::Acquire) == RESIDENT }
+    /// [`PENDING`], [`RESIDENT`] or [`FAILED`].
+    pub fn state(&self) -> u8 { self.0.load(Ordering::Acquire) }
+
+    pub fn uploaded(&self) -> bool { self.state() == RESIDENT }
 
     pub fn finish(&self, ok: bool) {
         self.0.store(if ok { RESIDENT } else { FAILED }, Ordering::Release);
