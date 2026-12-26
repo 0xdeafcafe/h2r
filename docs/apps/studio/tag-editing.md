@@ -482,7 +482,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 
 | Method | Params | Result |
 |---|---|---|
-| `tag.data` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `range`, `out_of_range`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
+| `tag.data` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `range`, `out_of_range`, `drag`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
 | `tag.elements` | `{tag, path, filter?, offset?, limit?, around?}` | `{count, capacity, offset, elements: [{index, title, path, facts}], truncated}` |
 | `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?, mode?, from?, budget?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}`; with `mode`: `names` adds `fields`, `values` and `refs` add `searched`, `total`, `next`, `changed` adds `changes` ([Finding a field](tag-fields.md#finding-a-field)) |
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | the available options, `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |

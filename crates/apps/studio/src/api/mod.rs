@@ -170,6 +170,7 @@ mod tag_draft;
 mod tag_io;
 mod tag_names;
 mod tag_outline;
+mod tag_units;
 mod tag_search;
 mod tags;
 mod ui_check;

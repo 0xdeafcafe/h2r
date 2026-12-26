@@ -62,6 +62,7 @@ pub mod side_reads;
 pub mod saves;
 pub mod field_clip;
 pub mod field_range;
+pub mod field_units;
 pub mod interact;
 mod editing;
 mod library;

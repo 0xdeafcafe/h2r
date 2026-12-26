@@ -7,7 +7,7 @@ Switch: `H2_STUDIO` (the socket path).
 
 | Namespace | Methods |
 |---|---|
-| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
+| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `units {group, query?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
 | `string_id` | `list {query, from, used, sort, offset, limit}`, `uses {name}`, `new {name}`, `rename {from, to, tag, path, preview}`, `merge {from, into, preview}`: the names that join tags |
 
 Notes on some:
@@ -397,6 +397,15 @@ Notes on some:
   scenario reference edits. `incomplete` marks a partial reachability
   walk and leaves `unreachable` empty. `truncated` indicates that an
   object chain hit its display walk budget.
+- **Units.** `tag.units {group, query?}` lists a kind's number fields with
+  no map open: `{path, label, unit, word, from, scale, min, max,
+  range_from, fills, step}`. `from` and `range_from` say whether the
+  definition gives it, the table of sensible ranges, or only the field's
+  name or the unit; `min`, `max` and `step` are for sliding and refuse
+  nothing. A `tag.data` row has the same as `drag`, null when it is not a
+  number. `tag.set` of an angle to the degrees a row shows keeps the
+  stored radians as they are
+  ([tag-fields.md](../tag-fields.md#units-sliders-and-drags)).
 - **Kinds.** `tag.kinds {group?}` reads the kind registry
   ([live-editors.md](../live-editors.md), "The registry";
   `app::kinds::KINDS`). It returns `{kinds, default, groups, target}`:

@@ -47,9 +47,9 @@ const SET: MethodDef = MethodDef {
 
 const FIELDS: MethodDef = def(
     m::TAG_DATA,
-    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `range` is the definition's `min=`/`max=`/`step=` in the shown unit (degrees for an angle), null without one; `out_of_range` flags a value outside it (it is never clamped). `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
+    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `range` is the definition's `min=`/`max=`/`step=` in the shown unit (degrees for an angle), null without one; `out_of_range` flags a value outside it (it is never clamped). `drag` is how to show and slide a number: its unit in words, a sensible span and a step, each with where it is from (tag.units). `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians); set to the degrees shown, it keeps its stored bits",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
-    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,range:{min,max,step,unit,words}|null,out_of_range:boolean,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
+    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,range:{min,max,step,unit,words}|null,out_of_range:boolean,drag:{unit,word,from,scale,min,max,range_from,fills,step}|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -1102,6 +1102,7 @@ impl Provider for TagFields {
             ELEMENTS,
             FIND,
             super::tag_names::NAMES,
+            super::tag_units::UNITS,
             USES,
             block_def(
                 m::TAG_BLOCK_ADD,
@@ -1135,6 +1136,7 @@ impl Provider for TagFields {
         match method {
             m::TAG_DATA => return Some(fields(app, &p)),
             m::TAG_VIEW => return Some(view(app, &p)),
+            m::TAG_UNITS => return Some(super::tag_units::units(app, &p)),
             m::TAG_OUTLINE => return Some(super::tag_outline::outline(app, &p)),
             m::TAG_CHOICES => return Some(choices(app, &p)),
             m::TAG_BYTES => return Some(bytes(app, &p)),
@@ -1220,10 +1222,16 @@ impl TagFields {
                 // An angle takes the degrees the row and `tag.data` show,
                 // its stored radians with `raw: true` (finding 15).
                 let raw = p.bool("raw")?;
-                let angle = tag_api::resolve(app.shown_tags(), id, path).is_ok_and(|(_, _, f)| panel::row::is_angle(&f));
-                if angle && !raw {
-                    value = panel::row::radians_json(&value);
+                let angle = tag_api::resolve(app.shown_tags(), id, path)
+                    .ok()
+                    .filter(|(_, _, f)| panel::row::is_angle(f))
+                    .map(|(at, _, f)| tag_api::value(app.shown_tags(), id, at, &f));
+                if let Some(stored) = &angle
+                    && !raw
+                {
+                    value = panel::row::radians_keeping(&value, stored);
                 }
+                let angle = angle.is_some();
                 // `shared: "both"`: the tab's answer Edit both, so a write into
                 // data another tag holds goes through (tag.owners names them).
                 match p.opt_str("shared")? {

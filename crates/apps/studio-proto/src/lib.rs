@@ -397,6 +397,9 @@ pub mod method {
     pub const TAG_TREE: &str = "tag.tree";
     pub const TAG_REFS: &str = "tag.refs";
     pub const TAG_KINDS: &str = "tag.kinds";
+    // What a kind's numbers are measured in, a sensible range and a drag step
+    // (app/field_units.rs; docs/apps/studio/tag-fields.md).
+    pub const TAG_UNITS: &str = "tag.units";
     pub const TAG_OPEN: &str = "tag.open";
     pub const TAG_SUBJECT: &str = "tag.subject";
     pub const STRINGS_LIST: &str = "strings.list";
