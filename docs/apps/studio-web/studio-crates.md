@@ -4,11 +4,11 @@ Status: Partly built. The crates behind Studio's documents take their files and 
 Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
 Switch: none.
 
-Studio's native build links 216 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
+Studio's native build links 217 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 151 | in the graph of a CI step that must pass |
+| required | 152 | in the graph of a CI step that must pass |
 | advisory | 27 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
@@ -187,7 +187,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
-| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
+| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `ground-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
 
 | Group | Advisory |
 |---|---|
@@ -229,10 +229,11 @@ flowchart LR
 
 ### Device start
 
+`Win::new` (`crates/apps/studio/src/web/run.rs`) sets `GfxOptions::web()`, makes the device with `GfxContext::new` on `web_instance` and keeps the context as `Win::gpu`. The rest is design.
+
 | Function | File | Change |
 |---|---|---|
-| `Win::new` | `crates/apps/studio/src/web/run.rs` | call `gfx::options::set(GfxOptions::web())`, then `GfxContext::new(gfx::context::web_instance().await, Some(&surface)).await`, and keep the context. Its own `request_device` asks for WebGL2 limits, which have no storage buffers or compute |
-| `Gpu::ctx` | `crates/apps/studio/src/viewport.rs` | takes that context, as `main.rs` passes the window's |
+| `Gpu::ctx` | `crates/apps/studio/src/viewport.rs` | takes `Win::gpu`, as `main.rs` passes the window's |
 | `Headless::new` | `crates/apps/studio/src/headless.rs` | stays native: `GfxContext::headless` blocks on `pollster` and does not exist on wasm32 |
 
 `GfxContext::new` is asynchronous and takes any surface, so `gfx` needs no change here. `GfxContext::for_offscreen_canvas` is the worker's variant and not Studio's.
@@ -282,7 +283,7 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 
 | Step | What | Shown by |
 |---|---|---|
-| 1 | `Win::new` on `GfxContext`; the shell unchanged on the larger limits | the page draws as before |
+| 1 (built) | `Win::new` on `GfxContext`; the shell unchanged on the larger limits | the page draws as before |
 | 2 | a map opened as a `scenario_edit::Session` ("Opening a map in a document") | its placements listed |
 | 3 | `viewport.rs` and `viewport/level.rs` built under `web`; what they take of `App` passed in as `Inputs` is | they compile without `native` |
 | 4 | the edit overlays (`scenario_edit::render::Viewport`) with no level | placements and volumes drawn, picked and moved |
@@ -313,6 +314,7 @@ A level's decoded textures pass through it on the way to the GPU. `NativeLoad::r
 
 ## Not verified
 
+- Studio's shell drawing in a browser on `GfxContext`'s device.
 - The step's crates have not been compiled for wasm32 with these layers; the states are read from the manifests, the lock file and the sources.
 - A document opened from `/maps/<name>.map` in a browser; the host tests open the tag document so.
 - How long a level's pipelines take to build on the page's thread, and how much memory a level's textures and meshes need.

@@ -18,7 +18,7 @@ pub struct Gated {
 pub const GATED: &[Gated] = &[
     Gated {
         name: "Scenario viewport",
-        why: "draws through native-render and gfx, which need a device made synchronously, compile and render threads and a pipeline cache on disk (docs/apps/studio-web/studio-crates.md, \"The viewport\")",
+        why: "draws through native-render and gfx, which need the native window's app, compile and render threads and a pipeline cache on disk (docs/apps/studio-web/studio-crates.md, \"The viewport\")",
         instead: "the Viewport panel says so; tags and fields work without it",
     },
     Gated {

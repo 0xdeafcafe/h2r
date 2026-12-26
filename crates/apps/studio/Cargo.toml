@@ -58,6 +58,7 @@ web = [
     "dep:web-sys",
     "dep:js-sys",
     "dep:timeline",
+    "dep:gfx",
 ]
 
 [dependencies]

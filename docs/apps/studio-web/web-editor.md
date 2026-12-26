@@ -58,7 +58,7 @@ sequenceDiagram
 
 - The page is a Vite input (`web/couch/halo2/edit/index.html`). `studio/main.ts` sizes the canvas, refuses a browser without `navigator.gpu`, installs the host, imports the provider through the importmap's name and starts the glue with `studio-web_bg.wasm`'s URL from `siteUrl` (a blob on live.forbes.red).
 - The page's importmap points `imgui-sys-v1` and `env` at the provider's wrapper, which owns one fixed 256 MiB `WebAssembly.Memory` and the function table. Rust's data and stack sit below 64 MiB, the provider's `GLOBAL_BASE`; Rust's table entries start at 4096. The global allocator is `dear_imgui_rs::sys::WasmProviderAllocator` (`studio-web`).
-- `run::start` sets a panic hook that writes to the console and the page's status line, makes the page's `performance.now()` and `Date.now()` the host clock (`page::install_clock`), makes the window on `#studio-canvas` with `WindowAttributesExtWebSys::with_canvas`, and runs `EventLoopExtWebSys::spawn_app`. The device is made in a `spawn_local` task (`new_instance_with_webgpu_detection`, WebGL2-sized limits with the adapter's resolution and alignment) and handed to the loop through a thread-local.
+- `run::start` sets a panic hook that writes to the console and the page's status line, makes the page's `performance.now()` and `Date.now()` the host clock (`page::install_clock`), makes the window on `#studio-canvas` with `WindowAttributesExtWebSys::with_canvas`, and runs `EventLoopExtWebSys::spawn_app`. The device is made in a `spawn_local` task (`gfx::GfxContext::new` on `gfx::context::web_instance`, with `GfxOptions::web()` set first: the game's own features and limits, and no compile threads or cache file) and handed to the loop through a thread-local.
 - Each frame follows `h2studio`'s `Win::draw`: `prepare_frame`, `Context::frame`, `WebStudio::frame`, `prepare_render`, `try_render` into one render pass, `present`. After the frame, the shell's `Request`s go to the page: the file picker, a download, a link.
 
 ## How files get in
@@ -139,7 +139,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 
 | Part | Why not in the browser | Instead |
 |---|---|---|
-| Scenario viewport | native-render and gfx need a device made synchronously, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../web-runtime/wasm32-port.md)) | the Viewport panel says so |
+| Scenario viewport | native-render and gfx need the native window's app, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../web-runtime/wasm32-port.md)) | the Viewport panel says so |
 | HUD editor | its panel is native; `hud-edit` draws its picture on the CPU and builds for wasm32 | the HUD's tags in the fields |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag document reads ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags in the fields |
 | Packages and projects | the page has no way to put a package folder in its files | the disc's maps |
