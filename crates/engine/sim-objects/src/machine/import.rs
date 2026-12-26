@@ -1,7 +1,7 @@
 //! `11bd60 (object: stack 0, name: stack 1, value out: stack 2, active out:
 //! stack 3) -> al`; `ret 10`: the `mach` and `bloc` levels' function import
 //! (slot `+4c`), as retail computes it
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Type function imports").
+//! (docs/engine/sim-bridge/object-callouts.md, "Type function imports").
 //!
 //! It answers through the object's physics component (body `+b4`, `a0`-byte
 //! records in the array at `[51e9b8]`): one guest call, `1d3550 (record:

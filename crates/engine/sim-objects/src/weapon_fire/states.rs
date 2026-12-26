@@ -1,5 +1,5 @@
 //! The small state callees of the weapon update `fdfb0` as typed kernels
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at their
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"), read at their
 //! addresses with `h2 disasm`.
 //!
 //! | Function | In | Does |

@@ -1,5 +1,5 @@
 //! Typed entries for the walks' callouts, marked `replaces_guest`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Walk callouts"). Each
+//! (docs/engine/sim-bridge/object-callouts.md, "Walk callouts"). Each
 //! runs its kernel in `sim_objects::object_callouts` over [`Host`]; the
 //! kernel reserves the frame retail keeps below the entry `ESP` on each
 //! guest call, so each callee starts at retail's `ESP`.

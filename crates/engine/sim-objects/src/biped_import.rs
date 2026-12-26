@@ -1,7 +1,7 @@
 //! The `bipd` level's function import `de3b0 (object: stack 0, name: stack
 //! 1, value: stack 2, active: stack 3) -> al; ret 10`, as a typed kernel
 //! over guest memory, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Function imports").
+//! (docs/engine/sim-bridge/object-callouts.md, "Function imports").
 //!
 //! Three names: the body's state byte `+3dc` compared with 2, its byte
 //! `+39d` (zero answers nothing), and the length of its `+88` vector (x87,

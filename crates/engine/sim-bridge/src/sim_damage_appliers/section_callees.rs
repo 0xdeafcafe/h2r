@@ -1,6 +1,6 @@
 //! `d72e0`, `d73c0`, `d6f90`, `d9e70`, `d9ff0`, `da860` and `d7ae0` as typed
 //! entries over `sim_objects::damage::{area_test, state_tail, owner_chain}`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Area object tests",
+//! (docs/engine/sim-bridge/object-callouts.md, "Area object tests",
 //! "State change callees" and "Damage instance callees"). The kernels run
 //! on [`Rt`] at the entry's `ESP`. Their only Rust callers are the kernels
 //! `d74e0` (the first three), `da110` (the next three) and `d9b60`
