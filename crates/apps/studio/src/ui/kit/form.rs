@@ -466,9 +466,10 @@ pub(crate) fn section(ui: &Ui, id: &str, words: &str, note: &str, open: &mut boo
     Head { id, words, note, ..Head::default() }.show(ui, open, |_| (), || (), body);
 }
 
-/// How wide a section `deep` levels in is, in the form being drawn.
-pub(super) fn section_width(ui: &Ui, deep: usize) -> f32 {
-    (size::SECTION_W - deep as f32 * RAIL).min(ui.content_region_avail()[0]).max(120.0)
+/// How wide a section is in the form being drawn: up to the form's right
+/// edge, however deep in it.
+pub(super) fn section_width(ui: &Ui) -> f32 {
+    ui.content_region_avail()[0].max(120.0)
 }
 
 /// A section's header.
@@ -509,7 +510,7 @@ fn section_with(
 ) {
     let [x, y] = ui.cursor_screen_pos();
     let deep = depth();
-    let w = section_width(ui, deep);
+    let w = section_width(ui);
     let outer = || FORMS.with(|f| f.borrow().sections.iter().rev().find(|s| s.depth < deep).map(|s| s.ink));
     let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();

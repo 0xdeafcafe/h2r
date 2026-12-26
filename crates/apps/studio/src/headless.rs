@@ -1532,6 +1532,10 @@ mod tests {
             "##library-results-here",
             "##map-tags-form",
             "##tag-form",
+            "##tag-kind",
+            "##tag-vr",
+            "##tag-bytes",
+            "##tag-live",
             "##tag-aside",
             "##instances",
             // The script editor's text scrolls on its own, as an editor does.

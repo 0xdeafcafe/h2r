@@ -398,7 +398,7 @@ pub fn fields(
     pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
 ) {
-    let in_head = std::mem::take(&mut st.in_head);
+    st.in_head = false;
     st.drawn.first_row = None;
     st.data_active = false;
     let doc = app.shown_tags();
@@ -435,7 +435,7 @@ pub fn fields(
     let mut scroll = app.tag_views.live.scroll;
     let f = panes.form;
     placed_pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], WindowFlags::NO_NAV_INPUTS, restore, &mut scroll.form, || {
-        kind_view(ui, app, st, gpu, pictures, in_head, actions);
+        kind_view(ui, app, st, gpu, pictures, actions);
     });
     st.play_reference(app);
     drawn.form = Some(rect(f));
@@ -929,8 +929,8 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
 }
 
 /// Show the tag's kind editor, or nothing: the frame it picks the form the
-/// page moves there (`Studio::sync_sheet_tab`).
-fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, in_head: bool, actions: &mut Vec<Action>) {
+/// page moves there (`screens::tag::views`).
+pub(in crate::ui) fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else { return };
     let Some(t) = doc.tag(id) else { return };
@@ -939,14 +939,7 @@ fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, picture
         return;
     }
     st.panel.follow(app);
-    // A group with tag views picks one on the page's tabs (its kind tab);
-    // a sheet with no tag head draws its own tab bar: Tag data, then its views.
     let shown = fields::rich::tab(group, &st.panel.settings.tab);
-    if !in_head && let Some(chosen) = fields::rich::tab_bar(ui, group, shown) {
-        let mut settings = st.panel.settings.clone();
-        settings.tab = chosen.to_owned();
-        st.panel.set_settings(settings);
-    }
     let Some(view) = fields::rich::tag_view(group, shown) else { return };
     if view.id == fields::model_view::ID {
         fields::model_view::draw(ui, app, id, gpu, pictures, &mut st.model);

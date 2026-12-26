@@ -204,9 +204,6 @@ mod tests {
             (b"jmad", "animation"),
             (b"scnr", "scenario"),
             (b"sbsp", "scenario"),
-            (b"weap", "weapon"),
-            (b"vehi", "vehicle"),
-            (b"bipd", "biped"),
             (b"effe", "effect"),
             (b"prt3", "effect"),
             (b"sky ", "sky"),
@@ -224,6 +221,16 @@ mod tests {
             // The bench's lenses say the same tabs, the kind tab as `primary`.
             let lenses: Vec<&str> = lenses(&a).into_iter().map(|(id, _)| id).collect();
             assert_eq!(lenses, ["primary", "data", "bytes", "live", "changes"], "{}", a);
+        }
+        // A thing with a model opens on its form, its own view a lens of it.
+        for (group, own) in [(b"weap", "weapon"), (b"vehi", "vehicle"), (b"bipd", "biped")] {
+            let a = tag(group);
+            let ids: Vec<&str> = frame::tag_tabs(&a).into_iter().map(|(id, _)| id).collect();
+            assert_eq!(ids, ["data", own, "bytes", "live", "changes"], "{}", a);
+            assert_eq!(frame::default_tab(&a), "data");
+            assert_eq!(frame::lens_of(&a, own, None), Some("model"));
+            assert_eq!((frame::tab_of(&a, "primary"), frame::tab_of(&a, "model")), ("data", own));
+            assert!(frame::lens_ok(&a, "model"));
         }
         // A kind with no view of its own opens on Tag data.
         for group in [b"proj", b"coll", b"itmc"] {
@@ -244,7 +251,7 @@ mod tests {
         let a = tag(b"weap");
         assert_eq!(frame::tab_of(&a, "vr"), "weapon");
         assert_eq!(frame::view_of(&a, "vr").as_deref(), Some("vr_poses"));
-        assert_eq!(frame::view_of(&a, "primary").as_deref(), Some("overview"));
+        assert_eq!(frame::view_of(&a, "model").as_deref(), Some("overview"));
         assert_eq!(frame::lens_of(&a, "weapon", Some("vr_poses")), Some("vr"));
         assert_eq!(frame::lens_of(&a, "weapon", Some("nope")), None);
         assert_eq!(frame::lens_of(&a, "data", None), Some("data"));
