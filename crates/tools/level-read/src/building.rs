@@ -10,7 +10,7 @@ use building_kit::{Corner, Face, Material, Opening, Part, Structure};
 use editor_core::MapSource;
 use level_geo::store::StructureSections;
 use pathfind::interior::{self, Portal};
-use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
+use scenario_core::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
 use tags::geometry::TagView;
 use tags::structure::{
     InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender,
@@ -25,7 +25,7 @@ const NO_SHADER: &str = "(no shader)";
 
 /// Which placements of an instanced object are read.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) enum Placements {
+pub enum Placements {
     /// Where it first stands: the same object placed twice is one piece.
     /// `Part::Object` is the object's number.
     First,
@@ -34,18 +34,20 @@ pub(super) enum Placements {
 }
 
 /// A level's structures, and how many of their sections did not decode.
-pub(super) struct Level {
+pub struct Level {
     pub structures: Vec<Structure>,
     /// One for each of `structures`.
     pub rooms: Vec<Rooms>,
     /// For each of `structures`, what stands in it by instanced object.
     pub objects: Vec<Vec<Object>>,
+    /// For each of `structures`, the shader of each of its materials.
+    pub shaders: Vec<Vec<map::TagId>>,
     pub failed: usize,
 }
 
 /// What a structure says of one of its instanced objects.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(super) struct Object {
+pub struct Object {
     /// How many times it stands there, a placement with no size left out.
     pub times: u32,
     /// The number of the first placement of those.
@@ -55,25 +57,25 @@ pub(super) struct Object {
 }
 
 /// A structure's rooms and what lies between them.
-pub(super) struct Rooms {
+pub struct Rooms {
     pub clusters: Vec<Cluster>,
     /// Every portal, a door's size or not.
     pub portals: Vec<Portal>,
 }
 
-pub(super) struct Cluster {
+pub struct Cluster {
     /// `[x0, x1, y0, y1, z0, z1]`.
     pub bounds: [f32; 6],
     /// Whether a sky is seen from it.
     pub sky: bool,
 }
 
-pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> Result<Level> {
+pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<Level> {
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
     let ids = scenario_bsps(&mut map)?;
-    let (mut structures, mut rooms, mut objects, mut failed) =
-        (Vec::new(), Vec::new(), Vec::new(), 0);
+    let (mut structures, mut rooms, mut objects, mut drawn_with, mut failed) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
     for (bsp, &id) in ids.iter().enumerate() {
         let what = || format!("{name}, structure {bsp}");
         let render = StructureRender::read(&mut map, id).with_context(what)?;
@@ -128,6 +130,7 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
         let view = TagView::new(&bytes, address.context("structure without a payload")?);
         let portals = portals(&view).with_context(what)?;
         builder.structure.openings = openings(&portals);
+        drawn_with.push(builder.shaders());
         structures.push(builder.structure);
         let cluster = |c: &tags::structure::Cluster| Cluster {
             bounds: c.bounds,
@@ -151,6 +154,7 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
         structures,
         rooms,
         objects,
+        shaders: drawn_with,
         failed,
     })
 }
@@ -231,6 +235,15 @@ impl Builder {
             },
             materials: BTreeMap::new(),
         }
+    }
+
+    /// The shader of each material, in their order.
+    fn shaders(&self) -> Vec<map::TagId> {
+        let mut out = vec![map::TagId::NULL; self.structure.materials.len()];
+        for ((shader, _), material) in &self.materials {
+            out[usize::from(*material)] = map::TagId(*shader);
+        }
+        out
     }
 
     fn add(
@@ -335,6 +348,7 @@ mod tests {
         assert_eq!((s.bsp, s.materials.len()), (2, 2));
         let used: Vec<u16> = s.faces.iter().map(|f| f.material).collect();
         assert_eq!(used, [0, 1, 0]);
+        assert_eq!(b.shaders(), [map::TagId(7); 2]);
         assert_eq!(s.faces[2].corners[1].position, [1.0, 0.0, 0.0]);
         assert_eq!(s.faces[0].part, Part::Room(4));
     }

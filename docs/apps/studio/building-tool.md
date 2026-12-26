@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
 Status: Partly built. Pieces, fitting and the disc report are built; the plan, `building.yaml`, the checks and Studio's page are not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::fit::tests`, `building_kit::report::tests`, and each module's own.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::fit::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into pieces, each with its open edges measured,
@@ -152,7 +152,7 @@ materials (`Style::of_level`).
 | `fits(target, library, ask)` | the library ranked, the refusals counted, the nearest reason |
 | `Report::new(library, tries)` | the disc report's numbers; `try_edges` gives the `Tries` |
 
-The caller turns a disc map into a `Structure`, as `building_read.rs` does.
+The caller turns a disc map into a `Structure`, as `level_read::building::level` does.
 `Structure::openings` takes only door-size upright portals
 (`pathfind::interior::socket`).
 
