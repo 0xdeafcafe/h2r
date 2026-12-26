@@ -701,10 +701,9 @@ fn answer(
     }
 }
 
-/// The same user's recognizable game processes, including a game the
-/// lab launched in another root. Inspect process arguments only for
-/// discovery; the gate never signals a process or reads its memory.
-fn processes(current_h2: &Path) -> Result<BTreeMap<u32, Process>> {
+/// The same user's processes, each with the executable it runs.
+#[cfg(not(target_os = "linux"))]
+fn executables() -> Result<Vec<(u32, PathBuf)>> {
     let output = Command::new("/bin/ps")
         .args(["-axww", "-o", "pid=", "-o", "uid=", "-o", "comm="])
         .output()
@@ -712,22 +711,58 @@ fn processes(current_h2: &Path) -> Result<BTreeMap<u32, Process>> {
     ensure!(output.status.success(), "ps exited with {}", output.status);
     // SAFETY: getuid reads the real user id and takes no arguments.
     let uid = unsafe { libc::getuid() };
-    // Identify the executable independently of argv. A shell or editor can
-    // have the text of an h2 invocation in its arguments.
-    let candidates: BTreeSet<u32> = String::from_utf8_lossy(&output.stdout)
+    Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
             let (pid, rest) = line.trim_start().split_once(char::is_whitespace)?;
             let (owner, executable) = rest.trim_start().split_once(char::is_whitespace)?;
-            let executable = Path::new(executable.trim());
-            if owner.parse::<u32>().ok()? != uid
-                || !(is_cli(executable, current_h2)
-                    || executable.file_name().is_some_and(|name| name == "Halo2"))
-            {
+            if owner.parse::<u32>().ok()? != uid {
                 return None;
             }
-            pid.parse().ok()
+            Some((pid.parse().ok()?, PathBuf::from(executable.trim())))
         })
+        .collect())
+}
+
+/// The same user's processes, each with the executable it runs. Not
+/// `ps -o comm=`, which on Linux is the main thread's name: 15 bytes at
+/// most, any the process gives it, and a script's own name rather than its
+/// shell's.
+#[cfg(target_os = "linux")]
+fn executables() -> Result<Vec<(u32, PathBuf)>> {
+    use std::os::unix::fs::MetadataExt;
+
+    // SAFETY: getuid reads the real user id and takes no arguments.
+    let uid = unsafe { libc::getuid() };
+    Ok(fs::read_dir("/proc")
+        .context("listing /proc")?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+            if entry.metadata().ok()?.uid() != uid {
+                return None;
+            }
+            // One that has gone, or that its owner may not inspect, is no game.
+            let executable = fs::read_link(entry.path().join("exe")).ok()?;
+            // A build replaces the file of a game that is running.
+            let kept = executable.to_str().and_then(|path| path.strip_suffix(" (deleted)")).map(PathBuf::from);
+            Some((pid, kept.unwrap_or(executable)))
+        })
+        .collect())
+}
+
+/// The same user's recognizable game processes, including a game the
+/// lab launched in another root. Inspect process arguments only for
+/// discovery; the gate never signals a process or reads its memory.
+fn processes(current_h2: &Path) -> Result<BTreeMap<u32, Process>> {
+    // Identify the executable independently of argv. A shell or editor can
+    // have the text of an h2 invocation in its arguments.
+    let candidates: BTreeSet<u32> = executables()?
+        .into_iter()
+        .filter(|(_, executable)| {
+            is_cli(executable, current_h2) || executable.file_name().is_some_and(|name| name == "Halo2")
+        })
+        .map(|(pid, _)| pid)
         .collect();
     if candidates.is_empty() {
         return Ok(BTreeMap::new());
@@ -832,6 +867,29 @@ mod tests {
         ] {
             assert_eq!(process_role(command, current), None, "{command}");
         }
+    }
+
+    /// A script is the shell that runs it, whatever its name: only a real
+    /// `h2` is a game.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_is_known_by_the_executable_it_runs() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let mine = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let found = executables().unwrap();
+        let me = found.iter().find(|(pid, _)| *pid == std::process::id()).expect("this process");
+        assert_eq!(me.1.file_name(), mine.file_name());
+
+        let script = std::env::temp_dir().join(format!("h2-script-{}", std::process::id()));
+        fs::write(&script, "#!/bin/sh\nread -r line\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut child = Command::new(&script).arg("play").stdin(std::process::Stdio::piped()).spawn().unwrap();
+        let games = processes(&script).unwrap();
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        fs::remove_file(&script).unwrap();
+        assert!(!games.contains_key(&child.id()), "{games:?}");
     }
 
     use std::cell::Cell;
