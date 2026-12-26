@@ -1,7 +1,7 @@
 # The cinematic timeline
 
-Status: Partly built. Built: the document, its picture at any time, its edits, its file and the script it compiles to (`cine-edit`). Design: Studio's panels over it, its agent API, and putting its points, flags, titles and script into a built map.
-Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
+Status: Partly built. Built: the document, its picture at any time, its edits, its file, the scripts it compiles to (`cine-edit`), and putting them in a built map (`workspace`). Design: Studio's panels over it, its agent API, and its titles in a built map. Not yet played in the game.
+Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`, `ending.rs` (the script for a stop). In a map: `crates/tools/workspace/src/cinematic/install.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
 Switch: none.
 
 A package cinematic holds camera, actors, dialogue, sound, lights, effects,
@@ -17,14 +17,18 @@ same `cinematics/<map>/<script>.cine.yaml`
                        Player::at(t) ──> Frame: camera, actors, lines, sounds,
                           │                     lights, effects, titles, fades, hour
                           v
-                       compiled() ──> script, points, flags, titles, limits
+                       compiled() ──> script, end script, points, flags, titles, limits
+                          │
+                          v
+                       install::install ──> the map's scenario
 ```
 
 ## The document
 
 | Thing | Rule |
 |---|---|
-| Cast | who acts: a name, the scenario object that plays it, and where it stands until a move takes it somewhere |
+| Cast | who acts: a name, the scenario object that plays it, and where it stands until a move takes it somewhere. With a `tag` (`bipd:objects\characters\...`) the build places that object. The script makes it at the first tick and takes it away at the last |
+| Start | `event` (left out of the file): a rules event or a script runs it by name. `level`: it runs when the level loads. `script`: it runs at the end of the named level script |
 | Sequence | tracks, marks, a work area and an optional length. The cinematic plays `main`. The others are played by clips |
 | Track | one kind of clip. It mutes, solos and locks, and so does a folder for all that is in it. An actor's tracks sit in a folder that names the actor |
 | Clip | `at` and `len` in whole ticks (30 a second), `from` and `speed` into its content, a fade in and out, a group, and takes |
@@ -101,8 +105,17 @@ shots both.
 `Cinematic::compiled` writes the script and lists the camera points, flags
 and titles it needs. What moves is sampled every 5 ticks (`doc::SAMPLE`).
 `Compiled::limits` names each clip the game doesn't play, or plays another
-way. The arguments are the ones the decompiled sources and the native
-evaluators use. No compiled timeline has been played in the game.
+way, and `Compiled::world` each call that changes the world and not only
+what is seen and heard. The arguments are the ones the decompiled sources and the native
+evaluators use. What the build does with it all is in
+[cinematics.md, "In a built map"](../../apps/studio/cinematics.md#in-a-built-map).
+
+`Compiled::end_source` is a second script, `Cinematic::end_script` by name
+(`<script>_end`). Whoever stops the cinematic part way runs it once: it gives
+the camera back, clears the fade, puts the field of view and the focus back,
+stops the sounds and animations it started and takes away the actors the build
+placed
+(`ending::undoing`).
 
 | Track | What the game does today | What it can't do yet |
 |---|---|---|
@@ -110,12 +123,12 @@ evaluators use. No compiled timeline has been played in the game.
 | Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
 | Movement | puts the actor at the path's start | walk the path. Record the walk, or use an animation that moves |
 | Face | an expression | keys on the mouth. The line's sound brings its own lip sync |
-| Weapon | nothing | put a weapon tag in somebody's hands |
+| Weapon | nothing | put a weapon in somebody's hands: not written yet |
 | Dialogue | the line, from who says it | subtitles written here, a fade, a start part way in |
 | Sound | sound tags, and a looped one's volume | a sound project, until the build makes a tag of it |
 | Lights | nothing | make or move a light |
 | Effects | at a place, a flag or a marker | move by keys, fade, start part way in |
-| Titles | the title, with its fades | |
+| Titles | a title the map has, with its fades | a title written here: the build doesn't put one in a map yet |
 | Fade | to a colour and back | stop part way, or a keyed amount |
 | Time of day | the hour, every 5 ticks | |
 | Script | the call | a call that waits holds up what follows |

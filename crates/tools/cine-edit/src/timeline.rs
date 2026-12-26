@@ -54,11 +54,22 @@ pub struct Actor {
     pub name: String,
     /// The object of the scenario that plays the part.
     pub object: String,
+    /// The tag (`bipd:objects\characters\...`) the build places in the scenario as
+    /// `object`. Without one, the scenario has that object already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
     /// Where it is until a move takes it somewhere.
     pub position: Vec3,
     /// Which way it faces there, radians.
     #[serde(default, skip_serializing_if = "is_default")]
     pub yaw: f64,
+}
+
+impl Actor {
+    /// The group and the path of its tag.
+    pub fn tag_parts(&self) -> Option<(&str, &str)> {
+        self.tag.as_deref()?.split_once(':')
+    }
 }
 
 /// Tracks that play together.

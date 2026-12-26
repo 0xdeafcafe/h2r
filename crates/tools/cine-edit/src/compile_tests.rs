@@ -437,3 +437,91 @@ fn a_script_compiles_the_same_every_time_and_only_uses_names_it_has() {
     names.dedup();
     assert_eq!(names.len(), out.points.len());
 }
+
+#[test]
+fn somebody_the_build_places_is_made_and_taken_away() {
+    let mut doc = blank();
+    let line = doc.timeline.as_mut().unwrap();
+    line.cast[0].tag = Some(r"bipd:objects\chief".into());
+    add(line, MAIN, 0, 60, point_shot("wide"));
+    doc.check().unwrap();
+    has(&doc, 0, "(object_create chief_object)");
+    has(&doc, 60, "(object_destroy chief_object)");
+    let out = doc.compiled();
+    assert!(
+        out.end_source.contains("(object_destroy chief_object)"),
+        "{}",
+        out.end_source
+    );
+
+    for bad in ["objects\\chief", "biped:objects\\chief", "bipd:"] {
+        let line = doc.timeline.as_mut().unwrap();
+        line.cast[0].tag = Some(bad.into());
+        assert!(doc.check().unwrap_err().contains("a tag is"), "{bad}");
+    }
+}
+
+#[test]
+fn what_changes_the_world_is_listed() {
+    let quiet = with(|l| {
+        add(l, MAIN, 0, 60, point_shot("wide"));
+        add(
+            l,
+            MAIN,
+            0,
+            10,
+            What::TimeOfDay(TimeOfDay {
+                hour: Keyed::Fixed(6.0),
+            }),
+        );
+    });
+    let world = quiet.compiled().world;
+    assert!(world.is_empty(), "{world:?}");
+
+    // A call written by hand counts, whatever it is.
+    let loud = with(|l| {
+        add(l, MAIN, 0, 60, point_shot("wide"));
+        let call = "(sound_impulse_stop a)".to_owned();
+        add(l, MAIN, 20, 1, What::Event(Event { call }));
+    });
+    assert_eq!(
+        loud.compiled().world,
+        [(20, "(sound_impulse_stop a)".to_owned())]
+    );
+}
+
+#[test]
+fn the_end_script_puts_back_what_was_on() {
+    let doc = with(|l| {
+        let mut shot = Camera::new(Stand::Point {
+            point: "wide".into(),
+        });
+        shot.fov = Some(Keyed::Fixed(40.0));
+        add(l, MAIN, 0, 60, What::Camera(shot));
+        let source = SoundSource::Tag {
+            sound: r"sound\wind".into(),
+            looped: true,
+        };
+        add(
+            l,
+            MAIN,
+            0,
+            60,
+            What::Sound(Sound {
+                source,
+                volume_db: Keyed::Fixed(0.0),
+            }),
+        );
+    });
+    assert_eq!(doc.end_script(), "test_end");
+    assert_eq!(
+        doc.compiled().end_source,
+        r#"(script static void test_end
+    (camera_set_field_of_view 70 0)
+    (sound_looping_stop "sound\\wind")
+    (camera_control false)
+    (cinematic_stop)
+)
+"#
+    );
+}

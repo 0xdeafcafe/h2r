@@ -22,13 +22,14 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::doc::{Cinematic, Compiled, Flag, NAME_MAX, Point, SAMPLE, Title, script_of};
+use crate::doc::{Cinematic, Compiled, Flag, NAME_MAX, Point, SAMPLE, Title, end_of, script_of};
+use crate::ending::only_shows;
 use crate::play::{Flat, Player, View};
 use crate::timeline::{Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What};
 use key_curves::{Ease, Keyed};
 
 /// The game's own field of view across, degrees.
-const FOV: f64 = 70.0;
+pub(crate) const FOV: f64 = 70.0;
 
 /// Something of a timeline the game doesn't play as the editor shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +64,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Weapon,
-        "No call puts a weapon tag in somebody's hands. The scenario's starting profile does.",
+        "Not played yet. A weapon has to be an object of the scenario, tied to the hand.",
     ),
     (
         Kind::Dialogue,
@@ -73,7 +74,10 @@ pub const LIMITS: [(Kind, &str); 15] = [
         Kind::Sound,
         "A mix has to be made into a sound tag first, which the build doesn't do yet. A sound that doesn't loop plays whole, at the volume it starts with.",
     ),
-    (Kind::Light, "No call makes or moves a light."),
+    (
+        Kind::Light,
+        "Not played yet. The game lights the actors of a cutscene with two lights with a direction and one without, and no lamps with a place.",
+    ),
     (
         Kind::Effect,
         "An effect starts where it is told and ends by itself. It can't be moved by keys, faded, slowed, or started part way in.",
@@ -127,7 +131,9 @@ struct Writer<'a> {
     doc: &'a Cinematic,
     player: &'a Player,
     end: u32,
-    calls: Vec<(u32, Turn, String)>,
+    /// The tick, its place in it, the call, and whether it changes the
+    /// world.
+    calls: Vec<(u32, Turn, String, bool)>,
     points: Vec<Point>,
     flags: Vec<Flag>,
     titles: Vec<Title>,
@@ -142,6 +148,8 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         Err(why) => {
             return Compiled {
                 source: script_of(&doc.script, &[], doc.ticks()),
+                world: Vec::new(),
+                end_source: end_of(&doc.end_script(), &[], &[]),
                 points: doc.points.clone(),
                 shot_of: Vec::new(),
                 flags: doc.flags.clone(),
@@ -172,14 +180,28 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         w.clip(f);
     }
     // Stable: calls of one tick and turn stay in the order of their rows.
-    w.calls.sort_by_key(|(tick, turn, _)| (*tick, *turn));
+    w.calls.sort_by_key(|(tick, turn, ..)| (*tick, *turn));
+    let world = w
+        .calls
+        .iter()
+        .filter(|(.., world)| *world)
+        .map(|(tick, _, call, _)| (*tick, call.clone()))
+        .collect();
     let calls: Vec<_> = w
         .calls
         .into_iter()
-        .map(|(tick, _, call)| (tick, call))
+        .map(|(tick, _, call, _)| (tick, call))
+        .collect();
+    let made: Vec<String> = player
+        .cast()
+        .iter()
+        .filter(|a| a.tag.is_some())
+        .map(|a| a.object.clone())
         .collect();
     Compiled {
         source: script_of(&doc.script, &calls, w.end),
+        world,
+        end_source: end_of(&doc.end_script(), &calls, &made),
         points: w.points,
         shot_of: w.shot_of,
         flags: w.flags,
@@ -190,7 +212,8 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
 
 impl Writer<'_> {
     fn call(&mut self, tick: u32, turn: Turn, call: String) {
-        self.calls.push((tick, turn, call));
+        let world = !only_shows(&call);
+        self.calls.push((tick, turn, call, world));
     }
 
     /// Notes a limit, once for a clip that is laid out twice.
@@ -261,7 +284,8 @@ impl Writer<'_> {
             .map(|a| a.object.clone())
     }
 
-    /// Whoever acts is made, and put where the cast has them.
+    /// Whoever acts is made, and put where the cast has them. So is
+    /// whoever the build places, who is taken away again at the end.
     fn cast(&mut self) {
         let acting: BTreeSet<&str> = self
             .player
@@ -270,7 +294,14 @@ impl Writer<'_> {
             .filter_map(|f| f.actor.as_deref())
             .collect();
         for a in self.player.cast() {
-            if acting.contains(a.name.as_str()) {
+            if a.tag.is_some() {
+                self.call(
+                    self.end,
+                    Turn::Start,
+                    format!("(object_destroy {})", a.object),
+                );
+            }
+            if a.tag.is_some() || acting.contains(a.name.as_str()) {
                 self.call(0, Turn::End, format!("(object_create {})", a.object));
                 let flag = self.flag(a.position, a.yaw, 0.0);
                 self.call(
@@ -499,9 +530,7 @@ impl Writer<'_> {
                     );
                 }
             }
-            What::Weapon(_) => {
-                self.limit(clip, true, "no call puts a weapon tag in somebody's hands")
-            }
+            What::Weapon(_) => self.limit(clip, true, "weapons aren't put in somebody's hands yet"),
             What::Dialogue(l) => {
                 let speaker = l.speaker.as_deref().or(f.actor.as_deref());
                 let cast = self.player.cast().iter();
@@ -546,7 +575,7 @@ impl Writer<'_> {
                     looped: true,
                 } => self.looped(f, sound, from, to),
             },
-            What::Light(_) => self.limit(clip, true, "no call makes a light"),
+            What::Light(_) => self.limit(clip, true, "lights aren't made yet"),
             What::Effect(e) => {
                 let call = match &e.spot {
                     Spot::Actor { actor, marker } => {
@@ -631,7 +660,8 @@ impl Writer<'_> {
             What::Event(e) => {
                 // A nested one that starts part way in has passed its call.
                 if f.start == f.origin {
-                    self.call(from, Turn::Start, e.call.trim().to_owned());
+                    let call = e.call.trim().to_owned();
+                    self.calls.push((from, Turn::Start, call, true));
                 }
                 if e.call.contains("(sleep") {
                     self.limit(clip, false, "everything after it waits for it");
