@@ -156,7 +156,8 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
 
 /// The thing `v` names: [`item_from`], or a tag only another map holds.
 fn thing_from(app: &App, v: &Value, name: &str, bring: bool) -> Result<Thing, agent_proto::RpcError> {
-    let asset = if v.is_object() { P(v).opt_str("tag")? } else { None };
+    let params = P(v);
+    let asset = if v.is_object() { params.opt_str("tag")? } else { None };
     if let Some(id) = asset.filter(|a| a.starts_with("level:")) {
         let entry = app.palettes.known().and_then(|c| c.get(id));
         return Err(refused(match (entry, entry.and_then(|e| e.recipe.as_ref())) {
