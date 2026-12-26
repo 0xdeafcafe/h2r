@@ -8,6 +8,10 @@
 //! click keeps it, Esc or a right click takes it back. With Paint on, a
 //! left drag paints the base map of the face under the pointer.
 //!
+//! E, I, Ctrl+B and Ctrl+R try the operation they name, which then follows
+//! the pointer or a typed number ([`super::bsp_build`]), as the Geometry
+//! tool's tiles do. The edges the edits opened are drawn red.
+//!
 //! Every edit is a `WholeAction` (`app::bsp_whole`), the one the agent API
 //! sends; this reads the mouse and the keys and draws.
 
@@ -19,8 +23,10 @@ use scenario_edit::geometry::Camera;
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
 use super::mesh_tool::imgui_key;
 use super::StageAction;
+use super::bsp_build::{self, End, Follow, Over};
 use super::desk::Desk;
 use super::stage::Stage;
+use crate::app::bsp_build::BuildOp;
 use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape};
 use crate::app::mesh_tool::{self, KEYMAP, ToolKey};
@@ -75,10 +81,23 @@ pub struct WholeInput {
     /// The wheel changed the soft radius this frame: no zoom.
     ate_wheel: bool,
     hint: Option<String>,
-    /// An extrude or a copy was sent: a move follows it next frame.
+    /// A copy was sent: a move follows it next frame.
     pending_grab: bool,
+    /// The operation being tried: what the pointer and the keys do to it.
+    follow: Follow,
     /// Where the picture was drawn last (origin, size), for the keys' ray.
     rect: Option<([f32; 2], [f32; 2], Camera)>,
+}
+
+/// The operation a key tries, for the keys that name one with a number.
+fn tried_by(key: ToolKey) -> Option<BuildOp> {
+    Some(match key {
+        ToolKey::Extrude => BuildOp::Pull,
+        ToolKey::Inset => BuildOp::Inset,
+        ToolKey::Bevel => BuildOp::Bevel,
+        ToolKey::LoopCut => BuildOp::Cut,
+        _ => return None,
+    })
 }
 
 fn whole(a: WholeAction) -> StageAction {
@@ -106,6 +125,13 @@ impl WholeInput {
         self.ate_wheel
     }
 
+    /// A move, a selection or a stroke is in the hand: Escape is for it.
+    /// An operation being tried is the shell's to put back
+    /// (`App::step_out`), so it is not one of these.
+    pub(super) fn under_way(&self) -> bool {
+        self.drag.is_some() || self.gesture.is_some() || self.gizmo.is_some()
+    }
+
     /// G, R or S: a modal drag about the whole selection's centre.
     fn start(&mut self, desk: &Desk<'_>, kind: ModalKind, mouse: [f32; 2], rigid: bool) {
         let Some(pivot) = desk.whole_frame().1 else {
@@ -125,7 +151,7 @@ impl WholeInput {
             return false;
         }
         // A drag reads its own keys (`run`).
-        if self.drag.is_some() {
+        if self.drag.is_some() || desk.whole_trying().is_some() {
             return true;
         }
         let io = ui.io();
@@ -133,7 +159,7 @@ impl WholeInput {
         let pressed = |k: Key| ui.is_key_pressed_with_repeat(k, false);
         if held == (false, false, false) {
             if pressed(Key::Tab) {
-                actions.push(whole(WholeAction::Close));
+                actions.push(StageAction::LeaveGeometry);
                 return true;
             }
             // O proportional, B box, C paint selection, P paint the texture.
@@ -170,9 +196,13 @@ impl WholeInput {
                 other => {
                     self.hint = None;
                     let ray = hovered.then(|| self.ray_at(mouse)).flatten();
+                    if let Some(op) = tried_by(other) {
+                        actions.push(whole(WholeAction::Try { op, tools: desk.bsp.build.started(op), ray }));
+                        continue;
+                    }
                     actions.push(whole(WholeAction::Key { key: other, ray }));
-                    // What an extrude or a copy made follows the pointer (G).
-                    if matches!(other, ToolKey::Extrude | ToolKey::Duplicate) {
+                    // The copy follows the pointer (G).
+                    if other == ToolKey::Duplicate {
                         self.pending_grab = true;
                     }
                 }
@@ -284,6 +314,29 @@ impl WholeInput {
             return (true, true);
         }
 
+        // An operation being tried has the pointer and the keys too, but
+        // for the camera's.
+        let trying = stage.desk().whole_trying().cloned();
+        if let Some(trying) = trying {
+            self.gesture = None;
+            let over = Over { mouse, on: hovered && inside, view: modal_view(&camera, trying.about.0, size[1]) };
+            if let Some(end) = self.follow.run(ui, stage, &trying, &over) {
+                self.ate_right = end == End::PutBack;
+                self.follow = Follow::default();
+                stage.dispatch(whole(WholeAction::DragEnd { cancel: end == End::PutBack }));
+            }
+            self.hint = None;
+            self.draw(ui, &stage.desk(), &camera, origin, size, aspect, None, None);
+            let desk = stage.desk();
+            if inside && let Some(now) = desk.whole_trying() {
+                let list = ui.get_window_draw_list();
+                let says = bsp_build::label(now.op, &desk.bsp.build, &self.follow);
+                bsp_build::draw_chip(ui, &list, mouse, &says, now.error.as_deref());
+            }
+            return (hovered && inside, false);
+        }
+        self.follow = Follow::default();
+
         let alt = io.key_alt();
         let cmd = io.key_ctrl() || io.key_super();
         let shift = io.key_shift();
@@ -309,6 +362,10 @@ impl WholeInput {
                     }
                 }
             });
+        }
+        // Escape drops a box or a lasso: nothing is selected by it.
+        if ui.is_key_pressed_with_repeat(Key::Escape, false) && matches!(self.gesture, Some(Gesture::Down(_) | Gesture::Lasso(_))) {
+            self.gesture = None;
         }
         let down = ui.is_mouse_down(MouseButton::Left);
         match &mut self.gesture {
@@ -345,19 +402,24 @@ impl WholeInput {
                 SelectHow::Set
             };
             let screen = |shape: Vec<[f32; 2]>| WholeSelect::Screen { camera, aspect, shape, mode: None, how, facing: true };
+            // The Geometry tool's Piece takes the whole piece under a click.
+            let extend = shift || cmd;
+            let pick = if stage.desk().bsp.build.piece {
+                WholeAction::PickPiece { origin: ray.origin, dir: ray.dir, extend }
+            } else {
+                WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend, mode: None }
+            };
             match g {
                 Gesture::Down(from) => {
                     let dragged = (uv[0] - from[0]).abs() > CLICK_SLACK || (uv[1] - from[1]).abs() > CLICK_SLACK;
                     if dragged {
                         stage.dispatch(whole(WholeAction::Select(screen(vec![from, uv]))));
                     } else {
-                        stage.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }));
+                        stage.dispatch(whole(pick));
                     }
                 }
                 Gesture::Lasso(points) if points.len() >= 3 => stage.dispatch(whole(WholeAction::Select(screen(points)))),
-                Gesture::Lasso(_) => {
-                    stage.dispatch(whole(WholeAction::Pick { origin: ray.origin, dir: ray.dir, extend: shift || cmd, mode: None }))
-                }
+                Gesture::Lasso(_) => stage.dispatch(whole(pick)),
                 Gesture::PaintSelect => stage.dispatch(whole(WholeAction::DragEnd { cancel: false })),
                 Gesture::Paint => stage.dispatch(whole(WholeAction::PaintEnd)),
             }
@@ -398,6 +460,12 @@ impl WholeInput {
                 continue;
             }
             draw_selection(&list, mesh, &px, outline, fill, &mut filled);
+        }
+        if let Some(health) = desk.whole_health_seen() {
+            bsp_build::draw_opened(&list, &health.seal, &px);
+        }
+        if let Some(trying) = desk.whole_trying() {
+            bsp_build::draw_plane(&list, &desk.bsp.build, trying, &px);
         }
 
         // The gesture.
@@ -469,7 +537,7 @@ impl WholeInput {
             _ => {}
         }
         // At rest, the falloff a drag would use, faint round the selection.
-        if drag.is_none() && tools.soft && let Some(c) = desk.whole_frame().1 {
+        if drag.is_none() && desk.whole_trying().is_none() && tools.soft && let Some(c) = desk.whole_frame().1 {
             ring(c, toward, tools.radius, [SOFT[0], SOFT[1], SOFT[2], 0.3], 1.0);
         }
         let mut y = origin[1] + 8.0;

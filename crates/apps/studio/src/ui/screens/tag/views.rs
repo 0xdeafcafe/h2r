@@ -1,7 +1,7 @@
 //! The document's other views (docs/apps/studio/design/tags.md, "The bar"):
-//! the editor of the tag's kind, a weapon's grips in a headset, the bytes
-//! and what the game holds of it. Each is still an older panel's drawing,
-//! in the page's document; the Form is [`super::form`].
+//! the editor of the tag's kind, a weapon's grips in a headset and what the
+//! game holds of it. Each is still an older panel's drawing, in the page's
+//! document; the Form is [`super::form`] and the bytes [`super::bytes`].
 
 use dear_imgui_rs::StyleVar;
 
@@ -26,7 +26,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
     // Its keys are not the form's.
     studio.tags.data_active = false;
     theme::inset_pane(ui, &format!("##tag-{}", view.id()), room, || match view {
-        View::Form => {}
+        View::Form | View::Bytes => {}
         View::Kind => {
             interact::panel(ui, interact::Panel::TagData);
             tags::access_band(ui, app, t);
@@ -43,7 +43,6 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, view: View) {
             }
         }
         View::Grips => studio.play.vr_lens(ui, app, gpu, &studio.fonts, &mut studio.map_list),
-        View::Bytes => tags::hex(ui, app, &mut studio.tags, &studio.fonts, gpu, &mut studio.map_list, actions),
         View::Live => {
             if let Some(address) = &address {
                 crate::ui::frame::live_rows(ui, app, address);

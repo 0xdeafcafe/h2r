@@ -220,6 +220,7 @@ short shows its whole name.
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
 | Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
+| [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
@@ -257,16 +258,35 @@ changes nothing.
 | Tab | One stop, the cursor's cell. Up from the first row is the headings |
 | Keys | The page leaves its own bare keys alone while `Cells::has_keys` |
 
+## The bytes
+
+The bytes of anything, each in an ink its page gives. Code:
+`crates/apps/studio/src/ui/kit/hex.rs`. The page keeps a `Caret` (the byte it
+is on, the range picked, which digit is next) and gives a `HexGrid` a way to
+read bytes and to say how one looks; the grid answers one `HexHit` and
+writes nothing.
+
+| Part | Rule |
+|---|---|
+| Row | An offset of six digits or more, 16 bytes or 8, then their letters |
+| Ground | Picked, then found (gold), then changed (blue) |
+| Caret | The outlined byte. The line under it is the digit typed next |
+| Tab | Goes by field while there is one, then on to the next part of the window |
+| `hex::width` | How wide it is, for a page that shares its room out |
+| `hex::colours` | What each ink is, two to a row |
+
 ## Over a picture
 
 `marks::Over` (`crates/apps/studio/src/ui/kit/marks.rs`) draws on a stage's
 picture, in places from 0 to 1. None of it takes a click: the stage says where
-that was.
+that was, and `bones_at` and `on_handle` say what is there.
 
 | Mark | Is |
 |---|---|
 | `outline` | 2 points of accent round what is picked, 1 of grey round what the pointer is over |
 | `bones`, `points` | `tokens::BONE`, `tokens::POINT`. A point says its name when the pointer is near, or it is picked |
+| `skeleton` | A character's bones, each a long white diamond from the joint that turns it, 1.25 thick. A joint is 7 across and 20 to hit, filled once it has moved. The picked one is in the accent |
+| `handle`, `held` | A diamond 10 across on a line to what turns to it, 20 to hit. A gold square round a hand or a foot that stays |
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 

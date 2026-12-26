@@ -2357,17 +2357,6 @@ impl Reader {
     }
 }
 
-/// Adds to `into` each stage palette `from` used that `into` did not: the
-/// loader's and the reader's decoders start from the same palettes, so the
-/// load's models hold while every palette either used still does
-/// ([`model_palettes_hold`]).
-fn merge_used_palettes(into: &mut StagePalettes, from: StagePalettes) {
-    for (mine, theirs) in into.iter_mut().zip(from) {
-        if mine.is_none() {
-            *mine = theirs;
-        }
-    }
-}
 
 /// The texture accumulation target a pass whose draws sample it binds,
 /// read at the hook as layer 3's objects read it: the guest binds one
@@ -2534,14 +2523,6 @@ mod tests {
         assert!(plan.reserve().is_none());
     }
 
-    /// The load's models hold while every stage palette either decoder
-    /// expanded through still does.
-    #[test]
-    fn the_readers_used_palettes_join_the_loaders() {
-        let mut mine: StagePalettes = [Some(vec![1]), None, None, Some(vec![4])];
-        merge_used_palettes(&mut mine, [Some(vec![9]), Some(vec![2]), None, None]);
-        assert_eq!(mine, [Some(vec![1]), Some(vec![2]), None, Some(vec![4])]);
-    }
 
     /// Delta Halo's debris models have parts 21 to 24 with layers 1 and 3: a
     /// part index the item key names is lit, not only the first 16.

@@ -101,6 +101,8 @@ pub enum Purpose {
     /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).
     Grip(u64),
     Possession(u64),
+    /// One call of a tag tried in the game (`play::try_it`).
+    Try(u64),
     /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.
     Vr(&'static str),
     /// One call of the VR bench (`play::vr_bench`).

@@ -18,7 +18,6 @@
 4 ui/anim/pose.rs
 1 ui/asset_maker.rs
 2 ui/bsp_edit.rs
-45 ui/bytes_view.rs
 22 ui/camera_track.rs
 1 ui/campaign_evolved_scan.rs
 1 ui/chain_row.rs

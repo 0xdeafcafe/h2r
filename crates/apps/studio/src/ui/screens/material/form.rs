@@ -21,6 +21,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::screens::parts::row;
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 

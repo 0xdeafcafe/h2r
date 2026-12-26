@@ -183,3 +183,47 @@ fn the_old_data_cache_keeps_only_what_a_writer_names() {
     assert!(!c.join("maps").exists(), "no writer names it");
     assert!(!c.join("stray.bin").exists());
 }
+
+/// A killed Studio's folders go; a running one's, and what is not a
+/// Studio's, stay.
+#[test]
+fn a_dead_studios_temp_folders_go_and_a_running_ones_stay() {
+    let s = Scratch::new("studio-temp");
+    let now = SystemTime::now();
+    let t = &s.0;
+    for name in [
+        "h2studio-play-41/maps/example.map",
+        "h2studio-play-41/reload-0/example.map",
+        "h2studio-level-41-aB3xYz/edit-1.map",
+        "h2studio-play-42/maps/example.map",
+        "h2studio-level-42-aB3xYz/edit-1.map",
+        "h2studio-level-aB3xYz/edit-1.map",
+        "h2studio-presets/one.json",
+        "h2studio-play-41x/maps/example.map",
+        "other-41/file",
+    ] {
+        file(&t.join(name), 10, now, H);
+    }
+    let r = studio_temp_of(t, |pid| pid == 42);
+    assert_eq!(r, Report { files: 3, bytes: 30 });
+    let mut left: Vec<_> = fs::read_dir(t).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    assert_eq!(left, [
+        "h2studio-level-42-aB3xYz",
+        "h2studio-level-aB3xYz",
+        "h2studio-play-41x",
+        "h2studio-play-42",
+        "h2studio-presets",
+        "other-41",
+    ]);
+}
+
+/// The Studio that asks is running.
+#[test]
+fn a_studio_never_removes_its_own_temp_folder() {
+    let s = Scratch::new("studio-own-temp");
+    let own = s.0.join(format!("h2studio-play-{}", std::process::id()));
+    file(&own.join("maps/example.map"), 10, SystemTime::now(), H);
+    assert_eq!(studio_temp(&s.0), Report::default());
+    assert!(own.join("maps/example.map").exists());
+}

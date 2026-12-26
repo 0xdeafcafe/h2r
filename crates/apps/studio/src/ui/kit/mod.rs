@@ -15,6 +15,7 @@ pub(crate) mod findings;
 pub(crate) mod form;
 pub(crate) mod graph;
 pub(crate) mod grid;
+pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;
 pub(crate) mod keys;

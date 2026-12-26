@@ -19,6 +19,7 @@
 //! [`Job::join`] on a job not yet run runs it then.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::thread::JoinHandle;
 use std::thread::{Builder, Scope, ScopedJoinHandle};
@@ -42,11 +43,34 @@ pub fn workers_from(value: Option<&str>, cpus: usize) -> usize {
     }
 }
 
+/// This process is itself a load ([`load_process`]).
+static LOAD_PROCESS: AtomicBool = AtomicBool::new(false);
+
+/// Says that this process has no game in it, and that somebody waits for
+/// all it does: Studio's level renderer calls it first thing. A background
+/// thread that starts after it takes [`load_current`]'s priority, and a job
+/// splits across [`load_workers`]: there is nothing here to give way to.
+pub fn load_process() {
+    LOAD_PROCESS.store(true, Ordering::Relaxed);
+}
+
+/// How many threads a job splits across in a process that called
+/// [`load_process`], on `cpus` cores: two stay free for what it draws with
+/// and the rest of the machine, and more than eight only wait for memory.
+pub fn load_workers(cpus: usize) -> usize {
+    cpus.saturating_sub(2).clamp(1, 8)
+}
+
 /// The worker cap for a background job on this machine ([`workers_from`]
-/// over [`ENV`] and the available cores).
+/// over [`ENV`] and the available cores, or [`load_workers`] in a process
+/// that is a load itself and has no [`ENV`]).
 pub fn workers() -> usize {
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
-    workers_from(std::env::var(ENV).ok().as_deref(), cpus)
+    let set = std::env::var(ENV).ok();
+    if set.is_none() && LOAD_PROCESS.load(Ordering::Relaxed) {
+        return load_workers(cpus);
+    }
+    workers_from(set.as_deref(), cpus)
 }
 
 /// A background job [`spawn`] started: a thread natively, a queued job in
@@ -655,9 +679,14 @@ where
 /// Lowers the calling thread to background priority: `QOS_CLASS_UTILITY`
 /// on Apple systems (as macOS's own indexing runs), nice [`NICE`] on Linux
 /// (a nice value there is the thread's own). Elsewhere it does nothing.
-/// Failure is ignored: the thread then runs at the default.
+/// Failure is ignored: the thread then runs at the default. In a process
+/// that is a load itself ([`load_process`]) it is [`load_current`].
 pub fn lower_current() {
-    imp::lower();
+    if LOAD_PROCESS.load(Ordering::Relaxed) {
+        load_current();
+    } else {
+        imp::lower();
+    }
 }
 
 /// Raises the calling thread to the top of the game's own: the guest
@@ -813,6 +842,8 @@ mod tests {
         assert_eq!(workers_from(None, 3), 1);
         assert_eq!(workers_from(None, 1), 1);
         assert_eq!(workers_from(None, 0), 1);
+        // A process that is a load itself keeps two cores free.
+        assert_eq!([1, 2, 4, 10, 16].map(load_workers), [1, 1, 2, 8, 8]);
     }
 
     #[test]

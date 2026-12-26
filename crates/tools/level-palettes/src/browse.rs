@@ -104,6 +104,18 @@ impl Entry {
         }
     }
 
+    /// Its name without the level a rock's is told apart by, for a list that
+    /// says where each thing is from.
+    pub fn own_name(&self) -> &str {
+        match &self.source {
+            Source::Tag { .. } => &self.name,
+            Source::Level(_) => self
+                .name
+                .rsplit_once(" (")
+                .map_or(self.name.as_str(), |(own, _)| own),
+        }
+    }
+
     /// Whether `id` names it: a level's rock by any place it stands.
     fn is(&self, id: &str) -> bool {
         match &self.source {

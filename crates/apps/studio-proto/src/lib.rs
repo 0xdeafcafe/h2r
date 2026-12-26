@@ -820,6 +820,12 @@ pub mod method {
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
+    // A tag tried in the game (docs/apps/studio/design/tags.md, "Trying it
+    // in the game"; api/try_it.rs).
+    pub const PREVIEW_TRY: &str = "preview.try";
+    pub const PREVIEW_DO: &str = "preview.do";
+    pub const PREVIEW_STOP: &str = "preview.stop";
+    pub const PREVIEW_STATE: &str = "preview.state";
     pub const GAME_POGO: &str = "game.pogo";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";

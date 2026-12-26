@@ -17,8 +17,9 @@
 //!   [`cut`]: slices and raised areas. [`area`]: the shapes they work in, and
 //!   locks. [`water`]: the lakes a water level makes.
 //! - [`paint`]: up to four materials, blended: rules lay them by themselves
-//!   ([`rules`]), and hand paint lies over the rules. [`look`]: materials and
-//!   rules to start from, in one go.
+//!   ([`rules`]), and hand paint lies over the rules. [`materials`]: the
+//!   ground and cliffs of the disc's levels, which it is made of. [`look`]:
+//!   materials and rules to start from, in one go.
 //! - [`erode`]: rain and settling. [`regenerate`]: new ground from a seed and
 //!   a style. [`run`]: either one a step at a time, so a window can show it
 //!   happen and stop it.
@@ -44,6 +45,7 @@ pub mod erode;
 mod field;
 pub mod join;
 pub mod look;
+pub mod materials;
 pub mod op;
 pub mod outline;
 pub mod paint;
@@ -69,6 +71,7 @@ pub use edit::{Change, Edit, History, Work};
 pub use erode::Erode;
 pub use join::{Join, Strip};
 pub use look::{Dress, Kind, Look, Offer};
+pub use materials::{Biome, Source};
 pub use mesh_edit::Falloff;
 pub use op::Op;
 pub use paint::{Fill, Material, Paint, Repaint, Weights};
