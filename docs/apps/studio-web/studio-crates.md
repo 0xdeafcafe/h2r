@@ -291,7 +291,7 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 |---|---|---|
 | 1 (built) | `Win::new` on `GfxContext`; the shell unchanged on the larger limits | the page draws as before |
 | 2 (built) | a map opened as a `scenario_edit::Session` ("Opening a map in a document") | the Viewport panel's counts |
-| 3 | `viewport.rs` and `viewport/level.rs` built under `web`; what they take of `App` passed in as `Inputs` is | they compile without `native` |
+| 3 | `viewport.rs` and `viewport/level.rs` built under `web`; what they take of `App` comes through `Desk` and `Stage` ([viewport-desk.md](viewport-desk.md)) | they compile without `native` |
 | 4 | the edit overlays (`scenario_edit::render::Viewport`) with no level | placements and volumes drawn, picked and moved |
 | 5 | the level (`LevelView`) with queued loads and budgeted compiles | a level drawn in the page |
 | 6 | the stored pipeline list | fewer stalls on the second visit |
@@ -330,6 +330,7 @@ A level's decoded textures pass through it on the way to the GPU. `NativeLoad::r
 ## Related
 
 - [web-editor.md](web-editor.md): Studio's browser build.
+- [viewport-desk.md](viewport-desk.md): what the viewport takes of the native `App`, and what stands in for it.
 - [wasm32-port.md](../web-runtime/wasm32-port.md): the game's crates on wasm32.
 - [hostfs.md](../../formats/hostfs/hostfs.md), [zstd-any.md](../../formats/zstd-any/zstd-any.md): the file and compression layers.
 - [background-work.md](../../runtime/background/background-work.md): jobs on a thread or a page.
