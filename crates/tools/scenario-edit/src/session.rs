@@ -17,6 +17,7 @@ use map::TagId;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 mod area;
 mod collision;
@@ -322,6 +323,8 @@ pub struct Session {
     /// The merge key of the gizmo gesture in progress, if any.
     gesture: Option<u64>,
     next_key: u64,
+    /// What numbers the undo steps ([`Self::share_steps`]).
+    steps: Arc<AtomicU64>,
     /// Whether adding may grow a block past its source size (appending it
     /// to the map's metadata). Off: the engine's headroom for more tag
     /// memory is not established (docs/tools/scenario-edit/scenario-editor.md §6).
@@ -374,6 +377,7 @@ impl Session {
             drag: None,
             gesture: None,
             next_key: 1,
+            steps: Arc::default(),
             allow_growth: true,
             data_root: content::store::default_data_root(),
             last_package: None,
@@ -1126,6 +1130,7 @@ impl Session {
     pub fn apply(&mut self, command: Command) -> Result<()> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
+        doc.history.share_steps(&self.steps);
         doc.history.apply(&mut doc.scenario, command)?;
         // Only an op that adds can need room; a drag's sets never do.
         if can_grow && self.out_of_room() {
@@ -1173,6 +1178,20 @@ impl Session {
     pub fn kind_growth_refusal(&self, kind: BlockKind, len: usize) -> Option<&'static str> {
         let b = self.scenario()?.block(kind);
         self.block_growth_refusal(len, b.capacity(), b.entry(0).map_or(0x100, <[u8]>::len))
+    }
+    /// Number the undo steps on `steps`, which the map's other documents
+    /// number theirs on: whoever holds them can undo in one order
+    /// ([`Self::step_serial`]).
+    pub fn share_steps(&mut self, steps: Arc<AtomicU64>) {
+        self.steps = steps;
+    }
+    /// The number of the step [`Self::undo`] takes.
+    pub fn step_serial(&self) -> Option<u64> {
+        self.doc.as_ref()?.history.step_serial()
+    }
+    /// The number of the step [`Self::redo`] takes.
+    pub fn redo_serial(&self) -> Option<u64> {
+        self.doc.as_ref()?.history.redo_serial()
     }
     pub fn undo(&mut self) -> bool {
         self.step(true)

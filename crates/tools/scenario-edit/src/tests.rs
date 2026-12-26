@@ -3437,3 +3437,28 @@ fn the_string_fixture_reads_its_one_english_string_and_keeps_the_scenario() {
     assert_eq!(with.block(BlockKind::Weapons).len(), plain.block(BlockKind::Weapons).len());
     assert_eq!(with.get(BlockKind::Weapons, 1, "position").unwrap(), plain.get(BlockKind::Weapons, 1, "position").unwrap());
 }
+
+/// Two histories on one counter have one order, and a step keeps its
+/// number when it is undone and redone.
+#[test]
+fn steps_are_numbered_on_a_shared_counter_and_keep_their_number() {
+    let mut s = read(fixture());
+    let (mut a, mut b) = (History::default(), History::default());
+    let steps = std::sync::Arc::default();
+    a.share_steps(&steps);
+    b.share_steps(&steps);
+    let set = |x: f32| {
+        Command::set(BlockKind::Weapons, 0, "position", Value::Vec3([x, 1.0, 2.0])).merging(7)
+    };
+    a.apply(&mut s, set(1.0)).unwrap();
+    a.apply(&mut s, set(2.0)).unwrap();
+    assert_eq!((a.step_serial(), b.step_serial()), (Some(1), None));
+    b.apply(&mut s, Command::set(BlockKind::Weapons, 1, "scale", Value::Float(2.0))).unwrap();
+    // The other history's step ends the drag: the next set is a new step.
+    a.apply(&mut s, set(3.0)).unwrap();
+    assert_eq!((a.step_serial(), b.step_serial()), (Some(3), Some(2)));
+    a.undo(&mut s).unwrap();
+    assert_eq!((a.step_serial(), a.redo_serial()), (Some(1), Some(3)));
+    a.redo(&mut s).unwrap();
+    assert_eq!((a.step_serial(), a.redo_serial()), (Some(3), None));
+}

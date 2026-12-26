@@ -1,7 +1,7 @@
 # Click to edit: one editor for placements, tags and Halo 1 tags
 
-Status: C1, C2 and C3 are implemented. The remaining slices are design.
-Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/inspector.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), `ui/inspector.rs` (the shared count and the Where this is used list) and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/inspector.rs`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
+Status: C1 to C4 are implemented. The remaining slices are design.
+Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/inspector.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), `ui/inspector.rs` (the shared count and the Where this is used list) and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). C4 lives in `app/map_undo.rs` (the timeline) and `crates/tools/scenario-edit/src/edit.rs` (`History::share_steps`). The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/inspector.rs`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
 Switch: none.
 
 The Scenario and Tags tools become one Map tool. Clicking anything in the
@@ -130,15 +130,18 @@ map lacks, which import refuses today.
 ### Undo, save and live apply
 
 Edits from the inspector are the Tags tool's `TagAction`s and the
-Scenario tool's commands, so they save as they do today. Two things
-change:
+Scenario tool's commands, and save as those do.
 
-- **One undo timeline for the map.** The map document keeps a journal of
-  which stack each step went to (`scenario_edit::Session`'s or
-  `TagDoc`'s). Undo and redo step the journal, so Cmd+Z undoes the last
-  thing done wherever it was. `doc.undo {"doc": "map"}` steps the
-  journal; `"doc": "tags"` stays as a name for the same document, so
-  existing scripts keep working.
+- **One undo timeline for the map.** The scenario session and the tag
+  document number their steps on one counter (`TagDoc::step_clock`,
+  `Session::share_steps`), and the numbers are the order. Cmd+Z in the
+  Scenario or Tags tool undoes the last thing done to the map, in
+  whichever of the two it was; redo takes the oldest undone step, unless a
+  newer one was made after it was undone. A drag stays one step until
+  another document of the map takes one. `doc.undo {"doc": "map"}` and
+  `{"doc": "tags"}` name the same timeline. A tag's tab steps that tag's
+  edits alone, and a browsed map's draft has a stack of its own
+  (`app/map_undo.rs`).
 - **Live apply.** With a paired game in Edit, each edit goes to the game
   by its effect (live-mirror.md, "How an edit applies"): the same
   chips, the same pending list, the same session rules. A unique copy
@@ -293,7 +296,7 @@ the coordinator runs them.
 | **C1** Click a placement, edit its tags | `app::Selection`; `tag_api::chain`; the inspector's Tags section over `fields::panel`; `tag.chain` | fixture: a placement's chain lists its object, `hlmt` and `mode`; an edit made in the inspector and the same `tag.set` make identical documents and byte-identical saves |
 | **C2** Navigate | jump, breadcrumbs, `NavHistory`, `nav.*` | jump, back, forward return to the same tag and field; a viewport pick pushes one entry |
 | **C3** Where is this used | the reverse index, `tag.uses`, the outline, the shared count on each node | fixture with two placements on one tag: both listed and outlined; the index rebuilds after a block edit |
-| **C4** One tool | the journal undo; the Map workspace ([editor.md](editor.md)) | undo crosses a placement move and a tag edit in order; a saved layout from before loads; every `tag.*`, `scenario.*`, `doc.*` example still passes (`every_method_in_methods_has_a_test`) |
+| **C4** One tool (built) | the timeline (`app/map_undo.rs`); the Map workspace ([editor.md](editor.md)) | undo crosses a placement move and a tag edit in order; a saved layout from before loads; every `tag.*`, `scenario.*`, `doc.*` example still passes (`every_method_in_methods_has_a_test`) |
 | **C5** Click a live object | selection of a mirror object; the Live section; edits through live edit (needs live-mirror M1 and M7) | fake game: picking a live object selects its placement and tag; a projectile selects its `proj` |
 | **C6** Unique copy | `tag_api::unique`; the builder save path; bundle import adding tags | fixture: the placement's chain is new tags, the other placement's is untouched; the saved map reads back with both; undo restores one chain; refused at the tag-memory bound |
 | **H1** Converted tags show their source | `provenance.json` with tag sources; `provenance::note_source` on the first builders (weapons, projectiles); `tag.origin`; the source tag beside the built one | invented Halo 1 map converted: each built tag lists its sources; an unnoted field answers "origin not recorded" |
@@ -330,8 +333,14 @@ their tests.
   map"). The converter's maps, which add tags this way, load and play
   ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)).
 - **Code**: `h1-map` has no writer (`crates/games/h1-map/src/lib.rs`).
-- **Design**: the journal undo, the override file and its two kinds, the
-  provenance sidecar, the layout.
+- **Test**: one timeline: `placements_and_tag_edits_undo_and_redo_in_the_order_made`,
+  `a_step_made_after_an_undo_leaves_older_undone_steps_behind`,
+  `a_browsed_maps_draft_keeps_its_own_stack`, `a_tag_edit_ends_a_drag`
+  (studio, `app/map_undo_tests.rs`),
+  `steps_are_numbered_on_a_shared_counter_and_keep_their_number`
+  (scenario-edit).
+- **Design**: the override file and its two kinds, the provenance sidecar,
+  the layout.
 - **S**: that a retail map (not a converted one) with added tags loads in
   the game; that a deflated Halo 1 image with its header is all a Halo 1
   map needs; that rebuilding a converted map is quick enough to sit
