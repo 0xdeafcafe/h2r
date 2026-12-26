@@ -127,7 +127,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::VrGrip => "VR poses",
         ItemKind::VrTuning => "VR tuning",
         ItemKind::SkyLight | ItemKind::SkyPreset => "Sky",
-        ItemKind::MaterialLook => "Materials",
+        ItemKind::Material | ItemKind::MaterialLook => "Materials",
         ItemKind::Lightmap => "Lighting",
         ItemKind::Water => "Water",
         ItemKind::Cinematic => "Cinematics",
@@ -1148,6 +1148,13 @@ impl App {
             ));
         }
         match item.kind {
+            ItemKind::Material => {
+                let file = listed.dir.as_ref().zip(item.source.as_deref()).map(|(dir, source)| std::path::PathBuf::from(dir).join(source));
+                match file {
+                    Some(file) => self.run_material(super::material::MaterialAction::Open(file)),
+                    None => self.error(format!("{asset}: package {package:?} is built in, so its materials have no file to open")),
+                }
+            }
             ItemKind::VrGrip => self.open_vr_grip(&item_id, package, n, item, &entry.loaded, listed.dir.is_some()),
             ItemKind::Rules | ItemKind::Variant => {
                 let Some(dir) = &listed.dir else {

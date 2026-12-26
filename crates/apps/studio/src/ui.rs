@@ -224,6 +224,8 @@ pub struct Studio {
     popup_was_open: bool,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
+    /// The Library's list of pieces (`screens::world::pieces`).
+    pieces: screens::world::pieces::Pieces,
     /// The menus are the system menu bar's, not the window's (macOS).
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
@@ -458,6 +460,7 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             more_asked: toolbar::Asked::default(),
+            pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
             fonts,
@@ -1536,7 +1539,7 @@ impl Studio {
     }
 
     /// The tree of the scenario's placements, volumes, block-out brushes
-    /// and AI labels (docs/apps/studio/frame.md, "The Outliner"), drawn
+    /// and AI labels (docs/apps/studio/frame.md, "The Level pane"), drawn
     /// into the current pane: a group a kind, one tag placed many times
     /// folded under one row, each row the kind's glyph, the name and the
     /// tag faint at the right.
@@ -1912,6 +1915,57 @@ impl Studio {
         }
     }
 
+    /// Take the newest frame of the World's picture. The canvas shows the
+    /// game only once it has one, and nothing else reads the ring before the
+    /// Game panel draws.
+    pub(super) fn take_world_picture(&mut self, app: &mut App) -> WorldPicture {
+        let map_visible = map_is_visible(app);
+        if let Some(picture) = app.pairing.picture.as_mut() {
+            let now = std::time::Instant::now();
+            if map_visible {
+                picture.show(now);
+            }
+            picture.poll(now);
+        }
+        let engine = self.play.show_engine_picture(app);
+        WorldPicture { engine, level: map_visible && self.play.take_level_picture(app, engine) }
+    }
+
+    /// The level's picture over the room left in the window, with the
+    /// World's tools on it: the running game's; until its first frame here,
+    /// and with no game, the renderer's own (docs/apps/studio/level-view.md,
+    /// "Who draws"); with neither, how the launch stands or why there is no
+    /// picture (`PlayUi::overlay`).
+    pub(super) fn draw_world_picture(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, shown: WorldPicture, actions: &mut Vec<Action>) {
+        let play = &mut self.play;
+        play.size_world(ui, app);
+        let cancel = !self.popup_was_open
+            && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+            && !app.pairing.input.captured()
+            && ui.is_key_pressed(Key::Escape);
+        if shown.engine {
+            let [[x, y], [w, h]] = [ui.cursor_screen_pos(), ui.content_region_avail()];
+            play.level_game(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
+            areas::rendered_note(ui, app, [x, y, w, h]);
+        } else if shown.level {
+            play.level_drawn(ui, app, gpu, &mut self.viewport, &mut self.hint, cancel, actions);
+        } else {
+            // The footer owns the cancellable read.
+            self.viewport.hide_surface();
+            if map_is_visible(app) {
+                let [x, y] = ui.cursor_screen_pos();
+                let ([w, h], _) = game_view::pane(ui, app);
+                ui.dummy([w, h]);
+                play.overlay(ui, app, Some([x, y, w, h]));
+                areas::rendered_note(ui, app, [x, y, w, h]);
+            } else {
+                // A ready panel with no level on show (a source open, no
+                // level picked) draws nothing.
+                states::panel(ui, app, Panel::Viewport);
+            }
+        }
+    }
+
     /// The scenario's preview stays on the open map throughout a test launch.
     fn viewport_window(
         &mut self,
@@ -1969,24 +2023,12 @@ impl Studio {
                     self.placement_popup(ui, app, actions, r);
                     areas::bsp_picker(ui, app, &mut self.viewport, actions, label_width);
                 }
+                let shown = self.take_world_picture(app);
                 let viewport = &mut self.viewport;
-                let play = &mut self.play;
-                // The picture's newest frame is taken here: the canvas
-                // shows the game only once it has one, and nothing else
-                // reads the ring before the Game panel draws.
-                if let Some(picture) = app.pairing.picture.as_mut() {
-                    let now = std::time::Instant::now();
-                    if map_visible {
-                        picture.show(now);
-                    }
-                    picture.poll(now);
-                }
-                let engine_picture = play.show_engine_picture(app);
-                let level_picture = map_visible && play.take_level_picture(app, engine_picture);
                 if map_visible {
                     let can_edit = game_view::editable(
                         app.pairing.input.captured(),
-                        !engine_picture || app.pairing.view.drawn().is_some(),
+                        !shown.engine || app.pairing.view.drawn().is_some(),
                     );
                     let why = if app.pairing.input.captured() {
                         Some("Release the game's keyboard and mouse first")
@@ -2014,48 +2056,9 @@ impl Studio {
                 let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
-                play.size_world(ui, app);
-                if engine_picture {
-                    let cancel = !self.popup_was_open
-                        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-                        && !app.pairing.input.captured()
-                        && ui.is_key_pressed(Key::Escape);
-                    let world = [ui.cursor_screen_pos(), ui.content_region_avail()];
-                    play.level_game(ui, app, gpu, viewport, &mut self.hint, cancel, actions);
-                    areas::rendered_note(ui, app, [world[0][0], world[0][1], world[1][0], world[1][1]]);
-                    tool_options::footer(ui, app, &self.fonts, r);
-                    theme::settle_cursor(ui);
-                    return;
-                }
-                // Until the game's first frame here, and with no game, the
-                // renderer's own picture of the level
-                // (docs/apps/studio/level-view.md, "Who draws").
-                if level_picture {
-                    let cancel = !self.popup_was_open
-                        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-                        && ui.is_key_pressed(Key::Escape);
-                    play.level_drawn(ui, app, gpu, viewport, &mut self.hint, cancel, actions);
-                    tool_options::footer(ui, app, &self.fonts, r);
-                    theme::settle_cursor(ui);
-                    return;
-                }
-                // With neither, the World shows launch progress or explains
-                // why there is no picture (`PlayUi::overlay`). The footer
-                // owns the cancellable read.
-                viewport.hide_surface();
+                self.draw_world_picture(ui, app, gpu, shown, actions);
                 if map_visible {
-                    let origin = ui.cursor_screen_pos();
-                    let avail = ui.content_region_avail();
-                    let footer = ui.text_line_height_with_spacing() + tool_options::footer_height(app);
-                    let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
-                    ui.dummy(size);
-                    play.overlay(ui, app, Some([origin[0], origin[1], size[0], size[1]]));
-                    areas::rendered_note(ui, app, [origin[0], origin[1], size[0], size[1]]);
                     tool_options::footer(ui, app, &self.fonts, r);
-                } else {
-                    // A ready panel with no level on show (a source open,
-                    // no level picked) draws nothing under the strip.
-                    states::panel(ui, app, Panel::Viewport);
                 }
                 // The cursor set under the strip must end on an item, or
                 // Dear ImGui refuses the window at its end ("Code uses
@@ -2479,6 +2482,14 @@ pub(crate) fn dispatch_actions<A: Into<Action>>(app: &mut App, actions: Vec<A>) 
         }
         app.dispatch(a);
     }
+}
+
+/// Which picture the World shows this frame: the game's, the renderer's of
+/// the level, or neither.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WorldPicture {
+    pub engine: bool,
+    pub level: bool,
 }
 
 fn map_is_visible(app: &App) -> bool {

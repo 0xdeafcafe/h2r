@@ -7,7 +7,7 @@ use super::super::level_file::tests::{Temp, said};
 use super::*;
 
 /// The invented level's one light tag, which no palette lists.
-const LAMP: &str = r"ligh:objects\test\spare_kit";
+const LAMP: &str = r"ligh:objects\test\kit";
 
 fn open(name: &str) -> (Temp, App) {
     let t = Temp::with(name, &fixture::fixture_with_spare(*b"ligh"));
@@ -198,4 +198,48 @@ fn a_refused_light_leaves_nothing_behind() {
         assert!(!t.package("mine").join("tags").join("lights").join("example").exists(), "{why}");
     }
     assert!(app.lighting_tool.coming.is_empty() && !app.is_dirty());
+}
+
+/// A play copy has the light's tag built in, as the tool holds it, and is
+/// made again when it changes. One that cannot be built is left out and said.
+#[test]
+fn a_play_copy_is_given_the_new_lights_the_level_places() {
+    let (_t, mut app) = open("new-light-play");
+    app.sync_play_tags();
+    let scenario = |app: &App| app.session.scenario().unwrap().clone();
+    assert!(scenario(&app).play_tags().is_none());
+    make(&mut app, &a_new(preset("street_lamp").unwrap().spec, Some([1.0, 2.0, 0.0]))).unwrap();
+    assert_eq!(scenario(&app).left_out_of_play().len(), 1, "until the copy asks");
+    app.sync_play_tags();
+    let first = scenario(&app).play_tags().cloned().unwrap();
+    assert_eq!(first.tags, [(LIGH, r"lights\example\spot_1".to_owned())]);
+    let play = scenario(&app).playable().unwrap().unwrap();
+    assert_eq!((play.block(LIGHTS).len(), play.left_out_of_play().len()), (1, 0));
+    assert_eq!(play.block(LIGHTS).palette[0].id, ::map::build::new_tag_id(4).unwrap());
+    app.play_copy_made();
+    assert!(!app.play_lights_changed());
+
+    // An edit of its look, a drag that has not ended included.
+    let edit = lighting::Edit { colour: Some([1.0, 0.5, 0.25]), ..Default::default() };
+    lighting::edit(&mut app, "placed:0", &edit, true).unwrap();
+    assert!(app.play_lights_changed());
+    app.sync_play_tags();
+    let second = scenario(&app).play_tags().cloned().unwrap();
+    assert!(second != first && second.tags == first.tags);
+    app.sync_play_tags();
+    assert_eq!(scenario(&app).play_tags(), Some(&second));
+
+    // One that names a tag nobody has.
+    let id = coming_id(&app, r"ligh:lights\example\spot_1").unwrap();
+    app.lighting_tool.coming.get_mut(&id).unwrap().set("gel", &json!(r"bitm:no\such")).unwrap();
+    app.sync_play_tags();
+    assert!(scenario(&app).play_tags().is_none());
+    assert_eq!(scenario(&app).left_out_of_play().len(), 1);
+    app.play_copy_made();
+    assert!(said(&app).contains(r"no\such"), "{}", said(&app));
+
+    // Without its row there is nothing to build.
+    app.session.undo();
+    app.sync_play_tags();
+    assert!(scenario(&app).playable().unwrap().is_none());
 }

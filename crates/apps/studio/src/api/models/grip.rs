@@ -128,6 +128,7 @@ impl Models {
                 camera,
                 view_size,
                 BACKGROUND,
+                true,
             );
             rows.push(
                 crate::headless::read_texture(&gpu.device, &gpu.queue, &texture).map_err(failed)?,

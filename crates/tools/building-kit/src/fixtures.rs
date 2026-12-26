@@ -174,35 +174,6 @@ impl Sketch {
         self.structure.openings.push(Opening { points });
     }
 
-    /// `count` bays of a wall half a unit thick, 3 high and facing +y, each
-    /// 2 wide with a pilaster half a unit wide at its end, from `x` on.
-    pub fn bays(&mut self, count: usize, x: f32, y: f32) {
-        let high = [0.0, 3.0];
-        for i in 0..count {
-            let a = x + 2.5 * i as f32;
-            let (b, c) = (a + 2.0, a + 2.5);
-            self.wall_y(y, [a, b], high, true, STONE);
-            self.wall_x(b, [y, y + 0.3], high, false, STONE);
-            self.wall_y(y + 0.3, [b, c], high, true, STONE);
-            self.wall_x(c, [y, y + 0.3], high, true, STONE);
-            self.wall_y(y - 0.5, [a, c], high, false, STONE);
-        }
-    }
-
-    /// A slab half a unit thick with its lowest corner at `x`, `y`, 0.
-    pub fn slab(&mut self, x: f32, y: f32, [wide, deep]: [f32; 2]) {
-        self.floor([x, x + wide], [y, y + deep], 0.5, STONE);
-        self.ceiling([x, x + wide], [y, y + deep], 0.0, STONE);
-    }
-
-    /// Bays that go on from each other, and slabs that tile a floor of
-    /// their size: what a room 10 by 7.5 and 3 high needs.
-    pub fn plain_set(&mut self) {
-        self.bays(4, 0.0, 50.0);
-        self.slab(0.0, 100.0, [5.0, 2.5]);
-        self.slab(20.0, 100.0, [2.5, 2.5]);
-    }
-
     /// A wall facing +y whose top runs through `tops`, one every `step`
     /// along x.
     pub fn wall_to(&mut self, step: f32, tops: &[f32]) {
@@ -223,20 +194,6 @@ impl Sketch {
         )
         .unwrap()
     }
-}
-
-/// The plain set with a doorway 1.5 by 2, more widths of wall and a flight
-/// that climbs 3.5 over 7.
-pub fn full_set() -> Library {
-    let mut set = Sketch::new();
-    set.plain_set();
-    set.doorway();
-    set.wall_y(80.0, [0.0, 1.0], [0.0, 3.0], true, STONE);
-    let mut stairs = Sketch::new();
-    stairs.structure.bsp = 1;
-    stairs.steps(14);
-    let both = [set.structure, stairs.structure];
-    Library::read(&STYLE, &both, &Settings::default()).unwrap()
 }
 
 /// One room `wide` by `deep` from the origin, 3 high under a slab.

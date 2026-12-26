@@ -387,7 +387,7 @@ impl Anim {
             },
             _ => None,
         };
-        let canvas = model_view::picture(&posed, &state, size, gpu, &mut notes);
+        let canvas = model_view::picture(&posed, &state, size, app.lit(), gpu, &mut notes);
         write(&out, &canvas.rgba, canvas.width, canvas.height)?;
         Ok(json!({
             "tag": name,

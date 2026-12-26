@@ -123,7 +123,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   not. The answer has `path`, `width`, `height`, `model_pixels` (pixels off
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
-- `model.render {tag, view?, variant?, parts?, character?, biped?, pose?, hands?, hands_model?,
+- `model.render {tag, view?, variant?, parts?, character?, biped?, pose?, hands?, hands_model?, lit?,
   animation?, frame?, size?, camera?, out?}`: the model drawn offscreen through the
   viewport's native object renderer
   (`scenario_edit::native_view::preview`, wgpu headless) to a PNG under

@@ -106,7 +106,7 @@ The handler `0x000423c0` draws the entry's parts in one call: the layers of the 
 | Layer bit | Where it draws | Stage |
 |---|---|---|
 | 3 | slot 1, the opaque pass | a scene part, `ObjectsPass` (`plan_part_of`) |
-| 1 | slot 1, before layer 3, into the accumulation target | `native_layers_glue::object_layer_ops`, emitted by the layer-3 plan before its stage |
+| 1 | slot 1, before layer 3, into the accumulation target | `level_objects::layers::object_layer_ops`, emitted by the layer-3 plan before its stage |
 | 5, 8, 20, 7 | slot 1, after layer 3, in that order (5 draws the PRT variant for an item with a PRT stream and the plain one without; a plain variant whose `prt` vertex program reads the PRT registers `v5`, `v6` the item's streams lack is retail's skipped draw, below) | `object_layer_ops`, emitted by the layer-3 plan after its stage |
 | 2 | after the lights | `object_layer_ops` (`layer_slot`) |
 | 17 | with the transparents | `object_layer_ops` (`layer_slot`) |

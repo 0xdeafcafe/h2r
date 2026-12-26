@@ -347,7 +347,7 @@ outline and folding. A name is the declaration's number, a `const`.
 | `announce` | `"<block>.<event>"`, player | `audio.play` | queued | named (the game's own event about the player, with its line and announcer sound: `"flavor.killing_spree"`, `"general.gained_lead"`, `"ctf.flag_captured"`; the names are `EVENTS` in `crates/formats/rules/src/voice.rs`, and another is a compile error) |
 | `sound_at` | sound, vec or object | `audio.play` | queued | named (played at the point, or where the object or zone is, on every machine; whoever is near enough hears it) |
 | `music`, `music_stop` | music; none | `audio.play` | now | named (one looping sound, `lsnd`, on every machine until the other call, other music or the round's end; a host whose map lacks it refuses the script by its path) |
-| `set_time_of_day` | hour fixed, pace fixed | `sky.time` | now | named (the sun at a clock hour, 0.0 to 24.0, on every machine, moving at `pace` clock hours a minute of play; until `reset_time_of_day` or the round's end; seen with Lighting set to Dynamic) |
+| `set_time_of_day` | hour fixed, pace fixed | `sky.time` | now | named (the sun at a clock hour, 0.0 to 24.0, on every machine, moving at `pace` clock hours a minute of play; until `reset_time_of_day` or the round's end; seen with Lighting set to Evolve) |
 | `reset_time_of_day` | | `sky.time` | now | named (back to the game type's hour, or the map's light) |
 | `say` | object, line | `audio.play` | queued | named (an AI unit speaks a line of its own voice on every machine: `say(o, "seefoe")`; the line is written in the call, and a map with no such line refuses the script) |
 | `place_squad` | squad, Class, int, label | `ai.squads` | queued | named (the label is of objects or zones, or of one object or zone) |

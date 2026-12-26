@@ -50,6 +50,7 @@ pub(crate) struct Row<'a> {
     changed: bool,
     dim: bool,
     trail: Option<(Icon, &'a str, &'a str)>,
+    trail_waits: bool,
     does: &'a str,
     off: Option<&'a str>,
 }
@@ -118,6 +119,12 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// The same, seen only while the pointer or the keyboard is on the row.
+    pub(crate) fn trail_on_hover(mut self, icon: Icon, name: &'a str, does: &'a str) -> Self {
+        self.trail_waits = true;
+        self.trail(icon, name, does)
+    }
+
     pub(crate) fn off(mut self, why: Option<&'a str>) -> Self {
         self.off = why;
         self
@@ -182,7 +189,9 @@ impl<'a> Row<'a> {
         if let Some((icon, name, does)) = self.trail {
             ui.same_line_with_spacing(0.0, 0.0);
             let side = tight(ui, || touch(ui, &format!("##{}-trail", self.id), [size::ROW, size::ROW], &Tip::new(name, does)));
-            icon::draw(ui, icon, [mid(side.min[0], size::ROW, size::ICON), icon_y]);
+            if !self.trail_waits || on.hovered || on.focused || side.hovered || side.focused {
+                icon::draw(ui, icon, [mid(side.min[0], size::ROW, size::ICON), icon_y]);
+            }
             side.ring(ui, &dl, lit);
             hit.trail = side.clicked;
         }

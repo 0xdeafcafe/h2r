@@ -15,6 +15,7 @@ pub mod draw;
 pub mod level;
 pub mod picture;
 pub mod read;
+pub mod scene;
 pub mod server;
 pub mod state;
 pub mod wire;

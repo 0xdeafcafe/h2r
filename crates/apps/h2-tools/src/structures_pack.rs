@@ -17,7 +17,7 @@ use content_hash::Hasher;
 use editor_core::MapSource;
 use level_read::structures;
 use structure_import::Picture;
-use structure_pack::pack::{INDEX, PACKAGE, Row, Summary, file_of, picture_of};
+use structure_pack::pack::{FOLDER, INDEX, PACKAGE, Row, Summary, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Packed, Placements, Proposal, Recipes, placed, take};
 
@@ -79,7 +79,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         .data
         .clone()
         .unwrap_or_else(content::store::default_data_root);
-    let dir = data.join(workspace::PACKAGES_DIR).join(PACKAGE);
+    let dir = data.join(FOLDER);
     hud_kit::preview::guard(&dir)?;
     let recipes = with_used(committed_or(o.recipes.as_deref())?, &data);
     let wanted = wanted(&recipes, &o)?;
@@ -353,13 +353,14 @@ fn report(rows: &[Row]) -> String {
         let [x, y, z] = s.size.map(|x| x * METRES);
         let _ = writeln!(
             out,
-            "{} ({}, {}): {x:.0} by {y:.0} by {z:.0} m, {}, {} closed, {} left",
+            "{} ({}, {}): {x:.0} by {y:.0} by {z:.0} m, {}, {} closed, {} left, {}",
             s.recipe.key,
             s.recipe.name,
             s.from,
             counted(s.triangles, "triangle"),
             counted(s.holes_closed, "hole"),
-            s.holes_left
+            s.holes_left,
+            counted(s.joints, "joint")
         );
         for line in wrong(s) {
             let _ = writeln!(out, "  {line}");
@@ -426,6 +427,7 @@ mod tests {
                 objects: 0,
                 holes_closed: 1,
                 holes_left: 2,
+                joints: 1,
                 rims: 0,
                 solid_faces: 0,
                 ladders: 0,
@@ -539,7 +541,7 @@ mod tests {
     fn the_report_says_what_is_wrong() {
         let said = report(&[row("one")]);
         for part in [
-            "one (One, Lockout): 6 by 9 by 12 m, 1 triangle, 1 hole closed, 2 left",
+            "one (One, Lockout): 6 by 9 by 12 m, 1 triangle, 1 hole closed, 2 left, 1 joint",
             "1 material with no picture: glass",
             "collision: none",
             "collision: 1 object not solid",

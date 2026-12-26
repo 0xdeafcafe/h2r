@@ -196,9 +196,9 @@ The same picks are in the menus:
 
 ## Dynamic lighting and day-night cycles
 
-You can play at whatever resolution, aspect ratio and field of view you like. For [lighting](docs/engine/native-render/post/graphics-options.md), **Retail** uses the lightmaps the game shipped with. **Dynamic** lights the level as you play, right down to the light bouncing off the walls.
+You can play at whatever resolution, aspect ratio and field of view you like. For [lighting](docs/engine/native-render/post/graphics-options.md), **Retail** uses the lightmaps the game shipped with. **Evolve** lights the level as you play, right down to the light bouncing off the walls.
 
-Set **Video → Graphics → Lighting** to **Dynamic** and try a game of Siege on Zanzibar with **Game Setup → Quick Options → Day-night cycle** set to **On**. The shadows move with the sun. The sky, fog and clouds change colour as it sets and eventually the moon takes over. By default you get a whole day in 24 minutes of game time.
+Set **Video → Graphics → Lighting** to **Evolve** and try a game of Siege on Zanzibar with **Game Setup → Quick Options → Day-night cycle** set to **On**. The shadows move with the sun. The sky, fog and clouds change colour as it sets and eventually the moon takes over. By default you get a whole day in 24 minutes of game time.
 
 If you want it to be half five in the afternoon every time you load the map, open [**Environment**](docs/apps/studio/time-of-day.md) in Studio, pick **Static**, set the time to **17:30** and hit **Save environment**. That's saved locally for that map. **Cycle** lets you pick the start time and how long a day takes.
 

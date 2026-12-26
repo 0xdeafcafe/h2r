@@ -221,7 +221,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 12] = [
     ),
     (
         "graphics.lighting",
-        "Retail is the game's own. Dynamic lights it all live.",
+        "Retail is the game's own. Evolve lights it all live.",
     ),
     (
         "graphics.reflections",
