@@ -7,11 +7,12 @@
 //! `app::mesh_tool`'s; this reads the mouse and the keys and draws.
 
 use dear_imgui_rs::{Key, Ui};
-use geometry_edit::Target;
+use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{EdgeId, SelectMode};
 use scenario_edit::geometry::Camera;
 
 use super::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView};
+use crate::app::bsp_whole::SelectTool;
 use crate::app::mesh_tool::{self, Dispatch, Grab, KEYMAP, ToolKey};
 use crate::app::modeling::{self, ModelAction};
 use crate::app::{Action, App};
@@ -20,10 +21,19 @@ use crate::app::{Action, App};
 /// click.
 const CLICK_SLACK: f32 = 0.008;
 
+/// Lasso points closer than this, in the picture's 0..1, are one.
+const LASSO_STEP: f32 = 0.004;
+
+/// Whether a drag on `target` draws a lasso rather than a box.
+fn draws_lasso(app: &App, target: Target) -> bool {
+    target.kind == TargetKind::Cluster && app.surgery.drag == SelectTool::Lasso
+}
+
 const WIRE: [f32; 4] = [0.05, 0.05, 0.05, 0.55];
 const DOT: [f32; 4] = [0.05, 0.05, 0.05, 0.9];
 const NORMAL: [f32; 4] = [0.2, 0.85, 0.95, 0.9];
 const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
+const LASSO_CLOSE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
 const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
 use super::bsp_area::{CHIP_FILL as LABEL_FILL, CHIP_TEXT as LABEL_TEXT};
 
@@ -121,6 +131,9 @@ pub struct MeshInput {
     /// Where the left button went down, and on which picture: a release
     /// there is a click or the end of a box.
     down: Option<(GizmoSurface, [f32; 2])>,
+    /// The lasso being drawn from there (the Geometry tool's Lasso), in
+    /// the picture's 0..1.
+    lasso: Vec<[f32; 2]>,
     /// The edge under the cursor, and the picture it is on: a loop cut
     /// goes through it.
     hover: Option<(GizmoSurface, EdgeId)>,
@@ -259,9 +272,10 @@ impl ViewportView {
     }
 
     /// The pointer on one picture while `target` is in edit mode: a
-    /// click selects the element under it, a drag the elements in its
-    /// box, a double-click the loop through the edge under it; Ctrl/Cmd
-    /// adds to the selection (a click toggles).
+    /// click selects the element under it, a drag the elements in its box
+    /// (or its lasso, [`draws_lasso`]), a double-click the loop through
+    /// the edge under it; Ctrl/Cmd adds to the selection (a click
+    /// toggles).
     pub(crate) fn mesh_input(
         &mut self,
         app: &App,
@@ -281,10 +295,12 @@ impl ViewportView {
         }
         if press.cancel {
             self.mesh.down = None;
+            self.mesh.lasso.clear();
             return;
         }
         if press.double {
             self.mesh.down = None;
+            self.mesh.lasso.clear();
             if let Some((_, edge)) = self.mesh.hover.filter(|(s, _)| *s == surface) {
                 let ops = mesh_tool::loop_ops(mesh, edge, false, press.extend);
                 if !ops.is_empty() {
@@ -295,6 +311,13 @@ impl ViewportView {
         }
         if press.pressed {
             self.mesh.down = Some((surface, pointer.uv));
+            self.mesh.lasso.clear();
+        }
+        if self.mesh.down.is_some_and(|(s, _)| s == surface) && draws_lasso(app, target) {
+            let far = |last: &[f32; 2]| (0..2).any(|k| (pointer.uv[k] - last[k]).abs() > LASSO_STEP);
+            if self.mesh.lasso.last().is_none_or(far) {
+                self.mesh.lasso.push(pointer.uv);
+            }
         }
         if press.released
             && let Some((from_surface, from)) = self.mesh.down
@@ -302,7 +325,17 @@ impl ViewportView {
         {
             self.mesh.down = None;
             let to = pointer.uv;
-            let dragged = (to[0] - from[0]).abs() > CLICK_SLACK || (to[1] - from[1]).abs() > CLICK_SLACK;
+            let off = |p: &[f32; 2]| (p[0] - from[0]).abs() > CLICK_SLACK || (p[1] - from[1]).abs() > CLICK_SLACK;
+            // A lasso can end where it began: it was drawn if it left there.
+            let lasso = std::mem::take(&mut self.mesh.lasso);
+            let dragged = off(&to) || lasso.iter().any(off);
+            if dragged && !lasso.is_empty() {
+                if lasso.len() >= 3 {
+                    let ops = mesh_tool::shape_ops(mesh, &pointer.camera, pointer.aspect, &lasso, press.extend);
+                    actions.extend(modeling::step(target, ops));
+                }
+                return;
+            }
             // In the BSP tab a click may land on another cluster, which
             // it opens (app::bsp_edit, `BspAction::Pick`).
             if !dragged && surface == GizmoSurface::Viewport && super::bsp_area::bsp_tab(app) {
@@ -406,7 +439,16 @@ impl ViewportView {
                 list.add_line(a, b, NORMAL).thickness(1.0).build();
             }
         }
-        if let Some((down_on, from)) = self.mesh.down
+        if self.mesh.down.is_some_and(|(s, _)| s == surface) && !self.mesh.lasso.is_empty() {
+            let at = |uv: [f32; 2]| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]];
+            for w in self.mesh.lasso.windows(2) {
+                list.add_line(at(w[0]), at(w[1]), BOX).thickness(1.0).build();
+            }
+            // The side the release closes it with.
+            if let [first, .., last] = self.mesh.lasso[..] {
+                list.add_line(at(last), at(first), LASSO_CLOSE).thickness(1.0).build();
+            }
+        } else if let Some((down_on, from)) = self.mesh.down
             && down_on == surface
         {
             let a = [origin[0] + from[0] * size[0], origin[1] + from[1] * size[1]];

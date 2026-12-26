@@ -54,6 +54,9 @@ pub mod new_asset;
 pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
+pub mod map_undo;
+pub mod side_reads;
+pub mod saves;
 pub mod field_clip;
 pub mod field_range;
 pub mod interact;
@@ -996,6 +999,11 @@ pub struct App {
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
     pub loads: loading::Loads,
+    /// The reads beside it: another map's tags, a bitmap, a mesh
+    /// ([`side_reads`]).
+    pub reads: side_reads::SideReads,
+    /// The open map's write in flight ([`saves`]).
+    pub saves: saves::Saves,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, Unsaved)>,
@@ -1334,7 +1342,7 @@ impl App {
         let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
             std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))
         }));
-        Self {
+        let mut app = Self {
             campaign_evolved_scan: None,
             campaign_evolved_scan_request: None,
             codex,
@@ -1378,6 +1386,8 @@ impl App {
             agent_edits: Default::default(),
             session: Session::new(),
             loads: Default::default(),
+            reads: Default::default(),
+            saves: Default::default(),
             pending: None,
             data_root: None,
             bot_nav: Default::default(),
@@ -1510,7 +1520,9 @@ impl App {
             patch_state: Default::default(),
             package_sets: Default::default(),
             edit_target_seen: Default::default(),
-        }
+        };
+        app.session.share_steps(app.tags.step_clock());
+        app
     }
 
     /// Packages are saved to and listed from `<root>/maps`, and variants
@@ -1815,6 +1827,10 @@ impl App {
             self.error(why);
             return;
         }
+        // It asks, or goes on, once the save in flight is in.
+        if self.waits_for_save(&action) {
+            return self.hold_for_save(action);
+        }
         // Every edit an exit or a map change drops, in one list.
         if let Some(list) = self.pending_list_for(&action) {
             self.pending = Some((action, Unsaved::List(list)));
@@ -1861,7 +1877,11 @@ impl App {
                 ToolKind::UiScreens | ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
             },
         }
-        if self.tool_dirty(tool) {
+        if self.saves.busy() {
+            // Written on its worker: the action goes on once it is, or
+            // asks again when the save failed.
+            self.hold_for_save(action);
+        } else if self.tool_dirty(tool) {
             // The save failed (the log says why): ask again.
             self.pending = Some((action, Unsaved::Tool(tool)));
         } else {
@@ -1995,15 +2015,7 @@ impl App {
             }
             Action::SaveMapAs(path) => {
                 self.push_bitmap_changes();
-                if let Some(why) = self.save_refusal(&path) {
-                    self.error(why);
-                    return;
-                }
-                let r = self.session.save_as(&path);
-                if self.session_result(r).is_some() {
-                    self.paths_saved(&path_tool::paths_file_beside(&path));
-                    self.saved_path = Some(path);
-                }
+                self.save_map_as(path);
             }
             Action::ExportMap(path) => self.export_map(&path),
             Action::SaveHopper if self.edits.uses_target() => {
@@ -2569,18 +2581,7 @@ impl App {
             });
         }
         let done = match tool {
-            ToolKind::Scenario => {
-                let done = if undo {
-                    self.session.undo()
-                } else {
-                    self.session.redo()
-                };
-                if done {
-                    let msg = self.session.status().to_owned();
-                    self.info(msg);
-                }
-                done
-            }
+            ToolKind::Scenario => self.map_step(undo),
             // The receipt names the change and the playlist ("Undid
             // Description change in Rumble Pit"), read from the step
             // itself, and that playlist comes forward.
@@ -2611,16 +2612,11 @@ impl App {
             ToolKind::Textures => self.textures_undo(undo),
             ToolKind::Package => false,
             ToolKind::Hud => self.hud_undo_redo(undo),
+            // A browsed map's steps are its own draft's.
+            ToolKind::Tags if self.tag_browse.is_none() => self.map_step(undo),
             ToolKind::Tags => {
-                self.sync_tags();
-                // The document the Tags tool shows: a browsed map's steps
-                // are its own draft's.
-                let of = self.shown_of();
-                let doc = self.tags_of_mut(of);
+                let doc = self.shown_tags_mut();
                 let r = if undo { doc.undo() } else { doc.redo() };
-                if of == edit_target::TagsOf::Open {
-                    self.push_tag_patches();
-                }
                 if let Some(label) = &r {
                     let msg = format!("{} {label}", if undo { "undid" } else { "redid" });
                     self.info(msg);
@@ -2669,6 +2665,8 @@ impl App {
     pub fn sync_tags(&mut self) {
         let _scope = mem_watch::scope("assets.tag_load");
         self.tags.allow_growth = self.session.allow_growth();
+        // Placements and tags number their steps together (`app::map_undo`).
+        self.session.share_steps(self.tags.step_clock());
         let rev = Some(self.session.world_rev());
         if self.tags.for_rev == rev && self.tags.is_open() == self.session.is_open() {
             return;
@@ -3121,45 +3119,12 @@ impl App {
                 if let Some(why) = Self::map_output_refusal(&dir.join("manifest.toml")) {
                     return self.error(why);
                 }
-                let r = self.session.rewrite_package();
-                if self.session_result(r).is_some() {
-                    self.package_saved();
-                    self.game_maps_stale = true;
-                }
+                self.save_map_package_open();
             }
             SaveTarget::EditTarget(id) => self.save_to_edit_target(&id),
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
-        self.light_bake_saved();
-    }
-
-    /// **Export map...**: the whole map to `path`, a copy; Save keeps its
-    /// destination. A map whose Save goes to an edit target has no other
-    /// home for its placements, so there the copy counts as saved; a map
-    /// with a file or map package of its own stays unsaved until Save
-    /// writes there.
-    fn export_map(&mut self, path: &Path) {
-        self.push_bitmap_changes();
-        if let Some(why) = self.save_refusal(path) {
-            return self.error(why);
-        }
-        let n = match self.session.export_to(path) {
-            Ok(n) => n,
-            Err(e) => return self.error(e.to_string()),
-        };
-        self.paths_saved(&path_tool::paths_file_beside(path));
-        let home = match self.save_target() {
-            SaveTarget::File(file) => Some(file.display().to_string()),
-            SaveTarget::Package(dir) => Some(dir.display().to_string()),
-            SaveTarget::EditTarget(_) | SaveTarget::Nothing => None,
-        };
-        match home {
-            Some(home) => self.info(format!("exported {} ({n} bytes); Save still writes {home}", path.display())),
-            None => {
-                self.session.mark_saved();
-                self.info(format!("exported {} ({n} bytes)", path.display()));
-            }
-        }
+        self.bake_after_save();
     }
 
     /// File > Save for a map with no home of its own: the tags' draft is

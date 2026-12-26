@@ -193,6 +193,21 @@ fn streamed_placement(app: &App, object: &Object) -> Option<(BlockKind, usize)> 
     })
 }
 
+/// The object the game made from placement `entry`, while the paired game
+/// is on this map.
+pub(crate) fn object_of(app: &App, entry: (BlockKind, usize)) -> Option<u32> {
+    if !matching(app) {
+        return None;
+    }
+    let kind = scenario_edit::layout::block(entry.0).object_type?;
+    let objects = &app.pairing.shown.as_ref()?.objects;
+    objects
+        .iter()
+        .filter(|o| i16::from(o.kind) == kind)
+        .find(|o| streamed_placement(app, o) == Some(entry))
+        .map(|o| o.id)
+}
+
 /// Nearest intersection in front of the level. Resolve the placement only for the winner.
 fn aim_pick(
     resolve: impl Fn(&Object) -> Option<(BlockKind, usize)>,

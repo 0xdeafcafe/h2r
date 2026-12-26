@@ -141,7 +141,7 @@ impl App {
         let path = tag.split_once(':').map_or(tag.as_str(), |(_, p)| p).to_owned();
         if let Ok(id) = self.resolve_bitmap(&path)
             && self
-                .perform(Action::Bitmap(BitmapAction::Select { tag: id, image: 0 }), false)
+                .inline(|app| app.perform(Action::Bitmap(BitmapAction::Select { tag: id, image: 0 }), false))
                 .is_ok()
         {
             let layer = LayerId::new(0, 0, 0);

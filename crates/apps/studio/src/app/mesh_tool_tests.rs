@@ -380,6 +380,19 @@ fn a_box_selects_by_where_the_verts_are_drawn() {
 }
 
 #[test]
+fn a_lasso_selects_by_where_the_verts_are_drawn() {
+    let m = grid();
+    let flat = |p: [f32; 3]| Some([p[0] / 3.0, p[1] / 3.0]);
+    // An L round the lower row and the left column: the notch is outside.
+    let l = [[-0.1, -0.1], [1.1, -0.1], [1.1, 0.4], [0.4, 0.4], [0.4, 1.1], [-0.1, 1.1]];
+    assert_eq!(shape_ids(&m, SelectMode::Face, flat, &l), vec![0, 1, 2, 3, 6]);
+    assert_eq!(shape_ids(&m, SelectMode::Vert, flat, &l).len(), 12);
+    // Two points are a box, one is nothing.
+    assert_eq!(shape_ids(&m, SelectMode::Vert, flat, &[[0.7, 0.75], [0.3, 0.25]]), vec![5, 6, 9, 10]);
+    assert!(shape_ids(&m, SelectMode::Vert, flat, &l[..1]).is_empty());
+}
+
+#[test]
 fn a_loop_select_on_a_quad_grid_follows_the_mode() {
     let mut m = grid();
     let e = edge(&m, 5, 6);

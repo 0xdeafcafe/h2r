@@ -78,6 +78,7 @@ pub mod sun;
 pub mod inspect;
 pub mod light_tools;
 mod world_pick;
+pub(crate) mod live_object;
 pub mod stage;
 pub mod stage_act;
 mod subject;

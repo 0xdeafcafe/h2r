@@ -12,6 +12,7 @@ use map::{Map, TagId};
 use super::App;
 use super::anim::AnimError;
 use super::pose::{Character, CharacterRow, characters_in, grouped};
+use super::side_reads::Then;
 
 /// One map's characters, or why its tags did not read.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,13 +114,24 @@ impl App {
         &self.pose.catalog
     }
 
+    /// Put a picked character on the page ([`Self::pose_pick`]), once its
+    /// map's tags are read. The head and the Character card name it, so
+    /// the stat line keeps only a failure.
+    pub(crate) fn pose_show(&mut self, map: &str, object: TagId) {
+        let shown = self.shown_map_name().is_some_and(|n| n.eq_ignore_ascii_case(map));
+        if !shown && self.browse_waits(map, Some(Then::Pose { map: map.to_owned(), object })) {
+            return;
+        }
+        self.pose.said = self.pose_pick(map, object).err().map(|e| Err(e.to_string()));
+    }
+
     /// Put character `object` of map `map` on the page: the map is shown
     /// in the Tags tool read only first when it is not the one shown (the
     /// level open stays the level), then [`App::pose_open`].
     pub fn pose_pick(&mut self, map: &str, object: TagId) -> Result<&Character, AnimError> {
         let shown = |app: &App| app.shown_map_name().is_some_and(|n| n.eq_ignore_ascii_case(map));
         if !shown(self) {
-            self.browse_tags(Some(map));
+            self.inline(|app| app.browse_tags(Some(map)));
             if !shown(self) {
                 return Err(AnimError::Refused(format!("{map} did not open in the Tags tool")));
             }

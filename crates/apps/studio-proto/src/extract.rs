@@ -16,7 +16,7 @@ pub static HELP: Help = Help {
     commands: &[],
     options: &[
         ("--tag <TAG>", "a tag, as group:path; give it again for more"),
-        ("--kind <KIND>", "every tag of a kind: sound, model, bitmap, strings or scenario; give it again for more"),
+        ("--kind <KIND>", "every tag of a kind: sound, model, bitmap, structure, strings or scenario; give it again for more"),
         ("--search <WORDS>", "the tags whose path has these words"),
         ("--out <DIR>", "the folder to write in (default <data>/extract/<map>)"),
         ("--option <KEY[=VALUE]>", "how to write them: flac, obj, dds, up=z, variants=a,b; the docs page lists them"),

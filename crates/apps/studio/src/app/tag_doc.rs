@@ -1184,6 +1184,8 @@ impl TagDoc {
             && !self.sealed
             && w.merge.is_some()
             && last.merge == w.merge
+            // A step another of the map's stacks took since ends the run.
+            && last.serial == self.steps.load(Ordering::Relaxed)
             && last.tag == Some(w.tag)
             && last
                 .writes
@@ -1764,6 +1766,30 @@ impl TagDoc {
         Some(self.undo_at(last))
     }
 
+    /// The number of the newest step not undone, of any tag.
+    pub fn newest_step(&self) -> Option<u64> {
+        self.undo.iter().map(|s| s.serial).max()
+    }
+
+    /// The number of the oldest undone step newer than `floor`, of any tag.
+    pub fn oldest_undone(&self, floor: u64) -> Option<u64> {
+        self.redo.iter().map(|s| s.serial).filter(|serial| *serial > floor).min()
+    }
+
+    /// Undo step number `serial` ([`Self::newest_step`]); its label.
+    /// Refused as [`Self::undo_tag`] is.
+    pub fn undo_step(&mut self, serial: u64) -> Result<String, String> {
+        let i = self.undo.iter().rposition(|s| s.serial == serial).ok_or("that step is gone")?;
+        self.undo_clear(i)
+    }
+
+    /// Redo step number `serial` ([`Self::oldest_undone`]); its label.
+    /// Refused as [`Self::redo_tag`] is.
+    pub fn redo_step(&mut self, serial: u64) -> Result<String, String> {
+        let i = self.redo.iter().rposition(|s| s.serial == serial).ok_or("that step is gone")?;
+        self.redo_clear(i)
+    }
+
     /// Undo step `i` of the undo stack: the last, or one whose later
     /// steps write none of its bytes ([`Self::undo_tag`]).
     fn undo_at(&mut self, i: usize) -> String {
@@ -1821,13 +1847,18 @@ impl TagDoc {
         let Some(i) = self.undo.iter().rposition(|s| s.tag == Some(tag)) else {
             return Ok(None);
         };
+        self.undo_clear(i).map(Some)
+    }
+
+    /// [`Self::undo_at`], unless a later step writes the same bytes.
+    fn undo_clear(&mut self, i: usize) -> Result<String, String> {
         if let Some(later) = self.undo[i + 1..].iter().find(|l| conflicts(l, &self.undo[i])) {
             return Err(format!(
                 "a later edit ({}) writes the same bytes: undo it first",
                 later.label
             ));
         }
-        Ok(Some(self.undo_at(i)))
+        Ok(self.undo_at(i))
     }
 
     /// Redo `tag`'s last undone step. Refused while a step undone after it
@@ -1836,13 +1867,19 @@ impl TagDoc {
         let Some(i) = self.redo.iter().rposition(|s| s.tag == Some(tag)) else {
             return Ok(None);
         };
+        self.redo_clear(i).map(Some)
+    }
+
+    /// [`Self::redo_at`], unless a step undone after it writes the same
+    /// bytes.
+    fn redo_clear(&mut self, i: usize) -> Result<String, String> {
         if let Some(earlier) = self.redo[i + 1..].iter().find(|e| conflicts(e, &self.redo[i])) {
             return Err(format!(
                 "an earlier edit ({}) writes the same bytes and is undone: redo it first",
                 earlier.label
             ));
         }
-        Ok(Some(self.redo_at(i)))
+        Ok(self.redo_at(i))
     }
 
     /// Push a new step of `tag`'s and drop the redo steps it makes wrong.

@@ -440,7 +440,8 @@ impl App {
     /// Show a tag in the field panel: the open level's own copy when it
     /// holds one, else the first map's that does, read only. `false` while
     /// what would find it is not in yet (a level's open in flight, the
-    /// Index still building): nothing is shown or logged, and the caller
+    /// Index still building, that map's tags being read): nothing is shown
+    /// or logged, and the caller
     /// asks again. A tag no map holds once both are in is an error.
     pub(crate) fn show_tag(&mut self, key: &TagKey) -> bool {
         let text = format!("{}:{}", fourcc_text(key.group), key.path);
@@ -476,6 +477,9 @@ impl App {
             self.error(format!("{text}: no map holds it"));
             return true;
         };
+        if self.browse_waits(&map, None) {
+            return false;
+        }
         match self.open_browse(&map) {
             Ok(mut b) => {
                 b.doc.selected = tag_api::find_tag(&b.doc, &text);

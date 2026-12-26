@@ -4,7 +4,7 @@
 //! and the last run's files on the right.
 //!
 //! ```text
-//! ▣ Extract 3  ascension · 3 picked   [All|Sounds|Models|Bitmaps|Strings|Scenarios]  [Search]  [Pick shown] [Clear] [Extract]
+//! ▣ Extract 3  ascension · 3 picked   [All|Sounds|Models|Bitmaps|Structures|Strings|Scenarios]  [Search]  [Pick shown] [Clear] [Extract]
 //! ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 //! [■■■□□□] Extracting objects\weapons\rifle\rifle · 1 of 3
 //!  v Sounds (12)                │ Output ───────────────────────────────────
@@ -16,7 +16,8 @@
 //!                               │  ✓ snd!:blaster   2 files          [Reveal]
 //! ```
 //!
-//! The run writes one tag a frame (`App::extract_tick`); the footer's
+//! The run writes one tag a frame, and a structure on a thread
+//! (`App::extract_tick`); the footer's
 //! activity element shows it, and a click on it opens this page.
 use dear_imgui_rs::{Ui, WindowFlags};
 
@@ -212,7 +213,11 @@ fn options(ui: &Ui, app: &mut App) {
 
     theme::section_gap(ui);
     drawer::section(ui, "Models", None);
-    controls::note(ui, "glTF 2.0 (.glb) always; OBJ beside it when on.", Some(theme::FAINT));
+    controls::note(
+        ui,
+        "glTF 2.0 (.glb) always; OBJ beside it when on. OBJ, Materials, Collision, Up and Units are for structures too.",
+        Some(theme::FAINT),
+    );
     theme::checkbox(ui, "OBJ##extract-obj", &mut o.obj);
     ui.same_line();
     theme::checkbox(ui, "Materials and PNG textures##extract-materials", &mut o.materials);

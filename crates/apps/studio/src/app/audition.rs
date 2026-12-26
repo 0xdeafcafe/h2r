@@ -354,10 +354,15 @@ pub struct SoundInfo {
     pub playback: Option<tags::sound::Playback>,
     /// Pitch ranges, each its permutations.
     pub ranges: Vec<Vec<PermInfo>>,
+    /// Each pitch range's import name, if the map has its text.
+    pub range_names: Vec<Option<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PermInfo {
+    /// Its import name (the file it was made from), if the map has the
+    /// text.
+    pub name: Option<String>,
     pub encoded_bytes: u32,
     pub chunks: usize,
     /// The permutation's gain, dB, and skip fraction (0 to 1).
@@ -365,8 +370,10 @@ pub struct PermInfo {
     pub skip_fraction: f32,
 }
 
-/// A sound's header and permutations as [`SoundInfo`] lists them.
-fn info_of(header: &SoundHeader, gestalt: &Gestalt, sound: &Sound) -> SoundInfo {
+/// A sound's header and permutations as [`SoundInfo`] lists them; `text` is
+/// a string ID's text in the map the gestalt is from.
+fn info_of(header: &SoundHeader, gestalt: &Gestalt, sound: &Sound, text: impl Fn(u32) -> Option<String>) -> SoundInfo {
+    let name = |raw: &[u8; 8]| gestalt.import_name(raw).and_then(&text).filter(|s| !s.is_empty());
     SoundInfo {
         sample_rate: header.sample_rate.hz(),
         encoding: format!("{:?}", header.encoding),
@@ -375,6 +382,7 @@ fn info_of(header: &SoundHeader, gestalt: &Gestalt, sound: &Sound) -> SoundInfo 
         flags: header.flags,
         class: header.class,
         playback: gestalt.playbacks.get(usize::from(header.playback_index)).copied(),
+        range_names: sound.ranges.iter().map(|r| name(&r.range.raw)).collect(),
         ranges: sound
             .ranges
             .iter()
@@ -382,6 +390,7 @@ fn info_of(header: &SoundHeader, gestalt: &Gestalt, sound: &Sound) -> SoundInfo 
                 r.permutations
                     .iter()
                     .map(|p| PermInfo {
+                        name: name(&p.raw),
                         encoded_bytes: p.encoded_size,
                         chunks: gestalt.chunks_of(p).len(),
                         gain_db: p.gain_db(),
@@ -595,7 +604,8 @@ impl App {
     pub fn sound_info(&mut self, id: TagId) -> Result<SoundInfo, SoundError> {
         self.ensure_sound(id)?;
         let l = self.audition.loaded.as_ref().expect("loaded");
-        Ok(info_of(&l.header, &l.gestalt, &l.sound))
+        let tags = self.shown_tags();
+        Ok(info_of(&l.header, &l.gestalt, &l.sound, |id| tags.string(id).map(str::to_owned)))
     }
 
     /// The codec tables, from the source's executable (read once per

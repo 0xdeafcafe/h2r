@@ -43,8 +43,8 @@ Two ways to have an editor to talk to:
   worker: the call that opens one (`doc.open`, `shell.open`,
   `source.open` of a single map) answers once the level is in, and every
   call after it waits its turn until then, so no call sees a half-open
-  level ([loading.md](../loading.md), "The agent API"). Headless, opens
-  run inline.
+  level ([loading.md](../loading.md), "The agent API"). `tag.browse`
+  waits for its map's tags the same way. Headless, opens run inline.
 - **Headless.** `h2studio --serve [--socket PATH] [--data DIR] [--map
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,
@@ -291,6 +291,7 @@ Each tab has its own undo stack:
 - **Order.** Two tag tabs undo and redo their own in any order, and a new edit drops its own tag's redo and keeps the others'. Undo takes the newest step not undone. Redo takes the oldest undone one, unless a newer step of the document was made after it was undone: that step made it wrong.
 - **Refusal.** An undo is `REFUSED` while a later edit of another tag writes the same bytes, or both added strings; that one is undone first.
 - **Which stack.** Undo and Redo in the window, and every editor's Undo and Redo button, take the front tab's stack while the Tags tool shows its tag, or the canvas bitmap's in the Textures tool; else the tool's.
+- **The map.** `{"doc": "map"}` and `{"doc": "tags"}` name one stack: the placement edits and the tag edits of the open map in the order they were made, by the same rule. While a map is browsed, `"tags"` is the browsed draft's own stack.
 - **Closing.** Closing a tag tab keeps its edits: they are the map's, saved or dropped with it.
 
 | Method | Does |
@@ -717,12 +718,12 @@ level, or the map the Tags tool browses.
 | Method | Params | Result |
 |---|---|---|
 | `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
-| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
 
 - **Picking.** `tags` lists names as the Tags tool writes them
   (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without
   `tags`, `query` (words of the path; a folder is its words) and
-  `kinds` (`sound`, `model`, `bitmap`, `strings`, `scenario`) filter
+  `kinds` (`sound`, `model`, `bitmap`, `structure`, `strings`, `scenario`) filter
   every tag Extract writes. A tag of another group is in `skipped`, with
   why.
 - **`out`.** A folder; the default is `<data>/extract/<map>`. Each tag

@@ -1,6 +1,7 @@
 //! A `snd!` as a WAV per pitch range and permutation
-//! (`<stem>.r<range>.p<permutation>.wav`), FLAC beside each when asked, and
-//! `<stem>.sound.json`: the header and each permutation's file, rate,
+//! (`<stem>.r<range>.p<permutation>.<name>.wav`, without the name when the
+//! map has none), FLAC beside each when asked, and
+//! `<stem>.sound.json`: the header and each permutation's file, name, rate,
 //! channels, length, gain and skip fraction. Decoded by the audition's
 //! decoder (`App::sound_info`, `App::sound_clip`), the one the Wave tab
 //! plays.
@@ -8,20 +9,24 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use super::{Item, Options, Out, wav, with_suffix};
+use super::{Item, Options, Out, file_safe, wav, with_suffix};
 use crate::app::App;
+use crate::app::audition::PermInfo;
 
-/// A permutation's file stem: `<stem>.r<range>.p<permutation>`.
-fn stem(base: &Path, range: usize, permutation: usize) -> PathBuf {
-    with_suffix(base, &format!(".r{range}.p{permutation}"))
+/// A permutation's file stem: `<stem>.r<range>.p<permutation>`, then
+/// `.<name>` when it has one. The numbers come first and keep two of one
+/// name apart.
+fn stem(base: &Path, range: usize, permutation: usize, info: &PermInfo) -> PathBuf {
+    let name = info.name.as_deref().map(|n| format!(".{}", file_safe(&n.replace(['/', '\\'], "_"))));
+    with_suffix(base, &format!(".r{range}.p{permutation}{}", name.unwrap_or_default()))
 }
 
 pub(super) fn plan(app: &mut App, item: &Item, base: &Path, o: &Options) -> Result<(Vec<PathBuf>, Vec<String>), String> {
     let info = app.sound_info(item.tag).map_err(|e| e.to_string())?;
     let mut files = Vec::new();
     for (r, range) in info.ranges.iter().enumerate() {
-        for p in 0..range.len() {
-            let s = stem(base, r, p);
+        for (p, perm) in range.iter().enumerate() {
+            let s = stem(base, r, p, perm);
             files.push(with_suffix(&s, ".wav"));
             if o.flac {
                 files.push(with_suffix(&s, ".flac"));
@@ -41,7 +46,7 @@ pub(super) fn write(app: &mut App, item: &Item, base: &Path, o: &Options) -> Res
     let mut rows = Vec::new();
     for (r, range) in info.ranges.iter().enumerate() {
         for (p, perm) in range.iter().enumerate() {
-            let s = stem(base, r, p);
+            let s = stem(base, r, p, perm);
             match app.sound_clip(item.tag, r, p) {
                 Ok(clip) => {
                     let wav_path = with_suffix(&s, ".wav");
@@ -52,6 +57,7 @@ pub(super) fn write(app: &mut App, item: &Item, base: &Path, o: &Options) -> Res
                     }
                     rows.push(json!({
                         "range": r, "permutation": p,
+                        "range_name": info.range_names[r], "name": perm.name,
                         "wav": file_name(&wav_path), "flac": flac_path.as_deref().map(file_name),
                         "rate": clip.rate, "channels": clip.channels, "frames": clip.frames(),
                         "duration_ms": clip.duration_ms(), "gain_db": perm.gain_db, "skip_fraction": perm.skip_fraction,
@@ -59,7 +65,7 @@ pub(super) fn write(app: &mut App, item: &Item, base: &Path, o: &Options) -> Res
                 }
                 Err(e) => {
                     out.push(Out::Note(format!("range {r} permutation {p}: {e}")));
-                    rows.push(json!({"range": r, "permutation": p, "error": e.to_string()}));
+                    rows.push(json!({"range": r, "permutation": p, "name": perm.name, "error": e.to_string()}));
                 }
             }
         }

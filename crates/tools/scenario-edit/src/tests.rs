@@ -509,6 +509,39 @@ fn panel_state_without_a_window() {
 }
 
 #[test]
+fn a_save_job_writes_on_another_thread_and_counts_only_what_it_took() {
+    let dir = std::env::temp_dir().join(format!("scenario-edit-job-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (src, inline, aside) = (dir.join("source.map"), dir.join("inline.map"), dir.join("aside.map"));
+    std::fs::write(&src, fixture()).unwrap();
+    let at = |x: f32| Command::set(BlockKind::NetgameFlags, 0, "position", Value::Vec3([x, 3.0, 3.0]));
+    let mut ed = crate::Session::new();
+    ed.open(MapSource::file(&src)).unwrap();
+    ed.apply(at(4.0)).unwrap();
+    let job = ed.file_save(&aside).unwrap();
+    ed.apply(at(5.0)).unwrap();
+    let (job, saved) = std::thread::spawn(move || {
+        let saved = job.write().unwrap();
+        (job, saved)
+    })
+    .join()
+    .unwrap();
+    assert!(ed.landed(&job, &saved));
+    assert!(ed.is_dirty(), "the edit made since");
+    assert!(ed.undo());
+    assert!(!ed.is_dirty());
+    ed.save_as(&inline).unwrap();
+    assert_eq!(std::fs::read(&aside).unwrap(), std::fs::read(&inline).unwrap());
+    // Another map open by the time it lands counts nothing.
+    ed.apply(at(6.0)).unwrap();
+    let job = ed.file_save(&aside).unwrap();
+    let saved = job.write().unwrap();
+    ed.open(MapSource::file(&src)).unwrap();
+    assert!(!ed.landed(&job, &saved));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn rotation_matches_the_placement_convention() {
     let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
     let [f, l, u] = geometry::rotation([0.0; 3]);
@@ -3403,4 +3436,29 @@ fn the_string_fixture_reads_its_one_english_string_and_keeps_the_scenario() {
     let (with, plain) = (read(bytes), read(fixture()));
     assert_eq!(with.block(BlockKind::Weapons).len(), plain.block(BlockKind::Weapons).len());
     assert_eq!(with.get(BlockKind::Weapons, 1, "position").unwrap(), plain.get(BlockKind::Weapons, 1, "position").unwrap());
+}
+
+/// Two histories on one counter have one order, and a step keeps its
+/// number when it is undone and redone.
+#[test]
+fn steps_are_numbered_on_a_shared_counter_and_keep_their_number() {
+    let mut s = read(fixture());
+    let (mut a, mut b) = (History::default(), History::default());
+    let steps = std::sync::Arc::default();
+    a.share_steps(&steps);
+    b.share_steps(&steps);
+    let set = |x: f32| {
+        Command::set(BlockKind::Weapons, 0, "position", Value::Vec3([x, 1.0, 2.0])).merging(7)
+    };
+    a.apply(&mut s, set(1.0)).unwrap();
+    a.apply(&mut s, set(2.0)).unwrap();
+    assert_eq!((a.step_serial(), b.step_serial()), (Some(1), None));
+    b.apply(&mut s, Command::set(BlockKind::Weapons, 1, "scale", Value::Float(2.0))).unwrap();
+    // The other history's step ends the drag: the next set is a new step.
+    a.apply(&mut s, set(3.0)).unwrap();
+    assert_eq!((a.step_serial(), b.step_serial()), (Some(3), Some(2)));
+    a.undo(&mut s).unwrap();
+    assert_eq!((a.step_serial(), a.redo_serial()), (Some(1), Some(3)));
+    a.redo(&mut s).unwrap();
+    assert_eq!((a.step_serial(), a.redo_serial()), (Some(3), None));
 }

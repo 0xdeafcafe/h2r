@@ -1,7 +1,7 @@
 # Loading levels off the UI thread
 
-Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) and their tag documents read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
-Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
+Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) and their tag documents, another map's tags, bitmaps and meshes read on a worker, and the open map's saves write on one; a source's directory and executable, the preview of a hovered tag and check runs still read on the UI thread.
+Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/side_reads.rs` (`App::read_waits`, `App::poll_reads`), `crates/apps/studio/src/app/saves.rs` (`App::poll_saves`), `crates/tools/scenario-edit/src/save_job.rs` (`SaveJob`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/app/side_reads_tests.rs`, `crates/apps/studio/src/app/saves_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
 Switch: none (`Loads::background`, set by the window).
 
 Opening a level reads its scenario, structure, collision, pathfinding,
@@ -232,16 +232,72 @@ starting the open and runs again once that level lands
 (`Loads::then_after`, run by `App::poll_loads`). A superseded or failed
 open drops it.
 
+### Beside a level
+
+Some reads need no level to change: they go to a worker of their own while
+the level, and everything on show, stays as it is (`app::side_reads`).
+
+| What | Action | Read on the worker |
+|---|---|---|
+| Another map's tags | `BrowseTags`, `BrowseSharedTag`, a tag of another map in Disc, a shared cache in the Maps list, a level that did not open, a character of another map in Pose | the tag document, its shared-cache lookups |
+| A bitmap | `BitmapAction::Select` | every image decoded |
+| A bitmap's preview | `TagPreview` | its first image |
+| A mesh | `ModelAction::Open`, `BspAction::Open`, a pick on another cluster | the section, its mesh |
+| A whole BSP | `WholeAction::Open` | every area's section and mesh |
+
+1. The action asks (`App::read_waits`). While the read runs it returns
+   and changes nothing.
+2. The read lands between frames (`App::poll_reads`) and the action runs
+   again (`side_reads::Then`), taking what was read.
+3. The newest ask of a kind is the one acted on: of two bitmaps clicked
+   one after the other the second is shown, and the first read is
+   dropped. Going back to the open map's tags, closing the mesh or
+   opening another level drops it too.
+4. A read that lands on another level or source than it was made for is
+   dropped. One that fails says why once, as the inline read does.
+
+After 750 ms the footer names it (`Reading shared's tags`). A read is
+not cancelled: it is short, and its result is dropped when nobody waits.
+
+What the packages give a browsed map (its Saved layer) is applied when
+the read lands, so it is always the packages as they are then.
+
+### Saves
+
+Save to a map's own file or its map package, **Save as** and **Export
+map** write on a worker (`app::saves`). A save to an edit target writes
+lines, not a map, and runs at once.
+
+- The worker writes the map as it was when asked (`Session::file_save`,
+  `Session::package_save`: a `SaveJob`). An edit made meanwhile is a step
+  of its own and stays unsaved.
+- The map counts as saved once it is written (`Session::landed`), so its
+  dot goes then. A failed write leaves the edits unsaved and says why.
+- One write at a time. A save asked for during one follows it with the
+  newest edits.
+- An action that would drop unsaved edits, and quitting, waits for the
+  write (`Saving lockout first`), then goes on, or asks about what is
+  still unsaved.
+- After 750 ms the footer shows `Saving lockout`.
+
+A caller that needs the file at once writes inline (`App::inline`): the
+unsaved-edits list when it saves several documents, with a receipt for
+each, and an agent's call. It waits for a write in flight first.
+
 ## Interfaces
 
 | Who | Does |
 |---|---|
-| `main.rs` | sets `app.loads.background` for the window; adds `"loading"` to the redraw's busy reasons; polls between frames |
+| `main.rs` | sets `app.loads.background` for the window; adds `"loading"`, `"reading"` and `"saving"` to the redraw's busy reasons; polls between frames |
 | `ui.rs` | `Studio::frame` polls and `Studio::moving` keeps frames coming |
 | `ui/frame/footer.rs` | `draw_slot` draws the read as the activity element (`Opening <level> · <stage>`, its bar filled by the stages read) with **Cancel** ([activity.md](activity.md)) |
 | `ui/play/loading.rs` | `draw` paints the World's waiting line |
 | `App::loading()` | the open in flight as a `Progress` (label, stage, step of total, elapsed) |
-| `App::wait_loads()` | blocks until the open in flight lands (tests) |
+| `App::wait_loads()` | blocks until the open in flight, the reads and the save beside it land (tests) |
+| `App::read_waits`, `App::poll_reads` | a read beside the level, and its landing (`App::poll_loads` runs it) |
+| `App::inline` | runs a caller with its reads and saves inline |
+| `Session::file_save`, `package_save`, `landed` | a save taken to another thread, and counted once written |
+| `GeometrySession::read_target`, `read_structure`, `open_read` | a mesh read with no session, and opened from that read |
 | `scenario_edit::session::read_map` | the level read, no session; `ReadMap` |
 | `scenario_edit::session::read_map_offering` | the same, offering the source and `PreviewSnapshot` after the scenario reads |
 | `Loads::take_play_copy` | the landed open's play copy, for `Play::begin_rest_copy` |
@@ -261,6 +317,10 @@ call cannot wait on the worker without stopping the window. Instead:
 - While a level loads, every call waits its turn in order (`Api::held`),
   `session.status` and `log` included. A client sees a slow answer, never
   a half-open level.
+- `tag.browse` of a map not read yet is held the same way while its tags
+  read (`App::reads_for_call`). Every other call reads and saves inline:
+  its answer needs what it read or wrote, and one that does several
+  things is never run twice.
 
 `--serve`, the tests and scripted shots leave `Loads::background` off:
 opens there run inline and a call answers with the level in.
@@ -279,10 +339,13 @@ inline.
 
 - Still on the UI thread: `MapSource::open` (a disc's directory) and the
   executable's scene palette (`App::open_source`, held a frame behind its
-  notice), browsing a map's tags (`App::browse_tags`), bitmap decodes
-  (`Textures::load_bitmap`), the model editor's open, saves
-  (`Session::save_as`, `rewrite_package`), and check runs. Each still
-  uses the one-frame notice (`Studio::finish_actions`) where it has one.
+  notice), check runs, the preview of a hovered tag
+  (`App::tag_preview_source`), the materials of a mesh (`ui::uv::picture`,
+  each kept once read) and the lines the voice tools read
+  (`voices::AppLines`). Each uses the one-frame notice
+  (`Studio::finish_actions`) where it has one.
+- A command on a bitmap that is not open (an import, a fill from the
+  Command Palette) reads it inline first.
 - `Session::open_package` (opening a package over the open map from the
   Package panel's list) reads inline.
 - The cached scenes are copied into the worker as shared `Arc`s; a scene

@@ -95,6 +95,26 @@ fn rejects_out_of_bounds_blocks() {
 }
 
 #[test]
+fn a_range_and_a_permutation_name_an_import_name() {
+    let mut b = gestalt_bytes(72);
+    // No names: nothing to name.
+    let g = Gestalt::decode(&b, BASE).unwrap();
+    assert_eq!(g.import_name(&g.permutations[1].raw), None);
+    let at = BASE + b.len() as u32;
+    b[BLOCK_IMPORT_NAMES * 8..BLOCK_IMPORT_NAMES * 8 + 4].copy_from_slice(&2u32.to_le_bytes());
+    b[BLOCK_IMPORT_NAMES * 8 + 4..BLOCK_IMPORT_NAMES * 8 + 8].copy_from_slice(&at.to_le_bytes());
+    for id in [0x0700_0004u32, 0x0500_0009] {
+        b.extend(id.to_le_bytes());
+    }
+    let mut g = Gestalt::decode(&b, BASE).unwrap();
+    g.permutations[1].raw[0] = 1;
+    assert_eq!(g.import_name(&g.pitch_ranges[0].raw), Some(0x0700_0004));
+    assert_eq!(g.import_name(&g.permutations[1].raw), Some(0x0500_0009));
+    g.permutations[1].raw[0] = 2;
+    assert_eq!(g.import_name(&g.permutations[1].raw), None, "past the block");
+}
+
+#[test]
 fn reads_chunks_through_reader() {
     struct Fake;
     impl ResourceReader for Fake {

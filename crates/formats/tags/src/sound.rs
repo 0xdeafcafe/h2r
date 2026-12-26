@@ -242,6 +242,8 @@ pub const PLAYBACK_LEN: usize = 0x38;
 pub struct Gestalt {
     /// Block 0: the playback parameters.
     pub playbacks: Vec<Playback>,
+    /// Block 2: the import names, string IDs of the map.
+    pub import_names: Vec<u32>,
     pub pitch_ranges: Vec<PitchRange>,
     pub permutations: Vec<Permutation>,
     pub chunks: Vec<Chunk>,
@@ -250,6 +252,7 @@ pub struct Gestalt {
 
 const GESTALT_HEADER: usize = 0x58;
 const BLOCK_PLAYBACKS: usize = 0;
+const BLOCK_IMPORT_NAMES: usize = 2;
 const BLOCK_PITCH_RANGES: usize = 4;
 const BLOCK_PERMUTATIONS: usize = 5;
 const BLOCK_CHUNKS: usize = 8;
@@ -323,6 +326,7 @@ impl Gestalt {
                 pitch_cents: [i16_at(e, 0x18), i16_at(e, 0x1a)],
             })
             .collect();
+        let (n, _) = block(bytes, base, BLOCK_IMPORT_NAMES, 4)?;
         let (r, _) = block(bytes, base, BLOCK_PITCH_RANGES, 12)?;
         let (p, _) = block(bytes, base, BLOCK_PERMUTATIONS, 16)?;
         let (c, _) = block(bytes, base, BLOCK_CHUNKS, 12)?;
@@ -357,6 +361,7 @@ impl Gestalt {
             .collect::<Result<_>>()?;
         Ok(Self {
             playbacks,
+            import_names: n.as_chunks::<4>().0.iter().map(|e| u32::from_le_bytes(*e)).collect(),
             pitch_ranges: r
                 .as_chunks::<12>()
                 .0
@@ -394,6 +399,13 @@ impl Gestalt {
                 .collect::<Result<_>>()?,
             extra_infos,
         })
+    }
+
+    /// The string ID of the import name a pitch range or permutation names
+    /// with its first word (`+0`, as `tag_writers::sounds` writes both);
+    /// `None` past the block.
+    pub fn import_name(&self, raw: &[u8; 8]) -> Option<u32> {
+        self.import_names.get(usize::from(u16_at(raw, 0))).copied()
     }
 
     /// Read the (single) `ugh!` tag of a map.
