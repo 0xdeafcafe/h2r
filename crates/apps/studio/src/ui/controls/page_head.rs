@@ -307,7 +307,8 @@ mod tests {
 
     /// Each standard head centres its parts and aligns the title and
     /// subtitle baselines within 0.5 pt. Home has a masthead of its own,
-    /// checked by frame_sidebar_shots::home_is_pinned_first_in_each_state.
+    /// checked by frame_sidebar_shots::home_is_pinned_first_in_each_state,
+    /// and a page drawn from the kit (`ui::screens`) has its tab for a head.
     #[test]
     fn page_heads_centre_every_part_on_one_line() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -321,6 +322,9 @@ mod tests {
             app.open_page(page.key()).unwrap();
             h.frame(&mut app, 1.0 / 60.0).unwrap();
             h.frame(&mut app, 1.0 / 60.0).unwrap();
+            if h.studio.shell.has(&app, app.front_page()) {
+                continue;
+            }
             let heads = super::drawn();
             let head = heads.iter().find(|d| d.title == page.title()).unwrap_or_else(|| panic!("{page:?} drew no page head: {heads:?}"));
             for (what, centre) in &head.parts {

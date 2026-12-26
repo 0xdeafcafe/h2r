@@ -98,7 +98,8 @@ narrows it, a tool, a status line and its tests.
 - A pane that has nothing to do with what is open is left out of `panes`. One
   that is only empty stays, and says what it is for (`feedback::empty`).
 - A pane's content scrolls by itself when it is taller than the pane. One with
-  a fixed head draws its own `touch::scroll` under it, `cx.room` less the head.
+  a fixed head draws its own `touch::scroll` under it, `cx.room` less the head
+  (`touch::still` for a sheet that pans in its own way).
 - A document narrower than 320 points or lower than 160 is never made: the
   panes give way first.
 - Tests find a screen's parts by window: `screen-<id>` is the document,

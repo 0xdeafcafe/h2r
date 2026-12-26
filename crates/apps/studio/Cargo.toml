@@ -49,6 +49,8 @@ decline = ["native", "dep:term-core", "dep:term-keys"]
 # provider module; the font atlas feature lets the theme load its fonts
 # there. Enabling these on a native target changes nothing.
 web = [
+    # The kit's node graph lays out with the first, and marks are lettered with the second.
+    "dep:shader-edit", "dep:ab_glyph",
     "dear-imgui-rs/wasm",
     "dear-imgui-rs/wasm-font-atlas-experimental",
     "dear-imgui-wgpu/webgpu",

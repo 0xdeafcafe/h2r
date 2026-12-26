@@ -27,6 +27,7 @@
 
 mod cells;
 pub mod check;
+mod crowd;
 mod cut;
 pub mod edge;
 pub mod fit;
@@ -36,6 +37,7 @@ mod group;
 pub mod make;
 pub mod modules;
 mod need;
+pub mod open;
 pub mod pieces;
 pub mod plan;
 mod profile;
@@ -43,6 +45,7 @@ pub mod report;
 mod role;
 pub mod structure;
 pub mod style;
+mod walk;
 
 #[cfg(test)]
 mod fixtures;
@@ -54,6 +57,7 @@ pub use geom::Transform;
 pub use group::{Grouping, Solid};
 pub use make::{Building, Gap, Seam, generate, vary};
 pub use modules::{Across, Join, Kind, Module, ModuleId, Passage, Segment, Surface, Turn};
+pub use open::{Choice, Choices, Counts, choices, counts, gaps};
 pub use pieces::{Library, Light, Piece, PieceFace, PieceId, Skipped};
 pub use plan::{Placed, Plan};
 pub use profile::{Beyond, Door, OpenEdge};
