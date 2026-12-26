@@ -15,6 +15,7 @@ mod links;
 pub(in crate::ui) mod path;
 mod preview;
 pub(in crate::ui) mod side;
+mod try_it;
 mod views;
 
 pub(super) use form::missing;
