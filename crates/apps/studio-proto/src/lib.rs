@@ -1069,6 +1069,8 @@ pub mod method {
     pub const BSP_WHOLE_KEY: &str = "bsp.whole.key";
     pub const BSP_WHOLE_MATERIALS: &str = "bsp.whole.materials";
     pub const BSP_WHOLE_PAINT: &str = "bsp.whole.paint";
+    pub const BSP_WHOLE_BUILD: &str = "bsp.whole.build";
+    pub const BSP_WHOLE_CHECK: &str = "bsp.whole.check";
 
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";

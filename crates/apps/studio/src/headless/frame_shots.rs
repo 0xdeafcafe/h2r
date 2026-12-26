@@ -755,21 +755,13 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
         Some("tag:weap:objects\\test\\blaster")
     );
     assert!(app.shown_tags().selected.is_some(), "the middle column reads the tag's fields");
-    // The fields and references share a form beside the tree.
-    let head = rect(&h, "bench-head").expect("the form's header");
-    assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
-    assert!(rect(&h, "bench-links").is_none());
-    // Links is an aside part (tag-editing.md): beside the form where the page
-    // has an aside, else behind its drawer button on the tab row. One
-    // Links section with its chips, and the path row's copy button.
-    if h.scene.find("tag-drawer-links").is_ok() {
-        h.step(&mut app, &Step::Click("tag-drawer-links".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-    }
-    h.scene.find("###tag-links-all").expect("the Links part is in the aside or the drawer");
-    h.scene.find("In maps 1###tag-links-maps").expect("the link names its relationship to the map");
-    h.scene.find("##tag-path-copy").expect("the path row has a copy button");
-    assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
+    let page = rect(&h, "screen-tag").expect("the form");
+    assert!(tree[2] <= page[0] + 1.0, "the tree is left of the fields: {tree:?} {page:?}");
+    // The levels it is in stand over the tags in the Used by pane.
+    h.step(&mut app, &Step::Click("###tag-below-1".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(rect(&h, "pane-tag-used-by").is_some(), "its tab brings Used by in front");
+    h.scene.find("Levels###tag-links-in maps").expect("the levels it is in");
     drop(turn);
 }
 

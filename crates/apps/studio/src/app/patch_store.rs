@@ -54,8 +54,6 @@ pub struct PatchState {
     rows: Option<(u64, PatchView)>,
     /// How many patches the window showed last: the panel is empty at none.
     pub shown: usize,
-    /// The maps picker while it is open.
-    pub picker: Option<PickerOpen>,
     /// Patches `(package, id)` whose change the running game does not have
     /// until its map is reloaded: a toggle, or a write that is `reload`.
     /// Cleared by [`App::map_reloaded`].
@@ -130,14 +128,6 @@ pub struct PickerRow {
     pub resolution: Resolution,
 }
 
-/// The picker of one patch, opened.
-#[derive(Clone, Debug)]
-pub struct PickerOpen {
-    pub package: String,
-    pub id: String,
-    pub rows: Vec<PickerRow>,
-}
-
 /// A guard over the tree's files: each variant is read once.
 pub fn tree_guard(
     root: PathBuf,
@@ -162,7 +152,7 @@ pub fn tree_guard(
     }
 }
 
-/// Where a patch stands for the Patches list and the picker.
+/// Where a patch stands for the Changes page and the picker.
 pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
     json!({
         "applies": r.applying().len(),
@@ -545,22 +535,6 @@ impl App {
             .zip(resolved)
             .map(|((key, label, maps), (_, resolution))| PickerRow { key, label, maps, resolution })
             .collect())
-    }
-
-    /// Open the maps picker of patch `id` of package `pkg`.
-    pub fn open_picker_for(&mut self, pkg: &str, id: &str) -> Result<(), String> {
-        let base = self
-            .patches_read(pkg)?
-            .into_iter()
-            .find(|p| p.id == id)
-            .ok_or_else(|| format!("no patch {id:?} in {pkg}"))?;
-        let rows = self.picker_rows(&base, None)?;
-        self.patch_state.picker = Some(PickerOpen {
-            package: pkg.to_owned(),
-            id: id.to_owned(),
-            rows,
-        });
-        Ok(())
     }
 
     /// The write target's patches as the window draws them, read again only

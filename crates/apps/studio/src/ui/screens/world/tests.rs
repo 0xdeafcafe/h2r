@@ -181,6 +181,7 @@ fn a_tag_and_a_row_of_the_level_can_be_carried_onto_the_picture() {
     let tag = Cargo::Tag { path: "objects\\rock".into(), class: "scen".into() };
     assert!(matches!(load(&tag), Some(Load::Tag(Payload::Tag(asset))) if asset == "tag:scen:objects\\rock"));
     assert!(matches!(load(&Cargo::Thing("place:weapons:2".into())), Some(Load::Copy(BlockKind::Weapons, 2))));
+    assert!(matches!(load(&Cargo::Structure("tower".into())), Some(Load::Structure(key)) if key == "tower"));
     assert!(load(&Cargo::Colour([0.0; 3])).is_none());
 }
 

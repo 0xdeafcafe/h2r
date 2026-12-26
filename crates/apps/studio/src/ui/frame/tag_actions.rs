@@ -37,6 +37,11 @@ pub(in crate::ui) fn ask_export(id: TagId) {
     DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Export(id)));
 }
 
+/// Ask for the name tag `id` is kept under as it is now.
+pub(in crate::ui) fn ask_keep(id: TagId) {
+    DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Checkpoint(id, String::new())));
+}
+
 impl Studio {
     /// The menu's rows for the tag of `l` (`t` once its document is read),
     /// with `unsaved` changes and in `maps` levels.
@@ -140,7 +145,7 @@ impl Studio {
             menu::group(ui, "Draft");
             let clean = (unsaved == 0).then_some("There are no changes to keep");
             if MenuRow::new("tag-act-checkpoint", "Keep it as it is\u{2026}").does("Names the tag as it is now, to come back to").icon(Icon::Pin).off(clean).show(ui) {
-                DIALOG.with(|d| *d.borrow_mut() = Some(Dialog::Checkpoint(t.id, String::new())));
+                ask_keep(t.id);
             }
             let kept: Vec<String> = app.checkpoints().iter().filter(|c| c.tag == t.id).map(|c| c.name.clone()).collect();
             if kept.is_empty() {

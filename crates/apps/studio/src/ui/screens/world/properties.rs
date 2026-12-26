@@ -1,5 +1,5 @@
 //! Properties: what is selected, or the level itself while nothing is
-//! (docs/apps/studio/design/world.md, "Properties"). A piece of the level
+//! (docs/apps/studio/design/world.md, "Select"). A piece of the level
 //! picked in the picture says what it is, what it is made of and what can
 //! be done with it. So does a placement, or several, and a volume. What
 //! else has an inspector of its own keeps that one.

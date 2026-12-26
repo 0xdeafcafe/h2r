@@ -104,6 +104,9 @@ pub fn action(a: &Action) -> String {
             format!("Spawn {}", squads.iter().map(|s| s.squad.as_str()).collect::<Vec<_>>().join(", "))
         }
         Action::DropShip { squad } => format!("Bring {} by drop ship", squad.squad),
+        Action::SpawnSquad { squad, order: None } => format!("Spawn {squad}"),
+        Action::SpawnSquad { squad, order: Some(order) } => format!("Spawn {squad} with the order {order}"),
+        Action::Order { squad, order } => format!("Give {squad} the order {order}"),
         Action::PlayMusic { track } => format!("Play music {}", leaf(track)),
         Action::StopMusic => "Stop music".into(),
         Action::PlaySound { sound, at: None } => format!("Play {}", leaf(sound)),
@@ -175,23 +178,32 @@ pub fn does(e: &Event) -> String {
 
 /// What a match makes of it that its own words do not say.
 pub fn in_a_match(e: &Event) -> Vec<&'static str> {
-    let squad = |s: &str| s.starts_with("ff_slot_");
-    let asks = e.conditions.iter().any(|c| matches!(c, Condition::SquadBelow { .. } | Condition::SquadAtLeast { .. }));
-    let waits = matches!(e.when, Trigger::SquadDown { .. } | Trigger::SquadBelow { .. });
+    let kits = |s: &str| s.starts_with("ff_slot_");
+    let asks = e.conditions.iter().any(|c| match c {
+        Condition::SquadBelow { squad, .. } | Condition::SquadAtLeast { squad, .. } => kits(squad),
+        _ => false,
+    });
+    let waits = match &e.when {
+        Trigger::SquadDown { squad } | Trigger::SquadBelow { squad, .. } => kits(squad),
+        _ => false,
+    };
     let mut squads = asks || waits;
-    let (mut ship, mut film, mut checkpoint) = (false, false, false);
+    let (mut own, mut ship, mut film, mut checkpoint) = (false, false, false, false);
     for a in &e.actions {
         match a {
             Action::Spawn { .. } => squads = true,
             Action::DropShip { .. } => (squads, ship) = (true, true),
-            Action::Remove { what } => squads |= squad(what),
+            Action::SpawnSquad { .. } => own = true,
+            Action::Order { squad, .. } => squads |= kits(squad),
+            Action::Remove { what } => squads |= kits(what),
             Action::Cinematic { .. } => film = true,
             Action::Checkpoint => checkpoint = true,
             _ => {}
         }
     }
     let all = [
-        (squads, "Squads come from the level's Firefight kit. The script does not start on a level without one"),
+        (own, "A squad of the level comes out as the Squad tool has it, with its Normal count, against the players"),
+        (squads, "A squad ff_slot_ is of the level's Firefight kit. The script does not start on a level without one"),
         (ship, "The drop ship flies in for 8 seconds. The script does not start on a level without the squad's ship"),
         (film, "Players cannot move while the cinematic plays, and every shot in the air is gone as it starts"),
         (checkpoint, "Players spawn at the checkpoint. The doors, the squads and the score stay as they are"),
@@ -224,6 +236,11 @@ mod tests {
         ]);
         assert_eq!(does(&e), "Close gate, message “Go”, Score(p, 1) …");
         assert_eq!(action(&Action::TimeOfDay { hour: 19.5.into(), pace: 0.0.into() }), "Set the time to 19:30");
+        let order = || "hold_hall".to_owned();
+        let out = Action::SpawnSquad { squad: "hall_elites".into(), order: Some(order()) };
+        assert_eq!(action(&out), "Spawn hall_elites with the order hold_hall");
+        let told = Action::Order { squad: "hall_elites".into(), order: order() };
+        assert_eq!(action(&told), "Give hall_elites the order hold_hall");
         let start = Action::Start { event: "reward".into(), after: Ticks::seconds(5) };
         assert_eq!((action(&start), lasts(&start)), ("Start reward".into(), "after 5 s".into()));
         assert_eq!(action(&Action::Wait { time: Ticks::seconds(3) }), "Wait 3 s");

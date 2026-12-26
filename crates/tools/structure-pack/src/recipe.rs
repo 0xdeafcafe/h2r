@@ -108,6 +108,36 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// In the order the library shows them.
+    pub const ALL: [Kind; 10] = [
+        Kind::Base,
+        Kind::Building,
+        Kind::Tower,
+        Kind::Bridge,
+        Kind::Platform,
+        Kind::Wall,
+        Kind::Room,
+        Kind::Rock,
+        Kind::Props,
+        Kind::Level,
+    ];
+
+    /// What the library calls the group of them.
+    pub fn title(self) -> &'static str {
+        match self {
+            Kind::Level => "Whole levels",
+            Kind::Base => "Bases",
+            Kind::Building => "Buildings",
+            Kind::Tower => "Towers",
+            Kind::Bridge => "Bridges and walkways",
+            Kind::Platform => "Platforms",
+            Kind::Wall => "Walls",
+            Kind::Room => "Rooms",
+            Kind::Props => "Props",
+            Kind::Rock => "Rock",
+        }
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Kind::Level => "level",
@@ -646,5 +676,20 @@ note = "Two of them."
         assert_eq!(Recipes::parse(&read.to_toml()).unwrap(), read);
         // Every level the disc has but the menu and the shared caches.
         assert_eq!(read.levels.len(), 27);
+    }
+
+    #[test]
+    fn the_committed_structures_are_named_and_every_multiplayer_level_has_some() {
+        let read = Recipes::built_in().unwrap();
+        for (i, s) in read.structures.iter().enumerate() {
+            assert_eq!(s.state, State::Named, "{}", s.key);
+            assert!(!s.tags.is_empty(), "{} has no tags", s.key);
+            let twin = read.structures[..i].iter().find(|o| o.name == s.name);
+            assert!(twin.is_none(), "two are called {}", s.name);
+        }
+        for level in read.levels.iter().filter(|l| !l.name.starts_with('0')) {
+            let mut there = read.structures.iter();
+            assert!(there.any(|s| s.level == level.name), "{}", level.name);
+        }
     }
 }

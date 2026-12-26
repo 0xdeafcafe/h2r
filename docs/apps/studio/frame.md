@@ -560,7 +560,7 @@ The viewport's share follows what is in front of the Bench
 | Class | In front | Here | Bench |
 |---|---|---|---|
 | World | Here, a placement, the level's scenario or structure, a brush, a cinematic | 75 % | 25 %, at least 360 pt |
-| Form | a tag with no editor of its own, a string table, the Tag data, Bytes, Live and Changes lens of any tag | 50 % | 50 % |
+| Form | a tag with no editor of its own, a string table, the Tag data, Bytes and Live lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, at least 260 pt when the World is beside a tag | 80 % |
 
 The backtick key and `chain.layout {here}` set the share for the class in
@@ -804,7 +804,7 @@ Studio saves the last tool for each level in the session
 
 | Part | Rule |
 |---|---|
-| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the tag sheet's aside is folded to its rail, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
+| Kept | The session keeps the layout (`Frame::widths`, `app/restore.rs`); the layout's file keeps whether the panes beside a tag are put away, the user's for every tag (`Frame::aside_folded`, `frame::aside_ini`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Pane | Holds |
 |---|---|

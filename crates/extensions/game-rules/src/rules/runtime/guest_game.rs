@@ -43,8 +43,8 @@ pub struct GuestGame<'a> {
     pub tags: Option<&'a TagIndex>,
     /// The match's squads, for `squad_alive`; none reads 0.
     squads: Option<&'a crate::rules::world::squads::Squads>,
-    /// The living actors by squad slot, counted once.
-    actors: OnceCell<[u16; ::firefight::director::SQUAD_SLOTS]>,
+    /// The living actors by squad value, counted once.
+    actors: OnceCell<[u16; ::rules::ty::SQUADS]>,
     /// The players' bodies at the last superbounce chain step, for
     /// `airborne`, `crouching` and `primed` (`crate::rules::world::physics`); none reads false.
     pub bodies: &'a [crate::bounce_model::Body],
@@ -352,6 +352,10 @@ impl Game for GuestGame<'_> {
                     .map_or(0, |n| i32::from(*n)),
                 _ => 0,
             },
+            id::LEVEL_SQUAD => match (call.args.first(), self.squads) {
+                (Some(Arg::Text(name)), Some(squads)) => squads.number(name).map_or(::rules::ty::NONE, i32::from),
+                _ => ::rules::ty::NONE,
+            },
             id::UNIT_OF => p
                 .and_then(|p| zones::unit_of(m, p))
                 .map_or(::rules::ty::NONE, ::rules::ty::object_value),
@@ -379,8 +383,8 @@ impl Game for GuestGame<'_> {
             // queries from it): no engine call.
             id::ROLE_TRAITS => None,
             id::HOVER | id::UNLOAD => crate::rules::world::vehicles::plan(self.m, self.table, call),
-            id::PLACE_SQUAD | id::DROP_SQUAD | id::HUNT | id::ERASE_SQUAD => {
-                crate::rules::world::squads::plan(self.m, self.table, call)
+            id::PLACE_SQUAD | id::DROP_SQUAD | id::HUNT | id::ERASE_SQUAD | id::SPAWN_SQUAD | id::ORDER_SQUAD => {
+                crate::rules::world::squads::plan(self.m, self.table, self.squads, call)
             }
             id::RESET_OBJECTIVE => match found.args.first() {
                 Some(Arg::Object(Some(o))) => Some(Call::ResetObjective(*o)),

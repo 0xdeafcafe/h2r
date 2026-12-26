@@ -30,6 +30,7 @@ mod aim;
 pub(crate) mod anim;
 mod areas;
 pub(crate) mod bsp_mesh;
+mod bsp_build;
 mod bsp_whole;
 mod interact;
 mod layout;

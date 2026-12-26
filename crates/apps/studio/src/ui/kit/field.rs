@@ -37,7 +37,7 @@ impl Change {
         }
     }
 
-    fn edge(self) -> [f32; 4] {
+    pub(super) fn edge(self) -> [f32; 4] {
         self.colour().unwrap_or(t::FIELD_LINE)
     }
 }

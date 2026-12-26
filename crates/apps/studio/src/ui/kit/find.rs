@@ -379,7 +379,7 @@ fn grouped(kinds: &[Kind], narrowed: Option<Kind>, opened: &[Kind]) -> Vec<Line>
 /// first row, or a page of rows in a list of one group.
 fn paged(lines: &[Line], at: usize, down: bool) -> usize {
     let mut starts = Vec::new();
-    let mut rows = 0;
+    let mut rows = 0_usize;
     for l in lines {
         match l {
             Line::Head(..) => starts.push(rows),
