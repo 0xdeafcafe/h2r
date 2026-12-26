@@ -499,6 +499,16 @@ pub(crate) fn drop_target(
     target: impl FnOnce(&Payload) -> Option<Target>,
     check: impl FnOnce(&Payload, &Target) -> Result<String, String>,
 ) -> Option<Action> {
+    dropped(ui, target, check).map(|(payload, target)| Action::Drop { payload, target })
+}
+
+/// [`drop_target`], giving what was dropped and where in place of the
+/// action.
+pub(crate) fn dropped(
+    ui: &Ui,
+    target: impl FnOnce(&Payload) -> Option<Target>,
+    check: impl FnOnce(&Payload, &Target) -> Result<String, String>,
+) -> Option<(Payload, Target)> {
     let payload = dragged()?;
     let slot = ui.drag_drop_target()?;
     let mut out = None;
@@ -516,7 +526,7 @@ pub(crate) fn drop_target(
                 }
             }
             if hit.delivery {
-                out = Some(Action::Drop { payload, target });
+                out = Some((payload, target));
             }
         }
     }

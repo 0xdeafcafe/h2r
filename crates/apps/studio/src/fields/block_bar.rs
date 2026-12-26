@@ -191,7 +191,7 @@ impl Cx<'_, '_> {
         }
         match key {
             Some("add") if b.add.is_none() => self.bar_op(r, child, n, shown, BlockOp::Add),
-            Some("duplicate") if n > 0 && b.duplicate.is_none() => self.duplicate(bar, chunk),
+            Some("duplicate") if n > 0 && (chunk.len() > 1 || b.duplicate.is_none()) => self.duplicate(bar, chunk),
             Some("remove") if n > 0 && b.delete.is_none() => self.delete(bar, chunk),
             Some("move_up" | "move_down") if n > 1 => {
                 let first = chunk.iter().copied().min().unwrap_or(shown);
@@ -321,10 +321,7 @@ impl Cx<'_, '_> {
         if let [one] = chunk[..] {
             return self.bar_op(r, child, list.count, one, BlockOp::Duplicate(one));
         }
-        let after = chunk.iter().max().map_or(0, |i| i + 1);
-        let to = PasteTo::Element { tag: self.tag, path: format!("{}[{after}]", r.path) };
-        self.clipboard(ClipAction::Copy(self.chunk_source(r, chunk)));
-        self.clipboard(ClipAction::Paste { to, system: None });
+        self.clipboard(ClipAction::Duplicate(self.chunk_source(r, chunk)));
         pick::clear_elements();
     }
 
@@ -429,7 +426,7 @@ impl Cx<'_, '_> {
         if self.form {
             // The index fields that follow the entry.
             let refs = structure::index_refs(self.doc, tag, &r.path);
-            if let Some(more) = structure::renumber_preview(&refs, &Op::Block(BlockOp::Remove(i)), n) {
+            if let Some(more) = structure::renumber_preview(&refs, &Op::Remove(chunk.clone()), n) {
                 menu::group(ui, &format!("Taking it away: {more}"));
             }
         }

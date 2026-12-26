@@ -16,8 +16,8 @@ use scenario_edit::render::{self, Viewport};
 use sim_bench::spatial::compare::{Diff, Marks};
 use sim_bench::spatial::{Bin, Measures};
 
+use super::desk::Desk;
 use super::nav::{Lines, ring_lines};
-use crate::app::App;
 use crate::app::playtest_shown::Shown;
 use crate::theme;
 
@@ -403,16 +403,16 @@ pub fn build_diff(layer: L, d: &Diff, nav: Option<&BotNav>, stale: bool) -> Draw
 
 /// Upload the playtest overlays (empty when hidden, with no result, or
 /// refused).
-pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
-    let nav = app.session.bot_nav().map(|n| &**n);
+pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, desk: &Desk<'_>) {
+    let nav = desk.session.bot_nav().map(|n| &**n);
     for layer in L::ALL {
         let id = LayerId::Playtest(layer);
-        let shown = &app.playtest;
+        let shown = desk.playtest;
         let (tris, lines) = match (shown.diff(), shown.measures.as_ref()) {
-            (Some(c), _) if app.layers.visible(id) => {
+            (Some(c), _) if desk.layers.visible(id) => {
                 build_diff(layer, &c.comparison.diff, nav, shown.stale)
             }
-            (None, Some(m)) if app.layers.visible(id) => build(layer, m, nav, shown.stale),
+            (None, Some(m)) if desk.layers.visible(id) => build(layer, m, nav, shown.stale),
             _ => Drawn::default(),
         };
         vp.set_layer_overlay(device, id, &tris, &lines);

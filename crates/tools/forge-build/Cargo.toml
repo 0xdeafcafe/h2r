@@ -11,6 +11,8 @@ license.workspace = true
 content-kit = { path = "../content-kit" }
 content-hash.workspace = true
 content.workspace = true
+# A written package, on the page's file system too.
+hostfs.workspace = true
 firefight-kit = { path = "../firefight-kit" }
 forge-doc.workspace = true
 # The areas record a built map carries.

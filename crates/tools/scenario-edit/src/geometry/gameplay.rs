@@ -7,6 +7,11 @@ pub struct Gameplay {
     pub team: Option<i64>,
     pub flag_type: Option<i64>,
     pub identifier: Option<i64>,
+    /// The rules that use a flag or bomb flag, its bits at `+0x16`:
+    /// several flags or bombs (1), one (2), a neutral one (4). The game
+    /// passes over a stand, spawn or goal without the bit of the rule being
+    /// played (`0x00243b10`). `None` when not known.
+    pub rules: Option<u16>,
     pub respawn: Option<i64>,
 }
 
@@ -30,6 +35,9 @@ impl Gameplay {
                 team: field("team"),
                 flag_type: field("type"),
                 identifier: field("identifier"),
+                rules: scenario.block(m.block).entry(m.index).and_then(|e| {
+                    Some(u16::from_le_bytes(e.get(0x16..0x18)?.try_into().ok()?))
+                }),
                 ..Self::default()
             },
             BlockKind::NetgameEquipment => Self {
@@ -99,6 +107,7 @@ pub fn flag_type_name(kind: i64) -> Option<&'static str> {
         2 => "Bomb spawn",
         3 => "Bomb return",
         4 => "Oddball spawn",
+        6 => "Race checkpoint",
         7 => "Teleporter source",
         8 => "Teleporter destination",
         10 => "Territory marker",

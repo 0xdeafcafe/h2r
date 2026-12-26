@@ -213,22 +213,32 @@ fn collision_materials<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<V
         .collect())
 }
 
+/// Each collision material of each structure BSP, in the scenario's order:
+/// its shader, and the name of its global material, empty when it has none.
+pub fn collision_surfaces<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<Vec<(TagId, String)>>> {
+    let meta = tags::object::Metadata::read(map).map_err(|e| anyhow!("tag memory: {e}"))?;
+    let globals = h1_convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
+    let name = |global: i16| usize::try_from(global).ok().and_then(|i| globals.get(i)).cloned().unwrap_or_default();
+    scenario_bsps(map)
+        .map_err(|e| anyhow!("{e}"))?
+        .into_iter()
+        .map(|bsp| -> Result<Vec<(TagId, String)>> {
+            Ok(collision_materials(map, bsp)?
+                .into_iter()
+                .map(|(shader, global)| (shader, name(global)))
+                .collect())
+        })
+        .collect()
+}
+
 /// The surfaces of `map`'s structure BSPs, ranked ([`rank`]). `raw` reads
 /// the sections' geometry (the map itself and its shared caches).
 /// Transparent parts and parts with no shader are left out; a shader no
 /// collision material names is `Other`.
 pub fn survey<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource) -> Result<Vec<Surface>> {
-    let meta = tags::object::Metadata::read(map).map_err(|e| anyhow!("tag memory: {e}"))?;
-    let globals = h1_convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
     let mut classes: HashMap<TagId, Class> = HashMap::new();
-    for bsp in scenario_bsps(map).map_err(|e| anyhow!("{e}"))? {
-        for (shader, global) in collision_materials(map, bsp)? {
-            let name = usize::try_from(global)
-                .ok()
-                .and_then(|i| globals.get(i))
-                .map_or("", String::as_str);
-            classes.entry(shader).or_insert_with(|| class(name));
-        }
+    for (shader, name) in collision_surfaces(map)?.into_iter().flatten() {
+        classes.entry(shader).or_insert_with(|| class(&name));
     }
     let (parts, _failed) = world_parts(map, raw).map_err(|e| anyhow!("{e}"))?;
     let mut drawn = Vec::new();

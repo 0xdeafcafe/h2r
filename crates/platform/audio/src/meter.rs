@@ -3,6 +3,10 @@
 //! samples. Pure. Studio's `sound.measure` meters decoded 16-bit clips
 //! with [`measure`]; the game's `audio.meter` meters the mixer's output
 //! bus with [`measure_f32`] (docs/platform/audio/audio.md, "Metering the mixer").
+//! [`Meter`] gives the same levels of a sound handed over in parts.
+
+mod running;
+pub use running::Meter;
 
 /// What a level of silence reads (dB): a finite floor JSON can carry.
 pub const SILENCE_DB: f64 = -120.0;
@@ -237,6 +241,11 @@ fn gated(power: &[f64], rate: u32) -> (f64, f64) {
             .map(|i| mean(i * step, i * step + block))
             .collect()
     };
+    gate(&blocks)
+}
+
+/// Integrated loudness and the loudest of the mean powers of `blocks`.
+fn gate(blocks: &[f64]) -> (f64, f64) {
     let max_momentary = blocks
         .iter()
         .copied()

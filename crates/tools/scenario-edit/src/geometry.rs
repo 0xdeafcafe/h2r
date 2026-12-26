@@ -5,6 +5,7 @@
 //! The BSP walk is the same as `cli::live_geometry::bsp_triangles` (clusters
 //! as stored, instanced geometry placed); it is repeated here in a few lines
 //! rather than pulling the CLI's dependencies into the editor.
+use hostfs::PathExt;
 use crate::layout::{BlockKind, Role};
 use crate::save::MapSource;
 use crate::scenario::{Scenario, Value};
@@ -127,7 +128,17 @@ impl<R: Read + Seek> RawSource for RawFiles<R> {
 /// are counted.
 pub fn shared_sources(source: &MapSource) -> Vec<(ResourceFile, MapSource)> {
     if let Some(shared) = &source.shared {
-        return shared_in(shared, shared.is_dir());
+        return shared_in(shared, shared.fs_is_dir());
+    }
+    if let Some(fs) = source.files() {
+        let dir = source.path.parent().unwrap_or(Path::new(""));
+        return SHARED_CACHES
+            .iter()
+            .filter_map(|(f, n)| {
+                let p = dir.join(format!("{n}.map"));
+                fs.stat(&p).is_ok_and(|s| !s.dir).then(|| (*f, MapSource::on(fs.clone(), p)))
+            })
+            .collect();
     }
     match source.region {
         Some(_) => shared_in(&source.path, false),
@@ -135,25 +146,27 @@ pub fn shared_sources(source: &MapSource) -> Vec<(ResourceFile, MapSource)> {
     }
 }
 
+/// The shared caches and their file names, without `.map`.
+pub const SHARED_CACHES: [(ResourceFile, &str); 3] = [
+    (ResourceFile::MainMenu, "mainmenu"),
+    (ResourceFile::Shared, "shared"),
+    (ResourceFile::SinglePlayerShared, "single_player_shared"),
+];
+
 /// The shared caches in `place`: a directory of `.map` files when `dir`,
 /// else a disc image's `/maps/`.
 fn shared_in(place: &Path, dir: bool) -> Vec<(ResourceFile, MapSource)> {
-    let names = [
-        (ResourceFile::MainMenu, "mainmenu"),
-        (ResourceFile::Shared, "shared"),
-        (ResourceFile::SinglePlayerShared, "single_player_shared"),
-    ];
     if dir {
-        return names
+        return SHARED_CACHES
             .iter()
             .filter_map(|(f, n)| {
                 let p = place.join(format!("{n}.map"));
-                p.is_file().then(|| (*f, MapSource::file(p)))
+                p.fs_is_file().then(|| (*f, MapSource::file(p)))
             })
             .collect();
     }
     let maps = MapSource::disc_maps(place).unwrap_or_default();
-    names
+    SHARED_CACHES
         .iter()
         .filter_map(|(f, n)| {
             let (_, s) = maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(n))?;
@@ -657,7 +670,8 @@ pub struct Marker {
     pub axes: [Vec3; 3],
     /// Uniform scale (the block's scale field; 1 when it has none or 0).
     pub scale: f32,
-    /// The tag it places (palette entry or item reference), if any.
+    /// The object it places (palette entry or item reference), if any. A
+    /// light and a decal place a tag that is no object.
     pub object: Option<TagId>,
 }
 
@@ -703,6 +717,7 @@ pub fn markers(scenario: &Scenario) -> Vec<Marker> {
                 scale,
                 object: scenario
                     .object_tag(b.def.kind, index)
+                    .filter(|_| b.def.palette.is_none() || b.def.object_type.is_some())
                     .map(|r| r.id)
                     .filter(|id| *id != TagId::NULL),
             });
@@ -726,6 +741,9 @@ pub fn block_color(kind: BlockKind) -> Vec3 {
         NetgameFlags => [1.0, 0.2, 0.6],
         NetgameEquipment => [1.0, 0.25, 0.2],
         StartingEquipment => [0.7, 0.7, 0.7],
+        DeviceGroups | Controls => [0.6, 0.4, 0.9],
+        LightFixtures => [0.9, 0.9, 0.2],
+        Decals => [0.55, 0.55, 0.45],
     }
 }
 

@@ -59,6 +59,9 @@ mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
 mod tag_range_tests;
+mod string_id_tests;
+mod tag_units_tests;
+mod level_values_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -594,6 +597,24 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
+        m::TAG_LEVEL_READ | m::TAG_LEVEL_CLEAR | m::TAG_LEVEL_MOVE => {
+            // The invented weapon with a speed of the level's own.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            call(api, app, m::TAG_SET, json!({"tag": "weap", "path": "speed", "value": 4.0}));
+        }
+        m::STRING_ID_USES | m::STRING_ID_RENAME | m::STRING_ID_MERGE => {
+            // A name the invented weapon uses twice, and another it could be.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::names_registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            for (path, name) in [("label", "other_name"), ("label", "brand_new"), ("marker", "brand_new")] {
+                call(api, app, m::TAG_SET, json!({"tag": "weap", "path": path, "value": name}));
+            }
+        }
         m::TAG_COPY_CHANGES => {
             // The invented weapon, and package `first` holding a saved
             // change of it for every map.
@@ -1101,7 +1122,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             game.write(&t.path("out/game.png")).unwrap();
         }
         // The Pogo kit's invented map with the kit in it, as court.map.
-        m::MODEL_LIST | m::MODEL_READ | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
+        m::MODEL_LIST | m::MODEL_READ | m::MODEL_ATTACHMENTS | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_CHECK => {
             super::models::tests::open_court(app, &t.path("court.map"), &content_kit::fixture::kitted().bytes);
         }
         // The grip's Draft draws the weapon's first-person model: the map
@@ -1169,7 +1190,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
-        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
+        m::MODEL_SETUP_READ | m::MODEL_SETUP_SET | m::MODEL_DAMAGE_READ | m::ANIM_PLAY | m::ANIM_SAMPLE | m::ANIM_PORT => {
             let map = t.path("model.map");
             std::fs::write(&map, super::anim::tests::anim_map_with(true, true)).unwrap();
             app.dispatch(Action::OpenSource(map));
@@ -3902,7 +3923,7 @@ fn methods_describe_their_params_results_and_examples() {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
     // The models provider answers its four; colours and emblem stay planned.
-    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
+    for name in [m::MODEL_LIST, m::MODEL_READ, m::MODEL_ATTACHMENTS, m::MODEL_PARTS, m::MODEL_RENDER, m::MODEL_CHECK] {
         assert!(list.iter().any(|v| v["name"] == name && v["status"] == "ready"), "{name}");
     }
 }
@@ -4999,11 +5020,11 @@ fn viewport_pick_pushes_one_history_entry() {
     let pick = crate::viewport::pick_action(
         &app.session, &ray, false, &app.layers, &Default::default(), None,
     ).unwrap();
-    assert_eq!(pick, Action::Select(Some((BlockKind::Weapons, 0))));
-    app.dispatch(pick.clone());
+    assert_eq!(pick, crate::viewport::StageAction::Select(Some((BlockKind::Weapons, 0))));
+    app.stage_dispatch(pick.clone());
     let after = call(&mut api, &mut app, m::NAV_STATUS, json!({}));
     assert_eq!(after["selected"], json!({"block":"weapons", "index":0}));
-    app.dispatch(pick);
+    app.stage_dispatch(pick);
     let mut back = call(&mut api, &mut app, m::NAV_BACK, json!({}));
     assert_eq!(back["can_forward"], true);
     back["can_forward"] = json!(false);
@@ -7749,7 +7770,7 @@ fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {
     let app = app(&t);
     let camera = *app.session.camera();
     let mut marks = crate::viewport::picture_marks::PictureMarks::default();
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     let edit = crate::viewport::mirror::fixture_labels(&app);
     assert!(!edit.is_empty(), "the fixture has placements with captions");
     assert_eq!(marks.labels().len(), edit.len());
@@ -7777,6 +7798,23 @@ fn view_layers_marks_kinds_as_the_show_menu_does() {
     assert_eq!(row(&quiet, "spawn_points"), (true, false));
 }
 
+/// `view.layers` reads and sets how the areas draw; a name it does not know
+/// changes nothing.
+#[test]
+fn view_layers_draws_areas_as_in_the_game_or_simple() {
+    use scenario_edit::marker_view::game_markers::Style;
+    let t = Temp::new("view-layers-areas");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(call(&mut api, &mut app, m::VIEW_LAYERS, Value::Null)["areas"], "in_game");
+    let simple = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"areas": "simple", "preset": "everything"}));
+    assert_eq!(simple["areas"], "simple");
+    assert_eq!(app.layers.area_style, Style::Simple);
+    let refused = api.call(&mut app, m::VIEW_LAYERS, json!({"areas": "plain", "xray": true}));
+    assert_eq!(code_of(refused), code::INVALID_PARAMS);
+    assert!(!app.layers.xray && app.layers.area_style == Style::Simple);
+}
+
 /// Every kind's markers drawn, as Show turns them on.
 fn show_every_marker(app: &mut App) {
     for id in scenario_edit::layers::LayerId::markers() {
@@ -7795,13 +7833,13 @@ fn the_picture_is_clean_until_a_marker_is_asked_for() {
     let mut app = app(&t);
     let mut marks = PictureMarks::default();
     let mut camera = *app.session.camera();
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     let first = marks.index().first().expect("the fixture has placements");
     let (target, anchor) = (first.target, first.anchor());
     let Target::Placement(kind, i) = target else { panic!("{target:?}") };
     camera.target = anchor;
     camera.distance = 8.0;
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(marks.drawn().is_empty() && marks.prims().is_empty());
     assert!(marks.placed().unwrap().geometry.is_empty(), "nor is any sent to the game");
     assert_eq!(marks.projected().counts, [0; 3]);
@@ -7809,37 +7847,37 @@ fn the_picture_is_clean_until_a_marker_is_asked_for() {
 
     // Under the pointer it draws, alone, and goes with the pointer.
     marks.set_focus(Focus { hover: Some(target), ..Focus::default() });
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert_eq!(marks.drawn().iter().copied().collect::<Vec<_>>(), [target]);
     assert!(!marks.prims().is_empty() && !marks.placed().unwrap().geometry.is_empty());
     marks.set_focus(Focus::default());
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(marks.drawn().is_empty() && marks.prims().is_empty());
 
     // The kind of the Outliner's row, or of the armed tool, and no other.
     marks.set_focus(Focus { kinds: [kind].into(), ..Focus::default() });
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(marks.drawn().contains(&target));
     assert!(marks.drawn().iter().all(|t| matches!(t, Target::Placement(k, _) if *k == kind)));
     marks.set_focus(Focus { volumes: true, ..Focus::default() });
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(!marks.drawn().contains(&target));
     assert_eq!(marks.drawn().is_empty(), app.session.volumes().is_none_or(|v| v.triggers.is_empty()));
 
     // Selected.
     marks.set_focus(Focus::default());
     app.dispatch(Action::Select(Some((kind, i))));
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(marks.drawn().contains(&target));
     app.dispatch(Action::Select(None));
 
     // Turned on in Show, the drawn marker is not drawn twice for the pointer.
     show_every_marker(&mut app);
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert_eq!(marks.drawn().len(), marks.index().len());
     let shown = marks.placed().unwrap().clone();
     marks.set_focus(Focus { hover: Some(target), ..Focus::default() });
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &shown));
 }
 
@@ -7853,15 +7891,15 @@ fn the_pictures_markers_are_made_for_the_pictures_camera() {
     show_every_marker(&mut app);
     let mut marks = crate::viewport::picture_marks::PictureMarks::default();
     let mut camera = *app.session.camera();
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     let anchor = marks.index().first().expect("the fixture has placements").anchor();
     camera.target = anchor;
     camera.distance = 8.0;
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     let near = marks.prims().to_vec();
     assert!(!near.is_empty(), "markers are drawn near a placement");
     camera.target = [anchor[0] + 500.0, anchor[1], anchor[2]];
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert_ne!(marks.prims(), near.as_slice(), "a moved camera makes them again");
 }
 
@@ -7876,7 +7914,7 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     show_every_marker(&mut app);
     let mut marks = crate::viewport::picture_marks::PictureMarks::default();
     let mut camera = *app.session.camera();
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     let first = marks.placed().expect("the markers are packed").clone();
     assert!(!first.geometry.is_empty(), "the fixture has placements to draw");
     assert!(first.geometry.check().is_ok(), "what the game accepts");
@@ -7884,7 +7922,7 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     let anchor = marks.index().first().expect("the fixture has placements").anchor();
     camera.target = anchor;
     camera.distance = 8.0;
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(!marks.prims().is_empty(), "without a game that draws them, ick's own shapes");
     assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first), "a camera move leaves them as they were");
 
@@ -7892,11 +7930,11 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     let counts = marks.projected().counts;
     assert!(counts.iter().sum::<usize>() > 0);
     marks.set_game_draws(true);
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert_eq!(marks.projected().counts, counts, "picks keep the same projection");
     assert!(marks.prims().is_empty());
     camera.target = [anchor[0] + 1.0, anchor[1], anchor[2]];
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(marks.prims().is_empty());
     let batches = &marks.projected().batches;
     assert!(batches.glyphs.is_empty() && batches.wires.is_empty() && batches.fills.is_empty());
@@ -7905,12 +7943,12 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
 
     // A new selection changes how a placement draws: a new revision.
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(marks.placed().unwrap().rev > first.rev);
 
     // And Studio's own shapes are back as soon as the game stops drawing.
     marks.set_game_draws(false);
-    marks.refresh(&app, &camera, [640, 480]);
+    marks.refresh(&app.desk(), &camera, [640, 480]);
     assert!(!marks.prims().is_empty());
 }
 

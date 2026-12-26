@@ -1,6 +1,8 @@
 //! Viewport visibility shared by the renderer, picking, the editor and its API.
 use std::collections::BTreeSet;
 
+use game_markers::Style;
+
 use crate::volumes::VolumeKind;
 use crate::{BlockKind, layout};
 
@@ -186,6 +188,10 @@ impl LayerId {
                 NetgameFlags => "netgame_flags",
                 NetgameEquipment => "netgame_equipment",
                 StartingEquipment => "starting_equipment",
+                DeviceGroups => "device_groups",
+                Controls => "controls",
+                LightFixtures => "light_fixtures",
+                Decals => "decals",
             },
             Self::SpawnPoints => "spawn_points",
             Self::Flags => "flags",
@@ -428,6 +434,10 @@ pub struct Layers {
     /// Captions for every marker and volume, not only the hovered, the
     /// selected and the edited game type's kinds.
     pub all_labels: bool,
+    /// How the game type areas (hills, goals, territories, zones) draw: in
+    /// the game's materials, or as plain outlines. A choice of the person
+    /// looking, so no preset changes it.
+    pub area_style: Style,
 }
 
 impl Default for Layers {
@@ -447,6 +457,7 @@ impl Default for Layers {
             construction_grid: true,
             blockout_edges: true,
             all_labels: false,
+            area_style: Style::InGame,
         }
     }
 }
@@ -688,6 +699,19 @@ mod tests {
         assert!(LayerId::markers().all(|id| layers.marked(id)));
         layers.apply(Preset::Art);
         assert!(LayerId::markers().all(|id| !layers.marked(id)));
+    }
+
+    /// The areas open in the game's materials, and a preset keeps the
+    /// simple outlines someone asked for.
+    #[test]
+    fn a_preset_leaves_how_areas_draw() {
+        let mut layers = Layers::default();
+        assert_eq!(layers.area_style, Style::InGame);
+        layers.area_style = Style::Simple;
+        for preset in Preset::ALL {
+            layers.apply(preset);
+            assert_eq!(layers.area_style, Style::Simple, "{}", preset.id());
+        }
     }
 
     /// A layer that is only markers is switched on to be seen; a kind the

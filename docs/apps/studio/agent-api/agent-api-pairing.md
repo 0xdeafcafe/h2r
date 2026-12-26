@@ -502,7 +502,7 @@ One game session per Studio instance, launched or connected locally or through a
   `{requested, tick}`, `tick` being the store's latest game tick before
   the request. A held step can span several ticks in one frame.
   Read `game.status.step` for its progress.
-- **Viewport layers.** `view.layers {}` returns `{layers, solo, function, transparent_geometry, xray, all_labels, filter, diff}`. Each layer
+- **Viewport layers.** `view.layers {}` returns `{layers, solo, function, transparent_geometry, xray, all_labels, areas, filter, diff}`. Each layer
   has a stable `name` for calls, a display `label`, a `group`, the visibility
   switch `on`, `marked` (its markers stay drawn over the clean picture), a `count` and its legend `color` (RGB, each channel 0 to 1).
   Counts include hidden entries. For example,
@@ -523,7 +523,7 @@ One game session per Studio instance, launched or connected locally or through a
   models and the layer counts. Switching preset clears Solo.
   The tool options' `transparent_geometry` boolean defaults to true.
   Turning it off hides blended scene geometry and preserves cut-out surfaces
-  and structure picking. `all_labels` enables near captions. `filter` sets the outliner filter; the placements it matches draw in the filtered look.
+  and structure picking. `all_labels` enables near captions. `areas` is `in_game`, the default (hills, goals, territories and zones in the open map's own materials), or `simple` (plain outlines); a preset leaves it alone and Studio remembers it between runs. `filter` sets the outliner filter; the placements it matches draw in the filtered look.
   The Gameplay rows are `spawn_points`, `flags` and `netgame_items`. Their
   counts cover starting locations, netgame flags and netgame equipment,
   respectively. Each uses its matching placement block switch as well.
@@ -589,13 +589,13 @@ One game session per Studio instance, launched or connected locally or through a
   block growth setting. The three blocks are the editor's own list (`scenario_edit::volumes::VolumeBlock`),
   not `map::scenario_layout` blocks, so `scenario.*` does not list them.
 - **Names scripts use.** `names.list {kind?, query?}` returns `names`:
-  each object name, trigger volume, squad and squad group that has a name,
+  each object name, trigger volume, squad, squad group and device group that has a name,
   as `{kind, index, name, of, script_value}`. `of` is the placement an
   object name names (`{block, index}`, null when it names nothing), and
   `script_value` the data word a compiled script holds for it, in hex.
   `names.set {kind, index, name}` names or renames one as one undo step
   and returns its row; an `object` takes `block` too, and its `index` is
-  the placement's. `"name": null` takes an object's or a volume's name
+  the placement's. `"name": null` takes an object's, a volume's or a device group's name
   off (a squad always has one); leaving `name` out is `INVALID_PARAMS`. A
   name another thing of the kind has is `REFUSED`
   ([scenario-editor.md](../../../tools/scenario-edit/scenario-editor.md),
@@ -815,10 +815,10 @@ One game session per Studio instance, launched or connected locally or through a
   start and opaque distance; `fallback_rgb`). `halo1` lists Halo 1's nine shader
   groups: each one's `tags` in the shown map and its family look (`family`,
   `placeholder`, `slot`, `sort`, `blend`, `fade`, `depth_write`), with the `tags` total and
-  those `on_placeholder`. `hill_look` is the hills' retail strip
+  those `on_placeholder`. `hill_look` is the areas' retail strip
   ([gametype-marker-forms.md](../../../formats/game-markers/gametype-marker-forms.md),
-  "The retail hill strip"): the `map` it was read for, `loaded`, the
-  `shader` tag, the `error` that left the hills in plain colour, and the
+  "Boundaries as in the game"): the `map` it was read for, `loaded`, the
+  `shader` tag, the `error` that left the areas in plain glow, and the
   `strip_vertices` of the last upload; null before the viewport first
   reads it. `{"scene": false}` while
   the viewport shows the grey world (no art built). `native` is the

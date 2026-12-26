@@ -233,7 +233,7 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
     let map = bare_map(map);
     let mut out = Resolved::default();
     for dir in stack {
-        let manifest = std::fs::read_to_string(dir.join(MANIFEST_FILE))
+        let manifest = hostfs::read_to_string(dir.join(MANIFEST_FILE))
             .map_err(|e| e.to_string())
             .and_then(|text| Manifest::from_toml(&text).map_err(|e| e.to_string()));
         let manifest = match manifest {
@@ -252,7 +252,7 @@ pub fn resolve(stack: &[PathBuf], map: &str) -> Resolved {
                 out.problems.push(format!("{id}: a water item has no source"));
                 continue;
             };
-            let read = std::fs::read_to_string(dir.join(source)).map_err(|e| e.to_string()).and_then(|t| Doc::parse(&t));
+            let read = hostfs::read_to_string(dir.join(source)).map_err(|e| e.to_string()).and_then(|t| Doc::parse(&t));
             match read {
                 Ok(doc) => {
                     for s in doc.surfaces {

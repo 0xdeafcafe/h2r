@@ -14,7 +14,7 @@ write on a Rust struct, and a software mixer renders the result.
 |---|---|
 | `adpcm` | Xbox ADPCM decoder and encoder (`encode`, for Studio's `import.sound`), pure functions. |
 | `format` | `WaveFormat`/`Codec`; decodes PCM8, PCM16, Xbox ADPCM to interleaved `f32`. |
-| `resample` | Linear resampling (whole clip, streaming) and `resample_sinc`, a band-limited whole-clip path for clips converted once. |
+| `resample` | Linear resampling (whole clip, streaming) and `resample_sinc`, a band-limited whole-clip path for clips converted once. `resample_sinc_part` gives the same frames a part at a time. |
 | `dsound` | `SoundBuffer` (`Lock`/`Unlock`, Play/Stop, loop region, position), `Stream` (packets), `MixIn` (an FX-send bus), `Listener`/`Source3d`/`Spatial`. |
 | `route` | Xbox mix bins folded to stereo (`dest`, `channel_of`); the table is below. |
 | `mixer` | `Mixer::render(&mut [f32])`: stereo f32 at the host rate; `render_wide` adds the object slots. No device knowledge. |
@@ -468,7 +468,8 @@ not connected and the method answers `UNAVAILABLE`.
   mean) and the loudest block. Each channel weighs 1. Studio's
   `sound.measure` meters 16-bit clips with the same code
   (`audio::meter::measure`), so a clip's own level and its level after
-  the mixer compare on one scale.
+  the mixer compare on one scale. `audio::meter::Meter` gives the same
+  levels, to the bit, of a sound handed over in parts.
 - **Host clips.** `play` starts one of our embedded clips as a plain 2D
   buffer in the mixer, as the game does: `pogo/compress`, `pogo/spring`,
   `pogo/settle` ([pogo-stick.md](../../live/superbounce/pogo-stick.md)) and

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hostEvents, routeDrop } from "../../src/halo2/studio/model";
+import { hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
 const map = (path: string): MapReport => ({ path, bytes: 1000, name: "zanzibar", kind: "multiplayer", scenario: "scenarios\\multi\\zanzibar\\zanzibar", tags: 9, groups: [] });
@@ -21,6 +21,22 @@ describe("hostEvents", () => {
     const events = hostEvents("x", report([], [{ path: "/maps/a.map", error: "bad" }, { path: "/maps/b.map", error: "bad" }]));
     expect(events.map((e) => e.kind)).toEqual(["disc", "failed", "failed"]);
     expect(events[2]).toEqual({ kind: "failed", why: "/maps/a.map: bad (and 1 more)" });
+  });
+});
+
+describe("levelFiles", () => {
+  test("the level first, then the disc's shared caches by the names the document looks for", () => {
+    const maps = [map("/maps/Shared.map"), map("/maps/lockout.map"), map("/maps/zanzibar.map"), map("/maps/mainmenu.map")];
+    expect(levelFiles(maps, maps[2]!)).toEqual([
+      { name: "zanzibar.map", map: maps[2]! },
+      { name: "mainmenu.map", map: maps[3]! },
+      { name: "shared.map", map: maps[0]! },
+    ]);
+  });
+
+  test("a shared cache opened as the level is not its own sibling", () => {
+    const maps = [map("halo2\\maps\\shared.map")];
+    expect(levelFiles(maps, maps[0]!)).toEqual([{ name: "shared.map", map: maps[0]! }]);
   });
 });
 

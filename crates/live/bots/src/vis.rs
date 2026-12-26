@@ -1032,6 +1032,13 @@ impl Threads {
             background: true,
         }
     }
+
+    /// How many threads a build splits over: `count`, at least one. The
+    /// browser has the page's one, whatever `count` says. A build of one
+    /// runs on its caller, which starts no thread.
+    pub fn workers(self) -> usize {
+        if cfg!(target_arch = "wasm32") { 1 } else { self.count.max(1) }
+    }
 }
 
 /// Builds a structure BSP's grid from its nav mesh and walls on
@@ -1152,14 +1159,14 @@ const CHUNKS: usize = 64;
 
 /// Proves the pairs of rows `row..` of `vis` (row `i` is the pairs
 /// `(i, j > i)`). Persistent workers take rows from one chunk at a
-/// time. After a chunk the build
+/// time; one worker is the caller. After a chunk the build
 /// saves (`save(grid, first row not done)`) when [`SAVE_EVERY`] has passed,
 /// and when `stop` says so it saves and returns `None`. The rows done are
 /// the same whatever the chunks, so a build carried on from a save ends
 /// with the grid a build in one go makes.
 fn fill(
-    mut vis: Vis,
-    mut row: usize,
+    vis: Vis,
+    row: usize,
     walls: &Walls,
     threads: Threads,
     save: &mut dyn FnMut(&Vis, usize) -> std::io::Result<()>,
@@ -1172,11 +1179,22 @@ fn fill(
     let proof = Proof::new(walls);
     let boxes: Vec<Box3> = vis.voxels.iter().map(|&v| vis.voxel_box(v)).collect();
     let columns = columns(&vis);
-    let per_chunk = pairs(n).div_ceil(CHUNKS).max(1);
     let next = AtomicUsize::new(row);
-    let mut saved = timeline::host_clock::Instant::now();
+    let workers = threads.workers().min(n - 1 - row);
+    if workers == 1 {
+        let mut scratch = RowScratch::new(proof.occluders.len());
+        return in_chunks(vis, row, 1, save, stop, &mut |vis, row, end| {
+            let mut found = Vec::new();
+            for i in row..end {
+                scratch.prove(&proof, &boxes, &columns, i, &mut found);
+            }
+            for (index, word) in found {
+                vis.bits[index] |= word;
+            }
+        });
+    }
     std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads.count.max(1).min(n - 1 - row))
+        let workers: Vec<_> = (0..workers)
             .map(|_| {
                 let (send, work) = mpsc::channel();
                 let (done, receive) = mpsc::channel();
@@ -1204,14 +1222,7 @@ fn fill(
                 (send, receive)
             })
             .collect();
-        while row + 1 < n {
-            let (mut end, mut count) = (row, 0);
-            // Late rows have less work. Keep enough in the checkpoint to
-            // use the workers, while keeping the same contiguous row prefix.
-            while end + 1 < n && (count < per_chunk || end - row < workers.len()) {
-                count += n - 1 - end;
-                end += 1;
-            }
+        in_chunks(vis, row, workers.len(), save, stop, &mut |vis, row, end| {
             next.store(row, Ordering::Relaxed);
             for (work, _) in &workers {
                 work.send(end).expect("visibility worker stopped");
@@ -1221,21 +1232,46 @@ fn fill(
                     vis.bits[index] |= word;
                 }
             }
-            row = end;
-            if row + 1 >= n {
-                break;
-            }
-            if stop() {
-                save(&vis, row)?;
-                return Ok(None);
-            }
-            if saved.elapsed() >= SAVE_EVERY {
-                save(&vis, row)?;
-                saved = timeline::host_clock::Instant::now();
-            }
-        }
-        Ok(Some(vis))
+        })
     })
+}
+
+/// [`fill`]'s chunks: `prove(grid, row, end)` sets the bits of rows
+/// `row..end`, at least `workers` rows at a time while there are as many.
+fn in_chunks(
+    mut vis: Vis,
+    mut row: usize,
+    workers: usize,
+    save: &mut dyn FnMut(&Vis, usize) -> std::io::Result<()>,
+    stop: &dyn Fn() -> bool,
+    prove: &mut dyn FnMut(&mut Vis, usize, usize),
+) -> std::io::Result<Option<Vis>> {
+    let n = vis.cells();
+    let per_chunk = pairs(n).div_ceil(CHUNKS).max(1);
+    let mut saved = timeline::host_clock::Instant::now();
+    while row + 1 < n {
+        let (mut end, mut count) = (row, 0);
+        // Late rows have less work. Keep enough in the checkpoint to
+        // use the workers, while keeping the same contiguous row prefix.
+        while end + 1 < n && (count < per_chunk || end - row < workers) {
+            count += n - 1 - end;
+            end += 1;
+        }
+        prove(&mut vis, row, end);
+        row = end;
+        if row + 1 >= n {
+            break;
+        }
+        if stop() {
+            save(&vis, row)?;
+            return Ok(None);
+        }
+        if saved.elapsed() >= SAVE_EVERY {
+            save(&vis, row)?;
+            saved = timeline::host_clock::Instant::now();
+        }
+    }
+    Ok(Some(vis))
 }
 
 impl Vis {

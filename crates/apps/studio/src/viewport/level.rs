@@ -22,10 +22,7 @@
 //! What the game's renderer cannot draw here is a named gap ([`gaps`]),
 //! shown over the picture and in `view.stats`.
 
-use std::sync::Arc;
-use std::time::Instant;
-
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
 use level_frame::{LevelFrame, LevelLayer, Look, SceneLayer, Shared, SharedScene, Sun, share};
@@ -34,11 +31,10 @@ use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::native_view::{Lighting as WorldLook, NativeWorld, Phase};
 use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
+use timeline::host_clock::Instant;
 
-use crate::app::App;
-use crate::app::environment::{self as env, SunAt};
-
-/// What a frame's look needs from the document, read before the frame.
+/// What a frame's look needs from the document, read before the frame
+/// (natively by `app::environment::level_inputs`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inputs {
     pub sun: Sun,
@@ -55,45 +51,6 @@ pub(crate) struct Inputs {
 impl Default for Inputs {
     fn default() -> Self {
         Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game }
-    }
-}
-
-impl Inputs {
-    /// The time of day (the Environment's draft, which the bar drives), the
-    /// sky tag's sun, the map's cloud layer and the Lighting the game would
-    /// start under.
-    pub(crate) fn of(app: &mut App, now: Instant) -> Self {
-        let sun = match app.pairing.environment.sun_at(now) {
-            SunAt::Own => Sun::Own,
-            SunAt::Hour(h) => Sun::Hour(h),
-            SunAt::Angles(a) => Sun::Angles(a),
-        };
-        let tag_sun = env::tag_sun(app).map(|(dir, _)| dir);
-        // The layer in force: `clouds::sync` makes it the panels' layer.
-        // The loaded layer, not `sky_clouds::get` (which has the render
-        // overrides over it): the frame puts the look's layer back in the
-        // global state (`Look::put_in_force`), and the overrides, which the
-        // renderer applies itself, must not be written into it.
-        let clouds = sky_clouds::loaded();
-        let lighting = match app.pairing.engine.lighting_shown() {
-            crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
-            crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
-        };
-        // The Sun strip (`world.sun`) is the game's `render.sun` under
-        // Dynamic: once set, the Draft takes the same sun, so both pictures
-        // stand under one clock (docs/apps/studio/game-view.md, "Sun").
-        let live = &app.pairing.engine.sun;
-        let (sun, sun_scale) = if lighting == native_render::Lighting::Dynamic && live.touched {
-            let at = if live.by_time {
-                Sun::Hour(crate::play::sun::time_to_hours(live.time))
-            } else {
-                Sun::Angles([live.yaw, live.pitch])
-            };
-            (at, live.scale)
-        } else {
-            (sun, 1.0)
-        };
-        Self { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting }
     }
 }
 

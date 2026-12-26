@@ -1,15 +1,16 @@
 //! The engine edit loop's restart (docs/apps/studio/engine-loop.md): once
 //! cargo has built the new `h2` ([`crate::app::rebuild`]), the World's
-//! picture is kept, the old game ends, the new one starts the way the old
-//! one ran, and the same picture is taken again.
+//! picture and the game's moment ([`moment`]) are kept, the old game ends,
+//! the new one starts the way the old one ran and goes on from that moment,
+//! and the same picture is taken again.
 //!
 //! ```text
-//! Built ─ picture ─ stop ─> Restarting ─ in the level ─ first picture ─ settle ─ picture ─> done
-//!                               │ exit, refused start, BOOT_WAIT
-//!                               └─> GoingBack: the old binary, the same way ─> failed, with why
+//! Built ─ picture ─ save ─ stop ─> in the level ─ load ─ first picture ─ settle ─ picture ─> done
+//!                                       │ exit, refused start, BOOT_WAIT
+//!                                       └─> GoingBack: the old binary, the same way ─> failed, with why
 //! ```
 //!
-//! Nothing is put back by hand. The level and its unsaved edits are in the
+//! Nothing else is put back by hand. The level and its unsaved edits are in the
 //! play copy every start writes, the camera is the editor's own, and the
 //! live `render.param` values, the sun and the lighting go to every new
 //! game Studio starts (`engine::live_pump`). Only the mode is chosen here
@@ -21,7 +22,10 @@ use std::time::{Duration, Instant};
 use super::pair::Request;
 use super::{Play, PlayState, launch, picture};
 use crate::app::App;
-use crate::app::rebuild::{End, Phase, Running};
+use crate::app::rebuild::{self, End, Phase, Running};
+
+mod moment;
+use moment::{Moment, Step};
 
 /// How long a new game may take to show its first picture. A boot is
 /// seconds; a machine busy with another build makes it a minute or two.
@@ -58,6 +62,10 @@ pub(super) struct Restart {
     note: Option<String>,
     /// Why the new game did not start, once the old binary is tried.
     failed: Option<String>,
+    moment: Moment,
+    /// The next game is to start: the old one was only being saved, or a
+    /// load left the new one half another.
+    start_due: bool,
 }
 
 impl Play {
@@ -118,6 +126,7 @@ impl Play {
             Ok(path) => (Some(path), None),
             Err(why) => (None, Some(format!("No picture from before: {why}."))),
         };
+        let moment = self.save_moment(app, now);
         self.restart = Some(Restart {
             how,
             document: app.session.map_name().map(str::to_owned),
@@ -128,8 +137,12 @@ impl Play {
             before,
             note,
             failed: None,
+            moment,
+            start_due: true,
         });
-        self.start_again(app, now);
+        if self.moment_saved(now) {
+            self.start_again(app, now);
+        }
     }
 
     /// Stop the game and ask for the next one, as [`Restart::how`] says.
@@ -139,6 +152,8 @@ impl Play {
         restart.since = now;
         restart.boot_s = None;
         restart.first_picture = None;
+        restart.start_due = false;
+        restart.moment.next_game();
         let how = restart.how.clone();
         self.stop_game(app);
         self.link = None;
@@ -172,6 +187,12 @@ impl Play {
         if restart.document.as_deref() != here {
             return self.end_restart(app, End::Cancelled, Some("Another level was opened before the first picture.".into()), Running::New, None);
         }
+        if restart.start_due {
+            if self.moment_saved(now) {
+                self.start_again(app, now);
+            }
+            return;
+        }
         let waited = now.saturating_duration_since(restart.since);
         let failure = app
             .pairing
@@ -193,6 +214,12 @@ impl Play {
         if !own || self.world_cut.waiting() {
             return;
         }
+        if let Some(restart) = &mut self.restart {
+            restart.boot_s.get_or_insert(waited.as_secs_f64());
+        }
+        if !self.moment_settled(now) || self.world_cut.waiting() {
+            return;
+        }
         let offers = self.has_method(agent_proto::picture::OPEN) || app.pairing.picture.is_some();
         let shown = app.pairing.picture.as_mut().is_some_and(|picture| {
             picture.show(now);
@@ -200,7 +227,6 @@ impl Play {
             picture.frame().is_some_and(|f| self.world_cut.shows(f.present))
         });
         let Some(restart) = &mut self.restart else { return };
-        restart.boot_s.get_or_insert(waited.as_secs_f64());
         if !offers {
             restart.note = Some("This game offers no picture.".into());
             return self.restarted(app, None);
@@ -242,17 +268,31 @@ impl Play {
     /// The new game did not start: the old binary runs again, once.
     fn restart_failed(&mut self, app: &mut App, why: String, now: Instant) {
         let Some(restart) = &mut self.restart else { return };
+        if restart.moment.touched() {
+            // The old game's state may be what ended it: the same binary
+            // is tried once more without.
+            restart.moment.give_up(format!("The new game stopped while it went on from the old one's state: {why}"));
+            return self.start_again(app, now);
+        }
         if let Some(first) = restart.failed.clone() {
             let why = format!("{first} The game from before the build did not start either: {why}");
-            return self.end_restart(app, End::StartFailed, Some(why), Running::None, None);
+            return self.none_started(app, why);
         }
         restart.failed = Some(why.clone());
         if app.rebuild.go_back() {
             app.error(format!("Rebuild: the new game did not start: {why}"));
             self.start_again(app, now);
         } else {
-            self.end_restart(app, End::StartFailed, Some(why), Running::None, None);
+            self.none_started(app, why);
         }
+    }
+
+    /// Neither game starts: nothing is tried again until **Restart game**.
+    fn none_started(&mut self, app: &mut App, why: String) {
+        self.rest_due = None;
+        self.rest_tried = app.session.map_name().map(str::to_owned);
+        app.pairing.start_failure = Some(why.clone());
+        self.end_restart(app, End::StartFailed, Some(why), Running::None, None);
     }
 
     fn end_restart(&mut self, app: &mut App, end: End, why: Option<String>, game: Running, after: Option<PathBuf>) {
@@ -265,6 +305,12 @@ impl Play {
                 o.first_picture_s = r.first_picture.map(|t| t.saturating_duration_since(r.since).as_secs_f64());
             }
             o.before = r.before;
+            o.moment = match r.moment.step {
+                _ if game == Running::None || end == End::Cancelled => None,
+                Step::Held(tick) => Some(rebuild::Moment::Held(tick)),
+                Step::Fresh(why) => Some(rebuild::Moment::Fresh(why)),
+                Step::Saving(_) | Step::Ready | Step::Loading(_) => None,
+            };
             o.after = after;
         });
         app.report_rebuild();
@@ -284,4 +330,6 @@ impl Play {
 }
 
 #[cfg(all(test, unix))]
-mod tests;
+mod moment_tests;
+#[cfg(all(test, unix))]
+pub(super) mod tests;

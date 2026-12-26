@@ -347,3 +347,195 @@ fn a_delete_renumbers_the_index_fields_in_one_undo_step() {
     structure::apply(&mut app.tags, &cmd).unwrap();
     assert_eq!(get(&app, "favourite"), json!(-1));
 }
+
+fn run(app: &mut App, op: Op) -> Result<structure::Outcome, String> {
+    structure::apply(&mut app.tags, &Command { tag: weap(), path: "parts".into(), op })
+}
+
+/// Many entries go in, out and round at once, and the field that names an
+/// entry by its number follows it, all one undo step.
+#[test]
+fn many_entries_change_in_one_step_and_the_index_follows() {
+    let t = Temp::new("many");
+    let mut app = nine_hundred(&t);
+    set(&mut app, "favourite", json!(500));
+    set(&mut app, "parts[20].value", json!(77));
+    let steps = app.tags.undo_len();
+
+    let done = run(&mut app, Op::Duplicate(vec![30, 10, 20, 20])).unwrap();
+    assert_eq!((done.count, done.index, done.renumbered), (903, Some(31), 1));
+    assert_eq!(get(&app, "favourite"), json!(503));
+    assert_eq!(get(&app, "parts[32].value"), json!(77), "the copies keep the list's order");
+    assert_eq!(app.tags.undo_len(), steps + 1);
+    app.dispatch(Action::Undo);
+    assert_eq!((get(&app, "favourite"), parts(&app, "parts").0.count), (json!(500), 900));
+
+    let done = run(&mut app, Op::Remove((0..100).collect())).unwrap();
+    assert_eq!((done.count, done.index, done.renumbered), (800, None, 1));
+    assert_eq!(get(&app, "favourite"), json!(400));
+    assert_eq!(app.tags.undo_len(), steps + 1);
+    app.dispatch(Action::Undo);
+    assert_eq!(get(&app, "parts[20].value"), json!(77));
+
+    run(&mut app, Op::Remove(vec![500, 3])).unwrap();
+    assert_eq!(get(&app, "favourite"), json!(-1), "the entry it named is gone");
+    app.dispatch(Action::Undo);
+
+    let done = run(&mut app, Op::Insert { at: 0, count: 2 }).unwrap();
+    assert_eq!((done.count, done.index), (902, Some(0)));
+    assert_eq!(get(&app, "favourite"), json!(502));
+    assert_eq!(get(&app, "parts[22].value"), json!(77));
+    app.dispatch(Action::Undo);
+
+    for bad in [Op::Remove(vec![]), Op::Remove(vec![0, 900]), Op::Duplicate(vec![900]), Op::Insert { at: 901, count: 1 }] {
+        assert!(run(&mut app, bad.clone()).is_err(), "{bad:?}");
+    }
+    assert_eq!(app.tags.undo_len(), steps, "a refused command makes no step");
+}
+
+/// Parts that name the next part by its number.
+fn chained_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "chained",
+            "\
+group weap 0x10
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+  0x8 block parts 0xc align 4
+    0x0 i16 next -- E index into parts
+    0x4 f32 weight
+    0x8 u32 value
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
+}
+
+/// An entry pasted back into its list names what it named; one from
+/// elsewhere keeps its numbers, and they are counted.
+#[test]
+fn a_pasted_entry_follows_in_its_own_list_and_is_counted_from_another() {
+    use crate::app::tag_structure::PasteFrom;
+    let t = Temp::new("paste-numbers");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::map_at_end(), chained_registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    run(&mut app, Op::Insert { at: 2, count: 2 }).unwrap();
+    for (i, next) in [3, -1, -1, -1].into_iter().enumerate() {
+        set(&mut app, &format!("parts[{i}].next"), json!(next));
+    }
+    let l = structure::list(&app.tags, weap(), "parts").unwrap();
+    let first = app.tags.read(weap(), l.address, l.child.size).unwrap();
+    let paste = |from| Op::Paste { at: 0, elements: vec![first.clone()], from };
+
+    let done = run(&mut app, paste(PasteFrom::ThisList)).unwrap();
+    assert_eq!((done.count, done.index, done.renumbered, done.unchecked), (5, Some(0), 2, 0));
+    assert_eq!((get(&app, "parts[0].next"), get(&app, "parts[1].next")), (json!(4), json!(4)));
+    app.dispatch(Action::Undo);
+
+    let done = run(&mut app, paste(PasteFrom::Elsewhere)).unwrap();
+    assert_eq!((done.renumbered, done.unchecked), (1, 1));
+    assert_eq!((get(&app, "parts[0].next"), get(&app, "parts[1].next")), (json!(3), json!(4)));
+    assert_eq!(done.words(), "; 1 index field renumbered; 1 index number in them left as copied, check it");
+    assert!(run(&mut app, Op::Paste { at: 0, elements: vec![vec![0; 4]], from: PasteFrom::Elsewhere }).is_err());
+}
+
+/// A number no note describes follows by the table of links.
+#[test]
+fn a_barrel_deleted_renumbers_the_triggers() {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "links",
+            "\
+group weap 0x10
+  0x0 block triggers 0x4 align 4
+    0x0 i16 primary_barrel_index
+    0x2 i16 secondary_barrel_index
+  0x8 block barrels 0xc align 4
+    0x0 u32 frames
+    0x4 f32 weight
+    0x8 u32 value
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let t = Temp::new("links");
+    let mut src = tag_tests::map();
+    let w = META_FILE + 0x1100;
+    // One trigger after the two barrels, on barrel 1 and none.
+    put(&mut src, w, 1);
+    put(&mut src, w + 4, WEAP + 0x28);
+    put(&mut src, w + 0x28, 0xffff_0001);
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, src, registry);
+    let refs = structure::index_refs(&app.tags, weap(), "barrels");
+    let paths: Vec<&str> = refs.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(paths, ["triggers[0].primary_barrel_index", "triggers[0].secondary_barrel_index"]);
+    let cmd = Command { tag: weap(), path: "barrels".into(), op: Op::Remove(vec![0]) };
+    let done = structure::apply(&mut app.tags, &cmd).unwrap();
+    assert_eq!((done.count, done.renumbered), (1, 1));
+    assert_eq!(get(&app, "triggers[0].primary_barrel_index"), json!(0));
+    assert_eq!(get(&app, "triggers[0].secondary_barrel_index"), json!(-1));
+}
+
+/// A list's own grown list moves with its entry, and is still written at
+/// the save; the outer list does not grow round it.
+#[test]
+fn a_grown_list_inside_an_entry_moves_with_it() {
+    let t = Temp::new("grown-moves");
+    let mut src = tag_tests::map_at_end();
+    let p = META_FILE + 0x1100 + 0x10;
+    for at in [p, p + 4, p + 0xc, p + 0x10] {
+        put(&mut src, at, 0);
+    }
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, src, nested_registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    let bones = Command { tag: weap(), path: "parts[0].bones".into(), op: Op::Insert { at: 0, count: 2 } };
+    structure::apply(&mut app.tags, &bones).unwrap();
+    let pair = |app: &App, i: u32| structure::list(&app.tags, weap(), &format!("parts[{i}].bones")).unwrap().pair;
+    assert_eq!(app.tags.grown().iter().map(|g| g.root).collect::<Vec<_>>(), [pair(&app, 0)]);
+    run(&mut app, Op::Move(vec![1, 0])).unwrap();
+    assert_eq!(app.tags.grown().iter().map(|g| g.root).collect::<Vec<_>>(), [pair(&app, 1)]);
+    let full = run(&mut app, Op::Block(BlockOp::Add));
+    assert_eq!(full, Err(tag_doc::HOLDS_GROWTH.to_owned()));
+}
+
+/// A page of a long list reads its own rows; a search stops when the page
+/// is full.
+#[test]
+fn a_page_of_rows_reads_only_its_own_entries() {
+    use crate::app::tag_rows;
+    let t = Temp::new("rows");
+    let mut app = nine_hundred(&t);
+    for i in 0..60 {
+        set(&mut app, &format!("parts[{}].value", i * 15), json!(i + 1));
+    }
+    set(&mut app, "parts[0].weight", json!(0.0));
+    set(&mut app, "parts[0].frames", json!(0));
+    set(&mut app, "parts[450].weight", json!(2.5));
+    let l = structure::list(&app.tags, weap(), "parts").unwrap();
+    let before = reads();
+    let page = tag_rows::page(&app.tags, weap(), &l, "", 440, 20);
+    assert!(reads() - before < 450, "{} reads", reads() - before);
+    assert_eq!((page.rows.len(), page.rows[0].index, page.more), (20, 440, true));
+    let row = &page.rows[10];
+    assert_eq!(row.index, 450);
+    let facts: Vec<&str> = row.facts.iter().map(|f| f.text.as_str()).collect();
+    assert_eq!(facts, ["Value 31", "Weight 2.5"]);
+
+    let before = reads();
+    let found = tag_rows::page(&app.tags, weap(), &l, "VALUE 2", 0, 1);
+    assert_eq!(found.rows[0].index, 2, "every word, in the index, the name or the facts");
+    assert!(found.more);
+    assert!(reads() - before < 300, "{} reads: the search ran on", reads() - before);
+    let last = tag_rows::page(&app.tags, weap(), &l, "", 890, 50);
+    assert_eq!((last.rows.len(), last.more), (10, false));
+}

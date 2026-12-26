@@ -936,9 +936,10 @@ stage and look; the entry has no field for them.
 | Field | Meaning |
 |---|---|
 | `rev` | the editor's name for this geometry |
-| `geometry` | present when the game may not hold `rev`: `{fills, wires, glyphs}` |
+| `geometry` | present when the game may not hold `rev`: `{fills, wires, glyphs, strips?}` |
 | `fills`, `glyphs` | triangle lists (whole triangles; at most 600000 vertices each); a vertex is ten numbers: position (3), centre (3), colour (3, 0 to 1) and alpha (0 to 1). A vertex is pushed out from its centre as the eye's distance passes 40 units, so a glyph keeps its size on screen; a vertex that keeps its size has its position as its centre. All of a triangle takes its first vertex's colour and alpha |
 | `wires` | up to 4096 groups `{color, alpha, width, segments}` and 300000 segments in all: `width` is the core width in pixels at 1080p, a `segment` two world points |
+| `strips` | the boundaries of the game type areas (hills, goals, territories, zones), left out when there are none: up to 4096 strips `{color, alpha, vertices}` and 200000 vertices in all. A strip is one triangle strip in one colour; a vertex is five numbers, position (3) and texture coordinate (2), the second 1 at the ground and 0 at the top. The game draws them with the hill shader of the map it runs (`markers_world::hill_look`), scrolling the first coordinate. On a map with no such shader, and in the window's own pass, each is an upright glow from its ground edge (`hill_strip::glow_colour`) |
 
 The game keeps the last geometry it was sent, apart from any lease. A set
 whose entry names `rev` alone draws that geometry; if the game holds another

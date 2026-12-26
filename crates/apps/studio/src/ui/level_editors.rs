@@ -122,7 +122,9 @@ impl Studio {
                                     steer: !shot,
                                     cancel: false,
                                 };
-                                self.viewport.draw(ui, app, gpu, &world, &mut stage_actions);
+                                let mut asked = Vec::new();
+                                self.viewport.draw(ui, app, gpu, &world, &mut asked);
+                                stage_actions.extend(crate::viewport::action::queued(asked));
                                 self.play.overlay(ui, app, Some(stage));
                             }
                         }

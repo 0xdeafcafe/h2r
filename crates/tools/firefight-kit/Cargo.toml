@@ -10,6 +10,8 @@ anyhow.workspace = true
 bots = { path = "../../live/bots" }
 content-hash.workspace = true
 content.workspace = true
+# The kits' packages and stamps, on the page's file system too.
+hostfs.workspace = true
 # The kit version the game and session data share.
 firefight = { path = "../../formats/firefight" }
 tag-writers.workspace = true

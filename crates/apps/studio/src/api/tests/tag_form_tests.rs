@@ -440,3 +440,77 @@ fn table_reads_a_page_with_its_head() {
     }
     assert!(!app.is_dirty(), "a table only reads");
 }
+
+/// Many elements go in, move and are copied by one call each, one undo
+/// step each; `tag.elements` gives the facts that tell them apart and
+/// pages around an entry.
+#[test]
+fn chunks_are_copied_moved_and_inserted_in_one_step() {
+    let t = Temp::new("form-chunks");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::map_at_end(), tag_tests::registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    let mut api = Api::new();
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+    let on = |more: Value| {
+        let mut p = json!({"tag": weap, "path": "parts"});
+        for (k, v) in more.as_object().unwrap() {
+            p[k] = v.clone();
+        }
+        p
+    };
+    let copied = call(&mut api, &mut app, m::TAG_BLOCK_DUPLICATE, on(json!({"from": 0, "to": 1})));
+    assert_eq!(copied, json!({"count": 4, "index": 2}));
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9), json!(7), json!(9)]);
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "parts[2].value", "value": 1}));
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "parts[3].value", "value": 2}));
+
+    let moved = call(&mut api, &mut app, m::TAG_BLOCK_MOVE, on(json!({"indices": [3, 2], "to": 0})));
+    assert_eq!(moved, json!({"count": 4, "index": 0}));
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(1), json!(2), json!(7), json!(9)]);
+
+    let blank = call(&mut api, &mut app, m::TAG_BLOCK_INSERT, on(json!({"index": 1, "count": 2})));
+    assert_eq!(blank, json!({"count": 6, "index": 1}));
+    app.dispatch(Action::Undo);
+    assert_eq!(values(&mut api, &mut app, &weap).len(), 4, "one step");
+    assert_eq!(code_of(api.call(&mut app, m::TAG_BLOCK_INSERT, on(json!({"index": 1, "count": 0})))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::TAG_BLOCK_MOVE, on(json!({"indices": [9], "to": 0})))), code::REFUSED);
+
+    let rows = call(&mut api, &mut app, m::TAG_ELEMENTS, on(json!({"around": 3, "limit": 2})));
+    assert_eq!((&rows["offset"], &rows["elements"][1]["index"]), (&json!(2), &json!(3)));
+    assert_eq!(rows["elements"][1]["facts"][0], json!({"field": "value", "label": "Value", "text": "Value 9"}));
+    assert_eq!(rows["elements"][1]["path"], "parts[3]");
+    let found = call(&mut api, &mut app, m::TAG_ELEMENTS, on(json!({"filter": "value 9"})));
+    assert_eq!(found["elements"].as_array().unwrap().len(), 1);
+    assert_eq!(code_of(api.call(&mut app, m::TAG_ELEMENTS, on(json!({"around": 4})))), code::INVALID_PARAMS);
+}
+
+/// Copied elements paste into a list of the same element as one step, and
+/// the clip says where it is from; a chunk duplicates in place.
+#[test]
+fn the_clipboard_takes_a_chunk_and_says_where_it_is_from() {
+    let t = Temp::new("form-clip");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::map_at_end(), tag_tests::registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    let mut api = Api::new();
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+    let both = json!({"what": "elements", "tag": weap, "path": "parts", "indices": [0, 1]});
+    let held = call(&mut api, &mut app, m::CLIPBOARD_COPY, both.clone());
+    let from = &held["clipboard"]["clip"]["from"];
+    assert_eq!((&from["path"], &from["count"]), (&json!("parts"), &json!(2)), "{from}");
+    let done = call(&mut api, &mut app, m::CLIPBOARD_PASTE, json!({"to": "element", "tag": weap, "path": "parts[0]"}));
+    assert_eq!(done["index"], 0);
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9), json!(7), json!(9)]);
+    app.dispatch(Action::Undo);
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9)], "one step");
+    let done = call(&mut api, &mut app, m::CLIPBOARD_DUPLICATE, both);
+    assert_eq!(done["index"], 2);
+    assert_eq!(values(&mut api, &mut app, &weap), [json!(7), json!(9), json!(7), json!(9)]);
+
+    // Elements that name tags are numbers of the map they were copied in.
+    let mut clip = held["clipboard"]["clip"].clone();
+    clip["from"]["map"] = json!("somewhere_else");
+    let paste = json!({"to": "field", "tag": weap, "path": "parts", "text": clip.to_string()});
+    let e = api.call(&mut app, m::CLIPBOARD_PASTE, paste).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("somewhere_else"), "{}", e.message);
+}

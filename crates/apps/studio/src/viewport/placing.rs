@@ -19,7 +19,7 @@
 use scenario_edit::geometry::{self, Marker, Ray, Tri, Vec3};
 use scenario_edit::{BlockKind, Transform};
 
-use crate::app::Action;
+use super::StageAction;
 
 /// A marker within this many world units of the point takes it.
 pub const MARKER_SNAP_RADIUS: f32 = 1.0;
@@ -235,14 +235,14 @@ pub fn resolve(
 
 /// The actions that place a new entry: it is added where it goes, then
 /// turned (selected by the add, so the gesture reaches it).
-pub fn place_actions(kind: BlockKind, like: Option<usize>, placed: Placed) -> Vec<Action> {
-    let mut actions = vec![Action::PlaceAt(kind, like, placed.at)];
+pub fn place_actions(kind: BlockKind, like: Option<usize>, placed: Placed) -> Vec<StageAction> {
+    let mut actions = vec![StageAction::PlaceAt(kind, like, placed.at)];
     if placed.turned {
-        actions.push(Action::GestureSet {
+        actions.push(StageAction::GestureSet {
             position: placed.at,
             ypr: placed.ypr,
         });
-        actions.push(Action::EndGesture);
+        actions.push(StageAction::EndGesture);
     }
     actions
 }
@@ -489,7 +489,7 @@ mod tests {
             assert!((up[i] - hit.normal[i]).abs() < 1e-4, "{up:?} {:?}", hit.normal);
         }
         let actions = place_actions(BlockKind::Weapons, None, placed);
-        assert!(matches!(actions.as_slice(), [Action::PlaceAt(..), Action::GestureSet { .. }, Action::EndGesture]));
+        assert!(matches!(actions.as_slice(), [StageAction::PlaceAt(..), StageAction::GestureSet { .. }, StageAction::EndGesture]));
     }
 
     #[test]

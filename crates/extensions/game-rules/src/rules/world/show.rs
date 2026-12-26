@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ::rules::limits::{Spent, Write};
 use ::rules::show::{self, Audience, Cue, HoleValue, Message, State, To};
+use ::rules::sun::Sun;
 use ::rules::types::{StartLine, Type};
 use ::rules::vm::Arg;
 use ::rules::{Ir, caps};
@@ -172,6 +173,7 @@ pub fn take_records() -> Vec<::actor_net::Record> {
 /// Forgets the waiting cues and the state offered for the channel: a new
 /// match or a snapshot restore starts it empty.
 pub fn clear_cues() {
+    clear_sun();
     *lock(&WALLS_SEEN) = None;
     *lock(&MARKERS_SEEN) = NO_MARKERS;
     crate::markers_world::publish_walls(Vec::new());
@@ -216,10 +218,18 @@ pub fn held_bytes() -> Option<Vec<u8>> {
     lock(&HELD).clone()
 }
 
-/// Forgets the held state and hides the HUDs it fed, and forgets the music:
-/// a new match, a machine that left its session or a lost game starts it
-/// empty.
+/// Forgets the host script's clock: the sun goes by the match's own again.
+fn clear_sun() {
+    if lock(&SUN_SEEN).take().is_some() {
+        crate::match_sun::set_script(None);
+    }
+}
+
+/// Forgets the held state and hides the HUDs it fed, and forgets the music
+/// and the script's clock: a new match, a machine that left its session or a
+/// lost game starts it empty.
 pub fn clear_held() {
+    clear_sun();
     *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
     *lock(&HEARD) = None;
     retract_held();
@@ -611,7 +621,9 @@ fn writes_of(cue: &Cue) -> Vec<(Write, Audience)> {
         Cue::StartClip(_) => vec![(Write::Cue, show::EVERYONE)],
         Cue::Sound(sound) => vec![(Write::Sound, sound.audience), (Write::Cue, sound.audience)],
         Cue::Placed(_) => vec![(Write::Sound, show::EVERYONE), (Write::Cue, show::EVERYONE)],
-        Cue::Walls(_) | Cue::Markers { .. } | Cue::Pick(_) | Cue::Music(_) => vec![(Write::Standing, 0)],
+        Cue::Walls(_) | Cue::Markers { .. } | Cue::Pick(_) | Cue::Music(_) | Cue::Sun(_) => {
+            vec![(Write::Standing, 0)]
+        }
     }
 }
 
@@ -652,6 +664,48 @@ impl MusicHeld {
         let from = std::mem::replace(&mut self.on, to.clone());
         Some((from, to))
     }
+}
+
+/// The newest clock cue a client acted on, as (tick, sequence); none until
+/// the first.
+static SUN_SEEN: Mutex<Option<(u32, u8)>> = Mutex::new(None);
+
+/// How far a repeat's hour may be from the clock a client runs before the
+/// client takes it, in 16.16 clock hours: three minutes of the day, so the
+/// sun does not twitch with the channel's delay.
+const SUN_SLACK: i32 = ::rules::ty::fixed::ONE / 20;
+
+/// The clock a client goes by after a cue that says `told` (hour and speed)
+/// at its own tick `now`: the one it runs while the two agree.
+fn heard_sun(running: Option<Sun>, told: Option<(i32, i32)>, now: u32) -> Option<Sun> {
+    let (hour, speed) = told?;
+    let told = Sun::new(hour, speed, now)?;
+    let agrees = |s: &Sun| {
+        let apart = (s.at(now) - told.hour).rem_euclid(::rules::sun::DAY);
+        s.speed == told.speed && apart.min(::rules::sun::DAY - apart) <= SUN_SLACK
+    };
+    running.filter(agrees).or(Some(told))
+}
+
+/// The host's script's clock on a client: the sun goes by it, or by the
+/// match's own again (`crate::match_sun`).
+fn present_sun(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let Cue::Sun(told) = decoded else {
+        return Err("not a clock cue".into());
+    };
+    let key = (cue.tick, cue.sequence);
+    {
+        let mut seen = lock(&SUN_SEEN);
+        if seen.is_some_and(|at| key <= at) {
+            return Ok(());
+        }
+        *seen = Some(key);
+    }
+    let now = cx.read(::bots::guest::game_tick).unwrap_or(0);
+    crate::match_sun::set_script(heard_sun(crate::match_sun::script(), told, now));
+    Ok(())
 }
 
 /// The newest markers cue of each part a client acted on.
@@ -755,6 +809,9 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     if cue.kind == show::PICK {
         return present_pick(cx, cue);
     }
+    if cue.kind == show::SUN {
+        return present_sun(cx, cue);
+    }
     let (ty, strings, tags) = cx
         .read(script_context)
         .ok_or_else(|| "the running script's blob is not on this machine".to_string())?;
@@ -803,6 +860,7 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
         Cue::Walls(_) => return Err("a walls cue is read before the blob".into()),
         Cue::Markers { .. } => return Err("a markers cue is read before the blob".into()),
         Cue::Pick(_) => return Err("an offer cue is read before the blob".into()),
+        Cue::Sun(_) => return Err("a clock cue is read before the blob".into()),
     };
     let roster = cx.read(roster);
     let name = named(&roster);
@@ -885,6 +943,25 @@ mod tests {
         assert_eq!(held.take((40, 0), None), None, "late");
         assert_eq!(held.take((120, 0), None), Some((calm(), None)));
         assert_eq!(held.take((130, 0), None), None);
+    }
+
+    /// A repeat that agrees with the clock a client runs leaves it alone; a
+    /// new hour, a new speed or a clock too far out replaces it, and an empty
+    /// cue gives the match's own back.
+    #[test]
+    fn a_client_goes_by_the_hosts_clock_and_ignores_a_repeat_that_agrees() {
+        const H: i32 = ::rules::ty::fixed::ONE;
+        let first = heard_sun(None, Some((22 * H, H)), 100);
+        assert_eq!(first, Sun::new(22 * H, H, 100));
+        // Ninety ticks on, told two ticks late.
+        let told = Sun::new(22 * H, H, 100).unwrap().at(190);
+        assert_eq!(heard_sun(first, Some((told, H)), 192), first);
+        assert_eq!(heard_sun(first, Some((told, 0)), 192), Sun::new(told, 0, 192), "it stopped");
+        assert_eq!(heard_sun(first, Some((6 * H, H)), 192), Sun::new(6 * H, H, 192), "a new hour");
+        // Either side of midnight is close.
+        let late = Sun::new(24 * H - 1, 0, 0);
+        assert_eq!(heard_sun(late, Some((1, 0)), 50), late);
+        assert_eq!(heard_sun(first, None, 200), None);
     }
 
     /// The authority takes its state back when its script goes, in a record

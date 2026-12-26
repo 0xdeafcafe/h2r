@@ -13,6 +13,7 @@
 //! - `shell`: the window's panels and menus, platform-independent, so the
 //!   host tests cover its logic.
 //! - `tree`: the tag tree.
+//! - `files`: the open map as a file the documents open.
 //! - `gated`: what is not in the browser, and why.
 //! - `page` and `run` (wasm32 only): the bridge to the page's host
 //!   (`web/src/halo2/studio/host.ts`: the pickers, the remembered disc, the
@@ -23,6 +24,7 @@
 // only the host tests reach the shell.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+pub mod files;
 pub mod gated;
 pub mod shell;
 pub mod tree;
@@ -40,7 +42,8 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 mod tests {
     use super::gated::{GATED, find};
     use super::shell::{
-        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, parse_typed, show, too_big,
+        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, level_too_big, max_level_bytes,
+        parse_typed, show, too_big,
     };
     use super::tree::{TagTree, matching};
     use h2_web::doc::{Access, TagEntry};
@@ -105,9 +108,47 @@ mod tests {
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
         assert_eq!(s.file(), Some("tiny.map"));
         assert_eq!(s.title(), crate::brand::title(Some("tiny.map")));
+        // Its file is there for the next document to open, header and all.
+        let read = s.files().scoped(|| {
+            let file = hostfs::portable::File::open("/maps/tiny.map").unwrap();
+            map::Map::from_reader(file).unwrap().header().name.clone()
+        });
+        assert_eq!(read, "tiny");
         // Nothing edited: no save goes to the worker.
         s.save();
         assert!(s.take_requests().is_empty());
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_level_is_read_when_asked_and_goes_before_the_next_map() {
+        use std::sync::Arc;
+        let map = scenario_edit::fixture::fixture();
+        let registry = tags::registry::Registry::builtin();
+        let mut s = WebStudio::new();
+        s.ask_scenario();
+        assert!(s.take_requests().is_empty(), "no map is open");
+        s.incoming(Incoming::Opened { file: "level.map".into(), ranges: sent(&map) });
+        s.ask_scenario();
+        assert_eq!(s.take_requests(), [Request::OpenScenario]);
+        let (found, files) =
+            h2_web::scenario::record(vec![("level.map".into(), Arc::new(map))], registry).unwrap();
+        let files = h2_web::scenario::encode(&files);
+        // An answer for a map no longer open is dropped.
+        s.incoming(Incoming::Scenario { file: "other.map".into(), files: files.clone() });
+        assert!(s.scenario().is_none());
+        s.incoming(Incoming::Scenario { file: "level.map".into(), files });
+        let level = s.scenario().expect("the level is read");
+        assert_eq!(level.markers().len(), found.placements);
+        assert!(found.placements > 0);
+        s.ask_scenario();
+        assert!(s.take_requests().is_empty(), "it is there already");
+        // The tag document's file is still the map.
+        let fs = s.files().fs();
+        h2_web::scenario::load_tags(fs, &h2_web::scenario::maps_path("level.map"), registry).unwrap();
+        s.ask_map("/maps/next.map");
+        assert!(s.scenario().is_none());
+        assert_eq!(s.file(), Some("level.map"), "the tags stay until the next map is there");
     }
 
     #[test]
@@ -126,7 +167,27 @@ mod tests {
     fn maps_over_the_cap_are_refused() {
         assert_eq!(too_big("big.map", MAX_HELD_BYTES), None);
         let why = too_big("big.map", MAX_HELD_BYTES + 1).expect("over the cap");
-        assert!(why.contains("80 MiB"), "{why}");
+        assert!(why.contains("big.map is too big"), "{why}");
+        assert!(why.contains("take 33 MiB, and the most is 32 MiB"), "{why}");
+    }
+
+    /// What docs/apps/studio-web/notes/document-memory.md measured against
+    /// the two memories a build can have.
+    #[test]
+    fn a_levels_limit_follows_the_modules_memory() {
+        const MIB: u64 = 1 << 20;
+        let (small, large) = (256 * MIB, 512 * MIB);
+        assert_eq!(max_level_bytes(small), 32 * MIB);
+        // A multiplayer level's files fit either; the largest campaign
+        // level's only the larger.
+        assert_eq!(level_too_big("lockout.map", 8 * MIB, small), None);
+        assert_eq!(level_too_big("07a_highcharity.map", 66 * MIB, large), None);
+        let why = level_too_big("07a_highcharity.map", 66 * MIB, small).expect("over the limit");
+        assert!(why.contains("takes 66 MiB, and the most is 32 MiB"), "{why}");
+        // Its peak at the limit, as `max_level_bytes` counts it, fits.
+        for memory in [small, large] {
+            assert!(64 * MIB + max_level_bytes(memory) * 5 < memory);
+        }
     }
 
     #[test]

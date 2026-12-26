@@ -757,6 +757,23 @@ pub fn radians_json(v: &Value) -> Value {
     }
 }
 
+/// [`radians_json`], with each number that is what the row shows of the
+/// `stored` radians as it is stored: a value read and written back is the
+/// same single, not the nearest to its four places.
+pub fn radians_keeping(v: &Value, stored: &Value) -> Value {
+    let one = |given: &Value, stored: Option<&Value>| match (given.as_f64(), stored.and_then(Value::as_f64)) {
+        (Some(d), Some(r)) if degrees_json(&json!(r)).as_f64() == Some(d) || (r as f32).to_degrees() == d as f32 => json!(r),
+        _ => radians_json(given),
+    };
+    match (v, stored) {
+        (Value::Array(given), Value::Array(stored)) => {
+            Value::Array(given.iter().enumerate().map(|(i, x)| one(x, stored.get(i))).collect())
+        }
+        (Value::Array(_), _) => radians_json(v),
+        (x, stored) => one(x, Some(stored)),
+    }
+}
+
 /// The bytes a field takes, in words (`4-byte float`, `2-byte signed
 /// integer ×3`).
 pub fn storage_words(kind: &Kind) -> String {
@@ -1174,6 +1191,12 @@ impl Row<'_> {
         out["out_of_range"] = json!(
             crate::app::field_range::outside(f, &crate::app::field_range::numbers(&tag_api::value(doc, tag, at, f))).is_some()
         );
+        // How to show and drag it: the unit, a sensible span and a step
+        // (app/field_units.rs).
+        out["drag"] = doc
+            .tag(tag)
+            .and_then(|t| crate::app::field_units::guide(t.group, &self.path, f))
+            .map_or(Value::Null, |g| g.json());
         out["mark"] = json!(mark(self).id());
         if axis(f, 0).is_some() {
             out["axes"] = Value::Array((0..).map_while(|i| axis(f, i)).map(Value::from).collect());

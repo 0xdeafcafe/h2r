@@ -1307,7 +1307,7 @@ mod tests {
         let mesh = app.modeling.session.mesh(target).unwrap();
         assert_eq!(mesh.selection().mode(), SelectMode::Face);
         let original = mesh.vert_count();
-        for action in crate::app::modeling::step(target, vec![MeshOp::SelectAll]) {
+        for action in crate::app::modeling::step(target, vec![MeshOp::SelectAll]).map(Action::Model) {
             app.dispatch(action);
         }
         h.frames(&mut app, 2).unwrap();

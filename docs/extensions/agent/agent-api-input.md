@@ -1378,9 +1378,12 @@ the blockers in `data.blockers`. One sent while the game is paused runs at
 the end of the held tick's slice and the game holds again at the next tick.
 Calls other than `state.list` need control when another connection holds
 it. A snapshot is refused while `agent-calls` writes are queued.
-An editor-bound DVD file or an unlinked placement preview prevents
-machine snapshots, snapshot-based rewind and film keyframes. The host
-keeps neither the play copy nor preview ownership in a snapshot.
+A map published into the running game with `map.reload`, or one it is still
+preparing, prevents machine snapshots, snapshot-based rewind and film
+keyframes until that game exits. An unlinked placement preview prevents them
+while it is there. The host keeps neither the published copy nor preview
+ownership in a snapshot. A map given at launch (`H2_MAP_DIR`) prevents
+nothing: it is part of the boot's DVD mount.
 
 ```sh
 h2 agent state save NAME [replace]
