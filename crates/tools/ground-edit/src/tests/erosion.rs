@@ -57,6 +57,50 @@ fn rain_cuts_channels_down_a_slope_and_lays_ground_below() {
     assert!(moved(18..34) > 0, "the flat below gains it");
 }
 
+/// An even slope this steep, hardly rough, and what heavy rain made of it.
+fn rained_on(degrees: f32, seed: u32) -> [Ground; 2] {
+    let rise = degrees.to_radians().tan();
+    let z: Vec<f32> = (0..129 * 129)
+        .map(|i| {
+            let (x, y) = ((i % 129) as f32 * 0.5, (i / 129) as f32 * 0.5);
+            y * rise + 0.05 * forge_shapes::noise::fbm(3, [x / 4.0, y / 4.0, 0.0], 2)
+        })
+        .collect();
+    let before = Ground::from_samples([0, 0], [2, 2], &z).expect("a slope");
+    let mut after = before.clone();
+    checked(&mut after, &Op::Erode(Erode { seed, ..only(0.9, 0.5, 40) }));
+    [before, after]
+}
+
+#[test]
+fn heavy_rain_leaves_gentle_ground_as_it_was() {
+    for seed in [0, 1] {
+        let [before, after] = rained_on(3.0, seed);
+        let most = all_heights(&before).iter().zip(all_heights(&after)).map(|(a, b)| (a - b).abs()).max();
+        assert!(most < Some(320), "seed {seed}: {most:?} height units, of 512 to a world unit");
+    }
+}
+
+#[test]
+fn gullies_grow_downhill_and_are_wider_than_a_sample() {
+    for seed in [0, 1, 2] {
+        let [before, after] = rained_on(24.0, seed);
+        // The slope goes down as the rows do.
+        let deepest = |r: usize| (9..120).map(|c| before.z(c, r) - after.z(c, r)).fold(0.0, f32::max);
+        let (high, low) = (deepest(96), deepest(32));
+        assert!(low > 1.4 && low > 1.4 * high, "seed {seed}: {low} deep low down, {high} high up");
+        for r in [32, 48, 64, 80, 96] {
+            let crests = (9..120).filter(|&c| {
+                let z = after.height(c, r);
+                z > after.height(c - 1, r) && z > after.height(c + 1, r)
+            });
+            // Furrows a sample or two wide would have a crest every third.
+            let crests = crests.count();
+            assert!((3..=18).contains(&crests), "seed {seed}: {crests} crests along row {r}");
+        }
+    }
+}
+
 #[test]
 fn loose_slopes_settle_to_their_rest_and_lose_nothing() {
     let mut g = level(2);

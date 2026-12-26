@@ -19,6 +19,7 @@ mod check;
 pub mod cinematic;
 mod compiler;
 mod expression;
+mod interface;
 #[cfg(any(test, feature = "fixture"))]
 pub mod fixture;
 pub mod ide;
@@ -44,6 +45,7 @@ pub use compiler::{
     Compiled, MAX_DEPTH, Message, Options, Resolve, compile, first_difference,
 };
 pub use expression::*;
+pub use interface::names as type_names;
 pub use scenario::*;
 pub use script_doc::*;
 pub use source::*;

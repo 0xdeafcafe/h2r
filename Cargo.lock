@@ -13941,6 +13941,7 @@ dependencies = [
  "h2-game",
  "h3-game",
  "hostfs",
+ "hs",
  "hud-kit-core",
  "indexmap",
  "level-packs",

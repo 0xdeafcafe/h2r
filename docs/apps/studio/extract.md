@@ -185,6 +185,9 @@ Clips fields take comma-separated names (`*` for each permutation). The
 agent API is `extract.plan` and `extract.run`
 ([agent-api.md](agent-api/agent-api.md#extract)).
 
+Structures and models are not written from a map that holds something
+[built from your disc](structure-pack.md#built-from-your-disc).
+
 ## From the command line
 
 ```sh

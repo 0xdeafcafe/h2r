@@ -22,13 +22,17 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::doc::{Cinematic, Compiled, Flag, NAME_MAX, Point, SAMPLE, Title, script_of};
+use crate::doc::{
+    Cinematic, Compiled, Flag, Mixed, NAME_MAX, Point, SAMPLE, Title, end_of, script_name,
+    script_of,
+};
+use crate::ending::only_shows;
 use crate::play::{Flat, Player, View};
 use crate::timeline::{Body, Camera, Clip, Kind, RATE, SoundSource, Spot, Stand, Vec3, What};
 use key_curves::{Ease, Keyed};
 
 /// The game's own field of view across, degrees.
-const FOV: f64 = 70.0;
+pub(crate) const FOV: f64 = 70.0;
 
 /// Something of a timeline the game doesn't play as the editor shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,7 +67,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Weapon,
-        "No call puts a weapon tag in somebody's hands. The scenario's starting profile does.",
+        "Not played yet. A weapon has to be an object of the scenario, tied to the hand.",
     ),
     (
         Kind::Dialogue,
@@ -71,9 +75,12 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Sound,
-        "A mix has to be made into a sound tag first, which the build doesn't do yet. A sound that doesn't loop plays whole, at the volume it starts with.",
+        "A mix keeps its trim, its fades and its volume, but plays at its own speed. A sound tag that doesn't loop plays whole, at the volume it starts with.",
     ),
-    (Kind::Light, "No call makes or moves a light."),
+    (
+        Kind::Light,
+        "Not played yet. The game lights the actors of a cutscene with two lights with a direction and one without, and no lamps with a place.",
+    ),
     (
         Kind::Effect,
         "An effect starts where it is told and ends by itself. It can't be moved by keys, faded, slowed, or started part way in.",
@@ -127,10 +134,13 @@ struct Writer<'a> {
     doc: &'a Cinematic,
     player: &'a Player,
     end: u32,
-    calls: Vec<(u32, Turn, String)>,
+    /// The tick, its place in it, the call, and whether it changes the
+    /// world.
+    calls: Vec<(u32, Turn, String, bool)>,
     points: Vec<Point>,
     flags: Vec<Flag>,
     titles: Vec<Title>,
+    sounds: Vec<Mixed>,
     shot_of: Vec<usize>,
     limits: Vec<Limit>,
 }
@@ -142,10 +152,13 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         Err(why) => {
             return Compiled {
                 source: script_of(&doc.script, &[], doc.ticks()),
+                world: Vec::new(),
+                end_source: end_of(&doc.end_script(), &[], &[]),
                 points: doc.points.clone(),
                 shot_of: Vec::new(),
                 flags: doc.flags.clone(),
                 titles: Vec::new(),
+                sounds: Vec::new(),
                 limits: vec![Limit {
                     clip: None,
                     kind: None,
@@ -163,6 +176,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         points: doc.points.clone(),
         flags: doc.flags.clone(),
         titles: Vec::new(),
+        sounds: Vec::new(),
         shot_of: Vec::new(),
         limits: Vec::new(),
     };
@@ -172,25 +186,41 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         w.clip(f);
     }
     // Stable: calls of one tick and turn stay in the order of their rows.
-    w.calls.sort_by_key(|(tick, turn, _)| (*tick, *turn));
+    w.calls.sort_by_key(|(tick, turn, ..)| (*tick, *turn));
+    let world = w
+        .calls
+        .iter()
+        .filter(|(.., world)| *world)
+        .map(|(tick, _, call, _)| (*tick, call.clone()))
+        .collect();
     let calls: Vec<_> = w
         .calls
         .into_iter()
-        .map(|(tick, _, call)| (tick, call))
+        .map(|(tick, _, call, _)| (tick, call))
+        .collect();
+    let made: Vec<String> = player
+        .cast()
+        .iter()
+        .filter(|a| a.tag.is_some())
+        .map(|a| a.object.clone())
         .collect();
     Compiled {
         source: script_of(&doc.script, &calls, w.end),
+        world,
+        end_source: end_of(&doc.end_script(), &calls, &made),
         points: w.points,
         shot_of: w.shot_of,
         flags: w.flags,
         titles: w.titles,
+        sounds: w.sounds,
         limits: w.limits,
     }
 }
 
 impl Writer<'_> {
     fn call(&mut self, tick: u32, turn: Turn, call: String) {
-        self.calls.push((tick, turn, call));
+        let world = !only_shows(&call);
+        self.calls.push((tick, turn, call, world));
     }
 
     /// Notes a limit, once for a clip that is laid out twice.
@@ -261,7 +291,8 @@ impl Writer<'_> {
             .map(|a| a.object.clone())
     }
 
-    /// Whoever acts is made, and put where the cast has them.
+    /// Whoever acts is made, and put where the cast has them. So is
+    /// whoever the build places, who is taken away again at the end.
     fn cast(&mut self) {
         let acting: BTreeSet<&str> = self
             .player
@@ -270,7 +301,14 @@ impl Writer<'_> {
             .filter_map(|f| f.actor.as_deref())
             .collect();
         for a in self.player.cast() {
-            if acting.contains(a.name.as_str()) {
+            if a.tag.is_some() {
+                self.call(
+                    self.end,
+                    Turn::Start,
+                    format!("(object_destroy {})", a.object),
+                );
+            }
+            if a.tag.is_some() || acting.contains(a.name.as_str()) {
                 self.call(0, Turn::End, format!("(object_create {})", a.object));
                 let flag = self.flag(a.position, a.yaw, 0.0);
                 self.call(
@@ -499,9 +537,7 @@ impl Writer<'_> {
                     );
                 }
             }
-            What::Weapon(_) => {
-                self.limit(clip, true, "no call puts a weapon tag in somebody's hands")
-            }
+            What::Weapon(_) => self.limit(clip, true, "weapons aren't put in somebody's hands yet"),
             What::Dialogue(l) => {
                 let speaker = l.speaker.as_deref().or(f.actor.as_deref());
                 let cast = self.player.cast().iter();
@@ -523,8 +559,9 @@ impl Writer<'_> {
                 }
             }
             What::Sound(s) => match &s.source {
-                SoundSource::Mix { .. } => {
-                    self.limit(clip, true, "the mix has to be made into a sound tag first");
+                SoundSource::Mix { mix } => {
+                    let level = |t: f64| gain(s.volume_db.at(f.content(t))) * f.weight(t);
+                    self.mix(f, mix, level, from, to);
                 }
                 SoundSource::Tag {
                     sound,
@@ -546,7 +583,7 @@ impl Writer<'_> {
                     looped: true,
                 } => self.looped(f, sound, from, to),
             },
-            What::Light(_) => self.limit(clip, true, "no call makes a light"),
+            What::Light(_) => self.limit(clip, true, "lights aren't made yet"),
             What::Effect(e) => {
                 let call = match &e.spot {
                     Spot::Actor { actor, marker } => {
@@ -631,7 +668,8 @@ impl Writer<'_> {
             What::Event(e) => {
                 // A nested one that starts part way in has passed its call.
                 if f.start == f.origin {
-                    self.call(from, Turn::Start, e.call.trim().to_owned());
+                    let call = e.call.trim().to_owned();
+                    self.calls.push((from, Turn::Start, call, true));
                 }
                 if e.call.contains("(sleep") {
                     self.limit(clip, false, "everything after it waits for it");
@@ -647,6 +685,57 @@ impl Writer<'_> {
         }
         if f.clip.fade_in.ticks > 0 || f.clip.fade_out.ticks > 0 {
             self.limit(&f.clip, false, "it isn't faded, and plays to its own end");
+        }
+    }
+
+    /// A sound the build makes of a project, as loud as `level` at a main
+    /// time. Clips that sound the same share one.
+    fn mix(&mut self, f: &Flat, mix: &str, level: impl Fn(f64) -> f64, from: u32, to: u32) {
+        if from >= to {
+            return;
+        }
+        let gains = (0..=to - from)
+            .map(|i| level((f.start + f64::from(i)).min(f.end)))
+            .collect();
+        let mut sound = Mixed {
+            tag: String::new(),
+            mix: mix.to_owned(),
+            from: (f.content(f.start) / f64::from(RATE)).max(0.0),
+            gains,
+        };
+        let same =
+            |s: &&Mixed| (&s.mix, s.from, &s.gains) == (&sound.mix, sound.from, &sound.gains);
+        sound.tag = match self.sounds.iter().find(same) {
+            Some(made) => made.tag.clone(),
+            None => self.sound_path(&sound),
+        };
+        let call = format!("(sound_impulse_start {} none 1)", quoted(&sound.tag));
+        self.call(from, Turn::Start, call);
+        if !self.sounds.iter().any(|s| s.tag == sound.tag) {
+            self.sounds.push(sound);
+        }
+        if f.clip.speed != 1.0 || f.scale != 1.0 {
+            self.limit(&f.clip, false, "it plays at its own speed");
+        }
+    }
+
+    /// A path for a new sound: the script's folder, and the project's name.
+    fn sound_path(&self, sound: &Mixed) -> String {
+        let file = sound.file();
+        let leaf = file.rsplit(['/', '\\']).next().unwrap_or(&file);
+        let leaf = script_name(leaf.split('.').next().unwrap_or(leaf));
+        let path = format!("cinematics\\{}\\{leaf}", self.doc.script);
+        let mut n = 1;
+        loop {
+            let path = if n == 1 {
+                path.clone()
+            } else {
+                format!("{path}_{n}")
+            };
+            if !self.sounds.iter().any(|s| s.tag == path) {
+                return path;
+            }
+            n += 1;
         }
     }
 

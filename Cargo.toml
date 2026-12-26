@@ -217,6 +217,10 @@ opt-level = 3
 [profile.dev.package.analyze]
 opt-level = 2
 
+# Its tests weather whole maps, tens of steps each.
+[profile.dev.package.ground-edit]
+opt-level = 2
+
 [profile.dev.package.iced-x86]
 opt-level = 2
 

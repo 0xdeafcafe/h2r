@@ -7,6 +7,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use content::disc_mark::Way;
 use content_kit::stage::timing::{self, Timing};
 use structure_import::Options;
 use structure_import::level::ExportOptions;
@@ -435,6 +436,9 @@ impl App {
         let source = self.session.source().cloned().ok_or_else(|| {
             NoDocument("no map is open: source.open a map, or doc.open {\"map\": ...}".into())
         })?;
+        if let Some(why) = self.open_map_stays(Way::Export) {
+            return Err(Refused(why));
+        }
         let (mut map, mut raw, mut files) = timing::timed(&mut rows, "read", || {
             let map = source.open().map_err(|e| Failed(format!("reading the map: {e}")))?;
             let raw = scenario_edit::geometry::RawFiles::open(&source)

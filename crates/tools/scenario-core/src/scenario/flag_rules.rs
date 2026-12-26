@@ -81,7 +81,7 @@ impl Scenario {
     /// `ops` with a set of a netgame flag's flags after each set of its type
     /// or team that asks for others ([`flag_rules::follow`]). Flags somebody
     /// chose, and every other operation, stay as they are.
-    pub(crate) fn with_flag_rules(&self, ops: Vec<Op>) -> Vec<Op> {
+    pub fn with_flag_rules(&self, ops: Vec<Op>) -> Vec<Op> {
         let of_kind = |op: &Op| {
             matches!(op, Op::Set(s) if s.block == FLAGS && matches!(s.field, "type" | "team"))
         };

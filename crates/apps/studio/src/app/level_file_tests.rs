@@ -87,7 +87,7 @@ pub(in crate::app) fn said(app: &App) -> String {
         Status::Info(m) => m.clone(),
         Status::Error(m) => format!("error: {m}"),
     };
-    app.log.iter().map(|l| text(&l.status) + "\n").collect()
+    app.log.lines().iter().map(|l| text(&l.status) + "\n").collect()
 }
 
 #[test]

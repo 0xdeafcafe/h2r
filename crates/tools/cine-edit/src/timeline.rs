@@ -54,11 +54,22 @@ pub struct Actor {
     pub name: String,
     /// The object of the scenario that plays the part.
     pub object: String,
+    /// The tag (`bipd:objects\characters\...`) the build places in the scenario as
+    /// `object`. Without one, the scenario has that object already.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
     /// Where it is until a move takes it somewhere.
     pub position: Vec3,
     /// Which way it faces there, radians.
     #[serde(default, skip_serializing_if = "is_default")]
     pub yaw: f64,
+}
+
+impl Actor {
+    /// The group and the path of its tag.
+    pub fn tag_parts(&self) -> Option<(&str, &str)> {
+        self.tag.as_deref()?.split_once(':')
+    }
 }
 
 /// Tracks that play together.
@@ -468,6 +479,16 @@ pub struct Sound {
     pub volume_db: Keyed<f64>,
 }
 
+impl Sound {
+    /// At its own volume.
+    pub fn new(source: SoundSource) -> Self {
+        Self {
+            source,
+            volume_db: level(),
+        }
+    }
+}
+
 fn level() -> Keyed<f64> {
     Keyed::Fixed(0.0)
 }
@@ -479,7 +500,8 @@ fn is_level(v: &Keyed<f64>) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "of", rename_all = "snake_case")]
 pub enum SoundSource {
-    /// A sound project of the package, `<name>.mix.yaml` (`sound-edit`).
+    /// A sound project of the package, `<mix>.mix.yaml` (`sound-edit`). The
+    /// build makes a sound of it ([`Mixed`](crate::doc::Mixed)).
     Mix { mix: String },
     /// A `snd!` tag, or a `lsnd` one that is `looped`: it plays until the
     /// clip ends.
