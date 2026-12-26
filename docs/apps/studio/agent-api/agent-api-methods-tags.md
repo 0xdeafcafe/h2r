@@ -350,6 +350,8 @@ Notes on some:
   | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |
   | `tag.checkpoint.restore` | `{tag, name}` | `{changed}`: the draft put back to the checkpoint, one undo step |
 
+  A field with a saved value for the open level and one for every map has
+  a row of each in `tag.changes`, told apart by `for`.
   A value of a payload in `tag.changes` is `{length, sha256}`; a list
   element's is `{element: "added"|"removed"}` or `{index}` for a move.
   States: `unsaved` (the draft differs from Saved), `saved`, `skipped`
