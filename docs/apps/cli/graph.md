@@ -308,13 +308,11 @@ go -C scripts/port-plan run . -discover ../../reports/lift -oxidise ../../local/
 `bindings.tsv` separates installed addresses from retained candidates.
 The generated family uses the standard boot callback installation and
 replacement plan. A body with interior entries, an unsupported register
-signature or an unknown return contract stays lifted. An optional
-`native-hosts.tsv` has the tab-separated header `entry` and `targets`.
-Each row lists the complete set of synchronous unhooked native callees
-for that entry as comma-separated `address:cleanup_bytes` pairs. Addresses
-are eight lowercase hex digits and cleanup is decimal. Only listed targets
-can run on the borrowed memory. Unknown calls stop execution. Bridged
-entries without a list stay lifted.
+signature or an unknown return contract stays lifted. Discovery lists
+synchronous callbacks without hooks in any profile in `native-hosts.tsv`.
+The generator follows linked Rust callees and joins `bridges.tsv` against
+that list. An indirect or unresolved host call retains the entire caller.
+The runtime checks each target and cleanup pair before dispatch.
 
 These experimental bindings project integer results and guest memory.
 They do not establish parity for flags, fault PCs, vector state or x87.

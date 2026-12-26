@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -21,5 +23,27 @@ func TestEntryABI(t *testing.T) {
 	}
 	if _, err := invocation("bad();::lookup", "edi", src); err == nil {
 		t.Error("accepted invalid symbol")
+	}
+}
+
+func TestHostTargetsIncludeLinkedCalls(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("native-hosts.tsv", "entry\n00012340\n")
+	write("bridges.tsv", "caller\ttarget\tcleanup_bytes\treason\n00012010\t00012340\t4\tcycle\n00012020\tindirect\t0\tunknown\n")
+	entries := map[string][]string{
+		"00012000": {1: "bridged", 6: "00012010"},
+		"00012010": {1: "bridged", 6: ""},
+		"00012020": {1: "bridged", 6: ""},
+		"00012030": {1: "bridged", 6: "00012010,00012020"},
+	}
+	got, err := hostTargets(dir, dir, entries)
+	if err != nil || got["00012000"] != "(0x00012340,4)," || got["00012030"] != "" {
+		t.Fatal(got, err)
 	}
 }

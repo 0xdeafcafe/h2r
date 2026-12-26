@@ -1053,3 +1053,18 @@ fn registry_over(
     }
     features
 }
+
+/// Synchronous exports hold the runtime memory guard. A direct site call
+/// cannot run a plan hook, suspend, or enter a second memory guard.
+pub fn synchronous_export_targets() -> BTreeSet<u32> {
+    let plans = profile_plans();
+    screen_bridge::FAMILIES.iter()
+        .chain(physics_bridge::FAMILIES.iter())
+        .chain(std::iter::once(&sim_bridge::boundary::FAMILY))
+        .flat_map(|family| family.sites.iter())
+        .filter(|s| s.resumes.is_empty() && plans.iter().all(|p| {
+            !p.chains.contains_key(&s.entry) && !p.replaced_at.contains_key(&s.entry)
+        }))
+        .map(|s| s.entry)
+        .collect()
+}

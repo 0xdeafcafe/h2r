@@ -114,7 +114,7 @@ func generate(discovery, export, tree, out string) error {
 		return err
 	}
 	defer root.Close()
-	targets, err := hostTargets(export)
+	targets, err := hostTargets(discovery, export, entries)
 	if err != nil {
 		return err
 	}
@@ -192,30 +192,6 @@ func generate(discovery, export, tree, out string) error {
 	return wire(filepath.Join(tree, "crates/apps/boot"), export, code, count, total)
 }
 
-// A trusted export may declare the complete set of synchronous, unhooked
-// host targets per entry. No binding means retain the entire bridged body.
-func hostTargets(dir string) (map[string]string, error) {
-	rows, err := oxTable(dir, "native-hosts.tsv", "entry\ttargets")
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	result := map[string]string{}
-	for va, row := range rows {
-		for _, pair := range strings.Split(row[1], ",") {
-			target, n, _ := strings.Cut(pair, ":")
-			pop, err := strconv.ParseUint(n, 10, 16)
-			if !oxAddress(target) || err != nil {
-				return nil, fmt.Errorf("bad host target for %s", va)
-			}
-			result[va] += fmt.Sprintf("(0x%s,%d),", target, pop)
-		}
-	}
-	return result, nil
-}
-
 func wire(dir, export, code string, count, total int) error {
 	const chain = ".chain(std::iter::once(native_callbacks(&sim_bridge::boundary::FAMILY)))"
 	files := map[string]string{"src/oxidised_boundary.rs": code}
@@ -240,4 +216,67 @@ func wire(dir, export, code string, count, total int) error {
 		}
 	}
 	return nil
+}
+
+// bridges.tsv describes local host calls. The root must also be allowed
+// to make calls in linked Rust callees. Never bind a partially resolved set.
+func hostTargets(discovery, export string, entries map[string][]string) (map[string]string, error) {
+	allowed, err := oxTable(discovery, "native-hosts.tsv", "entry")
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(export, "bridges.tsv"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if lines[0] != "caller\ttarget\tcleanup_bytes\treason" {
+		return nil, fmt.Errorf("unknown bridges.tsv schema")
+	}
+	edges := map[string][]string{}
+	blocked := map[string]bool{}
+	for _, line := range lines[1:] {
+		fields := strings.Split(line, "\t")
+		if len(fields) != 4 || !oxAddress(fields[0]) {
+			return nil, fmt.Errorf("invalid bridge row")
+		}
+		from, to := fields[0], fields[1]
+		pop, err := strconv.ParseUint(fields[2], 10, 16)
+		if err != nil || allowed[to] == nil {
+			blocked[from] = true
+			continue
+		}
+		edges[from] = append(edges[from], fmt.Sprintf("(0x%s,%d),", to, pop))
+	}
+	result := map[string]string{}
+	for va, row := range entries {
+		if row[1] != "bridged" {
+			continue
+		}
+		seen := map[string]bool{}
+		pending := []string{va}
+		var calls []string
+		for len(pending) > 0 {
+			at := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			if seen[at] {
+				continue
+			}
+			seen[at] = true
+			if blocked[at] || entries[at] == nil || entries[at][1] == "skipped" {
+				calls = nil
+				break
+			}
+			calls = append(calls, edges[at]...)
+			if list := entries[at][6]; list != "" {
+				pending = append(pending, strings.Split(list, ",")...)
+			}
+		}
+		slices.Sort(calls)
+		result[va] = strings.Join(slices.Compact(calls), "")
+	}
+	return result, nil
 }

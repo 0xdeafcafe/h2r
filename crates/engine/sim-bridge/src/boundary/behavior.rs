@@ -258,7 +258,9 @@ mod tests {
     const JOINT_HANDLE: u32 = 0x43ab_0003;
     const ACTOR_OFFSET: u32 = 2 * ACTOR_STRIDE;
     const JOINT_OFFSET: u32 = 3 * JOINT_STRIDE;
-    const REGIONS: [(u32, usize); 3] = [
+    const SUCCESS_SP: u32 = 0x0060_0800;
+    const REGIONS: [(u32, usize); 4] = [
+        (0x0060_0000, 0x1000),
         (BASE, 0x1000),
         (0x004f_5000, 0x1000),
         (0x004f_c000, (END - 0x004f_c000) as usize),
@@ -335,7 +337,7 @@ mod tests {
             Fixture {
                 virtuals: &[],
                 regions: &REGIONS,
-                sp: SP,
+                sp: SUCCESS_SP,
                 cases: 8,
                 world: |_, case, _, put| {
                     let scene = match case {
@@ -365,7 +367,7 @@ mod tests {
                         },
                         _ => unreachable!(),
                     };
-                    scene.put(put);
+                    Scene { sp: SUCCESS_SP, ..scene }.put(put);
                 },
                 answer: |_, _, _| unreachable!("vehicle flip control has no calls"),
             },

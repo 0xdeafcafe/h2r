@@ -348,7 +348,7 @@ pub mod registration {
     mod profiles;
     pub use profiles::{
         HookRow, HostAnswers, PlanFacts, check_host_answers, check_pruned, host_answers, lift_replaced,
-        plan_facts, replaced_entries,
+        plan_facts, replaced_entries, synchronous_export_targets,
     };
     pub(crate) use profiles::rig_registry;
 

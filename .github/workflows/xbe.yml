@@ -114,4 +114,8 @@ jobs:
           go -C scripts/port-plan run . -discover "$RUNNER_TEMP/discovery" -oxidise "$export_dir" -install "$GITHUB_WORKSPACE" -out "$RUNNER_TEMP/bindings"
           cargo build --profile play -p cli --bin h2
       - name: Exercise boot registration and image differentials
+        env:
+          H2_CENSUS_OUT: ${{ runner.temp }}/census.tsv
+          H2_DECLARED_OUT: ${{ runner.temp }}/declared.tsv
+          H2_REPLACED_OUT: ${{ runner.temp }}/replaced.tsv
         run: cargo xtask test --disc --no-ledger -p boot -p sim-bridge
