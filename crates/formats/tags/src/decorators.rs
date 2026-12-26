@@ -11,7 +11,8 @@
 //! everything the old one held in front.
 //!
 //! What a plant looks like comes from its set ([`SetLook`], which the
-//! caller reads from the `DECR` tag and its shaders' bitmaps): the quad's
+//! caller has [`read_look`] read from the `DECR` tag and its shaders'
+//! bitmaps): the quad's
 //! size and corners, its texture rectangle and its baked colour are worked
 //! out here as the shipped levels have them.
 
@@ -26,6 +27,9 @@ use crate::geometry::{
 };
 use crate::geometry_write::{ResourceData, SectionData, encode_section, pack_normpacked3, snorm16};
 use crate::{Error, Result};
+
+mod look;
+pub use look::read_look;
 
 /// The `(count, address)` pair in the BSP's root.
 pub const CACHE_BLOCK: usize = 0x234;
