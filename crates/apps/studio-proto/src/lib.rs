@@ -843,6 +843,7 @@ pub mod method {
     // Scatter and launchers (api/place.rs; docs/apps/studio/editor-scenario.md,
     // "Scatter" and "Launchers").
     pub const PLACE_SCATTER: &str = "place.scatter";
+    pub const PLACE_BRUSH: &str = "place.brush";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
     // Strokes of another map's things (app/place_bring.rs).

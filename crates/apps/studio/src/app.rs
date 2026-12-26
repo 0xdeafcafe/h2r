@@ -121,6 +121,7 @@ pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod path_tool;
+pub mod brush_tool;
 pub mod place_bring;
 pub mod place_tools;
 pub mod water;

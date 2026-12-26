@@ -69,6 +69,7 @@ fn area_mark(kind: AreaKind) -> Mark {
         AreaKind::Circle => icon::CROSSHAIR,
         AreaKind::Volume => icon::LAYERS,
         AreaKind::Flag => icon::FLAG,
+        AreaKind::Brush => icon::PALETTE,
     })
 }
 
@@ -79,6 +80,7 @@ fn area_tip(kind: AreaKind) -> String {
         AreaKind::Circle => "drag a circle out from its centre",
         AreaKind::Volume => "a trigger volume's box",
         AreaKind::Flag => "a netgame flag's area",
+        AreaKind::Brush => "paint along a drag, each stroke one undo step",
     };
     format!("{}: {how}", kind.label())
 }
@@ -131,6 +133,21 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     match tool.kind {
         AreaKind::Box | AreaKind::Circle => {
             ui.text_disabled(if tool.region.is_some() { "Drag on the level to draw it again" } else { "Drag on the level to draw it" });
+        }
+        AreaKind::Brush => {
+            let bar = ValueBar { label: "Brush", lo: 0.25, hi: 25.0, decimals: 2, unit: "wu" };
+            controls::value_bar(ui, "scatter-brush", &mut tool.brush.radius, WIDE_BAR, bar);
+            ui.text_disabled("Paint on the level; Esc drops the stroke");
+            // Things given to the brush are laid in place of the item below.
+            let things = tool.brush.pieces.len();
+            if things > 0 {
+                ui.text_disabled(format!("It lays {things} things from the palettes"));
+                ui.same_line();
+                if controls::action(ui, "One thing", "scatter-brush-one") {
+                    tool.brush.pieces.clear();
+                }
+                ui.set_item_tooltip("Lay the item below instead");
+            }
         }
         AreaKind::Volume | AreaKind::Flag => {
             let (noun, none) = if tool.kind == AreaKind::Volume {
@@ -191,12 +208,16 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         tool.item.tag = None;
     }
 
-    // How many and how far apart.
-    if let Some(i) = controls::segmented(ui, &["Count", "Density"], "scatter-amount", usize::from(tool.by_density)) {
-        tool.by_density = i == 1;
+    // How many and how far apart. A brush has no count: it is drawn as far
+    // as it is drawn.
+    let brush = tool.kind == AreaKind::Brush;
+    if !brush {
+        if let Some(i) = controls::segmented(ui, &["Count", "Density"], "scatter-amount", usize::from(tool.by_density)) {
+            tool.by_density = i == 1;
+        }
+        flow(ui, WIDE_BAR);
     }
-    flow(ui, WIDE_BAR);
-    if tool.by_density {
+    if tool.by_density || brush {
         let bar = ValueBar { label: "Per 100 wu\u{b2}", lo: 0.0, hi: 100.0, decimals: 2, unit: "" };
         controls::value_bar(ui, "scatter-density", &mut tool.density, WIDE_BAR, bar);
     } else {
@@ -236,6 +257,13 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     app.place_tools.scatter = tool;
     let item = app.place_tools.scatter.item;
     let refusal = app.scatter_item_refusal(&item);
+    if brush {
+        if let Some(why) = refusal.filter(|_| app.place_tools.scatter.brush.pieces.is_empty()) {
+            ui.text_disabled(why);
+        }
+        reroll_button(ui, app);
+        return;
+    }
     let (points, short) = match app.desk_mut().scatter_preview() {
         Some(s) => (s.points.clone(), s.short()),
         None => (Vec::new(), None),
@@ -261,6 +289,11 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         }
     }
     ui.same_line();
+    reroll_button(ui, app);
+}
+
+/// Draws the next points: another seed.
+fn reroll_button(ui: &Ui, app: &mut App) {
     if controls::ghost(ui, "Re-roll", "scatter-reroll") {
         let seed = app.place_tools.scatter.spec.seed;
         app.place_tools.scatter.spec.seed = scatter::reroll(seed) & 0x7fff_ffff_ffff_ffff;

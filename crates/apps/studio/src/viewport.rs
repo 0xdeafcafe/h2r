@@ -847,10 +847,14 @@ impl ViewportView {
         if self.placing_text.is_none() && encounters::input(app, &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
-        // Scatter's area drag, the launcher's target and its handles
-        // (viewport/place_tools.rs).
-        if self.placing_text.is_none() && place_tools::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
-            return;
+        // Scatter's area drag and its brush, the launcher's target and its
+        // handles (viewport/place_tools.rs).
+        if self.placing_text.is_none() {
+            let took = place_tools::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size);
+            app.brush_laid();
+            if took {
+                return;
+            }
         }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);

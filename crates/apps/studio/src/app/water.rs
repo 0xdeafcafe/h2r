@@ -359,7 +359,7 @@ impl Desk<'_> {
 
 impl DeskMut<'_> {
     /// The package edits go to and the map the water is for ([`target`]).
-    fn water_target(&self) -> Result<(String, String), String> {
+    pub(super) fn water_target(&self) -> Result<(String, String), String> {
         target(self.session, self.loaded_map, || self.store.package())
     }
 
