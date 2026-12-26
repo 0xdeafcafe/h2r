@@ -507,7 +507,7 @@ fn named_graph_clip_resolves_its_source_member_and_refuses_missing_members() {
         write(&tag, "source", &["wrong_root".into()])
             .err()
             .unwrap()
-            .contains("explicit binding")
+            .contains("required node \"wrong_root\" is absent")
     );
     if let Value::Struct(definitions) = &mut tag.root.fields[0].value {
         definitions.fields.extend(
