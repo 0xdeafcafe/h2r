@@ -1,20 +1,20 @@
-//! A picture sheet of building pieces (docs/apps/studio/building-tool.md,
+//! A picture sheet of building modules (docs/apps/studio/building-tool.md,
 //! "The disc report"), for a person to judge how a level was cut. Each
-//! piece is drawn from its real faces twice, both times from the same
-//! side: alone with its open edges coloured, and in orange where it stood
-//! among the other pieces.
+//! module is drawn from its real faces twice, both times from the same
+//! side: alone with its joins coloured, and in orange where it stood among
+//! the other modules.
 use std::io::BufWriter;
 use std::path::Path;
 
 use anyhow::Result;
 use building_kit::geom::{Vec3, add, cross, dot, length, normalize, scale, sub};
-use building_kit::{Library, MaterialKind, Piece, PieceId, Transform};
+use building_kit::{Across, Library, MaterialKind, Module, Transform};
 use font8x8::UnicodeFonts;
 
-const COLUMNS: usize = 5;
+const COLUMNS: usize = 4;
 /// One picture's side; a cell has two and its label.
-const PANE: usize = 240;
-const CELL: [usize; 2] = [2 * PANE, PANE + 46];
+const PANE: usize = 320;
+const CELL: [usize; 2] = [2 * PANE, PANE + 56];
 const HEADER: usize = 64;
 /// Samples a pixel, each way.
 pub(super) const FINE: usize = 2;
@@ -25,6 +25,7 @@ const PAPER_AMONG: Rgb = [22, 24, 27];
 const INK: Rgb = [236, 236, 232];
 const FAINT: Rgb = [160, 164, 170];
 const STONE: Rgb = [206, 202, 192];
+const METAL: Rgb = [150, 172, 196];
 const ROCK: Rgb = [150, 168, 124];
 const LAMP: Rgb = [250, 232, 130];
 const BACK: Rgb = [92, 82, 88];
@@ -32,15 +33,14 @@ const FOUND: Rgb = [242, 150, 40];
 const KNOWN: Rgb = [70, 150, 255];
 const LEFT_OUT: Rgb = [170, 110, 220];
 const OPEN: Rgb = [255, 70, 60];
-const DOOR: Rgb = [60, 220, 110];
 
 /// What the colours mean, for the header.
 const LEGEND: [(Rgb, &str); 5] = [
-    (KNOWN, "edge with a known neighbour"),
-    (LEFT_OUT, "neighbour left out or terrain"),
-    (OPEN, "open edge"),
-    (DOOR, "round a doorway"),
-    (FOUND, "right: the piece where it stood"),
+    (KNOWN, "joins another module"),
+    (LEFT_OUT, "joins ground or what was left out"),
+    (OPEN, "open"),
+    (METAL, "metal"),
+    (FOUND, "right: the module where it stood"),
 ];
 
 pub(super) struct Sheet {
@@ -68,7 +68,14 @@ impl Sheet {
 
     /// Eight pixels a letter, times `big`; what does not fit in `width` is
     /// left off.
-    pub(super) fn text(&mut self, at: [usize; 2], width: usize, big: usize, colour: Rgb, text: &str) {
+    pub(super) fn text(
+        &mut self,
+        at: [usize; 2],
+        width: usize,
+        big: usize,
+        colour: Rgb,
+        text: &str,
+    ) {
         for (i, c) in text.chars().take(width / (8 * big)).enumerate() {
             let glyph = font8x8::BASIC_FONTS.get(c).unwrap_or([0; 8]);
             for (row, bits) in glyph.iter().enumerate() {
@@ -169,7 +176,7 @@ pub(super) struct Paint {
     pub within: [Vec3; 2],
 }
 
-/// A piece's picture.
+/// A module's picture.
 const SQUARE: [usize; 2] = [PANE; 2];
 
 /// One picture, in samples.
@@ -272,12 +279,12 @@ impl Pane {
     }
 }
 
-/// The way to look at a piece from: the side it shows, a little off
+/// The way to look at a module from: the side it shows, a little off
 /// centre.
-fn eye(piece: &Piece) -> Vec3 {
+fn eye(module: &Module) -> Vec3 {
     let mut shows = [0.0; 3];
     let mut whole = 0.0;
-    for f in &piece.faces {
+    for f in &module.faces {
         let p = f.corners.map(|c| c.position);
         let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
         shows = add(shows, n);
@@ -294,7 +301,7 @@ fn eye(piece: &Piece) -> Vec3 {
     }
 }
 
-/// A point of the level in the space of a piece that stands at `placed`,
+/// A point of the level in the space of a module that stands at `placed`,
 /// which is never mirrored.
 fn inside(placed: &Transform, p: Vec3) -> Vec3 {
     let d = sub(p, placed.offset);
@@ -302,15 +309,17 @@ fn inside(placed: &Transform, p: Vec3) -> Vec3 {
     [c * d[0] + s * d[1], c * d[1] - s * d[0], d[2]]
 }
 
-/// The piece on its own.
-fn alone(library: &Library, piece: &Piece) -> Pane {
+/// The module on its own.
+fn alone(module: &Module) -> Pane {
     let mut pane = Pane::new(SQUARE, PAPER);
-    let view = View::new(eye(piece), piece.bounds, SQUARE);
-    for f in &piece.faces {
-        let colour = match piece.materials[usize::from(f.material)].kind {
+    let view = View::new(eye(module), module.bounds, SQUARE);
+    for (i, f) in module.faces.iter().enumerate() {
+        // As it is built: a glowing strip unlit.
+        let colour = match module.material(i, false).kind {
             MaterialKind::Natural => ROCK,
             MaterialKind::Light => LAMP,
-            MaterialKind::Built | MaterialKind::Clear => STONE,
+            MaterialKind::Metal => METAL,
+            MaterialKind::Built | MaterialKind::Dressing | MaterialKind::Clear => STONE,
         };
         let paint = Paint {
             colour,
@@ -320,34 +329,32 @@ fn alone(library: &Library, piece: &Piece) -> Pane {
         };
         pane.face(&view, f.corners.map(|c| c.position), &paint);
     }
-    for e in &piece.edges {
-        let known = |id: &PieceId| library.get(id).is_some();
-        let colour = match &e.beyond {
-            _ if e.door.is_some() => DOOR,
-            None => OPEN,
-            Some(b) if b.piece.as_ref().is_some_and(known) => KNOWN,
-            Some(_) => LEFT_OUT,
+    for join in &module.joins {
+        let colour = match join.across {
+            Across::Module { .. } => KNOWN,
+            Across::Ground | Across::LeftOut => LEFT_OUT,
+            Across::Open => OPEN,
         };
-        for p in e.points.windows(2) {
-            pane.line(&view, p[0], p[1], colour);
+        for s in &join.segments {
+            pane.line(&view, s.ends[0], s.ends[1], colour);
         }
     }
     pane
 }
 
-/// The piece where it stood, and what stood round it.
+/// The module where it stood, and what stood round it.
 fn among(library: &Library, index: usize) -> Pane {
-    let piece = &library.pieces[index];
+    let module = &library.modules[index];
     let mut pane = Pane::new(SQUARE, PAPER_AMONG);
-    let round = (0.4 * length(piece.size())).clamp(1.0, 8.0);
-    let [low, high] = piece.bounds;
+    let round = (0.4 * length(module.size())).clamp(1.0, 8.0);
+    let [low, high] = module.bounds;
     let within = [low.map(|x| x - round), high.map(|x| x + round)];
-    let view = View::new(eye(piece), within, SQUARE);
-    for (i, other) in library.pieces.iter().enumerate() {
-        if (&other.level, other.bsp) != (&piece.level, piece.bsp) {
+    let view = View::new(eye(module), within, SQUARE);
+    for (i, other) in library.modules.iter().enumerate() {
+        if (&other.level, other.bsp) != (&module.level, module.bsp) {
             continue;
         }
-        let here = |p: Vec3| inside(&piece.placed, other.placed.point(p));
+        let here = |p: Vec3| inside(&module.placed, other.placed.point(p));
         // Its middle and half its diagonal are enough to leave far ones
         // out.
         let middle = here(scale(add(other.bounds[0], other.bounds[1]), 0.5));
@@ -375,16 +382,17 @@ fn among(library: &Library, index: usize) -> Pane {
     pane
 }
 
-/// The pieces `shown`, by their place in the library.
-pub(super) fn draw(library: &Library, shown: &[usize]) -> Sheet {
+/// The modules `shown`, by their place in the library. `how` says in which
+/// order.
+pub(super) fn draw(library: &Library, shown: &[usize], how: &str) -> Sheet {
     let rows = shown.len().div_ceil(COLUMNS);
     let mut sheet = Sheet::new(COLUMNS * CELL[0], HEADER + rows * CELL[1]);
     let width = sheet.width - 16;
     let title = format!(
-        "{}: {} of {} pieces, by role and size",
+        "{}: {} of {} modules, {how}",
         library.style.name,
         shown.len(),
-        library.pieces.len()
+        library.modules.len()
     );
     sheet.text([8, 8], width, 2, INK, &title);
     let mut x = 8;
@@ -397,23 +405,24 @@ pub(super) fn draw(library: &Library, shown: &[usize]) -> Sheet {
     sheet.text([x, 40], width.saturating_sub(x), 1, FAINT, lines);
 
     for (k, &index) in shown.iter().enumerate() {
-        let piece = &library.pieces[index];
+        let module = &library.modules[index];
         let x = k % COLUMNS * CELL[0];
         let y = HEADER + k / COLUMNS * CELL[1];
-        sheet.paste([x, y], &alone(library, piece));
+        sheet.paste([x, y], &alone(module));
         sheet.paste([x + PANE, y], &among(library, index));
-        let [w, d, h] = piece.size();
-        let what = format!("{} {w:.1}x{d:.1}x{h:.1}", piece.role.name());
+        let [w, d, h] = module.size();
+        let times = library.kinds[module.kind].times;
+        let what = format!("{} {w:.1}x{d:.1}x{h:.1}, {times} times", module.role.name());
         let counts = format!(
-            "{} faces, {} open edges, {:.1} sq  {}",
-            piece.faces.len(),
-            piece.edges.len(),
-            piece.area,
-            piece.id
+            "{} surfaces, {} faces, {} joins, {}",
+            module.surfaces.len(),
+            module.faces.len(),
+            module.joins.len(),
+            module.solid.name()
         );
-        let material = &piece.materials[0].name;
+        let material = &module.materials[0].name;
         let short = material.rsplit('\\').next().unwrap_or(material);
-        let more = match piece.materials.len() {
+        let more = match module.materials.len() {
             1 => short.to_string(),
             n => format!("{short} and {} more", n - 1),
         };
@@ -421,6 +430,7 @@ pub(super) fn draw(library: &Library, shown: &[usize]) -> Sheet {
         sheet.text([x, y + PANE + 3], room, 2, INK, &what);
         sheet.text([x, y + PANE + 22], room, 1, FAINT, &counts);
         sheet.text([x, y + PANE + 32], room, 1, FAINT, &more);
+        sheet.text([x, y + PANE + 42], room, 1, FAINT, &module.id.0);
     }
     sheet
 }
@@ -506,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_has_a_cell_for_each_piece() {
+    fn a_sheet_has_a_cell_for_each_module() {
         // Six floors apart from each other: two rows.
         let mut faces = Vec::new();
         for i in 0..6 {
@@ -531,14 +541,18 @@ mod tests {
         };
         let style = Style::of_level("invented");
         let library = Library::read(&style, &[structure], &Settings::default()).unwrap();
-        let sheet = draw(&library, &[0, 1, 2, 3, 4, 5]);
-        assert_eq!([sheet.width, sheet.height], [2400, HEADER + 2 * CELL[1]]);
+        assert_eq!(library.modules.len(), 6);
+        let sheet = draw(&library, &[0, 1, 2, 3, 4, 5], "in order");
+        assert_eq!([sheet.width, sheet.height], [2560, HEADER + 2 * CELL[1]]);
         let at = |x: usize, y: usize| sheet.pixels[y * sheet.width + x];
-        // The first cell's right picture has the piece in orange; the
-        // second row's second cell is empty.
+        // The first cell's right picture has the module in orange; the
+        // second row's third cell is empty.
         let [r, g, b] = at(PANE + PANE / 2, HEADER + PANE / 2);
         assert!(r > g && g > b);
-        assert_eq!(at(CELL[0] + PANE / 2, HEADER + CELL[1] + PANE / 2), PAPER);
+        assert_eq!(
+            at(2 * CELL[0] + PANE / 2, HEADER + CELL[1] + PANE / 2),
+            PAPER
+        );
         let label = (0..200).any(|x| at(x, HEADER + PANE + 8) == INK);
         assert!(label);
         // The first cell's left picture has open edges.
