@@ -733,6 +733,63 @@ fn a_client_reads_the_hosts_shown_areas_into_the_same_walls() {
     assert!(walls::client(&m, &[]).is_empty());
 }
 
+const PLATES: &str = r#"
+rules "Plates" 1
+type slayer
+teams 2
+label goal: zones at least 1 = "ctf_flag_return"
+global var phase: int = 0
+on tick {
+    phase = phase + 1
+    if phase == 1 { for each goal z { show_marker(z, team 1) } }
+    if phase == 2 { for each goal z { hide_marker(z) } }
+}
+"#;
+
+/// A script's `show_marker` hands the window the flag return's play form at
+/// its flag in the team's colour, not a wall; a client that runs no script
+/// has the same marker from the cues; and `hide_marker` takes it off both.
+#[test]
+fn a_shown_marker_is_the_flags_play_form_on_the_host_and_a_client() {
+    use crate::rules::world::walls;
+    use ::rules::show::{Cue, MARKERS, marker_cues};
+    use game_markers::{Area, Form, Kind};
+    let over_the_wire = |shown: &[(u32, Option<u8>)]| {
+        let mut back = Vec::new();
+        for cue in marker_cues(shown) {
+            let bytes = cue.encode().unwrap();
+            let Cue::Markers { shown, .. } = Cue::decode(MARKERS, &bytes, &[]).unwrap() else {
+                panic!("a markers cue")
+            };
+            back.extend(shown);
+        }
+        back
+    };
+    let ir = ::rules::compile(PLATES).unwrap();
+    assert_eq!(host_refusal(&ir), None);
+    let flags = [([4.0, 5.0, 0.0], engine::objectives::kind::CTF_RETURN, 0)];
+    let (mut m, s, _) = world(&ir, &flags, [[0.2, 0.0, 0.5], [10.0, 0.0, 0.0]]);
+    s.lock().start(&m, false);
+    assert!(s.lock().state().running);
+    assert!(s.lock().markers().is_empty());
+
+    tick(&s, &mut m, 1);
+    let host = s.lock().markers();
+    assert_eq!(host.len(), 1);
+    assert_eq!(host[0].marker.kind, Kind::FlagReturn(Area::plate()));
+    assert_eq!(host[0].marker.team, Some(1), "the script's colour, not the flag's team");
+    assert_eq!(host[0].place.at, [4.0, 5.0, 0.0]);
+    assert_eq!(host[0].form, Form::Play);
+    assert!(s.lock().walls().is_empty());
+    let shown = s.lock().running().unwrap().vm.shown_markers().to_vec();
+    assert_eq!(walls::client_markers(&m, &over_the_wire(&shown)), host);
+
+    tick(&s, &mut m, 2);
+    assert!(s.lock().markers().is_empty(), "hidden");
+    let shown = s.lock().running().unwrap().vm.shown_markers().to_vec();
+    assert!(walls::client_markers(&m, &over_the_wire(&shown)).is_empty());
+}
+
 #[test]
 fn the_authority_sends_the_walls_when_they_change_and_repeats_them() {
     let shown = vec![(::rules::show::ZONE_BASE | 1, Some(0))];

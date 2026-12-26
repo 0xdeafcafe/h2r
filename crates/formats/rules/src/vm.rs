@@ -33,6 +33,8 @@ pub const MAX_OBJECT_RECORDS: usize = MAX_LABELLED;
 pub const MAX_HELD_ZONES: usize = 32;
 /// Areas `show_area` keeps drawn at once.
 pub const MAX_SHOWN_AREAS: usize = 8;
+/// Markers `show_marker` keeps drawn at once.
+pub const MAX_SHOWN_MARKERS: usize = 16;
 /// Movers (`move_to`) running at once.
 pub const MAX_MOVERS: usize = 16;
 /// Barriers (`set_open`) open at once.
@@ -276,6 +278,9 @@ pub enum ErrorKind {
     /// A picker (`offer_pick`, `pick_row`) numbered past [`MAX_PICKS`], a
     /// row for a picker never offered, or more than [`MAX_PICK_ROWS`] rows.
     Picks,
+    /// More than [`MAX_SHOWN_MARKERS`] markers shown at once
+    /// (`show_marker`).
+    Markers,
 }
 
 impl ErrorKind {
@@ -298,6 +303,7 @@ impl ErrorKind {
             10 => ErrorKind::Sight,
             11 => ErrorKind::Gates,
             12 => ErrorKind::Picks,
+            13 => ErrorKind::Markers,
             _ => return None,
         })
     }
@@ -372,6 +378,11 @@ pub struct RulesExt {
     /// the team whose colour its wall takes (`None` for neutral). Every
     /// machine, and a film, draws the same walls from them.
     pub shown: Vec<(u32, Option<u8>)>,
+    /// The markers a script shows in play (`show_marker`), in the order it
+    /// first showed them, at most [`MAX_SHOWN_MARKERS`]: a netgame flag's
+    /// object and the team whose colour its play form takes (`None` for
+    /// neutral). Drawn as [`RulesExt::shown`] is, on the same machines.
+    pub markers: Vec<(u32, Option<u8>)>,
     /// The script's HUD widgets and waypoints (`hud_*`, `mark`): the show
     /// state every machine that runs the VM draws from
     /// ([`crate::show::view`]) and a film's keyframe restores.
@@ -624,8 +635,8 @@ const STATE_MAGIC: [u8; 4] = *b"H2RX";
 /// 2 added the `ticks_held` counters; 3 the teams' spawn rules and
 /// bodies; 4 the script role mask and the shown areas; 5 the show state;
 /// 6 the movers; 7 the sight table; 8 the open barriers; 9 the pickers and
-/// what each player picked; 10 the loadout windows.
-const STATE_VERSION: u8 = 10;
+/// what each player picked; 10 the loadout windows; 11 the shown markers.
+const STATE_VERSION: u8 = 11;
 
 impl RulesExt {
     /// Whether `player` holds `cap` (an index into `requires`) with uses
@@ -741,11 +752,7 @@ impl RulesExt {
                 w.extend_from_slice(&c.to_le_bytes());
             }
         }
-        w.push(self.shown.len() as u8);
-        for (zone, team) in &self.shown {
-            w.extend_from_slice(&zone.to_le_bytes());
-            w.push(team.unwrap_or(NO_TEAM));
-        }
+        put_shown(&mut w, &self.shown);
         let show = self.show.encode();
         w.push(show.len() as u8);
         w.extend_from_slice(&show);
@@ -812,6 +819,7 @@ impl RulesExt {
                 }
             }
         }
+        put_shown(&mut w, &self.markers);
         w
     }
 
@@ -950,25 +958,7 @@ impl RulesExt {
             }
             held.insert(zone, counts);
         }
-        let at = r.at;
-        let n = r.u8()? as usize;
-        if n > MAX_SHOWN_AREAS {
-            return Err(StateError::Malformed(at));
-        }
-        let mut shown: Vec<(u32, Option<u8>)> = Vec::with_capacity(n);
-        for _ in 0..n {
-            let at = r.at;
-            let zone = r.u32()?;
-            let team = match r.u8()? {
-                NO_TEAM => None,
-                t if (t as usize) < MAX_TEAMS => Some(t),
-                _ => return Err(StateError::Malformed(at)),
-            };
-            if shown.iter().any(|(z, _)| *z == zone) {
-                return Err(StateError::Malformed(at));
-            }
-            shown.push((zone, team));
-        }
+        let shown = take_shown(&mut r, MAX_SHOWN_AREAS)?;
         let at = r.at;
         let n = r.u8()? as usize;
         let show = crate::show::State::decode(r.take(n)?).map_err(|_| StateError::Malformed(at))?;
@@ -1112,6 +1102,7 @@ impl RulesExt {
                 _ => return Err(StateError::Malformed(at)),
             };
         }
+        let markers = take_shown(&mut r, MAX_SHOWN_MARKERS)?;
         if r.at != bytes.len() {
             return Err(StateError::Malformed(r.at));
         }
@@ -1133,6 +1124,7 @@ impl RulesExt {
             bodies,
             objectives,
             shown,
+            markers,
             show,
             movers,
             sight,
@@ -1146,6 +1138,40 @@ impl RulesExt {
 
 /// A shown area's neutral team, in the state's bytes.
 const NO_TEAM: u8 = 0xff;
+
+/// The shown areas' or markers' bytes: a count, then each object and its
+/// team.
+fn put_shown(w: &mut Vec<u8>, shown: &[(u32, Option<u8>)]) {
+    w.push(shown.len() as u8);
+    for (zone, team) in shown {
+        w.extend_from_slice(&zone.to_le_bytes());
+        w.push(team.unwrap_or(NO_TEAM));
+    }
+}
+
+/// Reads what [`put_shown`] wrote: at most `most`, no object twice.
+fn take_shown(r: &mut StateReader<'_>, most: usize) -> Result<Vec<(u32, Option<u8>)>, StateError> {
+    let at = r.at;
+    let n = r.u8()? as usize;
+    if n > most {
+        return Err(StateError::Malformed(at));
+    }
+    let mut shown: Vec<(u32, Option<u8>)> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let at = r.at;
+        let zone = r.u32()?;
+        let team = match r.u8()? {
+            NO_TEAM => None,
+            t if (t as usize) < MAX_TEAMS => Some(t),
+            _ => return Err(StateError::Malformed(at)),
+        };
+        if shown.iter().any(|(z, _)| *z == zone) {
+            return Err(StateError::Malformed(at));
+        }
+        shown.push((zone, team));
+    }
+    Ok(shown)
+}
 
 struct StateReader<'a> {
     bytes: &'a [u8],
@@ -1299,6 +1325,7 @@ impl Vm {
             bodies: [None; MAX_TEAMS],
             objectives: [Objective::default(); MAX_TEAMS],
             shown: Vec::new(),
+            markers: Vec::new(),
             show: crate::show::State::default(),
             movers: Vec::new(),
             sight: Vec::new(),
@@ -1333,6 +1360,7 @@ impl Vm {
             && ext.queue.len() <= MAX_QUEUE
             && ext.held.len() <= MAX_HELD_ZONES
             && ext.shown.len() <= MAX_SHOWN_AREAS
+            && ext.markers.len() <= MAX_SHOWN_MARKERS
             && ext.show.widgets.iter().skip(ir.widgets.len()).all(Option::is_none)
             && ext.show.waypoints.iter().skip(ir.waypoints.len()).all(Option::is_none)
             && ext
@@ -1750,6 +1778,7 @@ impl Vm {
                 self.ext.bodies = [None; MAX_TEAMS];
                 self.ext.objectives = [Objective::default(); MAX_TEAMS];
                 self.ext.shown.clear();
+                self.ext.markers.clear();
                 self.ext.show = crate::show::State::default();
                 self.ext.movers.clear();
                 self.ext.sight.clear();
@@ -1901,6 +1930,12 @@ impl Vm {
     /// whose colour its wall takes, `None` for neutral.
     pub fn shown_areas(&self) -> &[(u32, Option<u8>)] {
         &self.ext.shown
+    }
+
+    /// The markers shown in play (`show_marker`): each netgame flag's
+    /// object and the team whose colour it takes, `None` for neutral.
+    pub fn shown_markers(&self) -> &[(u32, Option<u8>)] {
+        &self.ext.markers
     }
 
     /// The script's HUD widgets and waypoints: what every machine that
@@ -2713,9 +2748,16 @@ impl<'a> Run<'a> {
         // The areas shown in play lead with a zone, not a team: `show_area`
         // shows it in a team's colour (neutral for `none`) or recolours it,
         // and `hide_area` takes it off. `none` for the zone does nothing; a
-        // ninth area is a script error.
+        // ninth area is a script error. `show_marker` and `hide_marker` keep
+        // the shown markers the same way, sixteen of them.
+        let (list, most, over) = match entry {
+            caps::id::SHOW_MARKER | caps::id::HIDE_MARKER => {
+                (&mut self.ext.markers, MAX_SHOWN_MARKERS, ErrorKind::Markers)
+            }
+            _ => (&mut self.ext.shown, MAX_SHOWN_AREAS, ErrorKind::Areas),
+        };
         match entry {
-            caps::id::SHOW_AREA => {
+            caps::id::SHOW_AREA | caps::id::SHOW_MARKER => {
                 let Some(zone) = raw.first().and_then(|&z| object_id(z)) else {
                     return Ok(());
                 };
@@ -2723,17 +2765,17 @@ impl<'a> Run<'a> {
                     .get(1)
                     .and_then(|&t| u8::try_from(t).ok())
                     .filter(|&t| (t as usize) < MAX_TEAMS);
-                let full = self.ext.shown.len() >= MAX_SHOWN_AREAS;
-                match self.ext.shown.iter_mut().find(|(z, _)| *z == zone) {
+                let full = list.len() >= most;
+                match list.iter_mut().find(|(z, _)| *z == zone) {
                     Some(row) => row.1 = team,
-                    None if full => return Err(ErrorKind::Areas),
-                    None => self.ext.shown.push((zone, team)),
+                    None if full => return Err(over),
+                    None => list.push((zone, team)),
                 }
                 return Ok(());
             }
-            caps::id::HIDE_AREA => {
+            caps::id::HIDE_AREA | caps::id::HIDE_MARKER => {
                 if let Some(zone) = raw.first().and_then(|&z| object_id(z)) {
-                    self.ext.shown.retain(|(z, _)| *z != zone);
+                    list.retain(|(z, _)| *z != zone);
                 }
                 return Ok(());
             }
@@ -3009,6 +3051,7 @@ mod tests {
                 o
             },
             shown: vec![(0x4001_0003, Some(1)), (0x4001_0007, None)],
+            markers: vec![(0x4001_0004, None), (0x4001_0003, Some(7))],
             show: {
                 let mut show = crate::show::State::default();
                 show.widgets[2] = Some(crate::show::Widget {
@@ -3324,6 +3367,61 @@ mod tests {
         assert!(RulesExt::decode(&e.encode()).is_err());
     }
 
+    /// `show_marker` and `hide_marker` keep their own list beside the shown
+    /// areas: in the order first shown, recoloured by a second call, carried
+    /// by the state and cleared by the round's end.
+    #[test]
+    fn shown_markers_stand_in_the_state_until_the_round_ends() {
+        let src = "rules \"Plates\" 1\ntype slayer\nteams 2\n\
+                   label goal: zones numbered\nglobal var phase: int = 0\n\
+                   on round_start { for each goal z { show_marker(z, team 1) } }\n\
+                   on tick { phase = phase + 1\n\
+                   if phase == 1 { if let first = goal[0] { hide_marker(first) }\n\
+                   if let last = goal[2] { show_marker(last, none) } } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(2);
+        for n in 0..3 {
+            g.label("goal", 0x4001_0000 + n as u32, n, 2);
+        }
+        vm.begin_tick(0);
+        vm.fire(&mut g, Input::RoundStart);
+        assert_eq!(
+            vm.shown_markers(),
+            [(0x4001_0000, Some(1)), (0x4001_0001, Some(1)), (0x4001_0002, Some(1))]
+        );
+        assert!(vm.shown_areas().is_empty(), "a marker is no wall");
+        vm.begin_tick(1);
+        vm.update(&mut g);
+        assert_eq!(vm.shown_markers(), [(0x4001_0001, Some(1)), (0x4001_0002, None)]);
+        assert_eq!(g.markers, vm.shown_markers(), "the fake keeps the same");
+        let back = Vm::resume(vm.ir().clone(), 0, RulesExt::decode(&vm.ext().encode()).unwrap()).unwrap();
+        assert_eq!(back.shown_markers(), vm.shown_markers());
+        vm.fire(&mut g, Input::RoundEnd);
+        g.after(&Input::RoundEnd);
+        assert!(vm.shown_markers().is_empty());
+        assert!(g.markers.is_empty());
+    }
+
+    #[test]
+    fn a_seventeenth_shown_marker_stops_the_script() {
+        let src = "rules \"Plates\" 1\ntype slayer\nlabel goal: zones numbered\n\
+                   on round_start { for each goal z { show_marker(z, none) } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(1);
+        for n in 0..17 {
+            g.label("goal", 0x4001_0000 + n as u32, n, 2);
+        }
+        vm.begin_tick(0);
+        vm.fire(&mut g, Input::RoundStart);
+        assert_eq!(g.script_error.map(|e| e.kind), Some(ErrorKind::Markers));
+        assert_eq!(vm.shown_markers().len(), MAX_SHOWN_MARKERS);
+        let mut e = ext();
+        e.markers = (0..MAX_SHOWN_MARKERS as u32 + 1).map(|z| (z, None)).collect();
+        assert!(RulesExt::decode(&e.encode()).is_err());
+    }
+
     #[test]
     fn a_mover_walks_a_straight_line_and_ends_exactly_on_its_target() {
         let m = Mover {
@@ -3460,6 +3558,7 @@ mod tests {
                 .flat_map(|slot| (0..MAX_PLAYERS as u8).map(move |player| Choice { player, slot, row: MAX_PICK_ROWS as u8 - 1 }))
                 .collect(),
             loadout: [Window { picker: MAX_PICKS as u8 - 1, count: MAX_PICK_ROWS as u8, row: MAX_PICK_ROWS as u8 - 1 }; MAX_PLAYERS],
+            markers: (0..MAX_SHOWN_MARKERS as u32).map(|z| (z, Some(7))).collect(),
         };
         let bytes = e.encode();
         assert!(bytes.len() <= MAX_STATE_BYTES, "{} bytes", bytes.len());

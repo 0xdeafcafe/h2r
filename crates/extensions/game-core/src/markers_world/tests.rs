@@ -916,6 +916,28 @@ fn only_a_flag_the_census_shows_has_a_play_entry_at_its_place_and_facing() {
     assert!(play_entries(&[labelled_flag(5, 1, true)], &flags).is_empty());
 }
 
+/// A script's marker draws with the map's own, in the script's colour where
+/// both show one flag, and a session's markers come before both.
+#[test]
+fn a_scripts_marker_joins_the_maps_and_replaces_its_own() {
+    let _one = GUARD.lock().unwrap_or_else(|e| e.into_inner());
+    let flag = |index| Endpoint::base(BlockKind::NetgameFlags, index);
+    let plate = |index, team| {
+        play_entry(flag(index), Kind::FlagReturn(Area::plate()), team, None, [index as f32, 0., 0.], 0.)
+    };
+    publish_play(vec![plate(0, Some(0)), plate(1, None)]);
+    publish_script(vec![plate(1, Some(1)), plate(2, None)]);
+    let drawn = frame_entries(Arc::new(Vec::new()));
+    let rows: Vec<_> = drawn.iter().map(|e| (e.id.unwrap(), e.marker.team)).collect();
+    assert_eq!(rows, [(flag(0), Some(0)), (flag(1), Some(1)), (flag(2), None)]);
+    assert!(drawn.iter().all(|e| e.form == Form::Play));
+    let session = Arc::new(vec![plate(5, None)]);
+    assert_eq!(*frame_entries(session.clone()), *session);
+    publish_script(Vec::new());
+    assert_eq!(frame_entries(Arc::new(Vec::new())).len(), 2, "the map's own again");
+    publish_play(Vec::new());
+}
+
 #[cfg(feature = "rules")]
 #[test]
 fn a_map_that_is_not_loaded_yet_leaves_the_play_forms_to_the_next_frame() {

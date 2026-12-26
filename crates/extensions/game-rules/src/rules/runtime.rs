@@ -216,6 +216,8 @@ pub const ACTIONS: &[u16] = &[
     // (`super::world::walls`), so no call is made at the boundary.
     id::SHOW_AREA,
     id::HIDE_AREA,
+    id::SHOW_MARKER,
+    id::HIDE_MARKER,
     // Kept in the VM's state (`RulesExt::show`); the objective HUDs are
     // fed from it every tick (`super::world::hud`), so no call is made at
     // the boundary.
@@ -775,6 +777,8 @@ pub struct Runtime {
     forge: bool,
     /// The last tick published walls: the next tick with none clears them.
     walled: bool,
+    /// The same for the script's shown markers.
+    marked: bool,
     /// The last tick fed the objective HUDs: the next tick with no script
     /// feeding them hides them.
     hud_on: bool,
@@ -785,6 +789,8 @@ pub struct Runtime {
     /// `::rules::show::WALLS_REPEAT` ticks while it is not empty, so a
     /// machine that joins late has it (`super::world::show::walls`).
     wall_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,
+    /// The same for the shown markers (`super::world::show::markers`).
+    marker_cue: Option<(Vec<(u32, Option<u8>)>, u32)>,
     /// The pickers' offers last sent as `Pick` cues on the actor channel,
     /// and the tick they were sent: sent when they change and again every
     /// `::rules::show::PICK_REPEAT` ticks while any stands, so a machine
@@ -867,9 +873,11 @@ impl Runtime {
             seed: crate::match_seed::MatchSeed::Guest,
             forge: false,
             walled: false,
+            marked: false,
             hud_on: false,
             objective_on: false,
             wall_cue: None,
+            marker_cue: None,
             pick_cue: None,
             show_cue: ShowCue::default(),
             bodies: Vec::new(),
@@ -1775,9 +1783,11 @@ impl Runtime {
             r.seen = seen;
         }
         self.publish_walls();
+        self.publish_markers();
         self.publish_hud(Some(m));
         self.send_show();
         self.send_walls(tick);
+        self.send_markers(tick);
         self.send_picks(tick);
     }
 
@@ -1850,9 +1860,11 @@ impl Runtime {
         ::bots::objective::script::clear(None);
         self.status = Status::Idle("the game ended");
         self.wall_cue = None;
+        self.marker_cue = None;
         self.pick_cue = None;
         self.show_cue.forget();
         self.publish_walls();
+        self.publish_markers();
         self.publish_hud(None);
     }
 

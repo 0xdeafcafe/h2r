@@ -101,6 +101,9 @@ pub struct FakeGame {
     /// a zone object and the team of its wall's colour, in the order first
     /// shown (`vm::RulesExt::shown`).
     pub shown: Vec<(u32, Option<u8>)>,
+    /// The markers shown in play, as `show_marker` and `hide_marker` keep
+    /// them (`vm::RulesExt::markers`).
+    pub markers: Vec<(u32, Option<u8>)>,
     /// Where each object is, in 16.16 world units: what `object_pos`
     /// reads, set by a scenario, by `teleport` and by a mover's step.
     pub object_positions: BTreeMap<u32, [i32; 3]>,
@@ -771,6 +774,7 @@ impl FakeGame {
             self.spawns.clear();
             self.bodies.clear();
             self.shown.clear();
+            self.markers.clear();
             self.object_velocities.clear();
         }
         if let Input::Quit(p) = *input {
@@ -1061,19 +1065,24 @@ impl Game for FakeGame {
             }
             return;
         }
-        if matches!(call.entry.id, id::SHOW_AREA | id::HIDE_AREA)
+        let list = match call.entry.id {
+            id::SHOW_AREA | id::HIDE_AREA => Some(&mut self.shown),
+            id::SHOW_MARKER | id::HIDE_MARKER => Some(&mut self.markers),
+            _ => None,
+        };
+        if let Some(list) = list
             && let Some(Arg::Object(Some(zone))) = call.args.first()
         {
-            if call.entry.id == id::HIDE_AREA {
-                self.shown.retain(|(z, _)| z != zone);
+            if matches!(call.entry.id, id::HIDE_AREA | id::HIDE_MARKER) {
+                list.retain(|(z, _)| z != zone);
             } else {
                 let team = match call.args.get(1) {
                     Some(Arg::Team(Some(t))) => Some(*t),
                     _ => None,
                 };
-                match self.shown.iter_mut().find(|(z, _)| z == zone) {
+                match list.iter_mut().find(|(z, _)| z == zone) {
                     Some(row) => row.1 = team,
-                    None => self.shown.push((*zone, team)),
+                    None => list.push((*zone, team)),
                 }
             }
             return;

@@ -352,9 +352,9 @@ impl Game for GuestGame<'_> {
             // The VM keeps the body in its state, which the spawn's hooks
             // read (`crate::rules::world::body`).
             id::SET_BODY => None,
-            // The VM keeps the shown areas in its state; the walls are
-            // drawn from it (`crate::rules::world::walls`).
-            id::SHOW_AREA | id::HIDE_AREA => None,
+            // The VM keeps the shown areas and markers in its state; both
+            // are drawn from it (`crate::rules::world::walls`).
+            id::SHOW_AREA | id::HIDE_AREA | id::SHOW_MARKER | id::HIDE_MARKER => None,
             // The VM keeps the show state; the HUDs are drawn from it
             // (`crate::rules::world::hud`).
             id::HUD_VALUE
