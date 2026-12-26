@@ -129,6 +129,10 @@ jobs:
           shasum -a 256 disc/default.xbe | cut -d' ' -f1 > "$export_dir/image.sha256"
           go -C scripts/port-plan run . -discover "$RUNNER_TEMP/discovery" -oxidise "$export_dir" -install "$GITHUB_WORKSPACE" -out "$RUNNER_TEMP/bindings"
           cargo build --profile play -p cli --bin h2
+      - name: Confirm installed entries leave the lifted image
+        run: |
+          target/play/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
+          go -C scripts/port-plan run . -baseline "$RUNNER_TEMP/discovery" -discover "$RUNNER_TEMP/converted" -verify-bindings "$RUNNER_TEMP/bindings/bindings.tsv"
       - name: Exercise boot registration and image differentials
         env:
           H2_CENSUS_OUT: ${{ runner.temp }}/census.tsv

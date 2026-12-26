@@ -329,3 +329,16 @@ converter supplies the post-return stack pointer. The binding subtracts
 the return word and the agreed cleanup size before the runtime reads the
 return target. An ambiguous cleanup still excludes the entry.
 
+### Verify generated replacements
+
+Run discovery again with the game executable built against the generated
+workspace. Compare that discovery with the one that supplied the install
+targets. Both reports and the bindings ledger stay on the private runner.
+
+```sh
+go -C scripts/port-plan run . -baseline ../../reports/lift -discover ../../reports/converted -verify-bindings ../../reports/bindings/bindings.tsv
+```
+
+The exported count describes compiler output. The installed count covers
+ABI-compatible bindings. Only the comparison of the two discovery reports
+shows how many lifted functions leave the game.

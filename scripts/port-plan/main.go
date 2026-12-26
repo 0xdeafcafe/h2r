@@ -152,7 +152,19 @@ func main() {
 	b := flag.String("baseline", "", "optional previous discovery report for the same image")
 	out := flag.String("out", "", "new private report directory")
 	install := flag.String("install", "", "wire a trusted export into a disposable game checkout")
+	verify := flag.String("verify-bindings", "", "check generated bindings.tsv against -baseline and -discover")
 	flag.Parse()
+	if *verify != "" {
+		if *b == "" || *d == "" || *install != "" || *out != "" || *e != "" {
+			fmt.Fprintln(os.Stderr, "-verify-bindings needs only -baseline BEFORE and -discover AFTER")
+			os.Exit(2)
+		}
+		if err := verifyBindings(*b, *d, *verify); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *install != "" {
 		if err := generate(*d, *e, *install, *out); err != nil {
 			fmt.Fprintln(os.Stderr, err)
