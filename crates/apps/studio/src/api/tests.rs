@@ -2615,7 +2615,15 @@ fn every_method_in_methods_has_a_test() {
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))
-                if matches!(d.name, m::STRUCTURE_IMPORT | m::STRUCTURE_GET | m::STRUCTURE_EXPORT)
+                if matches!(
+                    d.name,
+                    m::STRUCTURE_IMPORT
+                        | m::STRUCTURE_GET
+                        | m::STRUCTURE_EXPORT
+                        | m::STRUCTURE_PACK
+                        | m::STRUCTURE_PLACED
+                        | m::STRUCTURE_PLACE
+                )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).

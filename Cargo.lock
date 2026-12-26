@@ -11015,6 +11015,7 @@ name = "starter-map"
 version = "0.1.0"
 dependencies = [
  "blockout-build",
+ "building-kit",
  "collision-build",
  "content",
  "content-kit",
@@ -11031,6 +11032,7 @@ dependencies = [
  "serde_yaml_ng",
  "starter-templates",
  "structure-import",
+ "structure-pack",
  "tag-defs-data",
  "tag-repo-build",
  "tags",

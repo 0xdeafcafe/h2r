@@ -9,7 +9,7 @@ use mesh_edit::math::Vec3;
 use serde::Deserialize;
 
 use crate::along::ThingKind;
-use crate::pack::Stand;
+use crate::pack::{Index, Stand};
 use crate::recipe::Recipe;
 
 /// The file, beside the level's other sources.
@@ -48,6 +48,38 @@ impl Placed {
             turn: self.turn,
         }
     }
+}
+
+/// A structure to put in a level.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Add {
+    pub key: String,
+    pub at: Vec3,
+    #[serde(default)]
+    pub turn: f32,
+}
+
+/// A structure of a level to put elsewhere. What is left out stays.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Move {
+    pub id: u32,
+    #[serde(default)]
+    pub at: Option<Vec3>,
+    #[serde(default)]
+    pub turn: Option<f32>,
+}
+
+/// What to change of the structures in a level, all at once: each change
+/// builds the level again.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Change {
+    pub remove: Vec<u32>,
+    pub moves: Vec<Move>,
+    pub add: Vec<Add>,
+    /// Take the pack's cut of every structure that stands there.
+    pub renew: bool,
 }
 
 /// All of a level's.
@@ -124,6 +156,47 @@ impl Placements {
         id
     }
 
+    /// Makes `change`, or none of it and why. The answer is the number of each
+    /// structure added.
+    pub fn change(&mut self, pack: &Index, change: &Change) -> Result<Vec<u32>, String> {
+        let mut to = self.clone();
+        for id in &change.remove {
+            to.remove(*id)
+                .ok_or_else(|| format!("remove: no structure {id} stands in the map"))?;
+        }
+        for m in &change.moves {
+            let p = to
+                .get_mut(m.id)
+                .ok_or_else(|| format!("move: no structure {} stands in the map", m.id))?;
+            p.at = m.at.unwrap_or(p.at);
+            p.turn = m.turn.unwrap_or(p.turn);
+        }
+        let of_pack = |key: &str| {
+            let row = pack.get(key).map(|row| &row.summary.recipe);
+            row.ok_or_else(|| format!("the pack has no structure {key}"))
+        };
+        if change.renew {
+            for r in &mut to.recipes {
+                r.clone_from(of_pack(&r.key)?);
+            }
+        }
+        let mut ids = Vec::new();
+        for a in &change.add {
+            let stand = Stand {
+                at: a.at,
+                turn: a.turn,
+            };
+            ids.push(to.add(of_pack(&a.key)?, stand));
+        }
+        for p in &to.placed {
+            if !p.at.iter().chain([&p.turn]).all(|x| x.is_finite()) {
+                return Err(format!("{}: at and turn are numbers", p.key));
+            }
+        }
+        *self = to;
+        Ok(ids)
+    }
+
     pub fn get_mut(&mut self, id: u32) -> Option<&mut Placed> {
         self.placed.iter_mut().find(|p| p.id == id)
     }
@@ -174,6 +247,17 @@ mod tests {
     }
 
     #[test]
+    fn a_name_is_only_a_label_and_a_volume_is_not() {
+        let one = recipe(Vec::new());
+        let mut other = one.clone();
+        (other.name, other.note) = ("Gate".into(), "The way in.".into());
+        other.state = crate::recipe::State::Named;
+        assert!(one.cuts_as(&other));
+        other.ground += 1.0;
+        assert!(!one.cuts_as(&other));
+    }
+
+    #[test]
     fn a_level_keeps_words_and_numbers_and_reads_them_back() {
         let mut p = Placements::default();
         let stand = Stand {
@@ -208,6 +292,61 @@ mod tests {
         assert!(p.remove(ids[1]).is_none());
         // A number is not given out twice while a later one is there.
         assert_eq!(p.add(&tower("tower"), stand), 4);
+    }
+
+    #[test]
+    fn a_change_is_made_whole_or_not_at_all() {
+        let mut p = Placements::default();
+        let stand = Stand {
+            at: [0.0; 3],
+            turn: 45.0,
+        };
+        let ids = ["tower", "tower"].map(|key| p.add(&tower(key), stand));
+        let nothing = Index::default();
+        let moved = Move {
+            id: ids[1],
+            at: Some([4.0, 0.0, 0.0]),
+            turn: None,
+        };
+        let bad = Change {
+            remove: vec![ids[0]],
+            moves: vec![moved.clone()],
+            add: vec![Add {
+                key: "gate".into(),
+                at: [0.0; 3],
+                turn: 0.0,
+            }],
+            renew: false,
+        };
+        let before = p.clone();
+        let why = p.change(&nothing, &bad).unwrap_err();
+        assert_eq!(why, "the pack has no structure gate");
+        assert_eq!(p, before);
+
+        let good = Change {
+            add: Vec::new(),
+            ..bad
+        };
+        assert_eq!(p.change(&nothing, &good), Ok(Vec::new()));
+        assert_eq!(p.placed.len(), 1);
+        assert_eq!((p.placed[0].at, p.placed[0].turn), ([4.0, 0.0, 0.0], 45.0));
+        assert!(p.change(&nothing, &good).is_err(), "it is gone already");
+        let far = Change {
+            moves: vec![Move {
+                at: Some([f32::INFINITY, 0.0, 0.0]),
+                ..moved
+            }],
+            ..Change::default()
+        };
+        assert!(p.change(&nothing, &far).is_err());
+        let renew = Change {
+            renew: true,
+            ..Change::default()
+        };
+        assert!(
+            p.change(&nothing, &renew).is_err(),
+            "the pack has none to take"
+        );
     }
 
     #[test]
