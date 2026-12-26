@@ -658,9 +658,9 @@ impl ViewportView {
             self.picture_marks.set_focus(focus);
             self.picture_marks.set_extras(world_marks::collect(app, &mut self.world_marks, &self.mesh, &live, live_changed, ui.frame_count()));
             live.overlay(ui, &drawn_by, rect, by_game);
-            cinematics::overlay(ui, app, &drawn_by, rect, by_game);
-            camera_track::overlay(ui, app, &drawn_by, rect, by_game);
             let desk = app.desk();
+            cinematics::overlay(ui, &desk, &drawn_by, rect, by_game);
+            camera_track::overlay(ui, app, &drawn_by, rect, by_game);
             decals::overlay(ui, &desk, &drawn_by, rect, by_game);
             readiness::overlay(ui, &desk, &drawn_by, rect, by_game);
             spots_overlay::overlay(ui, &desk, &drawn_by, rect, by_game);
@@ -670,7 +670,7 @@ impl ViewportView {
         };
         // A camera setup's frustum under the pointer: a click goes to its
         // shot (`cinematics::setup_pick`).
-        let over_setup = cinematics::setup_pick(ui, app, &drawn_by, rect, hovered && !self.flying, actions);
+        let over_setup = cinematics::setup_pick(ui, &app.desk(), &drawn_by, rect, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed() {
             app.pairing.placements.show(placed, std::time::Instant::now());
@@ -1530,7 +1530,7 @@ impl ViewportView {
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
         // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
-        if app.cinematic_shown_authored().is_some() {
+        if app.cinematics.shown_authored().is_some() {
             return None;
         }
         let index = app.cinematics.point?;

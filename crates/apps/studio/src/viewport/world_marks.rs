@@ -260,7 +260,7 @@ pub(crate) fn collect(
     }
     let desk = app.desk();
     let mut marks = Marks::default();
-    super::cinematics::world(app, &mut marks);
+    super::cinematics::world(&desk, &mut marks);
     super::camera_track::world(app, &mut marks);
     super::decals::world(&desk, &mut marks);
     super::readiness::world(&desk, &mut marks);

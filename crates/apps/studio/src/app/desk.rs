@@ -63,6 +63,7 @@ impl App {
             modeling: &self.modeling,
             surgery: &self.surgery,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             path_tool: &self.path_tool,
         }
     }
@@ -97,6 +98,7 @@ impl App {
             modeling: &self.modeling,
             surgery: &self.surgery,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             path_tool: &mut self.path_tool,
             store: Box::new(store),
             log: &mut self.log,

@@ -121,7 +121,7 @@ Followed through the `App` methods they call, these reach only the desk's fields
 | `bsp_surgery.rs` (built) | none: `seal_status` is on `Modeling` |
 | `bsp_whole.rs` (built) | none: `whole_targets`, `whole_meshes`, `whole_frame` and `whole_hit` only read, so they are on `Desk` |
 | `encounters.rs` (built) | none: `encounters_open`, `encounter_selected` and `encounter_findings_current` only read, so they are on `Desk`; on `EncountersTool`, `in_gesture`. The document is `session.encounters()` |
-| `cinematics.rs`, `cinematics/authored.rs` | `cinematic_in_gesture`, `cinematic_shown_authored`, `cinematic_author_dragging` |
+| `cinematics.rs`, `cinematics/authored.rs` (built) | none: on `CinematicsTool`, `shown_authored`, `author_dragging` and `in_gesture` |
 | `assets/camera_track.rs` | `camera_track_opened`, `camera_track_gesture` (their state is a thread local, not a field) |
 | `game_setup/siege.rs` | `siege_position` |
 | `frame/gameplay.rs` | `record_gameplay_frame`, `record_hill_look`, `record_hill_vertices` |
@@ -256,7 +256,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 2 (built) | the outside callers above; `Log` as a struct | `app::log::tests` |
 | 3 (built) | `StageAction` with `From`, and the viewport's action lists on it | `viewport::action::tests`, the pick and picture tests |
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
-| 5 (built for `water`, `path_tool`, `place_tools` and `blockout` with `plan`, `bsp_area`, `mesh_tool`, `bsp_whole` but for its `run`, and what `encounters` draws) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
+| 5 (built for `water`, `path_tool`, `place_tools` and `blockout` with `plan`, `bsp_area`, `mesh_tool`, `bsp_whole` but for its `run`, and what `encounters` and `cinematics` draw) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
 | 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not |
 | 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |
