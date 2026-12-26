@@ -26,6 +26,8 @@ pub use browse::{Browse, Root};
 pub use gallery::Gallery;
 pub mod edit;
 pub mod menu;
+pub mod scene;
+mod scene_stage;
 
 /// What the tool shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -134,6 +136,8 @@ pub struct UiScreens {
     /// The retail screen shown's model scenes, preloads and background,
     /// read once per screen ([`menu::Extras`]).
     menu: Option<menu::Extras>,
+    /// The 3D parts of a retail screen's picture.
+    pub scene: scene::SceneView,
 }
 
 impl Default for UiScreens {
@@ -158,6 +162,7 @@ impl Default for UiScreens {
             edit: edit::UiEdit::default(),
             made: Vec::new(),
             menu: None,
+            scene: scene::SceneView::default(),
         }
     }
 }
@@ -203,6 +208,7 @@ impl UiScreens {
         self.disc_error = None;
         self.package_art = None;
         self.menu = None;
+        self.scene.new_disc();
         self.gallery.new_disc();
         self.redraw();
     }
@@ -444,9 +450,13 @@ impl UiScreens {
     fn draw_retail(&mut self, tag: &str, sample: Option<&str>) -> Result<Shot> {
         let rev = self.rev;
         let edits = self.edit.retail_edits(tag);
+        let scene = self.scene_pictures();
         let d = self.disc().context("retail screens need the disc")?;
         let r = edit::retail_pick(tag, sample);
-        let canvas = d.render_retail_edited(&r, &edits)?;
+        let canvas = match &scene {
+            Some(scene) => d.render_retail_scene(&r, &edits, scene)?,
+            None => d.render_retail_edited(&r, &edits)?,
+        };
         let retail_view = Some(d.retail_view_edited(&r, &edits)?);
         Ok(Shot {
             canvas,

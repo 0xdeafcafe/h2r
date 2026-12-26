@@ -4,7 +4,8 @@
 //! read picks the screen there, and every edit is one of its
 //! [`EditAction`]s, so the window and the agent make the same undo steps
 //! and the picture redraws with each. `render` writes the picture as it
-//! is after the call (`ui.render`).
+//! is after the call (`ui.render`). `menu.scene` turns the picture's 3D
+//! scene on: the menu's level behind the screen and its characters.
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -19,10 +20,18 @@ use crate::app::ui_screens::menu::{Element, MAIN_MENU_TAG};
 
 const READ: MethodDef = def(
     m::MENU_READ,
-    "A main menu screen (a retail wgit screen of the disc's mainmenu.map; default the screen shown, else the main menu) as elements: each widget's id, kind, text, rect, position and size (UI units: 640 by 480, centre origin, Y up), pixels, font, and the bitmap tag and image a picture draws; and what the picture does not draw: the pane's model scenes (scenario objects rendered into a viewport, outlined only), preloaded and shader bitmaps, and the game shell background. Picks the screen in the UI Screens tool. render writes the picture (ui.render). REFUSED without a disc image open",
+    "A main menu screen (a retail wgit screen of the disc's mainmenu.map; default the screen shown, else the main menu) as elements: each widget's id, kind, text, rect, position and size (UI units: 640 by 480, centre origin, Y up), pixels, font, and the bitmap tag and image a picture draws; and what the picture leaves out: the pane's model scenes (scenario objects rendered into a viewport; drawn is rendered with menu.scene on, else outline), preloaded and shader bitmaps, and the game shell background. Picks the screen in the UI Screens tool. render writes the picture (ui.render). REFUSED without a disc image open",
     r#"{"screen?":"string (a retail screen tag)","render?":"string (PNG path)"}"#,
     r#"{"screen":"string","screens":"[string]","elements":"[{id,kind,text,rect,position,size,pixels,font,bitmap:{tag,image}|null,hidden}]","extras":"{tag,panes,pane_drawn,model_scenes,preload_bitmaps,shader_bitmaps,background}|null","selected":"string|null","dirty":"boolean","render?":"{path,width,height,findings}"}"#,
     r#"{"screen":"ui\\screens\\game_shell\\main_menu_screen\\main_menu"}"#,
+);
+
+const SCENE: MethodDef = def(
+    m::MENU_SCENE,
+    "The 3D scene of a main menu screen's picture (default the screen shown, else the main menu): on draws the menu scenario behind the shell from its flythrough camera at tick (30 a second, held to ticks, the script's length) and the screen's model scenes in their viewports; off lets it go. shown names the model scenes to draw by index, in place of the first of each set of alternatives (the menu keeps a Spartan and an Elite for each player). Waits for the load and the pictures, and answers what drew, why a part did not, the camera, each scene's names the scenario places no object for, and what the pictures leave out. Characters stand at rest in Studio's portrait light. Off when Studio opens. render writes the picture. REFUSED without a disc image open",
+    r#"{"screen?":"string (a retail screen tag)","on?":"boolean","tick?":"integer","shown?":"[integer]","render?":"string (PNG path)"}"#,
+    r#"{"screen":"string","on":"boolean","error":"string|null","tick":"integer","ticks":"integer|null","camera":"{position,orientation}|null","backdrop":"{drawn,why}","models":"[{index,objects,missing,shown,drawn,why}]","gaps":"[string]","render?":"{path,width,height,findings}"}"#,
+    r#"{"on":true,"tick":900}"#,
 );
 
 const SET: MethodDef = def(
@@ -38,13 +47,14 @@ pub struct Menu;
 
 impl Provider for Menu {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![READ, SET]
+        vec![READ, SET, SCENE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         match method {
             m::MENU_READ => Some(read(app, &P(params))),
             m::MENU_SET => Some(set(app, &P(params))),
+            m::MENU_SCENE => Some(scene(app, &P(params))),
             _ => None,
         }
     }
@@ -133,7 +143,10 @@ fn read(app: &mut App, p: &P) -> Reply {
         let why = app.ui_screens.last.clone().unwrap_or_else(|| "the screen did not draw".into());
         return Err(err(code::FAILED, why));
     }
-    let extras = app.ui_screens.menu_extras().map(|e| e.json()).unwrap_or(Value::Null);
+    // Every 3D picture that is wanted, so the extras say what is drawn.
+    app.menu_scene_settle();
+    let extras = app.ui_screens.menu_extras().cloned();
+    let extras = extras.map_or(Value::Null, |e| e.json(&app.ui_screens.scene));
     let mut reply = json!({
         "screen": tag,
         "screens": screens,
@@ -142,6 +155,45 @@ fn read(app: &mut App, p: &P) -> Reply {
         "selected": app.ui_screens.edit.selected,
         "dirty": dirty(app),
     });
+    render(app, p, &mut reply)?;
+    Ok(reply)
+}
+
+/// The model scenes `shown` names, checked against the pane drawn.
+fn scenes_named(app: &mut App, p: &P) -> Result<Option<Vec<usize>>, RpcError> {
+    let Some(v) = p.get("shown") else { return Ok(None) };
+    let have: Vec<usize> = app.ui_screens.menu_extras().map(|e| e.shown_scenes().map(|s| s.index).collect()).unwrap_or_default();
+    let bad = || {
+        err(
+            code::INVALID_PARAMS,
+            format!("shown: expected indices of the model scenes drawn, {have:?}, not {v}"),
+        )
+    };
+    let index = |x: &Value| x.as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| have.contains(n)).ok_or_else(bad);
+    v.as_array().ok_or_else(bad)?.iter().map(index).collect::<Result<_, _>>().map(Some)
+}
+
+fn scene(app: &mut App, p: &P) -> Reply {
+    let (tag, _) = show(app, p)?;
+    // Every param read before the first change.
+    let on = p.get("on").map(|_| p.bool("on")).transpose()?;
+    let tick = p.opt_u64("tick")?.map(|t| u32::try_from(t).unwrap_or(u32::MAX));
+    let shown = scenes_named(app, p)?;
+    if let Some(on) = on {
+        app.ui_screens.set_scene_on(on);
+    }
+    if let Some(tick) = tick {
+        app.ui_screens.scene.set_tick(tick);
+    }
+    if let Some(shown) = shown {
+        let have: Vec<usize> = app.ui_screens.menu_extras().map(|e| e.shown_scenes().map(|s| s.index).collect()).unwrap_or_default();
+        for i in have {
+            app.ui_screens.show_scene(i, shown.contains(&i));
+        }
+    }
+    app.menu_scene_settle();
+    let mut reply = app.ui_screens.scene_json();
+    reply["screen"] = json!(tag);
     render(app, p, &mut reply)?;
     Ok(reply)
 }

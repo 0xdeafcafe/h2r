@@ -600,8 +600,8 @@ pub fn selected(
 /// The element list: each widget of the screen shown with its text, its
 /// top left in UI units and the bitmap it draws
 /// (`app::ui_screens::menu::Element`); hover lights it in the picture,
-/// click selects it. A retail screen's model scenes follow: listed, and
-/// outlined on the picture, not rendered (docs/apps/studio/main-menu.md).
+/// click selects it. A retail screen's model scenes follow, each with a
+/// switch that shows it in the 3D scene (docs/apps/studio/main-menu.md).
 pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Action>) {
     use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, TableRowFlags};
     st.list_hot = None;
@@ -664,9 +664,24 @@ pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Ac
     if extras.scenes.is_empty() {
         ui.text_disabled("No model scenes on this screen.");
     }
+    let pane: Vec<_> = extras.shown_scenes().cloned().collect();
+    let on = app.ui_screens.scene.on;
     for s in &extras.scenes {
         let [top, left, bottom, right] = s.viewport;
-        ui.text(format!("{} scene.{} (pane {})", icon::MOUNTAIN, s.index, s.pane));
+        let label = format!("{} scene.{} (pane {})", icon::MOUNTAIN, s.index, s.pane);
+        match pane.iter().position(|p| p == s).filter(|_| on) {
+            Some(i) => {
+                let mut shown = app.ui_screens.scene.shown(&extras.tag, &pane, i);
+                if theme::checkbox(ui, &label, &mut shown) {
+                    app.ui_screens.show_scene(s.index, shown);
+                }
+                if let Some(why) = app.ui_screens.scene.model_error(s).filter(|_| shown) {
+                    ui.text_colored(theme::WARN, controls::fit_text(ui, why, ui.content_region_avail()[0]));
+                    ui.set_item_tooltip(why);
+                }
+            }
+            None => ui.text(&label),
+        }
         ui.text_disabled(format!(
             "objects {}; camera {:.2}, {:.2}, {:.2}; fov {:.1}; viewport {top}, {left}, {bottom}, {right}",
             if s.objects.is_empty() { "none".to_owned() } else { s.objects.join(", ") },
@@ -677,12 +692,17 @@ pub fn widget_list(ui: &Ui, app: &mut App, st: &mut EditUi, actions: &mut Vec<Ac
         ));
     }
     if !extras.scenes.is_empty() {
-        ui.text_disabled("The picture outlines a scene's viewport; its 3D objects draw in the game only.");
+        ui.text_disabled(if on {
+            "Characters stand at rest in Studio's portrait light. The game poses and lights them by script."
+        } else {
+            "Rects outlines a scene's viewport. 3D scene draws its characters."
+        });
     }
     if !extras.background.is_empty() {
         ui.text_disabled(format!(
-            "Under it: the game shell background ({} bitmaps) and the menu scenario's 3D scene, drawn in the game.",
-            extras.background.len()
+            "Under it: the game shell background ({} bitmaps) and the menu's level{}.",
+            extras.background.len(),
+            if on { "" } else { " (turn on 3D scene)" }
         ));
     }
 }

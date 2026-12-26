@@ -2474,6 +2474,7 @@ fn every_method_in_methods_has_a_test() {
                         // (api/menu.rs and app/ui_screens/menu.rs test the rest).
                         | m::MENU_READ
                         | m::MENU_SET
+                        | m::MENU_SCENE
                 ) && e.code == code::REFUSED => {}
             // No fonts folder beside the invented map: a font is not open
             // (api/fonts/tests.rs opens invented fonts by path).

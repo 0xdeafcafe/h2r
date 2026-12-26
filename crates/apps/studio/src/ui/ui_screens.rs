@@ -10,10 +10,11 @@ use dear_imgui_wgpu::ExternalTextureId;
 use boot::ui_kit::input::Input;
 
 use crate::app::ui_screens::browse::{self, Browse, Folder, Item, Root};
+use crate::app::ui_screens::scene::{self, Step};
 use crate::app::{Action, App, Pick};
 use crate::app::panel_state::Panel;
 use crate::ui::{controls, states};
-use crate::theme::{self, Fonts, icon};
+use crate::theme::{self, Fonts, ValueBar, icon};
 use crate::viewport::Gpu;
 
 mod edit;
@@ -21,6 +22,9 @@ mod transport;
 
 /// The game's UI picture, in its pixels.
 const PICTURE: [f32; 2] = [640.0, 480.0];
+
+/// The flythrough's bar with its label, in points.
+const FLYTHROUGH_W: f32 = 320.0;
 
 /// The pad as the inspector lays it out where four keys fit a row: rows
 /// of (input, label), the directions on the left, as on the controller.
@@ -283,7 +287,12 @@ pub fn preview(
     if gallery::pick_crumbs(ui, app) {
         return;
     }
-    if !toolbar(ui, app, st) {
+    // One frame of the 3D scene a frame of ours, while parts are missing.
+    let step = app.menu_scene_step();
+    if step != Step::Done {
+        crate::perf::keep_drawing("menu scene");
+    }
+    if !toolbar(ui, app, st, step) {
         return;
     }
     // The picture scrolls on its own under the toolbar and the transport,
@@ -305,7 +314,7 @@ pub fn preview(
 /// overlays' switches and where the picture comes from, then a native
 /// screen's transport. False, with the failure said, when there is no
 /// picture to show.
-fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
+fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi, step: Step) -> bool {
     let s = &mut app.ui_screens;
     let shown = st.shown.map_or(1.0, |(_, zoom)| zoom);
     let source = s.shot().map(|shot| {
@@ -320,6 +329,14 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
         for (text, on) in [("Rects", &mut s.show_rects), ("Title safe", &mut s.show_safe), ("Reserved", &mut s.show_reserved)] {
             row.item(theme::checkbox_width(row.ui(), text), |ui| theme::checkbox(ui, text, on));
         }
+        if matches!(s.pick, Some(Pick::Retail { .. })) {
+            let mut on = s.scene.on;
+            row.item(theme::checkbox_width(row.ui(), "3D scene"), |ui| theme::checkbox(ui, "3D scene", &mut on));
+            ui.set_item_tooltip("Draw the main menu's level behind the screen, and its characters");
+            if on != s.scene.on {
+                s.set_scene_on(on);
+            }
+        }
         if let Some(source) = &source {
             row.item(row.ui().calc_text_size(source)[0], |ui| controls::readout(ui, source, None));
             ui.set_item_tooltip("The preview uses disc art when available and placeholders otherwise");
@@ -327,6 +344,8 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
     });
     if matches!(s.pick.as_ref(), Some(Pick::Native { .. })) {
         transport::bar(ui, s, &mut st.transport);
+    } else if s.scene.on {
+        scene_bar(ui, s, step);
     }
     if s.shot().is_none() {
         let why = s.last.as_deref().and_then(|line| line.strip_prefix("draw failed: "));
@@ -334,6 +353,32 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
         return false;
     }
     true
+}
+
+/// The 3D scene's row: where the menu's camera is on its flythrough, and
+/// what is still to draw or did not.
+fn scene_bar(ui: &Ui, s: &mut crate::app::UiScreens, step: Step) {
+    let said = match step {
+        Step::Loading => Some(("Loading the menu's level", None)),
+        Step::Drawing => Some(("Drawing", None)),
+        Step::Done => s.scene.error().or(s.scene.backdrop_error()).map(|why| (why, Some(theme::WARN))),
+    }
+    .map(|(text, colour)| (text.to_owned(), colour));
+    controls::action_group(ui, |row| {
+        if let Some(end) = s.scene.ticks() {
+            let mut tick = s.scene.tick() as f32;
+            let shown = format!("{} of {}", scene::clock(s.scene.tick()), scene::clock(end));
+            let bar = ValueBar { label: "Flythrough", lo: 0.0, hi: end as f32, decimals: 0, unit: "" };
+            if row.labelled_bar("ui-flythrough", &mut tick, FLYTHROUGH_W, bar, Some(&shown)) {
+                s.scene.set_tick(tick as u32);
+            }
+        }
+        if let Some((text, colour)) = &said {
+            let shown = controls::fit_text(row.ui(), text, FLYTHROUGH_W);
+            row.item(row.ui().calc_text_size(&shown)[0], |ui| controls::readout(ui, &shown, *colour));
+            ui.set_item_tooltip(text);
+        }
+    });
 }
 
 /// The picture and its overlays, framed in the room left under the
@@ -357,8 +402,8 @@ fn preview_picture(
                 .map(|f| f.ids.clone())
         })
         .unwrap_or_default();
-    // A retail screen's model scenes: outlined, as the picture has no 3D
-    // scene to draw them with (app::ui_screens::menu).
+    // A retail screen's model scenes, whether or not the 3D scene draws
+    // them (app::ui_screens::menu).
     let scenes = if rects { s.scene_viewports() } else { Vec::new() };
     let shot = s.shot()?;
     let Some(texture) = upload(st, gpu, shot) else {

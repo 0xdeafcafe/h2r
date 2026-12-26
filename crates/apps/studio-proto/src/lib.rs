@@ -1096,6 +1096,7 @@ pub mod method {
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";
+    pub const MENU_SCENE: &str = "menu.scene";
     // Films & Screenshots (docs/apps/studio/films.md).
     pub const FILMS_LIST: &str = "films.list";
     pub const FILM_OPEN: &str = "film.open";

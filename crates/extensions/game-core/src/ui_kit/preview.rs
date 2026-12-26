@@ -36,6 +36,7 @@ pub mod backdrop;
 pub use ui_raster::{Canvas, Image, Typeface};
 mod retail_edit;
 pub mod retail_sample;
+pub mod scene;
 pub mod text_layout;
 #[cfg(test)]
 mod retail_tests;
@@ -1197,14 +1198,28 @@ impl Disc {
         self.render_retail_layer(r, edits, true)
     }
 
-    /// [`Disc::render_retail_edited`]; with `over`, a screen whose sample
-    /// names the screen it opens over is drawn on that screen's picture
-    /// in place of the game shell background.
+    /// [`Disc::render_retail_on`] over black, with no 3D part.
     fn render_retail_layer(
         &self,
         r: &Retail<'_>,
         edits: &RetailEdits,
         over: bool,
+    ) -> Result<Canvas> {
+        self.render_retail_on(r, edits, over, None, &[])
+    }
+
+    /// [`Disc::render_retail_edited`]; with `over`, a screen whose sample
+    /// names the screen it opens over is drawn on that screen's picture
+    /// in place of the game shell background. `ground` is drawn under the
+    /// shell in place of black, `models` among the pane's bitmaps
+    /// ([`scene`]).
+    fn render_retail_on(
+        &self,
+        r: &Retail<'_>,
+        edits: &RetailEdits,
+        over: bool,
+        ground: Option<&Image>,
+        models: &[scene::ModelPicture],
     ) -> Result<Canvas> {
         let parts = self.retail_parts(r.tag)?;
         let mut pane = parts
@@ -1260,7 +1275,7 @@ impl Disc {
             // A dialog: the screen it opened over, in that screen's state,
             // under the window stack's backdrop ([`Disc::backdrop`]).
             Some(tag) => {
-                let mut c = self.render_retail_layer(
+                let mut c = self.render_retail_on(
                     &Retail {
                         tag,
                         pane: 0,
@@ -1272,12 +1287,17 @@ impl Disc {
                     },
                     &RetailEdits::default(),
                     false,
+                    ground,
+                    &[],
                 )?;
                 self.backdrop(&mut c);
                 c
             }
             None => {
                 let mut c = Canvas::new(640, 480, [0, 0, 0, 255]);
+                if let Some(ground) = ground {
+                    c.image(ground, -320, 240, 255);
+                }
                 for p in &self.background.panes {
                     self.draw_blocks(&mut c, p.bitmaps.iter());
                 }
@@ -1296,7 +1316,10 @@ impl Disc {
             })
             .collect();
         blocks.sort_by_key(|(b, _)| b.render_depth_bias);
+        let mut models: Vec<&scene::ModelPicture> = models.iter().collect();
+        models.sort_by_key(|m| m.bias);
         for (b, shown) in blocks {
+            scene::ScenePictures::draw_before(&mut c, &mut models, Some(b.render_depth_bias));
             let img = self.shown_image(b, shown);
             if let (Some(stem), None) = (shown.level, &img) {
                 bail!(
@@ -1308,6 +1331,7 @@ impl Disc {
                 c.image(&img, i32::from(b.top_left.x), i32::from(b.top_left.y), 255);
             }
         }
+        scene::ScenePictures::draw_before(&mut c, &mut models, None);
         if screen.flags & tui::Screen::NO_HEADER == 0
             && let Some(h) = lookup("title", header)
         {
