@@ -18,6 +18,9 @@ use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 
 mod anim;
 mod anim_usage;
+mod building_cmd;
+mod building_read;
+mod building_sheet;
 mod cache_cmd;
 mod cache_import;
 mod cache_info;
@@ -47,6 +50,8 @@ mod scripts;
 mod shader;
 mod siege_cmd;
 mod strings;
+mod structures_cmd;
+mod structures_sheet;
 mod sound;
 mod sound_usage;
 mod studio_link;
@@ -94,6 +99,8 @@ fn main() -> Result<()> {
         "collision" => collision::run(rest),
         "superbounce" => superbounce_cmd::run(rest),
         "playspace" => playspace_cmd::run(rest),
+        "building" => building_cmd::run(rest),
+        "structures" => structures_cmd::run(rest),
         "siege" => siege_cmd::run(rest),
         "hud" => hud_cmd::run(rest),
         "object" => object::run(rest),

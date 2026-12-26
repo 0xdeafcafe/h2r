@@ -1,0 +1,29 @@
+[package]
+name = "structure-pack"
+description = "Ready-made structures cut from a level, file-free: the recipe that names and bounds each, the finder that proposes them, and the cut that takes one out (docs/apps/studio/structure-pack.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/structure-pack.md"]
+status = "in progress"
+
+# Builds for wasm32: no file access, threads or native libraries here. The
+# caller decodes the disc's map and hands in a `Level`.
+[dependencies]
+# The level as it is handed in: faces, materials and what each belongs to.
+building-kit = { path = "../building-kit" }
+# The outline round a structure's cells (`game_markers::area::hull`).
+game-markers = { path = "../../formats/game-markers" }
+# The vector helpers the geometry tools share.
+mesh-edit = { path = "../mesh-edit" }
+# Roofed rooms cut at their doorways (`pathfind::interior`).
+pathfind = { path = "../../formats/pathfind" }
+serde.workspace = true
+# The recipe file.
+toml.workspace = true
+
+[lints]
+workspace = true
