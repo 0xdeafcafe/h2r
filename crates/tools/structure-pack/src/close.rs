@@ -472,7 +472,7 @@ fn patch(level: &Level, piece: &Piece, at: Transform) -> Patch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{STONE, Sketch, recipe};
+    use crate::fixtures::{GROUND, STONE, Sketch, recipe};
     use crate::foot::foot;
     use crate::matter::Words;
     use crate::recipe::Volume;
@@ -619,6 +619,39 @@ mod tests {
         let (_, out) = finished(s, vec![door], vec![Volume::Rooms { rooms: vec![0] }]);
         assert_eq!(out.doors, [0]);
         assert!(out.left.is_empty() && out.closed.is_empty(), "{out:?}");
+    }
+
+    #[test]
+    fn a_rock_open_underneath_has_no_hole() {
+        let mut s = Sketch::new();
+        // What the library is made of.
+        block(&mut s, [20.0, 24.0], STONE);
+        s.part = Part::Object(4);
+        let ([a, b], [low, high]) = ([[0.0, 0.0], [2.0, 2.0]], [5.0, 6.0]);
+        let corners = [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+        let at = |i: usize, z: f32| [corners[i % 4][0], corners[i % 4][1], z];
+        for i in 0..4 {
+            s.quad(
+                [at(i, low), at(i + 1, low), at(i + 1, high), at(i, high)],
+                GROUND,
+            );
+        }
+        s.quad([at(0, high), at(1, high), at(2, high), at(3, high)], GROUND);
+        let level = s.level();
+        let library = Library::read(
+            &Style::new("invented", "Invented", &["invented"], &[]),
+            std::slice::from_ref(&level.structure),
+            &Settings::default(),
+        );
+        let words = Words::default();
+        let mut recipe = recipe(Vec::new());
+        recipe.placements = Some(vec![4]);
+        let taken = take(&level, &recipe, &words);
+        let edges = rim(&level, &taken, &words);
+        let foot = foot(&level, &recipe, &taken, &edges, &words);
+        let out = close(&level, &taken, &edges, &foot, &library.unwrap());
+        assert!(out.closed.is_empty() && out.left.is_empty(), "{out:?}");
+        assert!((out.open - 8.0).abs() < 0.01, "{}", out.open);
     }
 
     #[test]
