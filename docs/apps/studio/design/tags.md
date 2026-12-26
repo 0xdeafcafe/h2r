@@ -1,8 +1,10 @@
 # Tags
 
-Status: Planned. The tag document: a form with one value column, its search,
-its bytes, and the panes beside it.
-Code: `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/ui/bytes_view.rs`, `crates/apps/studio/src/app/tag_view.rs`.
+Status: Partly built. The bar, the form and the Library are; the search, the
+panes beside the form and the bytes are drawn by the older panels until their
+slices. The tag document: a form with one value column, its search, its bytes,
+and the panes beside it.
+Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/ui/bytes_view.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
 ```text

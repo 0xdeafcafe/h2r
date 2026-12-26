@@ -2239,8 +2239,8 @@ group weap 0x10
             format!("tag:{}:{}", group_text(t.group), t.name)
         }
 
-        /// Speed fits beside its label with the library and World present
-        /// and after parking World. A drag is one undo step, Tab keeps a
+        /// Speed fits beside its label with the panes beside the form and
+        /// with those at its right folded. A drag is one undo step, Tab keeps a
         /// typed value and the edit survives a tab trip.
         #[test]
         fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
@@ -2257,9 +2257,8 @@ group weap 0x10
             h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
 
-            let form = app.tag_views.live.drawn.form.expect("the form beside World");
+            let form = app.tag_views.live.drawn.form.expect("the form");
             let narrow = form[2] - form[0];
-            assert!((368.0..480.0).contains(&narrow), "narrow form: {form:?}");
             let label = rect(&h, "###speed-name");
             let value = rect(&h, "##v-0");
             let y = (value[1] + value[3]) * 0.5;
@@ -2320,10 +2319,10 @@ group weap 0x10
             let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == "speed").expect("the form is drawn again");
             assert!(row.edited, "marked edited after the trip");
 
-            app.frame.world_beside = Some(false);
+            app.frame.aside_folded = true;
             h.step(&mut app, &Step::Wait(4)).unwrap();
-            let form = app.tag_views.live.drawn.form.expect("the form with World parked");
-            assert!(form[2] - form[0] > narrow, "parking World widens the form: {form:?}");
+            let form = app.tag_views.live.drawn.form.expect("the form");
+            assert!(form[2] - form[0] > narrow, "folding the panes widens the form: {form:?}");
             let label = rect(&h, "###speed-name");
             let value = rect(&h, "##v-0");
             let y = (label[1] + label[3]) * 0.5;

@@ -231,7 +231,7 @@ fn what_was_placed_last_comes_first() {
 fn an_id_this_disc_lacks_is_named() {
     let (t, mut api, mut app) = ready("palettes-missing");
     blaster(&mut app, &mut api);
-    std::fs::write(t.path("data/studio/palettes.json"), r#"{"entries": []}"#).unwrap();
+    std::fs::write(t.path("data/studio/palettes.json"), serde_json::to_vec(&Catalogue::default()).unwrap()).unwrap();
     let v = call(&mut api, &mut app, m::PALETTES_SAVED, json!({}));
     assert_eq!((&v["recent"], &v["missing"]), (&json!([]), &json!(["tag:weap:objects\\test\\blaster"])), "{v}");
 }

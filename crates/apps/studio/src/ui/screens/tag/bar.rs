@@ -1,17 +1,18 @@
-//! The one line over a tag's form (docs/apps/studio/tag-editing.md, "The
-//! path bar"). At the left the tag and the way down to the selected field
+//! The bar over a tag (docs/apps/studio/design/tags.md, "The bar"). At the
+//! left the tag and the way down to the selected field
 //! (`warthog › Vehicle › Seats 3 › 2 warthog_d › Flags`), each level in the
 //! colour of its rail in the form. A press goes there; an element's opens
-//! the list of its fellows; with no room the middle ones fold to `…`. On a
-//! narrow page **Jump to** stands before it in place of the outline. At the
-//! right **Edits apply to** (this level alone, or every level), **Find a
-//! field**, and what the form shows.
+//! the list of its fellows; with no room the middle ones fold to `…`. At
+//! the right **Edits apply to** (this level alone, or every level), **Find
+//! a field**, what the form shows, the switch between the form and the
+//! bytes, and what can be done with the whole tag.
 
-use dear_imgui_rs::{ListClipper, Ui};
+use dear_imgui_rs::{ListClipper, StyleVar, Ui};
 use map::TagId;
 use tags::repo::TagKey;
 
-use crate::app::frame::Scope;
+use super::View;
+use crate::app::frame::{self, Link, Scope};
 use crate::app::graph::Address;
 use crate::app::level_values::Reach;
 use crate::app::tag_doc::{Access, TagDoc};
@@ -19,14 +20,16 @@ use crate::app::{Action, App, tag_api};
 use crate::fields::form::Expand;
 use crate::fields::{Compare, row};
 use crate::theme;
-use crate::ui::kit::button::{Button, Tool};
+use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Change, Combo, search};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as k, size, space};
 use crate::ui::kit::touch::{mid, scroll, text};
-use crate::ui::kit::form;
+use crate::ui::kit::{form, tabs};
+use crate::ui::shell::Cx;
+use crate::ui::tags::{TagsUi, class, go_to, keys, outline};
 use crate::ui::{controls, interact};
 
 /// Elements an element crumb's picker lists before it asks for a filter.
@@ -109,7 +112,7 @@ pub fn crumbs(doc: &TagDoc, tag: TagId, path: &str) -> Vec<Crumb> {
 /// The path the bar names, and whether the author selected it: the
 /// selected field's path, else the form's top row (whose crumbs stop
 /// before the field, [`trail`]).
-pub fn shown_path(app: &App, st: &super::TagsUi, id: TagId) -> (String, bool) {
+pub fn shown_path(app: &App, st: &TagsUi, id: TagId) -> (String, bool) {
     match st.panel.selected.as_ref().filter(|s| s.tag == id) {
         Some(s) => (s.path.clone(), true),
         None => (app.tag_views.live.top_row.clone().unwrap_or_default(), false),
@@ -134,7 +137,7 @@ fn inks(doc: &TagDoc, tag: TagId, list: &[Crumb], own_first: bool) -> Vec<[f32; 
         .map(|c| match &c.kind {
             CrumbKind::Tag | CrumbKind::Field => k::TEXT,
             CrumbKind::Section { name } => {
-                let order = doc.layout(tag).map(|l| super::outline::section_order(&l.fields, own_first)).unwrap_or_default();
+                let order = doc.layout(tag).map(|l| outline::section_order(&l.fields, own_first)).unwrap_or_default();
                 rail = form::top_rail(order.iter().position(|s| s == name).unwrap_or(0));
                 rail
             }
@@ -153,66 +156,110 @@ const FIND_W: f32 = 180.0;
 const REACH_W: f32 = 180.0;
 const REACH_WORDS: &str = "Edits apply to";
 const CRUMBS_LEAST: f32 = 260.0;
+/// Under this the views are one list, and the rest keep their icons: how
+/// wide each is then.
+const NARROW: f32 = 520.0;
+const NARROW_VIEWS_W: f32 = 68.0;
+const NARROW_FIND_W: f32 = 64.0;
+const NARROW_REACH_W: f32 = 44.0;
 const VIEW_LIST: &str = "##tag-view-list";
 const PICK_LIST: &str = "##tag-path-picker";
+const MORE_LIST: &str = "##tag-head-more-list";
 
-/// The bar, `width` wide: the tag's icon and the crumbs down to the
-/// selected field, then where edits go, **Find a field** and what the form
-/// shows. `show_jump` puts **Jump to** in place of an outline there is no
-/// room for.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f32, show_jump: bool, actions: &mut Vec<Action>) {
+/// The views the switch offers: the kind's own editor where it has one the
+/// screen does not draw, then the form and the bytes, each with the lens
+/// of the link that shows it.
+fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
+    let kind = frame::kind_tab_of(&link.address).map(|k| (k.label, "Shows the tag in the editor for its kind", "primary"));
+    kind.into_iter()
+        .chain([
+            ("Form", "Every field of the tag, by its name. \u{21e7}\u{2318}B", View::Form.lens()),
+            ("Bytes", "The same field in the bytes the game reads. \u{21e7}\u{2318}B", View::Bytes.lens()),
+        ])
+        .collect()
+}
+
+/// Draw the bar for tag `id` of `link`, at the cursor a tool sits at.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>, view: View) {
+    let ui = cx.ui;
     let [x0, y0] = ui.cursor_screen_pos();
-    let end = x0 + width - super::grid::EDGE;
-    let words_w = ui.calc_text_size(REACH_WORDS)[0].ceil() + space::FIELD;
-    let find_w = FIND_W.min((width * 0.3).max(90.0));
-    let reach_w = REACH_W.min((width * 0.28).max(80.0));
-    let mut right = end - size::TOOL;
+    let width = cx.room[0] - 2.0 * space::ICON;
+    let level = |h: f32| mid(y0, size::TOOL, h);
+    let mut right = x0 + width - size::TOOL;
+
+    // From the right: the whole tag's menu, the views, then what the form
+    // alone has.
     ui.set_cursor_screen_pos([right, y0]);
-    view_menu(ui, app, st, id);
-    right -= space::ICON + find_w;
-    ui.set_cursor_screen_pos([right, y0]);
-    find(ui, st, find_w);
+    whole(cx, link, id);
+    let views = views(link);
+    let words: Vec<(&str, &str)> = views.iter().map(|(w, does, _)| (*w, *does)).collect();
+    let on = views.iter().position(|(.., lens)| *lens == view.lens()).unwrap_or(0);
+    let narrow = width < NARROW;
+    let picked = if narrow {
+        right -= space::ICON + NARROW_VIEWS_W;
+        ui.set_cursor_screen_pos([right, y0]);
+        let names: Vec<&str> = words.iter().map(|(w, _)| *w).collect();
+        let tip = Tip::new("Shown as", "The tag's fields by name, or its bytes");
+        Combo::new("tag-lens", tip, names[on], NARROW_VIEWS_W).bar().choose(ui, &names, on)
+    } else {
+        right -= space::ICON + tabs::switch_width(ui, &words);
+        ui.set_cursor_screen_pos([right, y0]);
+        tabs::switch(ui, "tag-lens", &words, on)
+    };
+    if let Some(n) = picked.filter(|n| *n != on) {
+        super::show(cx.app, views[n].2);
+    }
+    let Some(id) = id else { return };
+    let (app, st) = (&mut *cx.app, &mut cx.studio.tags);
+    if view == View::Form {
+        right -= space::ICON + size::TOOL;
+        ui.set_cursor_screen_pos([right, y0]);
+        view_menu(ui, app, st, id);
+        let find_w = if narrow { NARROW_FIND_W } else { FIND_W.min(width * 0.2) };
+        right -= space::ICON + find_w;
+        ui.set_cursor_screen_pos([right, level(size::SEARCH)]);
+        find(ui, st, find_w);
+    }
+    let reach_w = if narrow { NARROW_REACH_W } else { REACH_W.min(width * 0.2) };
     right -= space::WORD + reach_w;
     ui.set_cursor_screen_pos([right, y0]);
     reach(ui, app, st, id, reach_w);
+    let words_w = ui.calc_text_size(REACH_WORDS)[0].ceil() + space::FIELD;
     if right - words_w - x0 >= CRUMBS_LEAST {
         right -= words_w;
         text(ui, &theme::paint(), right, y0, size::TOOL, words_w, k::DIM, REACH_WORDS);
     }
 
     let mut x = x0;
-    // The crumbs and the button are less tall than what is at the right.
-    let y0 = mid(y0, size::TOOL, size::BUTTON);
-    if show_jump {
-        ui.set_cursor_screen_pos([x, y0]);
-        let jump = Button::new("tag-path-sections", "Jump to", "Finds a section or a field and goes to it").icon(Icon::Forward).key(super::keys::bound("jump"));
-        let w = jump.natural(ui);
-        if jump.show(ui) {
-            st.jump.open = true;
-        }
-        x += w + space::ICON;
-    }
-    if let Some(entry) = app.shown_tags().tag(id) {
-        icon::draw(ui, super::class::icon(entry.group), [x, mid(y0, size::BUTTON, size::ICON)]);
+    if let Some(entry) = app.shown_tags().tag(id).filter(|_| !narrow) {
+        icon::draw(ui, class::icon(entry.group), [x, level(size::ICON)]);
         x += size::ICON + space::ICON;
     }
+    ui.set_cursor_screen_pos([x, level(size::BUTTON)]);
+    let room = (right - space::WORD - x).max(1.0);
+    crumb_bar(ui, app, st, id, room, cx.actions);
+    let live = &mut cx.app.tag_views.live;
+    live.drawn.path_bar = Some([x0, y0, x0 + width, y0 + size::TOOL]);
+}
+
+/// The tag, and the way down to the field selected in it.
+fn crumb_bar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32, actions: &mut Vec<Action>) {
     let (path, selected) = shown_path(app, st, id);
     let list = trail(app.shown_tags(), id, &path, selected);
     app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
     let inks = inks(app.shown_tags(), id, &list, app.tag_views.live.own_first);
     let words: Vec<(&str, [f32; 4])> = list.iter().zip(inks).map(|(c, ink)| (c.text.as_str(), ink)).collect();
-    ui.set_cursor_screen_pos([x, y0]);
-    if let Some((n, at)) = form::crumb_row(ui, "tag-path", &words, (right - space::WORD - x).max(1.0)) {
+    if let Some((n, at)) = form::crumb_row(ui, "tag-path", &words, room) {
         match &list[n].kind {
             CrumbKind::Tag => form::to_top("tag-form"),
             CrumbKind::Section { name } => {
                 let first = app.shown_tags().layout(id).and_then(|l| l.fields.iter().find(|f| f.section == *name)).map(|f| f.name.clone());
                 if let Some(first) = first {
-                    super::go_to(app, id, &first, actions);
+                    go_to(app, id, &first, actions);
                 }
             }
-            CrumbKind::Block { path } => super::go_to(app, id, path, actions),
-            CrumbKind::Field => super::go_to(app, id, &path, actions),
+            CrumbKind::Block { path } => go_to(app, id, path, actions),
+            CrumbKind::Field => go_to(app, id, &path, actions),
             CrumbKind::Element { .. } => {
                 st.picking = Some(n);
                 controls::popup_anchor::open_popup_from(ui, PICK_LIST, at);
@@ -228,20 +275,41 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f3
     }
 }
 
+/// The menu of what can be done with the tag as a whole.
+fn whole(cx: &mut Cx<'_, '_>, link: &Link, id: Option<TagId>) {
+    let ui = cx.ui;
+    if Tool::new("tag-head-more", Icon::More, "The whole tag", "Copy it, bring it in, take it out as a file, keep it as it is").show(ui) {
+        menu::open_below(ui, MORE_LIST, false);
+    }
+    let entry = id.and_then(|id| cx.app.shown_tags().tag(id).cloned());
+    if let Some(_list) = menu::popup(ui, MORE_LIST) {
+        let maps = cx.app.index().ok().and_then(|ix| ix.reach(&link.address)).map(|m| m.len());
+        let unsaved = match &entry {
+            Some(t) if t.access == Access::Edit => crate::ui::tags::changes::unsaved(cx.app, &mut cx.studio.tags.changes, t.id),
+            _ => 0,
+        };
+        cx.studio.tag_actions(ui, cx.app, link, entry.as_ref(), unsaved, maps, cx.actions);
+    }
+    // The bar has no inset; a dialog has the usual one.
+    let _inset = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
+    crate::ui::bring::dialog(ui, cx.app);
+    cx.studio.tag_action_dialogs(ui, cx.app, entry.as_ref(), cx.actions);
+}
+
 /// **Find a field**, focused when its key is pressed.
-fn find(ui: &Ui, st: &mut super::TagsUi, width: f32) {
+fn find(ui: &Ui, st: &mut TagsUi, width: f32) {
     let mut settings = st.panel.settings.clone();
     if interact::find_asked(interact::Panel::TagData) {
         ui.set_keyboard_focus_here();
     }
-    let tip = Tip::new("Find a field", "Shows only the fields with these words, in every list of the tag").key(super::keys::bound("find"));
+    let tip = Tip::new("Find a field", "Shows only the fields with these words, in every list of the tag").key(keys::bound("find"));
     if search(ui, "field-search", tip, "Find a field", &mut settings.search, width) {
         st.panel.set_settings(settings);
     }
 }
 
 /// **Edits apply to**: this level alone, or every level that has the tag.
-fn reach(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f32) {
+fn reach(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
     let Some((key, access)) = app.shown_tags().tag(id).map(|t| (TagKey::new(t.group, &t.name), t.access.clone())) else { return };
     let address = Address::tag(&key);
     let browsed = app.browsing().map(str::to_owned);
@@ -290,10 +358,10 @@ fn reach(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, width: f32) 
 }
 
 /// What the form shows and what it is set beside, and the ways about it.
-fn view_menu(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId) {
+fn view_menu(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId) {
     let mut settings = st.panel.settings.clone();
     let on = settings.changed || settings.unnamed || settings.compare != Compare::Off;
-    if Tool::new("tag-view", Icon::Filter, "What the form shows", "Changed fields only, fields with no name, what the values are set beside").on(on).more().show(ui) {
+    if Tool::new("tag-view", Icon::Filter, "What the form shows", "Changed fields only, fields with no name, what the values are set beside").switch(on).more().show(ui) {
         menu::open_below(ui, VIEW_LIST, false);
     }
     let Some(_list) = menu::popup(ui, VIEW_LIST) else { return };
@@ -315,6 +383,10 @@ fn view_menu(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId) {
         }
     }
     menu::rule(ui);
+    let own_first = &mut app.tag_views.live.own_first;
+    if MenuRow::new("tag-own-first", "Its own fields first").does("The sections of the tag's own class over those it shares, or as the file stores them").check(*own_first).show(ui) {
+        *own_first = !*own_first;
+    }
     let none = (!st.panel.expandable(id)).then_some("This tag has no lists");
     if MenuRow::new("tag-expand-all", "Open every list").does("Opens each list of the tag at the entry it shows").off(none).show(ui) {
         st.panel.apply_expand(id, &mut settings, Expand::All);
@@ -329,10 +401,10 @@ fn view_menu(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId) {
     if MenuRow::new("tag-path-copy", "Copy the field's path").does("Copies the path the agent API and a script name the field by").icon(Icon::Copy).off(nothing).show(ui) {
         interact::set_system_text(ui, &path);
     }
-    if MenuRow::new("tag-jump", "Jump to a section or field\u{2026}").does("Finds a section or a field and goes to it").key(super::keys::bound("jump")).show(ui) {
+    if MenuRow::new("tag-jump", "Jump to a section or field\u{2026}").does("Finds a section or a field and goes to it").key(keys::bound("jump")).show(ui) {
         st.jump.open = true;
     }
-    if MenuRow::new("tag-keys", "Every key\u{2026}").does("Lists the keys that work on a tag's form").key(super::keys::bound("help")).show(ui) {
+    if MenuRow::new("tag-keys", "Every key\u{2026}").does("Lists the keys that work on a tag's form").key(keys::bound("help")).show(ui) {
         st.shortcut_sheet = true;
     }
 }
@@ -361,25 +433,25 @@ fn element_picker(ui: &Ui, doc: &TagDoc, id: TagId, list: &str, on: u32, count: 
 }
 
 /// Show element `index` of the list at `list`, and take the form there.
-fn pick(app: &mut App, st: &mut super::TagsUi, id: TagId, list: &str, index: u32, actions: &mut Vec<Action>) {
+fn pick(app: &mut App, st: &mut TagsUi, id: TagId, list: &str, index: u32, actions: &mut Vec<Action>) {
     let mut settings = st.panel.settings.clone();
     settings.form.set_open(id, list, true);
     settings.form.set_element(id, list, index);
     st.panel.set_settings(settings);
-    super::go_to(app, id, list, actions);
+    go_to(app, id, list, actions);
 }
 
 /// One search for the outline's heads and the schema's fields, including
 /// those in folded sections and in the first element of nested lists.
 #[derive(Default)]
-pub(super) struct Jump {
+pub(in crate::ui) struct Jump {
     pub open: bool,
     query: String,
     index: usize,
     entries: Vec<(String, String)>,
 }
 
-pub(super) fn jump(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) {
+pub(super) fn jump(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, actions: &mut Vec<Action>) {
     let Jump { open, query, index, entries } = &mut st.jump;
     let mut go = None;
     controls::dialog(ui, "Jump to###tag-jump", open, [440.0, 360.0], [680.0, 520.0], || {
@@ -389,13 +461,13 @@ pub(super) fn jump(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, ac
             *index = 0;
             entries.clear();
             let empty = std::collections::BTreeSet::new();
-            let ask = super::outline::Ask {
+            let ask = outline::Ask {
                 own_first: app.tag_views.live.own_first,
                 flipped: &empty,
                 shown: &st.panel.settings.form,
             };
-            for node in super::outline::nodes(app.shown_tags(), id, &ask) {
-                if node.depth == 0 && let super::outline::Target::Field(path) = node.target {
+            for node in outline::nodes(app.shown_tags(), id, &ask) {
+                if node.depth == 0 && let outline::Target::Field(path) = node.target {
                     entries.push((format!("{} · Section", node.label), path));
                 }
             }
@@ -439,7 +511,7 @@ pub(super) fn jump(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, ac
     });
     if let Some(path) = go {
         app.tag_views.live.find.hidden = true;
-        super::go_to(app, id, &path, actions);
+        go_to(app, id, &path, actions);
     }
 }
 

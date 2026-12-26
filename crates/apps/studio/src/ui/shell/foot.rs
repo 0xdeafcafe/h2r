@@ -175,12 +175,13 @@ impl Studio {
             _ => None,
         };
         let playing = app.pairing.input.captured();
+        let stated = self.hint.clone();
         let ready = || match app.session.map_name() {
             Some(map) if playing => format!("Playing {map}. {}", self.played_as(app)),
             _ if said.hint.is_empty() => "Ready".to_owned(),
             _ => said.hint.clone(),
         };
-        let hint = info.or_else(|| self.hint.clone()).unwrap_or_else(ready);
+        let hint = info.or(stated).unwrap_or_else(ready);
         let mode = match (playing, nothing) {
             (true, _) => Mode::Playing,
             (_, true) => Mode::Nothing,
