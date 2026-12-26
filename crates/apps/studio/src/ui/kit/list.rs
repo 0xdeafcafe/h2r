@@ -78,7 +78,10 @@ impl Picked {
             self.from = on;
         }
         self.on = on;
-        self.all = all.into_iter().chain([on]).collect();
+        self.all = all.into_iter().collect();
+        if self.all.is_empty() {
+            self.all.insert(on);
+        }
     }
 
     /// Keep to a list of `count` entries.
