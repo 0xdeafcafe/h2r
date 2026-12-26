@@ -246,15 +246,9 @@ impl App {
         let mut items = Vec::new();
         let mut lacks = Vec::new();
         for tag in &w.tags {
-            let id = asset_tag(&self.tags, tag).ok().map(|t| t.id);
-            match id.and_then(|id| Some((id, self.palette_slot(id)?))) {
-                Some((id, slot)) => items.push(Item {
-                    block: slot.kind,
-                    palette: usize::try_from(slot.index).ok(),
-                    like: None,
-                    tag: slot.add.map(|_| id),
-                }),
-                None => lacks.push(tag.as_str()),
+            match asset_tag(&self.tags, tag).map(|t| t.id) {
+                Ok(id) => items.push(self.brush_item(id)?),
+                Err(_) => lacks.push(tag.as_str()),
             }
         }
         if !lacks.is_empty() {

@@ -313,7 +313,7 @@ checks: holes, and how much of the ground each vehicle cannot climb.
 | Side | Lays |
 |---|---|
 | Ground | Up to 4 layers of the level's own materials. The first is under all the rest; each other lies by its limits (slope, height), by hand, or both. Brush, eraser, fill and pick work on the picked layer. **Start from** lays a look's layers ([Looks](#looks)) |
-| Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it |
+| Things | Up to 32 things from the palettes ([level-palettes.md](level-palettes.md)), mixed, with the scatter brush ([editor-scenario.md](editor-scenario.md#the-brush)). A thing the level lacks is listed with who has it. The Eraser takes laid [plants](editor-scenario.md#plants) off |
 
 A layer's row shows an icon: there are no pictures of materials. Layers
 cannot be put in another order.

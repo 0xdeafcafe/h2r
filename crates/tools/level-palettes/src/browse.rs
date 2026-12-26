@@ -137,9 +137,6 @@ impl Entry {
     /// has a tag.
     pub fn route(&self, holds: impl Fn(&str, &str) -> bool) -> Route<'_> {
         match (&self.source, self.kind) {
-            (_, Kind::Decorator) => {
-                Route::No("a decorator set is painted over the ground, not placed one by one")
-            }
             (_, Kind::Decal) => {
                 Route::No("a decal lies on a surface and faces out of it: the brush cannot turn it")
             }
@@ -385,7 +382,8 @@ mod tests {
         assert_eq!(gull.entries[0].route(|_, _| true).key(), "here");
         assert_eq!(gull.entries[0].route(|_, _| false).key(), "bring");
         let grass = build(vec![tag(Kind::Decorator, "DECR", "a\\grass", "one", "x")]);
-        assert_eq!(grass.entries[0].route(|_, _| true).key(), "no");
+        assert_eq!(grass.entries[0].route(|_, _| true).key(), "here");
+        assert_eq!(grass.entries[0].route(|_, _| false).key(), "bring");
         let scorch = build(vec![tag(Kind::Decal, "deca", "a\\scorch", "one", "x")]);
         assert_eq!(scorch.entries[0].route(|_, _| true).key(), "no");
     }

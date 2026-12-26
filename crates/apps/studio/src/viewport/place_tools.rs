@@ -91,6 +91,33 @@ pub(crate) fn brush_input(desk: &mut DeskMut<'_>, at: Option<Vec3>, press: Press
     false
 }
 
+/// The pointer while the eraser is in hand: a drag marks the plants it goes
+/// over, the release takes them off and Escape leaves them.
+pub(crate) fn rub_input(desk: &mut DeskMut<'_>, at: Option<Vec3>, press: Press, inside: bool, down: bool) -> bool {
+    let brush = &mut desk.place_tools.scatter.brush;
+    if brush.painting() {
+        if press.cancel {
+            brush.put_away();
+            return true;
+        }
+        if let Some(at) = at {
+            brush.rub(at);
+        }
+        if press.released || !down {
+            desk.plants_rubbed();
+        }
+        crate::perf::keep_drawing("eraser stroke");
+        return true;
+    }
+    let at = at.filter(|_| inside);
+    if press.pressed && let Some(at) = at {
+        brush.rub(at);
+        return true;
+    }
+    desk.brush_over(at);
+    false
+}
+
 /// The point on the vertical line through `at` nearest the pointer's ray.
 fn on_vertical(pointer: &Pointer, at: Vec3) -> f32 {
     let (o, d) = (pointer.ray.origin, pointer.ray.dir);
@@ -179,7 +206,8 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     // Scatter: paint, or drag a box or a circle on the level.
     if desk.place_tools.scatter.brushing() {
         let at = hit();
-        return brush_input(desk, at, press, inside, down);
+        let erase = desk.place_tools.scatter.brush.erase;
+        return if erase { rub_input(desk, at, press, inside, down) } else { brush_input(desk, at, press, inside, down) };
     }
     desk.place_tools.scatter.brush.put_away();
     let tool = &desk.place_tools.scatter;
@@ -222,11 +250,17 @@ fn apex_point(l: &launch::Launch) -> Vec3 {
 /// level) and a ring where it is blocked. The landing marker and the apex
 /// handle stay Studio's: the pointer drags them ([`overlay`]).
 pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
-    if desk.place_tools.scatter.brushing()
-        && let Some(painting) = desk.place_tools.scatter.brush.shown()
-    {
-        marks.polyline(&painting.region().outline(), true, ACCENT, 2.0);
-        points_world(&painting.laid().points, marks);
+    if desk.place_tools.scatter.brushing() {
+        let brush = &desk.place_tools.scatter.brush;
+        if let Some(region) = rubbing(brush) {
+            marks.polyline(&region.outline(), true, BLOCKED, 2.0);
+        } else if let Some(painting) = brush.shown() {
+            marks.polyline(&painting.region().outline(), true, ACCENT, 2.0);
+            points_world(&painting.laid().points, marks);
+        }
+        for (at, goes) in desk.plants_marked() {
+            marks.dot(at, 0.04, if goes { BLOCKED } else { ARC });
+        }
     }
     if desk.place_tools.scatter.armed
         && let Some(region) = desk.place_tools.scatter.region.as_ref()
@@ -249,6 +283,13 @@ pub(crate) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
             marks.ring(at, 0.3, BLOCKED, 2.0);
         }
     }
+}
+
+/// What the eraser goes over, while it is in hand.
+fn rubbing(brush: &brush_tool::BrushTool) -> Option<Region> {
+    let at = brush.at().filter(|_| brush.erase)?;
+    let line = if brush.rubbed().is_empty() { std::slice::from_ref(&at) } else { brush.rubbed() };
+    Some(Region::stroke(line, brush.radius, brush_tool::reach(brush.radius)))
 }
 
 /// A dot and a facing line for each point.
@@ -290,14 +331,29 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     };
 
     if desk.place_tools.scatter.brushing() {
-        desk.brush_rest();
+        if !desk.place_tools.scatter.brush.erase {
+            desk.brush_rest();
+        }
+        if !by_game {
+            for (at, goes) in desk.read().plants_marked() {
+                if let Some(c) = s.at(at) {
+                    list.add_circle(c, 2.0, if goes { BLOCKED } else { ARC }).filled(true).build();
+                }
+            }
+        }
         let brush = &desk.place_tools.scatter.brush;
-        if let Some(painting) = brush.shown() {
+        if let Some(region) = rubbing(brush) {
+            if !by_game {
+                outlined(&region);
+            }
+            let goes = desk.read().plants_marked().iter().filter(|(_, goes)| *goes).count();
+            chips.push(format!("Eraser: {goes} plants (Esc leaves them)"));
+        } else if let Some(painting) = brush.shown() {
             if !by_game {
                 outlined(&painting.region());
                 dotted(&painting.laid().points);
             }
-            chips.push(brush_tool::said(painting.laid(), brush.painting()));
+            chips.push(brush_tool::said(painting, brush.painting()));
         } else if let Some(why) = brush.problem() {
             chips.push(format!("Brush: {why}"));
         }

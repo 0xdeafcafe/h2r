@@ -133,6 +133,7 @@ pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
 pub mod place_tools;
+pub mod plants;
 pub mod water;
 pub mod mesh_tool;
 pub mod model_damage;
@@ -3095,7 +3096,8 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`). The other edits ([`App::edits_beyond_lines`])
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`). The
+    /// other edits ([`App::edits_beyond_lines`])
     /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -3148,12 +3150,21 @@ impl App {
         } else {
             None
         };
+        let plants = if self.level_goes_to_package() {
+            self.save_plants(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
         }
         said.extend(level);
+        said.extend(plants);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();

@@ -12,7 +12,7 @@ use map::FourCC;
 use super::hand::Hand;
 use super::land::{self, Draft};
 use crate::app::App;
-use crate::app::terrain::coat::{LAYERS, THINGS, material_words, rule_of};
+use crate::app::terrain::coat::{LAYERS, THINGS, material_words, rule_of, usual_room};
 use crate::app::terrain::{CoatTool, Under};
 use crate::app::world_tool::WorldTool;
 use crate::ui::kit::button::{self, Button, Tool};
@@ -498,12 +498,15 @@ impl Paint {
 
 /// How the things of a stroke lie: how thick, how far apart, where.
 fn lie(ui: &Ui, app: &mut App) {
+    let plants = app.paints_plants();
     let scatter = &mut app.place_tools.scatter;
     let usual = crate::app::place_tools::ScatterTool::default();
+    let (density, spacing) = usual_room(plants);
+    let most = if plants { 1_000.0 } else { 100.0 };
     let tip = Tip::new("How many", "Things in every 10 by 10 units of ground");
-    land::number(ui, "paint-density", tip, usual.density, &mut scatter.density, |n| n.ends([0.0, 100.0]).step(0.1, 1));
+    land::number(ui, "paint-density", tip, density, &mut scatter.density, |n| n.ends([0.0, most]).step(0.1, 1));
     let tip = Tip::new("Apart", "The least distance between two of them");
-    land::number(ui, "paint-spacing", tip, usual.spec.spacing, &mut scatter.spec.spacing, |n| n.ends([0.0, 25.0]).step(0.05, 1).unit("units"));
+    land::number(ui, "paint-spacing", tip, spacing, &mut scatter.spec.spacing, |n| n.ends([0.0, 25.0]).step(0.05, 2).unit("units"));
     let tip = Tip::new("Keep clear", "How far they stay from everything already placed");
     land::number(ui, "paint-avoid", tip, usual.spec.avoid, &mut scatter.spec.avoid, |n| n.ends([0.0, 25.0]).step(0.05, 1).unit("units"));
     let mut jitter = scatter.spec.scale_jitter * 100.0;
@@ -567,6 +570,25 @@ impl Hand for Paint {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if cx.app.paints_things() {
+            let on = cx.app.place_tools.scatter.brush.erase;
+            for (n, (erase, icon, name, does)) in [
+                (false, Icon::Paint, "Brush", "Lays what is picked along a drag"),
+                (true, Icon::Eraser, "Eraser", "Takes the plants you laid off again. Other things are picked and deleted"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if n > 0 {
+                    bar::next(ui);
+                }
+                if Tool::new(if erase { "paint-things-eraser" } else { "paint-things-brush" }, icon, name, does)
+                    .switch(on == erase)
+                    .show(ui)
+                {
+                    cx.app.paint_eraser(erase);
+                }
+            }
+            bar::gap(ui);
             bar::word(ui, "Size");
             let tip = Tip::new("Size", "How far the brush reaches from its middle");
             let reach = Number::new("paint-size", tip, 104.0).ends([0.25, 25.0]).step(0.05, 1).unit("units");
@@ -616,6 +638,7 @@ impl Hand for Paint {
         let hint = if app.paints_things() {
             let brush = &app.place_tools.scatter.brush;
             match (app.terrain.picked.ids.len(), brush.problem()) {
+                _ if brush.erase => "Drag takes the plants you laid off again. Escape leaves them.".into(),
                 (0, _) => "Pick what to paint with in the pane.".into(),
                 (_, Some(why)) => why.to_owned(),
                 (1, _) => "Drag lays it over the level. Escape gives up a stroke.".into(),

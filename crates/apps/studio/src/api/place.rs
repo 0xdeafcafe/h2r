@@ -20,9 +20,9 @@ use crate::viewport::scatter::{self, Amount, Region, Spec, Yaw};
 
 const SCATTER: MethodDef = def(
     m::PLACE_SCATTER,
-    "Scatter many entries of one palette item over an area (docs/apps/studio/editor-scenario.md, \"Scatter\"): `item` ({block, palette?, like?}: the block's palette entry, default 0, or a copy of entry `like`, which a block with no palette needs; or {tag}: `tag:<group>:<path>` of the open level, placed by the palette entry that lists it; one no palette lists gets its entry in the same undo step), or `items`, a brush of 1 to 32 things (each an item, with `weight` how often it comes against the others, default 1; `size` [least, most] scale, where the block has one; and `radius`, the room it takes across the floor at its own size, default half its model's width: two never overlap), `area` ({box: {min, max}}, {circle: {center, radius, height?}}, {volume: i} a trigger volume, {flag: i} a netgame flag's area, or {stroke: {points, radius, height?}} where a brush was drawn, reaching `height` over and under its path, default its radius and at least 2), `slope` ([least, most] degrees of the ground from flat), `height` ([lowest, highest] the ground may be), `walls` (never past a wall from where the brush was held, nor standing in one), `water` (keep out of the level's own water and what the Water tool placed), `keep_clear` (world units kept from spawns, flags, netgame weapons and paths); the last three are on, `keep_clear` at 1.5, for `items` or a stroke and off otherwise, `count` or `density` (per 100 square world units of the area's floor; default count 20; at most 500), `spacing` (the least distance across the floor between two points, world units, default 1: a Poisson disc), `yaw` (\"random\", the default, or degrees), `align` (\"upright\", the default, or \"normal\": tilt to the surface), `scale_jitter` (0 to 0.9; scale 1 ± it, where the block has a scale), `ground` (default true: rest on the first surface below the area's top, a point with none left out; false: at the area's floor), `avoid` (keep this far from other placements, world units, default 0) and `seed` (default 1; the same seed repeats the points). `bring: true` lets a `tag` be one another map holds (without it that is REFUSED, naming the maps): everything it needs goes into the edit target package as one change, `brings` counts it, and the points wait (`waiting`, place.waiting) until the level is opened again with that package, when place.settle places them as one undo step; place.unbring takes it all back. `preview: true` answers the points and changes nothing; otherwise they are added as one undo step and selected. REFUSED when no point fits or the block cannot take them all (growth off, the engine's limit); INVALID_PARAMS for a bad item or area",
+    "Scatter many entries of one palette item over an area (docs/apps/studio/editor-scenario.md, \"Scatter\"): `item` ({block, palette?, like?}: the block's palette entry, default 0, or a copy of entry `like`, which a block with no palette needs; or {tag}: `tag:<group>:<path>` of the open level, placed by the palette entry that lists it; one no palette lists gets its entry in the same undo step; a decorator set's lays its plants, which go in no block, \"Plants\"), or `items`, a brush of 1 to 32 things (each an item, with `weight` how often it comes against the others, default 1; `size` [least, most] scale, where the block has one; and `radius`, the room it takes across the floor at its own size, default half its model's width: two never overlap), `area` ({box: {min, max}}, {circle: {center, radius, height?}}, {volume: i} a trigger volume, {flag: i} a netgame flag's area, or {stroke: {points, radius, height?}} where a brush was drawn, reaching `height` over and under its path, default its radius and at least 2), `slope` ([least, most] degrees of the ground from flat), `height` ([lowest, highest] the ground may be), `walls` (never past a wall from where the brush was held, nor standing in one), `water` (keep out of the level's own water and what the Water tool placed), `keep_clear` (world units kept from spawns, flags, netgame weapons and paths); the last three are on, `keep_clear` at 1.5, for `items` or a stroke and off otherwise, `count` or `density` (per 100 square world units of the area's floor; default count 20; at most 500, or 4000 when all it lays is plants), `spacing` (the least distance across the floor between two points, world units, default 1: a Poisson disc), `yaw` (\"random\", the default, or degrees), `align` (\"upright\", the default, or \"normal\": tilt to the surface), `scale_jitter` (0 to 0.9; scale 1 ± it, where the block has a scale), `ground` (default true: rest on the first surface below the area's top, a point with none left out; false: at the area's floor), `avoid` (keep this far from other placements, world units, default 0) and `seed` (default 1; the same seed repeats the points). `bring: true` lets a `tag` be one another map holds (without it that is REFUSED, naming the maps): everything it needs goes into the edit target package as one change, `brings` counts it, and the points wait (`waiting`, place.waiting) until the level is opened again with that package, when place.settle places them as one undo step; place.unbring takes it all back. `preview: true` answers the points and changes nothing; otherwise they are added as one undo step and selected. REFUSED when no point fits or the block cannot take them all (growth off, the engine's limit); INVALID_PARAMS for a bad item or area",
     r#"{"item?":"{block:string, palette?:integer, like?:integer} | {tag:string, block?:string}","items?":"[item + {weight?:number, size?:[least,most], radius?:number}] (instead of item)","area":"{box:{min:[x,y,z],max:[x,y,z]}}|{circle:{center:[x,y,z],radius:number,height?:number}}|{volume:integer}|{flag:integer}|{stroke:{points:[[x,y,z]],radius:number,height?:number}}","slope?":"[least,most] degrees","height?":"[lowest,highest]","walls?":"boolean","water?":"boolean","keep_clear?":"number","count?":"integer","density?":"number","spacing?":"number","yaw?":"\"random\"|number (degrees)","align?":"upright|normal","scale_jitter?":"number","ground?":"boolean","avoid?":"number","seed?":"integer","bring?":"boolean","preview?":"boolean"}"#,
-    r#"{"block":"string|null (null when the items go in several blocks)","points":"[{position:[x,y,z],ypr:[yaw,pitch,roll] degrees,scale,item (which of items),block}]","wanted":"integer","no_ground":"integer","crowded":"integer","steep":"integer","outside":"integer","walled":"integer","wet":"integer","kept":"integer","short":"string|null","seed":"integer","reroll":"integer (the seed Re-roll would draw next)","placed":"[integer]|null (each point's new entry in its block; null on a preview and for a stroke that waits)","brings":"[{tag,from,package,adds:integer (tags),raw_bytes:integer,ok,problems:[string]}]","waiting":"{id,map,package,changes:[string]}|null"}"#,
+    r#"{"block":"string|null (null when the items go in several blocks, \"plants\" for a decorator set's)","points":"[{position:[x,y,z],ypr:[yaw,pitch,roll] degrees,scale,item (which of items),block}]","plants":"integer (points that are plants)","wanted":"integer","no_ground":"integer","crowded":"integer","steep":"integer","outside":"integer","walled":"integer","wet":"integer","kept":"integer","short":"string|null","seed":"integer","reroll":"integer (the seed Re-roll would draw next)","placed":"[integer]|null (each point's new entry in its block, plants left out; null on a preview and for a stroke that waits)","brings":"[{tag,from,package,adds:integer (tags),raw_bytes:integer,ok,problems:[string]}]","waiting":"{id,map,package,changes:[string]}|null"}"#,
     r#"{"item":{"block":"weapons","palette":0},"area":{"box":{"min":[0,0,0],"max":[10,10,4]}},"count":5,"spacing":1,"ground":false,"seed":7,"preview":true}"#,
 );
 
@@ -30,8 +30,24 @@ const BRUSH: MethodDef = def(
     m::PLACE_BRUSH,
     "Put a brush in the person's hand (docs/apps/studio/editor-scenario.md, \"Painting\"): a drag on the World viewport paints it, each stroke one undo step, with what a touch would lay shown under the pointer. It places nothing itself: place.scatter with `area.stroke` lays a stroke from here. `item` or `items` say what it lays (as place.scatter takes them, from the open level), else it keeps what it has; `radius` (0.25 to 50 world units), `density` (per 100 square world units), `slope` ([least, most] degrees) and `height` ([lowest, highest]), null for no limit. It keeps off walls, water, spawns and paths. `on: false` puts it away. `problem` says why it cannot lay as it is set",
     r#"{"item?":"as place.scatter","items?":"as place.scatter","radius?":"number","density?":"number","slope?":"[least,most]|null","height?":"[lowest,highest]|null","on?":"boolean (default true)"}"#,
-    r#"{"on":"boolean","radius":"number","density":"number","slope":"[least,most]|null","height":"[lowest,highest]|null","lays":"[{block,palette:integer|null,like:integer|null,weight,radius,size:[least,most]}]","problem":"string|null"}"#,
+    r#"{"on":"boolean","radius":"number","density":"number","slope":"[least,most]|null","height":"[lowest,highest]|null","lays":"[{block (\"plants\" for a decorator set),palette:integer|null,like:integer|null,weight,radius,size:[least,most]}]","problem":"string|null"}"#,
     r#"{"items":[{"block":"weapons","palette":0}],"radius":4,"density":10}"#,
+);
+
+const PLANTS: MethodDef = def(
+    m::PLACE_PLANTS,
+    "The plants laid on the open level from its decorator sets (docs/apps/studio/editor-scenario.md, \"Plants\"), besides the ones it shipped with: how many of each set, and the package their document is in. place.scatter lays them (an item whose `tag` is a decorator set), place.unplant takes them off. The game draws them once the package is built. `refusal` says why none can be laid on this level",
+    "{}",
+    r#"{"count":"integer","sets":"[{tag:string,count:integer}]","package":"string|null","refusal":"string|null"}"#,
+    "{}",
+);
+
+const UNPLANT: MethodDef = def(
+    m::PLACE_UNPLANT,
+    "Take laid plants off an `area` (a box, a circle or a stroke, as place.scatter takes it), those of decorator set `tag` alone when it is given, as one undo step. The plants the level shipped with stay",
+    r#"{"area":"{box:{min:[x,y,z],max:[x,y,z]}}|{circle:{center:[x,y,z],radius:number,height?:number}}|{stroke:{points:[[x,y,z]],radius:number,height?:number}}","tag?":"string"}"#,
+    r#"{"taken":"integer","left":"integer"}"#,
+    r#"{"area":{"circle":{"center":[0,0,0],"radius":4}}}"#,
 );
 
 const WAITING: MethodDef = def(
@@ -78,7 +94,7 @@ pub struct PlaceApi;
 
 impl Provider for PlaceApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![SCATTER, BRUSH, WAITING, SETTLE, UNBRING, LAUNCHER, SLIDE]
+        vec![SCATTER, BRUSH, PLANTS, UNPLANT, WAITING, SETTLE, UNBRING, LAUNCHER, SLIDE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -86,6 +102,8 @@ impl Provider for PlaceApi {
         match method {
             m::PLACE_SCATTER => Some(scatter_call(app, &p)),
             m::PLACE_BRUSH => Some(brush_call(app, &p)),
+            m::PLACE_PLANTS => Some(plants_call(app)),
+            m::PLACE_UNPLANT => Some(unplant_call(app, &p)),
             m::PLACE_WAITING => Some(waiting_call(app)),
             m::PLACE_SETTLE => Some(settle_call(app, &p)),
             m::PLACE_UNBRING => Some(unbring_call(app, &p)),
@@ -137,7 +155,10 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
         let block = thing_block(app, &thing)?;
         let over = P(v);
         let scale = pair(&over, "size")?;
-        if scale.is_some() && scenario_edit::layout::block(block).role(scenario_edit::Role::Scale).is_none() {
+        if let Some(block) = block
+            && scale.is_some()
+            && scenario_edit::layout::block(block).role(scenario_edit::Role::Scale).is_none()
+        {
             return Err(invalid(format!(
                 "{name}.size: a {} placement has no scale: it comes at its own size",
                 super::params::block_name(block)
@@ -150,6 +171,7 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
                 (None, Thing::Here(item)) => app.desk().brush_radius(item),
                 // Its model is not read before it is in the level: the
                 // disc's catalogue knows its size, where there is one.
+                (None, Thing::Foreign(_)) if block.is_none() => 0.0,
                 (None, Thing::Foreign(key)) => catalogue
                     .and_then(|c| c.get(&format!("tag:{}", key_text(key))))
                     .map_or(0.0, level_palettes::Entry::footprint),
@@ -190,11 +212,14 @@ fn thing_from(app: &App, v: &Value, name: &str, bring: bool) -> Result<Thing, ag
     Ok(Thing::Foreign(key))
 }
 
-/// The block a thing goes in. REFUSED for a tag no level places.
-fn thing_block(app: &App, thing: &Thing) -> Result<scenario_edit::BlockKind, agent_proto::RpcError> {
+/// The block a thing goes in, or none for plants, which go in no block.
+/// REFUSED for a tag no level places.
+fn thing_block(app: &App, thing: &Thing) -> Result<Option<scenario_edit::BlockKind>, agent_proto::RpcError> {
     match thing {
-        Thing::Here(item) => Ok(item.block),
-        Thing::Foreign(key) => app.placing_block(key.group).ok_or_else(|| {
+        Thing::Here(item) if app.desk().plant_set(item).is_some() => Ok(None),
+        Thing::Here(item) => Ok(Some(item.block)),
+        Thing::Foreign(key) if key.group.0 == *b"DECR" => app.plants_refusal().map_or(Ok(None), |why| Err(refused(why))),
+        Thing::Foreign(key) => app.placing_block(key.group).map(Some).ok_or_else(|| {
             refused(format!(
                 "{} is not an object a level places: no palette takes a {} tag",
                 crate::app::tag_tree::leaf(&key.path),
@@ -202,6 +227,11 @@ fn thing_block(app: &App, thing: &Thing) -> Result<scenario_edit::BlockKind, age
             ))
         }),
     }
+}
+
+/// A thing's block, as an answer names it.
+fn block_word(block: Option<scenario_edit::BlockKind>) -> String {
+    block.map_or_else(|| "plants".into(), |b| super::params::block_name(b).to_string())
 }
 
 /// The param `name` as a least and a most.
@@ -222,7 +252,13 @@ fn flag(p: &P, name: &str, or: bool) -> Result<bool, agent_proto::RpcError> {
 /// The limits and what is kept clear. A brush of several things, or a
 /// stroke, keeps out of walls and water and off spawns and paths unless
 /// told; one thing over an area keeps to what it is told.
-fn brush_of(app: &mut App, p: &P, pieces: Vec<Piece>, region: &Region) -> Result<Brush, agent_proto::RpcError> {
+fn brush_of(
+    app: &mut App,
+    p: &P,
+    pieces: Vec<Piece>,
+    region: &Region,
+    plants: bool,
+) -> Result<Brush, agent_proto::RpcError> {
     let careful = !pieces.is_empty() || matches!(region, Region::Stroke { .. });
     let clear = p.opt_f32("keep_clear")?.unwrap_or(if careful { KEEP_CLEAR } else { 0.0 });
     if clear < 0.0 {
@@ -235,6 +271,7 @@ fn brush_of(app: &mut App, p: &P, pieces: Vec<Piece>, region: &Region) -> Result
         walls: flag(p, "walls", careful)?,
         keep: if clear > 0.0 { app.desk_mut().brush_keeps(clear) } else { Vec::new() },
         water: if flag(p, "water", careful)? { app.desk_mut().brush_water().map_err(refused)? } else { Water::default() },
+        plants,
     };
     brush.problem().map_or(Ok(brush), |why| Err(invalid(why)))
 }
@@ -265,6 +302,12 @@ pub(super) fn item_from(app: &App, v: &Value, name: &str) -> Result<Item, agent_
 fn tag_item(app: &App, i: &P, asset: &str) -> Result<Item, agent_proto::RpcError> {
     let t = crate::app::interact::asset_tag(&app.tags, asset).map_err(refused)?;
     let leaf = crate::app::tag_tree::leaf(&t.name).to_owned();
+    if app.session.scenario().is_some_and(|s| s.plant_set(t.id).is_some()) {
+        if i.has("block") {
+            return Err(refused(format!("{leaf} is a decorator set: its plants go in no block")));
+        }
+        return app.brush_item(t.id).map_err(refused);
+    }
     let Some(slot) = app.palette_slot(t.id) else {
         return Err(refused(format!(
             "{leaf} is not an object a level places: no palette takes a {} tag \
@@ -415,7 +458,7 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
     if let Some(why) = items.iter().find_map(|item| app.scatter_item_refusal(item)) {
         return Err(invalid(why));
     }
-    let brush = brush_of(app, p, pieces, &region)?;
+    let brush = brush_of(app, p, pieces, &region, blocks.iter().all(Option::is_none))?;
     let takes = app.takes_preview(&foreign).map_err(refused)?;
     let made = app.desk().brush_points(&spec, &brush, &region);
     let points: Vec<Value> = made
@@ -425,7 +468,7 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
         .map(|(pt, i)| {
             json!({
                 "position": pt.at, "ypr": degrees(pt.ypr), "scale": pt.scale,
-                "item": i, "block": super::params::block_name(blocks[*i]),
+                "item": i, "block": block_word(blocks[*i]),
             })
         })
         .collect();
@@ -461,8 +504,9 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
     }
     let one = blocks.first().filter(|first| blocks.iter().all(|b| b == *first));
     Ok(json!({
-        "block": one.map(|b| super::params::block_name(*b)),
+        "block": one.map(|b| block_word(*b)),
         "points": points,
+        "plants": made.pieces.iter().filter(|i| blocks[**i].is_none()).count(),
         "wanted": made.wanted,
         "no_ground": made.no_ground,
         "crowded": made.crowded,
@@ -553,7 +597,7 @@ fn brush_call(app: &mut App, p: &P) -> Reply {
         .flatten()
         .map(|(item, piece)| {
             json!({
-                "block": super::params::block_name(item.block),
+                "block": block_word(app.desk().plant_set(item).is_none().then_some(item.block)),
                 "palette": item.palette,
                 "like": item.like,
                 "weight": piece.weight,
@@ -571,6 +615,27 @@ fn brush_call(app: &mut App, p: &P) -> Reply {
         "lays": lays,
         "problem": made.err(),
     }))
+}
+
+/// `place.plants`.
+fn plants_call(app: &mut App) -> Reply {
+    super::scenario::open(app)?;
+    let plants = app.session.plants().cloned().unwrap_or_default();
+    Ok(json!({
+        "count": plants.count(),
+        "sets": plants.0.iter().map(|s| json!({"tag": s.set, "count": s.plants.len()})).collect::<Vec<_>>(),
+        "package": app.level_file.plants.package,
+        "refusal": app.plants_refusal(),
+    }))
+}
+
+/// `place.unplant`.
+fn unplant_call(app: &mut App, p: &P) -> Reply {
+    super::scenario::open(app)?;
+    let area = area_of(app, p)?;
+    let set = p.opt_str("tag")?.map(|t| t.strip_prefix("tag:").unwrap_or(t).replace('/', "\\"));
+    let taken = app.plants_take(&area, set.as_deref()).map_err(invalid)?;
+    Ok(json!({"taken": taken, "left": app.session.plants().map_or(0, ::content::plants_doc::Plants::count)}))
 }
 
 /// `place.waiting`.

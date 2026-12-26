@@ -12,6 +12,13 @@ impl Scenario {
         &self.plants
     }
 
+    /// The decorator set tag `id` of the map is, as [`Plants`] names it;
+    /// `None` for any other tag.
+    pub fn plant_set(&self, id: TagId) -> Option<String> {
+        let tag = self.tags.get(&id).filter(|t| t.group.0 == *b"DECR")?;
+        Some(format!("{}{}", content::plants_doc::SET, tag.name.as_deref()?))
+    }
+
     /// Make the laid plants `next`, and return what they were, for an undo.
     /// Refused, with [`Plants::problem`]'s sentence, for plants no build
     /// lays.
@@ -118,6 +125,10 @@ mod tests {
     #[test]
     fn plants_no_build_lays_are_refused() {
         let (mut s, mut h) = (read(), History::default());
+        let set = s.expect_tag(map::FourCC(*b"DECR"), r"plants\reeds");
+        assert_eq!(s.plant_set(set).as_deref(), Some(r"DECR:plants\reeds"));
+        let other = s.expect_tag(map::FourCC(*b"scen"), r"plants\reeds");
+        assert_eq!(s.plant_set(other), None);
         let next = s.plants().with("scen:rock", &[row(1.0)]);
         assert!(h.apply(&mut s, lay(next)).is_err());
         assert!(s.plants().is_empty());

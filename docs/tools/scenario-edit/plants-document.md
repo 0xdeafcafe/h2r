@@ -1,6 +1,6 @@
 # The plants document
 
-Status: Partly built. The document and its build are here; Studio's brush, Save and open do not use them yet.
+Status: Built. Studio lays, saves and opens them ([editor-scenario.md](../../apps/studio/editor-scenario.md#plants)).
 Code: `crates/formats/content/src/plants_doc.rs` (`PlantsDoc`), `crates/tools/workspace/src/plants_item.rs` (the build), `crates/formats/tags/src/decorators.rs` (`PlantGrid`), `crates/formats/tags/src/decorators/look.rs` (`read_look`). Tests: beside each.
 Switch: none.
 

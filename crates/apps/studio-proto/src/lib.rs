@@ -888,6 +888,9 @@ pub mod method {
     pub const PLACE_BRUSH: &str = "place.brush";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
+    // Plants of a decorator set (app/plants.rs; editor-scenario.md, "Plants").
+    pub const PLACE_PLANTS: &str = "place.plants";
+    pub const PLACE_UNPLANT: &str = "place.unplant";
     // Strokes of another map's things (app/place_bring.rs).
     pub const PLACE_WAITING: &str = "place.waiting";
     pub const PLACE_SETTLE: &str = "place.settle";
