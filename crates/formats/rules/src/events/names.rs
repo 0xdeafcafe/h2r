@@ -33,6 +33,8 @@ pub(super) struct Named {
     pub name: String,
     pub word: String,
     pub kind: Kind,
+    /// The map label the source finds it by; empty for a squad.
+    pub label: String,
 }
 
 /// What a block's words stand for.
