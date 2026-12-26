@@ -243,3 +243,28 @@ fn a_state_is_added_where_there_is_room() {
         "nothing of it is left: {sets}"
     );
 }
+
+/// `anim.read` and the window behind it show the draft, not the map as it
+/// was opened, and follow an undo back.
+#[test]
+fn the_animation_view_reads_the_edited_graph() {
+    let t = Temp::new("graph-view");
+    let (mut app, mut api) = open(&t);
+    app.dispatch(Action::SetAllowGrowth(true));
+    let events = |api: &mut Api, app: &mut App| {
+        call(api, app, m::ANIM_LIST, json!({"tag": GRAPH}));
+        call(api, app, m::ANIM_READ, json!({"tag": GRAPH, "animation": IDLE}))["events"]["frame"].clone()
+    };
+    assert_eq!(events(&mut api, &mut app), 0);
+    let tag = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"jmad").unwrap().id;
+    let first = app.anim_graph_key(tag);
+    let step = json!([{"do": "add_event", "clip": IDLE, "frame": 3, "event": "left_foot"}]);
+    call(&mut api, &mut app, m::ANIM_GRAPH_EDIT, edit(step));
+    assert_ne!(app.anim_graph_key(tag), first, "the window reads it again");
+    assert_eq!(events(&mut api, &mut app), 1);
+    // A document of the graph is still its document.
+    let doc = app.anim_opened(tag, 0).expect("reading a clip opened it");
+    assert_eq!(app.anim_doc_tag(doc).unwrap(), tag);
+    app.dispatch(Action::Undo);
+    assert_eq!(events(&mut api, &mut app), 0);
+}

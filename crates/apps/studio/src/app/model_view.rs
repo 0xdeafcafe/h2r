@@ -593,8 +593,8 @@ impl App {
     }
 
     /// A number that changes when what the picture is drawn from does: a
-    /// session document of the model's graph (a key, a port) or an open
-    /// section's mesh (an edit, undo or redo).
+    /// session document of the model's graph (a key, a port), an edit of
+    /// that graph or an open section's mesh (an edit, undo or redo).
     pub fn model_view_revision(&self) -> u64 {
         let Some(source) = self.model_view.source.as_ref() else {
             return 0;
@@ -610,7 +610,9 @@ impl App {
         self.anim_docs(graph)
             .into_iter()
             .filter_map(|d| self.anim_doc(d).ok().map(|doc| (d, doc.revision())))
-            .fold(meshes, |h, (d, r)| mix(h, d.wrapping_mul(31).wrapping_add(r)))
+            .fold(mix(meshes, self.shown_tags().draft_mark(graph)), |h, (d, r)| {
+                mix(h, d.wrapping_mul(31).wrapping_add(r))
+            })
     }
 
     /// The animation graph `tag` names: a `jmad` itself, else its model's
@@ -726,7 +728,8 @@ impl App {
         piece
     }
 
-    /// The model's graph chain, read again when its documents change.
+    /// The model's graph chain, read again when its documents or a graph of
+    /// it change.
     fn model_view_chain(&mut self) -> Option<&mut Result<Chain, String>> {
         let graph = self.model_view.source.as_ref()?.target.graph?;
         let docs = self.anim_docs(graph).len();
@@ -734,7 +737,10 @@ impl App {
             .model_view
             .source
             .as_ref()
-            .is_none_or(|s| s.chain.as_ref().is_none_or(|(n, _)| *n != docs));
+            .is_none_or(|s| {
+                let edited = |c: &Result<Chain, String>| c.as_ref().is_ok_and(|c| c.stale(self));
+                s.chain.as_ref().is_none_or(|(n, chain)| *n != docs || edited(chain))
+            });
         if stale {
             let chain = Chain::read(self, graph).map_err(|e| e.to_string());
             if let Some(s) = self.model_view.source.as_mut() {

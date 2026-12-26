@@ -1,8 +1,8 @@
 # Animation documents: the graph, the clip, the rig and the mouth
 
-Status: Partly built. Built: the graph (slice 1). Design: clip editing, the rig and lip sync (slices 2 to 4).
-Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `crates/apps/studio/src/app/anim_graph.rs`, `crates/apps/studio/src/api/anim/graph.rs`.
-Tests: `crates/tools/anim-edit/src/graph/tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs`.
+Status: Partly built. Built: the graph and clip editing (slices 1 and 2). Design: the rig and lip sync (slices 3 and 4).
+Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `fit.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `api/anim/graph.rs` and `api/anim/clip.rs`.
+Tests: `crates/tools/anim-edit/src/graph/tests.rs` and `clip_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs` and `clip_tests.rs`.
 Switch: none.
 
 What a creature, a weapon or a vehicle does is a graph: which clip plays
@@ -30,7 +30,7 @@ undo steps.
 | A clip as sparse keys, with undo | `anim_edit::AnimDoc` | one key per bone, channel and frame, stepped, linear or smooth |
 | Retarget and glTF import | `anim_edit::retarget`, `gltf_clips` | a clip onto another skeleton |
 | The Animation window and `anim.*` | [animation-editor.md](../../apps/studio/animation-editor.md) | timeline, curves, gizmo, checks, Save to a package |
-| Arms and legs that reach a point, a held hand, look, mirror | `app/pose_ik.rs` ([pose-studio.md](../../apps/studio/pose-studio.md)) | one pose, not a clip |
+| Arms and legs that reach a point, a held hand, look, mirror | `anim_edit::ik`, `anim_edit::mirror` ([pose-studio.md](../../apps/studio/pose-studio.md)) | one pose; a clip uses them frame by frame |
 | A mouth curve from audio | `sound_edit::lipsync` | how far the jaw is open at each tick |
 | A skin's strongest weights kept | `geometry-edit/src/grow.rs` | writes weights a mesh already has |
 | Keys and curves | `key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)) | the one curve type |
@@ -40,7 +40,7 @@ undo steps.
 | # | Slice | Adds | Calls |
 |---|---|---|---|
 | 1 (built) | [The graph](#the-graph) | sets, states, overlays, transitions, damage and events, read and edited | `anim.graph`, `anim.graph.find`, `anim.graph.clip`, `anim.graph.edit` |
-| 2 | [Clips](#clips) | insert, trim, loop, retime, mirror, layers, foot lock | `anim.clip.edit`, `anim.clip.layers` |
+| 2 (built) | [Clips](#clips) | insert, cut, trim, loop, retime, mirror, layers, foot lock | `anim.clip.edit`, `anim.clip.layers` |
 | 3 | [The rig](#the-rig) | chains with a pole, joint limits, parents, markers, weights | `rig.read`, `rig.set`, `rig.solve`, `rig.bind`, `rig.weights` |
 | 4 | [The mouth](#the-mouth) | mouth shapes on the character's face, from a line | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys` |
 
@@ -104,33 +104,75 @@ of the tag's bytes and the old one is left, so nothing else moves.
 - A list grows only with map growth on, and a new set's own lists cannot
   grow until the map has been saved with it. The refusal says so.
 - A copied set must hold no damage or transitions, for the same reason.
-- `anim.list` and the Animation window read the map as opened, so an
-  unsaved change to the graph shows in `anim.graph` alone.
+
+`anim.list`, `anim.read`, `anim.pose`, the Animation window and the Model
+tab's player read the draft (`TagDoc::draft_space`), and read it again
+when an edit changes the graph (`TagDoc::draft_mark`). An unsaved edit
+plays there, and an undo takes it back.
 
 ## Clips
 
-`AnimDoc`'s tracks become `key_curves::Curve`: a rotation is a four-part
-value put back on the sphere after sampling, and its keys are unwound so
-each stretch goes the short way. Frames stay whole numbers when saved; an
-edit may put a key between two.
+A clip plays at whole frames, so those are what an edit gets right. Each
+one works out what every frame should show, keeps the keys that still show
+it, with their eases and slopes, and puts straight lines where they do not
+(`fit`, over `key_curves::Curve::from_samples`). A frame is within 0.02
+degrees, or 0.0002 units, of what it should be.
 
-| Edit | How |
+| Edit (`ClipEdit`) | What it does |
 |---|---|
-| Insert, trim | time opens or closes at a frame; the pose at the cut is keyed first, so what is left does not change |
-| Loop | the last frames blend into the first, over a length, with the root's travel kept |
-| Retime | a `Curve<f64>` from the new time to the old |
-| Mirror | each bone takes its opposite's motion, by the names `pose.mirror` pairs |
-| Layers | a clip over a clip: add or replace, for some bones, with a `Curve<f32>` for how much |
-| Foot lock | a foot's place is held from its contact to its lift, by the leg's chain |
+| `insert`, `cut`, `trim`, `reverse` | time opens, closes or runs back. The curve on each side of a cut keeps its shape |
+| `retime` | a stretch plays in another number of frames |
+| `warp` | a `Curve<f64>`: at each new frame, the old one to show |
+| `loop` | the last frames blend round to the first pose, with the root's travel kept or not |
+| `mirror` | each bone takes its opposite's keys, by the names `pose.mirror` pairs. Exact, key for key |
+| `foot_lock` | a foot stays where it is put, by the leg's two-bone solve, and is brought there and away over a few frames |
 
-Contacts are read from the foot events, or found where a foot is low and
-slow.
+A list of edits is one undo step, all or none (`AnimDoc::edit`). Mirror and
+foot lock need the model's rest, so a model that uses the graph.
+
+**Footfalls** are given, or found where an ankle is within 5 % of the leg's
+length of its lowest and moves less than 2 % of it a frame, for three
+frames or more. A clip that walks on the spot needs `travel`, how far the
+game moves the model a frame.
+
+**Events stay with their poses.** They are the graph's, not the clip's, so
+`anim.clip.edit` answers `graph_edits`: the `move_event`, `remove_event`
+and `loop_from` that bring them along, for `anim.graph.edit`. They count
+from the clip as it was before the edit, so run them before the next one.
+
+```text
+ the document's own keys
+   + layer "breathe"   add,     all bones,      weight 1
+   + layer "reload"    replace, arms and hands, weight 0 ─ 1 ─ 1 ─ 0
+   = what plays, what a build bakes
+```
+
+**Layers** (`Layer`) are other clips laid over the document's own keys, the
+lowest first. `add` puts a clip's changes on top by the rule the game adds
+an overlay with; a whole clip added gives how it differs from its own
+first frame. `replace` takes the place of what is there. The weight is a
+number or a `Curve<f32>`. A package's `.anim.yaml` keeps them (`layers`),
+so they are still apart when it is opened again; `flatten` puts them into
+the keys.
+
+**Limits.**
+
+- A loop and a foot lock work on the document's own keys, so its layers
+  are flattened first. Time edits and mirror take the layers along.
+- A document's stored key is a whole frame with one slope for both its
+  sides, which is what the Animation window edits and a package holds.
+  `key-curves` does the work, and its bends that need more are written as
+  straight lines.
+- An event cannot be moved past the number of frames the graph gives a
+  clip, which changes when the clip is built. `notes` says which.
+- A build refuses a clip with root movement (`frame_info_type`), as it
+  does without these edits.
 
 ## The rig
 
 | Part | What it is |
 |---|---|
-| Chain | two bones or more, a target, a pole and how much. `pose_ik`'s two-bone solve moves here; longer ones reach by passes from each end |
+| Chain | two bones or more, a target, a pole and how much. Two bones have `ik::solve`; longer ones reach by passes from each end |
 | Limit | a cone and a twist for each joint, or a hinge. A solve stays inside |
 | Parent | a bone that follows another for part of a clip, keyed on and off |
 | Marker | a name, a bone, a place and a turn, as the model holds it |

@@ -1190,6 +1190,9 @@ pub mod method {
     pub const ANIM_GRAPH_FIND: &str = "anim.graph.find";
     pub const ANIM_GRAPH_CLIP: &str = "anim.graph.clip";
     pub const ANIM_GRAPH_EDIT: &str = "anim.graph.edit";
+    // Time, loop, mirror, foot lock and layers of an open document.
+    pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
+    pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
     // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
     // character of the map posed bone by bone, its mouth by hand or by a
     // sound, presets, mirror, and the stage drawn.

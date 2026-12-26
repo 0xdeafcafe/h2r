@@ -370,6 +370,15 @@ const _: fn() = || {
     send::<TagRead>();
 };
 
+/// [`TagDoc::draft_space`].
+pub(crate) struct DraftSpace {
+    pub(crate) bytes: Vec<u8>,
+    /// The virtual address of the first byte.
+    pub(crate) base: u32,
+    /// The map's strings, then those added.
+    pub(crate) strings: Vec<Option<String>>,
+}
+
 /// The open map's tags and the edits over them.
 #[derive(Clone)]
 struct Loaded {
@@ -2186,6 +2195,58 @@ impl TagDoc {
             })
         })
     }
+    /// A number for what the tag's edits, saved or not, make of it: 0 with
+    /// none, and another when a byte of the tag, of data its tab wrote past
+    /// it or of a list it grew changes. What was read of the tag is read
+    /// again when it moves.
+    pub(crate) fn draft_mark(&self, id: TagId) -> u64 {
+        let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
+            return 0;
+        };
+        let region = t.region();
+        let mut ranges = vec![(t.address, t.size)];
+        ranges.extend(self.shared_writes.get(&id).into_iter().flatten().copied());
+        if l.grown.range(t.address..).next().is_some_and(|(&root, _)| root - t.address < t.size) {
+            ranges.push((l.ext_base, l.ext.len() as u32));
+        }
+        let draft = l.overlay.get(&region);
+        let mut mark = 0_u64;
+        for bytes in [draft, l.disc.get(&region)].into_iter().flatten() {
+            for &(at, len) in &ranges {
+                for (&a, _) in bytes.range(at..).take_while(|&(&a, _)| a - at < len) {
+                    let saved = || l.src_range(region, a, 1).map_or(0, |b| b[0]);
+                    let byte = draft.and_then(|d| d.get(&a)).copied().unwrap_or_else(saved);
+                    let one = ((u64::from(a) << 8) | u64::from(byte)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    mark = mark.wrapping_add(one ^ (one >> 29));
+                }
+            }
+        }
+        mark
+    }
+
+    /// The metadata as the draft has it, in one piece with the room grown
+    /// lists took past its end, for a decoder that follows a tag's
+    /// addresses itself.
+    pub(crate) fn draft_space(&self) -> Option<DraftSpace> {
+        let l = self.loaded.as_ref()?;
+        let mut bytes = l.meta.to_vec();
+        if !l.ext.is_empty() {
+            bytes.resize((l.ext_base - l.base) as usize, 0);
+            bytes.extend_from_slice(&l.ext);
+        }
+        for (&a, &b) in l.overlay.get(&Region::Metadata).into_iter().flatten() {
+            if let Some(at) = bytes.get_mut((a - l.base) as usize) {
+                *at = b;
+            }
+        }
+        let added = l.new_strings.iter().cloned().map(Some);
+        Some(DraftSpace {
+            bytes,
+            base: l.base,
+            strings: l.strings.iter().cloned().chain(added).collect(),
+        })
+    }
+
     /// The addresses in the tag's own payload whose byte differs from the
     /// source, in order: what an edit line of the tag has to account for
     /// (`app/edit_lines.rs`).

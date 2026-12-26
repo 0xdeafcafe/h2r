@@ -10,19 +10,30 @@ use tags::anim_sample::{NodeTransform, Pose};
 
 mod angles;
 mod check;
+mod clip;
+mod fit;
+mod foot;
 mod gltf;
 pub mod graph;
+pub mod ik;
+mod layers;
+pub mod mirror;
 mod retarget;
+pub mod skeleton;
 mod source;
+pub mod turn;
 
 pub use angles::{
     angles_near, angles_to_rotation, rotation_to_angles, tangent_from_angles, tangent_to_angles,
 };
 pub use check::{Check, FootContact, NodeCheck};
+pub use clip::{Body, Bone, ClipEdit, Outcome, Planted};
+pub use foot::{Contact, contacts};
 pub use gltf::{GltfClip, gltf_clips, read_gltf};
+pub use layers::{How, Layer};
 pub use retarget::{DroppedChannel, NodeMapping, RetargetReport, retarget, retarget_report};
 pub use source::{
-    ClipKind, Encoded, Operation, Source, SourceChannel, SourceKey, SourceKind, SourceNode, encode,
+    ClipKind, Encoded, Operation, Source, SourceChannel, SourceKey, SourceKind, SourceLayer, SourceNode, encode,
 };
 
 /// A graph node, indexed by its position in the graph.
@@ -73,9 +84,17 @@ type Tracks = BTreeMap<Track, Arc<Vec<Key>>>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gesture(u64);
 
+/// What an undo step puts back.
+#[derive(Clone, Debug, PartialEq)]
+struct State {
+    frames: usize,
+    tracks: Tracks,
+    layers: Arc<Vec<Layer>>,
+}
+
 #[derive(Debug)]
 struct Undo {
-    tracks: Tracks,
+    was: State,
     gesture: Option<Gesture>,
     /// The step's number ([`AnimDoc::share_steps`]).
     serial: u64,
@@ -92,10 +111,10 @@ pub struct AnimDoc {
     frames: usize,
     nodes: Vec<Node>,
     tracks: Tracks,
+    layers: Arc<Vec<Layer>>,
     undo: Vec<Undo>,
-    /// Each undone step: the tracks it gives back, its number and its
-    /// name.
-    redo: Vec<(Tracks, u64, Option<String>)>,
+    /// Each undone step: what it gives back, its number and its name.
+    redo: Vec<(State, u64, Option<String>)>,
     revision: u64,
     next_gesture: u64,
     /// Numbers the steps: this document's own counter until the host
@@ -116,6 +135,7 @@ impl AnimDoc {
             frames,
             nodes,
             tracks: Tracks::new(),
+            layers: Arc::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
@@ -150,10 +170,12 @@ impl AnimDoc {
         Ok(doc)
     }
 
-    /// Copy the active tracks into a separately editable document.
+    /// Copy the active tracks and layers into a separately editable
+    /// document.
     pub fn duplicate(&self, name: String) -> Result<Self, String> {
         let mut doc = Self::new(name, self.frames, self.nodes.clone())?;
         doc.tracks = self.tracks.clone();
+        doc.layers = Arc::clone(&self.layers);
         Ok(doc)
     }
 
@@ -162,7 +184,8 @@ impl AnimDoc {
     /// unkeyed. It has no undo history.
     pub fn hold(&self, frame: f32, name: String, frames: usize) -> Result<Self, String> {
         let mut doc = Self::new(name, frames, self.nodes.clone())?;
-        for (node, kind, keys) in self.channels() {
+        let flat = self.flattened();
+        for (node, kind, keys) in flat.as_ref().unwrap_or(self).channels() {
             let Some(value) = value_at(kind, keys, frame) else {
                 continue;
             };
@@ -186,12 +209,25 @@ impl AnimDoc {
         if self.nodes != other.nodes {
             return Err("the two animations have different skeletons".to_owned());
         }
-        self.frames = other.frames;
-        self.tracks = other.tracks.clone();
+        self.set_state(other.state());
         self.undo.clear();
         self.redo.clear();
         self.revision += 1;
         Ok(())
+    }
+
+    fn state(&self) -> State {
+        State {
+            frames: self.frames,
+            tracks: self.tracks.clone(),
+            layers: Arc::clone(&self.layers),
+        }
+    }
+
+    fn set_state(&mut self, state: State) {
+        self.frames = state.frames;
+        self.tracks = state.tracks;
+        self.layers = state.layers;
     }
 
     pub fn name(&self) -> &str {
@@ -287,8 +323,8 @@ impl AnimDoc {
         let Some(entry) = self.undo.pop() else {
             return false;
         };
-        self.redo
-            .push((std::mem::replace(&mut self.tracks, entry.tracks), entry.serial, entry.label));
+        self.redo.push((self.state(), entry.serial, entry.label));
+        self.set_state(entry.was);
         if let Some(previous) = self.undo.last_mut() {
             previous.gesture = None;
         }
@@ -297,15 +333,16 @@ impl AnimDoc {
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some((tracks, serial, label)) = self.redo.pop() else {
+        let Some((state, serial, label)) = self.redo.pop() else {
             return false;
         };
         self.undo.push(Undo {
-            tracks: std::mem::replace(&mut self.tracks, tracks),
+            was: self.state(),
             gesture: None,
             serial,
             label,
         });
+        self.set_state(state);
         self.revision += 1;
         true
     }
@@ -406,7 +443,7 @@ impl AnimDoc {
         let merge = gesture.is_some() && self.undo.last().is_some_and(|u| u.gesture == gesture);
         if !merge {
             self.undo.push(Undo {
-                tracks: self.tracks.clone(),
+                was: self.state(),
                 gesture,
                 serial: self.steps.fetch_add(1, Ordering::Relaxed) + 1,
                 label: None,
@@ -418,7 +455,7 @@ impl AnimDoc {
         } else {
             self.tracks.insert(track, Arc::new(keys));
         }
-        if merge && self.undo.last().is_some_and(|u| u.tracks == self.tracks) {
+        if merge && self.undo.last().is_some_and(|u| u.was.tracks == self.tracks) {
             self.undo.pop();
         }
         self.revision += 1;
@@ -452,12 +489,14 @@ impl AnimDoc {
         Ok(())
     }
 
+    /// What the document's own keys show, under its layers.
     pub fn value_at(&self, node: usize, kind: Kind, frame: f32) -> Option<[f32; 4]> {
         value_at(kind, self.keys(node, kind), frame)
     }
 
     /// Sample local channels, leaving unkeyed channels at identity with
-    /// their flags clear so the pose pipeline can merge skeleton defaults.
+    /// their flags clear so the pose pipeline can merge skeleton defaults,
+    /// with the layers over them.
     pub fn sample(&self, frame: f32) -> Pose {
         let mut nodes = vec![NodeTransform::default(); self.nodes.len()];
         for (node, kind, keys) in self.channels() {
@@ -480,7 +519,11 @@ impl AnimDoc {
                 }
             }
         }
-        Pose { nodes }
+        let mut pose = Pose { nodes };
+        for layer in self.layers.iter() {
+            layers::lay(&mut pose, layer, frame);
+        }
+        pose
     }
 
     pub fn bake(&self) -> Vec<Pose> {
@@ -543,6 +586,43 @@ fn value_at(kind: Kind, keys: &[Key], frame: f32) -> Option<[f32; 4]> {
     })
 }
 
+/// How fast `keys` move at `frame`, per frame: what a key put there needs
+/// for a smooth stretch to keep its shape on both sides.
+fn slope_at(kind: Kind, keys: &[Key], frame: f32) -> [f32; 4] {
+    let after = keys.partition_point(|k| (k.frame as f32) <= frame);
+    let Some(a) = after.checked_sub(1).map(|i| keys[i]) else {
+        return [0.0; 4];
+    };
+    if a.frame as f32 == frame {
+        return a.tangent;
+    }
+    let Some(b) = keys.get(after).filter(|_| a.interp == Interp::Smooth) else {
+        return [0.0; 4];
+    };
+    let turns = kind == Kind::Rotation;
+    let s = if turns && dot(a.value, b.value) < 0.0 { -1.0 } else { 1.0 };
+    let span = (b.frame - a.frame) as f64;
+    let t = (f64::from(frame) - a.frame as f64) / span;
+    let part = |i: usize, w: [f64; 4]| {
+        w[0] * f64::from(a.value[i])
+            + w[1] * span * f64::from(a.tangent[i])
+            + w[2] * f64::from(s * b.value[i])
+            + w[3] * span * f64::from(s * b.tangent[i])
+    };
+    let (t2, t3) = (t * t, t * t * t);
+    let value = [2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, 3.0 * t2 - 2.0 * t3, t3 - t2];
+    let slope = [6.0 * t2 - 6.0 * t, 3.0 * t2 - 4.0 * t + 1.0, 6.0 * t - 6.0 * t2, 3.0 * t2 - 2.0 * t];
+    let mut d: [f64; 4] = std::array::from_fn(|i| part(i, slope) / span);
+    if turns {
+        // The sample goes back onto the sphere, and its slope with it.
+        let v: [f64; 4] = std::array::from_fn(|i| part(i, value));
+        let square = v.iter().map(|x| x * x).sum::<f64>().max(1e-12);
+        let out = v.iter().zip(d).map(|(x, y)| x * y).sum::<f64>() / square;
+        d = std::array::from_fn(|i| (d[i] - out * v[i]) / square.sqrt());
+    }
+    d.map(|v| v as f32)
+}
+
 /// Hermite interpolation. For a rotation the endpoints and derivatives
 /// have to share a hemisphere, and every sample goes back onto the sphere.
 fn smooth(kind: Kind, a: Key, b: Key, span: f32, t: f32) -> [f32; 4] {
@@ -570,3 +650,5 @@ fn smooth(kind: Kind, a: Key, b: Key, span: f32, t: f32) -> [f32; 4] {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod clip_tests;

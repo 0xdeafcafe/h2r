@@ -283,7 +283,8 @@ the same form as `sound.*`. Document IDs last for the Studio session,
 and edits live in memory.
 
 Graph blocks resolve across the map’s ordinary
-metadata, including blocks shared between tags in a store-built level.
+metadata, including blocks shared between tags in a store-built level,
+and with the tag's unsaved edits.
 
 - `anim.list {tag}`: the graph's animations, each
   `{index, name, type (base|overlay|replacement|unknown), frames,
@@ -352,7 +353,8 @@ metadata, including blocks shared between tags in a store-built level.
   tolerance. It is null when the source clip cannot open as a document,
   including aim grids.
 - `anim.read {doc, keys?}` returns `{doc, name, status, frame_rate,
-  frames, duration, revision, nodes}` for the document's current keys.
+  layers, frames, duration, revision, nodes}` for the document's current
+  keys, those under its layers (`layers` counts them).
   Each key includes `{frame, value, interp, tangent}`. A tangent has the
   channel's width and uses stored coordinates per frame (quaternion
   components for rotation). `status` is `{state, source_clip, edited,
@@ -390,6 +392,19 @@ metadata, including blocks shared between tags in a store-built level.
   events in each clip. They see the tag's unsaved edits, and a batch of
   edits is one undo step, all or none
   ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-graph)).
+- `anim.clip.edit {doc, edits, model?}` changes a whole document as one
+  undo step, all or none: `insert`, `cut`, `trim`, `retime`, `warp`,
+  `reverse`, `loop`, `mirror` and `foot_lock`. Answers `{doc, revision,
+  changed, frames, done, contacts, graph_edits, notes}`; `graph_edits`
+  is for `anim.graph.edit`, and brings the clip's events along. An edit
+  that is not one is `INVALID_PARAMS`, one that can't be done `REFUSED`
+  ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#clips)).
+- `anim.clip.layers {doc, op?, ...}` lists the clips laid over a
+  document, or changes them as one undo step: `add` (`from_doc` or
+  `animation`, with `how`, `weight`, `at` and `nodes`), `set`, `remove`,
+  `move` and `flatten`. A weight is a number or a curve. `anim.pose`, a
+  build and `anim.save` play them. Answers `{doc, revision, changed,
+  layers}`.
 - `anim.new {tag, name, frames}` creates an empty base clip on the
   graph's skeleton. The name must contain a non-space character.
   `frames` is an integer from 1 to 32767.
