@@ -37,5 +37,6 @@ The picture document and the canvas of `h2studio`. The document is layers, group
 
 ## Docs
 
+- [bitmap-edit/picture-document.md](../../../docs/tools/bitmap-edit/picture-document.md): the document, painting, a model's seams, the game's formats and developing.
 - [editor/modeling.md](../../../docs/tools/mesh-edit/modeling.md), "Texture editing"
 - [editor/realtime-edits.md](../../../docs/apps/studio/realtime-edits.md), the pixel push the dirty log feeds
