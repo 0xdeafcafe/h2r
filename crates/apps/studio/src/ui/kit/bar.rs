@@ -265,6 +265,24 @@ pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, mut draw: impl FnMut(End))
     draw(End::Right);
 }
 
+/// The tools over a pane's content, `width` wide and
+/// [`size::PANE_TOOLS`] tall: their two [`ends`], on the pane's own
+/// ground. What follows starts under them.
+pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End)) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    ends(ui, width, right_w, draw);
+    end_at(ui, [x, y + size::PANE_TOOLS]);
+}
+
+/// Words said among a bar's tools, dim: a count, a state.
+pub(crate) fn said(ui: &Ui, words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.calc_text_size(words)[0].ceil();
+    text(ui, &theme::paint(), x, y, size::TOOL, w + 1.0, t::DIM, words);
+    ui.dummy([w, size::TOOL]);
+}
+
 /// The room a gap between two groups of a bar takes ([`gap`]).
 pub(crate) const GAP: f32 = 2.0 * space::ICON + 1.0;
 /// The room between two parts of a group ([`next`]).
