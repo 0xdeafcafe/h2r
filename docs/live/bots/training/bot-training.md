@@ -1,6 +1,6 @@
 # Bot training: tuning the Clanker table from sim matches
 
-Status: Design. Nothing here is built; it sits on `h2 sim batch` and the Clanker Training admin tab, which are.
+Status: Partly built. `h2 sim sweep` with `target = "bot"` tunes `BotParams` by arm swaps ([sim-parallel.md](../../sim-bench/sim-parallel.md)); the table file, the search service and the admin views are not built.
 Code: `crates/live/sim-bench` and `crates/apps/cli/src/sim_cmd`
 provide match runners. The training search, service API and admin
 page below describe proposed interfaces.

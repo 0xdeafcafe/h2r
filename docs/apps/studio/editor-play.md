@@ -16,6 +16,7 @@ not start a game session or import maps.
 ```sh
 h2 studio --disc /path/to/halo2.iso --pick zanzibar
 h2 studio launch --no-disc
+h2 studio extract MAP --kind sound   # tags as files, no window (extract.md)
 cargo h2 studio
 cargo h2-all --release
 ```
@@ -363,7 +364,7 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 | Action | What it does | Code |
 |---|---|---|
 | **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
-| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, then the game variants saved in the `game-variants` folder by name and file (`App::variants_files_typed`), marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog: **Forge**, which names the open Forge document when it is a map variant of this map and starts the level in Forge with it; game types, Superbounce, scripts and Firefight; then the game variants saved in the `game-variants` folder by name and file (`App::variants_files_typed`), marked at the last one chosen, else Slayer. Below the list, **Bots** picks how many are seated beside you (None, 1 to 15) and their difficulty | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/play/launch_options.rs` |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
@@ -413,8 +414,10 @@ Firefight's is the first built-in wave set's record
 (`launch::write_variant`) and `Launch::command` adds `--game-variant`; the
 default adds none. `game.start {variant?, script?, mode?}` names a mode
 for one start and the document keeps it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
-`Mode::Forge` and `Mode::Bots` are parsed and refused: the hooks for the
-map-variant and bots starts.
+Bots and Forge are not modes (`play/start.rs`): `game.start {bots,
+bot_difficulty}` seats bots in whatever mode starts, and `game.start
+{forge: true}` starts a Forge session, which takes no mode
+([game-view.md](game-view.md#bots)).
 
 ## Playlists
 

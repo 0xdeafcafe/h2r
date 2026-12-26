@@ -77,6 +77,9 @@ fn file_item<'a>(f: &'a journal::FileRow, items: &'a [Item]) -> Option<&'a Item>
 }
 
 fn reach(change: &Change, items: &[Item]) -> String {
+    if change.rows.iter().all(|r| matches!(r, Row::Header(_))) {
+        return "package details".into();
+    }
     let mut scopes = BTreeSet::new();
     let mut names = BTreeSet::new();
     let mut unknown = false;
@@ -85,6 +88,9 @@ fn reach(change: &Change, items: &[Item]) -> String {
             Row::Field(f) => vec![&f.maps],
             Row::Patch(p) => p.before.iter().chain(&p.after).map(|p| &p.maps).collect(),
             Row::File(f) => file_item(f, items).map(|i| vec![&i.maps]).unwrap_or_default(),
+            Row::Item(i) => i.before.iter().chain(&i.after).map(|i| &i.maps).collect(),
+            // The package's name, credits or order: no map of its own.
+            Row::Header(_) => continue,
         };
         unknown |= maps.is_empty();
         for m in maps {
@@ -307,9 +313,9 @@ struct DiffRow {
     text: Option<Result<Vec<String>, String>>,
 }
 
-const MISSING: &str = "\u{2014}";
+pub(super) const MISSING: &str = "\u{2014}";
 
-fn field_value(value: Option<&serde_yaml_ng::Value>) -> String {
+pub(super) fn field_value(value: Option<&serde_yaml_ng::Value>) -> String {
     value.map_or_else(|| MISSING.into(), |v| {
         serde_json::to_value(v).map_or_else(
             |_| serde_yaml_ng::to_string(v).unwrap_or_default().trim_end().to_owned(),
@@ -330,6 +336,17 @@ fn patch_value(patch: Option<&Patch>) -> String {
     })
 }
 
+/// A manifest item in words: its kind, its map reach, its tag.
+fn item_value(item: Option<&Item>) -> String {
+    item.map_or_else(|| MISSING.into(), |i| {
+        let mut words = format!("{} · {}", crate::app::changes_rows::kind_word(i), maps_words(&i.maps));
+        if let Some(tag) = &i.tag {
+            words.push_str(&format!(" · {tag}"));
+        }
+        words
+    })
+}
+
 fn diff_row(row: &Row, dir: Option<&Path>, items: &[Item]) -> DiffRow {
     let mut text = None;
     let cells = match row {
@@ -343,6 +360,15 @@ fn diff_row(row: &Row, dir: Option<&Path>, items: &[Item]) -> DiffRow {
                 dump(p.after.as_ref()).map(|after| line_diff(&before, &after))
             }).map_err(|e| e.to_string()));
             [row.what(), MISSING.into(), patch_value(p.before.as_ref()), patch_value(p.after.as_ref())]
+        }
+        Row::Header(h) => [format!("Package\n{}", h.field), MISSING.into(), field_value(h.before.as_ref()), field_value(h.after.as_ref())],
+        Row::Item(i) => {
+            // The whole entry as a line diff where a field changed.
+            if let (Some(before), Some(after)) = (&i.before, &i.after) {
+                let dump = |i: &Item| serde_yaml_ng::to_string(i).map_err(|e| e.to_string());
+                text = Some(dump(before).and_then(|before| dump(after).map(|after| line_diff(&before, &after))));
+            }
+            [format!("{}\nitem · {}", i.label(), i.op.word()), MISSING.into(), item_value(i.before.as_ref()), item_value(i.after.as_ref())]
         }
         Row::File(f) => {
             let ext = Path::new(&f.file).extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
@@ -505,6 +531,28 @@ mod tests {
         let binary = diff_row(&binary, Some(&dir), &[]);
         assert_eq!(binary.cells, ["shot.wav\nwav · add", MISSING, MISSING, "4 bytes"]);
         assert_eq!(binary.text, None);
+    }
+
+    #[test]
+    fn history_shows_a_package_field_and_an_item_before_and_after() {
+        let header = Row::Header(journal::HeaderRow { field: "credit.release".into(), before: None, after: Some("2".into()) });
+        assert_eq!(diff_row(&header, None, &[]).cells, ["Package\ncredit.release", MISSING, MISSING, "2"]);
+        let item = |maps: Maps| Item {
+            kind: content::package::Kind::Sound, source: Some("shot.wav".into()), inputs: Vec::new(), tag: None,
+            maps, replaces: None, was: None, like: None, preset: None,
+        };
+        let row = Row::Item(journal::ItemRow {
+            op: journal::Op::Replace, at: 0, before: Some(item(Maps::default())), after: Some(item(Maps::Names(vec!["lockout".into()]))),
+        });
+        let shown = diff_row(&row, None, &[]);
+        assert_eq!(shown.cells, ["shot.wav\nitem · replace", MISSING, "sound · every map", "sound · lockout only"]);
+        assert!(shown.text.unwrap().unwrap().iter().any(|l| l.starts_with("+ ")));
+        let change = |rows| Change {
+            id: "c-0001".into(), name: "a".into(), at: String::new(), by: "owner".into(),
+            reverts: None, moved_from: None, moved_to: None, rows,
+        };
+        assert_eq!(reach(&change(vec![header]), &[]), "package details");
+        assert_eq!(reach(&change(vec![row]), &[]), "every map");
     }
 
     #[test]

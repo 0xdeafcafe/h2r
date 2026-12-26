@@ -222,3 +222,34 @@ fn unknown_options_and_kinds_are_refused_by_name() {
     let e = api.call(&mut app, m::EXTRACT_PLAN, json!({"kinds": ["meshes"]})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
 }
+
+/// `h2 studio extract` over the folder the sound map is in: the plan names
+/// the files the run then writes, and a map that is not there is refused.
+#[test]
+fn the_command_line_plans_and_writes_a_folders_map() {
+    use studio_proto::extract::{parse, print};
+    let t = Temp::new("extract-command");
+    let (_, mut app) = open(&t, sound_map());
+    let out = t.path("out").display().to_string();
+    let folder = t.0.display().to_string();
+    let ask = |map: &str, more: &[&str]| {
+        let mut args = vec![map, "--folder", &folder, "--tag", SOUND, "--out", &out, "--option", "flac"];
+        args.extend(more);
+        parse(&args.into_iter().map(str::to_owned).collect::<Vec<_>>()).unwrap().unwrap()
+    };
+    let plan = ask("example", &["--plan"]);
+    let planned = print(&plan, &crate::extract_cli::answer(&mut app, &plan).unwrap());
+    assert!(!t.path("out").exists(), "a plan writes nothing");
+    let run = ask("example", &[]);
+    let wrote = print(&run, &crate::extract_cli::answer(&mut app, &run).unwrap());
+    assert!(!wrote.failed, "{wrote:?}");
+    let sorted = |text: &str| text.lines().map(str::to_owned).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(sorted(&wrote.out), sorted(&planned.out), "the plan named the files");
+    let files: Vec<PathBuf> = wrote.out.lines().map(PathBuf::from).collect();
+    for suffix in [".wav", ".flac", ".sound.json"] {
+        assert!(ending(&files, suffix).is_file());
+    }
+    let gone = ask("nowhere", &[]);
+    let e = crate::extract_cli::answer(&mut app, &gone).unwrap_err().to_string();
+    assert!(e.contains("nowhere"), "{e}");
+}

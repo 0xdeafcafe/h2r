@@ -1,7 +1,7 @@
 # The Changes page
 
-Status: **Now**, **History** and **Stack** are built. **Against disc** is planned.
-Code: `crates/apps/studio/src/ui/changes_page.rs` (`screen`), `crates/apps/studio/src/ui/changes_page/history.rs` (`draw`), `crates/apps/studio/src/app/changes_rows.rs` (`App::package_rows`, `App::move_rows`). Tests: `app/changes_rows.rs`, `ui/changes_page/history.rs`, `headless/package_shots.rs`, `headless/history_shots.rs`.
+Status: built.
+Code: `crates/apps/studio/src/ui/changes_page.rs` (`screen`), `crates/apps/studio/src/ui/changes_page/history.rs` (`draw`), `crates/apps/studio/src/ui/changes_page/disc.rs` (`draw`), `crates/apps/studio/src/app/changes_rows.rs` (`App::package_rows`, `App::move_rows`), `crates/apps/studio/src/app/changes_disc.rs` (`App::package_against_disc`). Tests: `app/changes_rows.rs`, `app/changes_disc.rs`, `ui/changes_page/history.rs`, `ui/changes_page/disc.rs`, `headless/package_shots.rs`, `headless/history_shots.rs`, `headless/changes_disc_shots.rs`.
 Switch: none.
 
 A package is a group of changes you want to release. The Changes page
@@ -37,7 +37,7 @@ inset as [Imports](imports.md).
 |---|---|
 | Packages | A filter, then every local package: Unsorted first (amber while it holds changes), the working one ticked, the rest by when they were last written, each with its count of changes (`App::package_summaries`). A click shows that package |
 | Head | The package's name and `working · on · 12 changes · v2`. Unsorted says it cannot be released and explains how to move saved changes to a named package using **Move to…** on **Now** |
-| Tabs | **Now**, [**History**](#the-history-tab), **Against disc** (planned) and **Stack**, the load order with each package's switch, Up, Down and Export (`package_bar::stack_body`) |
+| Tabs | **Now**, [**History**](#the-history-tab), [**Against disc**](#against-disc) and **Stack**, the load order with each package's switch, Up, Down and Export (`package_bar::stack_body`) |
 | Unsaved | The edits Quit asks about (`App::unsaved_rows`), each with **Open** (where it is edited); **Save all** saves them to the working package. Listed on every package's Now tab, headed with where they go; one line says when there are none |
 | In this package | Its patches by tag (`App::package_rows`): a tag row with a tick for all its patches, its count and reach and a switch; open, a row per patch (the field and change, its reach and id, a tick and a switch). Then its items no patch lowers to, each with a tick |
 | **Move to…** | The Move dialog: the ticked rows, **From**, **To** (another package, or **New package…** and a name), **Move**. `App::move_rows` files a patch's lines in the other package as Save files a draft, so a moved field joins the patch already there; a patch whose op is not `set` or `block` and an item move whole, their files copied first. The other package is written first; each package's journal records its side (`Moved 3 rows from Unsorted`, `Moved 3 rows to Reach BR`, [package-journal.md](../../tools/workspace/package-journal.md)), and the Log says it |
@@ -57,7 +57,8 @@ agents**, which includes the Chat and the Director.
 Pick a change to see its ID, time, author and map reach beside the list.
 **Field**, **Disc**, **Before** and **After** show the tag field and the
 values the journal holds. Text files such as rules and YAML show a line
-diff, and other files show their kind and sizes.
+diff, and other files show their kind and sizes. A package field and a
+manifest item show their values before and after.
 
 **Rename** updates the change's name in its journal.
 **Revert this change** records a new change at the top and opens it.
@@ -67,6 +68,27 @@ the recorded value, History shows the full refusal.
 On a tag page, **Show in Changes** on the
 [Save receipt](tag-editing.md#save-and-live) opens the exact journal
 entry. The tag aside's **History** opens entries the same way.
+
+## Against disc
+
+What the shown package does to each map. The maps it reaches are at the
+left, each with its count of differences and how many changes it skips;
+the picked map's are beside them.
+
+| Section | What it lists |
+|---|---|
+| Fields | Each tag field the map ends up with other than the disc's: **Field**, **Disc**, **This package**. A later patch on a field wins, and a field put back to the disc's value is not listed. The disc's value is the one the patch names (`from`), a dash where it names none. The tooltip gives the tag, the path and the patch |
+| Other changes | Block, raw, new and take patches, and the items that change a map (`workspace::changes_map`) |
+| Skipped on this map | Each change the map does not take, with why: the map holds another value than the patch was made for, or lacks a tag the patch names it for |
+
+Patches resolve as Save and the build resolve them
+(`workspace::patches::resolve`), so a skip here is a skip in the build.
+Patches that are off do nothing and are counted in the first line. While
+the tag tree is not read, only the open map and the maps the changes name
+are listed, no value is checked, and the tab says so.
+
+The tab shows one package alone. `package.diff` answers for a whole load
+order, by asset, over the API.
 
 ## Rules and limits
 

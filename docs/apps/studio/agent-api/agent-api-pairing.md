@@ -401,11 +401,17 @@ One game session per Studio instance, launched or connected locally or through a
   the document keeps it, and a call with none starts the kept mode, which
   the Game panel's mode picker also sets. Two of them, an unknown script
   or an unknown mode is `INVALID_PARAMS`; a script or variant that does
-  not build, a missing file, and `forge` or `bots` (hooks, not built) are
-  `REFUSED`. Example: `{"script": "siege"}`. `game.stop` asks the same for the end of that game
+  not build and a missing file are `REFUSED`. `bots` (0 to 15) and
+  `bot_difficulty` (`easy`, `normal`, `heroic`, `legendary` or `mixed`;
+  `normal` when left out) seat bots beside the player in any of these
+  (`play/start.rs`); every later start keeps them until `bots` is given
+  again, 0 for none, and a campaign map is `REFUSED`. `forge: true` starts
+  in Forge, with the open Forge document when it is a map variant of the
+  open map; a `variant`, `script` or `mode` with it is `INVALID_PARAMS`.
+  Example: `{"script": "siege"}`. `game.stop` asks the same for the end of that game
   (`REFUSED` when the session is not a game this editor started). F5 and
   the Play button (`game.play`) go through the same start as `game.start`.
-  `game.start {walkthrough: true}` runs the open campaign with mission scripts active and AI and cinematic presentation suppressed. It takes no variant or Forge options. `game.status.launched.walkthrough` reports the preset.
+  `game.start {walkthrough: true}` runs the open campaign with mission scripts active and AI and cinematic presentation suppressed. It takes no variant, bots or Forge options. `game.status.launched.walkthrough` reports the preset.
   `game.camera {mode, eye?, yaw?, pitch?}` picks the own game's camera on
   `render.view` (`play/camera.rs`): `player` resets it, `free` places a
   private view once at the viewport's eye (or at `eye`, with `yaw` and

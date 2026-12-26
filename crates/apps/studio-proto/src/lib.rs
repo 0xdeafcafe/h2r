@@ -10,6 +10,7 @@
 //! wgpu or Dear ImGui.
 
 pub mod cli;
+pub mod extract;
 mod short;
 
 pub use short::{parse_call, split};

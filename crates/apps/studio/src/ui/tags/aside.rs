@@ -43,6 +43,8 @@ impl TagHistory {
                         Row::Field(f) => f.key.eq_ignore_ascii_case(tag),
                         Row::Patch(p) => p.key.eq_ignore_ascii_case(tag),
                         Row::File(f) => f.item.as_ref().and_then(|i| i.tag.as_deref()).is_some_and(|t| t.eq_ignore_ascii_case(tag)),
+                        Row::Item(i) => i.before.iter().chain(&i.after).filter_map(|i| i.tag.as_deref()).any(|t| t.eq_ignore_ascii_case(tag)),
+                        Row::Header(_) => false,
                     })) {
                         history.changes.push(TagChange {
                             change: ChangeRef::new(&package.id, c), package_name: package.name.clone(),

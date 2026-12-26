@@ -2,7 +2,8 @@
 //! who writes, the change each package write appends, and reading, renaming
 //! and reverting a change. The format, the rows and the revert's plan are
 //! `workspace::journal`; the writes are `App::patches_write_as` (a Save's
-//! patches) and `package_doc`'s item saves (`put_source`, `put_item_file`).
+//! patches) and `package_doc`'s: its item saves (`put_source`,
+//! `put_item_file`) and its manifest edits (`Wrote`).
 //!
 //! The author is the window's owner unless the call came in on the socket:
 //! `Api::take` runs a socket call inside [`as_by`] with the caller's name.
@@ -125,17 +126,34 @@ impl App {
         let list = self.patches_read(pkg)?;
         let sha = |f: &str| std::fs::read(dir.join(f)).ok().map(|b| content_hash::Sha256::of(&b).to_string());
         let plan = journal::plan_revert(&j, id, &list, &sha)?;
+        // Read and checked before anything is written.
+        let manifest = if plan.manifest.is_empty() {
+            None
+        } else {
+            let held = package_doc::manifest_of(&data, pkg).map_err(|e| e.to_string())?;
+            Some(journal::undo_manifest(id, &plan.manifest, &held)?)
+        };
         let mut undo = Vec::new();
         for f in &plan.files {
             let bytes = f.sha.as_deref().map(|s| journal::blob(&dir, s)).transpose()?;
             undo.push((f, bytes));
         }
-        for (f, bytes) in undo {
-            package_doc::restore_file(&data, pkg, &f.file, f.item.as_ref(), bytes.as_deref())
-                .map_err(|e| e.to_string())?;
+        // The manifest goes back between the files that come back, which its
+        // items may name, and the files that go, which none may name.
+        let (back, gone): (Vec<_>, Vec<_>) = undo.into_iter().partition(|(_, bytes)| bytes.is_some());
+        let restore = |files: Vec<(&journal::FileUndo, Option<Vec<u8>>)>| {
+            files.into_iter().try_for_each(|(f, bytes)| {
+                package_doc::restore_file(&data, pkg, &f.file, f.item.as_ref(), bytes.as_deref()).map_err(|e| e.to_string())
+            })
+        };
+        restore(back)?;
+        if let Some((manifest, _)) = &manifest {
+            package_doc::restore_manifest(&data, pkg, manifest).map_err(|e| e.to_string())?;
         }
+        restore(gone)?;
         let note = Note { name: Some(plan.name.clone()), reverts: Some(id.to_owned()), ..Note::default() };
-        let files: Vec<Row> = plan.files.iter().map(|f| f.row.clone()).collect();
+        let mut files: Vec<Row> = plan.files.iter().map(|f| f.row.clone()).collect();
+        files.extend(manifest.into_iter().flat_map(|(_, rows)| rows));
         let before = journal::read(&dir)?.changes.len();
         match plan.patches {
             Some(list) => {

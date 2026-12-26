@@ -11,9 +11,8 @@
 //! `Play::start_own_variant` writes it (`launch::write_variant`) and
 //! `Launch::command` adds `--game-variant`.
 //!
-//! [`Mode::Forge`] and [`Mode::Bots`] are hooks for the map-variant and
-//! bots starts: `game.start` parses them, the picker lists neither, and
-//! starting them is refused.
+//! Bots and Forge are not modes: a start takes them beside one, or in
+//! place of it (`play::start`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -42,10 +41,6 @@ pub enum Mode {
     Script(String),
     /// The built-in Firefight director, on its first wave set.
     Firefight,
-    /// Hook: a Forge map variant. Not built.
-    Forge,
-    /// Hook: the bots. Not built.
-    Bots,
 }
 
 /// One row of the picker.
@@ -76,7 +71,7 @@ fn script(key: &str) -> Option<&'static Script> {
 
 impl Mode {
     /// The names `game.start`'s `mode` takes.
-    pub const NAMES: [&'static str; 4] = ["default", "firefight", "forge", "bots"];
+    pub const NAMES: [&'static str; 2] = ["default", "firefight"];
 
     /// The mode `game.start`'s params ask for, or `None` when they name
     /// none. `variant` is a `.h2variant` path, `script` a built-in script's
@@ -118,8 +113,6 @@ impl Mode {
             None => Ok(None),
             Some("default") => Ok(Some(Mode::Default)),
             Some("firefight") => Ok(Some(Mode::Firefight)),
-            Some("forge") => Ok(Some(Mode::Forge)),
-            Some("bots") => Ok(Some(Mode::Bots)),
             Some(other) => Err(format!("unknown mode {other}: {}", Self::NAMES.join(", "))),
         }
     }
@@ -161,8 +154,6 @@ impl Mode {
             Mode::GameType(k) => format!("type:{k}"),
             Mode::Script(s) => format!("script:{s}"),
             Mode::Firefight => "firefight".into(),
-            Mode::Forge => "forge".into(),
-            Mode::Bots => "bots".into(),
         }
     }
 
@@ -170,8 +161,6 @@ impl Mode {
         Some(match id {
             "default" => Mode::Default,
             "firefight" => Mode::Firefight,
-            "forge" => Mode::Forge,
-            "bots" => Mode::Bots,
             _ => {
                 let (kind, rest) = id.split_once(':')?;
                 match kind {
@@ -198,8 +187,6 @@ impl Mode {
             Mode::Script(s) if is_path(s) => file(Path::new(s)),
             Mode::Script(s) => named(script(s), s),
             Mode::Firefight => "Firefight".into(),
-            Mode::Forge => "Forge map variant".into(),
-            Mode::Bots => "Bots".into(),
         }
     }
 
@@ -262,8 +249,6 @@ impl Mode {
                 let record = hopper_edit::choices::default_firefight_record()?;
                 Ok(Some(variants::portable::export(&record)))
             }
-            Mode::Forge => Err("starting in a Forge map variant is not built yet".into()),
-            Mode::Bots => Err("starting with bots is not built yet".into()),
         }
     }
 }
@@ -322,4 +307,4 @@ impl Modes {
 pub const SLAYER: &str = "slayer";
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

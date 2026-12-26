@@ -13,7 +13,8 @@
 //! the rows; both packages' journals record their side of the move
 //! (`Moved 3 rows to Reach BR`, `moved_to`; docs/tools/workspace/package-journal.md),
 //! and the Log says it. An item moved is its own change in each journal
-//! (`package_doc::item_add`, `item_remove`).
+//! (`Moved rules/slayer.rules to Reach BR`; `package_doc::item_add_as`,
+//! `item_remove_as`).
 use std::path::Path;
 
 use ::workspace::TagEdit;
@@ -142,9 +143,14 @@ impl Moved {
     }
 }
 
+/// An item in a change's name: its source, else its kind.
+fn item_label(item: &Item) -> String {
+    item.source.clone().unwrap_or_else(|| kind_word(item))
+}
+
 /// An item's key: its source, else its kind.
 fn item_key(item: &Item) -> RowKey {
-    RowKey::Item(item.source.clone().unwrap_or_else(|| kind_word(item)))
+    RowKey::Item(item_label(item))
 }
 
 pub(crate) fn kind_word(item: &Item) -> String {
@@ -192,7 +198,7 @@ fn take_saved_rows(change: &Change, list: &mut Vec<Patch>) -> Result<Vec<Patch>,
                 carried.push(list.remove(index));
             }
             Row::Field(_) | Row::Patch(_) => {}
-            Row::File(_) => return Err(format!("{} is not a tag Save", change.id)),
+            Row::File(_) | Row::Header(_) | Row::Item(_) => return Err(format!("{} is not a tag Save", change.id)),
         }
     }
     if carried.is_empty() {
@@ -342,6 +348,7 @@ impl App {
             let (list, manifest) = super::changes::read_dir(&src_dir);
             let manifest = manifest.ok_or_else(|| format!("{from}'s manifest does not read"))?;
             let mut taken = Vec::new();
+            let (from_name, to_name) = (self.package_name(from), self.package_name(&to));
             for key in picked {
                 let found = manifest.items.iter().enumerate().find(|(_, i)| !patches::is_lowered(&list, i) && item_key(i) == *key);
                 let Some((index, item)) = found else {
@@ -351,16 +358,18 @@ impl App {
                 let files: Vec<&str> = item.source.iter().map(String::as_str).chain(item.inputs.iter().map(String::as_str)).collect();
                 let added = copy_files(&src_dir, &dst_dir, &files).and_then(|()| {
                     let value = serde_json::to_value(item).map_err(|e| e.to_string())?;
-                    package_doc::item_add(&data, &to, &value, None).map(|_| ()).map_err(|e| e.to_string())
+                    let note = Note { name: Some(format!("Moved {} from {from_name}", item_label(item))), moved_from: Some(from.to_owned()), ..Note::default() };
+                    package_doc::item_add_as(&data, &to, &value, None, note).map(|_| ()).map_err(|e| e.to_string())
                 });
                 match added {
-                    Ok(()) => taken.push(index),
+                    Ok(()) => taken.push((index, item_label(item))),
                     Err(why) => out.left.push((key.clone(), why)),
                 }
             }
             taken.sort_unstable();
-            for index in taken.iter().rev() {
-                package_doc::item_remove(&data, from, *index).map_err(|e| e.to_string())?;
+            for (index, label) in taken.iter().rev() {
+                let note = Note { name: Some(format!("Moved {label} to {to_name}")), moved_to: Some(to.clone()), ..Note::default() };
+                package_doc::item_remove_as(&data, from, *index, note).map_err(|e| e.to_string())?;
             }
             out.rows += taken.len();
         }

@@ -1,6 +1,6 @@
 # PlayStation controller audio: speaker, mute button, microphone
 
-Status: Partly built. The speaker routing and the mute button are built; the microphone is a design only.
+Status: Partly built. The speaker routing and the mute button are built, and over USB the controller's microphone is a host input the Communicator can use ([live-voice.md](../voice/live-voice.md)). The microphone over Bluetooth and the DualShock 4's speaker are not built.
 Code: `crates/platform/dsound/src/padroute.rs`, `crates/extensions/game-core/src/pad_speaker.rs`, `crates/extensions/game-core/src/speaker_setting.rs`, `crates/extensions/game-core/src/speaker_row.rs`, `crates/platform/input/src/pad_hid.rs`. Tests: `crates/platform/dsound/tests/padroute.rs`.
 Switch: `H2_PAD_SPEAKER`, `H2_PAD_SPEAKER_EXCLUSIVE`, `H2_PAD_MUTE`, listed in [switches.md](../../runtime/switches.md).
 

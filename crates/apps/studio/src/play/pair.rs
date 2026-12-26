@@ -270,6 +270,9 @@ pub enum Request {
     /// the open Forge document when it is a variant of that map
     /// (docs/apps/studio/game-view.md, "Forge in the own game").
     StartOwnForge,
+    /// `game.start {bots}`: the bots every later start of the own game
+    /// seats, as the Launch dialog's list sets them (`play::start`).
+    Bots(Option<boot::editor_bots::Request>),
     /// A Forge document edit for the own game in Forge: `forge.propose`.
     ForgePropose(forge_doc::Op),
     ForgeProposeBatch(Vec<forge_doc::Op>),

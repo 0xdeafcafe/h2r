@@ -1,6 +1,6 @@
 # One sim match at 10 to 20 times real time
 
-Status: Design. Of its lanes only B2 is built, unmeasured; the levers it ranks that are built are unmeasured.
+Status: Partly built. Lanes A0, B1, B2, K1, R1 and E1 are built, and only B1 is measured; the sim tier is not in the image.
 Code: none of its own. Each lane below names its files. Tests: named per lane.
 Switch: proposed per lane, default off; each joins [switches.md](../../runtime/switches.md) when its lane lands.
 

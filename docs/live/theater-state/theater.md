@@ -1,6 +1,6 @@
 # Theater: watching a film in the game
 
-Status: Partly built. The film library, the film page, the controls, the playback bar, the pause menu, the recording of every game and the Live film routes are built. The full-fidelity state track and the state playback that draws from it are design, being built; until they land, Watch plays a film by exact replay.
+Status: Partly built. The film library, the film page, the controls, the playback bar, the pause menu, the recording of every game and the Live film routes are built. The full-fidelity state track is recorded. Watching a film from it is written but not connected (`StateWatch` has no caller), so Watch plays a film by exact replay.
 Code: `crates/extensions/game-theater/src/theater.rs` (`Session`), `crates/extensions/game-theater/src/theater_ui/` (the library, film page, bar and pause menu), `crates/extensions/game-theater/src/theater/camera.rs` (the camera rig), `crates/engine/hud-kit-core/src/views/theater.rs` (the bar's HUD). Tests: `crates/extensions/game-theater/src/theater/tests.rs`, `crates/extensions/game-theater/src/theater_ui/`.
 Switch: [`H2_THEATER_*` and `film-autorecord`](../../runtime/switches.md).
 
@@ -32,7 +32,8 @@ flowchart LR
 | Film container (`.h2film`, `.h2stats`), recording every game, Live upload | built ([film-format.md](../film/film-format.md)) |
 | Library, film page, controls, bar, pause menu | built (below) |
 | Watch in the running game | built, plays by exact replay |
-| State track (`SPEC`) and state playback | design, being built ([theater-design.md](theater-design.md)) |
+| State track (`SPEC`) | recorded with each film ([theater-design.md](theater-design.md)) |
+| State playback | written (`theater/state_watch.rs`), not connected |
 | First person of any player | design, after the seats port (S1) lands |
 
 ## What Theater plays

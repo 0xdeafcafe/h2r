@@ -249,8 +249,9 @@ adds: UI is data. The block is pane 0's text block
 48), and the update finds it by its index. On a tag without it the
 update sets nothing there.
 
-The tag edit that adds it is not built: there is no boot path that
-applies a retail tag edit kept in the repository as data. What it is,
+The tag edit that adds it is data, `content/ui/retail-edits/pregame_lobby.yaml`,
+which the UI package (`content/ui/package.toml`) applies to
+`mainmenu.map` (`crates/tools/workspace/src/screens.rs`). What it does,
 on `pregame_lobby`'s pane 0:
 
 1. a copy of text block 10 appended as block 48, its rectangle
@@ -259,12 +260,9 @@ on `pregame_lobby`'s pane 0:
    not overlap;
 3. the pane's text block reflexive pointed at the grown array.
 
-What shipping it needs: a repository data format for edits to retail
-tags (made from our own data, not disc bytes) and a `vfs::Rewrite` of
-`mainmenu.map` that applies it at boot, as the `campaign-cards` kit adds
-its bitmaps. The editor's `ui.duplicate` and `ui.set_string` make these
-edits on a map; its save writes a whole map, which is disc-derived and
-stays out of the repository.
+The editor's `ui.duplicate` and `ui.set_string` make the same edits on a
+map; its save writes a whole map, which is disc-derived and stays out of
+the repository.
 
 ### Changing mode
 

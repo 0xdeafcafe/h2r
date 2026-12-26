@@ -13,7 +13,7 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-fn launch_with(variant_file: Option<PathBuf>) -> Launch {
+pub(in crate::play) fn launch_with(variant_file: Option<PathBuf>) -> Launch {
     Launch {
         h2: "/h2".into(),
         disc: "/d.iso".into(),
@@ -113,10 +113,9 @@ fn game_start_params_parse_and_refuse_what_they_do_not_know() {
     );
     assert_eq!(Mode::from_params(None, None, Some("default")), Ok(Some(Mode::Default)));
     assert_eq!(Mode::from_params(None, None, Some("firefight")), Ok(Some(Mode::Firefight)));
-    // The hooks parse and are refused when they start.
-    for (name, hook) in [("forge", Mode::Forge), ("bots", Mode::Bots)] {
-        assert_eq!(Mode::from_params(None, None, Some(name)), Ok(Some(hook.clone())));
-        assert!(hook.variant_text().unwrap_err().contains("not built"));
+    // Forge and bots are options of a start (`play::start`), not modes.
+    for name in ["forge", "bots"] {
+        assert!(Mode::from_params(None, None, Some(name)).unwrap_err().contains(name));
     }
     let unknown = Mode::from_params(None, Some("no-such-script"), None).unwrap_err();
     assert!(unknown.contains("no-such-script") && unknown.contains("siege"), "{unknown}");
@@ -135,7 +134,6 @@ fn the_picker_lists_types_scripts_and_firefight_and_each_id_reads_back() {
     assert!(has(&Mode::Script("siege".into())));
     assert!(has(&Mode::GameType("slayer".into())));
     assert!(has(&Mode::Firefight));
-    assert!(!has(&Mode::Forge) && !has(&Mode::Bots));
     let mut ids: Vec<String> = entries.iter().map(|e| e.mode.id()).collect();
     ids.sort();
     ids.dedup();
@@ -145,8 +143,6 @@ fn the_picker_lists_types_scripts_and_firefight_and_each_id_reads_back() {
     every.extend([
         Mode::Variant("/x/with:colon/a.h2variant".into()),
         Mode::Script("/x/a.rules".into()),
-        Mode::Forge,
-        Mode::Bots,
     ]);
     for mode in every {
         assert_eq!(Mode::parse_id(&mode.id()), Some(mode.clone()), "{}", mode.id());
