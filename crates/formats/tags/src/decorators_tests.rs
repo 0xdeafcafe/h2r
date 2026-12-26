@@ -1,0 +1,374 @@
+use super::*;
+use map::build::FixupKind;
+use map::{RawPointer, ResourceFile};
+
+const BASE: u32 = 0x8010_0000;
+const OWNER: TagId = TagId(0xe174_0003);
+
+/// Raw blocks by where they start.
+#[derive(Default)]
+struct Files(Vec<Vec<u8>>);
+
+impl Files {
+    fn place(id: usize) -> u32 {
+        (id as u32 + 1) * 0x10_0000
+    }
+}
+
+impl RawSource for Files {
+    fn read_raw(&mut self, pointer: RawPointer, size: u32) -> Result<Vec<u8>> {
+        assert_eq!(pointer.file, ResourceFile::Local);
+        let bytes = &self.0[pointer.offset as usize / 0x10_0000 - 1];
+        assert_eq!(bytes.len(), size as usize);
+        Ok(bytes.clone())
+    }
+}
+
+/// A tree's bytes with its blocks after it, as the map build lays them.
+fn lay(block: &Block, out: &mut Vec<u8>) -> u32 {
+    let at = out.len();
+    out.extend_from_slice(&block.bytes);
+    for f in &block.fixups {
+        let field = at + f.offset as usize;
+        match &f.kind {
+            FixupKind::Block { count, child } => {
+                put_u32(out, field, *count);
+                let child = lay(child, out);
+                put_u32(out, field + 4, child);
+            }
+            FixupKind::Raw(RawRef::Local(id)) => put_u32(out, field, Files::place(id.0)),
+            other => panic!("{other:?}"),
+        }
+    }
+    BASE + at as u32
+}
+
+/// A BSP's bytes whose cache block is `grid`, its new raw blocks in
+/// `files`.
+fn bsp(grid: &PlantGrid, files: &mut Files) -> Vec<u8> {
+    let block = grid
+        .block(OWNER, &mut |bytes| {
+            files.0.push(bytes);
+            RawId(files.0.len() - 1)
+        })
+        .unwrap();
+    let mut out = vec![0; CACHE_BLOCK + 8];
+    let at = lay(&block, &mut out);
+    put_u32(&mut out, CACHE_BLOCK, 1);
+    put_u32(&mut out, CACHE_BLOCK + 4, at);
+    out
+}
+
+fn read(bytes: &[u8]) -> PlantGrid {
+    PlantGrid::read(&TagView::new(bytes, BASE))
+        .unwrap()
+        .expect("a cache block")
+}
+
+fn variant(weight: i8, sprites: usize) -> VariantLook {
+    VariantLook {
+        flags: 0,
+        weight,
+        size: [1.0, 2.0],
+        tints: [0x00ff_ffff, 0x00ff_ffff],
+        takes: [0.0, 0.0],
+        sprites: (0..sprites)
+            .map(|i| PlantSprite {
+                rect: [0.25 * i as f32, 0.25 * i as f32 + 0.25, 0.0, 0.5],
+                registration: [0.125, 0.5],
+                pixels: [256.0, 128.0],
+            })
+            .collect(),
+    }
+}
+
+/// A model, a decal and a grass, and a class nothing lays.
+fn look() -> SetLook {
+    let class = |kind, variants| ClassLook { kind, variants };
+    SetLook {
+        classes: vec![
+            class(PlantKind::Model, vec![variant(1, 0)]),
+            class(PlantKind::Decal, vec![variant(1, 1)]),
+            class(PlantKind::Standing, vec![variant(0, 2), variant(3, 2)]),
+            class(PlantKind::Other(2), vec![variant(1, 1)]),
+        ],
+    }
+}
+
+fn plant(x: f32, y: f32, z: f32, class: u8) -> Plant {
+    Plant {
+        position: [x, y, z],
+        up: [0.0, 0.0, 1.0],
+        turn: 0.0,
+        size: 0.0,
+        tint: 0.0,
+        class: Some(class),
+        variant: None,
+        cluster: 2,
+    }
+}
+
+fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() < 0.01)
+}
+
+#[test]
+fn plants_laid_on_a_bare_level_read_back_where_they_stand() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([100.0, -40.0, 3.0]);
+    let at = [
+        [100.5, -40.5, 3.0],
+        [101.0, -41.0, 3.1],
+        [120.0, -40.0, 9.0],
+    ];
+    let plants: Vec<_> = at.iter().map(|p| plant(p[0], p[1], p[2], 2)).collect();
+    grid.add(4, &look(), &plants, &mut files).unwrap();
+    let mut back = read(&bsp(&grid, &mut files));
+    assert_eq!(back.count(), 3);
+    let stood = back.positions(&mut files).unwrap();
+    for p in at {
+        assert!(
+            stood.iter().any(|(set, q)| *set == 4 && near(p, *q)),
+            "{p:?} of {stood:?}"
+        );
+    }
+    // Two of them share a cell, so a group.
+    assert_eq!(
+        back.leaves.values().map(|l| l.groups.len()).sum::<usize>(),
+        2
+    );
+    for leaf in back.leaves.values() {
+        for g in &leaf.groups {
+            assert_eq!((g.class, g.variant, g.cluster), (2, 1, 2));
+            assert_eq!(g.ranges[3], g.ranges[1] * 4);
+            assert_eq!(g.ranges[5], g.ranges[1] * 6);
+        }
+    }
+}
+
+#[test]
+fn a_cell_nobody_adds_to_keeps_its_record_and_its_raw_block() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let shipped = [plant(1.0, 1.0, 1.0, 1), plant(9.0, 1.0, 1.0, 2)];
+    grid.add(0, &look(), &shipped, &mut files).unwrap();
+    let first = bsp(&grid, &mut files);
+    let raws = files.0.len();
+    assert_eq!(raws, 2);
+
+    let mut grid = read(&first);
+    grid.add(1, &look(), &[plant(2.0, 2.0, 1.0, 2)], &mut files)
+        .unwrap();
+    let second = bsp(&grid, &mut files);
+    assert_eq!(files.0.len(), raws + 1, "one cell was added to");
+    let (was, now) = (read(&first), read(&second));
+    assert_eq!(now.count(), 3);
+    let far = cell_of(now.origin, now.cells, [9.0, 1.0, 1.0]).unwrap();
+    assert_eq!(was.leaves[&far], now.leaves[&far]);
+    let info = |g: &PlantGrid| {
+        let r = g.leaves[&far].record.unwrap();
+        g.records[r].info.as_ref().unwrap().1.block
+    };
+    assert_eq!(info(&was), info(&now));
+
+    // What the changed cell had stays in front of what is added.
+    let near = cell_of(now.origin, now.cells, [1.0; 3]).unwrap();
+    assert_eq!(now.leaves[&near].groups[0], was.leaves[&near].groups[0]);
+    let (mut was, mut now) = (was, now);
+    let r = now.leaves[&near].record.unwrap();
+    let old = was.instances(r, &mut files).unwrap();
+    assert!(now.instances(r, &mut files).unwrap().starts_with(&old));
+}
+
+#[test]
+fn a_grid_grows_about_its_middle_and_no_plant_moves() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let first = plant(-31.0, 5.0, 5.0, 0);
+    grid.add(0, &look(), &[first], &mut files).unwrap();
+    assert_eq!(grid.cells, 8);
+    grid.add(0, &look(), &[plant(200.0, 0.0, 0.0, 0)], &mut files)
+        .unwrap();
+    assert_eq!(grid.cells, 64);
+    let mut back = read(&bsp(&grid, &mut files));
+    let stood = back.positions(&mut files).unwrap();
+    assert!(
+        stood.iter().any(|(_, p)| near(*p, first.position)),
+        "{stood:?}"
+    );
+    // Past the widest grid nothing is laid, and what was there stays.
+    let e = back.add(0, &look(), &[plant(2000.0, 0.0, 0.0, 0)], &mut files);
+    assert!(e.is_err());
+    assert_eq!((back.cells, back.count()), (64, 2));
+}
+
+#[test]
+fn a_quad_is_its_sprite_about_the_registration_point() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let set = SetLook {
+        classes: vec![
+            ClassLook {
+                kind: PlantKind::Decal,
+                variants: vec![variant(1, 1)],
+            },
+            ClassLook {
+                kind: PlantKind::Standing,
+                variants: vec![variant(1, 1)],
+            },
+        ],
+    };
+    // At size 1 the sprite is a quarter of 256 pixels wide and half of 128
+    // high: 0.25 units each way, its point half way along the foot.
+    grid.add(
+        0,
+        &set,
+        &[plant(4.0, 4.0, 4.0, 0), plant(4.0, 4.0, 4.0, 1)],
+        &mut files,
+    )
+    .unwrap();
+    let mut back = read(&bsp(&grid, &mut files));
+    let r = back.leaves.values().next().unwrap().record.unwrap();
+    let s = back.section(r, &mut files).unwrap().clone();
+    let floats = |b: &[u8], n: usize| (0..n).map(|i| f32_at(b, i * 4)).collect::<Vec<_>>();
+    let standing = s.resource(ResourceKind::Block, 72, 0).unwrap();
+    let offsets: Vec<_> = standing
+        .chunks_exact(48)
+        .map(|v| floats(&v[12..], 5))
+        .collect();
+    let want = [[-0.125, 0.0], [-0.125, 0.25], [0.125, 0.25], [0.125, 0.0]];
+    for (o, w) in offsets.iter().zip(want) {
+        assert_eq!(o[0], 0.0);
+        assert!(
+            (o[1] - w[0]).abs() < 1e-5 && (o[2] - w[1]).abs() < 1e-5,
+            "{o:?} {w:?}"
+        );
+        assert_eq!(o[4], 0.0);
+    }
+    let flat = s.resource(ResourceKind::Block, 8, 0).unwrap();
+    let at: Vec<_> = flat.chunks_exact(32).map(|v| floats(v, 5)).collect();
+    assert!(
+        (at[0][0] - at[3][0] - 0.25).abs() < 1e-4,
+        "right of left: {at:?}"
+    );
+    assert!(
+        (at[0][1] - at[1][1] - 0.25).abs() < 1e-4,
+        "top over bottom: {at:?}"
+    );
+    assert!(
+        at.iter().all(|v| (v[2] - at[0][2]).abs() < 1e-5),
+        "in the ground: {at:?}"
+    );
+    assert_eq!((at[0][3], at[0][4]), (0.25, 0.0));
+    let indices = s.resource(ResourceKind::Block, 16, 0).unwrap();
+    let indices: Vec<_> = indices.chunks_exact(2).map(|b| u16_at(b, 0)).collect();
+    assert_eq!(indices, [0, 2, 1, 2, 0, 3]);
+    assert_eq!(s.section[0x18..0x1a], [0x35, 0x14]);
+    assert_eq!(s.section[0x58..0x5a], [0x37, 0x1c]);
+}
+
+#[test]
+fn a_plant_takes_the_light_of_the_shipped_plant_nearest_it() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    grid.add(0, &look(), &[plant(1.0, 1.0, 1.0, 0)], &mut files)
+        .unwrap();
+    let r = grid.leaves.values().next().unwrap().record.unwrap();
+    let s = grid.section(r, &mut files).unwrap();
+    let b = s.resource_mut(ResourceKind::Block, 0, 0).unwrap();
+    assert_eq!(u32_at(b, 8), UNLIT.ground, "nothing stood near");
+    put_u32(b, 8, 0x0011_2233);
+    put_u32(b, 0xc, 0x0044_5566);
+    // In the next cell.
+    grid.add(0, &look(), &[plant(9.0, 1.0, 1.0, 0)], &mut files)
+        .unwrap();
+    let at = cell_of(grid.origin, grid.cells, [9.0, 1.0, 1.0]).unwrap();
+    let r = grid.leaves[&at].record.unwrap();
+    let b = grid.instances(r, &mut files).unwrap();
+    assert_eq!((u32_at(&b, 8), u32_at(&b, 0xc)), (0x0011_2233, 0x0044_5566));
+}
+
+#[test]
+fn a_corner_is_its_tint_by_as_much_of_the_ground_and_light_as_it_takes() {
+    let lit = Lit {
+        ground: 0x0080_0000,
+        light: 0x00ff_ffff,
+        fade: 1.0,
+    };
+    let mut v = variant(1, 1);
+    // Taking nothing, a plant is half its tint.
+    assert_eq!(colour(&v, 0.0, lit), 0x0080_8080);
+    v.takes = [1.0, 1.0];
+    assert_eq!(colour(&v, 0.0, lit), 0x0080_0000);
+    v.tints = [0, 0x00ff_ffff];
+    assert_eq!(colour(&v, 0.0, lit), 0);
+}
+
+#[test]
+fn a_variant_is_chosen_by_its_weight_and_the_same_place_chooses_the_same() {
+    let look = look();
+    for i in 0..50 {
+        let p = plant(i as f32, 0.0, 0.0, 2);
+        assert_eq!(
+            choose(&look, &p).unwrap(),
+            (2, 1),
+            "the other weighs nothing"
+        );
+        let any = Plant { class: None, ..p };
+        let one = choose(&look, &any).unwrap();
+        assert!(one.0 < 3, "class 3 is of a kind nothing lays");
+        assert_eq!(one, choose(&look, &any).unwrap());
+    }
+}
+
+#[test]
+fn what_no_level_has_is_refused() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    let mut refuse = |set, p| assert!(grid.add(set, &look(), &[p], &mut files).is_err());
+    refuse(0, plant(0.0, 0.0, 0.0, 3));
+    refuse(0, plant(0.0, 0.0, 0.0, 9));
+    refuse(-1, plant(0.0, 0.0, 0.0, 0));
+    refuse(
+        0,
+        Plant {
+            cluster: -1,
+            ..plant(0.0, 0.0, 0.0, 0)
+        },
+    );
+    refuse(0, plant(f32::NAN, 0.0, 0.0, 0));
+    assert_eq!((grid.count(), grid.records.len()), (0, 0));
+}
+
+#[test]
+fn a_level_with_no_block_or_a_zeroed_one_has_no_plants() {
+    let mut bytes = vec![0; CACHE_BLOCK + 8 + HEADER];
+    let read = |b: &[u8]| PlantGrid::read(&TagView::new(b, BASE)).unwrap().is_none();
+    assert!(read(&bytes));
+    put_u32(&mut bytes, CACHE_BLOCK, 1);
+    put_u32(&mut bytes, CACHE_BLOCK + 4, BASE + CACHE_BLOCK as u32 + 8);
+    assert!(read(&bytes));
+}
+
+#[test]
+fn a_block_with_a_cell_named_twice_is_refused() {
+    let mut files = Files::default();
+    let mut grid = PlantGrid::empty([0.0; 3]);
+    grid.add(
+        0,
+        &look(),
+        &[plant(1.0, 1.0, 1.0, 0), plant(-1.0, 1.0, 1.0, 0)],
+        &mut files,
+    )
+    .unwrap();
+    let mut bytes = bsp(&grid, &mut files);
+    let head = (u32_at(&bytes, CACHE_BLOCK + 4) - BASE) as usize;
+    let nodes = (u32_at(&bytes, head + 0x24) - BASE) as usize;
+    let children: Vec<_> = (0..8)
+        .filter(|i| u16_at(&bytes, nodes + i * 2) != NO_CHILD)
+        .collect();
+    assert_eq!(children.len(), 2);
+    let first = u16_at(&bytes, nodes + children[0] * 2);
+    put_u16(&mut bytes, nodes + children[1] * 2, first);
+    assert!(PlantGrid::read(&TagView::new(&bytes, BASE)).is_err());
+}

@@ -46,6 +46,7 @@ pub mod level_collision;
 pub mod level_rebuild;
 pub mod live;
 mod session;
+mod skin;
 mod target;
 mod visibility;
 pub mod whole;
@@ -60,6 +61,10 @@ pub use session::{
     RAW_ALIGN, RawAppend, RawWrite, RegionWrite, TargetRead, WriteClass, lod_ratio,
 };
 pub use target::{Target, TargetInfo, TargetKind, list, list_model};
+/// A model section's bones and weights
+/// (docs/tools/anim-edit/animation-documents.md, "The rig").
+pub use session::rig::{Bone, BoneUse, RigEdit, RigRead};
+pub use skin::MAX_BONES;
 /// Level geometry with its collision in step (docs/apps/studio/bsp-editing.md).
 pub use session::bsp_step::{CollisionState, INSTANCE_REFUSAL, changes_surface, lightmap_stale};
 /// BSP surgery: snip a piece of the level to an instance or within the

@@ -304,13 +304,13 @@ pub const TIME_DESCRIPTION_ID: u32 = IDS.id(TIME_IDS);
 /// The hours offered: the map's own light (0), then 1:00 to midnight.
 pub const HOURS: usize = *ext::TIME_OF_DAY.end() as usize + 1;
 pub const TIME_DESCRIPTION: &str = "The hour the match is lit for. Seen with Dynamic lighting: Retail keeps the \
-     map's baked light. Not on System Link.";
+     map's baked light.";
 
 /// The moving sun row's ids: its description, then a label per step.
 const SUN_IDS: u32 = TIME_IDS + 1 + HOURS as u32;
 pub const SUN_DESCRIPTION_ID: u32 = IDS.id(SUN_IDS);
 pub const SUN_DESCRIPTION: &str = "Default stands still at a chosen hour, else as the map. Or a day's length. \
-     Dynamic lighting only. Not on System Link.";
+     Dynamic lighting only.";
 
 /// The moving sun's steps: the block's `day_night` and the minutes of its
 /// `day_length`. Studio and a script set any length in [`ext::DAY_LENGTH`];

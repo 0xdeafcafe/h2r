@@ -1,0 +1,24 @@
+[package]
+name = "water-edit"
+description = "Studio's water: a look for the map's water level, rectangles, outlines, lakes that fill the ground and rivers that run down it, each one invertible edit; the surfaces they make with depth, shore, flow and foam, and what is drowned or can be forded"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/water-and-sky.md"]
+status = "in progress"
+
+[dependencies]
+# The ground water lies on: its heights, its holes, its water level and who
+# climbs it.
+ground-edit = { path = "../ground-edit" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

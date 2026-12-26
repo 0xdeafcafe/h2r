@@ -31,7 +31,7 @@ const MARK: &str = "placement_edit";
 pub(in crate::play) fn live(kind: BlockKind) -> Option<bool> {
     use BlockKind::*;
     match kind {
-        Scenery | Vehicles | Equipment | Weapons | Machines | Crates | Controls => Some(true),
+        Scenery | Vehicles | Equipment | Weapons | Machines | Crates | Controls | Creatures => Some(true),
         StartingLocations | NetgameFlags | NetgameEquipment | StartingEquipment => Some(false),
         SoundScenery => None,
         DeviceGroups | LightFixtures | Decals => None,

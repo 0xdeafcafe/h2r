@@ -7,7 +7,8 @@
 //!
 //! - **Scatter** adds every point as one undo step: one command of adds,
 //!   each entry's palette item, turn and scale set in the same command. A
-//!   brush (`viewport::brush`) lays several items the same way.
+//!   brush (`viewport::brush`) lays several items the same way, and
+//!   [`super::brush_tool`] is the one painted on the level.
 //! - **Launcher** turns the selected launcher so its push points along the
 //!   solved launch (one scenario undo step) and writes the speed into the
 //!   phantom type its physics model's materials name
@@ -15,13 +16,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use ::tags::repo::TagKey;
+use ::workspace::edits::key_text;
 use map::TagId;
 use scenario_edit::edit::{Command, Op, SetField};
 use scenario_edit::geometry::{self, Marker, Vec3};
 use scenario_edit::{BlockKind, Role, Value};
 
 use super::App;
-use super::place_bring::Thing;
+use super::brush_tool::BrushTool;
 use super::tag_api;
 use super::tag_doc::{TagAction, TagWrite};
 use crate::viewport::brush::{self, Brush, Keep, Pool, Water};
@@ -59,16 +62,20 @@ pub enum AreaKind {
     Volume,
     /// A netgame flag's area.
     Flag,
+    /// Paint along a drag.
+    Brush,
 }
 
 impl AreaKind {
-    pub const ALL: [AreaKind; 4] = [AreaKind::Box, AreaKind::Circle, AreaKind::Volume, AreaKind::Flag];
+    pub const ALL: [AreaKind; 5] =
+        [AreaKind::Box, AreaKind::Circle, AreaKind::Volume, AreaKind::Flag, AreaKind::Brush];
     pub fn label(self) -> &'static str {
         match self {
             Self::Box => "Box",
             Self::Circle => "Circle",
             Self::Volume => "Volume",
             Self::Flag => "Flag area",
+            Self::Brush => "Brush",
         }
     }
 }
@@ -92,6 +99,7 @@ pub struct ScatterTool {
     pub spec: Spec,
     /// Where a drag on the level started.
     pub drawing: Option<Vec3>,
+    pub brush: BrushTool,
     /// The inputs the preview was made from, and the points.
     preview: Option<(PreviewKey, Scatter)>,
 }
@@ -109,16 +117,24 @@ impl Default for ScatterTool {
             density: 2.0,
             spec: Spec::default(),
             drawing: None,
+            brush: BrushTool::default(),
             preview: None,
         }
     }
 }
 
 impl ScatterTool {
-    /// The settings with the amount the section shows.
+    /// The settings with the amount the section shows. A brush lays by
+    /// density: how far it will be drawn is not known when it starts.
     pub fn spec(&self) -> Spec {
-        let amount = if self.by_density { Amount::Density(self.density) } else { Amount::Count(self.count) };
+        let by_density = self.by_density || self.kind == AreaKind::Brush;
+        let amount = if by_density { Amount::Density(self.density) } else { Amount::Count(self.count) };
         Spec { amount, ..self.spec }
+    }
+
+    /// Whether a drag on the level paints.
+    pub fn brushing(&self) -> bool {
+        self.armed && self.kind == AreaKind::Brush
     }
 
     /// The preview as last made, without making it ([`DeskMut::scatter_preview`]
@@ -164,6 +180,9 @@ pub enum Handle {
 pub struct PlaceTools {
     pub scatter: ScatterTool,
     pub launcher: LauncherTool,
+    /// The tags (`<group>:<path>`) of what was laid, until
+    /// [`App::brush_laid`] keeps them as the last placed.
+    pub(super) laid: Vec<String>,
 }
 
 impl PlaceTools {
@@ -248,7 +267,7 @@ pub struct LauncherWritten {
 
 impl Desk<'_> {
     /// The other placements' positions, which a scatter keeps clear of.
-    fn placement_points(&self) -> Vec<Vec3> {
+    pub(crate) fn placement_points(&self) -> Vec<Vec3> {
         self.session.markers().iter().map(|m| m.position).collect()
     }
 
@@ -277,54 +296,9 @@ impl Desk<'_> {
         let ypr = launch::aim(launch.dir, axis, yaw);
         Ok(LauncherPlan { launch, path, clearance, axis, ypr })
     }
-}
-
-impl DeskMut<'_> {
-    /// The Scatter section's preview, made again when its inputs change.
-    pub(crate) fn scatter_preview(&mut self) -> Option<&Scatter> {
-        let tool = &self.place_tools.scatter;
-        let region = tool.region.clone()?;
-        let key = PreviewKey {
-            spec: tool.spec(),
-            region,
-            world: self.session.world_rev(),
-            placements: self.session.placement_rev(),
-        };
-        if self.place_tools.scatter.preview.as_ref().is_none_or(|(k, _)| *k != key) {
-            let points = self.read().scatter_points(&key.spec, &key.region);
-            self.place_tools.scatter.preview = Some((key, points));
-        }
-        self.place_tools.scatter.preview.as_ref().map(|(_, s)| s)
-    }
-}
-
-impl App {
-    /// Trigger volume `index`'s box as a scatter area.
-    pub fn scatter_volume(&self, index: usize) -> Result<Region, String> {
-        let volumes = self.session.volumes().ok_or("the map's trigger volumes did not read")?;
-        let v = volumes
-            .triggers
-            .get(index)
-            .ok_or_else(|| format!("no trigger volume {index} (the map has {})", volumes.triggers.len()))?;
-        if !v.in_world() {
-            return Err(format!("trigger volume {index} hangs from an object: its box is not in the world"));
-        }
-        v.frame.axes().ok_or_else(|| format!("trigger volume {index}'s box is degenerate"))?;
-        Ok(Region::Volume(v.frame))
-    }
-
-    /// Netgame flag `index`'s area (its own, or its type's default) as a
-    /// scatter area.
-    pub fn scatter_flag(&self, index: usize) -> Result<Region, String> {
-        let (centre, area, _) = self
-            .session
-            .editable_area(index)
-            .ok_or_else(|| format!("netgame flag {index} has no area (none stored, and its type has no default)"))?;
-        Ok(Region::Flag { centre, yaw: self.session.flag_yaw(index), area })
-    }
 
     /// Why `item` cannot be scattered, if it cannot.
-    pub fn scatter_item_refusal(&self, item: &Item) -> Option<String> {
+    pub(crate) fn scatter_item_refusal(&self, item: &Item) -> Option<String> {
         let s = self.session.scenario()?;
         let block = s.block(item.block);
         if let Some(i) = item.like
@@ -348,18 +322,66 @@ impl App {
         }
     }
 
-    /// Add one entry of `item` at each point as one undo step, each
-    /// turned and (for a block with a scale) scaled as its point says,
-    /// and select them. Returns the new entries' indices.
-    pub fn scatter_commit(&mut self, item: &Item, points: &[Point]) -> Result<Vec<usize>, String> {
-        let placed = self.brush_commit(&[*item], points, &vec![0; points.len()])?;
-        Ok(placed.into_iter().map(|(_, index)| index).collect())
+    /// The points `brush` makes over `region` on the open level.
+    pub(crate) fn brush_points(&self, spec: &Spec, brush: &Brush, region: &Region) -> Scatter {
+        brush::lay(spec, brush, region, self.session.world().0, &self.placement_points())
     }
 
-    /// [`Self::scatter_commit`] for several items at once, one undo step for
-    /// the lot: `which` says for each point which of `items` stands there
+    /// The tag `item` places (`<group>:<path>`), where a palette says it.
+    pub(crate) fn item_tag(&self, item: &Item) -> Option<String> {
+        let listed = || self.session.scenario()?.block(item.block).palette.get(item.palette?).map(|r| r.id);
+        let tag = self.tags.tag(item.tag.or_else(listed)?)?;
+        Some(key_text(&TagKey::new(tag.group, &tag.name)))
+    }
+
+    /// How far across the floor `item` reaches from where it is placed, at
+    /// its own size: half the wider side of its model's box, 0 with none.
+    pub(crate) fn brush_radius(&self, item: &Item) -> f32 {
+        let object = item.tag.or_else(|| {
+            let block = self.session.scenario()?.block(item.block);
+            match item.like {
+                Some(like) => self.session.markers().iter().find(|m| (m.block, m.index) == (item.block, like))?.object,
+                None => Some(block.palette.get(item.palette?)?.id),
+            }
+        });
+        let marker = |object| Marker {
+            block: item.block,
+            index: usize::MAX,
+            position: [0.0; 3],
+            axes: geometry::rotation([0.0; 3]),
+            scale: 1.0,
+            object: Some(object),
+        };
+        object
+            .and_then(|object| self.session.placement_bounds(&marker(object)))
+            .filter(|b| !b.is_empty())
+            .map_or(0.0, |b| (b.max[0] - b.min[0]).max(b.max[1] - b.min[1]) / 2.0)
+    }
+}
+
+impl DeskMut<'_> {
+    /// The Scatter section's preview, made again when its inputs change.
+    pub(crate) fn scatter_preview(&mut self) -> Option<&Scatter> {
+        let tool = &self.place_tools.scatter;
+        let region = tool.region.clone()?;
+        let key = PreviewKey {
+            spec: tool.spec(),
+            region,
+            world: self.session.world_rev(),
+            placements: self.session.placement_rev(),
+        };
+        if self.place_tools.scatter.preview.as_ref().is_none_or(|(k, _)| *k != key) {
+            let points = self.read().scatter_points(&key.spec, &key.region);
+            self.place_tools.scatter.preview = Some((key, points));
+        }
+        self.place_tools.scatter.preview.as_ref().map(|(_, s)| s)
+    }
+
+    /// Add one entry at each point as one undo step, each turned and (for a
+    /// block with a scale) scaled as its point says, and select them. `which`
+    /// says for each point which of `items` stands there
     /// ([`Scatter::pieces`]). Returns each point's new entry.
-    pub fn brush_commit(
+    pub(crate) fn brush_commit(
         &mut self,
         items: &[Item],
         points: &[Point],
@@ -383,7 +405,7 @@ impl App {
             *more.entry(item.block).or_default() += 1;
         }
         for item in used.values() {
-            if let Some(why) = self.scatter_item_refusal(item) {
+            if let Some(why) = self.read().scatter_item_refusal(item) {
                 return Err(why);
             }
         }
@@ -477,16 +499,16 @@ impl App {
         });
         // A copy of an entry goes by no tag: it is not one of the palettes'.
         let tags: Vec<String> =
-            used.values().filter_map(|item| self.thing_tag(&Thing::Here(*item)).ok()).collect();
-        self.palette_placed(&tags);
+            used.values().filter(|item| item.like.is_none()).filter_map(|item| self.read().item_tag(item)).collect();
+        self.place_tools.laid.extend(tags);
         Ok(placed)
     }
 
     /// What a brush keeps clear of on the open level: `clear` round every
     /// spawn, flag and netgame weapon, and beside every path of the Path
     /// tool.
-    pub fn brush_keeps(&mut self, clear: f32) -> Vec<Keep> {
-        self.desk_mut().paths_follow();
+    pub(crate) fn brush_keeps(&mut self, clear: f32) -> Vec<Keep> {
+        self.paths_follow();
         let kept = |kind: BlockKind| {
             matches!(kind, BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::NetgameEquipment)
         };
@@ -498,48 +520,82 @@ impl App {
 
     /// The water a brush keeps out of: the open level's own and what the
     /// Water tool placed on it.
-    pub fn brush_water(&mut self) -> Result<Water, String> {
+    pub(crate) fn brush_water(&mut self) -> Result<Water, String> {
         let mut water = Water::default();
         let own = self.session.water().map_err(|e| format!("the level's own water does not read: {e}"))?;
         if let Some(own) = own {
             water.pools.extend(own.open.iter().map(|o| Pool { rect: o.rect, height: o.height }));
             water.surfaces.clone_from(&own.surfaces);
         }
-        // Where no water can be placed, none is.
-        if self.water_off().is_none() {
-            self.desk_mut().water_follow()?;
-            water.pools.extend(self.water.doc().surfaces.iter().map(|s| Pool { rect: s.rect, height: s.height }));
-        }
+        water.pools.extend(self.placed_pools()?);
         Ok(water)
     }
 
-    /// The points `brush` makes over `region` on the open level.
-    pub fn brush_points(&self, spec: &Spec, brush: &Brush, region: &Region) -> Scatter {
-        brush::lay(spec, brush, region, self.session.world().0, &self.desk().placement_points())
+    /// What the Water tool placed on the open level.
+    pub(crate) fn placed_pools(&mut self) -> Result<Vec<Pool>, String> {
+        // Where no water can be placed, none is.
+        if self.water_target().is_err() {
+            return Ok(Vec::new());
+        }
+        self.water_follow()?;
+        Ok(self.water.doc().surfaces.iter().map(|s| Pool { rect: s.rect, height: s.height }).collect())
+    }
+}
+
+impl App {
+    /// Trigger volume `index`'s box as a scatter area.
+    pub fn scatter_volume(&self, index: usize) -> Result<Region, String> {
+        let volumes = self.session.volumes().ok_or("the map's trigger volumes did not read")?;
+        let v = volumes
+            .triggers
+            .get(index)
+            .ok_or_else(|| format!("no trigger volume {index} (the map has {})", volumes.triggers.len()))?;
+        if !v.in_world() {
+            return Err(format!("trigger volume {index} hangs from an object: its box is not in the world"));
+        }
+        v.frame.axes().ok_or_else(|| format!("trigger volume {index}'s box is degenerate"))?;
+        Ok(Region::Volume(v.frame))
     }
 
-    /// How far across the floor `item` reaches from where it is placed, at
-    /// its own size: half the wider side of its model's box, 0 with none.
-    pub fn brush_radius(&self, item: &Item) -> f32 {
-        let object = item.tag.or_else(|| {
-            let block = self.session.scenario()?.block(item.block);
-            match item.like {
-                Some(like) => self.session.markers().iter().find(|m| (m.block, m.index) == (item.block, like))?.object,
-                None => Some(block.palette.get(item.palette?)?.id),
-            }
-        });
-        let marker = |object| Marker {
-            block: item.block,
-            index: usize::MAX,
-            position: [0.0; 3],
-            axes: geometry::rotation([0.0; 3]),
-            scale: 1.0,
-            object: Some(object),
-        };
-        object
-            .and_then(|object| self.session.placement_bounds(&marker(object)))
-            .filter(|b| !b.is_empty())
-            .map_or(0.0, |b| (b.max[0] - b.min[0]).max(b.max[1] - b.min[1]) / 2.0)
+    /// Netgame flag `index`'s area (its own, or its type's default) as a
+    /// scatter area.
+    pub fn scatter_flag(&self, index: usize) -> Result<Region, String> {
+        let (centre, area, _) = self
+            .session
+            .editable_area(index)
+            .ok_or_else(|| format!("netgame flag {index} has no area (none stored, and its type has no default)"))?;
+        Ok(Region::Flag { centre, yaw: self.session.flag_yaw(index), area })
+    }
+
+    /// Add one entry of `item` at each point as one undo step, each
+    /// turned and (for a block with a scale) scaled as its point says,
+    /// and select them. Returns the new entries' indices.
+    pub fn scatter_commit(&mut self, item: &Item, points: &[Point]) -> Result<Vec<usize>, String> {
+        let placed = self.brush_commit(&[*item], points, &vec![0; points.len()])?;
+        Ok(placed.into_iter().map(|(_, index)| index).collect())
+    }
+
+    /// [`Desk::scatter_item_refusal`].
+    pub fn scatter_item_refusal(&self, item: &Item) -> Option<String> {
+        self.desk().scatter_item_refusal(item)
+    }
+
+    /// [`DeskMut::brush_commit`], and what it laid joins the last placed.
+    pub fn brush_commit(
+        &mut self,
+        items: &[Item],
+        points: &[Point],
+        which: &[usize],
+    ) -> Result<Vec<(BlockKind, usize)>, String> {
+        let placed = self.desk_mut().brush_commit(items, points, which);
+        self.brush_laid();
+        placed
+    }
+
+    /// Keep what the tools laid as the last placed things of the palettes.
+    pub(crate) fn brush_laid(&mut self) {
+        let laid = std::mem::take(&mut self.place_tools.laid);
+        self.palette_placed(&laid);
     }
 
     /// The launcher at `block` `index`: where it is, its physics model and

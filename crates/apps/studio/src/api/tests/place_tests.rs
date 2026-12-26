@@ -5,7 +5,7 @@
 use scenario_edit::geometry::{self, Tri};
 
 use super::*;
-use crate::viewport::launch;
+use crate::viewport::{Press, launch, place_tools};
 
 fn flat(z: f32) -> Vec<Tri> {
     let c = |x: f32, y: f32| [x, y, z];
@@ -453,4 +453,89 @@ fn a_launcher_is_turned_along_the_launch_and_its_phantom_takes_the_speed() {
     let r = call(&mut api, &mut app, m::PLACE_LAUNCHER, json!({"block": "weapons", "index": 0, "target": target}));
     assert_eq!(r["written"], json!({"rotation": true, "speed": false}));
     assert!(r["why"].as_str().unwrap().contains("physics model"), "{r}");
+}
+
+/// The pointer at `at` on the level with the button as `press` says.
+fn point(app: &mut App, at: Option<[f32; 3]>, press: Press, down: bool) -> bool {
+    let took = place_tools::brush_input(&mut app.desk_mut(), at, press, true, down);
+    app.brush_laid();
+    took
+}
+
+const PRESSED: Press = Press { pressed: true, released: false, extend: false, cancel: false, double: false };
+const HELD: Press = Press { pressed: false, ..PRESSED };
+const LET_GO: Press = Press { released: true, ..HELD };
+const LINE: [[f32; 3]; 5] = [[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [6.0, 1.0, 0.0], [9.0, 0.0, 0.0], [12.0, 0.0, 0.0]];
+
+#[test]
+fn a_drag_paints_a_stroke_as_one_undo_step() {
+    let t = Temp::new("place-brush-drag");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let before = weapons(&app);
+    let items = json!([{"block": "weapons", "palette": 0, "radius": 0.2}]);
+    let r = call(&mut api, &mut app, m::PLACE_BRUSH, json!({"items": items, "radius": 3, "density": 40}));
+    assert_eq!((&r["on"], &r["problem"], &r["lays"][0]["block"]), (&json!(true), &Value::Null, &json!("weapons")));
+    let seed = app.place_tools.scatter.spec.seed;
+
+    // Resting, it shows what the first touch lays and takes no click.
+    assert!(!point(&mut app, Some(LINE[0]), HELD, false));
+    app.desk_mut().brush_rest();
+    let rest = app.place_tools.scatter.brush.shown().expect("a preview").laid().points.clone();
+    assert!(!rest.is_empty());
+    assert_eq!(weapons(&app), before);
+
+    assert!(point(&mut app, Some(LINE[0]), PRESSED, true));
+    assert_eq!(app.place_tools.scatter.brush.shown().expect("a stroke").laid().points, rest);
+    for at in &LINE[1..] {
+        assert!(point(&mut app, Some(*at), HELD, true));
+    }
+    let shown = app.place_tools.scatter.brush.shown().expect("a stroke").laid().points.clone();
+    assert!(shown.starts_with(&rest) && shown.len() > rest.len());
+    assert_eq!(weapons(&app), before, "nothing is placed until the button is up");
+    assert!(point(&mut app, LINE.last().copied(), LET_GO, false));
+
+    // What was shown is what is placed.
+    assert_eq!(weapons(&app), before + shown.len());
+    let s = app.session.scenario().unwrap();
+    for (i, p) in shown.iter().enumerate() {
+        assert_eq!(s.get(BlockKind::Weapons, before + i, "position").unwrap().as_vec3(), Some(p.at));
+    }
+    assert!(app.session.selection().is_empty(), "no gizmo in the next stroke's way");
+    assert_ne!(app.place_tools.scatter.spec.seed, seed);
+    app.dispatch(Action::Undo);
+    assert_eq!(weapons(&app), before);
+}
+
+#[test]
+fn escape_drops_a_stroke_and_a_wall_stops_one() {
+    let t = Temp::new("place-brush-escape");
+    let (mut api, mut app) = level(&t, [flat(0.0), wall(5.0, 3.0)].concat());
+    let before = weapons(&app);
+    call(&mut api, &mut app, m::PLACE_BRUSH, json!({"item": {"block": "weapons"}, "radius": 4, "density": 40}));
+    assert!(point(&mut app, Some(LINE[0]), PRESSED, true));
+    assert!(point(&mut app, Some(LINE[1]), HELD, true));
+    assert!(point(&mut app, Some(LINE[1]), Press { cancel: true, ..HELD }, true));
+    assert!(!app.place_tools.scatter.brush.painting());
+    assert_eq!(weapons(&app), before);
+
+    assert!(point(&mut app, Some(LINE[0]), PRESSED, true));
+    assert!(point(&mut app, Some(LINE[1]), LET_GO, false));
+    let s = app.session.scenario().unwrap();
+    let xs: Vec<f32> = (before..weapons(&app))
+        .map(|i| s.get(BlockKind::Weapons, i, "position").unwrap().as_vec3().unwrap()[0])
+        .collect();
+    assert!(!xs.is_empty() && xs.iter().all(|x| *x < 5.0), "{xs:?}");
+}
+
+#[test]
+fn a_brush_put_away_leaves_the_pointer_alone() {
+    let t = Temp::new("place-brush-away");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    call(&mut api, &mut app, m::PLACE_BRUSH, json!({"slope": [0, 30], "height": [-1, 4]}));
+    let r = call(&mut api, &mut app, m::PLACE_BRUSH, json!({"slope": null, "on": false}));
+    assert_eq!((&r["on"], &r["slope"], &r["height"]), (&json!(false), &Value::Null, &json!([-1.0, 4.0])));
+    assert!(!app.place_tools.scatter.brushing());
+    for bad in [json!({"radius": 0}), json!({"density": -1}), json!({"height": [4, 1]}), json!({"items": []})] {
+        assert_eq!(code_of(api.call(&mut app, m::PLACE_BRUSH, bad)), code::INVALID_PARAMS);
+    }
 }

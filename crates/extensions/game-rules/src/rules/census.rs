@@ -3,12 +3,19 @@
 //! gate checks, and the labelled things a running script reads.
 //!
 //! [`rows`] reads the loaded scenario in guest memory: each block's count,
-//! the netgame flags' type and team (`scnr+0x118`) and the starting
-//! locations' team (`scnr+0x100`). `forge_doc::labelled` turns them into
-//! labelled things: each flag with its type's built-in label, and what the
-//! session's Forge document labels. At a game's start the session has no
-//! document (a Forge session loads its draft at its first tick,
-//! `forge_glue`), so the host's census is the flags' built-in labels. The
+//! the netgame flags' type and team (`scnr+0x118`; a flag no setting of its
+//! game type uses has no type, `FlagRow::of`), the starting
+//! locations' team (`scnr+0x100`) and the names of its objects
+//! (`scnr+0x48`). `forge_doc::labelled` turns them into labelled things:
+//! each flag with its type's built-in label, each named object with its
+//! name in lowercase, and what the session's Forge document labels. At a
+//! game's start the session has no document (a Forge session loads its
+//! draft at its first tick, `forge_glue`), so the host's census is the
+//! flags' built-in labels and the objects' names.
+//!
+//! [`volumes`] reads the scenario's trigger volumes (`scnr+0x108`), which a
+//! script finds as areas by their names. The game holds only a name's string
+//! ID, whose text is in the map file (`super::world::map_tags`). The
 //! game holds no tag paths (they are only in the map file), so its census
 //! has no tags. The one entry a host makes that takes a tag,
 //! `set_loadout`, names it by the multiplayer weapon list's value, which
@@ -19,6 +26,10 @@
 //! [`HANDLE`] with the placement id: a netgame flag has no object datum,
 //! and the VM's object registers hold only values below `2^31`, which no
 //! salted datum is (salts have bit 15 set, docs/hooking/guest-layout/datum_new.md).
+//! A trigger volume is in no placement block: its handle is [`VOLUME_BASE`]
+//! with its index. An object placement's handle stays its handle for the
+//! whole game; `super::world::objects::live` finds the object that is there
+//! now.
 
 #[cfg(test)]
 use crate::rules_gate::retain_present;
@@ -30,7 +41,13 @@ use engine::objectives::{self as objs, check_span};
 use guest_layout::{GuestMemory, MemFault, points};
 // Moved down to `crate::rules_gate`; the path stays for the rules modules.
 pub use game_core::rules_gate::{layout_doc, layout_script};
-use forge_doc::{BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, FlagRow, LabelledThing, MapRows};
+use forge_doc::{
+    BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, CENSUS_NAME_LIMIT, CENSUS_VOLUME_LIMIT, FlagRow, LabelledThing,
+    MapRows, NameRow, VolumeRow,
+};
+
+use super::world::map_tags::{self, TagIndex};
+pub use ::rules::show::VOLUME_BASE;
 
 /// The bit every labelled thing's handle carries.
 pub const HANDLE: u32 = 0x4000_0000;
@@ -62,11 +79,12 @@ pub fn rows(m: &dyn GuestMemory) -> Result<MapRows, MemFault> {
     check_span(at, n * flags.stride)?;
     for i in 0..n {
         let f = at + i * flags.stride;
-        rows.flags.push(FlagRow {
-            kind: m.u16(f + objs::FLAG_TYPE)?,
-            team: m.u16(f + objs::FLAG_TEAM)?,
-            identifier: m.u16(f + objs::FLAG_IDENTIFIER)? as i16,
-        });
+        rows.flags.push(FlagRow::of(
+            m.u16(f + objs::FLAG_TYPE)?,
+            m.u16(f + objs::FLAG_TEAM)?,
+            m.u16(f + objs::FLAG_IDENTIFIER)? as i16,
+            m.u16(f + map::scenario_layout::flag_rules::FLAGS)?,
+        ));
     }
     let starts = map::scenario_layout::block(BlockKind::StartingLocations);
     let n = count(starts.offset, CENSUS_ENTRY_LIMIT)?;
@@ -74,6 +92,17 @@ pub fn rows(m: &dyn GuestMemory) -> Result<MapRows, MemFault> {
     check_span(at, n * starts.stride)?;
     for i in 0..n {
         rows.starts.push(m.u16(at + i * starts.stride + START_TEAM)? as i16);
+    }
+    use map::scenario_layout::{OBJECT_NAME_PLACEMENT, OBJECT_NAME_STRIDE, OBJECT_NAME_TYPE, OBJECT_NAMES};
+    let n = count(OBJECT_NAMES, CENSUS_NAME_LIMIT)?;
+    let at = m.u32(s + OBJECT_NAMES + 4)?;
+    check_span(at, n * OBJECT_NAME_STRIDE)?;
+    for i in 0..n {
+        let e = at + i * OBJECT_NAME_STRIDE;
+        let mut text = [0u8; OBJECT_NAME_TYPE];
+        m.read(e, &mut text)?;
+        let word = |field: usize| m.u16(e + field as u32).map(|v| v as i16);
+        rows.names.extend(NameRow::of_entry(&text, word(OBJECT_NAME_TYPE)?, word(OBJECT_NAME_PLACEMENT)?));
     }
     rows.counts.insert(BlockKind::NetgameFlags, rows.flags.len() as u32);
     rows.counts
@@ -111,9 +140,37 @@ pub fn things_for(m: &dyn GuestMemory, script: Option<&str>) -> Result<Vec<Label
     Ok(things)
 }
 
-/// The census of `things`, with no tags (the game holds no tag paths).
-pub fn census(things: &[LabelledThing]) -> Census {
-    forge_doc::census(things, &Default::default())
+/// The trigger volumes of the loaded game a script can find, named by the
+/// map file's strings in `tags`: none on a map whose file did not read. A
+/// scenario that does not read has none either.
+pub fn volumes(m: &dyn GuestMemory, tags: &TagIndex) -> Vec<VolumeRow> {
+    use map::scenario_layout::{TRIGGER_VOLUMES, cluster_switch};
+    let read = || -> Result<Vec<VolumeRow>, MemFault> {
+        let s = m.u32(points::SCENARIO.base)?;
+        if s == 0 {
+            return Ok(Vec::new());
+        }
+        check_span(s, TRIGGER_VOLUMES + 8)?;
+        let n = (m.i32(s + TRIGGER_VOLUMES)?.max(0) as u32).min(CENSUS_VOLUME_LIMIT);
+        let at = m.u32(s + TRIGGER_VOLUMES + 4)?;
+        check_span(at, n * cluster_switch::SIZE as u32)?;
+        let mut rows = Vec::new();
+        for i in 0..n {
+            let mut entry = [0u8; cluster_switch::SIZE];
+            m.read(at + i * cluster_switch::SIZE as u32, &mut entry)?;
+            rows.extend(VolumeRow::of_entry(&entry, tags.string(forge_doc::string_index(&entry)), i));
+        }
+        Ok(rows)
+    };
+    read().unwrap_or_default()
+}
+
+/// The census of `things` and `volumes`, with no tags (the game holds no
+/// tag paths).
+pub fn census(things: &[LabelledThing], volumes: &[VolumeRow]) -> Census {
+    let mut census = forge_doc::census(things, &Default::default());
+    forge_doc::add_volumes(&mut census, volumes, things);
+    census
 }
 
 /// One labelled thing a script can read.
@@ -126,7 +183,8 @@ pub struct Thing {
     pub class: Class,
     /// The placement's team designator, 0 to 7.
     pub designator: Option<u8>,
-    pub block: BlockKind,
+    /// The placement's block; none for a trigger volume.
+    pub block: Option<BlockKind>,
     pub index: u32,
     /// The area on a netgame flag, which the flag's zone takes
     /// (`super::world::zones`).
@@ -137,7 +195,7 @@ impl Thing {
     /// The placement id `zone.id` reads, and the order a set visits in:
     /// the block's number in the high half, the final index in the low.
     pub fn id(&self) -> u32 {
-        (self.block as u32) << 16 | self.index
+        self.block.map_or(VOLUME_BASE & !HANDLE, |b| (b as u32) << 16) | self.index
     }
 
     /// The object handle the script holds.
@@ -153,15 +211,15 @@ pub struct Table {
 }
 
 impl Table {
+    /// A table of the census's things, for tests of what reads it.
+    #[cfg(test)]
     pub fn new(things: &[LabelledThing], ir: &Ir) -> Table {
         let mut t = Table::of_census(things);
         t.relabel(ir);
         t
     }
 
-    /// A table of the census's things with no script's labels: what a
-    /// machine that does not run the script reads zones from
-    /// (`super::world::walls::client`).
+    /// A table of the census's things with no script's labels.
     pub fn of_census(things: &[LabelledThing]) -> Table {
         Table {
             things: things
@@ -172,12 +230,35 @@ impl Table {
                     number: l.label.number,
                     class: l.class,
                     designator: l.team,
-                    block: l.block,
+                    block: Some(l.block),
                     index: l.index,
                     area: l.area.as_ref().and_then(|a| forge_doc::Area::try_from(a).ok()),
                 })
                 .collect(),
         }
+    }
+
+    /// [`Table::of_census`] with the map's trigger volumes, last.
+    pub fn of_map(things: &[LabelledThing], volumes: &[VolumeRow]) -> Table {
+        let mut t = Table::of_census(things);
+        t.things.extend(VolumeRow::found(volumes, things).map(|v| Thing {
+            text: v.text.clone(),
+            label: None,
+            number: None,
+            class: Class::Volume,
+            designator: None,
+            block: None,
+            index: v.index,
+            area: None,
+        }));
+        t
+    }
+
+    /// The loaded map's table with no script's labels: what a machine that
+    /// does not run the script reads zones from
+    /// (`super::world::walls::client`).
+    pub fn loaded(m: &dyn GuestMemory) -> Table {
+        Table::of_map(&things(m).unwrap_or_default(), &volumes(m, &map_tags::current()))
     }
 
     /// A table of `things` as they are, for tests of what reads it.
@@ -224,9 +305,19 @@ impl Table {
     pub fn flag_areas(&self) -> Vec<(u32, game_markers::Area)> {
         self.things
             .iter()
-            .filter(|t| t.block == BlockKind::NetgameFlags)
+            .filter(|t| t.block == Some(BlockKind::NetgameFlags))
             .filter_map(|t| Some((t.index, t.area.as_ref()?.marker_area())))
             .collect()
+    }
+
+    /// The handle of the placement a live object came from, when the script
+    /// declares its label: what an event hands a script for it, so that
+    /// `o is gate` holds.
+    pub fn handle_of(&self, block: BlockKind, index: u32) -> Option<u32> {
+        self.things
+            .iter()
+            .find(|t| t.block == Some(block) && t.index == index && t.label.is_some())
+            .map(Thing::handle)
     }
 
     /// The thing a handle names.
@@ -323,7 +414,7 @@ mod tests {
             number: None,
             class: Class::Flag,
             designator: None,
-            block: BlockKind::NetgameFlags,
+            block: Some(BlockKind::NetgameFlags),
             index,
             area: None,
         }

@@ -15,6 +15,7 @@
 //! `h2studio --serve`.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -23,6 +24,51 @@ use studio_proto::code;
 use super::{P, Reply, err};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::{App, layout_check};
+
+/// How long a capture waits for the renderer's first picture of the level,
+/// and after that for the whole level to settle.
+const FIRST_PICTURE: Duration = Duration::from_secs(20);
+const WHOLE_LEVEL: Duration = Duration::from_secs(10);
+/// The picture is asked for this often, and has settled when nothing more
+/// came for [`STILL`].
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+const STILL: Duration = Duration::from_millis(250);
+
+/// Draws until the renderer's picture of the level has settled at the
+/// World's size, where the World has a place for it
+/// (docs/apps/studio/level-view.md, "Who reads the picture"). The capture is
+/// of what there is once its wait is over.
+fn wait_for_level(h: &mut Headless, app: &mut App) -> anyhow::Result<()> {
+    let world = app.session.world_rev();
+    let started = Instant::now();
+    let (mut shown, mut still) = (None, None);
+    loop {
+        let now = Instant::now();
+        h.frame(app, 1.0 / 60.0)?;
+        // The pane's size and camera go to the process from here.
+        h.studio.play.play.drive_level_view(app, now);
+        let view = &app.pairing.level_view;
+        if !view.placed_since(now) {
+            return Ok(());
+        }
+        if view.shows(world) {
+            shown.get_or_insert(now);
+        }
+        if view.catching_up(world) {
+            still = None;
+        } else {
+            still.get_or_insert(now);
+        }
+        let over = match shown {
+            Some(at) => now.saturating_duration_since(at) >= WHOLE_LEVEL,
+            None => now.saturating_duration_since(started) >= FIRST_PICTURE,
+        };
+        if over || still.is_some_and(|at| now.saturating_duration_since(at) >= STILL) {
+            return Ok(());
+        }
+        std::thread::sleep(LOOK_EVERY);
+    }
+}
 
 /// The size a capture is drawn at when none is asked for: the normal size
 /// of the quality gate (docs/apps/studio/ui-quality-gate.md).
@@ -127,6 +173,9 @@ pub(super) fn call(
                 h.capture(app, 1).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
+        }
+        if app.pairing.level_view.enabled {
+            wait_for_level(&mut h, app).map_err(|e| err(code::FAILED, format!("{e:#}")))?;
         }
         if menu.is_some() {
             // Initial focus goes to the restored document. Opening a popup

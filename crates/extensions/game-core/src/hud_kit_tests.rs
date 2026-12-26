@@ -945,6 +945,17 @@ fn the_banner_is_written_as_the_game_writes_its_timed_line() {
     assert!(!write_banner(&mut m, USERS, "WAVE 3", 30).unwrap());
 }
 
+/// A title waits for its user until the tick takes it, the last one of a
+/// tick is the one shown, and one the line cannot hold is refused.
+#[test]
+fn a_title_waits_for_its_user_and_the_last_is_shown() {
+    assert!(title(1, "First") && title(1, "The Silent Yard"));
+    assert!(!title(USERS, "No one"));
+    assert!(!title(0, "") && !title(0, &"x".repeat(63)) && !title(0, "two\nlines"));
+    assert_eq!(take_titles(), [None, Some("The Silent Yard".into()), None, None]);
+    assert_eq!(take_titles(), [None, None, None, None]);
+}
+
 /// A banner is written when its text changes or follows none, not again
 /// for the same text, and runs out on its own when hidden.
 #[test]

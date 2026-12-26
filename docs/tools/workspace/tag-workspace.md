@@ -560,7 +560,8 @@ lines; nothing is published, so no saved package is carried over.
 - **A tag as text.** `<path>.<group>.yaml` in a kit's source folder:
   `like:` (start from an extracted tag) or the group's defaults, then
   fields by `tags::defs` name and references by key
-  (`workspace::tagitem`). A field the definition does not have is refused
+  (`workspace::tagitem`). A path ending `#data` is a data reference's
+  payload in hex, as in an edit file. A field the definition does not have is refused
   with the nearest name by edit distance (`workspace::edit::nearest`: `no
   field "weapon_clas" in "weapon_clas": the nearest is "weapon_class"`).
   The Pogo's three `weap` tags (`content/pogo/tags`) are built this way and

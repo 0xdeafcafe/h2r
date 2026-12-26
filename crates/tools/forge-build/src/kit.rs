@@ -101,13 +101,6 @@ const EXTRA: &[Block] = &[
         limit: INDEX_LIMIT,
         spare: Spare::Zero,
     },
-    Block {
-        name: "creatures",
-        offset: 0x368,
-        stride: 0x34,
-        limit: INDEX_LIMIT,
-        spare: Spare::Placement,
-    },
 ];
 
 fn blocks() -> Vec<Block> {

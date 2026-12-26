@@ -1,8 +1,8 @@
 # Animation documents: the graph, the clip, the rig and the mouth
 
-Status: Partly built. Built: the graph and clip editing (slices 1 and 2). Design: the rig and lip sync (slices 3 and 4).
-Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `fit.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `api/anim/graph.rs` and `api/anim/clip.rs`.
-Tests: `crates/tools/anim-edit/src/graph/tests.rs` and `clip_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs` and `clip_tests.rs`.
+Status: Partly built. Built: the graph, clip editing and the rig (slices 1 to 3). Design: lip sync (slice 4).
+Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `rig.rs` (`Limit`), `fit.rs`; `crates/tools/mesh-edit/src/ops/weights.rs`; `crates/tools/geometry-edit/src/rig.rs` (`RigEdit`) and `skin.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `app/rig.rs` (`MarkerEdit`), `api/anim/graph.rs`, `api/anim/clip.rs` and `api/geometry/rig.rs`.
+Tests: `crates/tools/anim-edit/src/graph/tests.rs`, `clip_tests.rs` and `rig_tests.rs`, `crates/tools/mesh-edit/src/ops/weights_tests.rs`, `crates/tools/geometry-edit/src/rig_tests.rs` and `skin_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs` and `clip_tests.rs`, `crates/apps/studio/src/api/geometry/rig_tests.rs`.
 Switch: none.
 
 What a creature, a weapon or a vehicle does is a graph: which clip plays
@@ -32,7 +32,7 @@ undo steps.
 | The Animation window and `anim.*` | [animation-editor.md](../../apps/studio/animation-editor.md) | timeline, curves, gizmo, checks, Save to a package |
 | Arms and legs that reach a point, a held hand, look, mirror | `anim_edit::ik`, `anim_edit::mirror` ([pose-studio.md](../../apps/studio/pose-studio.md)) | one pose; a clip uses them frame by frame |
 | A mouth curve from audio | `sound_edit::lipsync` | how far the jaw is open at each tick |
-| A skin's strongest weights kept | `geometry-edit/src/grow.rs` | writes weights a mesh already has |
+| A mesh's own weights through a cut, a copy or a new level of detail | `mesh_edit`, `geometry-edit/src/grow.rs` ([modeling.md](../mesh-edit/modeling.md)) | interpolated, and the strongest kept where a vertex has room for fewer |
 | Keys and curves | `key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)) | the one curve type |
 
 ## The slices
@@ -41,7 +41,7 @@ undo steps.
 |---|---|---|---|
 | 1 (built) | [The graph](#the-graph) | sets, states, overlays, transitions, damage and events, read and edited | `anim.graph`, `anim.graph.find`, `anim.graph.clip`, `anim.graph.edit` |
 | 2 (built) | [Clips](#clips) | insert, cut, trim, loop, retime, mirror, layers, foot lock | `anim.clip.edit`, `anim.clip.layers` |
-| 3 | [The rig](#the-rig) | chains with a pole, joint limits, parents, markers, weights | `rig.read`, `rig.set`, `rig.solve`, `rig.bind`, `rig.weights` |
+| 3 (built) | [The rig](#the-rig) | chains with a pole, joint limits, parents, markers, weights | `anim.clip.edit` for the first three; `rig.read`, `rig.markers`, `rig.bind`, `rig.paint`, `rig.weights` |
 | 4 | [The mouth](#the-mouth) | mouth shapes on the character's face, from a line | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys` |
 
 ## The graph
@@ -99,11 +99,7 @@ undo step, all or none.
 `GraphDoc` writes in place where it can. A list that grows goes to the end
 of the tag's bytes and the old one is left, so nothing else moves.
 
-**Limits in Studio.**
-
-- A list grows only with map growth on, and a new set's own lists cannot
-  grow until the map has been saved with it. The refusal says so.
-- A copied set must hold no damage or transitions, for the same reason.
+In Studio a list grows only with map growth on. The refusal says so.
 
 `anim.list`, `anim.read`, `anim.pose`, the Animation window and the Model
 tab's player read the draft (`TagDoc::draft_space`), and read it again
@@ -170,18 +166,88 @@ the keys.
 
 ## The rig
 
-| Part | What it is |
-|---|---|
-| Chain | two bones or more, a target, a pole and how much. Two bones have `ik::solve`; longer ones reach by passes from each end |
-| Limit | a cone and a twist for each joint, or a hinge. A solve stays inside |
-| Parent | a bone that follows another for part of a clip, keyed on and off |
-| Marker | a name, a bone, a place and a turn, as the model holds it |
-| Weights | up to four bones a vertex, adding to one |
+| Part | What it is | Where it is kept |
+|---|---|---|
+| Chain | a bone, the bones above it that turn to bring it to a point, a pole and how much | keys of the clip |
+| Limit | how far a joint turns from rest: a cone and a twist, or a hinge | the clip's document and its `.anim.yaml` |
+| Parent | a bone that follows another for part of a clip | keys of the clip |
+| Marker | a name, a bone, a place and a turn | the model's tag |
+| Weights | up to four bones a vertex, adding to one | the model's section |
 
-**Automatic weights** measure from each vertex to each bone along the
-surface, not through the air, so a hand by a hip does not follow the leg.
-Painting is add, take away, smooth and set, within a brush, for one bone,
-the rest shared out so they still add to one.
+### Joints in a clip
+
+More `ClipEdit`s, so a list of them is one undo step with the rest. All but
+`limit` need the model's rest, and flat layers.
+
+| Edit | What it does |
+|---|---|
+| `reach` | turns the bones from `start` down so that `bone` is at a point of the model, or at one that rides on another bone (`on`). A hand or a foot needs no `start`. It keeps its own turn |
+| `follow` | holds a bone to another, as the two are at the first frame, whatever its own parent does |
+| `limit` | gives a joint a limit or frees it. It changes no key |
+| `keep_limits` | brings joints that turn past their limits back to them |
+
+```text
+          shoulder ─ elbow ─ wrist ─ hand ──► target
+  2 bones   ik::solve: one answer, bent toward the pole
+  more      the points move from the target back and from the shoulder out,
+            until the hand is there; then the bend is turned to the pole
+  limits    from there each joint turns as far as it may, the hand's end
+            first, and the nearest it came is kept
+```
+
+A `reach` comes on over `ease` frames before its stretch and goes off after
+it; a `follow` only goes off, since it starts where the bone already is. In
+those frames, and with a `weight` under 1, each joint is part of the way
+between its own turn and the solved one. What a reach cannot make is said
+(`0.120 short at most`).
+
+A limit is in degrees from the model's rest. `cone` is `swing`, how far the
+bone leans any way, and `twist`, two angles about its own length. `hinge` is
+an `axis`, given as the bone rests, and two angles. A build plays the keys
+as they are and knows no limits.
+
+### Markers
+
+A marker is a place other things ask for by name: a grip, a muzzle, a
+badge. A name may have several places, each for any variant or for one
+region and permutation. `rig.markers` runs `add`, `set`, `rename` and
+`remove` through the tag document (`App::edit_model_markers`), so they undo
+and save with the tag form's edits. A rename changes this model alone;
+[`string_id.rename`](../../apps/studio/string-ids.md) also changes what asks
+for it.
+
+### Weights
+
+Weights belong to a section of the render model, open in edit mode, and
+each edit is an undo step of the map ([modeling.md](../mesh-edit/modeling.md)).
+
+**Automatic weights** (`rig.bind`) start each vertex on the nearest bone
+behind its surface and measure to every other bone along the surface, not
+through the air, so a hand by a hip does not follow the leg. A bone is a
+line from its joint to each joint after it; the last of a limb runs on for
+half its parent's length. `sharpness` says how quickly a bone lets go. A
+loose piece with no bone behind it goes by the nearest.
+
+**Painting** (`rig.paint`) is add, take, smooth and set, within a brush, for
+one bone. The vertex's other bones give and take in their own shares, so
+they still add to one. Where there is no other, the bone's parent takes it.
+A stroke stays on the surface joined to the point under it, so it does not
+reach the next finger.
+
+A vertex names a bone by its place in the section's node map, and its row
+has room for one, two, three or four. An edit that fits both is written in
+place. One that does not writes the section again with the row and the map
+it needs (`geometry-edit/src/skin.rs`):
+
+| Section | Holds | What an edit may need |
+|---|---|---|
+| on one bone whole | no bone a vertex, no map | a row with bones and a map. A longer resource list, so a running game takes it on a reload |
+| one bone a vertex | a map | a wider row, a longer map |
+| up to four | a map | a longer map |
+
+A section draws with at most 40 bones (`MAX_BONES`); an edit past that is
+refused. Lower levels of detail are filled with
+`geometry.lower_lods {auto}`, which takes the weights along.
 
 ## The mouth
 

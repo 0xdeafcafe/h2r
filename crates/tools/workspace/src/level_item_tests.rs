@@ -246,3 +246,51 @@ fn a_tag_the_map_lacks_is_named() {
     let e = build(&mut on, &[package], &target(), None).unwrap_err();
     assert!(e.why.contains("invented\\scen\\missing"), "{e}");
 }
+
+#[test]
+fn a_level_places_a_tag_its_package_adds_after_it() {
+    use crate::tests::{ADD_C, ADD_C_FILE, C};
+    let mut on = set();
+    let (scenery, _) = shape("scenery");
+    let mut now = level(&on);
+    now.blocks[scenery].palette.push(Some(format!("jpt!:{C}")));
+    let doc = LevelDoc::of("tiny", &format!("scnr:{SCENARIO}"), &level(&on), &now, 9)
+        .unwrap()
+        .expect("the level changed");
+    let text = doc.to_toml().unwrap();
+    let source = file("tiny");
+    let package = pkg(
+        "mine",
+        &[],
+        &[
+            ("level", &source, None, "[\"tiny\"]"),
+            ("tag", ADD_C_FILE, Some(C), "[\"tiny\"]"),
+        ],
+        &[(&source, text.as_bytes()), (ADD_C_FILE, ADD_C.as_bytes())],
+    );
+    build(&mut on, &[package], &target(), None).unwrap();
+    assert_eq!(level(&on), now);
+}
+
+#[test]
+fn a_light_tag_is_built_with_its_flicker() {
+    use tags::defs::{Val, from_built};
+    let mut on = set();
+    on.add_group(cc(b"ligh"), None, None);
+    let text = "block:\n- path: brightness_animation\n  op: add\nfields:\n  kind: frustum\n  brightness: [0.5, 0.5]\n  brightness_animation[0].function#data: '0b0c0d'\n";
+    let package = pkg(
+        "mine",
+        &[],
+        &[("tag", "lamp.ligh.yaml", Some("lights\\lamp"), "all")],
+        &[("lamp.ligh.yaml", text.as_bytes())],
+    );
+    assert!(check_package(&package).is_empty());
+    build(&mut on, &[package], &target(), None).unwrap();
+    let id = on.find(cc(b"ligh"), "lights\\lamp").unwrap();
+    let TagPayload::Built(block) = &on.tag(id).unwrap().payload else {
+        panic!("not built");
+    };
+    let rec = from_built(crate::edit::def_of(cc(b"ligh")).unwrap(), block).unwrap();
+    let data = rec.at("brightness_animation[0].function");
+    assert!(matches!(data, Some(Val::Data(b)) if b == &[0x0b, 0x0c, 0x0d]), "{data:?}");
+}

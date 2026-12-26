@@ -124,10 +124,10 @@ impl Group {
             BlockKind::Scenery | BlockKind::SoundScenery => Group::Scenery,
             BlockKind::Crates => Group::Crates,
             BlockKind::Machines => Group::Machines,
-            // Forge places none of these four: `ThingKind::of` has no kind
+            // Forge places none of these five: `ThingKind::of` has no kind
             // for them, and the loaded map's palette leaves them out.
             BlockKind::Controls | BlockKind::DeviceGroups => Group::Machines,
-            BlockKind::LightFixtures | BlockKind::Decals => Group::Scenery,
+            BlockKind::LightFixtures | BlockKind::Decals | BlockKind::Creatures => Group::Scenery,
             BlockKind::StartingLocations => Group::Spawns,
             BlockKind::NetgameFlags => Group::Goals,
         }
@@ -281,6 +281,14 @@ pub fn labels<'a>(items: impl IntoIterator<Item = (Group, &'a str)>) -> Vec<(Gro
     labels
 }
 
+/// The labels of tags that are all one kind, in order.
+pub fn names(paths: &[String]) -> Vec<String> {
+    labels(paths.iter().map(|p| (Group::Scenery, p.as_str())))
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,6 +367,12 @@ mod tests {
                 r"b\x\twin"
             ]
         );
+    }
+
+    #[test]
+    fn two_things_of_one_name_are_told_apart() {
+        let paths = [r"a\large\pillar".to_string(), r"a\small\pillar".to_string()];
+        assert_eq!(names(&paths), ["Pillar (large)", "Pillar (small)"]);
     }
 
     #[test]

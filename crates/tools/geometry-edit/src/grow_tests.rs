@@ -8,14 +8,14 @@ use tags::geometry_write::ResourceData;
 use tags::model::MODEL_SECTION;
 use tags::structure::STRUCTURE_SECTION;
 
-fn b16(v: &[u16]) -> Vec<u8> {
+pub(crate) fn b16(v: &[u16]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 fn b32(v: impl IntoIterator<Item = u32>) -> Vec<u8> {
     v.into_iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-fn res(kind: ResourceKind, field: u16, secondary: u16, bytes: Vec<u8>) -> ResourceData {
+pub(crate) fn res(kind: ResourceKind, field: u16, secondary: u16, bytes: Vec<u8>) -> ResourceData {
     ResourceData {
         kind,
         unknown_1: 2,
@@ -26,7 +26,7 @@ fn res(kind: ResourceKind, field: u16, secondary: u16, bytes: Vec<u8>) -> Resour
     }
 }
 
-fn part(count: u16, flags: u16, material: u16) -> Vec<u8> {
+pub(crate) fn part(count: u16, flags: u16, material: u16) -> Vec<u8> {
     let mut p = vec![0u8; 0x48];
     p[0..2].copy_from_slice(&2u16.to_le_bytes());
     p[2..4].copy_from_slice(&flags.to_le_bytes());
@@ -36,7 +36,7 @@ fn part(count: u16, flags: u16, material: u16) -> Vec<u8> {
     p
 }
 
-fn descriptors(kinds: &[(u8, u8)]) -> Vec<u8> {
+pub(crate) fn descriptors(kinds: &[(u8, u8)]) -> Vec<u8> {
     let mut d = vec![0u8; 0x20 * kinds.len()];
     for (i, (k, s)) in kinds.iter().enumerate() {
         d[i * 0x20] = *k;
@@ -63,12 +63,12 @@ fn info(e: &EncodedSection) -> GeometryBlockInfo {
     }
 }
 
-fn decode(layout: SectionLayout, e: &EncodedSection) -> Section {
+pub(crate) fn decode(layout: SectionLayout, e: &EncodedSection) -> Section {
     let block = LoadedBlock::parse(&info(e), e.block.clone()).unwrap();
     decode_section(block, &layout, None).unwrap()
 }
 
-fn section(layout: SectionLayout, resources: Vec<ResourceData>) -> (Section, GeometryBlockInfo) {
+pub(crate) fn section(layout: SectionLayout, resources: Vec<ResourceData>) -> (Section, GeometryBlockInfo) {
     let data = SectionData::new(vec![0; layout.section_size as usize], resources);
     let e = encode_section(&layout, &data).unwrap();
     (decode(layout, &e), info(&e))
@@ -115,11 +115,12 @@ fn structure_options() -> Options<'static> {
         requantise: false,
         sky: false,
         visibility: true,
+        skin: None,
     }
 }
 
 /// The section's source and its export after `ops`.
-fn edited(
+pub(crate) fn edited(
     s: &Section,
     info: &GeometryBlockInfo,
     layout: SectionLayout,
@@ -261,6 +262,7 @@ fn a_face_in_a_new_material_or_a_sky_strip_is_refused() {
         requantise: false,
         sky: true,
         visibility: false,
+        skin: None,
     };
     let why = grow(&src, &e, &sky).err().unwrap();
     assert!(why.contains("strip"), "{why}");

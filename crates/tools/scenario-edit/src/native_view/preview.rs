@@ -1629,7 +1629,7 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
         base.insert(0u16, image);
     }
     let pages = HashMap::new();
-    let layers = NativeLayers::read_for_scene(map, files, &[shader], &world, &pages, true, &[], time, palette, true);
+    let layers = NativeLayers::read_for_scene(map, files, &[shader], &world, &pages, true, &[], time, super::ScenePalette::decoder(palette), true);
     let mut load = NativeLoad::new(shader, world, base, pages);
     load.layers = Some(Arc::new(layers));
     let (yaw, pitch) = shape.view();

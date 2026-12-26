@@ -14,9 +14,9 @@ use crate::app::anim::{DocStatus, NodeFilter, RangeEdit, edit_range, skeleton_ro
 
 pub(super) const NODES: MethodDef = def(
     m::ANIM_NODES,
-    "An open animation document's skeleton as a depth-first tree: each node's depth, parent, whether it has children and its key count per channel. A query (words matched in any case, or #index) and a filter (keyed or moving) list the nodes that pass with their ancestors, which answer matched:false",
+    "An open animation document's skeleton as a depth-first tree: each node's depth, parent, whether it has children and its key count per channel and how far its joint turns from rest (limit, in degrees; anim.clip.edit sets it). A query (words matched in any case, or #index) and a filter (keyed or moving) list the nodes that pass with their ancestors, which answer matched:false",
     r#"{"doc":"integer","query?":"string","filter?":"all|keyed|moving (default all)"}"#,
-    r#"{"doc":"integer","total":"integer","nodes":"[{index,name,label,parent,depth,children,keys:{rotation,translation,scale},matched}]"}"#,
+    r#"{"doc":"integer","total":"integer","nodes":"[{index,name,label,parent,depth,children,keys:{rotation,translation,scale},limit:{kind:cone,swing,twist:[from,to]}|{kind:hinge,axis,range:[from,to]}|null,matched}]"}"#,
     r#"{"doc":1,"query":"arm"}"#,
 );
 
@@ -125,6 +125,7 @@ pub(super) fn nodes(app: &mut App, p: &P) -> Reply {
                     "translation": row.keys[1],
                     "scale": row.keys[2],
                 },
+                "limit": doc.limits().get(&row.node),
                 "matched": row.matched,
             })
         })

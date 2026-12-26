@@ -22,6 +22,7 @@ use crate::app::{Action, Refused};
 mod mesh;
 mod model_edit;
 mod physics;
+mod rig;
 
 /// The Modeling tool's provider.
 #[derive(Default)]
@@ -58,6 +59,11 @@ const METHODS: &[MethodDef] = &[
     model_edit::SAVE,
     physics::SHAPES,
     physics::SET,
+    rig::READ,
+    rig::BIND,
+    rig::PAINT,
+    rig::WEIGHTS,
+    rig::MARKERS,
     def(
         m::GEOMETRY_LIST,
         "The open map's editable geometry: every structure BSP's clusters and instanced definitions, and a render model's sections when `model` names one (its tag id), with counts, whether the raw data is the map's own and whether it is open",
@@ -249,6 +255,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::MODEL_PHYSICS_SHAPES | m::MODEL_PHYSICS_SET => physics::call(app, method, p),
         m::MESH_OPEN | m::MESH_OP | m::MESH_STATS | m::MESH_SAVE => model_edit::call(app, method, p),
         m::MESH_SELECT => model_edit::select(app, p),
+        m::RIG_READ | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => rig::call(app, method, p),
         m::GEOMETRY_LIST => {
             let model = match p.opt_str("model")? {
                 Some(s) => Some(parse_tag(s)?),

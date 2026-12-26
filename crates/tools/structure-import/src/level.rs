@@ -23,7 +23,9 @@ use std::io::{Read, Seek};
 use assets::ResourceFiles;
 use level_geo::store::StructureSections;
 use map::{Map, TagId};
-use scenario_edit::collision_view::{CollisionSurface, instance_surfaces, structure_collision, surfaces_of};
+use scenario_edit::collision_view::{
+    CollisionSurface, collision_shaders, instance_surfaces, structure_collision, surfaces_of,
+};
 use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
 use scenario_edit::scene::{BitmapRole, bitmap_role, decode_bitmap, shader_bitmaps};
 use tags::geometry::{RawSource, TagView};
@@ -40,11 +42,6 @@ pub const COLLISION_MESH: &str = "collision";
 /// The name of the mesh that holds a level's portals.
 pub const PORTAL_MESH: &str = "portals";
 
-/// `sbsp +0x0c`: the collision material block, `0x14` bytes a row, the
-/// shader's tag ID at `+0x10`.
-const COLLISION_MATERIALS: usize = 0x0c;
-const COLLISION_MATERIAL_SIZE: usize = 0x14;
-const COLLISION_MATERIAL_SHADER: usize = 0x10;
 /// `sbsp +0x5c`: the portal block, `0x24` bytes a portal: its collision
 /// plane at `+0x04`, flags at `+0x18`, its polygon at `+0x1c` (12 bytes a
 /// corner) (`scene_extract::visibility::graph::layout`,
@@ -309,7 +306,7 @@ fn extras<R: Read + Seek>(
             }
             Err(e) => notes.push(format!("{path}: instance collision does not read: {e}")),
         }
-        let rows = match collision_rows(&bytes, address) {
+        let rows = match collision_shaders(&bytes, address) {
             Ok(r) => r,
             Err(e) => {
                 notes.push(format!("{path}: collision materials do not read: {e}"));
@@ -365,19 +362,6 @@ fn rigid_only(surfaces: Vec<CollisionSurface>, rigid: &[bool]) -> (Vec<Collision
         .collect();
     skipped.sort_unstable();
     (kept, skipped)
-}
-
-/// Per collision material row, its shader's tag ID.
-fn collision_rows(bytes: &[u8], address: u32) -> std::result::Result<Vec<TagId>, tags::Error> {
-    let view = TagView::new(bytes, address);
-    let rows = view.block(view.bytes(), COLLISION_MATERIALS, COLLISION_MATERIAL_SIZE)?;
-    Ok(rows
-        .iter()
-        .map(|r| {
-            let s = COLLISION_MATERIAL_SHADER;
-            TagId(u32::from_le_bytes([r[s], r[s + 1], r[s + 2], r[s + 3]]))
-        })
-        .collect())
 }
 
 /// A portal as the structure holds it.

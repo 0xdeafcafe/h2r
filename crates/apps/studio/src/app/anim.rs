@@ -52,6 +52,7 @@ use super::{App, tag_browse};
 mod document;
 pub(crate) mod face;
 pub mod player;
+pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};

@@ -32,7 +32,8 @@ plus **C**: the retail games as publicly documented.
 | Trigger volume, kill trigger, BSP switch | the scenario's trigger volumes and the blocks that name them (`scenario_edit::volumes`) | nothing | one ground outline by kind (`LayerId::Volume`), expanding to the box on hover or selection |
 | Script label | a label op on a netgame flag (`forge_doc::GroundLabel`; [rules-engine.md](../rules/rules-engine.md#forge-labels)) | the label's marker (`ff_drop`, `siege_site`, ...), in orange when the last ground build could not honour it | not drawn |
 
-A script's zone is made of the flags and their areas
+A script's zone is a named trigger volume, by its own box, or is made of
+the flags and their areas
 (`game::rules::world::zones`): a flag's own area, else three or more
 flags of one label and number as the ring `Area::of_hill` makes of their
 places (Halo 2's ring through four or more, the hull of three), else

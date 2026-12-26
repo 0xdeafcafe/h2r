@@ -1,20 +1,25 @@
-//! What the disc's maps say of everything they can place, as the palettes
-//! are handed it (`level_palettes::Evidence`,
-//! docs/apps/studio/level-palettes.md): each placeable tag's own fields, its
-//! model's materials and extents, and the tags it names. And the loose rocks
-//! and plants in a level's own geometry.
+//! The palettes' catalogue, read off the disc
+//! (docs/apps/studio/level-palettes.md). What the maps say of everything
+//! they can place, as the sorting is handed it (`level_palettes::Evidence`):
+//! each placeable tag's own fields, its model's materials and extents, and
+//! the tags it names. And the loose rocks and plants in a level's own
+//! geometry.
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, anyhow, bail};
 use editor_core::MapSource;
 use level_palettes::loose::Stands;
-use level_palettes::{Evidence, Kind, Loose, Need, Team, loose};
-use level_read::building::{self, Placements};
+use level_palettes::{Catalogue, Evidence, Kind, Loose, Need, Team, loose};
 use map::{FourCC, Map, TagId};
+use structure_pack::Recipes;
 use structure_pack::recipe::LevelRow;
 use tags::object::{Context, Metadata, ResolvedModel};
 use tags::wire::TagReference;
+
+use crate::building::{self, Placements};
+use crate::side_by_side;
 
 /// `scen +0xbe`: bit 0, the scenery is simulated.
 const SCENERY_FLAGS: u32 = 0xbe;
@@ -30,13 +35,116 @@ const COMPRESSION: u32 = 0x14;
 /// `DECR +0`: the shaders its variants draw with, a tag reference each.
 const DECORATOR_SHADER: u32 = 8;
 
-/// A map's placeable tags, and those that did not decode with why.
-pub(super) struct Tags {
-    pub evidence: Vec<Evidence>,
-    pub failed: Vec<String>,
+/// What to read.
+pub struct Ask<'a> {
+    /// The maps by name; none for every one the source has.
+    pub maps: &'a [String],
+    /// The levels' own rocks and plants as well, which takes most of the
+    /// time.
+    pub geometry: bool,
+    /// Maps read together, each a whole level in memory.
+    pub at_once: usize,
 }
 
-pub(super) fn tags(source: &MapSource, name: &str) -> Result<Tags> {
+/// What was read.
+pub struct Found {
+    pub catalogue: Catalogue,
+    /// How many maps it is from.
+    pub maps: usize,
+    /// Each map, level or thing that did not decode, and why.
+    pub problems: Vec<String>,
+}
+
+/// Everything `source` can place. `names` gives a list of tag paths their
+/// names (`forge::palette::names`). `step` is told how many reads are done of
+/// how many, from whichever thread finished one, and the map it was.
+pub fn read(
+    source: &MapSource,
+    ask: &Ask,
+    names: &dyn Fn(&[String]) -> Vec<String>,
+    step: &(dyn Fn(usize, usize, &str) + Sync),
+) -> Result<Found> {
+    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed levels: {e}"))?;
+    let maps = in_order(source.map_names(), &recipes, ask.maps)?;
+    let rows: Vec<&LevelRow> = match ask.geometry {
+        true => maps.iter().filter_map(|m| recipes.level(m)).collect(),
+        false => Vec::new(),
+    };
+    let (of, done) = (maps.len() + rows.len(), AtomicUsize::new(0));
+    step(0, of, "");
+    let finished = |name: &str| step(done.fetch_add(1, Ordering::Relaxed) + 1, of, name);
+
+    let (mut evidence, mut problems) = (Vec::new(), Vec::new());
+    let found = side_by_side(ask.at_once, maps.len(), |i| {
+        let found = tags(source, &maps[i]);
+        finished(&maps[i]);
+        found
+    });
+    for (name, found) in maps.iter().zip(found) {
+        match found {
+            Ok(found) => {
+                evidence.extend(found.evidence);
+                problems.extend(found.failed);
+            }
+            Err(e) => problems.push(format!("{name}: {e:#}")),
+        }
+    }
+
+    let mut loose = Vec::new();
+    let found = side_by_side(ask.at_once, rows.len(), |i| {
+        let found = level(source, rows[i]);
+        finished(&rows[i].name);
+        found
+    });
+    for (row, found) in rows.iter().zip(found) {
+        match found {
+            Ok((found, failed)) => {
+                loose.extend(found);
+                if failed > 0 {
+                    problems.push(format!("{}: {failed} sections did not decode", row.name));
+                }
+            }
+            Err(e) => problems.push(format!("{}: {e:#}", row.name)),
+        }
+    }
+    if evidence.is_empty() && loose.is_empty() {
+        bail!("nothing could be read: {}", problems.join("; "));
+    }
+    Ok(Found {
+        catalogue: Catalogue::build(evidence, loose, &recipes.levels, names),
+        maps: maps.len(),
+        problems,
+    })
+}
+
+/// The maps to read: the levels first, in the recipe file's order, then the
+/// menu and the shared ones, so that an entry is described by a real level.
+fn in_order(on_disc: Vec<String>, recipes: &Recipes, wanted: &[String]) -> Result<Vec<String>> {
+    if let Some(missing) = wanted
+        .iter()
+        .find(|w| !on_disc.iter().any(|m| m.eq_ignore_ascii_case(w)))
+    {
+        bail!("the disc has no map {missing}");
+    }
+    let mut maps: Vec<String> = on_disc
+        .into_iter()
+        .filter(|m| wanted.is_empty() || wanted.iter().any(|w| w.eq_ignore_ascii_case(m)))
+        .collect();
+    let place = |m: &String| {
+        let at = recipes.levels.iter().position(|l| l.name == *m);
+        at.unwrap_or(usize::MAX)
+    };
+    maps.sort_by_key(place);
+    Ok(maps)
+}
+
+/// A map's placeable tags, and those that did not decode with why.
+struct Tags {
+    evidence: Vec<Evidence>,
+    failed: Vec<String>,
+}
+
+fn tags(source: &MapSource, name: &str) -> Result<Tags> {
     let mut map = source.open_map(name)?;
     let ctx = Context::read(&mut map).with_context(|| format!("{name}: its tags"))?;
     let mut placeable: Vec<(TagId, Kind, String)> = ctx
@@ -61,7 +169,7 @@ pub(super) fn tags(source: &MapSource, name: &str) -> Result<Tags> {
 
 /// The loose rocks and plants of a level's own geometry, and how many
 /// sections of it did not decode.
-pub(super) fn level(source: &MapSource, row: &LevelRow) -> Result<(Vec<Loose>, usize)> {
+fn level(source: &MapSource, row: &LevelRow) -> Result<(Vec<Loose>, usize)> {
     let read = building::level(source, &row.name, Placements::First)?;
     let words = row.words();
     let mut out = Vec::new();
@@ -279,5 +387,50 @@ mod tests {
         assert_eq!(team(0, TEAM_FLOOD), Team::Flood);
         assert_eq!(team(0, TEAM_SENTINEL), Team::Sentinel);
         assert_eq!(team(0, 3), Team::Other);
+    }
+
+    #[test]
+    fn levels_are_read_before_the_shared_maps() {
+        let recipes = Recipes::built_in().expect("the committed file");
+        let disc = ["shared", "zanzibar", "lockout", "mainmenu"];
+        let all = || disc.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let read = in_order(all(), &recipes, &[]).expect("all of them");
+        assert_eq!(read, ["lockout", "zanzibar", "shared", "mainmenu"]);
+        assert_eq!(
+            in_order(all(), &recipes, &["zanzibar".into()]).expect("one"),
+            ["zanzibar"]
+        );
+        assert!(in_order(all(), &recipes, &["nowhere".into()]).is_err());
+    }
+
+    #[test]
+    fn a_disc_that_does_not_read_says_so_and_counts_every_map() {
+        let dir = std::env::temp_dir().join(format!("level-read-palettes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        for name in ["one", "two"] {
+            std::fs::write(dir.join(format!("{name}.map")), b"no map").expect("written");
+        }
+        let source = MapSource::open(&dir).expect("a folder of maps");
+        let steps = std::sync::Mutex::new(Vec::new());
+        let ask = Ask {
+            maps: &[],
+            geometry: true,
+            at_once: 1,
+        };
+        let found = read(&source, &ask, &|paths| paths.to_vec(), &|done, of, name| {
+            steps
+                .lock()
+                .expect("one thread")
+                .push((done, of, name.to_owned()));
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        let why = found.err().expect("neither is a map").to_string();
+        assert!(why.contains("one: ") && why.contains("two: "), "{why}");
+        let steps = steps.into_inner().expect("done");
+        let of: Vec<_> = steps
+            .iter()
+            .map(|(done, of, name)| (*done, *of, name.as_str()))
+            .collect();
+        assert_eq!(of, [(0, 2, ""), (1, 2, "one"), (2, 2, "two")]);
     }
 }

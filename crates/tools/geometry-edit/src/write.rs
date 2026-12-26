@@ -111,8 +111,8 @@ pub(crate) fn rewrite(
         return Err("the edit changes the vertex count".into());
     }
     let dirt = |i: usize| corners.map_or(0, |c| c[i].dirty);
-    if (0..n).any(|i| dirt(i) & dirty::SKIN != 0) {
-        return Err("skin weights are not written in place".into());
+    if src.streams.iter().any(|s| s.kind == VertexKind::Position) && (0..n).any(|i| dirt(i) & dirty::SKIN != 0) {
+        return Err("the section's vertices name no bones".into());
     }
     if (0..n).any(|i| dirt(i) & dirty::UV != 0)
         && !src.has_uvs()

@@ -407,6 +407,24 @@ fn install_resource(
     Ok(index)
 }
 
+/// A record that has yet to get its stream. The name, type, no-screen
+/// sentinel and linkage use the same semantics as the Halo 1 converter.
+fn new_record(name: &str, checksum: u32, kind: ClipKind) -> Block {
+    let mut row = Block::zeroed(ANIMATION_SIZE);
+    row.string_id(0, name)
+        .put_u32(4, checksum)
+        .put_f32(0x1c, 1.0)
+        .put_u16(FLAGS, Animation::FLAG_IN_RESOURCE)
+        .put_u16(0x2c, u16::MAX)
+        .put_u16(0x30, u16::MAX)
+        .put_u16(0x32, u16::MAX)
+        .put_u32(0x20, u32::MAX);
+    let animation_type: AnimationType = kind.into();
+    row.bytes[ANIM_TYPE] = animation_type.as_u8();
+    row.bytes[BLEND_SCREEN] = u8::MAX;
+    row
+}
+
 fn install_stream(records: &mut Block, at: usize, doc: &AnimDoc, encoded: &Encoded, resource: u32) {
     records.bytes[at + NODE_COUNT] = doc.nodes().len() as u8;
     records.bytes[at + STATIC_FLAGS] = encoded.flag_size;
@@ -469,25 +487,10 @@ fn write(
             {
                 return Err(format!("animation {:?} already exists", source.name));
             }
-            // The name, type, no-screen sentinel and linkage of an added
-            // record use the same semantics as the Halo 1 converter.
-            let mut row = Block::zeroed(ANIMATION_SIZE);
-            row.string_id(0, &source.name)
-                .put_u32(
-                    4,
-                    records
-                        .filter(|r| !r.bytes.is_empty())
-                        .map_or(0, |r| word(&r.bytes, 4)),
-                )
-                .put_f32(0x1c, 1.0)
-                .put_u16(FLAGS, Animation::FLAG_IN_RESOURCE)
-                .put_u16(0x2c, u16::MAX)
-                .put_u16(0x30, u16::MAX)
-                .put_u16(0x32, u16::MAX)
-                .put_u32(0x20, u32::MAX);
-            let animation_type: AnimationType = (*kind).into();
-            row.bytes[ANIM_TYPE] = animation_type.as_u8();
-            row.bytes[BLEND_SCREEN] = u8::MAX;
+            let checksum = records
+                .filter(|r| !r.bytes.is_empty())
+                .map_or(0, |r| word(&r.bytes, 4));
+            let row = new_record(&source.name, checksum, *kind);
             add_action(&mut graph, &cx.set.strings, &source.operation, animation)?;
             let (count, records) = rows_mut(&mut graph, hdr::ANIMATIONS, ANIMATION_SIZE)?;
             append(count, records, row);
@@ -514,5 +517,6 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     write(cx, &key, source, &doc).map_err(|why| format!("{key}: {why}").into())
 }
 
+pub(crate) mod alone;
 #[cfg(test)]
 mod tests;

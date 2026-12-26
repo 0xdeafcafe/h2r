@@ -260,22 +260,16 @@ enum PlayKey {
     Stop,
 }
 
-/// The one request a press of P or F5 makes, or none. Shift+P is the
-/// level's Place list (`app::shortcuts`), so Spartan to camera is
-/// Shift+Alt+P: one press, one meaning. Tab is not used: the model, mesh
-/// and block-out editors take it for their own Edit mode.
-fn play_key(held: Held, p: bool, f5: bool) -> Option<PlayKey> {
-    if held.typing || held.popup || held.cmd {
+/// The one request a press of F6 or F5 makes, or none. With Shift, F6
+/// resumes with the Spartan at the camera.
+fn play_key(held: Held, f6: bool, f5: bool) -> Option<PlayKey> {
+    if held.typing || held.popup || held.cmd || held.alt {
         return None;
     }
-    if p {
-        return match (held.shift, held.alt) {
-            (false, false) => Some(PlayKey::Mode { here: false }),
-            (true, true) => Some(PlayKey::Mode { here: true }),
-            _ => None,
-        };
+    if f6 {
+        return Some(PlayKey::Mode { here: held.shift });
     }
-    if f5 && !held.alt {
+    if f5 {
         return Some(if held.shift { PlayKey::Stop } else { PlayKey::Play });
     }
     None
@@ -288,8 +282,8 @@ impl PlayUi {
     }
 
     /// The game's keys (`app::shortcuts`, the Play rows): F5 plays,
-    /// Shift+F5 stops the game this editor started, P switches Edit and
-    /// Play (`play::mode_switch`) and Shift+Alt+P resumes with the Spartan
+    /// Shift+F5 stops the game this editor started, F6 switches Edit and
+    /// Play (`play::mode_switch`) and Shift+F6 resumes with the Spartan
     /// at the camera. None runs while a text field has the keys or a menu
     /// or a dialog is open: the dialog owns the keyboard, as it does for
     /// the shell's level rows.
@@ -302,9 +296,9 @@ impl PlayUi {
             alt: io.key_alt(),
             cmd: io.key_ctrl() || io.key_super(),
         };
-        let p = ui.is_key_pressed_with_repeat(Key::P, false);
+        let f6 = ui.is_key_pressed_with_repeat(Key::F6, false);
         let f5 = ui.is_key_pressed_with_repeat(Key::F5, false);
-        match play_key(held, p, f5) {
+        match play_key(held, f6, f5) {
             Some(PlayKey::Mode { here }) => {
                 let view = self.play.displayed_link(app);
                 let at_rest = app.pairing.held
@@ -663,9 +657,9 @@ impl PlayUi {
                     self.switch_mode(app, !playing, here);
                 }
                 ui.set_item_tooltip(if playing {
-                    "Freeze your character and fly the camera (P)"
+                    "Freeze your character and fly the camera (F6)"
                 } else {
-                    "Resume from this tick (P), or move your character to the camera (Shift+click, Shift+Alt+P)"
+                    "Resume from this tick (F6), or move your character to the camera (Shift+click, Shift+F6)"
                 });
             }
             if self.play.sim_paused() {
@@ -1283,37 +1277,37 @@ impl PlayUi {
         if !p.is_paired() {
             return;
         }
+        let at_rest = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
         if inside
             && ui.is_window_hovered()
             && !ui.io().want_text_input()
+            && !at_rest
             && !ui.io().key_ctrl()
             && !ui.io().key_super()
+            && ui.io().key_shift()
             && ui.is_key_pressed_with_repeat(Key::T, false)
         {
             match Play::cursor_destination(app) {
-                Some(q) => self.play.player_here(app, q, ui.io().key_shift()),
+                Some(q) => self.play.player_here(app, q, false),
                 None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
             }
         }
     }
 
-    /// G over the World: **Walk here** at the point under the cursor (else
+    /// Shift+T over the World: **Walk here** at the point under the cursor (else
     /// the camera's spot), while the level's game is at rest or on its way
-    /// there and nothing is selected to grab.
+    /// there. In a running one the key moves the player (`Self::overlay`).
     fn walk_key(&mut self, ui: &Ui, app: &mut App, over: bool) {
         let held = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        // G is the mesh tool's grab while a model is in edit mode, and
-        // the World's Grab while a placement is selected.
         let editing_mesh = app.modeling.session.active.is_some();
-        let grab = app.session.selected_transform().is_some();
         if over
             && !editing_mesh
-            && !grab
             && !app.pairing.input.captured()
             && !ui.io().want_text_input()
             && !ui.io().key_ctrl()
             && !ui.io().key_super()
-            && ui.is_key_pressed_with_repeat(Key::G, false)
+            && ui.io().key_shift()
+            && ui.is_key_pressed_with_repeat(Key::T, false)
             && (held || self.play.displayed_link(app).play_waits)
         {
             let at = Play::cursor_destination(app);
@@ -1591,17 +1585,14 @@ mod walk_split_tests {
 mod play_key_tests {
     use super::{Held, PlayKey, play_key};
 
-    /// Blind-5 ux #15 and #29: Shift+P is the Place list's alone, Spartan
-    /// to camera is Shift+Alt+P, and no game key runs under a dialog or
-    /// while a field has the keys.
+    /// No game key runs under a dialog or while a field has the keys.
     #[test]
     fn each_press_makes_one_request_and_none_under_a_dialog() {
         let plain = Held::default();
         let shift = Held { shift: true, ..plain };
         assert_eq!(play_key(plain, true, false), Some(PlayKey::Mode { here: false }));
-        assert_eq!(play_key(shift, true, false), None, "Shift+P is Place");
-        assert_eq!(play_key(Held { alt: true, ..shift }, true, false), Some(PlayKey::Mode { here: true }));
-        assert_eq!(play_key(Held { alt: true, ..plain }, true, false), None, "Alt+P is the plan tool");
+        assert_eq!(play_key(shift, true, false), Some(PlayKey::Mode { here: true }));
+        assert_eq!(play_key(Held { alt: true, ..plain }, true, false), None);
         assert_eq!(play_key(plain, false, true), Some(PlayKey::Play));
         assert_eq!(play_key(shift, false, true), Some(PlayKey::Stop));
         for blocked in [Held { popup: true, ..plain }, Held { typing: true, ..plain }, Held { cmd: true, ..plain }] {

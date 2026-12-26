@@ -140,9 +140,7 @@ impl Entry {
             (_, Kind::Decorator) => {
                 Route::No("a decorator set is painted over the ground, not placed one by one")
             }
-            (_, Kind::Creature) => {
-                Route::No("the level editor has no list of placed creatures to add it to")
-            }
+
             (Source::Tag { group, path }, _) if holds(group, path) => Route::Here { group, path },
             (Source::Tag { group, path }, _) => Route::Bring { group, path },
             (Source::Level(_), _) => self.recipe.as_ref().map_or(
@@ -382,6 +380,9 @@ mod tests {
         let hill = c.get("level:two:0:9").expect("the hillside");
         assert_eq!(hill.route(|_, _| true).key(), "no");
         let gull = build(vec![tag(Kind::Creature, "crea", "a\\gull", "one", "x")]);
-        assert_eq!(gull.entries[0].route(|_, _| true).key(), "no");
+        assert_eq!(gull.entries[0].route(|_, _| true).key(), "here");
+        assert_eq!(gull.entries[0].route(|_, _| false).key(), "bring");
+        let grass = build(vec![tag(Kind::Decorator, "DECR", "a\\grass", "one", "x")]);
+        assert_eq!(grass.entries[0].route(|_, _| true).key(), "no");
     }
 }
