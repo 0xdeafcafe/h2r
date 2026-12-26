@@ -32,7 +32,7 @@ use crate::{Error, Result};
 const PIECE: f32 = 0.5;
 /// By how well it closes with the last: exact, close, needs trim, and set
 /// beside it with nothing in common.
-const SEAM: [f32; 4] = [0.0, 0.1, 0.35, 0.8];
+pub(crate) const SEAM: [f32; 4] = [0.0, 0.1, 0.35, 0.8];
 /// For each unit left open, and each unit's width a piece is too low by its
 /// share of the height, too tall, or open in itself.
 const LEFT: f32 = 4.0;
@@ -59,9 +59,9 @@ const WAYS: usize = 10;
 const LONGEST: usize = 40;
 const ROUNDS: usize = 200;
 /// How far a piece may run past where it should end.
-const SPARE: f32 = 0.25;
+pub(crate) const SPARE: f32 = 0.25;
 /// A piece with less of its outline closed is not used as a wall.
-const FULL: f32 = 0.6;
+pub(crate) const FULL: f32 = 0.6;
 /// The least a stretch may measure to be worth a piece.
 const LEAST: f32 = 0.5;
 /// How far a floor may run under a wall.
@@ -72,9 +72,9 @@ const CORNER: f32 = 1.0;
 /// How high a floor's own parts may stand.
 const KERB: f32 = 0.6;
 /// How far a piece that stands over a gap may stand out.
-const PROUD: f32 = 1.5;
+pub(crate) const PROUD: f32 = 1.5;
 /// Fewer cells than this are a seam, not a gap.
-const SMALLEST: usize = 2;
+pub(crate) const SMALLEST: usize = 2;
 /// How many flights may follow each other between two storeys.
 const FLIGHTS: usize = 3;
 /// How often a building is begun again without a piece that cuts a room up.
@@ -232,7 +232,7 @@ impl Stand {
 
 /// What of a need is closed. A flight in front of a wall does not close it:
 /// it may stand clear of it.
-fn drawn(need: &Need, stands: &[Stand]) -> Cells {
+pub(crate) fn drawn(need: &Need, stands: &[Stand]) -> Cells {
     let mut on = need.sheet();
     let hides = |s: &&Stand| need.what != What::Wall || s.role != Role::Stairs;
     for s in stands.iter().filter(hides) {
@@ -242,7 +242,7 @@ fn drawn(need: &Need, stands: &[Stand]) -> Cells {
 }
 
 /// What of a need is still open.
-fn still_open(need: &Need, stands: &[Stand]) -> Cells {
+pub(crate) fn still_open(need: &Need, stands: &[Stand]) -> Cells {
     let mut open = need.cells.clone();
     open.take_out(&drawn(need, stands));
     open
@@ -276,6 +276,57 @@ pub(crate) fn holes(need: &Need, stands: &[Stand]) -> Vec<Hole> {
             }
         })
         .collect()
+}
+
+/// The holes left in all the needs, each with why nothing closes it.
+pub(crate) fn gaps_of(
+    library: &Library,
+    forms: &Forms,
+    needs: &[Need],
+    stands: &[Stand],
+) -> Vec<Gap> {
+    let mut out = Vec::new();
+    for need in needs {
+        out.extend(holes(need, stands).into_iter().map(|hole| Gap {
+            closes: need.name.clone(),
+            why: why(library, forms, need, hole.size),
+            at: hole.at,
+            size: hole.size,
+            outline: hole.outline,
+            area: hole.area,
+        }));
+    }
+    out
+}
+
+/// Why nothing closes a place `size` large.
+fn why(library: &Library, forms: &Forms, need: &Need, size: Vec2) -> String {
+    let style = &library.style.name;
+    let [w, h] = size;
+    let least = |sizes: &mut dyn Iterator<Item = f32>| sizes.fold(f32::INFINITY, f32::min);
+    let (what, narrowest) = match need.what {
+        What::Wall => {
+            let is_wall = |f: &&Form| library.modules[f.module].role == Role::Wall;
+            let walls = forms.walls.iter().filter(is_wall);
+            ("wall", least(&mut walls.map(|f| f.width())))
+        }
+        What::Floor | What::Ceiling => {
+            let (name, flats) = if need.what == What::Floor {
+                ("floor", &forms.floors)
+            } else {
+                ("ceiling", &forms.ceilings)
+            };
+            let side = |f: &Flat| (f.high[0] - f.low[0]).min(f.high[1] - f.low[1]);
+            (name, least(&mut flats.iter().map(side)))
+        }
+    };
+    if !narrowest.is_finite() {
+        format!("{style} has no {what}.")
+    } else if w.min(h) < narrowest {
+        format!("This is {w:.1} by {h:.1}, and the narrowest {what} of {style} is {narrowest:.1}.")
+    } else {
+        format!("No {what} of {style} fits {w:.1} by {h:.1} here.")
+    }
 }
 
 /// The way through a doorway that already stands at `here`, a sill's middle.
@@ -1239,52 +1290,9 @@ impl<'l> Maker<'_, 'l> {
 
     // The end.
 
-    /// Why nothing closes a place `size` large.
-    fn why(&self, need: &Need, size: Vec2) -> String {
-        let style = &self.library().style.name;
-        let [w, h] = size;
-        let least = |sizes: &mut dyn Iterator<Item = f32>| sizes.fold(f32::INFINITY, f32::min);
-        let (what, narrowest) = match need.what {
-            What::Wall => {
-                let is_wall = |f: &&Form| self.library().modules[f.module].role == Role::Wall;
-                let forms = self.kit.forms.walls.iter().filter(is_wall);
-                ("wall", least(&mut forms.map(|f| f.width())))
-            }
-            What::Floor | What::Ceiling => {
-                let (name, flats) = if need.what == What::Floor {
-                    ("floor", &self.kit.forms.floors)
-                } else {
-                    ("ceiling", &self.kit.forms.ceilings)
-                };
-                let side = |f: &Flat| (f.high[0] - f.low[0]).min(f.high[1] - f.low[1]);
-                (name, least(&mut flats.iter().map(side)))
-            }
-        };
-        if !narrowest.is_finite() {
-            format!("{style} has no {what}.")
-        } else if w.min(h) < narrowest {
-            format!(
-                "This is {w:.1} by {h:.1}, and the narrowest {what} of {style} is {narrowest:.1}."
-            )
-        } else {
-            format!("No {what} of {style} fits {w:.1} by {h:.1} here.")
-        }
-    }
-
     fn done(mut self) -> Building {
-        for n in 0..self.needs.len() {
-            let need = self.needs[n].clone();
-            for hole in holes(&need, &self.stands) {
-                self.gaps.push(Gap {
-                    closes: need.name.clone(),
-                    why: self.why(&need, hole.size),
-                    at: hole.at,
-                    size: hole.size,
-                    outline: hole.outline,
-                    area: hole.area,
-                });
-            }
-        }
+        let left = gaps_of(self.library(), &self.kit.forms, &self.needs, &self.stands);
+        self.gaps.extend(left);
         let mut placed: Vec<Placed> = self.stands.into_iter().map(|s| s.placed).collect();
         // A strip a person turned on stays on when its piece comes back.
         for was in self.plan.pieces.iter().filter(|p| p.lit) {
@@ -1307,7 +1315,7 @@ fn rectangle(need: &Need, low: Vec2, high: Vec2) -> [Vec3; 4] {
 }
 
 /// The block round some cells.
-fn around(part: &[[usize; 2]]) -> Block {
+pub(crate) fn around(part: &[[usize; 2]]) -> Block {
     let pick = |k: usize| part.iter().map(move |c| c[k]);
     Block {
         low: [0, 1].map(|k| pick(k).min().unwrap_or(0)),

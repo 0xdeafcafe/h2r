@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
 Status: Partly built. Pieces, modules, fitting, the disc report, the plan, filling it and the checks are built; Studio's page is not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/check.rs` (`check`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::check::tests`, `building_kit::report::tests`, and each module's own.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/check.rs` (`check`), `crates/tools/building-kit/src/walk.rs`, `crates/tools/building-kit/src/crowd.rs`, `crates/tools/building-kit/src/open.rs` (`gaps`, `choices`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::check::tests`, `building_kit::walk::tests`, `building_kit::crowd::tests`, `building_kit::open::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into surfaces (pieces), and the surfaces are put
@@ -215,6 +215,7 @@ weathering: {weathered: 0.65, collapsed: 0.2}
 | Key | Means |
 |---|---|
 | `grid` (0.5) | corners lie on multiples of it |
+| `at` (0, 0, 0) | where the plan's own 0, 0 stands in the level |
 | `slab` (0.5) | from a ceiling to the floor over it |
 | `outside` (true) | the building is seen from outside; off for rooms cut into rock |
 | `roof` | `gap` leaves the middle 40% of the width and depth open for light |
@@ -273,6 +274,23 @@ building from outside, then each storey from above without its ceiling, the
 gaps outlined in red. `--vary N` makes N others. To keep a piece, set
 `locked: true` on it in the written plan and make that one again, into
 another folder.
+
+### Open edges
+
+`gaps` gives what is open in a building as it stands, so a piece taken away
+by hand leaves one. `choices` gives the pieces for one of them: those `fits`
+finds for the joins that run along the gap, up to six, and those that only
+stand in it, at either end and in the middle. Each is held against the gap's
+cells, and one that closes less than a tenth of it, or lies more over what
+stands than in the gap, is left out.
+
+The best comes first: the share of the gap it closes, how it lies to what
+stands beside it, and whether it runs into the next wall. A piece that joins
+nothing there needs trim. The nearest piece that does not join says why
+("Its edge is 2.00 units too long.").
+
+`Plan::move_wall` moves a wall of a room with what is on the same line: the
+walls of the rooms behind it and the doorways in it.
 
 ### Checks
 
@@ -349,6 +367,9 @@ materials (`Style::of_level`).
 | `generate(plan, library)` | a `Building`: `placed`, `gaps` and `seams` |
 | `vary(plan, library, count)` | up to `count` other buildings, no two alike, each with its seed |
 | `check(plan, library, limits)` | every `Finding`, sorted by kind |
+| `gaps(plan, library)`, `choices(plan, library, gap, ask)` | what is open as the pieces stand, and what closes one of them, ranked |
+| `counts(plan, library)` | its pieces and their faces |
+| `Plan::move_wall(floor, room, wall, by)` | the plan with a wall moved, or why it cannot be |
 | `Report::new(library, tries)` | the disc report's numbers; `try_joins` gives the `Tries` |
 
 The caller turns a disc map into a `Structure`, as `level_read::building::level` does.

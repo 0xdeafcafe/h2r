@@ -108,6 +108,22 @@ struct Checker<'a> {
 
 /// Everything wrong with `plan` as its pieces stand, sorted by what it is.
 pub fn check(plan: &Plan, library: &Library, limits: &Limits) -> Result<Vec<Finding>> {
+    let mut checker = opened(plan, library, limits)?;
+    checker.gaps();
+    checker.crowds();
+    checker.rooms();
+    checker.found.sort_by_key(|f| f.trouble);
+    Ok(checker.found)
+}
+
+/// What `plan` needs closed and what of it stands, with its doorways and
+/// stairs left open.
+pub(crate) fn needs_left(plan: &Plan, library: &Library) -> Result<(Vec<Need>, Vec<Stand>)> {
+    let checker = opened(plan, library, &Limits::default())?;
+    Ok((checker.needs, checker.stands))
+}
+
+fn opened<'a>(plan: &'a Plan, library: &'a Library, limits: &Limits) -> Result<Checker<'a>> {
     agree(plan, library)?;
     let mut checker = Checker {
         plan,
@@ -126,11 +142,7 @@ pub fn check(plan: &Plan, library: &Library, limits: &Limits) -> Result<Vec<Find
     for s in &plan.stairs {
         checker.stairs(s);
     }
-    checker.gaps();
-    checker.crowds();
-    checker.rooms();
-    checker.found.sort_by_key(|f| f.trouble);
-    Ok(checker.found)
+    Ok(checker)
 }
 
 impl Checker<'_> {
