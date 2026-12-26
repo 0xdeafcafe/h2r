@@ -24,7 +24,7 @@ fn from(bytes: Vec<u8>) -> MapSource {
 }
 
 /// Two invented device groups at a free scenario offset, so a new group's
-/// index differs from a new machine's zeroed group fields.
+/// index differs from the first.
 const GROUPS_AT: usize = 0x900;
 
 fn with_device_groups() -> Vec<u8> {
@@ -246,7 +246,7 @@ fn device_links_add_one_group_their_machines_name() {
         i16::from_le_bytes(entry[0x36..0x38].try_into().unwrap())
     };
     let (_, unlinked) = scenario(&plain);
-    assert_eq!(position_group(&unlinked, 0), 0);
+    assert_eq!(position_group(&unlinked, 0), -1, "a new machine is in no group");
     assert_eq!(position_group(&after, 0), 2);
     assert_eq!(position_group(&after, 1), position_group(&unlinked, 1));
     assert_eq!(position_group(&after, 2), 2);

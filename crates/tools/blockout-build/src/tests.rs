@@ -387,6 +387,21 @@ fn the_gauges_are_read_from_the_tags_in_units_and_what_is_not_there_says_so() {
 }
 
 #[test]
+fn the_ground_brush_judges_by_the_gauges() {
+    let g = gauges();
+    let [player, hog] = &g.climbers()[..] else { panic!("the player and the Warthog") };
+    assert_eq!((player.name.as_str(), player.width, player.slope, player.step), ("player", 0.2, Some(45.0), None));
+    assert_eq!((hog.name.as_str(), hog.width, hog.slope), ("warthog", 3.0, None));
+    let g = g.measured(Measured {
+        step: Some(0.2),
+        climb: BTreeMap::from([("warthog".into(), 32.0)]),
+        ..Measured::default()
+    });
+    assert_eq!(g.climbers()[0].step, Some(0.2));
+    assert_eq!(g.climbers()[1].slope, Some(32.0));
+}
+
+#[test]
 fn a_missing_biped_is_an_error_naming_it() {
     match Gauges::read(&mut Fake(BTreeMap::new()), "objects\\biped", &[]) {
         Err(Error::Base(m)) => assert!(m.contains("objects\\biped"), "{m}"),

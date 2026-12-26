@@ -338,6 +338,7 @@ impl App {
     /// the editor for their operation; child jobs only drain ready output.
     pub fn poll_jobs(&mut self) {
         self.device_build.poll();
+        self.poll_rebuild();
         let mut jobs = std::mem::take(&mut self.jobs);
         for entry in &mut jobs.entries {
             entry.poll(self);

@@ -106,26 +106,26 @@ resolution.
 
 | n | Skull | Glyph |
 |---|---|---|
-| 0 | Envy | a ring whose right half has faded to dots |
-| 1 | Grunt Birthday Party | eight rays round a small ring |
-| 2 | Assassins | a diamond with its corners missing, a point inside |
-| 3 | Thunderstorm | two rank chevrons under a point |
-| 4 | Famine | a ring filled only in its lower part |
+| 0 | Envy | a head and shoulders, the right half faded to dots |
+| 1 | Grunt Birthday Party | a party popper going off |
+| 2 | Assassins | a dagger, point down |
+| 3 | Thunderstorm | a cloud and its lightning |
+| 4 | Famine | a curved magazine, two rounds left in the bottom |
 | 5 | I Would Have Been Your Daddy | a speech ring with three dots and a tail |
 | 6 | Blind | an eye struck through |
-| 7 | Ghost | a plumb line hanging still |
-| 8 | Black Eye | a shield's arc over a cross |
-| 9 | Catch | a dashed throw and where it lands |
+| 7 | Ghost | a ghost |
+| 8 | Black Eye | a fist |
+| 9 | Catch | a grenade and the dots of its path |
 | 10 | Sputnik | a body, an orbit and its satellite |
-| 11 | Iron | a loop that comes round to its start |
-| 12 | Mythic | three nested rings |
-| 13 | Angry | three chevrons pressing forward |
-| 14 | Bandana | two rings joined |
-| 15 | Acrophobia | an arrow rising on two wings |
-| 16 | Low Gravity | a ball floating over the ground |
+| 11 | Iron | an anvil |
+| 12 | Mythic | a horned helm |
+| 13 | Angry | a flame with a scowl |
+| 14 | Bandana | a face under a knotted headband |
+| 15 | Acrophobia | a pair of wings under an arrowhead |
+| 16 | Low Gravity | a boot with an arrow up under it |
 | 17 | Fall Damage | an arrow striking the ground and cracking it |
 | 18 | Unlimited Ammo | three rounds standing on a line |
-| 19 | Unlimited Grenades | a banded sphere with its pin |
+| 19 | Unlimited Grenades | a grenade inside a loop that comes back to its start |
 | 20 | Invincible | a shield with a spine |
 
 Tests (synthetic, no disc data): every skull has a glyph, no two alike,

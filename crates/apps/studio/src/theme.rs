@@ -648,6 +648,10 @@ pub(crate) fn placement_color(kind: scenario_edit::BlockKind, team: Option<i64>)
         NetgameFlags => [1.0, 0.2, 0.6],
         NetgameEquipment => [1.0, 0.25, 0.2],
         StartingEquipment => [0.7, 0.7, 0.7],
+        DeviceGroups => [0.6, 0.4, 0.9],
+        Controls => [0.6, 0.4, 0.9],
+        LightFixtures => [0.9, 0.9, 0.2],
+        Decals => [0.55, 0.55, 0.45],
     }
 }
 
@@ -5683,6 +5687,10 @@ pub fn block_icon(kind: scenario_edit::BlockKind) -> &'static str {
         NetgameFlags => icon::FLAG,
         NetgameEquipment => icon::ZAP,
         StartingEquipment => icon::KNIFE,
+        DeviceGroups => icon::SLIDERS,
+        Controls => icon::COG,
+        LightFixtures => icon::EYE,
+        Decals => icon::PALETTE,
     }
 }
 

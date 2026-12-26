@@ -7,10 +7,10 @@
 //! header sizes that grow with it), and the header checksum at `+0x2d0`,
 //! which the writer recomputes. With no edits the output is byte-identical
 //! to the source.
+use hostfs::{File, PathExt};
 use crate::scenario::{Changes, Scenario};
 use crate::{Error, Result};
 use map::Map;
-use std::fs::File;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -485,10 +485,10 @@ fn write_file(
     name.push(".partial");
     let mut tmp = out.with_file_name(&name);
     // Neither the destination nor the temporary file may be the source.
-    if let Ok(from) = source.path.canonicalize()
+    if let Ok(from) = source.path.fs_canonicalize()
         && [out, &tmp]
             .iter()
-            .any(|p| p.canonicalize().is_ok_and(|p| p == from))
+            .any(|p| p.fs_canonicalize().is_ok_and(|p| p == from))
     {
         return Err(Error::Save("refusing to overwrite the source map"));
     }
@@ -501,7 +501,7 @@ fn write_file(
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             use std::sync::atomic::{AtomicU64, Ordering};
             static NEXT: AtomicU64 = AtomicU64::new(0);
-            name.push(format!(".{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            name.push(format!(".{}.{}", hostfs::tmp_id(), NEXT.fetch_add(1, Ordering::Relaxed)));
             tmp = out.with_file_name(name);
             File::create_new(&tmp)?
         }
@@ -515,11 +515,11 @@ fn write_file(
             file.sync_all()?;
         }
         drop(file);
-        std::fs::rename(&tmp, out)?;
+        hostfs::rename(&tmp, out)?;
         Ok(n)
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = hostfs::remove_file(&tmp);
     }
     result
 }

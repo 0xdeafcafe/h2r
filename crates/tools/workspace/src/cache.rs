@@ -260,7 +260,7 @@ impl BuildCache {
         kits: String,
         inputs: Option<String>,
     ) -> Self {
-        let read = std::fs::read(dir.join(INDEX_FILE))
+        let read = hostfs::read(dir.join(INDEX_FILE))
             .ok()
             .and_then(|b| serde_json::from_slice::<Index>(&b).ok());
         let mut report = Report::default();
@@ -366,7 +366,7 @@ impl BuildCache {
             let form = form_of(t);
             let held = self.index.entries.get(&key).is_some_and(|e| e.laid == form);
             if held
-                && let Ok(bytes) = std::fs::read(self.tree_path(&form))
+                && let Ok(bytes) = hostfs::read(self.tree_path(&form))
                 && let Ok(laid) = Laid::decode(&bytes)
             {
                 out.insert(t.key.clone(), laid);
@@ -422,7 +422,7 @@ impl BuildCache {
     pub fn output(&mut self, key: &str) -> Option<(Kept, Vec<u8>)> {
         let want = self.output_key(key)?;
         let kept = self.index.output.clone().filter(|k| k.key == want)?;
-        let bytes = std::fs::read(self.dir.join(OUTPUT_FILE)).ok()?;
+        let bytes = hostfs::read(self.dir.join(OUTPUT_FILE)).ok()?;
         if content_hash::Sha256::of(&bytes).to_string() != kept.sha {
             return None;
         }
@@ -479,7 +479,7 @@ impl BuildCache {
     /// Remove the tree files no entry names (their entries were dropped or
     /// remade from another file form) and any half-written one.
     fn prune_trees(&self) {
-        let Ok(dir) = std::fs::read_dir(self.dir.join(TREES_DIR)) else {
+        let Ok(dir) = hostfs::read_dir(self.dir.join(TREES_DIR)) else {
             return;
         };
         let named: BTreeSet<String> = self
@@ -492,7 +492,7 @@ impl BuildCache {
         for f in dir.flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
             if !named.contains(&name) {
-                let _ = std::fs::remove_file(f.path());
+                let _ = hostfs::remove_file(f.path());
             }
         }
     }
@@ -508,12 +508,12 @@ fn form_of(tag: &LooseTag) -> String {
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
     let fail = |e: std::io::Error| invalid(format!("the build cache {}: {e}", path.display()));
     let dir = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir).map_err(fail)?;
+    hostfs::create_dir_all(dir).map_err(fail)?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let tmp = dir.join(format!(".{name}.tmp{}", timeline::process_id()));
-    std::fs::write(&tmp, bytes).map_err(fail)?;
-    std::fs::rename(&tmp, path).map_err(fail)
+    hostfs::write(&tmp, bytes).map_err(fail)?;
+    hostfs::rename(&tmp, path).map_err(fail)
 }

@@ -50,6 +50,7 @@ workspace_library(
         "//crates/formats/tags:tags",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
+        "//crates/tools/ground-edit:ground-edit",
     ],
 )
 
@@ -74,5 +75,6 @@ workspace_test(
         "//crates/formats/tags:tags",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
+        "//crates/tools/ground-edit:ground-edit",
     ],
 )

@@ -241,6 +241,33 @@ fn occupant(
     Ok(old)
 }
 
+/// Whether `tail`, a record's bytes from `+0x24`, sets anything a spawned
+/// object would lack. The placement's own ID (`+0x28`), its object type,
+/// source (`+0x2e`, `+0x2f`) and editor folder (`+0x32`) say what the row is
+/// and change nothing in the object; -1 in both of a device's groups
+/// (`+0x34`, `+0x36`) is no group.
+fn has_extra_fields(tail: &[u8], ty: ObjectType) -> bool {
+    let mut rest = tail.to_vec();
+    if rest.len() < 0x10 {
+        return rest.iter().any(|&byte| byte != 0);
+    }
+    if rest[0xa] == ty as u8 {
+        rest[0xa] = 0;
+    }
+    rest[0x4..0x8].fill(0);
+    rest[0xb] = 0;
+    rest[0xe..0x10].fill(0);
+    if matches!(ty, ObjectType::Machine | ObjectType::Control)
+        && let Some(groups) = rest.get_mut(0x10..0x14)
+    {
+        if groups != [0xff; 4] {
+            return true;
+        }
+        groups.fill(0);
+    }
+    rest.iter().any(|&byte| byte != 0)
+}
+
 pub(super) fn read(
     m: &dyn GuestMemory,
     target: &RespawnTarget,
@@ -299,8 +326,9 @@ pub(super) fn read(
     }
 
     // scenario_edit::Scenario::new_entry starts an unnamed placement at
-    // name -1 with all flags and type-specific fields zero. The documented
-    // ownerless call has no ABI for copying these fields into a live object.
+    // name -1 with the header every placement has, no flags and no
+    // type-specific fields. The documented ownerless call has no ABI for
+    // copying such fields into a live object.
     if m.u16(entry + 2).map_err(fault)? != u16::MAX {
         return Err(refused("the spawn path cannot recreate a named placement"));
     }
@@ -308,7 +336,7 @@ pub(super) fn read(
         return Err(refused("the spawn path cannot apply scenario placement flags"));
     }
     let tail = m.bytes(entry + 0x24, usize::from(stride) - 0x24).map_err(fault)?;
-    if tail.iter().any(|&byte| byte != 0) {
+    if has_extra_fields(&tail, ty) {
         return Err(refused("the spawn path cannot apply this placement's extra creation fields"));
     }
 
@@ -336,4 +364,28 @@ pub(super) fn read(
         pos,
         axes: (f.map(|v| v as f32), u.map(|v| v as f32)),
     })
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    #[test]
+    fn a_placements_header_is_no_extra_field() {
+        // As `scenario_edit::Scenario::new_entry` writes them.
+        let mut weapon = vec![0u8; 0x54 - 0x24];
+        weapon[0x4] = 7;
+        weapon[0xa] = ObjectType::Weapon as u8;
+        weapon[0xb] = 1;
+        weapon[0xe..0x10].fill(0xff);
+        assert!(!has_extra_fields(&weapon, ObjectType::Weapon));
+        assert!(has_extra_fields(&weapon, ObjectType::Scenery), "another type's row");
+        weapon[0x10] = 1;
+        assert!(has_extra_fields(&weapon, ObjectType::Weapon), "its rounds");
+
+        let mut machine = vec![0u8; 0x48 - 0x24];
+        assert!(has_extra_fields(&machine, ObjectType::Machine), "device group 0");
+        machine[0x10..0x14].fill(0xff);
+        assert!(!has_extra_fields(&machine, ObjectType::Machine));
+    }
 }
