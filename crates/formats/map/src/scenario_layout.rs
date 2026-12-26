@@ -543,6 +543,14 @@ pub static BLOCKS: &[BlockDef] = &[
                 true,
                 "V: teleporter channel (sources pair with destinations of the same value on coagulation, waterworks, beavercreek; team there is 8 or mixed)",
             ),
+            f(
+                "flags",
+                flag_rules::FLAGS,
+                U16,
+                Plain,
+                true,
+                "E: 0x00243b10 tests bits 0, 1 and 2; V; C names them",
+            ),
         ],
         remove_refusal: None,
         add_refusal: None,
@@ -786,6 +794,65 @@ impl BlockDef {
 /// after the reset `0x0015ad30`, respawns whatever its mode.
 pub const RESPAWN_MODES: std::ops::RangeInclusive<i16> = 0..=1;
 
+/// A netgame flag's flags: which settings of its game type take it. Capture
+/// the Flag and Assault look for their flag and bomb spawns (types 0 and 2)
+/// and their goals (types 1 and 3) with `0x00243b10`, which leaves out a
+/// flag none of whose bits is the variant's setting; no other type is
+/// asked for there. The bits name how many flags or bombs are in play, not
+/// a game type: the type does that.
+pub mod flag_rules {
+    /// Offset of the flags in a netgame flag, a `u16` (E: `0x00243b8f`).
+    pub const FLAGS: u32 = 0x16;
+    /// In play when each team has a flag or bomb (C: `multi_flag_bomb`).
+    pub const EACH_TEAM: u16 = 1;
+    /// In play with one flag or bomb (C: `single_flag_bomb`).
+    pub const ONE: u16 = 2;
+    /// In play with a neutral flag or bomb (C: `neutral_flag_bomb`).
+    pub const NEUTRAL: u16 = 4;
+    /// The team of a neutral flag.
+    pub const NEUTRAL_TEAM: u16 = 8;
+
+    /// Whether the game takes a flag with these `flags` under `setting`,
+    /// the variant's flag or bomb count (options `+0x240`): 1 is one flag,
+    /// 2 a neutral one, any other a flag for each team (E: `0x00243b10`).
+    pub const fn in_play(flags: u16, setting: u32) -> bool {
+        (flags & EACH_TEAM != 0 && setting != 1 && setting != 2)
+            || (flags & ONE != 0 && setting == 1)
+            || (flags & NEUTRAL != 0 && setting == 2)
+    }
+
+    /// The flags every retail multiplayer map gives a flag of `ty` and
+    /// `team` (V: 926 flags on 12 maps, no exception): a team's spawn is in
+    /// play with a flag for each team and with one, a neutral spawn with a
+    /// neutral one, and a goal with all three. Every other type has none.
+    pub const fn needed(ty: u16, team: u16) -> u16 {
+        match ty {
+            0 | 2 if team == NEUTRAL_TEAM => NEUTRAL,
+            0 | 2 => EACH_TEAM | ONE,
+            1 | 3 => EACH_TEAM | ONE | NEUTRAL,
+            _ => 0,
+        }
+    }
+
+    /// Whether a flag of `ty` and `team` with these `flags` is left out of
+    /// every setting its kind is for.
+    pub const fn left_out(ty: u16, team: u16, flags: u16) -> bool {
+        let needed = needed(ty, team);
+        needed != 0 && flags & needed == 0
+    }
+
+    /// The flags of a flag of kind `was` (type, team) that becomes `now`:
+    /// those `now` needs, unless the flag had others than `was` needs, which
+    /// somebody chose and which stay.
+    pub const fn follow(flags: u16, was: (u16, u16), now: (u16, u16)) -> u16 {
+        if flags == 0 || flags == needed(was.0, was.1) {
+            needed(now.0, now.1)
+        } else {
+            flags
+        }
+    }
+}
+
 /// A netgame equipment entry's game-type slots and the engine's matcher
 /// `0x0015a090`. Its only callers are the netgame equipment tick
 /// (`0x0015af32`) and the starting equipment pass (`0x0019ef91`, slots at
@@ -805,6 +872,23 @@ pub mod game_types {
     pub const ENGINE_CODES: [i32; 7] = [0, 1, 2, 3, 7, 8, 9];
     /// A slot that matches every engine (E: `0x0015a0db`).
     pub const ALL: i16 = 12;
+
+    /// Write into a zeroed new row of `block` what the two blocks the game
+    /// matches by game type need: the first slot takes every game (0 is
+    /// King of the Hill alone), and the collection references are null (the
+    /// game rolls a reference to tag 0 as a collection). A row of another
+    /// block stays as it is.
+    pub fn give(block: super::BlockKind, row: &mut [u8]) {
+        let references = match block {
+            super::BlockKind::NetgameEquipment => 0x58..0x60,
+            // The five collections and a sixth nothing reads.
+            super::BlockKind::StartingEquipment => 0x3c..0x6c,
+            _ => return,
+        };
+        let at = ITEM_SLOTS as usize;
+        row[at..at + 2].copy_from_slice(&ALL.to_le_bytes());
+        row[references].fill(0xff);
+    }
     /// Slots that match every engine but codes 1 and 9 (E: `0x0015a0e6`,
     /// `0x0015a0fd`; the two take the same path).
     pub const ALL_BUT_1_AND_9: [i16; 2] = [13, 14];

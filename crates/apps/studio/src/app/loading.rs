@@ -709,6 +709,7 @@ impl App {
         self.store_loaded = None;
         self.store_card = None;
         self.saved_path = None;
+        self.level_file = Default::default();
         self.set_browse(None);
         let (read, package) = match landed {
             Landed::Level { read, package, .. } => (read, package),
@@ -748,12 +749,14 @@ impl App {
                 self.store_loaded = Some(name);
                 let msg = super::store_levels::read_only_note(*game, stem);
                 self.info(msg);
+                self.open_saved_level();
             }
             Open::Map { name } => {
                 self.session.install(read);
                 self.loaded = Some(name.clone());
                 let msg = format!("opened {name}: {}", self.session.status());
                 self.info(msg);
+                self.open_saved_level();
             }
             Open::Package { key, entry } => {
                 self.loaded = Some(entry.map.clone());
@@ -800,9 +803,15 @@ impl App {
                 if let Some(origin) = entry.halo1.clone() {
                     self.load_compare(origin);
                 }
+                // With no map package of its own, Save goes to a package's
+                // level document.
+                if self.session.package_dir().is_none() {
+                    self.open_saved_level();
+                }
             }
         }
         self.accept_opening_camera(fitted_aspect);
+        self.warn_left_out_flags();
         Ok(())
     }
 }

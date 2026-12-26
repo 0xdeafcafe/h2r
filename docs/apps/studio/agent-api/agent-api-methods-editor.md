@@ -77,7 +77,10 @@ Notes on some:
 - **Placements.** `scenario.set` takes a number, `[x, y, z]`, or for a tag
   reference `{"id": "0x..."}` (or `null` for none). The scenario checks it
   first: read-only fields, integer ranges, finite floats, palette indices,
-  tag groups. `scenario.add` and `.duplicate` are refused where the block
+  tag groups. `scenario.fix_flags {}` puts the netgame flags the game
+  leaves out in play, in one undo step, and answers `{fixed: [index]}`;
+  `problems.list` lists them under area `flags`.
+  `scenario.add` and `.duplicate` are refused where the block
 
 ## Where the owner looks
 
