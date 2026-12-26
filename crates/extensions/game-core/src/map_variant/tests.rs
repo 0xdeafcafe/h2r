@@ -437,6 +437,41 @@ fn write_package(dir: &Path, doc: &ForgeDoc) -> MapId {
     manifest.map_id()
 }
 
+/// The document a Live lobby's members are sent is the one the pick was
+/// built from, which the session names: not what the file holds after
+/// another save. A package that lost it sends nothing.
+#[test]
+fn the_lobbys_pick_is_shared_from_its_package() {
+    use live_hle::map_variants::LiveMapVariant;
+    let d = doc("Basin");
+    let package = Dir::new();
+    let id = write_package(&package.0, &d);
+    // The store holds no file of that name at all.
+    let mut pick = Picked {
+        map: "fixture".into(),
+        lobby_map: Some(7),
+        file: "basin".into(),
+        name: "Basin".into(),
+        id: Some(id),
+        prep: Prep::Ready(package.0.clone()),
+        kit: false,
+        ground: false,
+        waves: None,
+    };
+    let sent = std::cell::RefCell::new(Vec::new());
+    let send = |text: &str| {
+        sent.borrow_mut().push(text.to_owned());
+        Ok(LiveMapVariant { id: String::new(), name: "Basin".into(), base_map: "fixture".into() })
+    };
+    assert_eq!(crate::map_variants_live::share_with(&pick, send), Ok(()));
+    assert_eq!(*sent.borrow(), [d.canonical_json().unwrap()]);
+    fs::remove_file(package.0.join("document.h2forge")).unwrap();
+    assert!(crate::map_variants_live::share_with(&pick, send).is_err());
+    pick.prep = Prep::Building;
+    assert!(crate::map_variants_live::share_with(&pick, send).is_err());
+    assert_eq!(sent.borrow().len(), 1);
+}
+
 /// A replica or a film has no pick: the package it loaded names the
 /// document, and the running pick is that document's, wave set and
 /// ground as the host's pick had them. A package it cannot read, or none,

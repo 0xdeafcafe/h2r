@@ -27,6 +27,12 @@ async fn native_unlisted_map_variants() {
 }
 
 #[tokio::test]
+async fn native_taken_down_map_variants() {
+    let h = harness().await;
+    parity::taken_down(h.live.clone()).await;
+}
+
+#[tokio::test]
 async fn native_saved_map_variants() {
     let h = harness().await;
     parity::saved(h.live.clone()).await;

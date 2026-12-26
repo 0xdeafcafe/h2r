@@ -728,6 +728,13 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn worker_taken_down_map_variants() {
+        let (live, dir) = composed("taken-down-map-variants").await;
+        crate::map_variants_parity::taken_down(live).await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
     async fn worker_saved_map_variants() {
         let (live, dir) = composed("saved-map-variants").await;
         crate::map_variants_parity::saved(live).await;

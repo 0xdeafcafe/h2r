@@ -296,6 +296,50 @@ pub async fn unlisted(live: Arc<Live>) {
     assert!(names(&list).is_empty(), "{list}");
 }
 
+/// A variant an admin took down stays down: its author cannot publish it
+/// again and no lobby's upload brings it back. One its author deleted can.
+pub async fn taken_down(live: Arc<Live>) {
+    let (maker, maker_id) = account(&live, "Author").await;
+    let (host, host_id) = account(&live, "Lobby").await;
+    let (admin, admin_id) = account(&live, "Moderator").await;
+    let xuid = |id: &str| live_proto::Xuid::parse(&id["acct:".len()..][..16]).unwrap();
+    live.grant_admin_runtime(xuid(&admin_id), "Moderator");
+    let send = |method: &'static str, url: String, body: Value, key: &KeyPair, issuer: &str| {
+        let live = live.clone();
+        let bearer = issue_token(key, issuer, "live.test", lxm::CONTENT_WRITE, now());
+        async move {
+            let body = body.to_string().into_bytes();
+            call(&live, method, &url, Some(bearer), body).await
+        }
+    };
+    let posts = || "/v1/map-variants".to_string();
+    let listed = json!({"document": document("Rude", "")});
+    let unlisted = json!({"document": document("Rude", ""), "unlisted": true});
+    let (status, v) = send("POST", posts(), listed.clone(), &maker, &maker_id).await;
+    assert_eq!(status, 201, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
+    let one = || format!("/v1/map-variants/{id}");
+
+    // The author's own delete leaves it free to come back.
+    assert_eq!(send("DELETE", one(), Value::Null, &maker, &maker_id).await.0, 200);
+    assert_eq!(send("POST", posts(), unlisted.clone(), &maker, &maker_id).await.0, 201);
+    assert_eq!(send("POST", posts(), listed.clone(), &maker, &maker_id).await.0, 201);
+
+    // An admin's does not.
+    assert_eq!(send("DELETE", one(), Value::Null, &admin, &admin_id).await.0, 200);
+    for (body, key, issuer) in [(&unlisted, &host, &host_id), (&unlisted, &maker, &maker_id), (&listed, &maker, &maker_id)] {
+        let (status, e) = send("POST", posts(), body.clone(), key, issuer).await;
+        assert_eq!(status, 410, "{e}");
+        assert_eq!(e["message"], "Rude was taken down by an admin");
+    }
+    let by_map = format!("/v1/map-variants/by-map/{}", map_id(&id));
+    assert_eq!(call(&live, "GET", &by_map, None, vec![]).await.0, 410);
+
+    // An admin puts it back.
+    assert_eq!(send("POST", posts(), listed, &admin, &admin_id).await.0, 201);
+    assert_eq!(call(&live, "GET", &by_map, None, vec![]).await.0, 200);
+}
+
 /// Download: another's variant joins the account's own list until it is
 /// taken out, or its author takes it down.
 pub async fn saved(live: Arc<Live>) {
