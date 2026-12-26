@@ -64,6 +64,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod particle_registers;
+pub mod screen_interpolators;
+pub mod screen_quad;
 pub mod attachment;
 pub mod bodies;
 pub mod character;

@@ -8,6 +8,15 @@
 //! module, in the order of its fields.
 #![deny(clippy::disallowed_methods)]
 
+pub mod allegiance_flags;
+pub mod campaign_exit;
+pub mod campaign_preferences;
+pub mod custom_game_profile;
+pub mod engine_flags;
+pub mod lsp_reports;
+pub mod map_memory_configuration;
+pub mod visibility_regions;
+pub mod waypoint_occlusion;
 pub mod default_rules;
 pub mod cheats;
 pub mod clock;

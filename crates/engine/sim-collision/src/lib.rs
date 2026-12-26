@@ -18,6 +18,11 @@
 //! guest write. The installer reports that decline as a named gap.
 #![deny(clippy::disallowed_methods)]
 
+pub mod collision_permutations;
+pub mod instance_child;
+pub mod model_bsps;
+pub mod portal_activation;
+pub mod surface_polygon;
 pub mod bsp;
 pub mod clusters;
 pub mod hulls;

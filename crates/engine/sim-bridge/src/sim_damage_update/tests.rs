@@ -33,6 +33,12 @@ const TIME: u32 = 0x0060_3100;
 const ACTORS: u32 = 0x0060_3200;
 const ACTOR_DATA: u32 = 0x0060_4000;
 const ACTOR_REC: u32 = 0x0060_6000;
+/// The players' table, its rows, and the local users' HUD rows: `13a6e8`
+/// runs as Rust against the lifted one on them.
+const PLAYERS_AT: u32 = 0x0060_9000;
+const PLAYER_ROWS: u32 = 0x0060_a000;
+const HUD_AT: u32 = 0x0060_d000;
+const HUD_BYTES: u32 = 4 * HudUser::SIZE;
 const OBJECT: u32 = 0xe200_0001;
 const PLAYER: u32 = 0xe100_0000;
 /// The actor datum the body names: slot 3.
@@ -112,6 +118,9 @@ struct Scene {
     /// kill at `+30`.
     damage: Damage,
     overshield_player: u32,
+    /// The overshield player's local user, and the shield every HUD shows.
+    overshield_user: i16,
+    hud_shield: f32,
     stun_hold: u32,
     recent: u32,
 }
@@ -151,6 +160,8 @@ impl Scene {
             check: false,
             damage: Damage::Nothing,
             overshield_player: NONE,
+            overshield_user: 0,
+            hud_shield: 1.75,
             stun_hold: 0,
             recent: 0,
         }
@@ -226,7 +237,18 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (ACTOR_REC, actor.to_retail()),
         // What the entry finds in its frame.
         (FRAME_AT + 0x24, le(s.slot)),
+        (points::PLAYERS.base, le(PLAYERS_AT)),
+        (PLAYERS_AT + DATA, le(PLAYER_ROWS)),
+        (HUD_USERS, le(HUD_AT)),
+        (HUD_AT, vec![0x5a; HUD_BYTES as usize]),
     ];
+    for user in 0..4 {
+        w.push((HudUser::SHIELD.at(HUD_AT + user * HudUser::SIZE), f(s.hud_shield)));
+    }
+    if s.overshield_player != NONE {
+        let row = PLAYER_ROWS + (s.overshield_player & 0xffff) * Player::SIZE;
+        w.push((Player::LOCAL_USER.at(row), s.overshield_user.to_le_bytes().to_vec()));
+    }
     // The checked section's states, the third of them `d9f70`'s and
     // `da110`'s: no region (`+22` all ones) when the check passes, region 0
     // otherwise, with no effect, spawn, seats or end.
@@ -278,7 +300,6 @@ fn stubs(s: &Scene) -> Vec<Stub> {
         Stub::new(PENDING, 3, 12, 0x5555),
         Stub::new(PLAYER_RATE, 1, 4, 0x6666),
         Stub::new(OVERSHIELD_OWNER, 0, 0, s.overshield_player),
-        Stub::new(OVERSHIELD_DRAIN, 1, 4, 0x7777),
         Stub::new(REPLICATE, 1, 4, 0x8888),
         Stub::new(TEAM_RATE, 0, 0, 0x9999),
         Stub::new(SHIELD_EFFECT, 4, 16, 0xaaaa),
@@ -305,6 +326,14 @@ fn scenes() -> Vec<(&'static str, Scene)> {
     // section).
     let (effect, destroyed) = (Damage::Effect, Damage::Destroyed);
     let shielded = || Scene { shield_max: 1.0, shield: 0.25, ..base() };
+    let draining = || Scene {
+        mode: 2,
+        ticks: 4,
+        shield_max: 3.0,
+        shield: 1.5,
+        overshield_player: PLAYER,
+        ..base()
+    };
     let regenerating = || Scene { body_max: 1.0, body: 0.5, ..base() };
     let sectioned = || Scene {
         info_count: 2,
@@ -342,14 +371,20 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("a not-a-number shield maximum", Scene { shield_max: f32::NAN, ..shielded() }),
         ("an overshield charges", Scene { shield_max: 3.0, shield: 0.5, flags: 0x10, ticks: 4, ..base() }),
         ("an overshield caps", Scene { shield_max: 3.0, shield: 2.9, flags: 0x10 | 0x200, ticks: 4, ..base() }),
-        ("a shield drains, a player", Scene {
-            mode: 2,
-            ticks: 4,
-            shield_max: 3.0,
-            shield: 1.5,
-            overshield_player: PLAYER,
-            ..base()
+        ("a shield drains, a player", draining()),
+        ("a shield drains to the ceiling, a player", Scene { shield: 1.25, ..draining() }),
+        ("a shield drains, another player and user", Scene {
+            overshield_player: PLAYER | 0x000a_000f,
+            overshield_user: 3,
+            ..draining()
         }),
+        ("a shield drains, a remote player", Scene { overshield_user: -1, ..draining() }),
+        ("a shield drains past the shown shield", Scene { hud_shield: 0.125, ..draining() }),
+        ("a shield drains, a not-a-number shown shield", Scene {
+            hud_shield: f32::from_bits(0x7fc0_1234),
+            ..draining()
+        }),
+        ("a shield drains, an infinite shown shield", Scene { hud_shield: f32::INFINITY, ..draining() }),
         ("a shield drains to the ceiling", Scene { mode: 2, ticks: 4, shield_max: 3.0, shield: 1.25, ..base() }),
         ("a shield above one outside mode two", Scene { mode: 1, shield_max: 3.0, shield: 1.5, flags: 0x200, ..base() }),
         ("a player's ceiling", Scene { mode: 2, kind: 1, player: PLAYER, ..shielded() }),
@@ -400,7 +435,7 @@ fn the_typed_update_matches_the_lifted_one() {
             regs: Regs { ecx: 0x1111, edx: 0x2222, ebx: 0x3333, ebp: 0x4444, esi: 0x5555, edi: 0x6666, ..Default::default() },
             stack: &[OBJECT],
             stubs: &st,
-            watch: &[(BODY_AT + BASE, DamageBody::SIZE as u32), (SECTIONS_AT, 0x20)],
+            watch: &[(BODY_AT + BASE, DamageBody::SIZE as u32), (SECTIONS_AT, 0x20), (HUD_AT, HUD_BYTES)],
         };
         if !check(name, &case, &entry) {
             return;

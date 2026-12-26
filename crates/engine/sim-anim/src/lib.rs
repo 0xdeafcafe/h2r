@@ -33,6 +33,7 @@
 //! evaluator pair) returns [`Unsupported`] and the guest runs it.
 #![deny(clippy::disallowed_methods)]
 
+pub mod melee_animation;
 pub mod clip;
 pub mod codec;
 pub mod direct;

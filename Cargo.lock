@@ -10269,6 +10269,7 @@ dependencies = [
  "sim-core",
  "sim-world",
  "simd",
+ "variants",
 ]
 
 [[package]]

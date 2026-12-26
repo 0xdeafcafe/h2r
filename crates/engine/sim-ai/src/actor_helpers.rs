@@ -620,15 +620,44 @@ pub async fn actor_handle_projectile_attach(cx: &mut AiCx<'_>, object: u32, acto
 /// `1e3480` (`ecx` an object): the actor of a unit (kind 0 or 1: the body's `+0x12c`), or of a swarm's object
 /// (kind 12 with `+0x134` zero: the dword at `+4` of the element the word `+0x13a` points at); none otherwise.
 pub fn actor_index_from_object(cx: &mut AiCx, object: u32) -> u32 {
-    let kind = l2::body_u8(cx, object, 0xaa);
-    if (1u32 << (kind & 31)) & 3 != 0 {
-        return l2::body_u32(cx, object, 0x12c);
+    use crate::object_actor::{self, ActorLinkSource, ObjectKind};
+    use std::convert::Infallible;
+
+    struct ObjectBody<'a, 'world> {
+        cx: &'a AiCx<'world>,
+        handle: u32,
     }
-    if kind == 0xc && l2::body_u32(cx, object, 0x134) == 0 {
-        let offset = i32::from(l2::body_u16(cx, object, 0x13a) as i16);
-        return l2::body_u32(cx, object, (offset as u32).wrapping_add(4));
+
+    impl ActorLinkSource for ObjectBody<'_, '_> {
+        type Error = Infallible;
+        type EmbeddedSwarm = i16;
+
+        fn kind(&mut self) -> Result<ObjectKind, Infallible> {
+            Ok(ObjectKind(l2::body_u8(self.cx, self.handle, 0xaa)))
+        }
+
+        fn unit_actor(&mut self) -> Result<u32, Infallible> {
+            Ok(l2::body_u32(self.cx, self.handle, 0x12c))
+        }
+
+        fn has_external_swarm(&mut self) -> Result<bool, Infallible> {
+            Ok(l2::body_u32(self.cx, self.handle, 0x134) != 0)
+        }
+
+        fn embedded_swarm(&mut self) -> Result<Option<i16>, Infallible> {
+            Ok(Some(l2::body_u16(self.cx, self.handle, 0x13a) as i16))
+        }
+
+        fn swarm_actor(&mut self, offset: i16) -> Result<u32, Infallible> {
+            let at = (i32::from(offset) as u32).wrapping_add(4);
+            Ok(l2::body_u32(self.cx, self.handle, at))
+        }
     }
-    NONE
+
+    match object_actor::actor_index_from_object(&mut ObjectBody { cx, handle: object }) {
+        Ok(index) => index,
+        Err(never) => match never {},
+    }
 }
 
 /// `1e3920` (`ecx` an actor): the least distance the actor keeps from its target. A nonzero `+0x4cc` wins.

@@ -8,6 +8,7 @@
 //! whether a pool was used is behaviour.
 use crate::layout as l;
 use crate::mem::Journal;
+use crate::overflow_pool_statistics::{DirectoryEntry, DirectoryScan, scan_directory};
 
 /// `0x00147090`: the pools' use.
 pub const USED: u32 = 0x0014_7090;
@@ -76,13 +77,37 @@ fn pool_used(j: &Journal, pool: u32) -> Option<u32> {
     }
     let bytes = j.get(pool.wrapping_add(l::DIR_BYTES))?;
     let base = j.get(pool.wrapping_add(l::DIR_BASE))?;
-    let mut at = bytes.wrapping_add(base).wrapping_sub(4);
-    let mut sum = 0u32;
-    for _ in 0..count {
-        sum = sum.wrapping_add(j.get(at)?);
-        at = at.wrapping_sub(8);
+    let mut directory = JournalDirectory { j, end: bytes.wrapping_add(base), count, total: 0 };
+    scan_directory(&mut directory, count).ok()?;
+    Some(directory.total)
+}
+
+struct JournalDirectory<'journal, 'base> {
+    j: &'journal Journal<'base>,
+    end: u32,
+    count: i32,
+    total: u32,
+}
+
+impl DirectoryScan for JournalDirectory<'_, '_> {
+    type Error = ();
+
+    fn entry_bytes(&mut self, entry: DirectoryEntry) -> Result<u32, ()> {
+        self.j.get(self.end.wrapping_sub(entry.size_offset_from_end())).ok_or(())
     }
-    Some(sum)
+
+    fn total(&mut self) -> Result<u32, ()> {
+        Ok(self.total)
+    }
+
+    fn set_total(&mut self, _: u32, _: u32, total: u32) -> Result<(), ()> {
+        self.total = total;
+        Ok(())
+    }
+
+    fn count_after(&mut self, _: u32) -> Result<i32, ()> {
+        Ok(self.count)
+    }
 }
 
 /// `0x00147090`: the bytes the borrowed pool (`[0x0047989c]`) and the

@@ -7,6 +7,11 @@
 //! memory. Its adapter gathers, the kernel computes, the adapter scatters.
 #![deny(clippy::disallowed_methods)]
 
+pub mod light_pass_selection;
+pub mod lowest_set_bit;
+pub mod section_size;
+pub mod static_string;
+pub mod static_string_length;
 pub mod det;
 pub mod epoch;
 pub mod fpu;

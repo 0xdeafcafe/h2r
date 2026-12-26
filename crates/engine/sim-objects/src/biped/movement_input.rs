@@ -29,6 +29,7 @@
 
 use guest_layout::entry::GuestCall;
 use guest_layout::{Datum, ObjectHeader, Off};
+use sim_tags::character_shapes::{ShapeBlock, character_shape};
 use sim_tags::generated::layout::Bipd;
 use x87::abi::arith_op;
 
@@ -357,12 +358,13 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
         let b = ((h.field(kind_part(body), UnitPart::FLAGS) >> 23) & 1) as u8;
         h.set_field(sp, Frame::FLAG, b);
         if b != 0 {
-            let gaze = if h.field(def, Bipd::PILL_SHAPES_COUNT) as u32 != 0 {
-                h.field(def, Bipd::PILL_SHAPES).wrapping_add(0x20)
-            } else {
-                h.field(def, Bipd::SPHERE_SHAPES).wrapping_add(0x30)
+            let count = h.field(def, Bipd::PILL_SHAPES_COUNT);
+            let shape = character_shape(count, 0);
+            let base = match shape.block {
+                ShapeBlock::Pills => h.field(def, Bipd::PILL_SHAPES),
+                ShapeBlock::Spheres => h.field(def, Bipd::SPHERE_SHAPES),
             };
-            h.set_field(sp, Frame::GAZE, gaze);
+            h.set_field(sp, Frame::GAZE, shape.in_block(base));
         }
     }
     // The import scale `+98` (flags bit 11).

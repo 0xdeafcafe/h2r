@@ -182,7 +182,7 @@ pub async fn f1c79f6(cx: &mut AiCx<'_>) {
     crate::x::ai::ai_dialogue_initialize_for_new_map(cx).await;
     cx.ai.flock_globals = crate::records::FlockGlobals::default();
     delete_all(&mut cx.ai.flocks, name::FLOCK);
-    crate::flocks::gravemind_initialize_for_new_map(cx);
+    crate::flocks::gravemind_initialize_for_new_map(&mut cx.ai.script_globals);
     // The globals' words `+0x3c` to `+0x340` are zero, and the update is enabled.
     let g = &mut cx.ai.globals;
     for i in 0x3c..0x340 {

@@ -10,7 +10,7 @@
 //!
 //! | State | Does |
 //! |---|---|
-//! | 0 | the unit's idle gates (`e4050`, `1ecef0`), the definition and animation gates (`138fa0`, `10f720`), then the entry: state 1, the settle `b9b90`, the animation start `e16b0`, the contact's cluster (`1ed430`, `183c60`) and the impulses along the body's records (`1d1010`) |
+//! | 0 | the unit's idle gates (`e4050`, [`relax::can_relax`]), the definition and animation gates (`138fa0`, `10f720`), then the entry: state 1, the settle `b9b90`, the animation start `e16b0`, the contact's cluster ([`relax::death_acceleration`], `183c60`) and the impulses along the body's records (`1d1010`) |
 //! | 1 | when the debug byte `[5107ec]` is clear and the flags `+c1` set, state 2 and the wake `b77d0` with the request `1c3770`; else the periodic `e1a80` and `e0e00` |
 //! | other | `e18d0` unless `+c1` has bit 0 set |
 //!
@@ -32,6 +32,8 @@ use crate::unit_part::UnitPart;
 use crate::x80::f32_from_f80;
 use crate::xmm::Xmm;
 
+pub mod relax;
+
 const NONE: u32 = u32::MAX;
 
 /// Bytes of the frame below the entry's `ESP`: `0x4c` of locals, three
@@ -40,16 +42,12 @@ pub const FRAME_BYTES: u32 = 0x5c;
 
 /// The guest functions.
 pub mod callee {
-    /// `1ecef0`: the unit's idle gate over the timer block (`eax`).
-    pub const UNIT_GATE: u32 = 0x001e_cef0;
     /// `138fa0`: the game's gate on entering the state.
     pub const STATE_GATE: u32 = 0x0013_8fa0;
     /// `10f720`: whether the object's animation is ready (asked twice).
     pub const ANIMATION_READY: u32 = 0x0010_f720;
     /// `b9b90`: settles the body.
     pub const SETTLE: u32 = 0x000b_9b90;
-    /// `1ed430`: the contact's cluster into the stack word and a vector.
-    pub const CLUSTER: u32 = 0x001e_d430;
     /// `183c60`: the physics record of the cluster's object.
     pub const CLUSTER_OBJECT: u32 = 0x0018_3c60;
     /// `259d0`: a random value in a range, in `st(0)`.
@@ -134,7 +132,7 @@ guest_layout::layout! {
         RECORD_INDEX record_index @ 0x10: u32,
         /// State 1: the rounded period.
         PERIOD period @ 0x14: u32,
-        /// The cluster word [`callee::CLUSTER`] answers.
+        /// The node [`relax::death_acceleration`] names.
         CLUSTER cluster @ 0x14: u32,
         /// The weight loop's record pointer.
         RECORD_CURSOR record_cursor @ 0x14: u32,
@@ -248,11 +246,8 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
         // No call intervenes. e4050 already rejects +c1 bit 0.
         gate = super::post::landing_at(h, body);
     }
-    if gate {
-        let r = h.call("biped state 0 unit gate 1ecef0", GuestCall::new(UNIT_GATE).eax(esi)).await;
-        if r.eax as u8 == 0 {
-            return res;
-        }
+    if gate && !relax::can_relax(h, esi) {
+        return res;
     }
     let def = h.definition(h.read_u32(body));
     let def2 = h.definition(h.field(def, Bipd::MODEL).0);
@@ -316,14 +311,17 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
         if (h.read_u32(record.wrapping_add(PHYSICS_FLAGS)) >> 11) & 1 == 0 {
             break 'entry;
         }
-        let out = Frame::CLUSTER.at(a);
         let direction = Frame::DIRECTION.at(a);
         let timer = body.wrapping_add(tail::TIMER_BLOCK);
-        let r = h.call("biped state 0 cluster 1ed430", GuestCall::new(CLUSTER).ecx(timer).esi(direction).args([out])).await;
-        if r.eax as u8 == 0 {
+        let Some(death) = relax::death_acceleration(h, timer) else {
             break 'entry;
+        };
+        // Later steps and callees read both from the frame.
+        let cluster = death.node;
+        h.set_field(a, Frame::CLUSTER, cluster);
+        for (k, word) in (0..).zip(death.vector) {
+            h.write_u32(component(a, Frame::DIRECTION, k), word);
         }
-        let cluster = h.field(a, Frame::CLUSTER);
         let r = h.call("biped state 0 cluster object 183c60", GuestCall::new(CLUSTER_OBJECT).ecx(object).args([cluster])).await;
         let cluster_object = r.eax;
         h.set_field(a, Frame::CLUSTER_OBJECT, cluster_object);

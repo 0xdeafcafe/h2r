@@ -1164,15 +1164,39 @@ pub fn bsp_child(g: &mut impl CollisionMemory, this: u32, key: u32, buffer: u32,
 /// `0x00244bb0`, `ret 8`: the instanced-geometry collection's child, a
 /// shape naming the collection's `+0x0c` and the key.
 pub fn instance_child(g: &mut impl CollisionMemory, this: u32, key: u32, buffer: u32) -> Result<u32, Bail> {
-    if buffer == 0 {
-        return Ok(0);
+    use sim_collision::instance_child::{self, ChildBuffer, InstanceChild};
+
+    struct RayBuffer<'a, G> {
+        memory: &'a mut G,
+        collection: u32,
+        buffer: u32,
+        key: u32,
     }
-    let owner = rd(g, this.wrapping_add(0x0c))?;
-    wr32(g, buffer.wrapping_add(0x0c), owner)?;
-    wr(g, buffer.wrapping_add(6), &1u16.to_le_bytes())?;
-    wr32(g, buffer.wrapping_add(8), 0)?;
-    wr32(g, buffer, data::INSTANCE_SHAPE)?;
-    wr32(g, buffer.wrapping_add(0x10), key)?;
+
+    impl<G: CollisionMemory> ChildBuffer for RayBuffer<'_, G> {
+        type Error = Bail;
+
+        fn collection_owner(&mut self) -> Result<u32, Bail> {
+            rd(self.memory, self.collection.wrapping_add(0x0c))
+        }
+
+        fn set_owner(&mut self, owner: u32) -> Result<(), Bail> {
+            wr32(self.memory, self.buffer.wrapping_add(0x0c), owner)
+        }
+
+        fn key(&mut self) -> Result<u32, Bail> {
+            Ok(self.key)
+        }
+
+        fn finish(&mut self, child: InstanceChild) -> Result<(), Bail> {
+            wr(self.memory, self.buffer.wrapping_add(6), &child.references.to_le_bytes())?;
+            wr32(self.memory, self.buffer.wrapping_add(8), child.user_data)?;
+            wr32(self.memory, self.buffer, data::INSTANCE_SHAPE)?;
+            wr32(self.memory, self.buffer.wrapping_add(0x10), child.key)
+        }
+    }
+
+    instance_child::build((buffer != 0).then_some(RayBuffer { memory: g, collection: this, buffer, key }))?;
     Ok(buffer)
 }
 

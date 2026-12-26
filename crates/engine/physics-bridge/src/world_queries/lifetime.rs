@@ -1,6 +1,7 @@
 //! Making and destroying the transform and tree shapes.
 
 use super::*;
+use super::mopp_reference_count::MoppReferenceCount;
 
 /// Drop the child, destroying it at zero, then destroy the base shape.
 pub(super) fn destroy_transform(pc: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
@@ -108,9 +109,6 @@ pub(super) fn destroy_tree(pc: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
 
 /// A tree shape over a child collection and a tree.
 pub(super) fn construct_tree(pc: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
-    if pc != 0x2d_f760 {
-        return constructed(cpu, mem, 0x2d_f7af, 8);
-    }
     enter_frame(cpu, mem, pc, TREE_HANDLER)?;
     cpu.eax = stack(cpu, mem, 0x2d_f776, 0x14)?;
     push_at(cpu, mem, 0x2d_f77a, cpu.esi)?;
@@ -123,17 +121,15 @@ pub(super) fn construct_tree(pc: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Step
     step_word(cpu, mem, 0x2d_f791, cpu.eax.wrapping_add(6), true)?;
     write(cpu, mem, 0x2d_f795, cpu.esp.wrapping_add(4), cpu.esi)?;
     write(cpu, mem, 0x2d_f799, cpu.esp.wrapping_add(0x10), cpu.ecx)?;
-    cpu.ecx = stack(cpu, mem, 0x2d_f79d, 0x1c)?;
+    let code = stack(cpu, mem, 0x2d_f79d, 0x1c)?;
+    cpu.ecx = code;
     write(cpu, mem, 0x2d_f7a1, cpu.esi, TREE_VTABLE)?;
     write(cpu, mem, 0x2d_f7a7, cpu.esi.wrapping_add(0x10), cpu.ecx)?;
-    call(cpu, mem, 0x2d_f7aa, 0x30_09b0, 0x2d_f7af)
+    constructed(cpu, mem, code, pc + 0x4f, 8)
 }
 
 /// The same, from a construction record.
 pub(super) fn construct_tree_record(pc: u32, cpu: &mut CpuAbi, mem: &mut Guest) -> Step {
-    if pc != 0x2d_f7d0 {
-        return constructed(cpu, mem, 0x2d_f82b, 4);
-    }
     enter_frame(cpu, mem, pc, TREE_HANDLER)?;
     push_at(cpu, mem, 0x2d_f7e6, cpu.esi)?;
     cpu.esi = cpu.ecx;
@@ -148,14 +144,19 @@ pub(super) fn construct_tree_record(pc: u32, cpu: &mut CpuAbi, mem: &mut Guest) 
     step_word(cpu, mem, 0x2d_f80a, cpu.eax.wrapping_add(6), true)?;
     write(cpu, mem, 0x2d_f80e, cpu.esp.wrapping_add(4), cpu.esi)?;
     write(cpu, mem, 0x2d_f812, cpu.esi, TREE_VTABLE)?;
-    cpu.ecx = read(cpu, mem, 0x2d_f818, cpu.ecx.wrapping_add(8))?;
+    let code = read(cpu, mem, 0x2d_f818, cpu.ecx.wrapping_add(8))?;
+    cpu.ecx = code;
     write(cpu, mem, 0x2d_f81b, cpu.esp.wrapping_add(0x10), 0)?;
     write(cpu, mem, 0x2d_f823, cpu.esi.wrapping_add(0x10), cpu.ecx)?;
-    call(cpu, mem, 0x2d_f826, 0x30_09b0, 0x2d_f82b)
+    constructed(cpu, mem, code, pc + 0x5b, 4)
 }
 
-/// The tail both tree constructors share: unlink and return the shape.
-fn constructed(cpu: &mut CpuAbi, mem: &mut Guest, pc: u32, pops: u32) -> Step {
+/// Retain the MOPP program, then unlink and return the tree shape.
+fn constructed(cpu: &mut CpuAbi, mem: &mut Guest, code: u32, pc: u32, pops: u32) -> Step {
+    let count_addr = code.wrapping_add(0x24);
+    let count = MoppReferenceCount(mem.u32(count_addr)?);
+    mem.set_u32(count_addr, count.retain().0)?;
+
     cpu.ecx = stack(cpu, mem, pc, 8)?;
     cpu.eax = cpu.esi;
     cpu.esi = pop_at(cpu, mem, pc + 6)?;

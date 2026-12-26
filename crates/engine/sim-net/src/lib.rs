@@ -11,6 +11,21 @@
 //!  NetLimits::RETAIL (slot widths, rows)          rate --> budget
 //! ```
 
+pub mod entity_deletion_telemetry;
+pub mod entity_replication_view;
+pub mod friend_presence;
+pub mod leaderboard_statistics;
+pub mod matchmaking_attributes;
+pub mod object_replication;
+pub mod online_clan;
+pub mod online_error_conditions;
+pub mod online_messages;
+pub mod online_tasks;
+pub mod replication_packet_budget;
+pub mod socket_options;
+pub mod time_synchronize_message;
+pub mod transport_address;
+pub mod transport_transitions;
 pub mod storage_requests;
 pub mod simulation_lifecycle;
 pub mod session_parameters;

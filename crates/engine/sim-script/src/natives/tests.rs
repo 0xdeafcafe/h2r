@@ -507,6 +507,10 @@ impl sound::SoundHost for Mock {
         Ok(match at {
             sound::START_WORD => 0xaaaa,
             sound::CLASS_SECONDS => 0.5f32.to_bits(),
+            // The command scripts' facing limits.
+            0x0045_dfcc => 45.0f32.to_bits(),
+            0x0045_dfc8 => 135.0f32.to_bits(),
+            0x0045_dfc4 => (-135.0f32).to_bits(),
             0x004e_d288 => 0x9000,
             super::calls::TAG_ENTRIES => 0x1000,
             // Tag 0x1_0005's entry (`0x1000 + 5 * 16 + 8`): its data.

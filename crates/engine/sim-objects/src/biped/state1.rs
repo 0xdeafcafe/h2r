@@ -3,10 +3,10 @@
 //! the disassembly: the entry `e16b0` that `e0ef0` makes from sub-state 0,
 //! and the periodic `e1a80` and tick `e0e00` it runs each tick after. Every
 //! guest callee stays one [`Callout`] with the registers and stack
-//! arguments retail sets, but `e1b60`, which both `e16b0` and `e1a80` call
-//! as Rust ([`super::place`]) at the `ESP` retail's call gives it; the
-//! frames are retail's, so a callee handed a pointer into one reads what
-//! retail wrote there.
+//! arguments retail sets, but `1ec5f0` and `e1b60`, which are Rust; both
+//! `e16b0` and `e1a80` call `e1b60` ([`super::place`]) at the `ESP`
+//! retail's call gives it. The frames are retail's, so a callee handed a
+//! pointer into one reads what retail wrote there.
 //!
 //! | Kernel | In | Out |
 //! |---|---|---|
@@ -29,9 +29,10 @@
 //! one of its `+74` records) hands `e1b60` the record's node position
 //! (`[[+70] + i * 96 + 40] + 3c] + 70`) and the weight `1d1230` answers.
 //!
-//! `e0e00` (state 3, the same unit bit) weighs the fade `1ec5f0` of the
-//! record at `+3ec` by one of four constants (the handle's low two bits)
-//! and hands the weight to `1d35d0` for each of the unit's `+80` channels.
+//! `e0e00` (state 3, the same unit bit) weighs the ragdoll transition
+//! fraction ([`super::ragdoll_transition`], from the stamp at `+448`) by
+//! one of four constants (the handle's low two bits) and hands the weight to
+//! `1d35d0` for each of the unit's `+80` channels.
 
 use guest_layout::{Datum, ObjectHeader};
 use guest_layout::entry::GuestCall;
@@ -44,6 +45,8 @@ use crate::fields::{Fields, kind_part};
 use crate::kinds::biped::{BipedPart, tail};
 use crate::object_core::{ObjectCore, header_offset};
 use crate::sse::Sse;
+
+use super::ragdoll_transition::ragdoll_transition_fraction;
 
 const NONE: u32 = u32::MAX;
 
@@ -68,8 +71,6 @@ pub mod callee {
     pub const UNIT_RESET: u32 = 0x001d_1540;
     /// `1d1230 (index: eax, unit: ecx) -> xmm0`.
     pub const RECORD_WEIGHT: u32 = 0x001d_1230;
-    /// `1ec5f0 (record: eax) -> xmm0`.
-    pub const FADE: u32 = 0x001e_c5f0;
     /// `1d35d0 (channel: eax, unit: ecx, stack: weight)`; `ret 4`.
     pub const CHANNEL_WEIGHT: u32 = 0x001d_35d0;
 }
@@ -336,10 +337,10 @@ pub async fn tick<H: Callout>(h: &mut H, entry: u32, object: u32) {
     let w3 = h.f32_at(K_W3);
     h.set_element(b, TickFrame::WEIGHTS, 1, one);
     h.set_element(b, TickFrame::WEIGHTS, 3, w3);
-    let r = h.call("biped tick fade 1ec5f0", GuestCall::new(FADE).eax(body.wrapping_add(tail::TIMER_BLOCK))).await;
+    let fraction = ragdoll_transition_fraction(h, body);
     let count = h.field(unit, UnitRow::CHANNEL_COUNT);
     let mut s = Sse::new();
-    let w = s.sub(one, f32::from_bits(r.xmm0 as u32));
+    let w = s.sub(one, fraction);
     let w = s.mul(w, h.element(b, TickFrame::WEIGHTS, object & 3));
     let w = s.add(w, one);
     h.set_field(b, TickFrame::WEIGHT, w);

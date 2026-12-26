@@ -1,6 +1,7 @@
 //! The placeholder parsers: `parse(unit at [esp+4], out at [esp+8])`.
 
 use super::*;
+use sim_bridge::net_world::{MenuClan, online_menu_get_clan};
 use SseOp::{Cvtsi2ss, MulSs, Ucomiss};
 
 /// Copies the wide string at EAX to ESI.
@@ -761,9 +762,11 @@ pub(super) fn driver_clan(at: At, cpu: &mut CpuAbi, mem: &mut Guest) -> Outcome 
             frame(cpu, mem)?;
             reserve(cpu, 0x6a4);
             cpu.eax = local(cpu, -0x6a4);
-            at.call(cpu, mem, 0x1a_3269, 1)
-        }
-        1 => {
+            // Preserve the call-site word under the local record.
+            push(cpu, mem, 0x22_d9c8)?;
+            let status = online_menu_get_clan(&mut MenuClan { cpu, mem })?;
+            cpu.eax = set_low(cpu.eax, status);
+            pop(cpu, mem)?;
             logic8(cpu, cpu.eax);
             if cpu.eax as u8 == 0 {
                 return close(cpu, mem);
@@ -771,7 +774,7 @@ pub(super) fn driver_clan(at: At, cpu: &mut CpuAbi, mem: &mut Guest) -> Outcome 
             push(cpu, mem, cpu.esi)?;
             cpu.esi = mem.u32(local(cpu, 0xc))?;
             cpu.eax = local(cpu, -0x698);
-            at.call(cpu, mem, COPY, 2)
+            at.call(cpu, mem, COPY, 1)
         }
         _ => done_close(cpu, mem),
     }

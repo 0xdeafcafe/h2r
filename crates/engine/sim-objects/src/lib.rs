@@ -13,6 +13,10 @@
 //! guest call or a tick.
 #![deny(clippy::disallowed_methods)]
 
+pub mod hud_fade;
+pub mod liquid_state_queries;
+pub mod placement_state;
+pub mod scenery_lightmapping;
 pub mod aim_assist;
 pub mod base_import;
 pub mod biped_import;

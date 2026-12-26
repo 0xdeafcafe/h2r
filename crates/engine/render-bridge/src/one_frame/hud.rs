@@ -7,7 +7,7 @@
 //! | `0x001917eb`: the unit's navpoints (`0x0019188c`, `0x0024da7d`) and the messages (`0x0024cf66`) | the same tests, then the same calls |
 //! | the teammates' markers `0x00192129` (their bitmap draw `0x0013e703` reached `0x00052040` and D3D) | [`markers`]: the walk and the calls, the quads the overlay's |
 //! | HUD hidden (`HUD_SHOWN` false): `0x0013ac42` | the same |
-//! | the HUD's fade scale into `0x004e69c0` (`0x001591e0`, `0x00139296`) | the call, then the store in Rust |
+//! | the player visibility gate and the HUD fade scale | [`fade`] reads the game engine's fade state and the caller stores the scale |
 //! | `LAYER_BEGIN` `0x00044370` and `LAYER_END` `0x000445d0` (the restore-stipple `SetStipple`) | not made: the HUD's draws are the scene overlay's |
 //! | the record (`0x0013992a`) and its definitions (`HUD_DEFINITIONS`) | the record fill, then [`native_hud::walk_definitions`] |
 //! | the motion sensor's anchor and point (`0x0013a690`, `0x001396c7`, `0x0047ff40`) | the calls, the point in Rust ([`sensor_point`]), the render rows around it |
@@ -18,13 +18,16 @@
 //! where the record and the sensor's point live.
 
 use engine::light_constants::Fpu;
+use guest_layout::Datum;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::{HUD_BLACK_OVERLAY, HUD_SENSOR_DRAW, HUD_SHOWN};
 use hooks::render_rows::{At, Records};
+use sim_core::det::Fp;
 
 use crate::native_hud::{self, definitions, walk};
 
+mod fade;
 mod markers;
 pub(crate) use markers::GUEST_CALLS as MARKER_CALLS;
 
@@ -38,7 +41,7 @@ fn step(step: impl Into<String>) {
 }
 
 /// `hud_<step>`: `frames` (a user's HUD asked for), `no_unit` and
-/// `unit_not_shown` (the navpoints stop, `0x0014de70`, `0x00159170`),
+/// `unit_not_shown` (the navpoints stop),
 /// `hidden_camera_<kind>` (`HUD_SHOWN` false, with the user's camera
 /// kind), `widgets_faded`, `widgets`, `record_fresh`,
 /// `sensor`.
@@ -75,13 +78,11 @@ const SENSOR_SLOTS: u32 = 4;
 const HUD_LAYER: u32 = 0x18;
 
 const USER_PLAYER: u32 = 0x0014_de70;
-const PLAYER_SHOWN: u32 = 0x0015_9170;
 const USER_MODE: u32 = 0x0015_5760;
 const NAVPOINTS: u32 = 0x0019_188c;
 const NAVPOINT_LABELS: u32 = 0x0024_da7d;
 const MESSAGES: u32 = 0x0024_cf66;
 const HIDDEN: u32 = 0x0013_ac42;
-const FADE_SCALE: u32 = 0x0015_91e0;
 /// Whether a game engine runs (`[0x0055e4d0 + 4 * [[0x004e9ae8] + 0xc14]]`
 /// not null).
 const ENGINE_RUNNING: u32 = 0x0015_dea0;
@@ -99,14 +100,12 @@ const TRAINING: u32 = 0x001e_6fe0;
 
 pub(super) const GUEST_CALLS: &[u32] = &[
     USER_PLAYER,
-    PLAYER_SHOWN,
     USER_MODE,
     NAVPOINTS,
     NAVPOINT_LABELS,
     MESSAGES,
     HUD_SHOWN.base,
     HIDDEN,
-    FADE_SCALE,
     ENGINE_RUNNING,
     HUD_THROUGH_FADE,
     RECORD_FILL,
@@ -185,7 +184,7 @@ async fn navpoints(cx: &Cx, user: u32, fpu: Fpu) -> Result<(), EntryError> {
         step("no_unit");
         return Ok(());
     }
-    if cx.call(call(PLAYER_SHOWN).ecx(player)).await?.eax as u8 == 0 {
+    if !cx.read(|m| fade::should_render(m, Datum(player), &mut Fp::modeled(fpu.mxcsr)))? {
         step("unit_not_shown");
         return Ok(());
     }
@@ -222,12 +221,12 @@ async fn render(cx: &Cx, fpu: Fpu, rows: Rows<'_>) -> Result<(), EntryError> {
     }
     let user = cx.read(|m| m.u32(DRAW_USER))?;
     let player = cx.call(call(USER_PLAYER).ecx(user)).await?.eax;
-    let scale = cx.call(call(FADE_SCALE).edx(user)).await?.xmm0 as u32;
+    let scale = cx.read(|m| fade::fade_scale(m, user as i32, &mut Fp::modeled(fpu.mxcsr)))?;
     // `0x0013957a` and `0x00139296`: the scale times the UI's, kept for
     // users 0 to 3.
     cx.write(|m| {
         let ui = m.u32(definitions::UI)?;
-        let scale = f32::from_bits(scale) * f32::from_bits(m.u32(ui.wrapping_add(UI_SCALE))?);
+        let scale = scale * m.f32(ui.wrapping_add(UI_SCALE))?;
         if (0..4).contains(&(user as i32)) {
             m.set_u32(SCALES + 4 * user, scale.to_bits())?;
         }
@@ -318,13 +317,18 @@ async fn widgets(cx: &Cx, user: u32, player: u32, fpu: Fpu, rows: Rows<'_>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine::game_shared::{ENGINES, FADE_TICKS, GAME, INDEX, ONE};
     use guest_layout::entry::{self, Regs};
+    use guest_layout::global::GAME_TIME;
     use guest_layout::testing::FakeGuest;
     use std::sync::Mutex;
 
     const STACK: u32 = 0x0080_0000;
     const UI_GLOBALS: u32 = 0x0060_0000;
     const USER: u32 = 1;
+    const ENGINE_STATE: u32 = 0x0065_0000;
+    const ENGINE_SLOT: u32 = ENGINES + 4 * 2;
+    const CLOCK: u32 = 0x0065_1000;
 
     fn guest() -> FakeGuest {
         let mut g = FakeGuest::new();
@@ -334,7 +338,19 @@ mod tests {
         g.put_f32(UI_GLOBALS + UI_SCALE, 0.5);
         g.put_u32(UI_GLOBALS + definitions::UI_RECORD, 0x1234);
         g.map(SCALES, 16);
+        g.put_u32(GAME, ENGINE_STATE);
+        g.put_u32(ENGINE_STATE + INDEX, 2);
+        g.put_u32(ENGINE_SLOT, 0);
+        g.put_f32(ONE, 1.0);
         g
+    }
+
+    fn set_fade(g: &mut FakeGuest, ticks: u8) {
+        g.put_u32(ENGINE_SLOT, 1);
+        g.put_u8(FADE_TICKS.at(USER), ticks);
+        g.put_u32(GAME_TIME.base, CLOCK);
+        g.put_f32(guest_layout::game::GameTime::SECONDS_PER_TICK.at(CLOCK), 1.0 / 32.0);
+        g.put_f32(fade::FADE_RATE, 4.0);
     }
 
     /// Runs the HUD of view 0x5000 on `g`, capturing its calls and rows.
@@ -403,10 +419,11 @@ mod tests {
     /// (`HUD_THROUGH_FADE` 0): only the black overlay draws.
     #[test]
     fn a_faded_view_draws_only_the_black_overlay_and_no_layer() {
-        let (calls, rows, g) = run(guest(), |t| match t {
+        let mut g = guest();
+        set_fade(&mut g, 4);
+        let (calls, rows, g) = run(g, |t| match t {
             USER_PLAYER => al(u32::MAX),
             HUD_SHOWN_ADDR | ENGINE_RUNNING => al(1),
-            FADE_SCALE => Regs { xmm0: u128::from(3.0f32.to_bits()), ..Default::default() },
             _ => al(0),
         });
         assert_eq!(
@@ -415,7 +432,6 @@ mod tests {
                 USER_PLAYER,
                 HUD_SHOWN.base,
                 USER_PLAYER,
-                FADE_SCALE,
                 ENGINE_RUNNING,
                 HUD_THROUGH_FADE,
                 HUD_BLACK_OVERLAY.base,
@@ -423,7 +439,7 @@ mod tests {
         );
         assert!(!targets(&calls).iter().any(|t| [LAYER_BEGIN, LAYER_END].contains(t)));
         assert!(calls.iter().all(|c| c.reserve == FRAME));
-        assert_eq!(f32::from_bits(g.u32(SCALES + 4 * USER).unwrap()), 1.5);
+        assert_eq!(f32::from_bits(g.u32(SCALES + 4 * USER).unwrap()), 0.25);
         assert_eq!(g.u32(UI_GLOBALS + definitions::UI_RECORD).unwrap(), 0);
         assert_eq!(rows, [At::Hud, At::HudEnd]);
     }
@@ -443,6 +459,13 @@ mod tests {
     #[test]
     fn a_multiplayer_player_draws_the_current_record() {
         let mut g = guest();
+        set_fade(&mut g, 8);
+        let array = 0x0065_2000;
+        let players = 0x0065_3000;
+        let player = players + 3 * guest_layout::Player::SIZE;
+        g.put_u32(PLAYERS, array);
+        g.put_u32(array + guest_layout::datum::layout::DATA, players);
+        g.put_u16(guest_layout::Player::LOCAL_USER.at(player), USER as u16);
         // The record names no definitions: the walk has nothing to read.
         let record = STACK - RECORD_AT;
         for word in 0..7 {
@@ -459,15 +482,13 @@ mod tests {
             }
             _ => al(0),
         });
-        // The navpoints stop at the player's gate (`PLAYER_SHOWN` 0).
+        // Full opacity blocks the player's navpoints.
         assert_eq!(
             targets(&calls),
             [
                 USER_PLAYER,
-                PLAYER_SHOWN,
                 HUD_SHOWN.base,
                 USER_PLAYER,
-                FADE_SCALE,
                 ENGINE_RUNNING,
                 HUD_THROUGH_FADE,
                 RECORD_FILL,
@@ -478,10 +499,9 @@ mod tests {
                 HUD_BLACK_OVERLAY.base,
             ],
         );
-        assert_eq!(calls[6].ecx, Some(0x0002_0003));
-        assert_eq!(calls[4].edx, Some(USER));
-        assert_eq!(calls[7].eax, Some(record));
-        assert_eq!(calls[8].args, [0x0002_0003]);
+        assert_eq!(calls[4].ecx, Some(0x0002_0003));
+        assert_eq!(calls[5].eax, Some(record));
+        assert_eq!(calls[6].args, [0x0002_0003]);
         assert_eq!(g.u32(stale).unwrap(), 0xe002_0003);
         assert_eq!(rows, [At::Hud, At::HudEnd]);
     }
@@ -549,18 +569,17 @@ mod tests {
         g.put_u32(0x004e_6948, 0x0064_0000).put_u32(0x0064_0008, 2);
         let (calls, _, _) = run(g, |t| match t {
             USER_PLAYER => al(unit),
-            PLAYER_SHOWN => al(1),
             USER_MODE => al(1),
             _ => al(0),
         });
         assert_eq!(
-            targets(&calls)[..7],
-            [USER_PLAYER, PLAYER_SHOWN, USER_MODE, NAVPOINTS, USER_PLAYER, NAVPOINT_LABELS, MESSAGES],
+            targets(&calls)[..6],
+            [USER_PLAYER, USER_MODE, NAVPOINTS, USER_PLAYER, NAVPOINT_LABELS, MESSAGES],
         );
-        assert_eq!(calls[3].ebx, Some(1));
-        assert_eq!(calls[3].args, [USER]);
-        assert_eq!(calls[6].args, [USER]);
-        assert_eq!(targets(&calls)[7..], [HUD_SHOWN.base, HIDDEN]);
+        assert_eq!(calls[2].ebx, Some(1));
+        assert_eq!(calls[2].args, [USER]);
+        assert_eq!(calls[5].args, [USER]);
+        assert_eq!(targets(&calls)[6..], [HUD_SHOWN.base, HIDDEN]);
     }
 
     /// The point is the slot's offset plus the anchor, less the window's

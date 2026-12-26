@@ -80,25 +80,25 @@ pub mod constant {
 /// Bits of `[0x004ba014]`.
 pub mod flag {
     /// The effective volume is spherical (shape code 0 at `0x0003121d`).
-    pub const CONTEXT_ZERO: u32 = 1;
+    pub use sim_core::light_pass_selection::CONTEXT_ZERO;
     /// A colour B component above the threshold: layer 13 draws (with
     /// [`CONTEXT_ZERO`]).
-    pub const SPECULAR: u32 = 2;
+    pub use sim_core::light_pass_selection::SPECULAR;
     /// The light casts its shadow: layer 10, and the shadow setup.
-    pub const SHADOW: u32 = 4;
+    pub use sim_core::light_pass_selection::SHADOW;
     /// With [`SHADOW`]: falloff word 4 above zero and definition word
     /// `+0x14` not 2.
-    pub const SHADOW_FALLOFF: u32 = 8;
+    pub use sim_core::light_pass_selection::SHADOW_FALLOFF;
     /// Always cleared here (layer 10 into target 10 when set).
-    pub const TARGET_10: u32 = 0x10;
+    pub use sim_core::light_pass_selection::TARGET_10;
     /// Set with [`SHADOW`].
-    pub const SHADOW_B: u32 = 0x20;
+    pub use sim_core::light_pass_selection::SHADOW_B;
 }
 
 /// The light definition's first byte, bit 5: layer 12 takes implementation
 /// 4 (and layer 11 draws). The same bit picks the special frame in
 /// `0x000497a0` (with `0x40000`).
-pub const DEFINITION_BIT_5: u8 = 0x20;
+pub use sim_core::light_pass_selection::DEFINITION_BIT_5;
 
 /// The shadow word `0x00031170` hands `0x0004a1e0`: the caller's, with its
 /// low byte kept only while scene flag bit 10 is set (`mov [esp+1Ch], bl`
@@ -136,7 +136,7 @@ impl PassFlags {
 
     /// Layer 13 draws (`0x0003145b`..`0x00031468`).
     pub fn specular_layer(&self) -> bool {
-        self.flags & (flag::CONTEXT_ZERO | flag::SPECULAR) == flag::CONTEXT_ZERO | flag::SPECULAR
+        sim_core::light_pass_selection::has_specular_layer(self.flags)
     }
 
     /// The shadow setup and layer 10 run.
@@ -231,24 +231,23 @@ pub fn flags_of(m: &dyn GuestMemory, i: &FlagInputs, shadow: u8, mxcsr: u32) -> 
 /// implementation, from the flags, the light definition's first byte and
 /// whether the shader's integer input 4 is non-zero.
 pub fn diffuse(flags: u32, definition_byte: u8, int_input: bool) -> u32 {
-    if flags & flag::CONTEXT_ZERO != 0 {
-        1
-    } else if definition_byte & DEFINITION_BIT_5 != 0 {
-        4
-    } else if flags & flag::SPECULAR != 0 && int_input {
-        0
-    } else if flags & flag::SHADOW != 0 {
-        2
-    } else {
-        3
-    }
+    use sim_core::light_pass_selection::{self, DiffuseInput};
+
+    light_pass_selection::diffuse(flags, |input| {
+        Ok::<_, std::convert::Infallible>(match input {
+            DiffuseInput::DefinitionFlags => definition_byte,
+            DiffuseInput::ShaderInteger => u8::from(int_input),
+            DiffuseInput::ShadowVariant => 1,
+        })
+    })
+    .unwrap() as u32
 }
 
 /// `0x00030e00`: layer 13's implementation, `None` for no entry (the
 /// original's -1).
 pub fn specular(flags: u32, int_input: bool) -> Option<u32> {
-    let both = flag::CONTEXT_ZERO | flag::SPECULAR;
-    (flags & both == both && int_input).then_some(0)
+    sim_core::light_pass_selection::specular(flags, || Ok::<_, std::convert::Infallible>(int_input))
+        .unwrap()
 }
 
 /// Layer 12's or 13's implementation for a material whose template has

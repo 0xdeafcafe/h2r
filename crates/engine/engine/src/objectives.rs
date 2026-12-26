@@ -1,6 +1,7 @@
 //! Retail game-engine objective registration and scenario scoring zones.
 
 use guest_layout::{DatumHandle, GuestMemory, MemFault, points};
+use sim_tags::{generated::layout::Scnr, netpoint::NetpointPose};
 
 /// Holds the game-engine globals' address (`0xc9c` bytes).
 pub const GAME_ENGINE: u32 = points::GAME_ENGINE.base;
@@ -34,10 +35,10 @@ pub const KOTH_HILL: u32 = 0x1a0;
 
 /// `scnr+0x118`: the netgame flags block (count, then address), `0x20`
 /// each.
-pub const NETGAME_FLAGS: u32 = 0x118;
+pub const NETGAME_FLAGS: u32 = Scnr::NETGAME_FLAGS_COUNT.offset;
 pub const NETGAME_FLAG_STRIDE: u32 = 0x20;
 /// In a flag: its facing (`f32`, radians counter-clockwise from +x).
-pub const FLAG_FACING: u32 = 0xc;
+pub const FLAG_FACING: u32 = NetpointPose::FACING_OFFSET;
 pub const FLAG_TYPE: u32 = 0x10;
 pub const FLAG_TEAM: u32 = 0x12;
 /// A netgame flag's identifier (`i16`): the markers of one territory share it.
@@ -198,36 +199,37 @@ pub fn hill_corners(
     Ok(Some((id as u8, corners)))
 }
 
+fn netgame_flag_rows(m: &dyn GuestMemory) -> Result<impl ExactSizeIterator<Item = u32>, MemFault> {
+    let scenario = m.u32(points::SCENARIO.base)?;
+    let (base, count) = if scenario == 0 {
+        (0, 0)
+    } else {
+        check_span(scenario, Scnr::NETGAME_FLAGS.offset + 4)?;
+        let count = m
+            .i32(Scnr::NETGAME_FLAGS_COUNT.at(scenario))?
+            .clamp(0, NETGAME_FLAG_LIMIT) as u32;
+        let base = m.u32(Scnr::NETGAME_FLAGS.at(scenario))?;
+        check_span(base, count * NETGAME_FLAG_STRIDE)?;
+        (base, count)
+    };
+    Ok((0..count).map(move |index| base + index * NETGAME_FLAG_STRIDE))
+}
+
 /// The loaded scenario’s netgame flags' facings, in placement order, as
 /// [`netgame_flags`] lists them: what turns a box zone round its flag.
 pub fn netgame_flag_facings(m: &dyn GuestMemory) -> Result<Vec<f32>, MemFault> {
-    let s = m.u32(points::SCENARIO.base)?;
-    if s == 0 {
-        return Ok(Vec::new());
-    }
-    check_span(s, NETGAME_FLAGS + 8)?;
-    let n = m.i32(s + NETGAME_FLAGS)?.clamp(0, NETGAME_FLAG_LIMIT) as u32;
-    let at = m.u32(s + NETGAME_FLAGS + 4)?;
-    check_span(at, n * NETGAME_FLAG_STRIDE)?;
-    (0..n)
-        .map(|i| m.f32(at + i * NETGAME_FLAG_STRIDE + FLAG_FACING))
+    netgame_flag_rows(m)?
+        .map(|row| NetpointPose::read_facing(|offset| m.f32(row + offset)))
         .collect()
 }
 
 /// The loaded scenario’s netgame flags, in placement order.
 pub fn netgame_flags(m: &dyn GuestMemory) -> Result<Vec<([f32; 3], u16, u16)>, MemFault> {
-    let s = m.u32(points::SCENARIO.base)?;
-    if s == 0 {
-        return Ok(Vec::new());
-    }
-    check_span(s, NETGAME_FLAGS + 8)?;
-    let n = m.i32(s + NETGAME_FLAGS)?.clamp(0, NETGAME_FLAG_LIMIT) as u32;
-    let at = m.u32(s + NETGAME_FLAGS + 4)?;
-    check_span(at, n * NETGAME_FLAG_STRIDE)?;
-    let mut out = Vec::with_capacity(n as usize);
-    for i in 0..n {
-        let f = at + i * NETGAME_FLAG_STRIDE;
-        out.push((m.vec3(f)?, m.u16(f + FLAG_TYPE)?, m.u16(f + FLAG_TEAM)?));
+    let rows = netgame_flag_rows(m)?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let position = NetpointPose::read_position(|offset| m.f32(row + offset))?;
+        out.push((position, m.u16(row + FLAG_TYPE)?, m.u16(row + FLAG_TEAM)?));
     }
     Ok(out)
 }
