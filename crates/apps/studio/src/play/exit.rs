@@ -1,12 +1,15 @@
-//! The own game's exit when Studio did not end it, and the game at rest's
-//! one restart (docs/apps/studio/game-view.md, "When the game exits").
+//! The own game's exit when Studio did not end it, and its one restart
+//! (docs/apps/studio/game-view.md, "When the game exits").
 //!
 //! ```text
 //! exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
-//!   at rest, no restart yet ─> restart after BACKOFF (restarts = 1)
-//!   at rest, restarted once  ─> stop: the reason and Retry
-//!   playing (sim mounted)    ─> stop: the reason and Retry
+//!   at rest or played, no restart yet ─> at rest again after BACKOFF (restarts = 1)
+//!   restarted once already            ─> stop: the reason and Retry
+//!   a start for Play, not up yet      ─> stop: the reason and Retry
 //! ```
+//!
+//! A game that was played comes back at rest, never in Play: the World
+//! says why the last one ended until the new one shows.
 //!
 //! Once the one restart is spent, the World shows the loading and recovery
 //! screen's crash (`play::recovery`): the reason, the log's last lines, the
@@ -17,9 +20,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-/// How long after an exit the game at rest is started again.
+/// How long after an exit the game is started again, at rest.
 pub const BACKOFF: Duration = Duration::from_secs(2);
-/// How many times in a row the game at rest is started again on its own.
+/// How many times in a row the game is started again on its own.
 pub const MAX_RESTARTS: u32 = 1;
 /// A game that ran this long before it exited is a fresh failure: its
 /// restart is owed again.
@@ -107,10 +110,11 @@ pub enum After {
     Stop,
 }
 
-/// What follows an exit: a game at rest (simulation unmounted) restarts
-/// [`MAX_RESTARTS`] times in a row; a game that was playing does not.
-pub fn after(at_rest: bool, restarts: u32) -> After {
-    if at_rest && restarts < MAX_RESTARTS { After::Restart(BACKOFF) } else { After::Stop }
+/// What follows an exit: a game that can be at rest again (`returns`)
+/// restarts [`MAX_RESTARTS`] times in a row; a start for Play that died on
+/// its way does not.
+pub fn after(returns: bool, restarts: u32) -> After {
+    if returns && restarts < MAX_RESTARTS { After::Restart(BACKOFF) } else { After::Stop }
 }
 
 /// How often the log of an own game whose link is down is read for a game
@@ -200,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn a_game_at_rest_restarts_once_and_a_played_one_never() {
+    fn a_game_that_can_be_at_rest_again_restarts_once() {
         assert_eq!(after(true, 0), After::Restart(BACKOFF));
         assert_eq!(after(true, 1), After::Stop);
         assert_eq!(after(false, 0), After::Stop);

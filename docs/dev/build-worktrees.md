@@ -317,6 +317,9 @@ them. A target is 17 to 24 GB; its `<profile>/incremental.kache-auto`
 4. In it, each `<profile>/incremental.kache-auto` and
    `<profile>/incremental` is removed when nothing in it was modified in
    the last six hours and `lsof +D` shows nothing open in it.
+   `incremental.kache-preserved`, the state of Studio's
+   [rebuild profile](../apps/studio/engine-loop.md#the-builds-profile), is
+   kept for three days.
 
 The command prints what it freed (or, with `--dry-run`, would free) per
 directory and in total. A dry run deletes nothing and takes no lock.
@@ -342,7 +345,7 @@ deletes:
 | Superseded workspace units | "Older copies of workspace units" |
 | Test executables a newer build replaced | a `deps/<stem>-<hash>` executable (not a `lib` file) whose hash has no `.fingerprint/<package>-<hash>`, with its `.d` and `.dSYM` |
 | `.dSYM` bundles with no executable | in `deps` and in the profile directory |
-| Idle incremental directories | `incremental.kache-auto` and `incremental` untouched for six hours with nothing open (`lsof +D`) |
+| Idle incremental directories | `incremental.kache-auto` and `incremental` untouched for six hours, `incremental.kache-preserved` for three days, with nothing open (`lsof +D`) |
 
 A profile whose lock is held, because a build is running in it, is
 skipped and reported. The newest build's executables each have a

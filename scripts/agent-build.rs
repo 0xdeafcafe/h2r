@@ -139,6 +139,24 @@ fn sweep_after(args: &[OsString]) -> bool {
     true
 }
 
+/// Studio's rebuild profile lives on incremental state. Cargo lets
+/// CARGO_INCREMENTAL override a profile, and kache drops the state of a
+/// first build unless it is told to keep it.
+const INCREMENTAL_PROFILE: &str = "engine-loop";
+
+fn keeps_incremental(args: &[OsString]) -> bool {
+    let args: Vec<_> = args
+        .iter()
+        .map(|arg| arg.to_str().unwrap_or_default())
+        .take_while(|arg| *arg != "--")
+        .collect();
+    args.iter()
+        .any(|arg| arg.strip_prefix("--profile=") == Some(INCREMENTAL_PROFILE))
+        || args
+            .windows(2)
+            .any(|pair| pair == ["--profile", INCREMENTAL_PROFILE])
+}
+
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let scripts = args.next().unwrap_or_default();
@@ -186,8 +204,13 @@ fn main() -> ExitCode {
     };
     if !image {
         jobs = capped(env::var_os("CARGO_BUILD_JOBS"), jobs);
-        cmd.env("CARGO_BUILD_JOBS", jobs.to_string())
-            .env("CARGO_INCREMENTAL", "0");
+        cmd.env("CARGO_BUILD_JOBS", jobs.to_string());
+        if cargo && keeps_incremental(&args) {
+            cmd.env("CARGO_INCREMENTAL", "1")
+                .env("KACHE_PRESERVE_INCREMENTAL", "1");
+        } else {
+            cmd.env("CARGO_INCREMENTAL", "0");
+        }
         for var in ["NEXTEST_TEST_THREADS", "RUST_TEST_THREADS"] {
             cmd.env(var, capped(env::var_os(var), jobs).to_string());
         }
@@ -244,6 +267,28 @@ mod tests {
         assert_eq!(capped(None, 4), 4);
         assert_eq!(capped(Some("2".into()), 4), 2);
         assert_eq!(capped(Some("6".into()), 1), 1);
+    }
+
+    #[test]
+    fn only_the_rebuild_profile_keeps_incremental_state() {
+        let keeps = |line: &str| {
+            keeps_incremental(
+                &line
+                    .split_whitespace()
+                    .map(OsString::from)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert!(keeps("build -p cli --bin h2 --profile engine-loop"));
+        assert!(keeps("check --profile=engine-loop -p cli"));
+        for line in [
+            "build -p cli",
+            "build --profile play",
+            "build --release -p engine-loop",
+            "xtask test -- --profile engine-loop",
+        ] {
+            assert!(!keeps(line), "{line}");
+        }
     }
 
     fn limited(args: &[&str], image: bool) -> Vec<OsString> {

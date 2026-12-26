@@ -184,6 +184,23 @@ inherits = "release"
 incremental = true
 codegen-units = 256
 
+# Studio's Rebuild game builds in this one (docs/apps/studio/engine-loop.md,
+# "The build's profile"): the wait after an edit matters more than the frame
+# rate. No LTO between units, so a changed unit does not optimise its
+# neighbours again. `scripts/agent-build` keeps its incremental state on.
+[profile.engine-loop]
+inherits = "release"
+opt-level = 1
+lto = "off"
+codegen-units = 256
+incremental = true
+strip = "none"
+
+# Outside crates are built once, so they are optimised in full.
+[profile.engine-loop.package."*"]
+opt-level = 3
+codegen-units = 16
+
 [profile.dev]
 debug = false
 
