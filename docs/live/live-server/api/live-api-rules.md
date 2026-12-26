@@ -298,13 +298,16 @@ these routes (`crates/live/live-server/src/map_variants.rs`, wire types in
 | endpoint | authentication | result |
 |---|---|---|
 | `POST /v1/map-variants` | an account's token, `lxm: content.write` | 201 `MapVariant`; 200 when that document is published already |
-| `GET /v1/map-variants?base=<sha256>` | a read | `{items: [MapVariant]}` of that base map, newest first |
+| `GET /v1/map-variants` | a read | `{items: [MapVariant]}`, the listed variants of every map, newest first, at most 500; `?map=<name>` keeps one base map's by name (without case), `?base=<sha256>` by hash (400 when it is not one) |
+| `GET /v1/map-variants/by-map/{map_id}` | a read | the `MapVariant` that builds that `MapId`, listed or not: how a session's or a playlist entry's map is looked up. 404 when none is published here, 410 "<name> is not available." when it was deleted |
 | `GET /v1/map-variants/{id}` | a read | `MapVariant` |
 | `GET /v1/map-variants/{id}/document` | a read | the canonical document (`application/json`) |
-| `GET /v1/accounts/{who}/map-variants` | a read | `{items: [MapVariant]}` of an account (a gamertag or a 16-digit XUID), newest first: the list the game fetches into `live/` at sign-in |
+| `GET /v1/accounts/{who}/map-variants` | a read | `{items: [MapVariant]}` of an account (a gamertag or a 16-digit XUID), its own newest first, then the ones it saved, the last saved first: the list the game fetches into `live/` at sign-in |
+| `PUT /v1/map-variants/{id}/saved` | `content.write` | puts another account's listed variant in the caller's list (the site's **Download**); at most 200 (409 past it) |
+| `DELETE /v1/map-variants/{id}/saved` | `content.write` | takes it out of the list |
 | `DELETE /v1/map-variants/{id}` | `content.write`, its author or an admin | `{ok: true, id}` |
 
-- `POST` takes `{document, preview?}`: the document as an object or a
+- `POST` takes `{document, preview?, unlisted?}`: the document as an object or a
   string of it, and the content hash of a preview picture uploaded with
   `PUT /v1/content/{sha256}` first. The document is at most 1 MiB (413
   past it) and must pass `forge-doc`'s validator and its variant tier
@@ -314,16 +317,21 @@ these routes (`crates/live/live-server/src/map_variants.rs`, wire types in
   that does not show on screen (zero-width and direction-changing
   characters) and no link. The preview is stored content, a PNG or JPEG
   of at most 512 KB.
-- `MapVariant` is `{id, name, description, author: {xuid, gamertag},
-  base_map, base, tier, counts, created, document_url, preview_url?}`.
+- An `unlisted` variant is one a host uploads so that its lobby's members
+  can fetch it: it answers by id and by `MapId` and is in no list. Published
+  again without `unlisted`, it is listed; a listed one stays listed.
+- `MapVariant` is `{id, map_id, name, description, author: {xuid, gamertag},
+  base_map, base, tier, counts, created, document_url, preview_url?,
+  unlisted?}`. `map_id` is the map it builds.
   `id` is the document's own SHA-256 id (the one `forge.variant.list`
   shows), so the same document published again answers 200 with the same
   variant. `base` is the SHA-256 of the base map's retail file, `counts` what
   the document adds by block and its entry and Forge edits.
 - A publish writes a server-signed `ForgePublished` event (`{id, author,
-  base_map, base, name, description, tier, counts, document, preview?}`,
-  the document as canonical JSON) on `forge-<id>`; a delete writes
-  `ForgeDeleted` (`{id, by}`) on the same stream. Each append expects the
-  stream's next version. An account keeps at most 200 map variants (409
-  past it), and an admin who switched an account's uploads off stops its
-  publishing. Nobody posts these events by hand.
+  base_map, base, name, description, tier, counts, document, preview?,
+  unlisted?}`, the document as canonical JSON) on `forge-<id>`. A delete writes
+  `ForgeDeleted`, a save `ForgeSaved` and its removal `ForgeUnsaved`
+  (each `{id, by}`) on the same stream. Each append expects the
+  stream's next version. An account keeps at most 200 map variants, listed
+  and unlisted (409 past it), and an admin who switched an account's
+  uploads off stops its publishing. Nobody posts these events by hand.

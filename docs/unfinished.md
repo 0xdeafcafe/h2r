@@ -47,8 +47,8 @@ before picking a row up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing |
 |---|---|---|
 | [Forge editing](extensions/forge/forge-editing.md) | moving, snapping, undo, the object menu, Properties, Links and Nav tools | the other tools in [Forge features](extensions/forge/forge-features.md) |
-| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground | V3 to V6, V8 and V9: joiners' checks, Live upload and listing, playlist entries, web pages, the Studio side |
-| [Map variant screens](extensions/forge/forge-map-variants-ui.md) | most of the Forge screens | Upload to Xbox Live, goal game types in the map picker |
+| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground, joining on a variant, Live upload and listing, playlist entries, the site's pages, Studio's side | a member's refusal at the host, a matchmade game loading its entry's variant, a check in a running game |
+| [Map variant screens](extensions/forge/forge-map-variants-ui.md) | most of the Forge screens | goal game types in the map picker |
 | [Forge block-out pieces](extensions/forge/forge-blockout.md) | shapes, natural pieces, dev textures | the later slices |
 | [Forge Firefight](extensions/forge/forge-firefight.md) | AI ground, wave sets in the document, the HUD | the rest of the design |
 | [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime | the open stages on its page |
