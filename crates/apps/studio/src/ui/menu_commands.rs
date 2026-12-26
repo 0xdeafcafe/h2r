@@ -108,7 +108,9 @@ impl Studio {
             }
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
-            LightLens => super::bsp_edit::open_light_lens(app),
+            LightLens => {
+                app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+            }
             CommandBar => self.palette.open(palette::Mode::All),
             QuickOpen => self.palette.open(palette::Mode::Open),
             Local => self.viewport.local = !self.viewport.local,

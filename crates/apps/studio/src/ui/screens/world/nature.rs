@@ -130,6 +130,7 @@ pub(super) fn tab_of(tool: WorldTool) -> LevelTab {
         WorldTool::Sky => LevelTab::Environment,
         WorldTool::Light => LevelTab::Lighting,
         WorldTool::Squad => LevelTab::Encounters,
+        WorldTool::Geometry => LevelTab::Geometry,
         _ => LevelTab::Outliner,
     }
 }

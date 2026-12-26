@@ -462,6 +462,7 @@ pub const TABLE: &[Shortcut] = &[
     // Edit mode: the keymap's own rows follow in `all`.
     over(panel(key("Tab"), X::MeshEdit, "Leave edit mode")),
     // The Geometry tool's (`viewport::bsp_whole`), in place of the level's.
+    panel(key("4"), X::MeshEdit, "Select whole pieces"),
     over(panel(key("O"), X::MeshEdit, "Soft edit: a move draws along what is near")),
     over(panel(key("B"), X::MeshEdit, "Select with a box")),
     over(panel(key("C"), X::MeshEdit, "Select by painting over it")),

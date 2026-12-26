@@ -166,23 +166,10 @@ impl Studio {
         theme::fixed_pane(ui, "level-bsp-areas", [0.0, height.max(90.0)], || {
             super::areas::picker(ui, app, "level-dock", actions);
         });
-        // The whole BSP as one mesh: its own strip, no one area.
-        if app.bsp.whole.is_some() {
-            theme::group_header(ui, "Whole BSP");
-            super::bsp_edit::whole_rows(ui, app, actions);
-            return;
-        }
-        if let Some(row) = area {
+        // The whole level is the Geometry tool's own pane
+        // (`screens/world/geometry`): this is one area opened by itself.
+        if let Some(row) = area.filter(|_| editing) {
             theme::group_header(ui, &row.label);
-            // Not in edit mode: the verb that opens it, in step as the tab
-            // has it (docs/apps/studio/bsp-editing.md).
-            if app.modeling.session.active != Some(row.target) {
-                super::bsp_edit::closed(ui, app, row.target, row.local, actions);
-                return;
-            }
-            // One strip, then the tool panel: the mode, the kind, Undo
-            // and Redo are each drawn once.
-            super::bsp_edit::rows(ui, app, actions);
             modeling::edit_body(ui, app, &mut self.modeling, row.target, gpu, &mut self.map_list, actions);
         }
     }

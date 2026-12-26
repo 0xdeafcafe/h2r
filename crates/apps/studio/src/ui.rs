@@ -4,7 +4,6 @@
 //! [`App`] as [`Action`]s.
 
 mod about;
-mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
@@ -1164,7 +1163,7 @@ impl Studio {
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::LightLens => {
                     if map {
-                        bsp_edit::open_light_lens(app);
+                        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
                     }
                 }
                 // The tag page's side panel, the user's setting on every tag.

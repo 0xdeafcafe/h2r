@@ -61,7 +61,7 @@ pub struct WholeBsp {
     pub trying: Option<Trying>,
     /// A paint stroke on a base map: the bitmap and the last pixel.
     pub painting: Option<(TagId, [f32; 2])>,
-    /// The bitmap painted last, which the strip offers to save.
+    /// The bitmap painted last, which the pane offers to save.
     pub last_painted: Option<TagId>,
 }
 
@@ -138,6 +138,8 @@ pub enum WholeSelect {
     Normal { dir: Option<[f32; 3]>, angle: f32, linked: bool },
     /// Everything joined to the selection over cluster seams.
     Linked,
+    /// Every face of one room, by its cluster's number.
+    Room(u32),
     Grow,
     Shrink,
     /// The faces whose centre is within `radius` of `centre`: a paint
@@ -314,6 +316,11 @@ impl Desk<'_> {
     }
 }
 
+/// Whether `t` is room `n`: its cluster.
+fn is_room(t: Target, n: u32) -> bool {
+    t.kind == TargetKind::Cluster && t.index == n
+}
+
 impl App {
     pub(super) fn run_whole(&mut self, a: WholeAction) -> Result<(), String> {
         self.sync_modeling();
@@ -465,6 +472,11 @@ impl App {
 
     /// [`WholeAction::Select`].
     fn whole_select(&mut self, s: WholeSelect) -> Result<(), String> {
+        if let WholeSelect::Room(n) = s
+            && !self.desk().whole_targets().into_iter().any(|t| is_room(t, n))
+        {
+            return Err(format!("the level has no room {n} open"));
+        }
         let steps = self.whole_select_steps(s);
         self.whole_apply(steps, None)
     }
@@ -479,6 +491,24 @@ impl App {
             WholeSelect::Invert => each(&refs, |_| vec![MeshOp::SelectInvert]),
             WholeSelect::Normal { dir, angle, linked } => whole.select_normal(dir, angle, linked),
             WholeSelect::Linked => whole.select_linked(),
+            WholeSelect::Room(n) => {
+                let mut steps = Steps::new();
+                for (t, m) in &refs {
+                    let mut ops = Vec::new();
+                    if m.selection().mode() != SelectMode::Face {
+                        ops.push(MeshOp::Mode { mode: SelectMode::Face });
+                    }
+                    if is_room(*t, n) {
+                        ops.push(MeshOp::SelectAll);
+                    } else if !m.selection().is_empty() {
+                        ops.push(MeshOp::SelectNone);
+                    }
+                    if !ops.is_empty() {
+                        steps.push((*t, ops));
+                    }
+                }
+                steps
+            }
             WholeSelect::Grow => whole.grow(),
             WholeSelect::Shrink => whole.shrink(),
             WholeSelect::Sphere { centre, radius, how } => whole.select_sphere(centre, radius, how),
@@ -632,6 +662,10 @@ impl App {
         let build = |op| Ok::<_, String>(Some(WholeAction::Build { op, tools, ray }));
         let select = |s| Ok::<_, String>(Some(WholeAction::Select(s)));
         let op = |op: MeshOp| Ok::<_, String>(Some(WholeAction::Op { ops: vec![op], merge: None }));
+        // A corner, an edge or a face is picked from here on, not a piece.
+        if matches!(key, ToolKey::Vert | ToolKey::Edge | ToolKey::Face) {
+            self.bsp.build.piece = false;
+        }
         let action = match key {
             ToolKey::Move | ToolKey::Rotate | ToolKey::Scale => {
                 return Err("G, R and S are drags: start one in the World (bsp.whole.drag)".into());

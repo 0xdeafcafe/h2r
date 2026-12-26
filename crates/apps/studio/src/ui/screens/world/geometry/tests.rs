@@ -1,0 +1,180 @@
+//! The Geometry tool in the World, over the invented textured level: one
+//! room, a floor of two faces. What an operation does to a level is
+//! `api/tests/bsp_whole_tests.rs`'s and `geometry-edit`'s.
+use std::time::Duration;
+
+use dear_imgui_rs::Key;
+use geometry_edit::mesh_edit::seal::Seal;
+use scenario_edit::fixture;
+
+use super::form::{does, icon};
+use super::*;
+use crate::app::bsp_whole::WholeSelect;
+use crate::app::level_tab::LevelTab;
+use crate::app::modeling::ModelAction;
+use crate::app::shell_tests::Temp;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+use crate::ui::screens::world::tests::window;
+
+fn level(t: &Temp) -> App {
+    let map = t.0.join("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_level()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(map));
+    app
+}
+
+/// The level with the tool in hand and its geometry open: it is read on a
+/// thread of its own.
+fn tool(app: &mut App) -> Headless {
+    let mut h = window(app, WorldTool::Geometry);
+    for _ in 0..1_000 {
+        if app.bsp.whole.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
+    assert!(app.bsp.whole.is_some(), "the level opens with the tool");
+    h.step(app, &Step::Wait(3)).unwrap();
+    h
+}
+
+fn click(h: &mut Headless, app: &mut App, target: &str) {
+    h.step(app, &Step::Click(target.into(), Button::Left)).unwrap_or_else(|e| panic!("{target}: {e}"));
+    h.step(app, &Step::Wait(3)).unwrap();
+}
+
+/// `a` as a call makes it: what it has to read is read where it is.
+fn act(app: &mut App, a: WholeAction) {
+    app.reads_for_call(false, |app| app.perform(whole(a), false)).unwrap();
+}
+
+#[test]
+fn the_tool_opens_the_level_with_every_operation_on_its_pane() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("geometry-hand-open");
+    let mut app = level(&t);
+    let mut h = tool(&mut app);
+    assert_eq!(app.level_tab(), Some(LevelTab::Geometry));
+    for op in BuildOp::ALL {
+        let part = format!("pane-world-geometry>###{}", op.id());
+        assert!(h.scene.find(&part).is_ok(), "{part}");
+    }
+    for part in ["pane-world-geometry>###geometry-do", "tools-world>##geometry-lasso", "tools-world>##geometry-soft"] {
+        assert!(h.scene.find(part).is_ok(), "{part}");
+    }
+    // Another tool closes nothing that was changed, and brings its own pane.
+    click(&mut h, &mut app, "strip-world>##move");
+    assert_eq!((app.world_tool(), app.level_tab()), (WorldTool::Move, Some(LevelTab::Outliner)));
+    assert!(h.scene.find("pane-world-geometry>###pull").is_err());
+}
+
+#[test]
+fn the_bar_changes_what_a_click_and_a_drag_take() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("geometry-hand-bar");
+    let mut app = level(&t);
+    let mut h = tool(&mut app);
+    let mode = |app: &mut App| app.whole_status().unwrap().mode;
+    click(&mut h, &mut app, "tools-world>###geometry-pick-3");
+    assert!(app.bsp.build.piece);
+    assert_eq!(mode(&mut app), Some(SelectMode::Face), "a piece is faces");
+    click(&mut h, &mut app, "tools-world>###geometry-pick-1");
+    assert!(!app.bsp.build.piece);
+    assert_eq!(mode(&mut app), Some(SelectMode::Edge));
+    click(&mut h, &mut app, "tools-world>##geometry-lasso");
+    assert_eq!(app.bsp.whole_tools.select, SelectTool::Lasso);
+    click(&mut h, &mut app, "tools-world>##geometry-soft");
+    assert!(app.bsp.whole_tools.soft);
+    assert!(h.scene.find("tools-world>##geometry-reach").is_ok(), "how far it reaches comes with it");
+}
+
+#[test]
+fn an_operation_is_tried_kept_as_one_step_and_put_back_by_undo() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("geometry-hand-try");
+    let mut app = level(&t);
+    let mut h = tool(&mut app);
+    let faces = |app: &mut App| app.whole_status().unwrap().faces;
+    act(&mut app, WholeAction::Select(WholeSelect::All));
+    h.step(&mut app, &Step::Wait(2)).unwrap();
+    let before = faces(&mut app);
+    click(&mut h, &mut app, "pane-world-geometry>###inset");
+    assert_eq!(app.desk().whole_trying().map(|t| t.op), Some(BuildOp::Inset));
+    click(&mut h, &mut app, "pane-world-geometry>###geometry-put-back");
+    assert!(app.desk().whole_trying().is_none());
+    assert_eq!(faces(&mut app), before);
+    click(&mut h, &mut app, "pane-world-geometry>###inset");
+    click(&mut h, &mut app, "pane-world-geometry>###geometry-keep-it");
+    assert!(app.desk().whole_trying().is_none());
+    assert!(faces(&mut app) > before);
+    app.perform(Action::Model(ModelAction::Undo), false).unwrap();
+    assert_eq!(faces(&mut app), before, "one step");
+}
+
+#[test]
+fn escape_puts_the_tool_away_and_the_level_keeps_its_edits() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("geometry-hand-away");
+    let mut app = level(&t);
+    let mut h = tool(&mut app);
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+    assert_eq!(app.world_tool(), WorldTool::Select);
+    assert_ne!(app.level_tab(), Some(LevelTab::Geometry));
+}
+
+#[test]
+fn with_no_level_open_the_pane_says_so_and_the_hint_what_to_do() {
+    let app = App::new();
+    let hand = Geometry::default();
+    assert!(hand.status(&app).hint.contains("Open the level's geometry"));
+    assert!(hand.status(&app).cells.is_empty());
+    assert_eq!(hand.facts(&app), None);
+}
+
+#[test]
+fn the_facts_and_the_hint_follow_the_selection_and_the_checks_what_is_open() {
+    let t = Temp::new("geometry-hand-facts");
+    let mut app = level(&t);
+
+    act(&mut app, WholeAction::Open { tag: None, instances: false });
+    let mut hand = Geometry::default();
+    hand.now.read(&mut app);
+    assert_eq!(hand.facts(&app), Some(("2 faces".into(), "Sealed   Collision in step".into())));
+    assert!(hand.status(&app).hint.starts_with("Click the level"));
+    assert!(hand.now.off(BuildOp::Inset).is_some(), "nothing is selected to work on");
+    assert!(hand.now.save_off.is_some(), "and nothing was changed to save");
+    act(&mut app, WholeAction::Select(WholeSelect::Room(0)));
+    hand.now.read(&mut app);
+    assert_eq!(hand.facts(&app).unwrap().0, "2 faces");
+    assert_eq!((hand.now.off(BuildOp::Inset), hand.now.rooms.clone()), (None, vec![0]));
+    assert!(hand.status(&app).hint.contains("E pulls it out"));
+    assert_eq!(hand.now.materials.iter().map(|m| m.1).sum::<usize>(), 2);
+}
+
+#[test]
+fn every_operation_has_a_picture_and_says_what_it_does() {
+    for (n, op) in BuildOp::ALL.into_iter().enumerate() {
+        assert!(BuildOp::ALL[..n].iter().all(|o| icon(*o) != icon(op) && does(*o) != does(op)), "{op:?}");
+        assert!(!does(op).is_empty() && !does(op).ends_with('.'), "{op:?}");
+    }
+}
+
+#[test]
+fn whether_the_game_takes_it_is_said_in_words() {
+    let edge = [[0.0; 3], [1.0, 0.0, 0.0]];
+    let mut health = Health::default();
+    assert_eq!(sealed(&health), "Sealed");
+    health.seal = Seal { open: vec![edge], ..Seal::default() };
+    assert_eq!(sealed(&health), "Not sealed: 1 open edge");
+    health.seal.non_manifold.push(edge);
+    assert_eq!(sealed(&health), "Not sealed: 2 open edges");
+    assert_eq!(collision(CollisionState::InStep { removed: 2, added: 3 }), "Collision in step");
+    assert_eq!(collision(CollisionState::Stale), "Collision is behind");
+    assert_eq!((count(1, "face", "faces"), count(14_622, "face", "faces")), ("1 face".into(), "14,622 faces".into()));
+}

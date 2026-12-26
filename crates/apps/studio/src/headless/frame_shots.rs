@@ -156,7 +156,8 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Environment => "pane-world-sky",
             LevelTab::Lighting => "pane-world-light",
             LevelTab::Encounters => "pane-world-squad",
-            LevelTab::Geometry | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
+            LevelTab::Geometry => "pane-world-geometry",
+            LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => "pane-world-tools",
             LevelTab::Scripts => "scripts",
             LevelTab::Cinematics => "##cine-document",
         };
