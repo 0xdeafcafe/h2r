@@ -133,6 +133,15 @@ copy** is disabled, with the reason, for a map at the tag-memory bound
 and for a browsed map. The same path lets a tag bundle import add tags a
 map lacks, which import refuses today.
 
+It stands on three things that do not exist:
+
+- the tag document (`TagDoc`) holding tags the source has not, at
+  addresses outside it, made and removed by undo;
+- a save that rebuilds the whole map and carries the scenario's own
+  growth and patches over to it, where every save patches the source;
+- one undo step over both the palette and placement (the session's) and
+  the tags (the document's). The two share a counter, one step each.
+
 ### Undo, save and live apply
 
 Edits from the inspector are the Tags tool's `TagAction`s and the

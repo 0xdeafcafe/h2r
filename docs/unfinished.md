@@ -102,7 +102,7 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
-| [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6) | M | |
+| [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6), with its collision, physics and lightmap tables | L | game |
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
 | [Model editor](apps/studio/model-editor.md) | one render section at a time | full materials; no game has loaded a saved patch | M | game |
 | [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings, curves, shaders, effects | shader template parameter names (S3), re-recording from input (K4), writing Xbox shader programs (S6) | L | game |
@@ -116,7 +116,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, starts with bots and in Forge from the Launch dialog and `game.start` | a normal round, not a Forge session, in a map variant (`h2 play` refuses `--map-variant` without `--forge`), the picture of a game over `tcp://` | M | window |
 | [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, drawing its marks, the concept board, the look and lighting | depth and normal passes, a scoped agent session, a picked sky, props | L | owner |
 | [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Why, Layers, Values, Mind, Targets and Sim lenses, the ring (I2 to I7, I9) | L | game |
-| [Click to edit](apps/studio/click-to-edit.md) | C1 to C5 | a unique copy of a tag chain (C6) | M | |
+| [Click to edit](apps/studio/click-to-edit.md) | C1 to C5 | a unique copy of a tag chain (C6): new tags in the document, a save that rebuilds the map | L | game |
 | [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | start and item previews, links, motion and flight previews (GO4 to GO11) | L | |
 | [Path tool](tools/path-array/studio-path-tool.md) | drawing a curve, repeating pieces along it on a level, `path.*` | Forge variants, which have no field for a recipe | M | |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
