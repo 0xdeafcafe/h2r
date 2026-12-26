@@ -381,7 +381,7 @@ pub fn package_picture(dir: &Path, image: &str) -> Option<Arc<Picture>> {
 }
 
 /// The PNG or JPEG at `path` as a picture.
-fn file_picture(path: &Path) -> Option<Arc<Picture>> {
+pub(super) fn file_picture(path: &Path) -> Option<Arc<Picture>> {
     let bytes = std::fs::read(path).ok()?;
     let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
     picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)

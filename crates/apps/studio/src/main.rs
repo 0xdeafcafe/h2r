@@ -371,6 +371,7 @@ fn main() -> Result<()> {
         .or_else(h1_view::view::default_source)
         .filter(|_| !args.no_disc);
     let window_session = !args.serve && args.screenshot.is_none();
+    app.no_window = !window_session;
     let normal_session = !args.no_disc && window_session;
     // What to show, named past the source: read before anything after it.
     let names_document = args.pick.is_some()

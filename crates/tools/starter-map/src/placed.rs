@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use content::disc_mark;
 use map::Map;
@@ -23,6 +24,7 @@ use structure_pack::{Field, Index, Packed, Stand, Thing, ThingKind};
 
 use crate::{Error, Result};
 
+pub use structure_pack::pack::Row;
 pub use structure_pack::placed::{Add, Change, Move, Placements};
 
 /// What stands in a map and what of it did not come, for `report.json`.
@@ -49,7 +51,15 @@ fn unread(at: &Path, why: impl std::fmt::Display) -> Error {
 impl Pack {
     /// Whether the player has built one.
     pub fn is_there(data_root: &Path) -> bool {
-        data_root.join(FOLDER).join(INDEX).is_file()
+        Pack::written(data_root).is_some()
+    }
+
+    /// When its list was written, and how large that is: both change when it
+    /// is built again. None when the player has built none.
+    pub fn written(data_root: &Path) -> Option<(SystemTime, u64)> {
+        let list = std::fs::metadata(data_root.join(FOLDER).join(INDEX)).ok()?;
+        let at = list.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        list.is_file().then_some((at, list.len()))
     }
 
     pub fn open(data_root: &Path) -> Result<Pack> {

@@ -205,9 +205,8 @@ impl ViewportView {
     }
 
     /// The tool palette of the World's editing mode in play: the BSP
-    /// editor (Geometry), Block-out, or an armed placement tool
-    /// ([`super::palette`]). Its exit and Esc do the same
-    /// (`App::step_out`, the armed tool first). Returns whether the pointer
+    /// editor (Geometry) or Block-out ([`super::palette`]). Its exit and
+    /// Esc do the same (`App::step_out`). Returns whether the pointer
     /// is over it.
     pub(crate) fn status_done(&mut self, ui: &Ui, desk: &mut DeskMut<'_>, origin: [f32; 2], size: [f32; 2], actions: &mut Vec<StageAction>) -> bool {
         use super::GizmoOp;
@@ -220,21 +219,7 @@ impl ViewportView {
             gizmo(GizmoOp::Scale, "scale", "Scale", crate::theme::icon::MAXIMIZE, "Shift+S", op),
         ];
         let select = |active| Tool { id: "select", label: "Select", icon: crate::theme::icon::POINTER, key: "", active };
-        let mode = if desk.path_tool.on {
-            let closed = desk.path_tool.doc.recipe.closed;
-            let tools = vec![
-                Tool { id: "path-new", label: "New path", icon: crate::theme::icon::PLUS, key: "", active: false },
-                Tool { id: "path-closed", label: "Closed loop", icon: crate::theme::icon::ROTATE, key: "", active: closed },
-                Tool { id: "path-delete", label: "Delete point", icon: crate::theme::icon::TRASH, key: "Del", active: false },
-            ];
-            Mode { name: "Path", tools }
-        } else if desk.water.on {
-            let tools = vec![
-                Tool { id: "water-look", label: "Look", icon: crate::theme::icon::PALETTE, key: "", active: desk.water.picker },
-                Tool { id: "water-delete", label: "Delete", icon: crate::theme::icon::TRASH, key: "Del", active: false },
-            ];
-            Mode { name: "Water", tools }
-        } else if bsp_tab(&desk.read()) {
+        let mode = if bsp_tab(&desk.read()) {
             let mut tools = vec![select(desk.areas.mode == AreaMode::Objects)];
             tools.extend(gizmos);
             Mode { name: "BSP", tools }
@@ -243,8 +228,6 @@ impl ViewportView {
             tools.extend(gizmos);
             tools.push(Tool { id: "cut", label: "Cut brush", icon: crate::theme::icon::KNIFE, key: "Shift+C", active: desk.blockout.new_cut });
             Mode { name: "Block-out", tools }
-        } else if self.tool_armed() {
-            Mode { name: "Placing", tools: vec![select(false)] }
         } else {
             return false;
         };
@@ -258,34 +241,13 @@ impl ViewportView {
             Some("rotate") => self.op = GizmoOp::Rotate,
             Some("scale") => self.op = GizmoOp::Scale,
             Some("cut") => desk.blockout.new_cut = !desk.blockout.new_cut,
-            Some("path-new") => {
-                if let Err(why) = desk.path_select(None) {
-                    desk.error(why);
-                }
-            }
-            Some("path-closed") => {
-                desk.path_tool.set_closed(!desk.path_tool.doc.recipe.closed);
-                desk.path_settle();
-            }
-            Some("path-delete") => match desk.path_tool.remove_point() {
-                Ok(()) => desk.path_settle(),
-                Err(why) => desk.info(why),
-            },
-            Some("water-look") => desk.water.picker = true,
-            Some("water-delete") => desk.water_remove_selected(),
             _ => {}
         }
         if answer.exit {
-            if desk.path_tool.on {
-                let _ = desk.path_set_tool(false);
-            } else if desk.water.on {
-                let _ = desk.water_set_tool(false);
-            } else if bsp_tab(&desk.read()) {
+            if bsp_tab(&desk.read()) {
                 actions.push(StageAction::LeaveGeometry);
-            } else if desk.blockout.on {
-                desk.blockout.turn_off();
             } else {
-                self.disarm();
+                desk.blockout.turn_off();
             }
         }
         answer.over

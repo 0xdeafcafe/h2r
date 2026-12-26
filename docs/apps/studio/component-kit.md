@@ -210,7 +210,7 @@ short shows its whole name.
 | Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
-| Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
+| Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |

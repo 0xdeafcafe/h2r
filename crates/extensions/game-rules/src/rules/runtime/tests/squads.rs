@@ -324,3 +324,112 @@ fn a_squad_past_what_a_match_can_send_is_refused() {
     assert_eq!(errors[0].call, "place_squad");
     assert!(errors[0].error.contains("over the 32"), "{}", errors[0].error);
 }
+
+const HALL: &str = r#"
+rules "Hall" 1
+type slayer
+requires ai.squads
+global var alive: int = 0
+global var who: int = 0
+on round_start {
+    spawn_squad(level_squad("hall_elites"))
+    order_squad(level_squad("hall_elites"), "hold_hall")
+}
+on squad_dead(s) { if s == level_squad("hall_elites") { who = 1 } }
+on kill(v, k) { erase_squad(level_squad("hall_elites")) }
+on tick { alive = squad_alive(level_squad("hall_elites")) }
+"#;
+const ORDERS: u32 = 0x100a_5000;
+
+/// A level with squads and orders of its own and no kit: the Grunts, who
+/// have no starting location, and the Elites, two on the Flood's team.
+fn put_level(m: &mut FakeGuest) {
+    pair(m, SCNR + 0x160, 2, SQUADS);
+    m.map(SQUADS, 2 * 0x74);
+    m.put(SQUADS, b"hall_grunts");
+    let elites = SQUADS + 0x74;
+    m.put(elites, b"Hall_Elites").put_u16(elites + 0x24, 4).put_u16(elites + 0x2c, 2).put_u16(elites + 0x36, 0);
+    pair(m, elites + 0x48, 2, STARTS);
+    m.map(STARTS, 2 * 0x64);
+    // The first is of the squad's character, the other says so itself.
+    m.put_u16(STARTS + 0x20, u16::MAX);
+    pair(m, SCNR + 0x240, 2, ORDERS);
+    m.map(ORDERS, 2 * 0x7c);
+    m.put(ORDERS, b"attack").put(ORDERS + 0x7c, b"hold_hall");
+    pair(m, SCNR + 0x178, 1, PALETTE);
+    crate::firefight::guest::fake_characters(m, PALETTE, 1);
+    m.put_u32(points::AI_GLOBALS.base, AI).put_u8(AI, 0).put_u8(AI + 1, 1);
+}
+
+fn in_the_hall(src: &str) -> (FakeGuest, Arc<Shared>, [Actor; 2]) {
+    let ir = ::rules::compile(src).unwrap();
+    assert_eq!(host_refusal(&ir), None);
+    let (mut m, s, _) = world(&ir, &[], [[50.0, 0.0, 0.0], [60.0, 0.0, 0.0]]);
+    put_level(&mut m);
+    let actors = put_actors(&mut m);
+    s.lock().start(&m, false);
+    (m, s, actors)
+}
+
+#[test]
+fn a_squad_of_the_level_comes_out_as_the_level_has_it_with_no_kit() {
+    let (mut m, s, actors) = in_the_hall(HALL);
+    assert!(s.lock().state().running, "{:?}", s.lock().blocked());
+    let calls = whole_tick(&s, &mut m, actors, 1);
+    assert!(s.lock().state().errors.is_empty(), "{:?}", s.lock().state().errors);
+    assert_eq!(made(&calls, points::AI_SQUAD_PLACE.base), [
+        GuestCall::new(points::AI_SQUAD_PLACE.base).eax(2).args([1, u32::MAX, 0, 1]),
+    ]);
+    assert_eq!(made(&calls, points::AI_SET_TEAM.base), [
+        GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(4),
+    ]);
+    assert_eq!(made(&calls, points::AI_SET_ORDERS.base), [
+        GuestCall::new(points::AI_SET_ORDERS.base).eax(1).ecx(1),
+    ]);
+    assert_eq!(m.u8(AI).unwrap(), 1, "the match's AI is on");
+    assert_eq!(global(&s, "alive"), 2);
+    // Every member dies, and the script is told which squad it was.
+    for a in actors {
+        a.set_squad(&mut m, NOBODY).unwrap();
+    }
+    whole_tick(&s, &mut m, actors, 2);
+    assert_eq!((global(&s, "alive"), global(&s, "who")), (0, 1));
+}
+
+/// A program swapped in that names another squad first finds each under the
+/// number it had, and a new round removes what was out.
+#[test]
+fn a_squad_of_the_level_keeps_its_number_over_a_reload() {
+    let two = HALL.replace("on squad_dead(s) {", "on squad_dead(s) { if s == level_squad(\"attackers\") { who = 2 }");
+    let (mut m, s, actors) = in_the_hall(HALL);
+    whole_tick(&s, &mut m, actors, 1);
+    let why = s.lock().swap(::rules::compile(&two).unwrap()).unwrap_err();
+    assert!(why.contains("no squad \"attackers\""), "{why}");
+    let louder = HALL.replace("who = 1", "who = 10");
+    s.lock().swap(::rules::compile(&louder).unwrap()).unwrap();
+    assert!(s.lock().running().unwrap().pending().is_empty());
+    s.lock().round_start(&m);
+    let calls = whole_tick(&s, &mut m, actors, 2);
+    assert_eq!(made(&calls, points::AI_ERASE.base), [GuestCall::new(points::AI_ERASE.base).args([1])]);
+    assert_eq!((global(&s, "alive"), global(&s, "who")), (2, 0), "a squad that is removed is not told dead");
+}
+
+#[test]
+fn a_map_without_the_squad_or_the_order_blocks_the_script_by_name() {
+    for (from, to, says) in [
+        ("hall_elites", "hall_brutes", "no squad \"hall_brutes\""),
+        ("hall_elites", "hall_grunts", "\"hall_grunts\" has no starting location"),
+        ("hold_hall", "hold_roof", "no order \"hold_roof\""),
+    ] {
+        let (_, s, _) = in_the_hall(&HALL.replace(from, to));
+        let problems = s.lock().blocked().expect("it does not start").join("; ");
+        assert!(problems.contains(says), "{problems}");
+    }
+    // The kit's own calls still need a kit.
+    let door = "label door: objects = \"door\"\nglobal var alive";
+    let placing = HALL
+        .replace("global var alive", door)
+        .replace("on tick {", "on round_start { place_squad(squad(1), \"elite\", 1, door) }\non tick {");
+    let (_, s, _) = in_the_hall(&placing);
+    assert!(s.lock().blocked().unwrap().contains(&host::NO_KIT.to_string()));
+}

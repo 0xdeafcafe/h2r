@@ -15,7 +15,7 @@ use crate::labels;
 use crate::scenario::{self, ScenarioLabel};
 use crate::settings;
 use crate::show;
-use crate::ty::{MAX_LABELLED, MAX_PLAYERS, MAX_SQUADS, MAX_TEAMS, NONE, Ty};
+use crate::ty::{MAX_LABELLED, MAX_PLAYERS, MAX_TEAMS, NONE, SQUADS, Ty};
 use crate::vm::{self, Arg, ErrorKind, Fired, Input, ScriptError, Vm, Warning};
 
 /// The most ticks a scenario runs: 20 minutes at 30 ticks a second.
@@ -703,7 +703,7 @@ fn validate(s: &Scenario) -> Result<(), String> {
                 killer.is_none_or(player) && assist.is_none_or(player)
             }
             Input::Damage { by, .. } => by.is_none_or(player),
-            Input::SquadDead(s) => (*s as usize) < MAX_SQUADS,
+            Input::SquadDead(s) => (*s as usize) < SQUADS,
             _ => true,
         };
         if !ok {

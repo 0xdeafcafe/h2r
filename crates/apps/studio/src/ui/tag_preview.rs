@@ -145,11 +145,6 @@ impl Visual {
         ui.dummy([width, 0.0]);
     }
 
-    /// A well's height for a pane `width` wide: a third of it and a bit,
-    /// 160 to 260 points.
-    pub(in crate::ui) fn well_height(width: f32) -> f32 {
-        (width * 0.35).clamp(160.0, 260.0)
-    }
 
     /// The well's fill and its 1 pt rule border.
     fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {
@@ -437,6 +432,13 @@ struct Audio {
     waveform: Vec<[i16; 2]>,
 }
 
+/// Whether a sound can be played ([`Sound::heard`]).
+pub(crate) enum Heard {
+    Reading,
+    Failed(String),
+    Ready { length: String },
+}
+
 #[derive(Default)]
 pub(crate) struct Sound {
     current: Option<(SoundKey, Result<Audio, String>)>,
@@ -471,18 +473,35 @@ impl Sound {
         }
     }
 
+    /// The sound `id`, read as soon as it can be: what the Tag screen's
+    /// Preview pane says of it.
+    pub(crate) fn heard(&mut self, app: &mut App, id: TagId, looping: bool) -> Heard {
+        // The read runs on a worker (`App::sound_read`), shared with the
+        // Wave tab.
+        if !looping && self.is_cold(app, id) {
+            match app.sound_read(id) {
+                crate::app::audition::SoundRead::Reading { .. } => return Heard::Reading,
+                crate::app::audition::SoundRead::Failed(e) => return Heard::Failed(e.to_string()),
+                crate::app::audition::SoundRead::Ready { .. } => {}
+            }
+        }
+        self.load(app, id, looping);
+        match &self.current {
+            Some((_, Ok(audio))) => Heard::Ready { length: seconds(audio.duration) },
+            Some((_, Err(why))) => Heard::Failed(why.clone()),
+            None => Heard::Reading,
+        }
+    }
+
+    /// The waveform of the sound held.
+    pub(crate) fn wave(&self, ui: &Ui, [w, h]: [f32; 2]) {
+        if let Some((_, Ok(audio))) = &self.current {
+            waveform(ui, &audio.waveform, w, h);
+        }
+    }
+
     /// The player with its waveform (the command pane's preview).
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
-        self.draw_with(ui, app, id, looping, true);
-    }
-
-    /// The player alone: the play toggle and the length, no waveform (the
-    /// tag page's aside, beside the Wave tab that draws it whole).
-    pub(crate) fn draw_compact(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
-        self.draw_with(ui, app, id, looping, false);
-    }
-
-    fn draw_with(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool, wave: bool) {
         // The read runs on a worker (`App::sound_read`), shared with the
         // Wave tab: while it runs this says so rather than wait on it.
         if !looping && self.is_cold(app, id) {
@@ -526,9 +545,7 @@ impl Sound {
         ui.same_line();
         ui.align_text_to_frame_padding();
         ui.text_disabled(seconds(audio.duration));
-        if wave {
-            waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
-        }
+        waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
     }
 
     /// The waveform and length with no button: the hover card takes no

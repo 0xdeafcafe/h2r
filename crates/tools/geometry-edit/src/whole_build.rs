@@ -76,9 +76,29 @@ impl Whole<'_> {
         let Some(start) = self.meshes.iter().position(|(t, m)| *t == seed.0 && m.is_face(seed.1)) else {
             return Steps::new();
         };
+        let piece = self.pieces(BTreeSet::from([(start, seed.1)]), within);
+        let now = self.selected_faces();
+        let out: BTreeSet<(usize, FaceId)> = match how {
+            SelectHow::Set => piece,
+            SelectHow::Add => now.union(&piece).copied().collect(),
+            SelectHow::Remove => now.difference(&piece).copied().collect(),
+            // A piece that is all selected goes; any other joins.
+            SelectHow::Toggle if piece.is_subset(&now) => now.difference(&piece).copied().collect(),
+            SelectHow::Toggle => now.union(&piece).copied().collect(),
+        };
+        self.select_faces(&out)
+    }
+
+    /// The selected faces grown to the whole pieces they belong to.
+    pub fn select_connected(&self, within: Connected) -> Steps {
+        self.select_faces(&self.pieces(self.selected_faces(), within))
+    }
+
+    /// Every face reached from `seeds`.
+    fn pieces(&self, seeds: BTreeSet<(usize, FaceId)>, within: Connected) -> BTreeSet<(usize, FaceId)> {
         let by = self.edge_index(|_, _| true);
-        let mut piece = BTreeSet::from([(start, seed.1)]);
-        let mut queue = VecDeque::from([(start, seed.1)]);
+        let mut queue: VecDeque<(usize, FaceId)> = seeds.iter().copied().collect();
+        let mut piece = seeds;
         while let Some((mi, f)) = queue.pop_front() {
             let m = self.meshes[mi].1;
             for e in m.face_edges(f) {
@@ -90,16 +110,7 @@ impl Whole<'_> {
                 }
             }
         }
-        let now = self.selected_faces();
-        let out: BTreeSet<(usize, FaceId)> = match how {
-            SelectHow::Set => piece,
-            SelectHow::Add => now.union(&piece).copied().collect(),
-            SelectHow::Remove => now.difference(&piece).copied().collect(),
-            // A piece that is all selected goes; any other joins.
-            SelectHow::Toggle if piece.is_subset(&now) => now.difference(&piece).copied().collect(),
-            SelectHow::Toggle => now.union(&piece).copied().collect(),
-        };
-        self.select_faces(&out)
+        piece
     }
 
     /// Per cluster with a selected face, those faces.

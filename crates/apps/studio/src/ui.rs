@@ -9,6 +9,8 @@ mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
 mod screens;
+#[cfg(feature = "native")]
+pub(crate) use screens::world_tools;
 // What the first screen does not use yet, the next ones do.
 #[allow(dead_code)]
 mod shell;
@@ -86,7 +88,6 @@ mod package;
 pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
-mod patches;
 mod pending_edits;
 mod perf_overlay;
 mod pixels;
@@ -301,7 +302,6 @@ pub struct Studio {
     sidebar_tags: sidebar_tags::SidebarTagsUi,
     /// The level's Environment tool: its save under review (`ui::light`).
     light: light::LightUi,
-    level_assets: level_assets::Panel,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     package: package::PackageUi,
@@ -504,7 +504,6 @@ impl Studio {
             library: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
             light: light::LightUi::default(),
-            level_assets: Default::default(),
             outline_empty: false,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),

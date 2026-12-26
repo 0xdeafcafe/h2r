@@ -8,6 +8,8 @@ mod library;
 #[cfg(feature = "native")]
 mod material;
 #[cfg(feature = "native")]
+mod model;
+#[cfg(feature = "native")]
 mod pick;
 mod shortcuts;
 #[cfg(feature = "native")]
@@ -21,13 +23,20 @@ use super::shell::{Screen, SharedPane};
 
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
-    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default()), Box::new(material::Material::default()), Box::new(tag::Tag::default())]
+    vec![Box::new(world::World::default()), Box::new(shortcuts::Shortcuts::default()), Box::new(material::Material::default()), Box::new(model::Model::default()), Box::new(tag::Tag::default())]
 }
 
 /// The browser's, which has a level screen of its own.
 #[cfg(not(feature = "native"))]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![Box::new(browser_world::BrowserWorld::default()), Box::new(shortcuts::Shortcuts::default())]
+}
+
+/// The tools the World's strip has, in its order. `world.tool` offers the
+/// same ones.
+#[cfg(feature = "native")]
+pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
+    world::tools()
 }
 
 /// The panes several screens have, in the order of their tabs.

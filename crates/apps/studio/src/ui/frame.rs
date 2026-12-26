@@ -23,7 +23,7 @@ pub(crate) mod plan_lens;
 pub(crate) mod rect;
 pub(crate) mod stage_lens;
 mod tag_actions;
-pub(in crate::ui) use tag_actions::ask_export;
+pub(in crate::ui) use tag_actions::{ask_export, ask_keep};
 mod tag_header;
 mod tag_tabs;
 pub(crate) use rect::{PANE, Rect, next, pane, pinned, raised};
@@ -76,46 +76,6 @@ enum EmptyBench {
     BrowseLevel,
     /// A recent tag, from Pick a tag.
     OpenTag(map::TagId),
-}
-
-/// A Tag data or Bytes tab whose tag the open map does not hold: one state
-/// in place of the form (`tags_side::lost_tag`), **Close tab** first and
-/// **Find by name**, which opens the command pane on the tag's name.
-/// Whether it drew. A browsed map, a Halo 1 level and no level at all
-/// keep their own views.
-fn lost_tag(ui: &Ui, app: &mut App) -> bool {
-    use crate::app::tags_side::{LOST_ACTIONS, lost_query};
-    let Some(Address::Tag { key, .. }) = app.frame.chain.current().map(|l| l.address.clone()) else {
-        return false;
-    };
-    if app.browsing().is_some() || app.loaded_halo1().is_some() {
-        return false;
-    }
-    let Some(map) = app.loaded_map().map(str::to_owned) else {
-        return false;
-    };
-    if crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key)).is_some() {
-        return false;
-    }
-    let (title, hint) = crate::app::tags_side::lost_tag(&map);
-    let height = ui.content_region_avail()[1];
-    match theme::empty_state_actions(ui, theme::icon::FILE, &title, &hint, &LOST_ACTIONS, Some(height)) {
-        Some(0) => {
-            if let Some(c) = app.frame.chain.cursor {
-                let _ = app.frame.chain.close(c);
-            }
-        }
-        Some(_) => {
-            let query = serde_json::json!({ "query": format!("#{}", lost_query(&key.path)) });
-            if let Err(crate::app::dialogs::DialogError::Unknown(e) | crate::app::dialogs::DialogError::Refused(e) | crate::app::dialogs::DialogError::Invalid(e)) =
-                app.dialog_set("command-bar", true, &query, true)
-            {
-                app.error(format!("Find by name: {e}"));
-            }
-        }
-        None => {}
-    }
-    true
 }
 
 /// Recent tags Pick a tag lists at most.
@@ -1029,31 +989,11 @@ impl Studio {
         }
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
-            (Address::Tag { .. }, "changes") => {
-                let _dense = theme::density(ui, theme::Density::Compact);
-                let window = pinned(ui.window("Changes###bench-changes"), r, WindowFlags::empty());
-                window.build(|| {
-                    if lost_tag(ui, app) {
-                        return;
-                    }
-                    self.changes_lens(ui, app, actions);
-                });
-            }
             (Address::Other { .. }, "changes") => {
                 // The field sheet's lenses are data: the compact density.
                 let _dense = theme::density(ui, theme::Density::Compact);
                 next(r);
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
-            }
-            (Address::Tag { .. }, "bytes") => {
-                let _dense = theme::density(ui, theme::Density::Compact);
-                let window = pinned(ui.window(&self.keys.bytes), r, WindowFlags::empty());
-                window.build(|| {
-                    if lost_tag(ui, app) {
-                        return;
-                    }
-                    super::tags::hex(ui, app, &mut self.tags, &self.fonts, gpu, &mut self.map_list, actions);
-                });
             }
             // A volume, a surface or a nav pick has no chain link: the
             // level's inspector shows it over the scenario's lens.
@@ -1111,19 +1051,6 @@ impl Studio {
             (Address::Other { kind, .. }, "primary") if kind == "hud" || kind == "screen" => {
                 self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
             }
-            // A model of the open map: its preview and its mesh sections.
-            (Address::Tag { key, .. }, "primary")
-                if matches!(&key.group.0, b"hlmt" | b"mode") && super::level_assets::map_tag(app, key).is_some() =>
-            {
-                let Some(id) = super::level_assets::map_tag(app, key) else { return };
-                let _dense = theme::density(ui, theme::Density::Compact);
-                let window = pinned(ui.window("Model###bench-model"), r, WindowFlags::empty());
-                window.build(|| self.model_bench(ui, app, gpu, id, actions));
-            }
-            (Address::Tag { .. }, lens) if lens != "vr" => {
-                self.sync_sheet_tab(app, l);
-                self.fields_window(ui, app, gpu, r, actions)
-            }
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
@@ -1133,10 +1060,6 @@ impl Studio {
             (Address::Other { kind, .. }, "passes") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.render_passes), r, WindowFlags::empty());
                 window.build(|| super::render_passes::draw(ui, app, &mut self.play.play));
-            }
-            (Address::Tag { .. }, "vr") => {
-                let window = pinned(ui.window("VR poses###bench-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts, &mut self.map_list));
             }
             (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
                 let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
@@ -1203,86 +1126,6 @@ impl Studio {
     fn scenario_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let window = pinned(ui.window("Scenario###bench-scenario"), r, WindowFlags::empty());
         side_panel(ui, window, || self.scenario_panel(ui, app, gpu, actions));
-    }
-
-    /// A tag's Changes lens (`tags::changes`): the account of what
-    /// differs, every column; under it, folded, the write target's package patches
-    /// (`patches::section`), each a column of a change.
-    fn changes_lens(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let Some(id) = app.shown_tags().selected else {
-            ui.text_disabled("No tag is selected.");
-            return;
-        };
-        let st = &mut self.tags;
-        super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, actions);
-        theme::section_gap(ui);
-        if theme::fold(ui, "Package patches##changes-patches", false) {
-            super::patches::section(ui, app, true);
-        }
-    }
-
-    /// The page's tab and the sheet's tag view kept in step: a kind tab
-    /// shows its tag view (a shader's Program, a model's Model), Tag data
-    /// the form. A tab the page moved to picks the view; a view the sheet
-    /// moved to itself (a shader's **Edit in Tag data**) moves the page.
-    fn sync_sheet_tab(&mut self, app: &mut App, l: &frame::Link) {
-        use crate::fields::rich::DATA_TAB;
-        let kind = frame::kind_tab_of(&l.address);
-        let place = l.address.to_string();
-        let now = app.tag_fields.tab.clone();
-        let moved = matches!(&self.tags.sheet_tab, Some((at, lens, tab)) if *at == place && *lens == l.lens && *tab != now);
-        let lens = if moved {
-            let lens = match kind {
-                Some(k) if k.rich == Some(now.as_str()) => "primary",
-                _ => "data",
-            };
-            if let Some(c) = app.frame.chain.cursor
-                && let Some(link) = app.frame.chain.links.get_mut(c)
-                && link.address == l.address
-            {
-                link.lens = lens.to_owned();
-            }
-            lens.to_owned()
-        } else {
-            let want = match kind {
-                Some(k) if l.lens == "primary" => k.rich.unwrap_or(DATA_TAB),
-                _ => DATA_TAB,
-            };
-            if app.tag_fields.tab != want {
-                app.tag_fields.tab = want.to_owned();
-            }
-            l.lens.clone()
-        };
-        self.tags.sheet_tab = Some((place, lens, app.tag_fields.tab.clone()));
-    }
-
-    /// The Tag data tab: the tag's every field, Today's field panel.
-    fn fields_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
-        let key = self.keys.panels(self.scope).inspector.clone();
-        // The field sheet is data: the compact density.
-        let _dense = theme::density(ui, theme::Density::Compact);
-        // The toolbar supplies its own vertical inset directly under
-        // the tabs. Kind editors keep the panel's usual padding.
-        let mut padding = theme::space().window_padding;
-        padding[0] = super::tags::grid::EDGE;
-        if app.tag_fields.tab == crate::fields::rich::DATA_TAB {
-            padding[1] = 0.0;
-        }
-        let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
-        let window = pinned(ui.window(&key), r, WindowFlags::empty());
-        window.build(|| {
-            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
-            // Only this window takes it, not its panes and popups: they
-            // draw with the usual padding again (a token pushed outside the
-            // window cannot end inside it).
-            let _usual = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
-            super::interact::panel(ui, super::interact::Panel::TagData);
-            if lost_tag(ui, app) {
-                return;
-            }
-            super::tags::fields(ui, app, &mut self.tags, self.dialogs, gpu, &mut self.map_list, actions);
-        });
-        drop(pad);
     }
 
     /// The Place lens: the selected placement's position, rotation,

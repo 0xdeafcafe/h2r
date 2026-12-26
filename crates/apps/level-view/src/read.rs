@@ -271,9 +271,9 @@ impl Job {
                 .map(|gap| format!("world: {gap}")),
         );
         // Every BSP's shaders name the same ramp.
-        let ramp = worlds
+        let ramp = loads
             .iter()
-            .map(NativeWorld::fog_ramp)
+            .map(NativeLoad::fog_ramp)
             .reduce(Result::or)
             .unwrap_or_else(|| Err("no world".into()));
         let fog = Fog::load(&self.ctx, haze, ramp).map(|fog| Arc::new(Mutex::new(fog)));

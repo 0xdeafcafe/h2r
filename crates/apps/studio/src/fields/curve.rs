@@ -383,10 +383,9 @@ pub fn is_open(st: &PanelState) -> bool {
     st.curve.is_some()
 }
 
-/// The curve editor as a panel (the Tags page's aside, or its drawer on a
-/// narrow page), never over the fields that feed it: its title the owning
-/// element and field (`parts[1] › Speed`), **Close**, then the editor at
-/// the panel's width. The page sets [`PanelState::curve_docked`] so the
+/// The curve editor as a panel (the Curve pane beside a tag), never over the
+/// fields that feed it: its title the owning element and field
+/// (`parts[1] › Speed`), **Close**, then the editor at the panel's width. The page sets [`PanelState::curve_docked`] so the
 /// form draws no dialog of it.
 pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Action>) {
     let Some(mut open) = st.curve.take() else {
