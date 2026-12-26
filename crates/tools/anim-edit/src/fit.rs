@@ -76,7 +76,8 @@ pub(crate) fn fit(kind: Kind, like: &[Key], want: &[[f32; 4]]) -> Vec<Key> {
     let mut out = Vec::with_capacity(keys.len());
     for pair in keys.windows(2) {
         let (a, b) = (pair[0], pair[1]);
-        let right = |f| value_at(kind, pair, f as f32).is_some_and(|v| near(kind, v, want[f]));
+        let right =
+            |f: usize| value_at(kind, pair, f as f32).is_some_and(|v| near(kind, v, want[f]));
         if (a.frame + 1..b.frame).all(right) {
             out.push(a);
         } else {
