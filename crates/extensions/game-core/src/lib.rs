@@ -246,6 +246,7 @@ pub mod sim_rounds;
 pub mod sim_rules;
 pub mod sim_pages;
 pub mod skull_glyphs;
+pub mod skull_sets;
 pub mod skulls;
 pub mod skulls_custom;
 pub mod skulls_menu;

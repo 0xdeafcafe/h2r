@@ -430,7 +430,6 @@ fn progress_rises_per_difficulty_and_profile_and_persists() {
 fn campaign_sources_keep_their_own_start_paths_and_ids() {
     use crate::new_maps::tests::store_level_in;
     let dir = std::env::temp_dir().join(format!("h2-campaign-sources-{}", std::process::id()));
-    // A mixed manifest must not claim the same map as the automatic CE list.
     let _ = std::fs::remove_dir_all(&dir);
     let root = dir.join("campaigns/halo3");
     std::fs::create_dir_all(&root).unwrap();

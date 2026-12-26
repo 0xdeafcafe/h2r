@@ -82,7 +82,16 @@ end = "tv_end"                # optional: a trigger volume name, up to 31 bytes
 Studio's Campaigns page writes and validates the optional `game`,
 `difficulty`, `skulls`, `coop`, `start` and `end` fields
 ([game-campaigns.md](../../apps/studio/game-campaigns.md)). The picker
-uses `game` for the source. The other optional launch settings are parsed only.
+uses `game` for the source, and a mission plays on the others
+([what a mission's settings do](../../apps/studio/game-campaigns.md#what-a-missions-settings-do)).
+
+A package's `data` item `campaigns/<key>/campaign.toml` is the same file
+(`campaigns::packaged`). Its campaigns come from the packages that are on,
+in load order, after those in `<data>/campaigns/`. One that does not
+parse, whose key is not its folder's or is taken, or that has no mission
+this machine can play is a row under the others with its name; its
+detail says why, A does nothing, and the log has the line
+`campaigns: <name> refused: <why>`.
 
 `campaign_list::HALO1` is Halo 1's ten levels (a10, a30, a50, b30, b40, c10,
 c20, c40, d20, d40), with descriptions written for this project.
@@ -103,7 +112,8 @@ The level list, review and picker use the stored level preview if there is
 no authored card.
 
 A campaign is listed when its manifest parses, its key matches the folder and
-at least one level is available. Each level uses its explicit `game` or
+at least one level is available. A level can be in more than one
+campaign, with its own map id in each. Each level uses its explicit `game` or
 the campaign key's store. The `halo1` and `halo3` sources require a campaign
 entry in that game's store. Other campaign keys default to the disc.
 

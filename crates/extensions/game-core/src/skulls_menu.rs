@@ -20,6 +20,9 @@
 //!   next campaign start turns on exactly the On ones
 //!   ([`skulls::selection`]). Sandbox opens a separate list of choices
 //!   with the same picker. There are no left and right steps.
+//! - Where packages hold skull sets (`crate::skull_sets`), the second row
+//!   is "Skull Set: None": A opens the picker of them, and the picked one
+//!   decides the campaign's skulls in place of the rows below it.
 //! - A locked skull's row is its name alone (`components::row::disabled`):
 //!   Locked is not a value. A on it does nothing. Its help says what it
 //!   does, then on a line of its own where to find it.
@@ -59,6 +62,7 @@ use crate::layout_glue::Gm;
 #[cfg(test)]
 use crate::layout_glue::ID_BASE;
 use crate::list_class::{ListClass, ListLayout, PictureSpec, Rows, TextBlock};
+use crate::skull_sets::{Choice, Sets};
 use crate::skulls::{self, ABOUT, COUNT, SKULLS, State, TOTAL};
 use crate::ui::{Chosen, LABEL_SLOT};
 use crate::ui_kit::input::Prompt;
@@ -107,6 +111,10 @@ pub const REVIEW_FOOTER_ID: u32 = SKULLS_ID_BASE + 0x1c;
 pub const REVIEW_DESCRIPTION_ID: u32 = SKULLS_ID_BASE + 0x1d;
 pub const SANDBOX_ID: u32 = SKULLS_ID_BASE + 0x1e;
 pub const SANDBOX_DESCRIPTION_ID: u32 = SKULLS_ID_BASE + 0x1f;
+/// The skull set row, whose texts are the open page's own
+/// (`crate::skull_sets::Sets::row`, `help`).
+pub const SET_ID: u32 = SKULLS_ID_BASE + 0x21;
+pub const SET_DESCRIPTION_ID: u32 = SKULLS_ID_BASE + 0x22;
 pub const SANDBOX: &str = "Sandbox";
 pub const SANDBOX_DESCRIPTION: &str =
     "Choose one game for all options or mix gameplay, HUD, weapons, vehicles, player and AI characters.";
@@ -499,6 +507,9 @@ pub fn strings() -> Vec<(u32, &'static str)> {
     v.push((REVIEW_DESCRIPTION_ID, REVIEW_DESCRIPTION));
     v.push((SANDBOX_ID, SANDBOX));
     v.push((SANDBOX_DESCRIPTION_ID, SANDBOX_DESCRIPTION));
+    // As served where the page's own text is not asked for.
+    v.push((SET_ID, crate::skull_sets::LABEL));
+    v.push((SET_DESCRIPTION_ID, crate::skull_sets::HELP));
     v.push((START_ID, START));
     v.push((START_DESCRIPTION_ID, START_DESCRIPTION));
     for l in [RowLegend::Review, RowLegend::Play, RowLegend::Start, RowLegend::Setting, RowLegend::Locked] {
@@ -650,6 +661,9 @@ pub struct SkullsScreen {
     mission: Mutex<Option<crate::skulls_screen::start::Mission>>,
     /// Campaign Sandbox options. An empty slice means the class is off or this is a lobby.
     options: Mutex<&'static [&'static OptionRow]>,
+    /// The packages' skull sets as the page opened, and whether it has the
+    /// row for them: with any here, or one picked before.
+    sets: Mutex<(Arc<Sets>, bool)>,
     /// What this instance lists, whoever opens it.
     fixed: Mode,
 }
@@ -663,6 +677,8 @@ pub enum PageRow {
     Start,
     /// A opens the campaign Sandbox list.
     Sandbox,
+    /// A opens the picker of the packages' skull sets.
+    Set,
     /// A skull, by index.
     Skull(usize),
 }
@@ -675,6 +691,7 @@ impl SkullsScreen {
             open: Mutex::new(None),
             mission: Mutex::new(None),
             options: Mutex::new(&[]),
+            sets: Mutex::new((Arc::default(), false)),
             fixed: Mode::Campaign,
         }
     }
@@ -696,24 +713,66 @@ impl SkullsScreen {
         options: &'static [&'static OptionRow],
         mission: Option<crate::skulls_screen::start::Mission>,
     ) {
+        self.set_sets(crate::skull_sets::refresh(), &profile);
         *self.open.lock().unwrap_or_else(|e| e.into_inner()) = Some(profile);
         *self.mission.lock().unwrap_or_else(|e| e.into_inner()) = mission;
         *self.options.lock().unwrap_or_else(|e| e.into_inner()) = options;
+    }
+    /// The skull sets `profile`'s page offers.
+    pub(crate) fn set_sets(&self, sets: Arc<Sets>, profile: &str) {
+        let row = !sets.is_empty() || sets.of(&self.store, profile) != Choice::None;
+        *self.sets.lock().unwrap_or_else(|e| e.into_inner()) = (sets, row);
+    }
+    fn sets(&self) -> Arc<Sets> {
+        Arc::clone(&self.sets.lock().unwrap_or_else(|e| e.into_inner()).0)
+    }
+    /// Whether the campaign page has the skull set row, after the first.
+    fn has_set_row(&self) -> bool {
+        self.sets.lock().unwrap_or_else(|e| e.into_inner()).1
+    }
+    /// The skull set row's two texts, for the open profile.
+    fn set_text(&self, id: u32) -> Option<String> {
+        let profile = self.profile()?;
+        match id {
+            SET_ID => Some(self.sets().row(&self.store, &profile)),
+            SET_DESCRIPTION_ID => Some(self.sets().help(&self.store, &profile)),
+            _ => None,
+        }
+    }
+    /// What Review says of the mission's players' skull sets, a sentence
+    /// each.
+    pub(crate) fn set_notes(&self) -> Vec<String> {
+        let (sets, mut notes) = (self.sets(), Vec::new());
+        for p in self.mission().map(|m| m.profiles).unwrap_or_default() {
+            let note = match sets.of(&self.store, &p) {
+                Choice::None => continue,
+                Choice::Set(s) => format!("Skull set {}.", s.set.name),
+                Choice::Refused(name, _) => format!("Skull set {name} is refused and not used."),
+            };
+            if !notes.contains(&note) {
+                notes.push(note);
+            }
+        }
+        notes
     }
     pub(crate) fn mission(&self) -> Option<crate::skulls_screen::start::Mission> {
         self.mission.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Campaign start applies the union across signed-in profiles, including
-    /// custom skulls. Keep the same gold-first order as the editable list.
+    /// custom skulls, skull sets, and those the campaign sets for the mission. Keep the same gold-first order as the editable list.
     pub(crate) fn enabled_skulls(&self) -> String {
-        let profiles = self.mission().map(|m| m.profiles).unwrap_or_default();
-        let retail = skulls::selection(&self.store, &profiles).unwrap_or_default();
-        let custom = skulls::custom_selection(&self.store, &profiles);
+        let (profiles, set) =
+            self.mission().map(|m| (m.profiles, m.setup.skulls)).unwrap_or_default();
+        let sets = self.sets();
+        let retail = skulls::selection_with(&self.store, &profiles, &sets).unwrap_or_default();
+        let custom = skulls::custom_selection_with(&self.store, &profiles, &sets);
         let labels: Vec<_> = ORDER
             .iter()
             .copied()
-            .filter(|&i| retail.get(i).copied().unwrap_or_else(|| custom.contains(&i)))
+            .filter(|&i| {
+                set.contains(&i) || retail.get(i).copied().unwrap_or_else(|| custom.contains(&i))
+            })
             .map(|i| SKULLS[i].label)
             .collect();
         match labels.len() {
@@ -726,11 +785,16 @@ impl SkullsScreen {
     pub fn options(&self) -> &'static [&'static OptionRow] {
         *self.options.lock().unwrap_or_else(|e| e.into_inner())
     }
-    /// One forward action, then the skulls in the same order in every campaign.
+    /// One forward action, the skull set where packages hold any, then the
+    /// skulls in the same order in every campaign.
     pub fn page_row(&self, row: i16) -> Option<PageRow> {
         let r = usize::try_from(row).ok()?;
         if r != 0 {
-            return ORDER.get(r - 1).copied().map(PageRow::Skull);
+            let above = self.rows_above();
+            if r < above {
+                return Some(PageRow::Set);
+            }
+            return ORDER.get(r - above).copied().map(PageRow::Skull);
         }
         if self.mission.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
             Some(PageRow::Start)
@@ -742,7 +806,11 @@ impl SkullsScreen {
     }
     /// The campaign page's row of skull `i`.
     pub fn row_of_skull(&self, i: usize) -> Option<i16> {
-        row_of(i).map(|r| r + 1)
+        row_of(i).map(|r| r + self.rows_above() as i16)
+    }
+    /// The campaign page's rows above the first skull.
+    fn rows_above(&self) -> usize {
+        1 + usize::from(self.has_set_row())
     }
     pub fn profile(&self) -> Option<String> {
         self.open
@@ -803,6 +871,7 @@ impl SkullsScreen {
             Mode::Multiplayer => mp_pick(&self.store, &self.profile()?, self.mp_row(row)?),
             Mode::Campaign => match self.page_row(row)? {
                 PageRow::Start | PageRow::Review | PageRow::Sandbox => None,
+                PageRow::Set => Some(self.sets().pick(&self.store, &self.profile()?)),
                 PageRow::Skull(i) => skull_pick(&self.store, &self.profile()?, i),
             },
         }
@@ -813,6 +882,8 @@ impl SkullsScreen {
             match self.page_row(row) {
                 Some(PageRow::Review | PageRow::Sandbox) => return RowLegend::Review,
                 Some(PageRow::Start) => return RowLegend::Start,
+                Some(PageRow::Set) if self.profile().is_some() => return RowLegend::Setting,
+                Some(PageRow::Set) => return RowLegend::Locked,
                 Some(PageRow::Skull(_)) | None => {}
             }
         }
@@ -832,9 +903,8 @@ impl Rows for SkullsScreen {
         self.text(self.title())
     }
     fn text(&self, id: u32) -> Option<String> {
-        page_text(id)
+        self.set_text(id).or_else(|| page_text(id))
     }
-
 
     fn content_spec(&self) -> Option<crate::ui_kit::spec::ScreenSpec> {
         Some(crate::ui_kit::spec::Describe::spec(self))
@@ -846,7 +916,7 @@ impl Rows for SkullsScreen {
 
     fn count(&self) -> usize {
         match self.mode() {
-            Mode::Campaign => 1 + TOTAL,
+            Mode::Campaign => self.rows_above() + TOTAL,
             Mode::Multiplayer => crate::skulls_mp::MP.len(),
         }
     }
@@ -859,6 +929,7 @@ impl Rows for SkullsScreen {
                 Some(PageRow::Review) => return vec![(LABEL_SLOT, REVIEW_ID)],
                 Some(PageRow::Start) => return vec![(LABEL_SLOT, START_ID)],
                 Some(PageRow::Sandbox) => return vec![(LABEL_SLOT, SANDBOX_ID)],
+                Some(PageRow::Set) => return vec![(LABEL_SLOT, SET_ID)],
                 Some(PageRow::Skull(_)) | None => {}
             }
         }
@@ -874,6 +945,13 @@ impl Rows for SkullsScreen {
                 Some(PageRow::Review) => return Chosen::Push(crate::skulls_screen::start::SCREEN),
                 Some(PageRow::Sandbox) => return Chosen::Push(crate::h1_options::CAMPAIGN_SCREEN),
                 Some(PageRow::Start) => return Chosen::Act,
+                // However many sets there are, a list to pick from.
+                Some(PageRow::Set) => {
+                    return self
+                        .pick(row)
+                        .and_then(crate::ui_kit::picker::offer_list)
+                        .map_or(Chosen::Nothing, Chosen::Open);
+                }
                 _ => {}
             }
         }
@@ -893,6 +971,7 @@ impl Rows for SkullsScreen {
             PageRow::Review => Some(REVIEW_DESCRIPTION_ID),
             PageRow::Start => Some(START_DESCRIPTION_ID),
             PageRow::Sandbox => Some(SANDBOX_DESCRIPTION_ID),
+            PageRow::Set => Some(SET_DESCRIPTION_ID),
             PageRow::Skull(i) => Some(help_id(i, self.state(i))),
         }
     }
@@ -1045,6 +1124,45 @@ mod tests {
         assert!(s.texts(-1).is_empty());
         assert_eq!(s.title(), PAGE_TITLE_ID);
         assert_eq!(text(PAGE_TITLE_ID), "SKULLS");
+    }
+
+    /// The row is there where packages hold sets, or one was picked before;
+    /// A lists them, and the pick is what the start turns on.
+    #[test]
+    fn the_skull_set_row_picks_a_packages_set() {
+        use crate::skull_sets::tests::{BROKEN, sets};
+        let st = Arc::new(Store::defaults(crate::setting_defs::ALL));
+        let s = SkullsScreen::new(Arc::clone(&st));
+        s.open_for("Chief".into(), &[], Some(crate::skulls_screen::start::Mission::sample()));
+        assert_eq!(s.count(), 1 + TOTAL, "no sets, no row");
+        s.set_sets(Arc::new(sets("row")), "Chief");
+        assert_eq!(s.count(), 2 + TOTAL);
+        assert_eq!((s.page_row(0), s.page_row(1)), (Some(PageRow::Review), Some(PageRow::Set)));
+        assert_eq!(s.page_row(2), Some(PageRow::Skull(ORDER[0])));
+        assert_eq!(s.row_of_skull(ORDER[0]), Some(2));
+        assert_eq!(s.skull_state(s.count() as i16 - 1).map(|(i, _)| i), ORDER.last().copied());
+        assert_eq!(s.texts(1), [(LABEL_SLOT, SET_ID)]);
+        assert_eq!(Rows::text(&s, SET_ID).unwrap(), "Skull Set: None");
+        assert_eq!(s.row_legend(1), RowLegend::Setting);
+        assert_eq!((s.tint(1), s.model_picture(1)), (None, None));
+        assert_eq!(s.press(1), Chosen::Open(crate::ui_kit::picker::NAME));
+        let pick = crate::ui_kit::picker::current().expect("offered");
+        assert_eq!(pick.values.len(), 4);
+        assert_eq!(s.enabled_skulls(), "No skulls enabled");
+        (pick.set)(1);
+        assert_eq!(Rows::text(&s, SET_ID).unwrap(), "Skull Set: Hard landing");
+        let help = Rows::text(&s, s.description(1).unwrap()).unwrap();
+        assert!(help.contains("Iron, Fall Damage, from The Kit."), "{help}");
+        assert_eq!(s.enabled_skulls(), "2 skulls enabled: Iron, Fall Damage");
+        assert_eq!(s.set_notes(), ["Skull set Hard landing."]);
+        // A broken one is said, and theirs are used.
+        st.profile_text_set("Chief", crate::skull_sets::KEY, BROKEN).unwrap();
+        assert_eq!(s.set_notes(), ["Skull set broken is refused and not used."]);
+        assert_eq!(s.enabled_skulls(), "No skulls enabled");
+        // With its package gone the row stays, to pick another.
+        s.set_sets(Arc::default(), "Chief");
+        assert_eq!(s.page_row(1), Some(PageRow::Set));
+        assert_eq!(Rows::text(&s, SET_ID).unwrap(), "Skull Set: Refused");
     }
 
     #[test]

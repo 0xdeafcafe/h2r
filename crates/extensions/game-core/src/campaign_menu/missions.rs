@@ -94,6 +94,7 @@ fn hidden(campaign: u32, map: u32, number: usize) -> Vec<u8> {
         descriptions: Default::default(),
         picture: None,
         scenario: String::new(),
+        setup: cl::Setup::default(),
     };
     cl::ui_level_record(campaign, &level, [cl::FREE; 2])
 }

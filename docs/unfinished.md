@@ -26,7 +26,6 @@ picking one up. Finished features are in [features.md](features.md).
 | [Show channel on System Link](formats/rules/rules-world-api-limits.md) | `crates/live/show-lan`, the LAN carrier and its tests | wiring into System Link, which waits on research item R10 | L | game |
 | [Incursion regions](apps/studio-director/incursion-regions.md) | regions built, measured and fitted to retail archetypes offline; runs place retail ground instead (`director/live/place/ground.rs`) | something that places them in a run | M | owner |
 | [Incursion retail interiors](apps/studio-director/retail-interiors.md) | chunks and joins cut offline (`h2 playspace interiors`) | the Director laying them, AI walking through the joins | L | game |
-| [Studio campaigns, skull sets](apps/studio/game-setup.md) | Studio edits and saves them | the game reading skull sets and per-mission settings, and listing packaged campaigns | M | game |
 | [Halo 1 shared map](games/h1-runtime/shared-map.md) | the sandbox layer, as the asset store | the appendix that removes repeated raw bytes from each image | L | |
 
 ## Half built
@@ -36,6 +35,7 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
+| [Skull sets](extensions/game/skulls.md#skull-sets) and [campaigns](apps/studio/game-campaigns.md#what-a-missions-settings-do) from Studio | picking a set, the campaign list, a mission's settings; tests only | a run in the game, a message for a set's strengths in co-op, a settings check on System Link, Studio's own play button sending the settings | M | game |
 | [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size (stored, not enforced), slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character | L | game |
 | [Party lobby](extensions/game/party-lobby.md) | the GAME MODE picker, the prompt line and its tag edit | the host's mode on Xbox Live (T6: the session record has no mode field) | S | game |
 | [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |

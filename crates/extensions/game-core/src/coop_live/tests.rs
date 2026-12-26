@@ -1549,6 +1549,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 names: names("Pillar of Autumn"),
                 descriptions: names(""),
                 picture: None,
+                setup: Default::default(),
             },
             content::campaign_list::BuiltLevel {
                 map: "a30".into(),
@@ -1557,6 +1558,7 @@ fn built_zeta() -> Vec<content::campaign_list::Built> {
                 names: names(" "),
                 descriptions: names(""),
                 picture: None,
+                setup: Default::default(),
             },
         ],
     }]
@@ -1644,6 +1646,8 @@ fn the_loaded_level_line_names_the_campaign_and_stem_of_the_scenario() {
         map: 0,
         name: None,
         campaign_key: key.map(Into::into),
+        setup: Setup::default(),
+        settings: None,
     };
     let levels = [lv("03a_oldmombasa", None), lv("a30", Some("halo1")), lv("sierra117", Some("halo3"))];
     assert_eq!(
@@ -1740,6 +1744,86 @@ fn a_level_with_other_content_is_refused_naming_the_level() {
     let (blind, _, _) = lobby_with_prints(&[]);
     let why = blind.resolve_level(&zeta_campaign("zeta_a10", Some("aa01"))).unwrap_err();
     assert!(why.contains("zeta_a10"), "{why}");
+}
+
+/// `zeta` with settings on its first level.
+fn zeta_with(setup: Setup) -> Vec<Level> {
+    let mut built = built_zeta();
+    built[0].levels[0].setup = setup;
+    imported_levels(&built)
+}
+
+fn lobby_of(levels: Vec<Level>) -> (Lobby, Arc<Arm>) {
+    let arm = Arm::session();
+    (Lobby::new(levels, Some(Arc::clone(&arm)), None, Box::new(|_| Vec::new())), arm)
+}
+
+#[test]
+fn consoles_whose_copies_set_a_mission_otherwise_do_not_play_together() {
+    let heroic = || Setup { difficulty: Some(2), ..Setup::default() };
+    let (host, _) = lobby_of(zeta_with(heroic()));
+    let (same, _) = lobby_of(zeta_with(heroic()));
+    let (other, _) = lobby_of(zeta_with(Setup { skulls: vec![1], ..heroic() }));
+    let (plain, _) = lobby_of(imported_levels(&built_zeta()));
+    // The settings are compared even where the content has no name, and on
+    // the campaign's other level too: the game goes on to it.
+    for level in [0, 1] {
+        host.lock().level = level;
+        let c = host.campaign().unwrap();
+        assert!(c.fingerprint.is_some());
+        assert!(same.resolve_level(&c).is_ok());
+        assert!(other.resolve_level(&c).is_err());
+        assert!(plain.resolve_level(&c).is_err());
+    }
+    // A host whose copy sets nothing.
+    let c = plain.campaign().unwrap();
+    assert_eq!(c.fingerprint, None);
+    assert!(same.resolve_level(&c).unwrap_err().contains("otherwise"));
+}
+
+#[test]
+fn the_same_settings_over_other_content_still_differ() {
+    let print = |f: &str| {
+        let (lobby, _) = lobby_of(zeta_with(Setup { coop: Some(2), ..Setup::default() }));
+        let f = f.to_owned();
+        lobby.set_fingerprints(Arc::new(move |_: &str| Some(f.clone())));
+        lobby.campaign().unwrap().fingerprint.unwrap()
+    };
+    assert_eq!(print("aa01"), print("aa01"));
+    assert_ne!(print("aa01"), print("bb02"));
+}
+
+#[test]
+fn a_campaigns_difficulty_is_the_lobbys_and_the_wires() {
+    let (host, _) = lobby_of(zeta_with(Setup { difficulty: Some(2), ..Setup::default() }));
+    assert_eq!(host.difficulty(), 2);
+    assert_eq!(host.step_difficulty(), "coop-live: the campaign sets Pillar of Autumn to Heroic");
+    assert_eq!(host.want().unwrap().difficulty, 2);
+    assert_eq!(host.campaign().unwrap().difficulty, 2);
+    // Its other level is the player's choice.
+    host.lock().level = 1;
+    assert_eq!(host.step_difficulty(), "coop-live: difficulty Normal");
+    assert_eq!(host.want().unwrap().difficulty, 1);
+}
+
+#[test]
+fn a_campaigns_seats_cap_the_lobby() {
+    let (host, arm) = lobby_of(zeta_with(Setup { coop: Some(3), ..Setup::default() }));
+    arm.set_max_players(8);
+    assert_eq!(host.max_players(), 8, "not hosting");
+    host.lock().role = Role::Host;
+    assert_eq!(host.max_players(), 3);
+    host.observe(Some(session(4, 4)));
+    assert_eq!(host.checks().blocker().unwrap(), "4 consoles in the lobby; co-op takes up to 3");
+    host.lock().level = 1;
+    assert_eq!(host.max_players(), 8);
+    // One seat: nobody joins, and the lobby says so.
+    let (alone, _) = lobby_of(zeta_with(Setup { coop: Some(1), ..Setup::default() }));
+    alone.lock().role = Role::Host;
+    alone.observe(Some(session(1, 1)));
+    assert!(alone.checks().blocker().unwrap().contains("single player"));
+    assert_eq!(line_for(&Role::Host, None, alone.max_players()), ONE_SEAT);
+    assert!(ONE_SEAT.split("\r\n").all(|l| l.len() <= 52));
 }
 
 #[test]

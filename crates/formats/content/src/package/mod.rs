@@ -9,6 +9,7 @@
 //! - [`Set`]: the packages of one game in load order, from `requires`,
 //!   `after` and the user's `set.toml` ([`SetFile`]); [`Refusal`]: a package
 //!   one level leaves out, and why.
+//! - [`local::data_files`]: the text files local packages carry as `data` items.
 //!
 //! These are map packages' neighbours, not their replacement: a `map` item
 //! builds to a [`crate::Manifest`] package under `<data>/maps/`.
@@ -20,6 +21,7 @@
 //! assets it changes and holds only the change
 //! (docs/tools/workspace/asset-store.md, "Mods and packages").
 mod id;
+pub mod local;
 mod manifest;
 mod set;
 #[cfg(test)]
