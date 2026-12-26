@@ -94,8 +94,9 @@ pub struct TagView {
     /// The scroll is to be put back on the next draw (a view brought back
     /// to the front).
     pub restore: bool,
-    /// The outline lists the type's own section first (Weapon before Item
-    /// before Object); off lists them in storage order.
+    /// The form and the outline list the type's own section first (Weapon
+    /// before Item before Object); off, each after what it is built on, as
+    /// the file stores them.
     pub own_first: bool,
     /// The outline's open nodes, by node key (`outline::Node::key`).
     pub outline_open: BTreeSet<String>,
@@ -178,7 +179,7 @@ impl Default for TagView {
             focus: None,
             scroll: Scroll::default(),
             restore: false,
-            own_first: true,
+            own_first: false,
             outline_open: BTreeSet::new(),
             drawer: None,
             widths: PaneWidths::default(),
@@ -365,7 +366,7 @@ mod tests {
 
     #[test]
     fn a_fresh_view_lists_its_own_fields_first() {
-        assert!(TagView::new("tag:weap:a").own_first);
+        assert!(!TagView::new("tag:weap:a").own_first);
         let location = TagView::new("tag:weap:a").location("data");
         assert_eq!(location["tab"], "data");
         assert!(location["selected"].is_null());

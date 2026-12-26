@@ -270,8 +270,7 @@ impl Cx<'_, '_> {
             // header draws its own.
             if self.st.cursor.by_keys && !list {
                 let bottom = (ui.cursor_screen_pos()[1] - 2.0).max(y + size::FORM_ROW);
-                let end = right.min(x + size::SECTION_W);
-                finish(ui, &theme::paint(), [x, y - 1.0], [end, bottom], true, false);
+                finish(ui, &theme::paint(), [x, y - 1.0], [right, bottom], true, false);
             }
             if self.st.cursor.marked {
                 self.st.help_line = self.help_body(at, r);

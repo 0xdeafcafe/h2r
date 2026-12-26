@@ -84,7 +84,7 @@ fn still_pages_draw_the_same_frame_again() {
     let (mut app, ..) = crate::app::tag_tests::app(&t.0);
     h.frames(&mut app, 4).unwrap();
     let mut found = Vec::new();
-    for lens in ["primary", "data", "vr", "bytes", "live", "patches"] {
+    for lens in ["primary", "data", "model", "vr", "bytes", "live", "patches"] {
         weapon_on(&mut h, &mut app, lens);
         still(&mut h, &mut app, &format!("tag on {lens}"), &mut found);
     }

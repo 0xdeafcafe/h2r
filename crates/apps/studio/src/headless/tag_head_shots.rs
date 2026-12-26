@@ -162,19 +162,20 @@ fn each_kinds_tab_row() {
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-sound.png")).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 
-    // The weapon: Weapon first, its views at the right; on Tag data the
-    // views go.
+    // The weapon opens on its form, with none of the old head above it, and
+    // the bar goes to its own view and back.
     let dir = temp("tabs-weapon");
     let (mut app, ..) = crate::app::tag_tests::app(&dir);
     h.frames(&mut app, 4).unwrap();
     open(&mut h, &mut app, slot2(), "primary");
-    assert!(h.scene.find("##tag-tab-weapon").is_ok(), "a weapon's kind tab");
-    assert!(h.scene.find("###tag-views-1").is_ok(), "a weapon's views on its kind tab");
+    assert!(h.scene.find("win:###screen-tag").is_ok(), "a weapon opens on the Tag screen");
+    assert!(h.scene.find("##tag-tab-weapon").is_err() && h.scene.find("##tag-tab-data").is_err(), "not on the old page");
+    assert_eq!(app.tag_fields.tab, crate::fields::rich::DATA_TAB, "its form");
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon.png")).unwrap();
-    click(&mut h, &mut app, "##tag-tab-data");
-    assert_eq!(app.frame.chain.current().map(|l| l.lens.clone()).as_deref(), Some("data"), "a click picks the tab");
-    assert_eq!(app.tag_fields.tab, crate::fields::rich::DATA_TAB, "Tag data shows the form");
-    h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon-data.png")).unwrap();
+    open(&mut h, &mut app, slot2(), "model");
+    assert!(h.scene.find("win:###screen-tag").is_ok(), "its own view is on the same screen");
+    assert_eq!(app.tag_fields.tab, "model", "the weapon's view draws the model");
+    h.screenshot(&mut app, 4, &shots().join("tag-tabs-weapon-view.png")).unwrap();
 
     // A kind with no view of its own: Tag data first.
     let item = map::TagId(crate::app::tag_tests::weap_id().0 + 1);

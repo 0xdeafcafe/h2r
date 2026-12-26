@@ -1,4 +1,4 @@
-//! The **whole tag** menu (docs/apps/studio/tag-editing.md, "Tag actions"):
+//! The **whole tag** menu (docs/apps/studio/tag-editing.md, "The tag sheet"):
 //! plain rows in groups (Open, Copy, Make, Files, Draft) over the tag's
 //! facts. A row that needs options ends in `…` and opens a centred dialog
 //! ([`Studio::tag_action_dialogs`]). Where edits reach is **Edits apply

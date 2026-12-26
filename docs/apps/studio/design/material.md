@@ -69,12 +69,21 @@ A dot's colour is its kind, and an empty dot has nothing joined to it.
 list at the pointer, by group with a search. Tab goes from node to node along
 the lines, arrows move the picked ones, **F** fits what is picked.
 
+## Preview
+
 | Preview | Does |
 |---|---|
 | On | The model, a ball, a flat sheet, or the thing that is picked in the World |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
 | Play | Runs the things that move. Off to start, on when a moving node is picked |
+
+## Code
+
+A disc material has a **Code** pane: each pass's vertex and pixel programs as the
+renderer is given them. **Override** opens a pass's linked WGSL to edit. It is
+checked, pushed to the paired game (`shader.push`) and taken away again
+(`shader.revert`).
 
 ## States
 

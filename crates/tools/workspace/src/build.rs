@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use content::package::{Item, Kind, MapScope, Maps, Package, Refusal};
-use content::patch::Overlay;
+use content::patch::{Overlay, Source as _};
 use content::canonicalize;
 use content_hash::Sha256;
 use map::build::{Block, TagPayload, TagSet};

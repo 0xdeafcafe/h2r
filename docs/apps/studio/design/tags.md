@@ -31,6 +31,7 @@ What each field type edits is in [tag-fields.md](../tag-fields.md).
 | Edits apply to | **Every level** or **Only** the open one | Gold edge while it is one level |
 | Find a field | Results at the left of the form | ⌘F. Up and Down walk them and the form follows |
 | Form, Bytes | The same field in the other view | ⌘⇧B |
+| Vehicle, Biped, Weapon | Its model and how it is put together, under the same bar | A tag opens on its form. A material, an effect or a sky opens on this view |
 
 With no level open there is no choice and the bar says **Every level**.
 
