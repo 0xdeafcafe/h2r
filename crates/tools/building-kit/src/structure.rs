@@ -65,22 +65,29 @@ impl MaterialKind {
     /// The kind by the shader's tag path, from the words in its last part.
     /// `transparent` is the drawn part's own flag.
     pub fn of_name(path: &str, transparent: bool) -> MaterialKind {
+        MaterialKind::read(path, transparent).0
+    }
+
+    /// The kind, and whether stone or rock was a guess: the name has no
+    /// word for either, or words for both.
+    fn read(path: &str, transparent: bool) -> (MaterialKind, bool) {
         let path = path.to_ascii_lowercase();
         let name = path.rsplit(['\\', '/']).next().unwrap_or(&path);
         let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
         if transparent || has(SEEN_THROUGH) {
-            MaterialKind::Clear
-        } else if has(GLOWING) {
-            MaterialKind::Light
-        } else if has(ROCK) {
-            MaterialKind::Natural
-        } else if has(MADE) {
-            MaterialKind::Built
-        } else if has(GROUND) || (name.contains("sand") && !name.contains("sandstone")) {
+            return (MaterialKind::Clear, false);
+        }
+        if has(GLOWING) {
+            return (MaterialKind::Light, false);
+        }
+        let (rock, made) = (has(ROCK), has(MADE));
+        let ground = has(GROUND) || (name.contains("sand") && !name.contains("sandstone"));
+        let kind = if rock || (ground && !made) {
             MaterialKind::Natural
         } else {
             MaterialKind::Built
-        }
+        };
+        (kind, made == (rock || ground))
     }
 }
 
@@ -89,13 +96,17 @@ impl MaterialKind {
 pub struct Material {
     pub name: String,
     pub kind: MaterialKind,
+    /// Whether stone or rock was a guess from an unhelpful name.
+    pub guessed: bool,
 }
 
 impl Material {
     pub fn new(name: &str, transparent: bool) -> Material {
+        let (kind, guessed) = MaterialKind::read(name, transparent);
         Material {
             name: name.to_string(),
-            kind: MaterialKind::of_name(name, transparent),
+            kind,
+            guessed,
         }
     }
 }
@@ -140,5 +151,12 @@ mod tests {
             assert_eq!(MaterialKind::of_name(name, false), want, "{name}");
         }
         assert_eq!(MaterialKind::of_name("stone_walls", true), Clear);
+    }
+
+    #[test]
+    fn a_name_with_no_word_or_both_words_is_a_guess() {
+        let guessed = |name: &str| Material::new(name, false).guessed;
+        assert!(guessed("temple_plain") && guessed("cliff_wall") && guessed("mossy_brick"));
+        assert!(!guessed("stone_walls") && !guessed("granite_mossy") && !guessed("lake_water"));
     }
 }
