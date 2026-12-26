@@ -7,12 +7,12 @@ use super::*;
 
 const GRASS: &str = "shad:scenarios\\test\\grass";
 const DIRT: &str = "shad:scenarios\\test\\dirt";
-const ROCK: &str = "shad:scenarios\\test\\rock";
+
 
 /// Four blocks of level ground round the middle, in grass and dirt.
 pub(super) fn setup(api: &mut Api, app: &mut App) {
     call(api, app, m::TERRAIN_NEW, json!({"at": [-1, -1], "blocks": [2, 2], "z": 1}));
-    app.coat_offer_for_test(&[GRASS, DIRT, ROCK]);
+
     let paint = json!({"materials": [{"name": GRASS}, {"name": DIRT}]});
     call(api, app, m::TERRAIN_DO, json!({"ops": [{"op": "paint", "paint": paint}], "name": "Layers"}));
 }
@@ -100,17 +100,19 @@ fn weather_goes_alone_and_can_be_stopped() {
 }
 
 #[test]
-fn a_look_lays_the_levels_own_materials_and_says_what_it_lacks() {
+fn a_look_lays_the_ground_of_a_country_whatever_level_is_open() {
     let t = Temp::new("terrain-look");
     let (mut api, mut app) = (Api::new(), app(&t));
     setup(&mut api, &mut app);
     let offers = call(&mut api, &mut app, m::TERRAIN_STATE, json!({"offers": true}));
-    assert_eq!(offers["offers"][0], json!({"material": GRASS, "kind": "grass"}));
-    let dressed = call(&mut api, &mut app, m::TERRAIN_LOOK, json!({"look": "grass_and_rock"}));
-    assert_eq!(dressed["missing"], json!(["sand"]));
-    let names: Vec<&str> = dressed["layers"].as_array().unwrap().iter().map(|l| l["material"].as_str().unwrap()).collect();
-    assert_eq!(names, [GRASS, DIRT, ROCK]);
-    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_LOOK, json!({"look": "snow"}))), code::REFUSED);
+    let first = json!({"material": "ground/coagulation_grass", "title": "Coagulation grass", "kind": "grass", "from": "coagulation"});
+    assert_eq!(offers["offers"][0], first);
+    for (look, bottom, top) in [("grass_and_rock", "coagulation_grass", "coagulation_cliff"), ("snow", "sentinel_snow", "sentinel_rock")] {
+        let dressed = call(&mut api, &mut app, m::TERRAIN_LOOK, json!({"look": look}));
+        assert_eq!(dressed["missing"], json!([]));
+        let names: Vec<&str> = dressed["layers"].as_array().unwrap().iter().map(|l| l["material"].as_str().unwrap()).collect();
+        assert_eq!((names[0], names[names.len() - 1]), (&*format!("ground/{bottom}"), &*format!("ground/{top}")));
+    }
     assert_eq!(code_of(api.call(&mut app, m::TERRAIN_LOOK, json!({"look": "lava"}))), code::INVALID_PARAMS);
 }
 

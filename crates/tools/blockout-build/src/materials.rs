@@ -4,12 +4,13 @@
 //! picks by tag path and no pixels; a pick that is not made, or that the
 //! base does not hold, stops the build naming it.
 //!
-//! A brush names a material one of three ways:
+//! A brush names a material one of four ways:
 //!
 //! | Name | Is |
 //! |---|---|
 //! | `dev` | the stage's own measured grid (`stage::texture::ruler`); needs no disc |
 //! | `starter/<name>` | the shader `<name>` is picked as, a member of a set |
+//! | `ground/<name>` | the ground or cliff of a level (`ground_edit::materials`) |
 //! | `shad:<path>` | a shader of the base by tag path |
 
 use std::collections::BTreeMap;
@@ -188,14 +189,13 @@ impl Starter {
     }
 
     /// The disc map the set of the material whose shader is `path` was
-    /// picked from.
+    /// picked from, or the one whose ground it is.
     pub fn map_of_path(&self, path: &str) -> Option<&str> {
-        let name = self
-            .picks
-            .iter()
-            .find(|(_, p)| p.as_deref() == Some(path))
-            .map(|(n, _)| n)?;
-        self.maps.get(self.set_of(name)?).map(String::as_str)
+        let picked = self.picks.iter().find(|(_, p)| p.as_deref() == Some(path));
+        match picked {
+            Some((name, _)) => self.maps.get(self.set_of(name)?).map(String::as_str),
+            None => ground_edit::materials::SOURCES.iter().find(|s| s.shader == path).map(|s| s.map),
+        }
     }
 
     /// What `name` comes to, or why it comes to nothing.
@@ -209,6 +209,12 @@ impl Starter {
                 return Err(Error::Material(format!("{name:?} is not shad:<tag path>")));
             }
             return Ok(Resolved::Base(path.to_owned()));
+        }
+        if name.starts_with(ground_edit::materials::PREFIX) {
+            return match ground_edit::materials::source(name) {
+                Some(s) => Ok(Resolved::Base(s.shader.to_owned())),
+                None => Err(Error::Material(format!("{name:?} is not in the list of ground materials"))),
+            };
         }
         if let Some(pick) = name.strip_prefix("starter/") {
             return match self.picks.get(pick) {
@@ -224,7 +230,7 @@ impl Starter {
             };
         }
         Err(Error::Material(format!(
-            "{name:?}: dev, starter/<name> or shad:<tag path>"
+            "{name:?}: dev, starter/<name>, ground/<name> or shad:<tag path>"
         )))
     }
 }

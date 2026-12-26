@@ -1,17 +1,19 @@
 //! The palettes a level is filled from (docs/apps/studio/level-palettes.md,
-//! "In the editor"). The catalogue is `<data>/studio/palettes.json`: read off
-//! the owner's disc in the background the first time it is asked for, kept,
-//! and read again from the file whenever that changes. With it, one person's
-//! favourites and last placed, for every level ([`level_palettes::Shelf`],
+//! "In the editor"). The catalogue is a file of the cache folder for each
+//! disc, `studio/palettes/<disc>.json`: read off the owner's disc in the
+//! background the first time it is asked for, kept, and read again from the
+//! file whenever that changes. With it, one person's favourites and last
+//! placed, for every level ([`level_palettes::Shelf`],
 //! `<data>/studio/palette-shelf.json`).
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::SystemTime;
 
+use content_hash::Hasher;
 use editor_core::MapSource;
 use level_palettes::{Catalogue, Shelf};
 use level_read::palettes::Ask;
@@ -19,8 +21,9 @@ use level_read::palettes::Ask;
 use super::App;
 use super::kept::Kept;
 
-const CATALOGUE: &str = "palettes.json";
 const SHELF: &str = "palette-shelf.json";
+/// What a map starts with: its header, its build and checksum in it.
+const HEADER: u64 = 0x800;
 /// Maps read at once: few, so that the editor stays smooth meanwhile.
 const AT_ONCE: usize = 3;
 
@@ -58,8 +61,11 @@ struct Reading {
 }
 
 pub(crate) struct Palettes {
-    /// None in tests that give no data root.
+    /// Where the catalogue of the disc at hand is kept. None with no disc,
+    /// and in tests that give no data root.
     file: Option<PathBuf>,
+    /// The sources the disc was looked for in.
+    sources: Vec<PathBuf>,
     read: Option<(Stamp, Arc<Catalogue>)>,
     reading: Option<Reading>,
     /// Why the last read of the disc came to nothing, until it is told.
@@ -76,19 +82,52 @@ impl Default for Palettes {
     }
 }
 
+/// What tells one disc from another, wherever it is and whether it is an
+/// image or a folder: every map's name, size and header.
+fn disc_key(source: &MapSource) -> Result<String, String> {
+    let mut names = source.map_names();
+    names.sort_unstable_by_key(|n| n.to_ascii_lowercase());
+    let mut all = Hasher::default();
+    for name in names {
+        let (path, region) = source.location(&name).map_err(|e| format!("{e:#}"))?;
+        let said = |e: io::Error| format!("{}: {e}", path.display());
+        let mut file = File::open(&path).map_err(said)?;
+        let (base, size) = match region {
+            Some(region) => region,
+            None => (0, file.metadata().map_err(said)?.len()),
+        };
+        file.seek(SeekFrom::Start(base)).map_err(said)?;
+        let mut header = Vec::new();
+        file.take(HEADER.min(size)).read_to_end(&mut header).map_err(said)?;
+        all.update(name.to_ascii_lowercase().as_bytes());
+        all.update(&size.to_le_bytes());
+        all.update(&header);
+    }
+    let mut key = all.finish().to_string();
+    key.truncate(16);
+    Ok(key)
+}
+
 impl Palettes {
+    /// Tests have one file under `root`, whatever disc they invent.
     pub(super) fn at(root: &Path) -> Self {
-        Self::of(Some(root.join("studio").join(CATALOGUE)), Kept::at(root, SHELF))
+        let file = cfg!(test).then(|| root.join("studio").join("palettes.json"));
+        Self::of(file, Kept::at(root, SHELF))
     }
 
     fn of(file: Option<PathBuf>, shelf: Kept<Shelf>) -> Self {
-        Self { file, read: None, reading: None, failed: None, shelf }
+        Self { file, sources: Vec::new(), read: None, reading: None, failed: None, shelf }
+    }
+
+    /// The disc the catalogue is of, for what else is kept by disc.
+    pub(super) fn disc(&self) -> Option<&str> {
+        self.file.as_ref()?.file_stem()?.to_str()
     }
 
     /// The catalogue as its file stands. None with no file, or with one that
     /// does not read (another version's): the disc is read for a new one.
     pub(crate) fn catalogue(&mut self) -> Result<Option<Arc<Catalogue>>, String> {
-        let file = self.file.as_ref().ok_or("no data folder to keep the palettes in")?;
+        let Some(file) = self.file.as_ref() else { return Ok(None) };
         let stamp = match std::fs::metadata(file) {
             Ok(m) => (m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -124,7 +163,7 @@ impl Palettes {
 
     /// Reads with `read` on a thread of its own, and keeps what it gives.
     fn start(&mut self, again: bool, read: impl FnOnce(Step<'_>) -> Read + Send + 'static) -> Result<(), String> {
-        let file = self.file.clone().ok_or("no data folder to keep the palettes in")?;
+        let file = self.file.clone().ok_or("no folder to keep the palettes in")?;
         let at = Arc::new(Mutex::new(Progress::default()));
         let told = at.clone();
         let step = move |done: usize, of: usize, map: &str| {
@@ -175,7 +214,7 @@ impl App {
     /// nothing is told once, and the next call tries again.
     pub(crate) fn palettes_stand(&mut self) -> Result<(Option<Arc<Catalogue>>, Option<Progress>), String> {
         self.poll_palettes();
-        let catalogue = self.palettes.catalogue()?;
+        let catalogue = self.palettes_now()?;
         if catalogue.is_none() && self.palettes.reading.is_none() {
             if let Some(why) = self.palettes.failed.take() {
                 return Err(why);
@@ -183,6 +222,31 @@ impl App {
             self.palettes_read(false)?;
         }
         Ok((catalogue, self.palettes.progress()))
+    }
+
+    /// The catalogue of the disc at hand, if there is one. Nothing is read
+    /// off the disc for it.
+    pub(crate) fn palettes_now(&mut self) -> Result<Option<Arc<Catalogue>>, String> {
+        self.palettes_turn();
+        self.palettes.catalogue()
+    }
+
+    /// Turns the palettes to the disc at hand, when that is another.
+    fn palettes_turn(&mut self) {
+        let sources = self.halo2_sources();
+        if cfg!(test) || (self.palettes.file.is_some() && self.palettes.sources == sources) {
+            return;
+        }
+        let key = self.whole_disc().and_then(|disc| {
+            let key = disc_key(&disc);
+            key.map_err(|why| self.info(format!("the disc was not told apart from others: {why}"))).ok()
+        });
+        let file = key.map(|key| agent_proto::cache_dir().join("studio").join("palettes").join(key + ".json"));
+        if self.palettes.file != file {
+            self.palettes.read = None;
+            self.palettes.failed = None;
+        }
+        (self.palettes.file, self.palettes.sources) = (file, sources);
     }
 
     /// Reads the disc for the palettes in the background, unless it is being
@@ -193,6 +257,7 @@ impl App {
             return Ok(());
         }
         let source = self.whole_disc().ok_or("the palettes are read off a Halo 2 disc: open one, or its maps folder")?;
+        self.palettes_turn();
         self.palettes.start(again, move |step| {
             let ask = Ask { maps: &[], geometry: true, at_once: AT_ONCE };
             let found = level_read::palettes::read(&source, &ask, &forge::palette::names, step)
@@ -215,8 +280,12 @@ impl App {
             .find(|source| source.map_names().iter().any(|m| m.eq_ignore_ascii_case("shared")))
     }
 
-    /// Takes a finished read of the disc in.
+    /// Takes a finished read of the disc in, and another disc's catalogue
+    /// once a level of that is open.
     pub(super) fn poll_palettes(&mut self) {
+        if self.palettes.read.is_some() && self.palettes.sources != self.halo2_sources() {
+            let _ = self.palettes_now();
+        }
         let Some(reading) = self.palettes.reading.take_if(|r| r.thread.is_finished()) else { return };
         let ended = reading.thread.join().unwrap_or_else(|_| Err("the read stopped short".into()));
         match ended {
@@ -278,5 +347,28 @@ impl App {
         if let Err(e) = self.palettes.shelf.change(|shelf| shelf.placed(ids.iter().map(String::as_str))) {
             self.error(format!("the last placed things were not written: {e}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disc_is_known_by_its_maps_wherever_it_is() {
+        let at = tempfile::tempdir().unwrap();
+        let folder = |name: &str, maps: &[(&str, &[u8])]| {
+            let dir = at.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            for (map, bytes) in maps {
+                std::fs::write(dir.join(format!("{map}.map")), bytes).unwrap();
+            }
+            disc_key(&MapSource::open(&dir).unwrap()).unwrap()
+        };
+        let one = folder("one", &[("shared", b"build 1"), ("tower", b"a tower")]);
+        assert_eq!(one.len(), 16);
+        assert_eq!(folder("moved", &[("tower", b"a tower"), ("shared", b"build 1")]), one);
+        assert_ne!(folder("other build", &[("shared", b"build 2"), ("tower", b"a tower")]), one);
+        assert_ne!(folder("fewer", &[("shared", b"build 1")]), one);
     }
 }

@@ -1250,10 +1250,11 @@ impl Studio {
                 // Tool and camera keys, when the camera is not flying
                 // with them.
                 C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
-                // The whole BSP has letters of its own (viewport/bsp_whole.rs).
-                C::Take(_) if app.bsp.whole.is_some() || app.front_page() != crate::app::shell::Page::World => {}
+                C::Take(_) if app.front_page() != crate::app::shell::Page::World => {}
                 C::Take(tool) => app.press_world_tool(tool, ui.time()),
                 C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
+                // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
+                C::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 C::Along(axis) => {
                     let kind = match app.world_tool() {
                         WorldTool::Move => Some(ModalKind::Grab),

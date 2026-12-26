@@ -6,6 +6,8 @@
 //!   for them (slice 1).
 //! - [`doc`]: `blockout.yaml`, the brushes (slice 2).
 //! - [`materials`]: the starter materials, the disc's shaders in three sets.
+//! - [`ground`]: a level's ground and cliffs as squares that repeat, each
+//!   picture at the size it has on its own level.
 //! - [`mood`]: the level's sun, sky fill and sky over the template's.
 //! - [`solid`]: convex solids in the world, clipped and subtracted.
 //! - [`build`]: the document to a structure of faces, materials and
@@ -23,6 +25,7 @@ tag_defs_data::install_for_tests!();
 pub mod build;
 pub mod doc;
 pub mod gauges;
+pub mod ground;
 pub mod materials;
 pub mod mood;
 pub mod solid;

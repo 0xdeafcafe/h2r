@@ -57,7 +57,7 @@ pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number, stand_
 pub use foot::{Foot, Loose, Rim, foot};
 pub use joint::{Joint, JointKind};
 pub use level::{Cluster, Level, Light};
-pub use matter::{Matter, Words, matter};
+pub use matter::{Matter, Words, is_street, matter};
 pub use pack::{Index, Packed, Stand};
 pub use placed::{Placed, Placements};
 pub use recipe::{Close, Kind, Recipe, Recipes, State, Style, Volume};
