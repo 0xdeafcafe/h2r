@@ -179,7 +179,7 @@ fn random_op(rng: &mut Rng, m: &Mesh) -> MeshOp {
             fill: rng.below(2) == 0,
         },
         30 => MeshOp::Mirror { point: rng.offset(), normal: rng.offset(), copy: rng.below(2) == 0 },
-        31 => MeshOp::CutEdges { edges: rng.pick(&edges).into_iter().collect(), point: rng.offset(), normal: rng.offset() },
+        31 => MeshOp::SplitEdge { edge: rng.pick(&edges).unwrap_or(EdgeId(0)), points: vec![rng.offset()] },
         _ => MeshOp::Bevel { width: 0.02 + rng.unit() * 0.2 },
     }
 }

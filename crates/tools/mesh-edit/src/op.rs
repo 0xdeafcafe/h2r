@@ -180,12 +180,11 @@ pub enum MeshOp {
         #[serde(default)]
         fill: bool,
     },
-    /// A corner on each of `edges` where that plane crosses it: what a
-    /// slice of the mesh next door does to the copies of its edges.
-    CutEdges {
-        edges: Vec<EdgeId>,
-        point: [f32; 3],
-        normal: [f32; 3],
+    /// Corners put on an edge at these points, exactly there: what closes a
+    /// seam whose copy in the mesh next door was cut.
+    SplitEdge {
+        edge: EdgeId,
+        points: Vec<[f32; 3]>,
     },
     /// The selection turned over the plane, or with `copy` a mirrored copy
     /// of the selected faces, joined to them along the plane.
@@ -408,7 +407,7 @@ impl Mesh {
             MeshOp::ExtrudeFaces { offset } => self.extrude_faces(*offset, &[])?,
             MeshOp::ExtrudeAcross { offset, seam } => self.extrude_faces(*offset, seam)?,
             MeshOp::Slice { point, normal, keep, fill } => self.slice(*point, *normal, *keep, *fill)?,
-            MeshOp::CutEdges { edges, point, normal } => self.cut_edges(edges, *point, *normal)?,
+            MeshOp::SplitEdge { edge, points } => self.split_edge_at(*edge, points)?,
             MeshOp::Mirror { point, normal, copy } => self.mirror(*point, *normal, *copy)?,
             MeshOp::ExtrudeEdges { offset } => self.extrude_edges(*offset)?,
             MeshOp::Duplicate { offset } => self.duplicate(*offset)?,

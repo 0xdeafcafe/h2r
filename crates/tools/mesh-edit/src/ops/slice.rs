@@ -1,5 +1,6 @@
-//! `Slice`, `CutEdges` and `Mirror`: the selected faces cut in two by a
-//! plane, and turned over or copied across one.
+//! `Slice` and `Mirror`: the selected faces cut in two by a plane, and
+//! turned over or copied across one. `SplitEdge`: corners put on an edge
+//! where another mesh has them.
 //!
 //! The front of the plane is the side its normal points to. A corner
 //! within [`ON`] of the plane is on it and is not cut again, so a slice
@@ -104,15 +105,25 @@ impl Mesh {
         Ok(self.split_edge(e, from, &[ha / (ha - hb)])?.first().copied())
     }
 
-    /// `CutEdges`: each edge that crosses the plane gets a corner there.
-    /// The faces on it keep their shape. Selects nothing new.
-    pub(crate) fn cut_edges(&mut self, edges: &[EdgeId], point: Vec3, normal: Vec3) -> Result<(), MeshError> {
-        let plane = Plane::new(point, normal)?;
-        for &e in edges {
-            if !self.is_edge(e) {
-                return Err(MeshError::Dead);
-            }
-            self.cut_edge_at(e, plane)?;
+    /// `SplitEdge`: `edge` gets a corner at each of `points`, exactly
+    /// there, in their order along it. A point past an end is refused.
+    pub(crate) fn split_edge_at(&mut self, edge: EdgeId, points: &[Vec3]) -> Result<(), MeshError> {
+        if !self.is_edge(edge) {
+            return Err(MeshError::Dead);
+        }
+        let [a, b] = self.edge_verts(edge);
+        let from = self.position(a);
+        let along = math::sub(self.position(b), from);
+        let len2 = math::dot(along, along);
+        let mut at: Vec<(f32, Vec3)> =
+            points.iter().map(|&p| (math::dot(math::sub(p, from), along) / len2, p)).collect();
+        if at.is_empty() || !at.iter().all(|(t, _)| *t > 0.0 && *t < 1.0) {
+            return Err(MeshError::BadInput("a corner to add is not between the edge's ends".into()));
+        }
+        at.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let ts: Vec<f32> = at.iter().map(|x| x.0).collect();
+        for (v, (_, p)) in self.split_edge(edge, a, &ts)?.into_iter().zip(at) {
+            self.set_position(v, p);
         }
         Ok(())
     }

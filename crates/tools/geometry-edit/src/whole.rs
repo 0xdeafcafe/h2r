@@ -30,7 +30,8 @@ pub type Steps = Vec<(Target, Vec<MeshOp>)>;
 /// vertex.
 pub const WELD: f32 = 1e-3;
 
-type Key = [i64; 3];
+/// A place to [`WELD`]: positions with one key are one welded corner.
+pub type Key = [i64; 3];
 
 fn key(p: Vec3) -> Key {
     p.map(|c| (c / WELD).round() as i64)

@@ -350,10 +350,16 @@ fn a_slice_cuts_the_edge_next_door_too() {
     let ids = faces_in(&m[0], [4.0, 4.0], [5.0, 5.0]);
     select_ids(&mut m[0], ids);
     let cut = Cut { point: [0.0, 4.5, 0.0], normal: [0.0, 1.0, 0.0], keep: SliceKeep::Both, fill: false };
+    let places = Whole::new(&refs(&m)).places();
     let steps = Whole::new(&refs(&m)).slice(cut).unwrap();
-    assert_eq!(steps.len(), 2, "the cluster next door has its edge cut");
+    run(&mut m, steps);
+    assert!(opened(&m, &before) > 0, "the cluster next door still has its edge whole");
+    let steps = Whole::new(&refs(&m)).stitch(&[cl(0)], &places);
+    assert_eq!(steps.len(), 1);
     run(&mut m, steps);
     assert_eq!(opened(&m, &before), 0);
+    // Stitched once, there is nothing left to do.
+    assert!(Whole::new(&refs(&m)).stitch(&[cl(0)], &places).is_empty());
     assert_eq!(z_at(&m, 5.0, 4.5).len(), 2);
     // A plane that misses the selection says so.
     let miss = Cut { point: [0.0, 9.5, 0.0], ..cut };

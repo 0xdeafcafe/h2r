@@ -4,8 +4,9 @@
 //!
 //! Clusters meet edge to edge at their seams, each with its own copy of the
 //! edge. So a pull makes no wall along a seam both sides of which go up,
-//! and a slice cuts the copies of its edges in the clusters next door, or
-//! the surface would open there.
+//! and an op that puts corners on one copy of a seam is followed by
+//! [`Whole::stitch`], which puts them on the other, or the surface would
+//! open there.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
@@ -13,7 +14,7 @@ use mesh_edit::connected::Connected;
 use mesh_edit::math;
 use mesh_edit::{Affine, EdgeId, FaceId, Mesh, MeshOp, SelectHow, SliceKeep};
 
-use super::{Key, Steps, Vec3, Whole, key};
+use super::{Key, Steps, Vec3, WELD, Whole, key};
 use crate::target::{Target, TargetKind};
 
 /// An edge by its welded ends, and the space it is in: 0 for the level,
@@ -183,8 +184,63 @@ impl Whole<'_> {
             .collect()
     }
 
-    /// The selected faces cut by a plane ([`Cut`]), with the copies of the
-    /// cut edges in the clusters next door cut at the same points.
+    /// Every welded place a corner is at: what [`Self::stitch`] tells new
+    /// corners from.
+    pub fn places(&self) -> BTreeSet<Key> {
+        self.meshes.iter().flat_map(|(_, m)| m.vert_ids().map(|v| key(m.position(v)))).collect()
+    }
+
+    /// The corners `touched` areas have gained since `before`
+    /// ([`Self::places`]), put on the edges of other areas they lie on.
+    pub fn stitch(&self, touched: &[Target], before: &BTreeSet<Key>) -> Steps {
+        let is_level = |t: &Target| t.kind == TargetKind::Cluster;
+        let mut fresh: Vec<(usize, Vec3)> = Vec::new();
+        for (mi, (t, m)) in self.meshes.iter().enumerate() {
+            if is_level(t) && touched.contains(t) {
+                let border = m.vert_ids().filter(|&v| m.vert_edges(v).iter().any(|&e| m.edge_face_count(e) == 1));
+                fresh.extend(border.map(|v| (mi, m.position(v))).filter(|(_, p)| !before.contains(&key(*p))));
+            }
+        }
+        if fresh.is_empty() {
+            return Steps::new();
+        }
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for (_, p) in &fresh {
+            for k in 0..3 {
+                (lo[k], hi[k]) = (lo[k].min(p[k] - WELD), hi[k].max(p[k] + WELD));
+            }
+        }
+        let mut steps = Steps::new();
+        for (mi, (t, m)) in self.meshes.iter().enumerate().filter(|(_, (t, _))| is_level(t)) {
+            let mut ops = Vec::new();
+            for e in m.edge_ids().filter(|&e| m.edge_face_count(e) == 1) {
+                let [a, b] = m.edge_verts(e).map(|v| m.position(v));
+                if (0..3).any(|k| a[k].max(b[k]) < lo[k] || a[k].min(b[k]) > hi[k]) {
+                    continue;
+                }
+                let along = math::sub(b, a);
+                let len = math::length(along);
+                let mut points: Vec<Vec3> = Vec::new();
+                for &(mj, p) in &fresh {
+                    let s = math::dot(math::sub(p, a), along) / len.max(f32::MIN_POSITIVE);
+                    let off = math::sub(p, math::add(a, math::scale(along, s / len.max(f32::MIN_POSITIVE))));
+                    let on = mj != mi && s > WELD && s < len - WELD && math::length(off) < WELD;
+                    if on && !points.iter().any(|q| key(*q) == key(p)) {
+                        points.push(p);
+                    }
+                }
+                if !points.is_empty() {
+                    ops.push(MeshOp::SplitEdge { edge: e, points });
+                }
+            }
+            if !ops.is_empty() {
+                steps.push((*t, ops));
+            }
+        }
+        steps
+    }
+
+    /// The selected faces cut by a plane ([`Cut`]).
     pub fn slice(&self, cut: Cut) -> Result<Steps, String> {
         let Cut { point, normal, keep, fill } = cut;
         let n = math::normalize(normal);
@@ -199,43 +255,13 @@ impl Whole<'_> {
         if chosen.is_empty() {
             return Err("select the faces to slice first".into());
         }
-        let crosses = |m: &Mesh, e: EdgeId| {
-            let [a, b] = m.edge_verts(e).map(|v| side(m.position(v)));
-            a * b < 0
-        };
+
         let sides: BTreeSet<i32> =
             chosen.iter().flat_map(|(_, _, m, faces)| faces.iter().flat_map(|&f| m.face_positions(f))).map(side).collect();
         if !(sides.contains(&1) && sides.contains(&-1)) {
             return Err("the plane does not cross the selection: move it, or choose another axis".into());
         }
-        let mut cut_keys: BTreeSet<EdgeKey> = BTreeSet::new();
-        let mut own: Vec<BTreeSet<EdgeId>> = vec![BTreeSet::new(); self.meshes.len()];
-        for (mi, _, m, faces) in &chosen {
-            for &f in faces {
-                for e in m.face_edges(f).into_iter().filter(|&e| crosses(m, e)) {
-                    own[*mi].insert(e);
-                    cut_keys.insert(self.edge_key(*mi, e));
-                }
-            }
-        }
-        let mut steps = Steps::new();
-        for (mi, (t, m)) in self.meshes.iter().enumerate() {
-            let edges: Vec<EdgeId> = m
-                .edge_ids()
-                .filter(|&e| !own[mi].contains(&e) && crosses(m, e) && cut_keys.contains(&self.edge_key(mi, e)))
-                .collect();
-            let mut ops = Vec::new();
-            if !edges.is_empty() {
-                ops.push(MeshOp::CutEdges { edges, point, normal: n });
-            }
-            if chosen.iter().any(|(mj, ..)| *mj == mi) {
-                ops.push(MeshOp::Slice { point, normal: n, keep, fill });
-            }
-            if !ops.is_empty() {
-                steps.push((*t, ops));
-            }
-        }
-        Ok(steps)
+        Ok(chosen.iter().map(|(_, t, ..)| (*t, vec![MeshOp::Slice { point, normal: n, keep, fill }])).collect())
     }
 
     /// The selection turned over a plane, or with `copy` a mirrored copy
@@ -268,7 +294,7 @@ impl Whole<'_> {
                     m.face_positions(f).into_iter().any(|p| math::dot(side, math::sub(p, point)) > ON)
                 })
             });
-            if left && ops.iter().any(|o| matches!(o, MeshOp::Slice { .. })) {
+            if left {
                 ops.push(MeshOp::Mirror { point, normal, copy: true });
             }
         }

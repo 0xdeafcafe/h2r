@@ -127,8 +127,8 @@ fn a_plane_with_no_direction_and_no_selection_are_refused() {
 }
 
 #[test]
-fn edges_cut_next_door_match_the_slice() {
-    // Two grids that share the edge x = 0, one facing the other way along it.
+fn an_edge_split_where_the_mesh_next_door_was_cut_meets_it() {
+    // Two grids that share the edge x = 0.
     let mut a = fixtures::grid(1, 1, 1.0);
     let mut b = fixtures::grid(1, 1, 1.0);
     let shared = edge(&b, 0, 2);
@@ -136,13 +136,16 @@ fn edges_cut_next_door_match_the_slice() {
     ok(&mut a, MeshOp::Mode { mode: SelectMode::Face });
     ok(&mut a, MeshOp::SelectAll);
     ok(&mut a, MeshOp::Slice { point, normal, keep: SliceKeep::Both, fill: false });
-    ok(&mut b, MeshOp::CutEdges { edges: vec![shared], point, normal });
-    assert_eq!(b.counts(), (5, 5, 1));
     let cut = |m: &Mesh| {
         m.vert_ids().map(|v| m.position(v)).find(|p| p[0] == 0.0 && p[1] > 0.0 && p[1] < 1.0).unwrap()
     };
+    ok(&mut b, MeshOp::SplitEdge { edge: shared, points: vec![cut(&a)] });
+    assert_eq!(b.counts(), (5, 5, 1));
     assert_eq!(cut(&a).map(f32::to_bits), cut(&b).map(f32::to_bits));
-    refused(&mut b, MeshOp::CutEdges { edges: vec![EdgeId(99)], point, normal }, MeshError::Dead);
+    refused(&mut b, MeshOp::SplitEdge { edge: EdgeId(99), points: vec![] }, MeshError::Dead);
+    let past = MeshError::BadInput("a corner to add is not between the edge's ends".into());
+    let e = edge(&b, 0, 1);
+    refused(&mut b, MeshOp::SplitEdge { edge: e, points: vec![[2.0, 0.0, 0.0]] }, past);
 }
 
 #[test]
