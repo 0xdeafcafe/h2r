@@ -373,7 +373,7 @@ pub struct PermInfo {
 /// A sound's header and permutations as [`SoundInfo`] lists them; `text` is
 /// a string ID's text in the map the gestalt is from.
 fn info_of(header: &SoundHeader, gestalt: &Gestalt, sound: &Sound, text: impl Fn(u32) -> Option<String>) -> SoundInfo {
-    let name = |raw: &[u8; 8]| gestalt.import_name(raw).and_then(&text).filter(|s| !s.is_empty());
+    let name = |bytes: &[u8; 8]| gestalt.import_name(bytes).and_then(&text).filter(|s| !s.is_empty());
     SoundInfo {
         sample_rate: header.sample_rate.hz(),
         encoding: format!("{:?}", header.encoding),
