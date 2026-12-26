@@ -941,14 +941,18 @@ fn a_bot_order_is_made_at_the_next_tick_boundary() {
 fn a_bot_order_changes_no_rulesext_byte() {
     // One script: the kill makes the order with a killer, none without.
     // The runs share one IR, so the record's rng seed (`vm::seed`, from
-    // the IR's hash) matches; only the order differs.
+    // the IR's hash) matches; only the order differs. It counts against its
+    // cap (`limits::Spent`) for a second, which the last boundary is past.
     let run = |killer: Option<u8>| {
         let store = Local::default();
         let (s, m) = playing(&store, BOT_ORDERS);
         s.lock().start(&m, false);
         s.lock().kill(&m, 0, killer);
         let work = s.lock().pre_tick(&m).unwrap();
+        let mut later = m.clone();
         drive(&s, m, work, true);
+        later.put_u32(GAME_TIME + 8, TICK + 2 * ::rules::caps::TICKS_PER_SECOND as u32);
+        s.lock().pre_tick(&later);
         store.bytes().unwrap()
     };
     assert_eq!(

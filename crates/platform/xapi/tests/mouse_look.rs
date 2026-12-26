@@ -128,7 +128,10 @@ fn a_direct_turn_reaches_the_sink_once_with_its_read_and_replays_from_the_log() 
     assert_eq!(thumb_r(&memory), (0, 0), "the stick stays centred");
     sync(&mut xapi, &mut memory, &mut Signals::default()).unwrap();
     read(&mut xapi, &mut memory); // spent: nothing
-    let want = input::look::direct_turn((12.0, -3.0), 0.04, false, input::touch_look::zoom());
+    // The rig's own bindings: their sensitivity is an f32, and the turn is
+    // compared to the bit.
+    let sensitivity = f64::from(Bindings::default().mouse.sensitivity);
+    let want = input::look::direct_turn((12.0, -3.0), sensitivity, false, input::touch_look::zoom());
     assert_eq!(*seen.lock().unwrap(), [(0, want)]);
     let log = log.lock().unwrap().clone();
     assert_eq!(log.reads.len(), 3);

@@ -15,6 +15,7 @@ use crate::live_mod_import::{ImportOptions, Imported, InputKind, ModInfo, import
 
 mod source;
 mod whole_build;
+mod zip;
 
 pub(crate) static HELP: Help = Help {
     name: "h2 live mods import",

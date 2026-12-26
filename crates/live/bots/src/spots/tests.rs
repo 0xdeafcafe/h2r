@@ -249,6 +249,7 @@ fn a_verified_file_is_stored_merged_read_back_and_bumps_the_generation() {
     let on_disk = read_verified(&dir, map).unwrap();
     assert_eq!(on_disk.len(), 2);
     assert_eq!(on_disk[0].status, Status::Proven);
+    assert_eq!(read_verified(&dir, "Verified_Test_Map").unwrap(), on_disk);
     assert_eq!(verified_for("VERIFIED_TEST_MAP").len(), 2);
     // The listing carries the statuses.
     publish(map, vec![crouch_spot([1.0, 2.0, 3.0]), bounce_spot([4.0, 5.0, 6.0], 10.0, 0.5)]);

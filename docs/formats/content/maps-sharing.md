@@ -295,8 +295,10 @@ accepts folders of individual patched maps and patches. A patch filename
 or enclosing folder identifies its retail level by file stem or map name.
 For a bundle of nested archives, extract the desired release variant first.
 
-ZIP, tar, 7z and RAR input uses libarchive (system `tar` on macOS and
-Windows, `bsdtar` on Linux). For RAR the importer prefers `unrar` when
+The importer reads a ZIP of stored and deflated members itself
+(`live_pack_import/zip.rs`). A ZIP compressed another way, tar, 7z and RAR
+input uses libarchive (system `tar` on macOS and Windows, `bsdtar` on
+Linux). For RAR the importer prefers `unrar` when
 installed, including older RAR compression filters that libarchive
 cannot decode. Xdelta patches require `xdelta3`. The CLI stages new
 members and publishes the pack's membership in one operation. Importing

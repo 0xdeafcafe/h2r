@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use super::zip::Zip;
 use super::{Candidate, whole_build};
 
 const MIB: u64 = 1 << 20;
@@ -134,15 +135,17 @@ fn reader() -> Command {
     })
 }
 
-#[derive(Clone, Copy)]
 enum ArchiveReader {
+    Zip(Zip),
     Libarchive,
     Unrar,
 }
 
 impl ArchiveReader {
-    fn list(self, path: &Path) -> Command {
+    /// The members' names, one a line.
+    fn list(&self, path: &Path) -> Result<String> {
         let mut cmd = match self {
+            Self::Zip(zip) => return Ok(zip.names().collect::<Vec<_>>().join("\n")),
             Self::Libarchive => {
                 let mut cmd = reader();
                 cmd.arg("-tf");
@@ -155,11 +158,22 @@ impl ArchiveReader {
             }
         };
         cmd.arg(path);
-        cmd
+        let mut names = Vec::new();
+        stream(cmd, &mut names, 8 * MIB, false)?;
+        String::from_utf8(names).context("archive member names must be UTF-8")
     }
 
-    fn extract(self, path: &Path, name: &str) -> Command {
-        match self {
+    /// Copies the member `name` to `out`, as [`copy_entry`] does.
+    fn extract(
+        &self,
+        path: &Path,
+        name: &str,
+        out: &mut impl Write,
+        limit: u64,
+        map: bool,
+    ) -> Result<Option<u64>> {
+        let cmd = match self {
+            Self::Zip(zip) => return copy_entry(zip.read(name)?, out, limit, map),
             Self::Libarchive => {
                 let mut cmd = reader();
                 cmd.arg("-xqOf").arg(path).arg("--").arg(name);
@@ -172,7 +186,8 @@ impl ArchiveReader {
                     .arg(name);
                 cmd
             }
-        }
+        };
+        stream(cmd, out, limit, map)
     }
 }
 
@@ -191,24 +206,27 @@ fn archive(path: &Path, scratch: &Path) -> Result<Vec<Candidate>> {
         } else {
             ArchiveReader::Libarchive
         };
-        return read_archive(backend, path, scratch).context(
+        return read_archive(&backend, path, scratch).context(
             "reading RAR: for unsupported RAR compression, install unrar or extract the release with WinRAR and import its folder"
         );
     }
-    read_archive(ArchiveReader::Libarchive, path, scratch)
+    if extension(path) == "zip" {
+        let zip = Zip::open(path)?;
+        if zip.native() {
+            return read_archive(&ArchiveReader::Zip(zip), path, scratch);
+        }
+    }
+    read_archive(&ArchiveReader::Libarchive, path, scratch)
 }
 
-fn read_archive(backend: ArchiveReader, path: &Path, scratch: &Path) -> Result<Vec<Candidate>> {
-    let list = backend.list(path);
-    let mut names = Vec::new();
-    stream(list, &mut names, 8 * MIB, false)?;
-    let listing = std::str::from_utf8(&names).context("archive member names must be UTF-8")?;
+fn read_archive(backend: &ArchiveReader, path: &Path, scratch: &Path) -> Result<Vec<Candidate>> {
+    let listing = backend.list(path)?;
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     let mut budget = MAX_DISC;
     for name in listing.lines().filter(|name| !name.ends_with('/')) {
         let normalized = match backend {
-            ArchiveReader::Unrar => name.replace('\\', "/"),
+            ArchiveReader::Unrar | ArchiveReader::Zip(_) => name.replace('\\', "/"),
             ArchiveReader::Libarchive => name.to_owned(),
         };
         let logical = Path::new(&normalized);
@@ -234,9 +252,9 @@ fn read_archive(backend: ArchiveReader, path: &Path, scratch: &Path) -> Result<V
         }
         let dest = scratch.join(format!("entry-{}.{}", out.len(), extension(logical)));
         let limit = budget.min(if iso(logical) { MAX_DISC } else { MAX_MAP });
-        let extract = backend.extract(path, name);
         let mut output = File::create(&dest)?;
-        let size = stream(extract, &mut output, limit, extension(logical) == "map")
+        let size = backend
+            .extract(path, name, &mut output, limit, extension(logical) == "map")
             .with_context(|| format!("reading {name:?} from {}", path.display()))?;
         let Some(size) = size else { continue };
         budget -= size;
@@ -311,6 +329,7 @@ pub(super) fn discover(path: &Path, scratch: &Path) -> Result<Vec<Candidate>> {
 mod tests {
     use super::*;
     use crate::live_pack_import::Scratch;
+    use crate::live_pack_import::zip::tests::zip;
     use std::path::PathBuf;
 
     #[test]
@@ -330,18 +349,56 @@ mod tests {
         assert!(copy_entry(&b"oversize"[..], &mut Vec::new(), 3, false).is_err());
     }
 
+    fn reads_the_nested_patch(archive_file: &Path, scratch: &Path) {
+        let files = archive(archive_file, scratch).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].logical, PathBuf::from("files/Lockout/changes.PPF"));
+        assert_eq!(fs::read(&files[0].file).unwrap(), b"invented");
+        assert_eq!(files[0].file.parent(), Some(scratch));
+    }
+
     #[test]
     fn archive_reads_nested_members_without_using_their_paths_as_destinations() {
+        let dir = Scratch::new().unwrap();
+        let path = dir.0.join("release.zip");
+        // Some Windows tools write their own separator.
+        for name in ["files/Lockout/changes.PPF", r"files\Lockout\changes.PPF"] {
+            let members: [(&str, &[u8], bool); 3] = [
+                ("files/", b"", false),
+                (name, b"invented", true),
+                ("unrelated.txt", b"ignore this", false),
+            ];
+            fs::write(&path, zip(&members, false)).unwrap();
+            reads_the_nested_patch(&path, &dir.0);
+        }
+        fs::write(
+            &path,
+            zip(&[("/files/changes.ppf", b"invented", false)], false),
+        )
+        .unwrap();
+        assert!(archive(&path, &dir.0).is_err());
+        fs::write(
+            &path,
+            zip(&[("files/../../changes.ppf", b"invented", false)], false),
+        )
+        .unwrap();
+        assert!(archive(&path, &dir.0).unwrap().is_empty());
+    }
+
+    /// Where libarchive is part of the system.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn libarchive_reads_nested_members_without_using_their_paths_as_destinations() {
         let dir = Scratch::new().unwrap();
         let release = dir.0.join("release");
         let maps = release.join("files/Lockout");
         fs::create_dir_all(&maps).unwrap();
         fs::write(maps.join("changes.PPF"), b"invented").unwrap();
         fs::write(release.join("unrelated.txt"), b"ignore this").unwrap();
-        let zip = dir.0.join("release.zip");
+        let tar = dir.0.join("release.tar");
         let status = reader()
-            .args(["--format", "zip", "-cf"])
-            .arg(&zip)
+            .arg("-cf")
+            .arg(&tar)
             .arg("-C")
             .arg(&release)
             .arg("files")
@@ -349,10 +406,6 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
-        let files = archive(&zip, &dir.0).unwrap();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].logical, PathBuf::from("files/Lockout/changes.PPF"));
-        assert_eq!(fs::read(&files[0].file).unwrap(), b"invented");
-        assert_eq!(files[0].file.parent(), Some(dir.0.as_path()));
+        reads_the_nested_patch(&tar, &dir.0);
     }
 }
