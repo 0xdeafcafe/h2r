@@ -548,16 +548,17 @@ that holds it and its size.
 
 ### Export and import a tag
 
-**Tag actions > Export…** writes the tag to a file of its
-own, a *tag bundle* (`.h2tag`): its fields, its lists, the tags it
-points at by name and its names as text. Tick **With referenced tags** to put the
-tags it points at in the same file (and the ones they point at), and
-**With resource bytes** to copy its pictures and geometry in too (the file gets
+**The whole tag > Take out as a file…** (the `…` at the right of the tag's
+bar) writes the tag to a file of its own, a *tag bundle* (`.h2tag`): its
+fields, its lists, the tags it points at by name and its names as text. Tick
+**The tags it uses** to put the tags it points at in the same file (and the
+ones they point at), and **Its pictures, sounds and models** to copy those in
+too (the file gets
 large). You can export from any map, the shared ones included. Bundles
 hold what is on your disc, so keep them out of Git repositories: the
 editor won't write one inside a checkout.
 
-**Tag actions > Import over this tag…** replaces the tag of the open map
+**The whole tag > Read over this tag…** replaces the tag of the open map
 with a bundle's tag of the same kind; **Import tags...** (with no tag
 selected) replaces each tag of the open map that has the same group and
 name as one in the bundle. An import is one undo step and is saved with

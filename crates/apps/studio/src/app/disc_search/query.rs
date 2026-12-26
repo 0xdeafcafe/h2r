@@ -4,6 +4,8 @@ pub struct Query {
     terms: Vec<String>,
     groups: Vec<String>,
     maps: Vec<String>,
+    /// The names of the fields a search of values keeps to.
+    fields: Vec<String>,
     any: bool,
 }
 
@@ -13,6 +15,7 @@ impl Query {
             terms: Vec::new(),
             groups: Vec::new(),
             maps: Vec::new(),
+            fields: Vec::new(),
             any,
         };
         for word in text.split_whitespace() {
@@ -25,6 +28,10 @@ impl Query {
                 if !map.is_empty() {
                     query.maps.push(map.to_owned());
                 }
+            } else if let Some(field) = word.strip_prefix("field:") {
+                if !field.is_empty() {
+                    query.fields.push(field.to_owned());
+                }
             } else {
                 query.terms.push(word);
             }
@@ -34,6 +41,15 @@ impl Query {
 
     pub fn terms(&self) -> &[String] {
         &self.terms
+    }
+
+    /// Whether it asks for fields by name, so that no words are needed.
+    pub fn names_fields(&self) -> bool {
+        !self.fields.is_empty()
+    }
+
+    pub fn includes_field(&self, name: &str) -> bool {
+        self.fields.is_empty() || self.fields.iter().any(|field| field.eq_ignore_ascii_case(name))
     }
 
     pub fn includes_map(&self, map: &str) -> bool {

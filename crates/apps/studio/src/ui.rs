@@ -2395,6 +2395,8 @@ impl Studio {
 
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions);
+        bring::dialog(ui, app);
+        self.tag_action_dialogs(ui, app, actions);
         dialog_sync::close_stale(ui, app);
 
         // Open package.

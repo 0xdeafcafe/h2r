@@ -4,7 +4,7 @@
 //! shown, and the budget that stops the walk. `tag.view`'s `search` and
 //! `changed`, the command bar and `tag.colours` serve [`find`].
 //!
-//! The tag page's search (`ui/tags/search.rs`) asks three things apart:
+//! The tag page's search (`ui/screens/tag/find.rs`) asks three things apart:
 //! [`Schema`], the names of every field of every layout once, with where
 //! each lives and how many elements hold it (complete on any tag);
 //! [`ValueWalk`], the values, walked a budget at a time with its frontier
@@ -21,7 +21,7 @@ use crate::app::tag_changes::Record;
 use crate::app::tag_api::{self, ElementStep};
 use crate::fields::row::{self, Context, Link, Row};
 use crate::play::issues::IssueIndex;
-use tags::registry::{Field, Kind, Layout};
+use tags::registry::{Field, Hint, Kind, Layout};
 
 /// List elements the walk enters, at most.
 pub const MAX_ELEMENTS: usize = 5_000;
@@ -368,15 +368,21 @@ pub fn value_text(doc: &TagDoc, tag: TagId, at: u32, r: &Row) -> String {
         return String::new();
     }
     let float = matches!(r.field.kind, Kind::Float { .. });
+    let angle = row::is_angle(r.field);
     let one = |v: &Value| match v {
+        Value::Number(n) if angle => format!("{n}\u{b0}"),
         Value::Number(n) if float => n.as_f64().map_or_else(String::new, |f| (f as f32).to_string()),
         Value::Number(n) => n.to_string(),
         Value::String(s) => s.clone(),
         Value::Bool(b) => b.to_string(),
         _ => String::new(),
     };
-    match tag_api::value(doc, tag, at, r.field) {
-        Value::Array(items) => items.iter().map(one).collect::<Vec<_>>().join(", "),
+    let value = tag_api::value(doc, tag, at, r.field);
+    // As the form shows them: angles in degrees, two ends as a range.
+    let value = if angle { row::degrees_json(&value) } else { value };
+    let ends = matches!(r.field.kind, Kind::Float { count: 2, hint: Hint::Angle | Hint::Bounds });
+    match value {
+        Value::Array(items) => items.iter().map(one).collect::<Vec<_>>().join(if ends { " to " } else { ", " }),
         v => one(&v),
     }
 }

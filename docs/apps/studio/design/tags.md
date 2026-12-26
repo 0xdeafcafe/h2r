@@ -1,8 +1,8 @@
 # Tags
 
-Status: Partly built. The bar, the form and the Library are; the search, the
-panes beside the form and the bytes are drawn by the older panels until their
-slices. The tag document: a form with one value column, its search, its bytes,
+Status: Partly built. The bar, the form, the search, the menus and the Library
+are; the panes beside the form and the bytes are drawn by the older panels
+until their slices. The tag document: a form with one value column, its search, its bytes,
 and the panes beside it.
 Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/ui/bytes_view.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
@@ -60,7 +60,7 @@ alone, and the grey words after the field say what it is everywhere else.
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
-| Right click | Open, open to the side, make a copy, rename everywhere, what uses it, put in the package, take out as a file |
+| Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags |
 
 ## Beside the form

@@ -371,6 +371,18 @@ pub struct Element {
     pub layout: Arc<Layout>,
 }
 
+/// Fields on their way to other tags (**Copy to other tags**): `names` of
+/// the element at `element` of `tag`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CopyTo {
+    pub tag: TagId,
+    pub element: String,
+    pub names: Vec<String>,
+    /// The words in the dialog's search, and the tags ticked.
+    pub find: String,
+    pub to: std::collections::BTreeSet<TagId>,
+}
+
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
@@ -391,6 +403,10 @@ pub struct PanelState {
     /// **Show bytes** was pressed: the Bytes section opens once (taken
     /// by the window that draws it).
     pub open_bytes: std::cell::Cell<bool>,
+    /// **Copy to other tags**, while its dialog is open.
+    pub(crate) copy_to: Option<CopyTo>,
+    /// **Find who else sets it**: what to look for in every tag.
+    pub(crate) find_others: Option<String>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits
     /// for [`PanelState::store`].
     pub settings: Settings,
