@@ -1515,11 +1515,10 @@ impl Scenario {
     /// Replace the other tags' grown blocks (all of them, not a delta).
     /// Refused when a block's pair lies in this scenario's payload, or a
     /// patch from [`Self::set_tag_patches`] covers it (the pair is written
-    /// at save, once the copy has its address).
+    /// at save, once the copy has its address), and when one of
+    /// [`Self::tag_trees`] writes it.
     pub fn set_tag_grown(&mut self, grown: Vec<TagGrown>) -> Result<()> {
-        for g in &grown {
-            self.check_tag_grown(g.root, g.count, &g.bytes)?;
-        }
+        self.check_tag_blocks(&grown, &self.tag_trees)?;
         self.tag_grown = grown;
         Ok(())
     }
@@ -1553,14 +1552,30 @@ impl Scenario {
     /// Replace the other tags' grown blocks that hold blocks of their own
     /// (all of them, not a delta). Refused for what [`Self::set_tag_grown`]
     /// refuses, for a pair that [`Self::tag_grown`] already writes, and for
-    /// a `rebase` offset whose word is not within `bytes`. A block that
-    /// moves between the two sets leaves or joins `tag_grown` first.
+    /// a `rebase` offset whose word is not within `bytes`.
     pub fn set_tag_trees(&mut self, trees: Vec<TreeGrown>) -> Result<()> {
-        for t in &trees {
+        self.check_tag_blocks(&self.tag_grown, &trees)?;
+        self.tag_trees = trees;
+        Ok(())
+    }
+    /// Replace both sets at once, by the rules of [`Self::set_tag_grown`]
+    /// and [`Self::set_tag_trees`]: a block that moves from one to the other
+    /// is in exactly one before and after. A refusal changes neither.
+    pub fn set_tag_blocks(&mut self, grown: Vec<TagGrown>, trees: Vec<TreeGrown>) -> Result<()> {
+        self.check_tag_blocks(&grown, &trees)?;
+        self.tag_grown = grown;
+        self.tag_trees = trees;
+        Ok(())
+    }
+    /// Whether the two sets may be written together.
+    fn check_tag_blocks(&self, grown: &[TagGrown], trees: &[TreeGrown]) -> Result<()> {
+        for g in grown {
+            self.check_tag_grown(g.root, g.count, &g.bytes)?;
+        }
+        for t in trees {
             self.check_tag_grown(t.root, t.count, &t.bytes)?;
             let end = t.root.saturating_add(8);
-            if self
-                .tag_grown
+            if grown
                 .iter()
                 .any(|g| g.root < end && t.root < g.root.saturating_add(8))
             {
@@ -1573,7 +1588,6 @@ impl Scenario {
                 ));
             }
         }
-        self.tag_trees = trees;
         Ok(())
     }
     /// The other tags' grown blocks that hold blocks.

@@ -89,3 +89,26 @@ fn a_map_whose_flags_are_all_in_play_says_nothing() {
     app.dispatch(Action::FixLeftOutFlags);
     assert!(!app.session.is_dirty());
 }
+
+/// The census of the level check, as the start gate reads it.
+fn bomb_spawns(app: &App) -> usize {
+    let layout = crate::app::playtest_static::layout_of(&app.session, Err("no mesh".into())).unwrap();
+    assert_eq!(layout.flags.len(), 1, "it is still a placement to check");
+    layout.census.labels.get("assault_bomb_spawn").map_or(0, Vec::len)
+}
+
+#[test]
+fn the_level_check_counts_a_left_out_flag_once_it_is_put_in_play() {
+    use crate::app::playtest_static::Fix;
+    let t = Temp::new("ready", 0);
+    let mut app = t.open();
+    assert_eq!(bomb_spawns(&app), 0);
+    // The invented flag is a bomb spawn of team 1. The card's fix for it
+    // puts that flag in play and adds none.
+    app.readiness_fix(Fix::AddFlag { flag_type: 2, team: Some(1) });
+    let count = |app: &App| app.session.scenario().unwrap().block(BlockKind::NetgameFlags).len();
+    assert_eq!((count(&app), bomb_spawns(&app)), (1, 1));
+    assert_eq!(app.session.selected(), Some((BlockKind::NetgameFlags, 0)));
+    let t = Temp::new("ready-in-play", 3);
+    assert_eq!(bomb_spawns(&t.open()), 1);
+}

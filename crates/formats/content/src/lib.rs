@@ -43,7 +43,7 @@ mod resolve;
 pub mod store;
 
 pub use canonical::{NotInteger, canonicalize};
-pub use id::{BuiltInputs, LEVEL_FORMAT, LevelId, LevelInputs, MapId};
+pub use id::{BuiltInputs, FORGE_BUILD, LEVEL_FORMAT, LevelId, LevelInputs, MapId};
 /// Cache map types used when resolving and validating package contents.
 pub use map;
 pub use manifest::{HudSwap, LevelHud, Manifest, ManifestError, Origin, Swap, Variant};

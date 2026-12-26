@@ -517,6 +517,7 @@ pub fn build_with(
         file: "materialised.map".into(),
         sha256: Sha256::of(&output),
         game,
+        build: content::FORGE_BUILD,
     });
     Ok(Built {
         manifest,

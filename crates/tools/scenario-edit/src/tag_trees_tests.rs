@@ -201,3 +201,39 @@ fn with_no_room_the_trees_before_stay() {
     ed.set_tag_trees(vec![]).unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_block_moves_between_the_two_sets_in_one_call() {
+    let (mut ed, dir) = session("move", 0x1000);
+    let grown = TagGrown {
+        root: PAIR,
+        count: 1,
+        bytes: vec![7; 12],
+    };
+    ed.set_tag_trees(vec![tree()]).unwrap();
+    // The pair is the tree's: a grown block of its own is refused, and so
+    // is one call that names it in both.
+    let why = "written twice";
+    assert!(refused(ed.set_tag_grown(vec![grown.clone()])).contains(why));
+    assert!(refused(ed.set_tag_blocks(vec![grown.clone()], vec![tree()])).contains(why));
+    let sets = |ed: &Session| {
+        let s = ed.scenario().unwrap();
+        (s.tag_grown().to_vec(), s.tag_trees().to_vec())
+    };
+    assert_eq!(sets(&ed), (vec![], vec![tree()]));
+    ed.set_tag_blocks(vec![grown.clone()], vec![]).unwrap();
+    assert_eq!(sets(&ed), (vec![grown.clone()], vec![]));
+    ed.set_tag_blocks(vec![], vec![tree()]).unwrap();
+    assert_eq!(sets(&ed), (vec![], vec![tree()]));
+    // With no room neither set changes.
+    let big = TagGrown {
+        bytes: vec![0; 0x1000],
+        ..grown
+    };
+    assert_eq!(refused(ed.set_tag_blocks(vec![big], vec![])), GROWTH_REFUSAL);
+    assert_eq!(sets(&ed), (vec![], vec![tree()]));
+    ed.set_allow_growth(false);
+    assert_eq!(refused(ed.set_tag_blocks(vec![], vec![tree()])), GROWTH_OFF);
+    ed.set_tag_blocks(vec![], vec![]).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -66,7 +66,7 @@ impl App {
 
     /// [`Action::FixLeftOutFlags`](super::Action::FixLeftOutFlags): give
     /// each left out flag the flags its type and team need, in one undo
-    /// step. The flags it fixed, by index.
+    /// step.
     pub(super) fn fix_left_out_flags(&mut self) {
         match self.session.fix_left_out_flags() {
             Ok(fixed) => {

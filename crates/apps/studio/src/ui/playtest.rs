@@ -893,7 +893,11 @@ fn fix_tip(fix: Fix) -> String {
     let near = team.map_or("near the middle of the spawns".to_owned(), |t| {
         format!("near the {} spawns", team_name(t))
     });
-    format!("Adds it on the ground {near} and selects it, so you can move it into place. Undo takes it out.")
+    let instead = match fix {
+        Fix::AddFlag { .. } => " One the map has but the game leaves out is put in play instead.",
+        Fix::AddStart { .. } => "",
+    };
+    format!("Adds it on the ground {near} and selects it, so you can move it into place. Undo takes it out.{instead}")
 }
 
 /// The findings, a fold per kind with its count; a row flies the camera

@@ -928,6 +928,14 @@ fn spawn_goal_and_item_properties_write_their_fields() {
     );
 
     let goal = Endpoint::base(BlockKind::NetgameFlags, 0);
+    // Neutral, the last team of the picker, is the game's neutral team, and
+    // the flag plays with the neutral setting.
+    e.tool.aimed_thing = Some(goal);
+    e.choose(2, Choice::Set(Prop::Team, 8)).unwrap();
+    finish(&mut e, 3);
+    let neutral = e.session.thing(goal).unwrap();
+    assert_eq!(field(&neutral, "team"), forge_doc::Value::Int(8));
+    assert_eq!(field(&neutral, "flags"), forge_doc::Value::Int(4));
     e.tool.aimed_thing = Some(goal);
     e.choose(3, Choice::Set(Prop::Role, 4)).unwrap();
     finish(&mut e, 4);
