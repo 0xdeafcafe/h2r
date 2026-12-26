@@ -87,8 +87,12 @@ pub(crate) struct Field {
     /// Heights, in cells: 1 is as high as a cell is wide, so the difference
     /// of two neighbours is the slope between them.
     pub at: Vec<f64>,
-    /// How much of a move each sample makes, 0 to 1: it eases to 0 at the
-    /// area's edge, at locked ground and at joins.
+    /// The heights weather begins from.
+    from: Vec<f64>,
+    /// How much of the way from `from` to `at` the ground goes, 0 to 1: it
+    /// eases to 0 at the area's edge, at locked ground and at joins. Easing
+    /// each move instead would only slow them: over many steps they add up to
+    /// the whole way, and leave a ledge at the edge.
     pub gives: Vec<f64>,
     /// Those that move at all.
     pub moving: Vec<u32>,
@@ -118,7 +122,7 @@ impl Field {
             base.locked(c, r) || kept(base.place(c, r))
         });
         let mut out =
-            Field { first, size, at: Vec::new(), gives: Vec::new(), moving: Vec::new(), given: Vec::new() };
+            Field { first, size, at: vec![], from: vec![], gives: vec![], moving: vec![], given: vec![] };
         for (i, &off) in off.iter().enumerate() {
             let [c, r] = out.sample(i);
             let clear = match off {
@@ -138,6 +142,7 @@ impl Field {
         if out.moving.is_empty() {
             return Err(bad("area", "there is no ground in it that may move"));
         }
+        out.from.clone_from(&out.at);
         Ok(out)
     }
 
@@ -171,7 +176,18 @@ impl Field {
         }
     }
 
+    /// Puts sample `i` at a height, for weather to begin from.
+    pub fn put(&mut self, i: usize, height: f64) {
+        self.at[i] = height;
+        self.from[i] = height;
+    }
+
+    /// Whether sample `i` moves at all.
+    pub fn moves(&self, i: usize) -> bool {
+        self.gives[i] > 0.0
+    }
+
     fn units(&self, i: usize) -> i32 {
-        (self.at[i] * RUN).round() as i32
+        ((self.from[i] + (self.at[i] - self.from[i]) * self.gives[i]) * RUN).round() as i32
     }
 }

@@ -4,9 +4,11 @@
 //! Rain is drops, one after another. Each runs downhill from a place the
 //! seed picks, takes ground with it while it is fast and lightly laden, and
 //! lays it down where it slows. Channels come of later drops finding the way
-//! earlier ones cut. Settling moves ground from each sample to those lower
-//! than it, wherever the slope between them is steeper than loose ground
-//! lies.
+//! earlier ones cut. Settling lays each triangle of the ground that is
+//! steeper than loose ground lies a little flatter, about its own middle.
+//!
+//! Weather works on the ground as if all of it moved fully; the field eases
+//! what came of it into the ground round it.
 
 use forge_shapes::noise::{hash, unit};
 use serde::{Deserialize, Serialize};
@@ -34,7 +36,10 @@ const LEFT: f64 = 0.97;
 /// Samples from a drop its cut reaches: a cut of one sample is a crack.
 const CUT: i64 = 2;
 /// Passes of settling a step.
-const PASSES: usize = 3;
+const PASSES: usize = 6;
+/// How much of what is too steep a pass takes off a triangle. Six meet at a
+/// sample, so more than a third would make the ground swing about its rest.
+const EASES: f64 = 0.3;
 
 fn soft() -> f32 {
     4.0
@@ -193,9 +198,10 @@ fn lay(f: &mut Field, p: [f64; 2], amount: f64) -> f64 {
     let i = cell[1] as usize * w + cell[0] as usize;
     let mut laid = 0.0;
     for (i, share) in [(i, (1.0 - u) * (1.0 - v)), (i + 1, u * (1.0 - v)), (i + w, (1.0 - u) * v), (i + w + 1, u * v)] {
-        let part = amount * share * f.gives[i];
-        f.at[i] += part;
-        laid += part;
+        if f.moves(i) {
+            f.at[i] += amount * share;
+            laid += amount * share;
+        }
     }
     laid
 }
@@ -211,46 +217,43 @@ fn cut(f: &mut Field, p: [f64; 2], amount: f64) -> f64 {
     let mut taken = 0.0;
     for d in round() {
         let [x, y] = [near[0] + d[0], near[1] + d[1]];
-        if x >= 0 && y >= 0 && x < w && y < h {
-            let i = (y * w + x) as usize;
-            let part = amount * share(d) / whole * f.gives[i];
-            f.at[i] -= part;
+        if x >= 0 && y >= 0 && x < w && y < h && f.moves((y * w + x) as usize) {
+            let part = amount * share(d) / whole;
+            f.at[(y * w + x) as usize] -= part;
             taken += part;
         }
     }
     taken
 }
 
-/// One pass of settling. Every sample is read before any is moved, so there
-/// is no first and last.
+/// One pass of settling. Every triangle is read before any sample is moved, so
+/// there is no first and last. It goes by the triangles the game draws and
+/// walks on: samples can all lie at rest with their neighbours while the face
+/// between three of them is steeper.
 fn settle(f: &mut Field, strength: f64, rest: f64) {
-    // A fifth of what is too steep, or the ground would swing about its rest.
-    let rate = strength * 0.2;
     let [w, h] = f.size;
     let mut moved = vec![0.0; f.at.len()];
-    for &i in &f.moving {
-        let i = i as usize;
-        let (c, r) = (i % w, i / w);
-        let mut over = [(0usize, 0.0f64); 8];
-        let (mut n, mut most, mut sum) = (0, 0.0f64, 0.0f64);
-        for y in r.saturating_sub(1)..=(r + 1).min(h - 1) {
-            for x in c.saturating_sub(1)..=(c + 1).min(w - 1) {
-                let j = y * w + x;
-                let far = if x == c || y == r { 1.0 } else { std::f64::consts::SQRT_2 };
-                let excess = f.at[i] - f.at[j] - rest * far;
-                if j != i && excess > 0.0 {
-                    over[n] = (j, excess);
-                    n += 1;
-                    most = most.max(excess);
-                    sum += excess;
+    for r in 0..h - 1 {
+        for c in 0..w - 1 {
+            let sw = r * w + c;
+            let ne = sw + w + 1;
+            // The middle one has the right angle.
+            for three in [[sw, sw + 1, ne], [sw, sw + w, ne]] {
+                // One that is held would not take its share.
+                if !three.iter().all(|&i| f.moves(i)) {
+                    continue;
+                }
+                let [a, b, d] = three.map(|i| f.at[i]);
+                let slope = ((b - a) * (b - a) + (d - b) * (d - b)).sqrt();
+                if slope > rest {
+                    let mean = (a + b + d) / 3.0;
+                    let part = strength * EASES * (1.0 - rest / slope);
+                    // What they move adds up to nothing, so none is lost.
+                    for (i, z) in three.into_iter().zip([a, b, d]) {
+                        moved[i] -= (z - mean) * part;
+                    }
                 }
             }
-        }
-        for &(j, excess) in &over[..n] {
-            // What one gives the other takes, so none is lost.
-            let part = rate * most * excess / sum * f.gives[i].min(f.gives[j]);
-            moved[i] -= part;
-            moved[j] += part;
         }
     }
     for &i in &f.moving {

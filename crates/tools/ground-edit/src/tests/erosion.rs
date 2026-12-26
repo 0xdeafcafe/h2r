@@ -67,7 +67,8 @@ fn loose_slopes_settle_to_their_rest_and_lose_nothing() {
     let (sum, steep) = (all_heights(&g).iter().map(|&h| i64::from(h)).sum::<i64>(), steepest(&g));
     assert!(steep > 53.0, "{steep}");
     checked(&mut g, &Op::Erode(only(0.0, 1.0, 120)));
-    assert!(steepest(&g) < 42.0, "{} from {steep}", steepest(&g));
+    // Loose ground rests at 34 degrees, and no face is left much steeper.
+    assert!(steepest(&g) < 36.0, "{} from {steep}", steepest(&g));
     let after = all_heights(&g).iter().map(|&h| i64::from(h)).sum::<i64>();
     // Each sample is rounded once.
     assert!((after - sum).abs() < 129 * 129 / 2, "{after} from {sum}");
@@ -166,13 +167,14 @@ fn an_area_keeps_what_surrounds_it() {
         let mut g = start.clone();
         let change = checked(&mut g, &op);
         assert_eq!(change.blocks, [[1, 1]], "a circle inside one block: {op:?}");
+        let name = if matches!(op, Op::Erode(_)) { "erosion" } else { "new ground" };
         for r in 0..g.rows() {
             for c in 0..g.columns() {
                 let p = g.place(c, r);
                 let far = ((p[0] - f64::from(at[0])).powi(2) + (p[1] - f64::from(at[1])).powi(2)).sqrt();
                 let moved = (g.z(c, r) - start.z(c, r)).abs();
                 assert!(far < 14.0 || moved == 0.0, "({c}, {r}) moved {moved}");
-                assert!(far < 13.4 || moved < 0.3, "no step at the edge: {moved} at {far}");
+                assert!(far < 13.4 || moved < 0.3, "{name}: no step at the edge: {moved} at {far}");
             }
         }
     }
