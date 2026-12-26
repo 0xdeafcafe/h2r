@@ -275,6 +275,7 @@ fn needed(list: &EventList, names: &Names) -> Vec<String> {
                     thing(&squad.squad);
                     thing(&squad.at);
                 }
+                Action::SpawnSquad { squad, .. } | Action::Order { squad, .. } => thing(squad),
                 _ => {}
             }
         }
@@ -350,7 +351,7 @@ fn declaration(text: &str, names: &mut Names) -> Result<Option<String>, bool> {
     let kind = match (kind, &code[..]) {
         // The slot is a `u8` in the list; the writer holds it to 15.
         (Kind::Squad(_), ["const", w, "=", slot]) if *w == word => Kind::Squad(slot.parse().map_err(|_| true)?),
-        (Kind::Squad(_), _) => return Err(true),
+        (Kind::Squad(_), _) | (Kind::LevelSquad, [_, ..]) => return Err(true),
         // A label of the script's own.
         (kind, []) => kind,
         (kind, ["label", w, ":", .., text]) if *w == word => {
@@ -545,8 +546,8 @@ impl<'a> Reader<'a> {
             ["on", "round_start", "{"] => Trigger::RoundStart,
             ["on", "tick", "{"] => {
                 let poll = match tokens(self.next().ok()?)[..] {
-                    ["if", "squad_alive", "(", "squad", "(", w, ")", ")", ">=", n, "{"] => {
-                        Trigger::SquadBelow { squad: self.thing(w)?, count: n.parse().ok()? }
+                    ["if", "squad_alive", "(", by, "(", w, ")", ")", ">=", n, "{"] => {
+                        Trigger::SquadBelow { squad: squad_at(by, w, self.names)?, count: n.parse().ok()? }
                     }
                     ["if", "object_health", "(", w, ")", ">", _, "{"] => Trigger::Destroyed { object: self.thing(w)? },
                     _ => return None,
@@ -601,8 +602,8 @@ impl<'a> Reader<'a> {
                 out.who = Some(Who::Object(self.thing(w)?));
                 return Some(());
             }
-            ["s", "==", "squad", "(", w, ")"] if own && *when == (Trigger::SquadDown { squad: String::new() }) => {
-                out.squad = Some(self.thing(w)?);
+            ["s", "==", by, "(", w, ")"] if own && *when == (Trigger::SquadDown { squad: String::new() }) => {
+                out.squad = Some(squad_at(by, w, self.names)?);
                 return Some(());
             }
             ["not", w] if w == self.own(DONE) => {
@@ -610,11 +611,11 @@ impl<'a> Reader<'a> {
                 return Some(());
             }
             [w, "==", "0s"] if w == self.own(WAIT) || w.starts_with(&self.own(THEN)) => return Some(()),
-            ["squad_alive", "(", "squad", "(", w, ")", ")", "<", n] => {
-                Condition::SquadBelow { squad: self.thing(w)?, count: n.parse().ok()? }
+            ["squad_alive", "(", by, "(", w, ")", ")", "<", n] => {
+                Condition::SquadBelow { squad: squad_at(by, w, self.names)?, count: n.parse().ok()? }
             }
-            ["squad_alive", "(", "squad", "(", w, ")", ")", ">=", n] => {
-                Condition::SquadAtLeast { squad: self.thing(w)?, count: n.parse().ok()? }
+            ["squad_alive", "(", by, "(", w, ")", ")", ">=", n] => {
+                Condition::SquadAtLeast { squad: squad_at(by, w, self.names)?, count: n.parse().ok()? }
             }
             ["count", "(", "players", "one", "where", "inside", "(", "one", ",", w, ")", ")", ">=", n] => {
                 Condition::PlayersIn { area: self.thing(w)?, at_least: n.parse().ok()? }
@@ -801,9 +802,17 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         ["for", "each", "teams", "t", "{", "objective", "(", "t", ",", text, ")", "}", ..] => {
             Some(Action::Objective { team: None, text: string(text)? })
         }
-        ["erase_squad", "(", "squad", "(", w, ")", ")"] | ["delete", "(", w, ")"] => {
-            Some(Action::Remove { what: thing(w)? })
+        ["spawn_squad", "(", by, "(", w, ")", ")"] => {
+            Some(Action::SpawnSquad { squad: squad_at(by, w, names)?, order: None })
         }
+        ["spawn_squad", "(", by, "(", w, ")", ")", ";", "order_squad", .., ",", order, ")"] => {
+            Some(Action::SpawnSquad { squad: squad_at(by, w, names)?, order: Some(string(order)?) })
+        }
+        ["order_squad", "(", by, "(", w, ")", ",", order, ")"] => {
+            Some(Action::Order { squad: squad_at(by, w, names)?, order: string(order)? })
+        }
+        ["erase_squad", "(", by, "(", w, ")", ")"] => Some(Action::Remove { what: squad_at(by, w, names)? }),
+        ["delete", "(", w, ")"] => Some(Action::Remove { what: thing(w)? }),
         ["title", "(", text, ")"] => Some(Action::Title { text: string(text)? }),
         ["play_cinematic", "(", name, ")"] => Some(Action::Cinematic { name: string(name)? }),
         ["set_checkpoint", "(", ")"] => Some(Action::Checkpoint),
@@ -823,6 +832,17 @@ fn row(line: &str, names: &Names) -> Option<Action> {
         }
         _ => None,
     }
+}
+
+/// The squad `by(what)` is: `squad` has a slot's word and `level_squad` a
+/// name.
+fn squad_at(by: &str, what: &str, names: &Names) -> Option<String> {
+    let squad = match by {
+        "squad" => names.thing_at(what).filter(|t| matches!(t.kind, Kind::Squad(_)))?,
+        "level_squad" => names.thing(&string(what)?).filter(|t| t.kind == Kind::LevelSquad)?,
+        _ => return None,
+    };
+    Some(squad.name.clone())
 }
 
 /// The nearest whole percent: a part between two stays a script, as the line

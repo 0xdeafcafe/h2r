@@ -222,6 +222,10 @@ enum Wants {
     /// Where a squad stands: a spot, or many things of one label.
     SquadPlace,
     Squad,
+    /// A squad of the kit, which a class and a count are placed in.
+    Slot,
+    /// A squad of the level's own.
+    LevelSquad,
     /// Something to take off the map.
     Removable,
     /// Whatever a line of script does with it.
@@ -236,9 +240,11 @@ impl Wants {
             Wants::Machine => k == Kind::Machine,
             Wants::Area => k == Kind::Area,
             Wants::Spot => matches!(k, Kind::Object | Kind::Machine | Kind::Area),
-            Wants::SquadPlace => !matches!(k, Kind::Squad(_)),
-            Wants::Squad => matches!(k, Kind::Squad(_)),
-            Wants::Removable => matches!(k, Kind::Object | Kind::Machine | Kind::Squad(_)),
+            Wants::SquadPlace => !k.is_squad(),
+            Wants::Squad => k.is_squad(),
+            Wants::Slot => matches!(k, Kind::Squad(_)),
+            Wants::LevelSquad => k == Kind::LevelSquad,
+            Wants::Removable => matches!(k, Kind::Object | Kind::Machine) || k.is_squad(),
             Wants::Any => true,
         }
     }
@@ -251,6 +257,8 @@ impl Wants {
             Wants::Spot => "an object or an area",
             Wants::SquadPlace => "an object, an area or a squad place",
             Wants::Squad => Kind::Squad(0).words(),
+            Wants::Slot => "a squad of the Firefight kit",
+            Wants::LevelSquad => Kind::LevelSquad.words(),
             Wants::Removable => "an object or a squad",
             Wants::Any => "a thing of the level",
         }
@@ -296,6 +304,7 @@ impl Book {
             }
         }
         let mut locks: Vec<&str> = Vec::new();
+        let mut orders: Vec<(Part, &String)> = Vec::new();
         for (i, a) in e.actions.iter().enumerate() {
             let part = Part::Action(i);
             match a {
@@ -312,13 +321,21 @@ impl Book {
                 }
                 Action::Spawn { squads } => {
                     for s in squads {
-                        wanted.push((part, &s.squad, Wants::Squad));
+                        wanted.push((part, &s.squad, Wants::Slot));
                         wanted.push((part, &s.at, Wants::SquadPlace));
                     }
                 }
                 Action::DropShip { squad: s } => {
-                    wanted.push((part, &s.squad, Wants::Squad));
+                    wanted.push((part, &s.squad, Wants::Slot));
                     wanted.push((part, &s.at, Wants::SquadPlace));
+                }
+                Action::SpawnSquad { squad, order } => {
+                    wanted.push((part, squad, Wants::LevelSquad));
+                    orders.extend(order.as_ref().map(|o| (part, o)));
+                }
+                Action::Order { squad, order } => {
+                    wanted.push((part, squad, Wants::Squad));
+                    orders.push((part, order));
                 }
                 Action::PlaySound { at: Some(at), .. } => wanted.push((part, at, Wants::Spot)),
                 Action::Remove { what } => wanted.push((part, what, Wants::Removable)),
@@ -331,6 +348,9 @@ impl Book {
                 found.push((part, problem));
             }
         }
+        // One that is no name at all is said with the list's own.
+        let lost = |o: &&String| caps::ai_name_fault(o).is_none() && !level.has_order(o);
+        found.extend(orders.into_iter().filter(|(_, o)| lost(o)).map(|(part, o)| (part, Problem::NoOrder(o.clone()))));
         for door in locks {
             if let Some(t) = self.names.thing(door) {
                 self.names.locked.insert(t.word.clone());
@@ -357,7 +377,8 @@ impl Book {
                 if self.names.thing(&name).is_some() {
                     continue;
                 }
-                let Some(thing) = level.find(&name) else { continue };
+                // A line finds a squad of the level's own by itself.
+                let Some(thing) = level.find(&name).filter(|t| t.kind != Kind::LevelSquad) else { continue };
                 let own = self.base.labels.iter().find(|(text, ..)| *text == thing.label).map(|(_, w, _)| w.clone());
                 let word = own.unwrap_or_else(|| self.words.word(&name, otherwise(thing.kind)));
                 if used.contains(word.as_str())
@@ -404,6 +425,11 @@ impl Book {
             let word = self.words.take(name, otherwise(thing.kind));
             let decl = format!("const {word} = {slot} {}", shown(&word));
             (word, decl)
+        } else if thing.kind == Kind::LevelSquad {
+            ai_name(name)?;
+            let word = self.words.take(name, otherwise(thing.kind));
+            let decl = shown(&word);
+            (word, decl)
         } else {
             let label = &thing.label;
             if label.is_empty() || label.len() > ir::MAX_LABEL_BYTES || !label.chars().all(ir::label_char) {
@@ -432,7 +458,7 @@ impl Book {
                 let kind = match thing.kind {
                     Kind::Area => "zone",
                     Kind::SquadPlace => "objects",
-                    Kind::Object | Kind::Machine | Kind::Squad(_) => "object",
+                    Kind::Object | Kind::Machine | Kind::Squad(_) | Kind::LevelSquad => "object",
                 };
                 let decl = format!("label {word}: {kind} = {} {}", quote(label), shown(&word));
                 (word, decl)
@@ -489,6 +515,15 @@ fn one_line(s: &str) -> Result<(), Problem> {
         return Err(Problem::Text("a name or a text is one line, with no control characters"));
     }
     Ok(())
+}
+
+/// The name of one of the level's squads or orders, as `level_squad` and
+/// `order_squad` take it.
+fn ai_name(s: &str) -> Result<(), Problem> {
+    match caps::ai_name_fault(s) {
+        None => Ok(()),
+        Some(_) => Err(Problem::Text("the name of a squad or an order is 1 to 31 characters")),
+    }
 }
 
 /// Text a player reads.
@@ -591,6 +626,8 @@ fn check_action(a: &Action, e: &Event, list: &EventList) -> Result<(), Problem> 
             range("the wave's count", squads.iter().map(|p| i64::from(p.count)).sum::<i64>(), 1, ACTORS)
         }
         Action::DropShip { squad } => placing(squad),
+        Action::SpawnSquad { order, .. } => order.as_deref().map_or(Ok(()), ai_name),
+        Action::Order { order, .. } => ai_name(order),
         Action::PlayMusic { track } => path(track),
         Action::PlaySound { sound, .. } => path(sound),
         Action::Message { to, text: t } => {
@@ -788,7 +825,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
     // The test a poll makes each tick, for a trigger the game tells no
     // script of.
     let poll = match &e.when {
-        Trigger::SquadBelow { squad, count } => Some(format!("squad_alive(squad({})) >= {count}", word(squad))),
+        Trigger::SquadBelow { squad, count } => Some(format!("squad_alive({}) >= {count}", squad_of(squad, names))),
         Trigger::Destroyed { object } => Some(format!("object_health({}) > 0.0", word(object))),
         _ => None,
     };
@@ -844,7 +881,7 @@ pub(super) fn render(e: &Event, x: &str, names: &Names) -> Vec<Line> {
         }
         Trigger::SquadDown { squad } => {
             c.open(Part::Trigger, "on squad_dead(s) {");
-            terms.push((Part::Trigger, format!("s == squad({})", word(squad))));
+            terms.push((Part::Trigger, format!("s == {}", squad_of(squad, names))));
         }
         Trigger::Pressed { switch, team } => {
             c.open(Part::Trigger, format!("on press(p, {}) {{", word(switch)));
@@ -981,8 +1018,8 @@ fn test(c: &Condition, names: &Names) -> String {
     let word = |name: &str| names.thing(name).map_or("none", |t| t.word.as_str());
     let event = |name: &str| names.event(name).unwrap_or("none").to_string();
     match c {
-        Condition::SquadBelow { squad, count } => format!("squad_alive(squad({})) < {count}", word(squad)),
-        Condition::SquadAtLeast { squad, count } => format!("squad_alive(squad({})) >= {count}", word(squad)),
+        Condition::SquadBelow { squad, count } => format!("squad_alive({}) < {count}", squad_of(squad, names)),
+        Condition::SquadAtLeast { squad, count } => format!("squad_alive({}) >= {count}", squad_of(squad, names)),
         Condition::PlayersIn { area, at_least } => {
             format!("count(players one where inside(one, {})) >= {at_least}", word(area))
         }
@@ -991,6 +1028,15 @@ fn test(c: &Condition, names: &Names) -> String {
         Condition::NotHappened { event: e } => format!("not {}{DONE}", event(e)),
         Condition::Chance { percent } => format!("random(100) < {percent}"),
         Condition::Script { test } => format!("({})", test.trim()),
+    }
+}
+
+/// A squad as the language says it: one of the kit's by its slot's word, one
+/// of the level's own by its name.
+fn squad_of(name: &str, names: &Names) -> String {
+    match names.thing(name) {
+        Some(Named { kind: Kind::LevelSquad, .. }) => format!("level_squad({})", quote(name)),
+        t => format!("squad({})", t.map_or("none", |t| t.word.as_str())),
     }
 }
 
@@ -1055,9 +1101,17 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
             format!("damage({}, {})", word(object), part_of(*percent))
         }
         Action::Remove { what } => match names.thing(what) {
-            Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),
+            Some(t) if t.kind.is_squad() => format!("erase_squad({})", squad_of(what, names)),
             _ => format!("delete({})", word(what)),
         },
+        Action::SpawnSquad { squad, order } => {
+            let squad = squad_of(squad, names);
+            match order {
+                Some(o) => format!("spawn_squad({squad}); order_squad({squad}, {})", quote(o)),
+                None => format!("spawn_squad({squad})"),
+            }
+        }
+        Action::Order { squad, order } => format!("order_squad({}, {})", squad_of(squad, names), quote(order)),
         Action::Cinematic { name } => format!("play_cinematic({})", quote(name)),
         Action::TimeOfDay { hour, pace } => format!("set_time_of_day({}, {})", decimal(*hour), decimal(*pace)),
         Action::ResetTimeOfDay => "reset_time_of_day()".into(),

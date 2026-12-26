@@ -55,9 +55,13 @@ or into a new one. `EventAction::Aim` says as what (`make::Put`):
 | As | Takes | Does |
 |---|---|---|
 | Area | a trigger volume | the event happens when a player enters it. One that waits for somebody to leave keeps that |
-| Squad | an area or an object | adds a spawn there |
+| Squad | a squad of the level's own | adds its spawn, or makes it the squad of the picked order |
+| Squad | an area or an object | adds a spawn of the Firefight kit there |
 | Place | an area or an object | the picked Do row happens there: a spawn, a move, a sound |
 | Door | an object | the picked door row takes it, or a new one opens it |
+
+`EventAction::Squad` puts one of the level's squads in by its place in the
+scenario.
 
 A trigger volume with no name gets one from the event (`ambush_area`), for a
 script finds it by its name. An object with none is refused.
@@ -89,6 +93,16 @@ script finds it by its name. An object with none is refused.
 | **Events**, the last line | a name and Return add an event at the end |
 | **Script** | the open script's text, at the picked event. It is the script page's own text, cursor and undo |
 
+**Spawn a squad** lists every squad that can come out, and the one picked
+says what the row holds (`make::settle`):
+
+| Squad | Its rows |
+|---|---|
+| the level's own | **Arrives by**, already there; **Then**, one of the level's orders or the squad's own |
+| `ff_slot_00` to `ff_slot_15` | **Arrives by**, with a drop ship; **Who**, **How many**, **Where**; another squad at once |
+
+**Give a squad an order** tells one that is out already.
+
 One event leads to another by **Start another event**, which takes the ones
 that happen when **Another event starts it**, and a time. **Wait** holds the
 rows under it that long. An event nothing starts says so in gold.
@@ -110,6 +124,7 @@ what is pressed goes into the event as what the options bar says:
 |---|---|
 | A press on an area or a thing | picks it and puts it in |
 | A drag, from 4 points on | draws an area from the ground up and puts it in. Off the level it stays as it was last |
+| A press on a squad's member, with **Squad** in the options bar | puts its squad in. Every member shows as a dot |
 | A press on nothing | clears the selection. The event stays as it is |
 | ⌘ and a press | adds to the selection, as in every tool |
 | Escape during a drag | nothing is added |
@@ -146,7 +161,7 @@ of the script.
 
 | Call | What it does |
 |---|---|
-| `events.list {search?}` | the state, the events as values and in words, the findings, and the names an event can use |
+| `events.list {search?}` | the state, the events as values and in words, the findings, and the names and orders an event can use |
 | `events.select {event, action?}` | picks an event and a thing it does |
 | `events.edit {op, event?, name?, value?, to?}` | `start`, `add`, `set`, `duplicate`, `remove`, `move`: one step |
 | `events.try {event?, back?}` | tries one, or puts the script back. `REFUSED` with no paired game |
@@ -163,8 +178,9 @@ A `value` is `rules::events::Event` as JSON:
 
 - One script is open at a time, so a level's events are those of the script
   that is open, and opening another level keeps the script.
-- Squads are the Firefight kit's sixteen, `ff_slot_00` to `ff_slot_15`. The
-  level's own squads cannot be spawned by an event.
+- A squad of the level's own comes out where the level has it. Only the
+  Firefight kit's sixteen, `ff_slot_00` to `ff_slot_15`, are put at a place
+  or come by drop ship.
 - A cinematic is offered when the level's scripts read and it has a script
   that ends it. One that changes the world is refused by the game as the
   match starts.
@@ -172,7 +188,7 @@ A `value` is `rules::events::Event` as JSON:
 
 ## Not verified
 
-- A try in a running game.
+- A try in a running game, and one of the level's own squads coming out in it.
 - The time `App::events_now` takes on a retail level with many names.
 
 ## Related

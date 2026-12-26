@@ -291,6 +291,12 @@ package item is a `tag` item with a file derived from the list
 | `new` with `like` (**New from this**) | `like: '<group>:<path>'`: the authored layer makes the copy over the tree | the copy is added; what it names that the map lacks is added with it |
 | `take` (**Bring into**) | `take: '<map>'`: the authored layer skips it | `project::open_stack` names it (a `taken` layer, in the build key) and checks the tree holds it; a fresh closure takes it as a root and an onto build adds it with what it reaches (`onto_retail_adding`). A converted level's take adds a `donor` layer first ([Taking from a converted level](#taking-from-a-converted-level)) |
 
+A build over one of the disc's maps (the game's package build, a play copy)
+reads a take from the tag tree too (`workspace::take`, `Assets::take`): the
+tag and what it reaches that the map lacks are added. With no tree on the
+machine, or with a blocker, the package is off for that map and the report
+says why.
+
 The package holds the key and the donor map, never the disc's bytes: the
 tree supplies them. A Halo 2 donor must hold the tag as its main content (a
 map that holds only a variant of it is skipped, named), and a map that holds

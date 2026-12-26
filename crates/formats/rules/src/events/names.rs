@@ -85,7 +85,7 @@ impl Names {
 
 /// What a name is called when none of its letters make a word.
 pub(super) fn otherwise(kind: Kind) -> &'static str {
-    if matches!(kind, Kind::Squad(_)) { "squad" } else { "thing" }
+    if kind.is_squad() { "squad" } else { "thing" }
 }
 
 /// The words of `lines` that may stand for a thing of the level: a door's

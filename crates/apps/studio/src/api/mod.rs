@@ -127,6 +127,7 @@ mod world_pick;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 mod model_damage;
+mod try_it;
 pub(crate) mod models;
 mod names;
 mod nav;

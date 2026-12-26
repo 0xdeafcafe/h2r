@@ -104,7 +104,7 @@ impl EventsNow {
     }
 
     fn written(&self, list: &EventList) -> Result<String, Vec<Finding>> {
-        let known = Known { level: &self.level.names, script: &self.things };
+        let known = Known { level: &self.level.names, script: &self.things, list: &self.list };
         write(&self.base, list, &known).map(|w| w.source)
     }
 }
@@ -178,6 +178,9 @@ pub enum EventAction {
     /// Put the selected thing of the level into the picked event, or into a
     /// new one. An area with no name is given one.
     Here,
+    /// The same with one of the level's squads, by its place in the
+    /// scenario.
+    Squad(usize),
     /// A new event after the picked one: this one, or one that is ready to
     /// be told what to do, by this name or the next free one.
     Add { name: Option<String>, event: Option<Box<Event>> },
@@ -401,6 +404,11 @@ impl App {
                 self.event_write(&now, &list, "edit event", Some(event), true)
             }
             EventAction::Here => self.event_here(),
+            EventAction::Squad(i) => {
+                let squad = self.session.encounters().and_then(|s| s.now.squads.get(i));
+                let name = squad.ok_or_else(|| Refusal::Params(format!("there is no squad {i}")))?.name();
+                self.event_takes(&name)
+            }
             EventAction::Duplicate(i) => {
                 let from = there(i)?;
                 let copy = Event { name: make::free_name(&from.name, &list), ..from.clone() };
@@ -477,7 +485,12 @@ impl App {
             }
             (None, None, None) => return Err(refused("Press an area or a thing of the level")),
         };
-        // A name given just above is there only now.
+        self.event_takes(&name)
+    }
+
+    /// The level's `name` goes into the picked event, or into a new one.
+    fn event_takes(&mut self, name: &str) -> Result<Option<usize>, Refusal> {
+        // An area may have been given its name just before.
         let now = self.events_now();
         let mut list = now.list.clone();
         let at = match self.events.selected {
@@ -488,7 +501,7 @@ impl App {
                 list.events.len() - 1
             }
         };
-        let row = make::put(self.events.put, &name, &mut list.events[at], self.events.action, &now)
+        let row = make::put(self.events.put, name, &mut list.events[at], self.events.action, &now)
             .map_err(Refusal::Refused)?;
         self.event_write(&now, &list, "edit event", Some(at), false)?;
         self.events.action = row;
@@ -678,7 +691,7 @@ fn alone(now: &EventsNow, i: usize) -> Result<(String, Option<String>), Vec<Find
         ..event.clone()
     };
     let own = Event { when: event.when.clone(), ..soon.clone() };
-    let known = Known { level: &now.level.names, script: &now.things };
+    let known = Known { level: &now.level.names, script: &now.things, list: &now.list };
     let built = |e: Event| {
         let list = chain(&now.list, e);
         doc::build(&now.base, &list, &known)?;

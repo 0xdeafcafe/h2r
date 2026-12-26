@@ -135,7 +135,9 @@ Properties (`world/properties.rs`) is about what is selected:
 |---|---|
 | nothing | the level: how far it reaches, its parts, faces, scripts, cinematics and game types, and its file |
 | a piece picked in the picture | what it is, its material as a tag field, and its buttons |
-| a placement, a volume, a nav face, the sky, a live object; a mesh being edited | the old inspector |
+| placements, one or several | their shared fields, where they stand, when they come back, their game types and what the running game says of them ([editor-scenario.md](editor-scenario.md#properties)) |
+| a trigger volume | its box, and what uses it |
+| a nav face, the sky, a live object, a tag; a mesh being edited | the old inspector |
 
 ## Rules and limits
 

@@ -159,6 +159,12 @@ impl<'a> Whole<'a> {
         (!pts.is_empty()).then(|| math::centroid(&pts))
     }
 
+    /// How far the selection reaches from its centre; 0 with none.
+    pub fn reach(&self) -> f32 {
+        let Some(c) = self.centre() else { return 0.0 };
+        self.selected_points().into_iter().map(|p| math::length(math::sub(p, c))).fold(0.0, f32::max)
+    }
+
     /// The mean normal of the selected faces; +z with none.
     pub fn mean_normal(&self) -> Vec3 {
         let mut sum = [0.0; 3];

@@ -468,7 +468,7 @@ One patch of a `set`:
 | `z0` | world units, rounded to 1/512 | 0 |
 | `heights` or `flat` | `heights`: base64 of 4,225 little-endian `u16`, index `r * 65 + c` (`c` along +x, `r` along +y), each 1/512 wu above `z0`. `flat`: one number of world units above `z0` (0 to 127.998) for every sample. Exactly one | required |
 | `holes` | base64 of 512 bytes; bit `r * 64 + c`, bit 0 of byte 0 first; 1 is no ground in that cell | none |
-| `materials` | 1 to 4 names: `starter/<name>`, `dev` or `shad:<tag path>` (a shader of the running map), 128 characters each | `["dev"]` |
+| `materials` | 1 to 4 names: `ground/<name>` (a level's own ground, [ground.md](../../apps/studio/ground.md#what-it-is-made-of)), `starter/<name>`, `dev` or `shad:<tag path>` (a shader of the running map), 128 characters each | `["dev"]` |
 | `weights` | base64 of 16,384 bytes, byte `(r * 64 + c) * 4 + k` for grid cell `(c, r)` and material `k`; weight on a material the patch does not name is refused | all on material 0 |
 | `solid` | bool: published to collision and Havok | `true` |
 | `reveal` | 0 to 1; below 1 with `solid` true is refused | 1 |

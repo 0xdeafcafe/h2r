@@ -9,10 +9,11 @@ use scenario_edit::layers::LayerId;
 use scenario_edit::geometry::Vec3;
 use scenario_edit::volumes::Frame;
 
+use super::desk::Desk;
 use super::stage::Stage;
 use super::tools::{Pointer, Press, drawn_volume};
 use super::world_marks::{MARK_WIDTH, Marks};
-use super::{StageAction, ViewportView, gameplay, pick_action_at};
+use super::{StageAction, ViewportView, encounters, gameplay, pick_action_at};
 use crate::app::events::EventAction;
 use crate::app::events::make::Put;
 use crate::theme;
@@ -49,8 +50,11 @@ impl EventInput {
         self.press.is_some()
     }
 
-    /// The area being drawn.
-    pub(super) fn world(&self, marks: &mut Marks) {
+    /// The area being drawn, and the squads a press can pick.
+    pub(super) fn world(&self, desk: &Desk<'_>, marks: &mut Marks) {
+        if self.on && self.put == Put::Squad {
+            encounters::members(desk, marks);
+        }
         if let Some(corners) = self.press.and_then(|p| p.area).and_then(|f| f.corners()) {
             marks.wire_box(corners, theme::WARN, MARK_WIDTH);
         }
@@ -101,16 +105,24 @@ impl ViewportView {
                 }
             }
             None if moved => {}
-            None => self.event_pick(stage, pointer, pixel),
+            None => self.event_pick(stage, pointer, pixel, size),
         }
         true
     }
 
     /// A press on a thing of the level picks it for the event. One on
     /// nothing clears the selection, and leaves the event.
-    fn event_pick(&mut self, stage: &mut dyn Stage, pointer: &Pointer, pixel: [f32; 2]) {
+    fn event_pick(&mut self, stage: &mut dyn Stage, pointer: &Pointer, pixel: [f32; 2], size: [f32; 2]) {
         let projected = self.picture_marks.projected();
         let desk = stage.desk();
+        // A member of one of the level's squads stands for its squad.
+        if self.tools.event.put == Put::Squad
+            && let Some(state) = desk.session.encounters().filter(|s| s.error.is_none())
+            && let Some(squad) = encounters::pick_squad(state, &pointer.camera, pointer.aspect, size, pixel)
+        {
+            stage.dispatch(StageAction::Event(EventAction::Squad(squad)));
+            return;
+        }
         // The tool shows every area, so it picks one the layers hide.
         let mut layers = desk.layers.clone();
         LayerId::VOLUMES.into_iter().for_each(|id| layers.set(id, true));
@@ -132,7 +144,7 @@ impl ViewportView {
 
 #[cfg(test)]
 mod tests {
-    use rules::events::Trigger;
+    use rules::events::{Action as Does, Trigger};
     use scenario_edit::fixture;
     use scenario_edit::geometry::{Camera, Ray, Tri, add};
 
@@ -145,8 +157,12 @@ mod tests {
     /// An invented level over a floor, with an area named `yard`, and the
     /// tool in hand.
     fn level(t: &Temp) -> (App, ViewportView) {
+        level_of(t, fixture::fixture_with_named_volumes())
+    }
+
+    fn level_of(t: &Temp, bytes: Vec<u8>) -> (App, ViewportView) {
         let map = t.0.join("arena.map");
-        std::fs::write(&map, fixture::fixture_with_named_volumes()).unwrap();
+        std::fs::write(&map, bytes).unwrap();
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         app.session.build_scenes = false;
@@ -208,6 +224,28 @@ mod tests {
         assert!(frame(&mut app, &mut view, over(far, [0.6, 0.6]), Press { cancel: true, ..Press::default() }));
         assert!(!frame(&mut app, &mut view, over(far, [0.6, 0.6]), up()));
         assert_eq!(count(&app), before + 1);
+    }
+
+    #[test]
+    fn a_press_on_a_member_spawns_its_squad() {
+        let t = Temp::new("event-tool-squad");
+        let (mut app, mut view) = level_of(&t, fixture::fixture_with_encounters_at_end());
+        view.tools.event.put = Put::Squad;
+        app.event_apply(EventAction::Aim(Put::Squad)).unwrap();
+        // The one member of `elites`.
+        let at = [20.0, 5.0, 0.0];
+        let camera = Camera { target: [12.0, 2.0, 0.0], distance: 30.0, ..Camera::default() };
+        let uv = camera.project(at, SIZE[0] / SIZE[1]).expect("in the picture");
+        let mut click = |app: &mut App, uv: [f32; 2]| {
+            let pointer = || Pointer { camera, ..over(at, uv) };
+            frame(app, &mut view, pointer(), down());
+            frame(app, &mut view, pointer(), up());
+        };
+        click(&mut app, uv);
+        let does = Does::SpawnSquad { squad: "elites".into(), order: None };
+        let now = app.events_now();
+        assert_eq!(now.list.events[0].actions.last(), Some(&does));
+        assert!(now.findings.is_empty(), "{:?}", now.findings);
     }
 
     #[test]

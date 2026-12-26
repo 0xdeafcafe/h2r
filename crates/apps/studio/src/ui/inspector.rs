@@ -22,6 +22,7 @@
 //! touched (one component of a vector, one bit of flags) to each. Every
 //! edit is one undo step; a drag is one step however long.
 mod area;
+pub(crate) use area::merge_key as area_merge_key;
 mod live;
 mod placement;
 mod sky;
@@ -98,7 +99,7 @@ pub fn is_flags(f: &FieldDef) -> bool {
     f.ty == FieldType::U32 && f.name.contains("flags")
 }
 
-fn merge_key(selection: &[(BlockKind, usize)], field: &str) -> u64 {
+pub(crate) fn merge_key(selection: &[(BlockKind, usize)], field: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     ("studio-inspector", selection, field).hash(&mut h);
     h.finish()
@@ -1348,7 +1349,7 @@ fn collect_tags(node: &Node, out: &mut Vec<TagId>) {
 /// The label column's width.
 /// Placement rotations are stored as Rz(yaw) · Ry(−pitch) · Rx(roll).
 /// Map the labelled axis to its stored component and rotation direction.
-fn axis_component(rotation: bool, axis: usize) -> (usize, f32) {
+pub(crate) fn axis_component(rotation: bool, axis: usize) -> (usize, f32) {
     if rotation { [(2, 1.0), (1, -1.0), (0, 1.0)][axis] } else { (axis, 1.0) }
 }
 

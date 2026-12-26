@@ -12,6 +12,7 @@ Switch: none.
 | [Tags](tags.md) | The form, its search and its bytes |
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
+| [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule

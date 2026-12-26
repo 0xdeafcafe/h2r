@@ -584,3 +584,33 @@ fn a_hole_is_said_by_the_check_and_the_undo_closes_it() {
     call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
     assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}))["sealed"], true);
 }
+
+#[test]
+fn escape_puts_a_try_back_then_lets_the_selection_go_then_the_tool() {
+    use crate::app::world_tool::WorldTool;
+    let t = Temp::new("bsp-whole-escape");
+    let (mut api, mut app) = level(&t);
+    app.take_world_tool(WorldTool::Geometry).unwrap();
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 1, "try": true}));
+    app.dispatch(Action::StepOut);
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));
+    assert_eq!((s["trying"].clone(), s["faces"].clone(), s["selected"].clone()), (Value::Null, json!(2), json!(2)), "{s}");
+    app.dispatch(Action::StepOut);
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["selected"], 0);
+    assert_eq!(app.world_tool(), WorldTool::Geometry);
+    app.dispatch(Action::StepOut);
+    assert_eq!(app.world_tool(), WorldTool::Select);
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["open"], false, "the level closes with its tool");
+}
+
+#[test]
+fn a_try_with_nothing_to_work_on_is_refused_and_none_is_left_running() {
+    let t = Temp::new("bsp-whole-try-nothing");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let r = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "pull", "try": true}));
+    assert_eq!(code_of(r), code::REFUSED);
+    assert!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["trying"].is_null());
+}

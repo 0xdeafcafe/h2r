@@ -420,7 +420,7 @@ impl Process {
         let out = std::fs::File::create(&log).map_err(|e| format!("creating {}: {e}", log.display()))?;
         let err = out.try_clone().map_err(|e| e.to_string())?;
         let files = tempfile::Builder::new()
-            .prefix("h2studio-level-")
+            .prefix(&format!("h2studio-level-{pid}-"))
             .tempdir()
             .map_err(|e| format!("a folder for its maps: {e}"))?;
         let child: OwnedChild = std::process::Command::new(program)

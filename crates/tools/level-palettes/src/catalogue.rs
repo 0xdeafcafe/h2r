@@ -72,7 +72,7 @@ pub struct Entry {
 
 /// Goes up when `sort` puts things elsewhere or more is read off the disc, so
 /// a kept catalogue of the old rules does not read and is made again.
-const RULES: u32 = 2;
+const RULES: u32 = 3;
 
 fn these_rules<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
     match u32::deserialize(d)? {
@@ -89,6 +89,8 @@ pub struct Catalogue {
     rules: u32,
     /// By place, then kind, then name.
     pub entries: Vec<Entry>,
+    /// The levels' names for people, by map.
+    pub levels: BTreeMap<String, String>,
 }
 
 impl Default for Catalogue {
@@ -96,6 +98,7 @@ impl Default for Catalogue {
         Catalogue {
             rules: RULES,
             entries: Vec::new(),
+            levels: BTreeMap::new(),
         }
     }
 }
@@ -114,9 +117,22 @@ impl Catalogue {
         let mut entries = placed_by_tag(tags, names);
         entries.extend(in_levels(loose, levels));
         entries.sort_by(order);
+        let title = |row: &LevelRow| (row.name.clone(), row.title.clone());
         Catalogue {
             rules: RULES,
             entries,
+            levels: levels.iter().map(title).collect(),
+        }
+    }
+
+    /// Where `entry` is from, for a person to read: "Waterworks", or
+    /// "Waterworks and 3 more".
+    pub fn from(&self, entry: &Entry) -> String {
+        let mut titles = entry.maps.iter().filter_map(|m| self.levels.get(m));
+        match (titles.next(), titles.count()) {
+            (Some(first), 0) => first.clone(),
+            (Some(first), more) => format!("{first} and {more} more"),
+            (None, _) => "No level of its own".into(),
         }
     }
 
@@ -431,6 +447,19 @@ pub(crate) mod tests {
                 path: r"a\trees\oak_sm".into()
             }
         );
+    }
+
+    #[test]
+    fn an_entry_says_which_levels_it_is_from() {
+        let c = catalogue();
+        let from = |p: Palette| c.palette(p).map(|e| c.from(e)).collect::<Vec<_>>();
+        assert_eq!(from(Palette::Plants), ["ONE and 1 more"]);
+        assert_eq!(from(Palette::Rocks), ["ONE", "ONE and 1 more"]);
+        let rocks: Vec<&str> = c.palette(Palette::Rocks).map(Entry::own_name).collect();
+        assert_eq!(rocks, ["Rock 1", "Rock 2"]);
+        let mut menu = c.entries[0].clone();
+        menu.maps = vec!["mainmenu".into()];
+        assert_eq!(c.from(&menu), "No level of its own");
     }
 
     #[test]

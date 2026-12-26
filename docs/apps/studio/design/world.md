@@ -99,8 +99,7 @@ arrow shows only that one.
 Name and kind, then what it is, where it is, when it comes back, which game
 types have it, and its state in the running game with **Put it back**. Many
 picked at once show the values they share; the rest say "differ" and a typed
-value goes to all. **Every field** at the foot opens its whole entry as a tag
-form.
+value goes to all. A trigger volume has its box and what uses it.
 
 A piece of the level itself is picked only while the **Structure** is what is
 worked on (its row in the Level pane): what it is, its material as a tag field,

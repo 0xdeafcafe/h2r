@@ -70,7 +70,7 @@ struct TagFile {
     #[serde(default)]
     borrow: Vec<Borrow>,
     /// A taken tag: the map it is taken from. The file holds nothing
-    /// else (`hash` apart): the receiving map's tree supplies the tag.
+    /// else (`hash` apart): the tag tree supplies the tag.
     #[serde(default)]
     take: Option<String>,
     /// The donor's variant, when it is not the main content.
@@ -87,7 +87,7 @@ pub fn taken(source: &[u8]) -> Option<(String, Option<String>)> {
     file.take.map(|from| (from, file.hash))
 }
 
-const TAKEN_WHY: &str = "a taken tag is supplied by the project build from the tree, not built on a map";
+const TAKEN_WHY: &str = "a taken tag is the tree's own, not one to author";
 
 /// One `borrow` entry.
 #[derive(Debug, Deserialize)]
@@ -269,10 +269,10 @@ fn fourcc(g: FourCC) -> String {
 
 pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     let (group, path, file) = parse(job)?;
-    if file.take.is_some() {
-        return Err(format!("tag {}: {TAKEN_WHY}", Cx::key(group, &path)).into());
-    }
     let key = Cx::key(group, &path);
+    if let Some(from) = &file.take {
+        return cx.take(&key, from).map_err(Failure::from);
+    }
     // An override takes the asset at `key`; anything else adds a free path.
     let over = match job.item.replaces.as_deref() {
         Some(want) => Some(cx.replace_target(&key, want)?),

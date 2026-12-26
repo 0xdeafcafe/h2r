@@ -258,6 +258,16 @@ impl BuildTools {
         }
     }
 
+    /// The settings `op` is started with from the window: its plane through
+    /// the centre again, and every other number as it was used last.
+    pub fn started(mut self, op: BuildOp) -> BuildTools {
+        self.op = op;
+        if op.has_plane() {
+            self.plane.offset = 0.0;
+        }
+        self
+    }
+
     /// The plane as a point and a normal, the selection's centre at
     /// `centre`.
     pub fn plane_at(&self, centre: Option<Vec3>) -> (Vec3, Vec3) {
@@ -277,6 +287,9 @@ pub struct Trying {
     pub op: BuildOp,
     /// The edge a cut goes round, from the ray it was started with.
     pub through: Option<(Target, EdgeId)>,
+    /// The selection's centre as it was before the try, and how far it
+    /// reached from there. A cut's is the middle of its edge.
+    pub about: (Vec3, f32),
     /// Why the numbers as they are cannot be done; the level is as it was
     /// before while there is one.
     pub error: Option<String>,
@@ -328,6 +341,48 @@ impl Desk<'_> {
         })
     }
 
+    /// What stops `op` before its numbers are looked at: nothing selected
+    /// for it, or the wrong thing. `through` is a cut's edge.
+    pub(crate) fn whole_build_off(&self, op: BuildOp, through: Option<(Target, EdgeId)>) -> Option<String> {
+        let meshes = self.whole_meshes();
+        let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
+        if op == BuildOp::Cut {
+            return through.is_none().then(|| "Cut: point at an edge of the level, or select one".into());
+        }
+        if refs.iter().all(|(_, m)| m.selection().is_empty()) {
+            return Some(format!("{}: {SELECT_FIRST}", op.name()));
+        }
+        match (op, whole_mode(&refs)) {
+            (BuildOp::Pull, SelectMode::Vert) => {
+                Some("Pull out works on faces, or on edges with one face: pick those instead of points".into())
+            }
+            (BuildOp::Inset, SelectMode::Vert | SelectMode::Edge) => Some("Inset works on faces: pick faces instead".into()),
+            (BuildOp::Bevel, SelectMode::Vert) => Some("Bevel works on edges: pick the edges to bevel".into()),
+            _ => None,
+        }
+    }
+
+    /// Where a try works, [`Trying::about`].
+    fn whole_about(&self, through: Option<(Target, EdgeId)>) -> (Vec3, f32) {
+        let meshes = self.whole_meshes();
+        if let Some((t, edge)) = through
+            && let Some((_, m)) = meshes.iter().find(|(u, _)| *u == t)
+        {
+            let [a, b] = m.edge_verts(edge).map(|v| m.position(v));
+            return (math::scale(math::add(a, b), 0.5), math::length(math::sub(a, b)) * 0.5);
+        }
+        let refs: Vec<(Target, &Mesh)> = meshes.iter().map(|(t, m)| (*t, &**m)).collect();
+        let whole = Whole::new(&refs);
+        (whole.centre().unwrap_or_default(), whole.reach())
+    }
+
+    /// What of the level's health is known without working it out again
+    /// ([`App::whole_health`] does): for the picture.
+    pub(crate) fn whole_health_seen(&self) -> Option<&Health> {
+        self.bsp.whole.as_ref()?;
+        self.bsp.health.as_ref().map(|h| &*h.health)
+    }
+
     /// `op`'s steps over the whole BSP as it is.
     fn whole_build_steps(&self, op: BuildOp, tools: &BuildTools, through: Option<(Target, EdgeId)>) -> Result<Steps, String> {
         let meshes = self.whole_meshes();
@@ -335,8 +390,8 @@ impl Desk<'_> {
         let whole = Whole::new(&refs);
         let mode = whole_mode(&refs);
         let chosen: Vec<(Target, &Mesh)> = refs.iter().filter(|(_, m)| !m.selection().is_empty()).copied().collect();
-        if op != BuildOp::Cut && chosen.is_empty() {
-            return Err(format!("{}: {SELECT_FIRST}", op.name()));
+        if let Some(why) = self.whole_build_off(op, through) {
+            return Err(why);
         }
         let every = |op: MeshOp| -> Steps { chosen.iter().map(|(t, _)| (*t, vec![op.clone()])).collect() };
         let (point, normal) = tools.plane_at(whole.centre());
@@ -346,20 +401,18 @@ impl Desk<'_> {
                 SelectMode::Face => {
                     Ok(whole.pull(Pull { distance: tools.pull, taper: tools.taper, axis: tools.way.axis(), alone: tools.alone }))
                 }
-                SelectMode::Edge => {
+                _ => {
                     let out = tools.way.axis().unwrap_or_else(|| beside(&chosen));
                     Ok(every(MeshOp::ExtrudeEdges { offset: math::scale(out, tools.pull) }))
                 }
-                SelectMode::Vert => Err("Pull out works on faces, or on edges with one face: pick those instead of points".into()),
             },
-            BuildOp::Inset if mode != SelectMode::Face => Err("Inset works on faces: pick faces instead".into()),
             BuildOp::Inset => {
                 Ok(every(MeshOp::Inset { thickness: tools.inset, depth: tools.inset_depth, individual: tools.alone }))
             }
-            BuildOp::Bevel if mode == SelectMode::Vert => Err("Bevel works on edges: pick the edges to bevel".into()),
+
             BuildOp::Bevel => Ok(every(MeshOp::Bevel { width: tools.bevel })),
             BuildOp::Cut => {
-                let (t, edge) = through.ok_or("Cut: point at an edge of the level, or select one")?;
+                let (t, edge) = through.ok_or("Cut: no edge")?;
                 Ok(vec![(t, vec![MeshOp::LoopCut { edge, cuts: tools.cuts.max(1), factor: tools.cut_at }])])
             }
             BuildOp::Divide => Ok(every(MeshOp::Subdivide { cuts: tools.divide.max(1) })),
@@ -462,11 +515,16 @@ impl App {
             if let Some(why) = self.modeling.session.take_refusal() {
                 return Err(why);
             }
-            let through = (op == BuildOp::Cut).then(|| self.desk().whole_cut_edge(ray.as_ref())).flatten();
+            let desk = self.desk();
+            let through = (op == BuildOp::Cut).then(|| desk.whole_cut_edge(ray.as_ref())).flatten();
+            if let Some(why) = desk.whole_build_off(op, through) {
+                return Err(why);
+            }
+            let about = desk.whole_about(through);
             let rev = self.modeling.session.rev();
             let w = self.bsp.whole.as_mut().ok_or(NOT_OPEN)?;
             w.drag = None;
-            w.trying = Some(Trying { op, through, error: None, rev });
+            w.trying = Some(Trying { op, through, about, error: None, rev });
         }
         self.bsp.build = BuildTools { op, ..tools };
         self.whole_take_frame_back();

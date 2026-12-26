@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
-use map::{FourCC, TagId};
+use map::TagId;
 use scenario_edit::geometry::{Camera, Ortho};
 use scenario_edit::native_view::preview::{self, Shape as OnShape};
 use shader_edit::graph::{End, Graph, Kind, NodeId, ObjectBlock, Op, Program, Template};
@@ -20,24 +20,19 @@ use super::words;
 use crate::app::App;
 use crate::app::art_reads::{Got, MapKey};
 use crate::app::graph_picture::{BACKGROUND, Mesh, Painter, Shape, Shown, Target};
-use crate::fields::picker;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::field::{Combo, Number, search};
+use crate::ui::kit::field::{Combo, Number};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::stage::{Stage, StageHit};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
+use crate::ui::screens::parts::objects;
 use crate::ui::shell::Cx;
 use crate::viewport::Gpu;
 
-/// Objects, and the collections that stand for their first.
-const OBJECTS: [FourCC; 3] = [FourCC(*b"obje"), FourCC(*b"itmc"), FourCC(*b"vehc")];
-const LIST_W: f32 = 280.0;
-/// Rows of the list of objects seen at once, and how many it finds.
-const LIST_ROWS: usize = 12;
-const FOUND: usize = 60;
+/// The most objects that have the material in the list of what it goes on.
+const USERS: usize = 12;
 /// How much of the picture what is on it fills.
 const FILL: f32 = 0.86;
 /// How near and how far it is looked at from.
@@ -448,27 +443,15 @@ impl Preview {
         }
         if !users.is_empty() {
             menu::group(ui, "Has this material");
-            for (object, name) in users.iter().take(LIST_ROWS) {
+            for (object, name) in users.iter().take(USERS) {
                 if MenuRow::new(&format!("on-user-{:x}", object.0), words::leaf(name)).does(name).icon(Icon::Crate).check(self.on == OnShape::Object(*object)).show(ui) {
                     to = Some(OnShape::Object(*object));
                 }
             }
         }
         menu::group(ui, "An object of the level");
-        search(ui, "material-on-find", Tip::new("Find an object", "Shows only the objects with these words"), "Find an object", &mut self.typed, LIST_W);
-        let doc = app.shown_tags();
-        let found = picker::tags(doc, &OBJECTS, None, &self.typed);
-        let rows = found.len().clamp(1, LIST_ROWS);
-        scroll(ui, "##material-objects", [LIST_W, rows as f32 * size::MENU_ROW], || {
-            if found.is_empty() {
-                menu::group(ui, "No object by that name");
-            }
-            for t in found.iter().take(FOUND) {
-                if MenuRow::new(&format!("on-{:x}", t.id.0), words::leaf(&t.name)).does(&t.name).icon(crate::ui::tags::class::icon(t.group)).check(self.on == OnShape::Object(t.id)).show(ui) {
-                    to = Some(OnShape::Object(t.id));
-                }
-            }
-        });
+        let now = if let OnShape::Object(id) = self.on { Some(id) } else { None };
+        to = objects(ui, app, &mut self.typed, now).map(OnShape::Object).or(to);
         if to.is_some() {
             ui.close_current_popup();
         }

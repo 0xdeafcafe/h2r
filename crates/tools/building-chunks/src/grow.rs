@@ -34,7 +34,7 @@ const LEAST: f32 = 3.0;
 const HOPELESS: f32 = 0.3;
 const LARGER: f32 = 1.6;
 /// The most triangles: a level's collision numbers its faces in 15 bits.
-const FACES: usize = 0x7fff;
+pub(crate) const FACES: usize = 0x7fff;
 /// A mirror image may meet what it mirrors in creases along this share.
 const CREASED: f32 = 0.08;
 /// The share of a cut whose material may change where structures of one
@@ -171,8 +171,8 @@ pub struct Made {
 
 /// A step that may be taken, and what counts against it.
 #[derive(Clone, Debug)]
-struct Way {
-    step: Step,
+pub(crate) struct Way {
+    pub step: Step,
     texture: f32,
     plain: bool,
 }
@@ -284,13 +284,34 @@ impl Styled {
 
     /// One building a seed decides, or why it came to nothing.
     pub fn attempt(&self, seed: u64, wish: &Wish) -> std::result::Result<Made, Miss> {
+        let base = Luck::new(seed).weighed(&self.weights);
+        self.attempt_from(seed, wish, base.ok_or(Miss::NoStep)?, &[])
+    }
+
+    /// One building a seed decides that goes on from another: `first` is
+    /// what was done to the structure `base` already.
+    pub fn attempt_from(
+        &self,
+        seed: u64,
+        wish: &Wish,
+        base: usize,
+        first: &[Step],
+    ) -> std::result::Result<Made, Miss> {
         let mut luck = Luck::new(seed);
-        let base = luck.weighed(&self.weights).ok_or(Miss::NoStep)?;
+        // The first number drawn is what a base is chosen by.
+        let _ = luck.below(1);
         let count = 1 + luck.weighed(&STEPS).unwrap_or(0);
         let mut mass = self.sources[base].mass.clone();
-        let (mut steps, mut seams) = (Vec::new(), Vec::new());
+        let (mut steps, mut seams) = (first.to_vec(), Vec::new());
         let (mut texture, mut plain) = (0.0, 0);
         let mut joints = self.sources[base].joints.clone();
+        for step in first {
+            let done = apply(&mass, step, &self.sources);
+            let (next, made) = done.map_err(|_| Miss::Crowded)?;
+            joints = self.left_open(&joints, step, &next);
+            mass = next;
+            seams.extend(made);
+        }
         let mut miss = Miss::NoStep;
         for _ in 0..count {
             let (cuts, chunks) = if steps.is_empty() {
@@ -327,7 +348,7 @@ impl Styled {
             plain += usize::from(way.plain);
             steps.push(way.step);
         }
-        if steps.is_empty() {
+        if steps.len() == first.len() {
             return Err(miss);
         }
         if self.is_known(&mass) {
@@ -467,7 +488,13 @@ impl Styled {
     /// Ends, wings and tops of the style's structures that are cut the same
     /// as one of `own`. One of another level than the base has to match in
     /// its materials too, all the way round.
-    fn joins(&self, luck: &mut Luck, own: Vec<End>, base: usize, whole: Option<usize>) -> Vec<Way> {
+    pub(crate) fn joins(
+        &self,
+        luck: &mut Luck,
+        own: Vec<End>,
+        base: usize,
+        whole: Option<usize>,
+    ) -> Vec<Way> {
         let mut pairs: Vec<(End, usize, Transform, End)> = Vec::new();
         for here in luck.some(own, LOOKED) {
             let long = here.section.long;
@@ -531,7 +558,7 @@ impl Styled {
 
     /// Structures of the base's level that are open where this one is, at a
     /// joint of its size.
-    fn attached(&self, joints: &[Joint], base: usize) -> Vec<Way> {
+    pub(crate) fn attached(&self, joints: &[Joint], base: usize) -> Vec<Way> {
         let base = &self.sources[base];
         let mut out = Vec::new();
         for here in joints {
@@ -585,7 +612,7 @@ impl Styled {
 
     /// The joints still open after a step that stood another structure
     /// against a building.
-    fn left_open(&self, joints: &[Joint], step: &Step, mass: &Mass) -> Vec<Joint> {
+    pub(crate) fn left_open(&self, joints: &[Joint], step: &Step, mass: &Mass) -> Vec<Joint> {
         let Step::Attach { with, moved, .. } = step else {
             // A cut moves or takes what a joint was at.
             return Vec::new();
@@ -667,13 +694,13 @@ fn turns() -> impl Iterator<Item = Transform> {
 
 /// One side of a cut, or one wing there, that can come off or go on.
 #[derive(Copy, Clone, Debug)]
-struct End<'a> {
-    place: Place,
+pub(crate) struct End<'a> {
+    pub place: Place,
     section: &'a Section,
 }
 
 /// Every end of a building. Nothing goes under it.
-fn ends(cuts: &Cuts) -> Vec<End<'_>> {
+pub(crate) fn ends(cuts: &Cuts) -> Vec<End<'_>> {
     let across = cuts.across.iter().flatten().flat_map(|section| {
         [Side::Low, Side::High]
             .into_iter()
@@ -774,7 +801,7 @@ fn like(here: &End, there: &End, turn: &Transform) -> bool {
 
 /// Where a building can be mirrored: cuts that nearly nothing leans into,
 /// each side kept in turn, and neither side next to nothing.
-fn mirrors(cuts: &[Vec<Section>; 3]) -> Vec<Way> {
+pub(crate) fn mirrors(cuts: &[Vec<Section>; 3]) -> Vec<Way> {
     let mut out = Vec::new();
     for cuts in &cuts[..2] {
         let (Some(first), Some(last)) = (cuts.first(), cuts.last()) else {
@@ -841,6 +868,21 @@ mod tests {
         assert_eq!(again, form);
         let (mass, seams) = styled.build(&again).unwrap();
         assert_eq!((&mass, &seams), (&one.mass, &one.seams));
+    }
+
+    #[test]
+    fn one_that_goes_on_from_another_begins_with_its_steps() {
+        let styled = halls();
+        let wish = Wish::default();
+        let one = &many(&styled, &wish)[0];
+        let more: Vec<Made> = (0..40)
+            .filter_map(|seed| styled.attempt_from(seed, &wish, one.base, &one.steps).ok())
+            .collect();
+        assert!(!more.is_empty());
+        for m in more {
+            assert_eq!(m.base, one.base);
+            assert!(m.steps.len() > one.steps.len() && m.steps.starts_with(&one.steps));
+        }
     }
 
     #[test]

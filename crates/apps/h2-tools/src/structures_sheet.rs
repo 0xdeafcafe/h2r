@@ -4,10 +4,11 @@
 //! alone twice: from the front as someone standing there sees it, in its
 //! materials' own colours, and from higher up with its open edges marked.
 use building_kit::geom::{Vec3, add, cross, dot, scale, sub};
+use building_kit::picture::{ANYWHERE, FINE, Paint, Pane, Rgb, View};
 use building_kit::{Face, MaterialKind};
 use structure_pack::{Backdrop, Kind, Level, Matter, Proposal, Volume, Words, matter};
 
-use super::building_sheet::{FINE, Paint, Pane, Rgb, Sheet, View};
+use super::building_sheet::Sheet;
 use super::structures_cmd::side_by_side;
 
 const WIDTH: usize = 1920;
@@ -46,7 +47,6 @@ const MARKS: [Rgb; 7] = [
     [213, 94, 0],
     [204, 121, 167],
 ];
-const ANYWHERE: [Vec3; 2] = [[f32::NEG_INFINITY; 3], [f32::INFINITY; 3]];
 
 /// The number a structure goes by in the pictures: its key without the
 /// level's name.

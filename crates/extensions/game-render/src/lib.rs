@@ -42,6 +42,8 @@ pub mod loading_host;
 #[cfg(feature = "gpu")]
 pub mod instance_draw;
 #[cfg(feature = "gpu")]
+mod ground_tile;
+#[cfg(feature = "gpu")]
 mod terrain_draw;
 #[cfg(feature = "gpu")]
 mod built_light;
