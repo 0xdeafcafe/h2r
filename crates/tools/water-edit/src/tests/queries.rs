@@ -34,6 +34,22 @@ fn things_are_dry_wading_or_under() {
 }
 
 #[test]
+fn a_body_says_how_large_and_deep_it_is_and_who_is_under_it() {
+    let ground = bowls();
+    let pools = laid(&ground, vec![lake([20.0, 32.0], 1.0)]);
+    let extent = pools.all[0].extent(&ground);
+    // 7.07 from its middle to its shore.
+    assert!(extent.size.iter().all(|s| (s - 14.0).abs() < 1.0), "{extent:?}");
+    assert!((extent.area - 157.0).abs() < 8.0, "{extent:?}");
+    assert_eq!((extent.depth, extent.deepest), (3.0, [20.0, 32.0]));
+    assert_eq!(pools.over(&ground, [20.0, 32.0, 0.5]).map(|l| l.id.as_str()), Some("lake-1"));
+    assert!(pools.over(&ground, [20.0, 32.0, 1.5]).is_none());
+    let outline = Shape::Outline { points: vec![[-20.0, 0.0], [-10.0, 0.0], [-10.0, 5.0], [-20.0, 5.0]], z: 0.0 };
+    let off = laid(&ground, vec![body("pool", outline)]).all[0].extent(&ground);
+    assert_eq!((off.size, off.depth, off.area), ([10.0, 5.0], 4.0, 50.0));
+}
+
+#[test]
 fn a_ford_is_judged_only_when_it_is_known() {
     let ground = trench();
     let pools = Waters::default().lay(&ground).expect("laid");

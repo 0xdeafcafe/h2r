@@ -106,8 +106,10 @@ down by a coarser shore.
 |---|---|
 | `at(ground, p)` | the body there, its height, depth and flow; the highest where two overlap |
 | `sunk(ground, things)` | for each thing: dry, wading or under, and how deep |
+| `over(ground, eye)` | the water an eye is under: its `Under` has the fog, colour, sound and whether one drowns |
 | `ford(ground, p, who)` | whether `who` gets through there |
 | `parts(ground, who, least)` | the parts of the map `who` gets about on, and whether water cuts what would be one |
+| `Laid::extent(ground)` | its size, deepest place and area |
 
 `Wader.ford` and `Climber.slope` come from measurements. Without them the
 answer is `None` with what is missing (**Test**
