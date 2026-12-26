@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::along::{Field, Thing, ThingKind};
 use crate::collide::{Collision, Solid};
 use crate::find::Proposal;
+use crate::joint::Joint;
 use crate::level::{EMPTY, Level, grow};
 use crate::recipe::Recipe;
 
@@ -113,6 +114,8 @@ pub struct Summary {
     pub objects: usize,
     pub holes_closed: usize,
     pub holes_left: usize,
+    /// Where another piece can join it.
+    pub joints: usize,
     /// How many ways round it meets the ground.
     pub rims: usize,
     pub solid_faces: usize,
@@ -197,6 +200,7 @@ pub struct Packed {
     pub things: Vec<Thing>,
     /// Each closed way round where ground met it.
     pub rims: Vec<Vec<Vec3>>,
+    pub joints: Vec<Joint>,
 }
 
 /// All of a structure's file but its faces.
@@ -208,6 +212,7 @@ struct Words {
     solid_materials: Vec<String>,
     things: Vec<Thing>,
     rims: Vec<Vec<Vec3>>,
+    joints: Vec<Joint>,
 }
 
 /// Why a file of the pack does not read.
@@ -292,6 +297,14 @@ impl Packed {
         };
         let openings = level.structure.openings.iter().filter(near);
         let rims = p.settled.foot.rims.iter().map(|r| back(&r.points));
+        let joints = p.settled.joints.iter().map(|j| Joint {
+            at: stand.point_back(j.at),
+            out: stand.vector_back(j.out),
+            edges: (j.edges.iter())
+                .map(|e| e.map(|p| stand.point_back(p)))
+                .collect(),
+            ..j.clone()
+        });
         let missing = materials.iter().filter(|m: &&Look| m.picture.is_none());
         Packed {
             summary: Summary {
@@ -302,6 +315,7 @@ impl Packed {
                 objects: p.taken.placements.len(),
                 holes_closed: closed.closed.len(),
                 holes_left: closed.left.len(),
+                joints: p.settled.joints.len(),
                 rims: p.settled.foot.rims.len(),
                 solid_faces: collided.collision.solids.len(),
                 ladders: collided.ladders,
@@ -322,6 +336,7 @@ impl Packed {
                 })
                 .collect(),
             rims: rims.collect(),
+            joints: joints.collect(),
             materials,
             faces,
         }
@@ -367,6 +382,7 @@ impl Packed {
             solid_materials: self.collision.materials.clone(),
             things: self.things.clone(),
             rims: self.rims.clone(),
+            joints: self.joints.clone(),
         };
         let words = serde_json::to_vec(&words).unwrap_or_default();
         let mut out = Vec::with_capacity(words.len() + 104 * self.faces.len());
@@ -466,6 +482,7 @@ impl Packed {
             },
             things: words.things,
             rims: words.rims,
+            joints: words.joints,
         })
     }
 }

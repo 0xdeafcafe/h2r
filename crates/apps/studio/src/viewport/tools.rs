@@ -19,6 +19,8 @@ use scenario_edit::{BlockKind, geometry};
 
 use super::{GizmoSurface, StageAction, ViewportView, pick_click, snap_to_grid};
 use super::stage::Stage;
+#[cfg(feature = "native")]
+use crate::app::interact::{Payload, Target};
 
 /// Where a picture's cursor points: the camera the picture was drawn
 /// from (its yaw faces a new ground label) and the ray under the cursor.
@@ -122,13 +124,14 @@ impl ViewportView {
     /// Whether a tool other than select is armed: the next press places
     /// or draws.
     pub fn tool_armed(&self) -> bool {
-        self.placing.is_some() || self.placing_label.is_some() || self.placing_text.is_some() || self.drawing_volume
+        self.placing.is_some() || self.placing_label.is_some() || self.placing_tag.is_some() || self.placing_text.is_some() || self.drawing_volume
     }
 
     /// Back to select.
     pub fn disarm(&mut self) {
         self.placing = None;
         self.placing_label = None;
+        self.placing_tag = None;
         self.placing_text = None;
         self.drawing_volume = false;
         self.volume_from = None;
@@ -146,6 +149,13 @@ impl ViewportView {
         self.placing = Some((kind, like));
     }
 
+    /// Arm placing the tag `asset` (`tag:<class>:<path>`), one at every
+    /// click.
+    pub fn arm_tag(&mut self, asset: String) {
+        self.disarm();
+        self.placing_tag = Some(asset);
+    }
+
     pub(crate) fn arm_map_text(&mut self, stage: &dyn Stage) {
         self.disarm();
         self.placing_text = Some(stage.desk().session.world_rev());
@@ -161,6 +171,9 @@ impl ViewportView {
         }
         if self.drawing_volume {
             return Some("Drag on the level to draw a trigger volume · Esc cancels".into());
+        }
+        if self.placing_tag.is_some() {
+            return Some("Click the level to place it · Esc cancels".into());
         }
         match (self.placing, self.placing_label) {
             (Some((kind, _)), _) => Some(format!("Click the level to place {kind:?} · Esc cancels")),
@@ -192,10 +205,28 @@ impl ViewportView {
     /// ([`super::placing::resolve`]). The armed placing tool and the add
     /// menu both place through this; the entry is selected by the add.
     pub(crate) fn place_at_hit(&self, stage: &mut dyn Stage, kind: BlockKind, like: Option<usize>, hit: super::placing::Hit) -> Vec<StageAction> {
+        super::placing::place_actions(kind, like, self.placed_at(stage, hit))
+    }
+
+    /// One of the tag `asset` where the cursor meets the level: as a drop of
+    /// it there, turned as a new entry is. It stays armed.
+    #[cfg(feature = "native")]
+    fn place_tag(&self, stage: &mut dyn Stage, asset: String, pointer: &Pointer, actions: &mut Vec<StageAction>) {
+        let Some(hit) = self.level_hit(stage, pointer) else {
+            stage.desk_mut().error("Place it on the level: nothing is under the cursor");
+            return;
+        };
+        let placed = self.placed_at(stage, hit);
+        actions.push(StageAction::Drop { payload: Payload::Tag(asset), target: Target::Viewport { at: placed.at } });
+        actions.extend(super::placing::turn_actions(placed));
+    }
+
+    /// Where the tool options rest a new entry that met the level at `hit`,
+    /// and how they turn it.
+    fn placed_at(&self, stage: &mut dyn Stage, hit: super::placing::Hit) -> super::placing::Placed {
         let desk = stage.desk_mut();
         let jitter = desk.tool_options.jitter();
-        let placed = super::placing::resolve(desk.tool_options, desk.session.world().0, desk.session.markers(), hit, jitter);
-        super::placing::place_actions(kind, like, placed)
+        super::placing::resolve(desk.tool_options, desk.session.world().0, desk.session.markers(), hit, jitter)
     }
 
     /// The tools' frame on one surface: the armed tool acts on `press` at
@@ -275,6 +306,12 @@ impl ViewportView {
                 }
                 None => stage.desk_mut().error("place it on the level: nothing is under the cursor"),
             }
+            return;
+        }
+        // Nothing arms this in a build without tags to place.
+        #[cfg(feature = "native")]
+        if let Some(asset) = self.placing_tag.clone() {
+            self.place_tag(stage, asset, pointer, actions);
             return;
         }
         // Placing: the new entry goes where the cursor meets the level.

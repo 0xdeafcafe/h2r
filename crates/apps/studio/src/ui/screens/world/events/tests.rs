@@ -8,7 +8,7 @@ use super::*;
 use crate::app::shell_tests::Temp;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
-use crate::ui::screens::world::bench;
+use crate::ui::screens::world::tests::window;
 
 fn level(t: &Temp) -> App {
     let map = t.0.join("arena.map");
@@ -37,7 +37,7 @@ fn with_no_script_the_pane_starts_one_then_an_event_and_its_trigger_is_picked() 
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("event-hand-start");
     let mut app = level(&t);
-    let mut h = bench::window(&mut app, Events::default());
+    let mut h = window(&mut app, WorldTool::Event);
     assert!(h.scene.find("tools-world>##event-put-area").is_ok());
     click(&mut h, &mut app, "pane-world-event>###event-none");
     assert_eq!(app.events_now().reading, Reading::Ready);
@@ -58,7 +58,7 @@ fn a_name_typed_under_the_list_is_an_event_and_a_press_picks_its_row() {
     let t = Temp::new("event-hand-list");
     let mut app = level(&t);
     app.event_apply(EventAction::Start).unwrap();
-    let mut h = bench::window(&mut app, Events::default());
+    let mut h = window(&mut app, WorldTool::Event);
     for name in ["ambush", "reward"] {
         click(&mut h, &mut app, "pane-world-events>##event-new");
         h.step(&mut app, &Step::Type(name.into())).unwrap();
@@ -81,7 +81,7 @@ fn what_it_does_is_picked_added_and_taken_out() {
     let mut app = level(&t);
     app.event_apply(EventAction::Start).unwrap();
     app.event_apply(EventAction::Add { name: None, event: Some(Box::new(says("hello", "hi"))) }).unwrap();
-    let mut h = bench::window(&mut app, Events::default());
+    let mut h = window(&mut app, WorldTool::Event);
     click(&mut h, &mut app, "pane-world-event>##event-do-add");
     // Title.
     click(&mut h, &mut app, "###menu-event-kind-8");

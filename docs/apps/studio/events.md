@@ -1,6 +1,6 @@
 # A level's events
 
-Status: Partly built. The events, their undo, the try in a paired game, the socket's calls, the Event tool and its panes are built. The World screen that shows the tool is not, and no event has been tried in a running game.
+Status: Partly built. The events, their undo, the try in a paired game, the socket's calls, the Event tool and its panes are built. No event has been tried in a running game.
 Code: `crates/apps/studio/src/app/events.rs` (`App::events_now`, `App::event_apply`), `app/events/make.rs` (a new row of each kind), `app/events/words.rs` (an event in words), `app/map_undo.rs`, `viewport/event_tool.rs`, `ui/screens/world/events/` (the tool), `api/events.rs`; the document is `rules::events` ([rules-events.md](../../formats/rules/rules-events.md)). Tests: `app/events/tests.rs`, `viewport/event_tool.rs`, `ui/screens/world/events/tests.rs`, `api/tests/events_tests.rs`.
 Switch: none.
 

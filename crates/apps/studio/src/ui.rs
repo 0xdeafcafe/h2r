@@ -224,6 +224,8 @@ pub struct Studio {
     popup_was_open: bool,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
+    /// The Library's list of pieces (`screens::world::pieces`).
+    pieces: screens::world::pieces::Pieces,
     /// The menus are the system menu bar's, not the window's (macOS).
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
@@ -458,6 +460,7 @@ impl Studio {
             previous_scope: None,
             popup_was_open: false,
             more_asked: toolbar::Asked::default(),
+            pieces: Default::default(),
             native_menu: false,
             native_entries: Vec::new(),
             fonts,
@@ -1536,7 +1539,7 @@ impl Studio {
     }
 
     /// The tree of the scenario's placements, volumes, block-out brushes
-    /// and AI labels (docs/apps/studio/frame.md, "The Outliner"), drawn
+    /// and AI labels (docs/apps/studio/frame.md, "The Level pane"), drawn
     /// into the current pane: a group a kind, one tag placed many times
     /// folded under one row, each row the kind's glyph, the name and the
     /// tag faint at the right.

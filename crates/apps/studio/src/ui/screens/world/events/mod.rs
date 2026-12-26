@@ -112,7 +112,11 @@ impl Hand for Events {
         }
         let words = if count == 1 { "1 event".into() } else { format!("{count} events") };
         cells.push(Cell { id: "event-count", words, does: "How many events the level has", acts: false });
-        Status { hint: self.hint(app), cells }
+        let mut hint = self.hint(app);
+        if !hint.ends_with('.') {
+            hint.push('.');
+        }
+        Status { hint, cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

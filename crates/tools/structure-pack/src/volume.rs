@@ -50,7 +50,7 @@ impl Convex {
                     centre[2] + 0.5 * size[2],
                 ))
             }
-            Volume::Rooms { .. } => None,
+            Volume::Rooms { .. } | Volume::Flats { .. } => None,
         }
     }
 

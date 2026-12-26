@@ -590,8 +590,8 @@ fn an_exit_during_a_map_switch_is_not_the_next_levels() {
     assert_eq!(app.pairing.restarts, 0, "its own restart is still owed");
 }
 
-/// The level that was loading does not open: the exited game's restart,
-/// which waited for it, goes on.
+/// A cancelled switch leaves no level, so nothing starts; the old level
+/// opened again gets the restart its exited game was owed.
 #[test]
 fn a_switch_that_is_cancelled_gives_the_old_level_its_restart() {
     let t = super::testing::Temp::new("switch-cancel");
@@ -602,9 +602,18 @@ fn a_switch_that_is_cancelled_gives_the_old_level_its_restart() {
     app.dispatch(crate::app::Action::SelectMap("beta".into()));
     app.cancel_load();
     app.wait_loads();
+    assert_eq!(app.session.map_name(), None);
+    play.drive_rest(&mut app, now + exit::BACKOFF);
+    assert!(app.pairing.requests.is_empty(), "no level is open");
+
+    app.dispatch(crate::app::Action::SelectMap("alpha".into()));
+    app.wait_loads();
     assert_eq!(app.session.map_name(), Some("alpha"));
+    play.drive_rest(&mut app, now);
+    assert!(app.pairing.requests.is_empty(), "the exit's wait still counts");
     play.drive_rest(&mut app, now + exit::BACKOFF);
     assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+    assert_eq!(app.pairing.restarts, 1, "its one restart is spent");
 }
 
 /// A Stop taken in the same frame as the automatic start it is meant to

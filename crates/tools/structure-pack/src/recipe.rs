@@ -63,6 +63,10 @@ pub struct LevelRow {
     /// structure here. They come before `ground`.
     #[serde(default)]
     pub built: Vec<String>,
+    /// Lower-case words in a material's name that make it natural rock that
+    /// stands by itself here, an arch or a spire. They come before the rest.
+    #[serde(default)]
+    pub rock: Vec<String>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -88,6 +92,8 @@ impl Style {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// Most of what is built in its level.
+    Level,
     Base,
     Building,
     Tower,
@@ -97,11 +103,14 @@ pub enum Kind {
     Room,
     /// Objects that stand together.
     Props,
+    /// Natural rock that stands by itself.
+    Rock,
 }
 
 impl Kind {
     pub fn key(self) -> &'static str {
         match self {
+            Kind::Level => "level",
             Kind::Base => "base",
             Kind::Building => "building",
             Kind::Tower => "tower",
@@ -110,6 +119,7 @@ impl Kind {
             Kind::Wall => "wall",
             Kind::Room => "room",
             Kind::Props => "props",
+            Kind::Rock => "rock",
         }
     }
 }
@@ -183,6 +193,8 @@ pub enum Volume {
     },
     /// Whole rooms, as the disc divides the level.
     Rooms { rooms: Vec<u32> },
+    /// Whole flat sides of the level's rooms, each by a place on it.
+    Flats { flats: Vec<[f32; 3]> },
 }
 
 /// What stays behind though it is inside the volume.
@@ -228,7 +240,7 @@ impl Recipes {
             if self.levels[..i].iter().any(|other| other.name == l.name) {
                 out.push(format!("level {} is there twice", l.name));
             }
-            let words = l.ground.iter().chain(&l.built);
+            let words = l.ground.iter().chain(&l.built).chain(&l.rock);
             out.extend(
                 words
                     .filter_map(|w| word_problem(w))
@@ -267,7 +279,11 @@ impl Recipes {
                 quoted(&l.title),
                 l.style.key()
             );
-            for (what, words) in [("ground", &l.ground), ("built", &l.built)] {
+            for (what, words) in [
+                ("ground", &l.ground),
+                ("built", &l.built),
+                ("rock", &l.rock),
+            ] {
                 if !words.is_empty() {
                     let _ = writeln!(out, "{what} = {}", list(words, |w| quoted(w)));
                 }
@@ -285,6 +301,8 @@ impl LevelRow {
         Words {
             ground: self.ground.clone(),
             built: self.built.clone(),
+            rock: self.rock.clone(),
+            rocks: false,
         }
     }
 }
@@ -394,6 +412,8 @@ impl Volume {
                 || !size.iter().all(|s| *s > 0.0 && s.is_finite()))
             .then(|| "a box has a size above nothing each way".into()),
             Volume::Rooms { rooms } => rooms.is_empty().then(|| "no rooms are named".into()),
+            Volume::Flats { flats } => (flats.is_empty() || !numbers(flats.as_flattened()))
+                .then(|| "a flat side is named by a place on it".into()),
         }
     }
 
@@ -412,6 +432,9 @@ impl Volume {
                 number(*turn)
             ),
             Volume::Rooms { rooms } => format!("{{ rooms = {} }}", list(rooms, u32::to_string)),
+            Volume::Flats { flats } => {
+                format!("{{ flats = {} }}", list(flats, |p| list(p, |x| number(*x))))
+            }
         }
     }
 }

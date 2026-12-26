@@ -301,7 +301,8 @@ Clip. The game runs 30 a second and everything lands on one of them.
   inside a list has its own rail inside the first, 8 further in, and takes 8
   off the label, so the values stay in line. The path at the top says the same in words (Warthog,
   Vehicle, Seats, warthog_d), stays while the form scrolls, and each step is
-  a click back.
+  a click back. A right click on a step, or the menu key or ⇧F10 on it, lists
+  the ones beside it, where the screen gives it a list (`form::crumb_row`).
 - Flags are a bordered list, as Guerilla draws them, with the whole row to
   click. Unnamed bits stay folded at the end.
 - A reference is one line: its kind's icon, its path, open, pick and clear.

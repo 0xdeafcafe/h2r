@@ -8,7 +8,7 @@ use super::button::Tool;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
-use super::touch::{end_at, fill, label, mid, over, text, tight, touch, wash};
+use super::touch::{cut_to, end_at, fill, label, mid, over, text, tight, touch, wash};
 use crate::theme;
 
 /// What was done to a [`DocTab`].
@@ -87,7 +87,7 @@ impl DocTab<'_> {
         if self.pinned == Some(false) && on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
             hit = Some(TabHit::Pin);
         }
-        if on.hovered && ui.is_mouse_clicked(MouseButton::Right) || on.key(ui, Key::Menu) || (ui.io().key_shift() && on.key(ui, Key::F10)) {
+        if on.asks_menu(ui) {
             hit = Some(TabHit::Menu);
         }
         // The pin and the cross show on the tab in front and under the pointer.
@@ -258,13 +258,15 @@ pub(crate) fn scope_tabs(ui: &Ui, id: &str, words: &[(&str, Option<&str>)], on: 
         let _off = theme::off(ui, *why);
         ui.set_cursor_screen_pos([x + n as f32 * each, y]);
         let at = tight(ui, || touch(ui, &label(word, &format!("{id}-{n}")), [each, size::BLOCK], &Tip::new(word, "Narrows the list to these")));
+        let shown = theme::fit(ui, word, each - 4.0);
+        cut_to(word, &shown);
         fill(&dl, at.min, at.max, if n == on { t::LINE } else { at.ease(theme::FLAT_BUTTON, t::BAND, t::BUTTON_PRESS) });
         if n == on {
             let under = if gold == Some(n) { t::GOLD } else { t::ACCENT };
             fill(&dl, [at.min[0], at.max[1] - 2.0], at.max, under);
         }
-        let w = ui.calc_text_size(word)[0].min(each - 4.0);
-        text(ui, &dl, (at.min[0] + (each - w) * 0.5).round(), y, size::BLOCK, each - 4.0, t::TEXT, word);
+        let w = ui.calc_text_size(&shown)[0];
+        text(ui, &dl, (at.min[0] + (each - w) * 0.5).round(), y, size::BLOCK, each - 4.0, t::TEXT, &shown);
         at.ring(ui, &dl, false);
         let step = stepped(ui, at.focused, n, words.len()).filter(|to| words[*to].1.is_none());
         hit = at.clicked.then_some(n).or(step).or(hit);

@@ -8,7 +8,7 @@ use super::{View, bar, front, show};
 use crate::app::disc::DiscAction;
 use crate::app::panel_state::Panel;
 use crate::app::tag_doc::{Access, TagEntry};
-use crate::app::tag_view::{FindScope, PaneRects};
+use crate::app::tag_view::PaneRects;
 use crate::app::tags_side::{self, lost_query};
 use crate::app::{Action, App, tag_api};
 use crate::fields;
@@ -26,9 +26,8 @@ use crate::ui::{bring, interact, states};
 /// Under this the results of a search take the form's place.
 const BESIDE_FROM: f32 = 560.0;
 
-/// The tag's fields over the whole of the document. `unsaved` is how many
-/// of its changes no package has.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, unsaved: usize) {
+/// The tag's fields over the whole of the document.
+pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     let ui = cx.ui;
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = cx.room;
@@ -100,7 +99,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry, unsaved: usize) {
     if !alone {
         let at = [x + left + space::ICON, top];
         let room = [(w - left - space::ICON).max(1.0), tall];
-        fields_in(ui, app, st, t, at, room, restore, unsaved, dialogs, actions);
+        fields_in(ui, app, st, t, at, room, restore, dialogs, actions);
         drawn.form = Some([at[0], at[1], at[0] + room[0], at[1] + room[1]]);
         let first = st.panel.drawn_y.iter().position(|row| *row >= top - 1.0).and_then(|i| st.panel.drawn.get(i));
         if first.is_some() || st.panel.drawn.is_empty() {
@@ -125,11 +124,9 @@ fn fields_in(
     at: [f32; 2],
     room: [f32; 2],
     restore: bool,
-    unsaved: usize,
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    st.panel.prepare_summary(t.id, unsaved);
     // The rows own Tab, Return and the arrows (`fields::cursor`): the
     // window takes no navigation of its own.
     theme::placed_pane(ui, "##tag-form", at, room, WindowFlags::NO_NAV_INPUTS, ChildFlags::NONE, || {
@@ -141,12 +138,6 @@ fn fields_in(
             app.tag_views.live.scroll.form = ui.scroll_y();
         }
     });
-    if st.panel.summary_changed_clicked() {
-        let find = &mut app.tag_views.live.find;
-        find.hidden = false;
-        find.scope = FindScope::Tag;
-        find.selected = None;
-    }
     st.play_reference(app);
 }
 

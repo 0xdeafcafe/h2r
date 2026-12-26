@@ -106,41 +106,25 @@ fn side_panel(app: &App, id: TagId, path: &Path) -> Result<()> {
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_data_sections() -> Result<()> {
-    capture_pages(false)
+    capture_pages()
 }
 
-/// All four summaries at both widths and both pixel densities. Check
-/// each frame only after its PNG is on disk and collect failures.
-#[test]
-#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
-fn disc_tag_data_summary() -> Result<()> {
-    capture_pages(true)
-}
-
-fn capture_pages(summary: bool) -> Result<()> {
+fn capture_pages() -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
-    let out = super::frame_shots::out_dir().join(if summary { "tagdata-5" } else { "tagdata-1" });
+    let out = super::frame_shots::out_dir().join("tagdata-1");
     std::fs::create_dir_all(&out)?;
     let mut pending = vec![
         (*b"weap", "sniper_rifle", "sniper_rifle"),
         (*b"bipd", "bugger", "bugger"),
         (*b"styl", r"ai\all", "ai-all"),
     ];
-    if summary {
-        pending.push((*b"trak", "default_unit_camera_track", "trak"));
-    }
     let mut failures = Vec::new();
     for map in MAPS {
         let (_temp, mut app) = disc_map(&iso, map);
         let mut found = Vec::new();
         pending.retain(|&(group, name, stem)| {
-            let tag = find_tag(&app, group, name).or_else(|| {
-                if group != *b"trak" {
-                    return None;
-                }
-                app.tags.tags().iter().find(|t| t.group == FourCC(group) && t.size > 0).map(|t| t.id)
-            });
+            let tag = find_tag(&app, group, name);
             if let Some(id) = tag {
                 found.push((id, stem));
             }
@@ -165,16 +149,13 @@ fn capture_pages(summary: bool) -> Result<()> {
                 }
                 for &(id, stem) in &found {
                     let path = out.join(format!("{stem}-{size}.png"));
-                    h.studio.tags.panel.open_overview(summary);
                     if let Err(e) = page(&mut h, &mut app, id, &path) {
-                        failures.push(format!("{}: {e:#}", path.display()));
-                    } else if summary && let Err(e) = check_summary(&h, &app, stem) {
                         failures.push(format!("{}: {e:#}", path.display()));
                     }
                 }
             }
         }
-        if !summary && let Some(&(id, _)) = found.iter().find(|(_, stem)| *stem == "sniper_rifle") {
+        if let Some(&(id, _)) = found.iter().find(|(_, stem)| *stem == "sniper_rifle") {
             if let Err(e) = side_panel(&app, id, &out.join("sniper_rifle-panel-380.png")) {
                 failures.push(format!("380 pt panel: {e:#}"));
             }
@@ -188,31 +169,6 @@ fn capture_pages(summary: bool) -> Result<()> {
     }
     eprintln!("Tag data shots in {}", out.display());
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
-    Ok(())
-}
-
-fn check_summary(h: &Headless, app: &App, stem: &str) -> Result<()> {
-    let paths: &[&str] = match stem {
-        "sniper_rifle" => &["weapon_class", "magazines[0].rounds_loaded_maximum", "autoaim_angle",
-            "magnification_levels", "triggers", "barrels"],
-        "bugger" => &["model", "default_team", "bounding_radius", "camera_field_of_view", "seats", "weapons"],
-        "ai-all" => &["attitude", "combat_status_decay_options", "behaviors_1", "special_movement"],
-        _ => &["control_points"],
-    };
-    let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("missing form"))?;
-    let changed = h.scene.find("###summary-changed")?.0;
-    let first = h.scene.find("###section-")?.0;
-    anyhow::ensure!(changed[3] <= first[1], "the overview overlaps the first section");
-    let mut rects: Vec<[f32; 4]> = Vec::new();
-    for path in paths {
-        let r = h.scene.find(&format!("###summary-{path}"))?.0;
-        anyhow::ensure!(r[0] >= form[0] - 0.5 && r[2] <= form[2] + 0.5
-            && r[1] >= form[1] - 0.5 && r[3] <= changed[1] + 0.5, "{path} outside the overview: {r:?}");
-        for other in &rects {
-            anyhow::ensure!(r[3] <= other[1] + 0.5 || other[3] <= r[1] + 0.5, "{path} overlaps another row: {r:?} {other:?}");
-        }
-        rects.push(r);
-    }
     Ok(())
 }
 

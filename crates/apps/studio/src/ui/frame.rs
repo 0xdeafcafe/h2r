@@ -832,42 +832,7 @@ impl Studio {
                 .build();
         });
         drop(pad);
-        // A tag's page ends in its status bar (band F).
-        let body = match &bench {
-            Bench::Link(l) if tag_head(l) && body.size[1] > 3.0 * super::tags::grid::STATUS_H => {
-                let h = super::tags::grid::STATUS_H;
-                let (body, bar) = body.cut_top(body.size[1] - h);
-                self.tag_status(ui, app, l, bar);
-                body
-            }
-            _ => body,
-        };
         self.bench_body(ui, app, gpu, &bench, body, actions);
-    }
-
-    /// The tag page's status bar in `r`: `CHROME`, a line on its top.
-    fn tag_status(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        // 24 high: under ImGui's least window size (32) without this.
-        let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::CHROME);
-        let window = pinned(ui.window("##bench-status"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
-        let mut click = None;
-        window.build(|| {
-            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
-            let [x, y] = r.pos;
-            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE_STRONG).build();
-            ui.set_cursor_screen_pos(r.pos);
-            let help = self.tags.data_active.then_some(self.tags.panel.help_line.as_str()).filter(|h| !h.is_empty());
-            click = super::tags::status::bar(ui, app, &l.address, r.size[0], help);
-            // The bar places its parts with set_cursor_screen_pos; an
-            // item after the last one closes the window cleanly (ImGui's
-            // "SetCursorPos extends the window" check aborts otherwise).
-            ui.dummy([0.0, 0.0]);
-        });
-        if click == Some(super::tags::status::StatusClick::Live) {
-            tag_header::select_lens(app, "live");
-        }
     }
 
     fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench, actions: &mut Vec<Action>) {
