@@ -2,7 +2,7 @@
 //! slice S1): a header naming the template, the level of detail and
 //! every refusal of the preview; the preview on a sphere, a flat square
 //! or an object's model (a picker dialog chooses), with **In use**, the
-//! objects of the map that draw the shader ([`in_use`]); then the slots in
+//! objects of the map that draw the shader ([`shader_users`]); then the slots in
 //! folding sections: **Bitmaps** with thumbnails and a bitmap picker that
 //! shows them, **Colours** as the panel's own colour rows (the C1 dialog),
 //! **Vectors** as four numbers, **Animation** as the preview clock and, per
@@ -38,12 +38,12 @@ use crate::app::shader::{
     SlotKind, SlotValue,
 };
 use crate::app::shader_override as ovr;
+use crate::app::shader_users;
 use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 use crate::ui::controls;
 
-mod in_use;
 
 const BITM: FourCC = FourCC(*b"bitm");
 const OBJE: FourCC = FourCC(*b"obje");
@@ -110,8 +110,8 @@ pub struct ShaderUi {
     program: String,
     /// **In use**: the shown map's models and objects, read once per map,
     /// and the objects drawing the shown shader.
-    graph: Option<(Option<String>, Result<in_use::Graph, String>)>,
-    users: Option<(TagId, Option<String>, Result<Vec<in_use::User>, String>)>,
+    graph: Option<(Option<String>, Result<shader_users::Graph, String>)>,
+    users: Option<(TagId, Option<String>, Result<Vec<shader_users::User>, String>)>,
 }
 
 /// The tab: [`super::rich::TagView::draw`] of the `shader` view.
@@ -568,12 +568,13 @@ fn preview(
 fn in_use_row(ui: &Ui, app: &App, shader: TagId, st: &mut ShaderUi) {
     let map = app.shown_map_name().map(str::to_owned);
     if st.graph.as_ref().is_none_or(|(m, _)| *m != map) {
-        st.graph = Some((map.clone(), in_use::graph(app)));
+        let graph = app.shown_map().and_then(|m| m.open()).and_then(|(mut m, _)| shader_users::graph(&mut m, Default::default()));
+        st.graph = Some((map.clone(), graph));
         st.users = None;
     }
     if st.users.as_ref().is_none_or(|(t, m, _)| *t != shader || *m != map) {
         let users = match st.graph.as_ref().map(|(_, g)| g) {
-            Some(Ok(g)) => Ok(in_use::users_of(shader, g)),
+            Some(Ok(g)) => Ok(shader_users::users_of(shader, g)),
             Some(Err(e)) => Err(e.clone()),
             None => Ok(Vec::new()),
         };

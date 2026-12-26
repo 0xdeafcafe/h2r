@@ -8,14 +8,17 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use map::TagId;
 use native_render::gpu::Image;
+use scenario_edit::native_view::preview::{self, MaterialPreview, Shape};
+use tags_material::ShaderLibrary;
 
 use super::graph_picture::{self, Mesh};
-use super::{App, tag_api};
+use super::shader::{self, ShaderRead};
+use super::{App, shader_users, tag_api};
 
 /// Reads in flight at once: a material names eight pictures.
 const AT_ONCE: usize = 4;
 
-type Got<V> = Result<V, String>;
+pub(crate) type Got<V> = Result<V, String>;
 
 /// Reads of one kind, by what they are of.
 pub(crate) struct Reads<K, V> {
@@ -31,13 +34,9 @@ impl<K, V> Default for Reads<K, V> {
 }
 
 impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
-    pub(crate) fn busy(&self) -> bool {
+    #[cfg(test)]
+    fn busy(&self) -> bool {
         !self.pending.is_empty()
-    }
-
-    /// Forgets what is in flight: the map is another one.
-    fn clear(&mut self) {
-        self.pending.clear();
     }
 
     /// The read of `key` once it is in. Started when it is not under way and
@@ -93,18 +92,24 @@ impl<K: Clone + PartialEq, V: Send + 'static> Reads<K, V> {
 /// map browsed instead of it.
 pub(crate) type MapKey = (u64, Option<String>);
 
+/// A material of the disc, ready to draw on a shape, with what its tag
+/// says: one can read where the other does not.
+pub(crate) struct DiscLook {
+    pub drawn: Got<MaterialPreview>,
+    pub read: Got<ShaderRead>,
+}
+
+/// Which look: the shader, the count of the document's changes, the shape.
+pub(crate) type LookKey = (TagId, u64, Shape);
+
 /// The art screens' reads.
 #[derive(Default)]
 pub(crate) struct ArtReads {
     of: MapKey,
     images: Reads<String, Image>,
     meshes: Reads<TagId, Mesh>,
-}
-
-impl ArtReads {
-    pub(crate) fn busy(&self) -> bool {
-        self.images.busy() || self.meshes.busy()
-    }
+    looks: Reads<LookKey, DiscLook>,
+    pub(super) users: Reads<(), shader_users::Graph>,
 }
 
 impl App {
@@ -113,51 +118,99 @@ impl App {
         (self.session.world_rev(), self.browsing().map(str::to_owned))
     }
 
-    /// The reads of the map as it is now.
-    fn art(&mut self) -> &mut ArtReads {
-        let of = self.art_map();
-        if self.art_reads.of != of {
-            self.art_reads.images.clear();
-            self.art_reads.meshes.clear();
-            self.art_reads.of = of;
+    /// The read of `key` once it is in, of the kind `of` names. `job` makes
+    /// the read, which runs on a worker.
+    pub(super) fn art_read<K, V, J>(
+        &mut self,
+        key: &K,
+        of: fn(&mut ArtReads) -> &mut Reads<K, V>,
+        job: impl FnOnce(&Self) -> Result<J, String>,
+    ) -> Option<Got<V>>
+    where
+        K: Clone + PartialEq,
+        V: Send + 'static,
+        J: FnOnce() -> Got<V> + Send + 'static,
+    {
+        let map = self.art_map();
+        if self.art_reads.of != map {
+            self.art_reads = ArtReads {
+                of: map,
+                ..ArtReads::default()
+            };
         }
-        &mut self.art_reads
+        let aside = self.aside();
+        let mut reads = std::mem::take(of(&mut self.art_reads));
+        let got = reads.get(key, aside, || job(self));
+        *of(&mut self.art_reads) = reads;
+        got
     }
 
     /// The bitmap at `path`, its first image, once it is read.
     pub(crate) fn art_image(&mut self, path: &str) -> Option<Got<Image>> {
-        let aside = self.aside();
-        let mut images = std::mem::take(&mut self.art().images);
-        let got = images.get(&path.to_owned(), aside, || {
-            let id = tag_api::find_tag(self.shown_tags(), &format!("bitm:{path}"))
-                .ok_or_else(|| format!("this map has no picture {path}"))?;
-            let map = self
-                .shown_map()
-                .map_err(|e| format!("{e}: a picture is a bitmap of the open map"))?;
-            let path = path.to_owned();
-            Ok(move || {
-                let (mut map, mut files) = map.open()?;
-                graph_picture::read_image(&mut map, &mut files, id)
-                    .ok_or_else(|| format!("{path} did not decode"))
-            })
-        });
-        self.art_reads.images = images;
-        got
+        self.art_read(
+            &path.to_owned(),
+            |art| &mut art.images,
+            |app| {
+                let id = tag_api::find_tag(app.shown_tags(), &format!("bitm:{path}"))
+                    .ok_or_else(|| format!("this map has no picture {path}"))?;
+                let map = app
+                    .shown_map()
+                    .map_err(|e| format!("{e}: a picture is a bitmap of the open map"))?;
+                let path = path.to_owned();
+                Ok(move || {
+                    let (mut map, mut files) = map.open()?;
+                    graph_picture::read_image(&mut map, &mut files, id)
+                        .ok_or_else(|| format!("{path} did not decode"))
+                })
+            },
+        )
     }
 
     /// The model of `object` once it is read.
     pub(crate) fn art_mesh(&mut self, object: TagId) -> Option<Got<Mesh>> {
-        let aside = self.aside();
-        let mut meshes = std::mem::take(&mut self.art().meshes);
-        let got = meshes.get(&object, aside, || {
-            let map = self.shown_map()?;
-            Ok(move || {
-                let (mut map, mut files) = map.open()?;
-                graph_picture::read_mesh(&mut map, &mut files, object)
-            })
-        });
-        self.art_reads.meshes = meshes;
-        got
+        self.art_read(
+            &object,
+            |art| &mut art.meshes,
+            |app| {
+                let map = app.shown_map()?;
+                Ok(move || {
+                    let (mut map, mut files) = map.open()?;
+                    graph_picture::read_mesh(&mut map, &mut files, object)
+                })
+            },
+        )
+    }
+
+    /// The disc's material `shader` on `shape`, with its unsaved edits, once
+    /// it is read.
+    pub(crate) fn art_look(&mut self, key: &LookKey) -> Option<Got<DiscLook>> {
+        let (shader, _, shape) = *key;
+        self.art_read(
+            key,
+            |art| &mut art.looks,
+            |app| {
+                let map = app.shown_map()?;
+                let palette = app.session.scene_palette.clone();
+                let read_only = app.shown_tags().refusal(shader).map(str::to_owned);
+                Ok(move || {
+                    let (mut map, mut files) = map.open()?;
+                    let read = ShaderLibrary::read(&mut map)
+                        .map_err(|e| e.to_string())
+                        .and_then(|mut lib| shader::read_from(&mut lib, shader))
+                        .map(|read| ShaderRead { read_only, ..read });
+                    let drawn = preview::material_rigged_with_palette(
+                        &mut map,
+                        &mut files,
+                        shader,
+                        shape,
+                        0.0,
+                        None,
+                        palette.as_ref(),
+                    );
+                    Ok(DiscLook { drawn, read })
+                })
+            },
+        )
     }
 }
 

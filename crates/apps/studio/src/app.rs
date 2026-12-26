@@ -172,6 +172,7 @@ pub mod graph_picture;
 pub(crate) mod art_reads;
 pub mod material;
 pub mod shader_edit;
+pub(crate) mod shader_users;
 pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
