@@ -32,7 +32,7 @@ pub fn on(switches: &hooks::Switches) -> bool {
 
 /// The bone colours: the base map's brightness times these. The gold leans
 /// to yellow: less green turns it to brown metal, more to olive in shadow.
-pub const GOLD_BONE: [f32; 3] = [1.0, 0.825, 0.42];
+pub const GOLD_BONE: [f32; 3] = [1.0, 0.85, 0.42];
 pub const SILVER_BONE: [f32; 3] = [0.82, 0.86, 0.93];
 
 /// What the picture shows for a row: which skull and whether the profile
