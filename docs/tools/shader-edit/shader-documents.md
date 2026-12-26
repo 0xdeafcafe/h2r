@@ -51,6 +51,16 @@ any other slot is its kind and number, and the wire says what reads it:
 `set_template` changes the template. Each edit is one undo step, and
 `apply_run` makes one step of a drag.
 
+### A graph from one
+
+`ShaderTag::as_graph` starts a shader of our own that comes as near as the
+nodes can: the pictures the shader names (base, self-illumination, alpha test,
+specular) joined to what they are for, with the shader's own colours, and those
+whose file name says `bump`, `normal` or `detail`. It answers a line for each
+thing it leaves out: a picture nothing places, the colours and numbers a
+template reads by number, what moves, and how the template lays its passes over
+each other. `shader.graph.new {tag}` is the call.
+
 ### The same bytes
 
 - `write` answers the tag that was opened, unchanged, when no field

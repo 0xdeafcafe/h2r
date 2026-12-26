@@ -24,6 +24,8 @@ pub enum MaterialAction {
     /// A saved one, in front.
     Open(PathBuf),
     Save(u64),
+    /// A graph made from a material of the disc, in front.
+    MakeGraph(TagId),
     /// Changes to a graph, one undo step; `run` names a drag.
     Graph {
         graph: u64,
@@ -51,6 +53,7 @@ impl App {
                 .shader_graphs
                 .load(&path)
                 .map(|id| self.show_material(id)),
+            MaterialAction::MakeGraph(tag) => self.graph_of(tag).map(|id| self.show_material(id)),
             MaterialAction::Save(id) => self.save_material(id).map(|path| {
                 self.info(format!("saved {}", path.display()));
             }),

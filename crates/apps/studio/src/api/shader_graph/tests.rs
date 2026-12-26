@@ -477,3 +477,23 @@ fn a_graph_is_drawn_on_a_shape() {
     );
     assert_eq!(e.code, code::REFUSED);
 }
+
+#[test]
+fn a_graph_is_made_from_a_shader_of_the_map() {
+    let t = Temp::new("made");
+    let (mut app, mut api) = open_floor(&t);
+    let new = |p: Value| (m::SHADER_GRAPH_NEW, p);
+    let (method, params) = new(json!({"tag": FLOOR}));
+    let r = call(&mut api, &mut app, method, params);
+    assert_eq!((&r["name"], &r["problem"]), (&json!("floor"), &Value::Null));
+    let left = r["left"].to_string();
+    assert!(
+        left.contains("One colour") && left.contains("layered"),
+        "{left}"
+    );
+    let (method, params) = new(json!({"tag": FLOOR, "template": "metal"}));
+    assert_eq!(
+        refusal(&mut api, &mut app, method, params).code,
+        code::INVALID_PARAMS
+    );
+}

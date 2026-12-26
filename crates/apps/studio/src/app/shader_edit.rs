@@ -29,6 +29,8 @@ pub(crate) struct OpenGraph {
     pub doc: Document,
     /// As it was started, opened or last saved: what Discard goes back to.
     kept: Graph,
+    /// What of the disc shader it was made from has no node, a line each.
+    pub left: Vec<String>,
 }
 
 impl OpenGraph {
@@ -99,6 +101,7 @@ impl ShaderGraphs {
             path,
             doc,
             kept,
+            left: Vec::new(),
         });
         self.next
     }
@@ -115,6 +118,14 @@ impl ShaderGraphs {
         }
         let doc = Document::open(graph).map_err(|e| e.to_string())?;
         Ok(self.take(doc, None))
+    }
+
+    /// One made from a shader of the disc, with what it leaves out.
+    fn made(&mut self, graph: Graph, left: Vec<String>) -> Result<u64, String> {
+        let doc = Document::open(graph).map_err(|e| e.to_string())?;
+        let id = self.take(doc, None);
+        self.get_mut(id)?.left = left;
+        Ok(id)
     }
 
     /// Opens a saved graph; one that is open already is the same number.
@@ -248,6 +259,17 @@ impl App {
                 no_template: Some(why),
             },
         })
+    }
+
+    /// Starts a graph as near to the shader `tag` as its nodes can come
+    /// ([`ShaderTag::as_graph`]).
+    pub(crate) fn graph_of(&mut self, tag: TagId) -> Result<u64, String> {
+        let (graph, left) = self
+            .shader_doc(tag)?
+            .shader
+            .as_graph()
+            .map_err(|e| e.to_string())?;
+        self.shader_graphs.made(graph, left)
     }
 
     /// Runs `edits` on the shader `tag` as one undo step, all or none.

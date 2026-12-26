@@ -48,8 +48,8 @@ const STATE: &str = r#"{"graph":"integer","name":"string","path":"string|null","
 
 const NEW: MethodDef = def(
     m::SHADER_GRAPH_NEW,
-    "Start a shader of our own, from a template or as a surface alone. It is open until it is closed, and has no file until it is saved. Answers it as shader.graph.read does",
-    r#"{"template?":"glow_strip|metal|glass|energy_shield|hologram|water|skin","name?":"string"}"#,
+    "Start a shader of our own, from a template, from a shader tag of the open map (with left, what of it no node stands for) or as a surface alone. It is open until it is closed, and has no file until it is saved. Answers it as shader.graph.read does",
+    r#"{"template?":"glow_strip|metal|glass|energy_shield|hologram|water|skin","tag?":"shad tag","name?":"string"}"#,
     STATE,
     r#"{"template":"hologram"}"#,
 );
@@ -296,11 +296,21 @@ fn new(app: &mut App, p: &P) -> Reply {
     } else {
         None
     };
-    let id = app
-        .shader_graphs
-        .start(template, p.opt_str("name")?)
-        .map_err(refused)?;
-    read(app, id)
+    if !p.has("tag") {
+        let made = app.shader_graphs.start(template, p.opt_str("name")?);
+        return read(app, made.map_err(refused)?);
+    }
+    if template.is_some() || p.has("name") {
+        return Err(err(
+            code::INVALID_PARAMS,
+            "tag: a graph made from a shader has its name and its nodes",
+        ));
+    }
+    let tag = tag_fields::resolve(app, p)?;
+    let id = app.graph_of(tag).map_err(refused)?;
+    let mut answer = read(app, id)?;
+    answer["left"] = json!(app.shader_graphs.get(id).map_err(refused)?.left);
+    Ok(answer)
 }
 
 fn open(app: &mut App, p: &P) -> Reply {
