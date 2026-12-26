@@ -137,27 +137,23 @@ v parts  · Reload  [2]
 
 ### The tag sheet
 
-The tag page is the whole tab: six docked bands, the head, the tabs, the
-toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
+The tag page is the whole tab: five docked bands, the head, the tabs, the
+path bar, the body and the status bar (`ui/tags.rs` `fields`,
 `ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`, `ui/tags/status.rs`;
 [design-standards.md](design-standards.md#the-tag-document-grid)). Back,
 Forward, the history menu and the tag library (Cmd+L) find the next tag.
 
-With no notice above the toolbar, the first section starts 170 pt down
-the page. Add 34 pt when the head commands wrap below 560 pt of page
-width and 34 pt when Compare takes a second toolbar line.
-The title and top inset put the first field 32 pt below that
+With no notice under the tabs, the form starts 116 pt down the page. Add
+34 pt when the head commands wrap below 560 pt of page width
 (`headless.rs`, `headless/tag_page.rs`).
 
 | Zone | Height | Holds |
 |---|---|---|
 | Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
 | Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
-| Toolbar | 34 per line | The tab's tools: on Tag data the search, the **Changed** and **Unnamed** chips, **Compare**, and open and fold all ([Finding a field](tag-fields.md#finding-a-field)) |
-| Help | 20 | Description, storage, range, Disc and Saved for the cursor's row; the row keys until one is current |
-| Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
+| Path bar | 28, pinned | Where the form is, where edits apply, **Find a field** and what the form shows (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
-| Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
+| Status bar | 24 | What the cursor's row holds, its range and its Disc and Saved values, else the selection; the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
 
 The body follows the space left for the page after the library, rail,
 page insets and any World beside it (`ui/tags/layout.rs`).
@@ -175,8 +171,7 @@ titles 12 pt in on the document grid ([design-standards.md](design-standards.md#
 
 ```text
 Narrow Weapon  Tag data  Bytes  Live  Changes                 Preview  Links 67   >
-       [Search][Filter]
-       Sections v | Object > Flags                                              [copy]
+       [Jump to] blaster > Object > Flags   Edits apply to [Every level v] [Find] [v]
        +---------------------------------------------------+.........drawer......+
        | form, up to 800                                   :  Links (320)        :
 Medium +--outline--+------------------form----------------+------aside---------+
@@ -211,7 +206,7 @@ the user's for every tag, kept in the layout's file (`frame::aside_ini`).
 | Links | One section: chips (**All links**, then each kind with its count, the one place the total shows) over the kinds that have rows, each under a caption naming its kind: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **In maps**. One row per destination, its fields under it (`predicted_resources[1, 5, 9]`, `tags::by_destination`), with a count (`name ×3`); a name that repeats in a kind is shortened before its field, so the field that tells the rows apart stays. A kind shows 8 rows in the aside, 4 in the drawer, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row of a tag or another node goes through `App::go` (`Dest::Hop`), the one resolver of deep links |
 | History, Resources | Folded lists under Links. **History** lists journal changes that touched this tag across local packages, newest first. Each row opens that package and change in [the History tab](changes-page.md#the-history-tab). Empty lists are hidden |
 | Drawer | On a narrow page, **Preview** and **Links 67** open drawers on the form's right edge (`ui/tags/drawer.rs`). They use icons when the words would reach the tabs. **Preview** also holds History and Resources. The same button or Escape closes the drawer |
-| Status bar | `ui/tags/status.rs`: the selected field's place, offset and size, the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+| Status bar | `ui/tags/status.rs`: the form's help line on Tag data, cut at its end and whole on hover, else the selected field's place, offset and size; the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 
 #### Tabs
 
@@ -288,22 +283,30 @@ a time.
 
 ### The path bar
 
-Pinned under the toolbar, from the grid's edge, it names where the form
-is (`path_bar::trail`).
+One line pinned over the form, from the grid's edge (`path_bar::draw`). At
+its left the class's icon and the way down to where the form is
+(`path_bar::trail`):
 
 | State | Shows |
 |---|---|
-| A field selected | Its section, each list and element it is in, then the field: `Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`, and `⎘` (**Copy path**, the `tag.set` path) at the right |
-| Nothing selected | The tag's kind name alone in faint text (`Weapon`): no crumbs and no Copy, never a place nobody picked |
+| A field selected | The tag, its section, each list and element it is in, then the field: `warthog › Vehicle › Seats 3 › 2 warthog_d › Flags` |
+| Nothing selected | The tag's name alone: no crumbs, never a place nobody picked |
 
-The last crumb is plain emphasised text, the ones above it dim; none
-carries a tab's underline. A list's crumb goes to the list; an element's
-opens that list's element picker. Too long, the middle crumbs fold to
-`…`, whose menu lists them; the first and the last two always show.
+Each level has the colour of its rail in the form. A press goes there: the
+tag's name to the top of the form, a list's to the list, an element's opens
+that list's element picker. Too long, the middle crumbs fold to `…`, whose
+menu lists them; the first and the last two always show.
 
-On a narrow page **Jump to** leads the bar when the outline has at least
-two destinations. For a single section without lists, the section title
-row starts at the path bar's edge.
+At its right:
+
+| Part | Does |
+|---|---|
+| **Edits apply to** | **Every level**, or **Only** the open one, which turns the combo and the bars of changed values gold. It is where the next Save puts the edits (`TagsUi::set_scope`); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
+| **Find a field** | [Finding a field](tag-fields.md#finding-a-field) |
+| What the form shows | Its menu: changed fields only, fields with no name, what values are set beside, open or fold every list, copy the field's path (`tag.set`'s), jump to a section or field, every key |
+
+On a narrow page **Jump to** leads the line when the outline has at least
+two destinations.
 
 ### The designed panel
 
@@ -312,35 +315,33 @@ values; the labels assume the fixture's definition has titles and a
 unit):
 
 ```text
-Weapon  blaster                          [Export...] [Import...]
-objects\test\blaster · 1 unsaved change
-Game connected. Changes are sent as you make them.
-Fields with no mark are sent at once; when the game reads them is
-not known. Reload the map to be sure.
-Weapon blaster
-[ Find a field           ] [ Filter v ]
+blaster  weap                                       [Save] [Tag actions v]
+objects > test > blaster · 1 unsaved
+blaster > Weapon      Edits apply to [Every level v] [Find a field] [v]
 ----------------------------------------------------------------
-  Kind             [ Rifle                ]
-* Flags            2 of 2 on: Loud, Quiet  [v]      Sent · Next use
-  Range            [   0.4500 ] wu
-  Model            [ blaster · Model ] [Open] [Clear] […]
-v Parts            2 items   [0  kit] [1]   After reload   [+][⧉][🗑][↑][↓][…]
-    Parts 1  ·  edits need Export map
-        Shape      [ Box                  ]
-        Owner      [ None ] [Open] [Clear]
-      > Unnamed fields (2)    2 values
-> Unnamed fields (3)    3 values
+v Weapon
+  Kind             [ Rifle                                  v ]
+| Flags            [x] Loud                [x] Quiet              was Loud
+                   > 14 unnamed
+  Range            [ 0.45                         world units ]
+  Model            [ objects\test\blaster             > ... x ]
+v Parts  2         [+] [insert] [duplicate] [delete] [copy] [paste]
+    0  kit         Box
+    1  1           Box
+    v 1
+      Shape        [ Box                                    v ]
+      Owner        [ None                             > ... x ]
+      > 2 unnamed
+> 3 unnamed
 ```
 
-With no game the two `Game` lines are one, `Changes are saved with the
-map.`, and no row has a chip.
+With a game connected a changed row also says how the game has it (`Sent`).
 
 ## Keys
 
-Tag data opens with no cursor row, and the help line under the toolbar
-holds the row keys. The first row key puts a 1 pt accent outline on the
+Tag data opens with no cursor row, and the status bar holds the row keys. The first row key puts a 1 pt accent outline on the
 cursor's row and its description, storage, range, Disc and Saved in the
-help line. The outline follows the cursor through the rows the form
+status bar. The outline follows the cursor through the rows the form
 draws, including folded heads.
 
 A click moves the cursor to the row clicked and takes the outline off:

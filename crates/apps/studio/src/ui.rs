@@ -76,6 +76,7 @@ mod modeling;
 mod uv;
 pub(crate) mod outliner;
 mod sidebar_tags;
+mod tag_explorer;
 mod palette;
 mod palette_pane;
 mod menu_commands;

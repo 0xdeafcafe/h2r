@@ -172,10 +172,12 @@ group trak 0x38
 use crate::app::{Action, Doc, frame::{Link, Scope}};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
+use dear_imgui_rs::Key;
 
 fn open(h: &mut Headless, app: &mut App) {
     let tag = tag_tests::weap_id();
     app.frame.world_beside = Some(false);
+    h.studio.tags.panel.summary.open = true;
     h.step(app, &Step::Wait(4)).unwrap();
     let address = app.tag_address(tag).unwrap();
     app.frame.chain.restore(None);
@@ -216,16 +218,19 @@ fn tag_data_summary_jump_opens_the_magazine_and_scrolls_to_rounds() {
     assert!(app.tag_fields.form.is_open(tag_tests::weap_id(), "magazines"));
 }
 
+/// The facts are the cursor's as the rows are: Down reaches one, and
+/// Return goes to its field.
 #[test]
 fn tag_data_summary_enter_reveals_an_inherited_field() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut h) = Headless::new([1100.0, 800.0], 1.0) else { return };
     let (_dir, mut app) = fixture(*b"bipd", "summary-enter", Registry::builtin(), |_, _| {});
     open(&mut h, &mut app);
-    let form = app.tag_views.live.drawn.form.unwrap();
-    // Give the form window focus in the Summary title row.
-    click(&mut h, &mut app, &format!("{},{}", form[0] + 30.0, form[1] + 10.0));
-    h.step(&mut app, &Step::Key(Key::Tab, 2)).unwrap();
+    let tag = tag_tests::weap_id();
+    let at = app.tags.resolve(tag, &[]).unwrap().0;
+    h.studio.tags.panel.cursor.choose(Place::Section(at, format!("{SECTION}.model")));
+    h.studio.tags.panel.cursor_from_keys();
+    h.step(&mut app, &Step::Key(Key::DownArrow, 1)).unwrap();
     h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
     h.step(&mut app, &Step::Wait(3)).unwrap();
     landed(&h, &app, "default_team");
@@ -272,6 +277,6 @@ group weap 0x8
     let drawn = |h: &Headless, path: &str| h.studio.tags.panel.drawn.iter().any(|d| d.path == path);
     assert!(drawn(&h, "magnification_levels"));
     assert!(!drawn(&h, "speed"));
-    click(&mut h, &mut app, "Item section###card-fold");
+    click(&mut h, &mut app, "Item###section-");
     assert!(drawn(&h, "speed"));
 }
