@@ -560,7 +560,7 @@ fn draw_framed(
     // view's overlays over it; a map with no native world draws no level.
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
-        let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
+        let inputs = crate::app::environment::level_inputs(app, std::time::Instant::now());
         // The sky and the objects load off the UI thread and their
         // pipelines are visible a frame after they compile: a fresh view
         // draws again (a bounded number of times) until they have.

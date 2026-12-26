@@ -1,6 +1,6 @@
 # The viewport without the native `App`
 
-Status: Design. Nothing here is built; the viewport's modules take `&App` or `&mut App`.
+Status: Partly built. The steps marked built under "Order" are; the rest of the viewport's modules take `&App` or `&mut App`.
 Code: `crates/apps/studio/src/viewport.rs` (`ViewportView::draw`), `crates/apps/studio/src/viewport/`, `crates/apps/studio/src/app.rs` (`App`, `Action`).
 Switch: none.
 
@@ -198,7 +198,7 @@ pub(crate) trait MapFiles {
 | `hover_source`, `select_world_pick`, `world_picked`, `drop_world_pick` | `world_pick` | the same four, given the `Desk` | nothing picked |
 | `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk`; what `apply` dispatches comes back as `StageAction`s | the level's own picks only |
 | `shown`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene(&self) -> Option<LiveScene<'_>>` | an empty `Scene` |
-| `engine.lighting_shown()`, `engine.sun` | `level` (`Inputs::of`) | `lighting(&self) -> (Lighting, LiveSun)` | Dynamic, untouched |
+| `engine.lighting_shown()`, `engine.sun` | `app::environment::level_inputs` (the level's `Inputs`) | `lighting(&self) -> (Lighting, LiveSun)` | Dynamic, untouched |
 
 Plain data the viewport takes from `play` moves out with no trait: `presence::CameraMode`, `presence::gizmo::{Frame, GizmoMark, build}`, `presence::placements::Placed`, `display::same_records`, `sun::time_to_hours`. `crate::camera` names only `CameraMode`, so it follows.
 
@@ -216,7 +216,7 @@ The browser has no running game, so its picture comes from the snapshot's path, 
 | the first frames | up to `WARM_FRAMES` draws with a 20 ms sleep between | one draw a frame; what is not loaded yet is missing from it |
 | `World` | the game's camera | `camera: *session.camera()`, `steer: true`, as `ui/level_editors.rs` does for `Stage::Studio` |
 | the marks | the game's, or `picture_marks` over its frame | `picture_marks` alone, which holds the tools' marks too. `Placements::sync` still uploads the collision and navigation layers, and takes an argument that leaves out its own glyphs, so no placement is drawn twice. `set_overlays(false)` is no use here: it drops the layers with the glyphs |
-| `Inputs` | `Inputs::of(app, now)` | `Inputs::default()` until there is a `Sky` |
+| `Inputs` | `app::environment::level_inputs(app, now)` | `Inputs::default()` until there is a `Sky` |
 
 `draw_framed`'s part that makes and fills the three moves out of `api/` as a function over `&Desk`, and both builds call it.
 
@@ -249,7 +249,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 
 | Step | What | Shown by |
 |---|---|---|
-| 1 | `level.rs`: `api/view.rs` makes `Inputs` (`Inputs::of` moves beside the environment); the host clock | `api/tests/env_tests.rs` |
+| 1 (built) | `viewport/level.rs` takes its `Inputs` and names no `App`; `app::environment::level_inputs` makes them; the host clock | `api/tests/env_tests.rs` |
 | 2 | the outside callers above; `Log` as a struct | the host build |
 | 3 | `StageAction` with `From`, and the viewport's action lists on it | the viewport's pick tests unchanged |
 | 4 | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`) | their tests, with `app.desk()` |

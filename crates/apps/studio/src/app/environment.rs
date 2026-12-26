@@ -23,6 +23,7 @@ pub mod night;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use level_frame::Sun;
 use native_render::day_cycle::{self, Night, World};
 use native_render::sun_cycle::{self, Pose};
 use serde_json::{Value, json};
@@ -31,6 +32,7 @@ pub use sky_light::environment::{CycleKind, EnvDoc, PERIOD_MAX, speed_of};
 use crate::app::App;
 use crate::app::light_sets;
 use crate::play::engine::Lighting;
+use crate::viewport::level::Inputs;
 
 /// The renderer's cycle params (`native_render::hot_params`), written in
 /// this process (`play::local`).
@@ -505,6 +507,43 @@ pub fn tag_sun(app: &mut App) -> Option<([f32; 3], [f32; 3])> {
     sun
 }
 
+/// The time of day (the Environment's draft, which the bar drives), the
+/// sky tag's sun, the map's cloud layer and the Lighting the game would
+/// start under.
+pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
+    let sun = match app.pairing.environment.sun_at(now) {
+        SunAt::Own => Sun::Own,
+        SunAt::Hour(h) => Sun::Hour(h),
+        SunAt::Angles(a) => Sun::Angles(a),
+    };
+    let tag_sun = tag_sun(app).map(|(dir, _)| dir);
+    // The layer in force: `clouds::sync` makes it the panels' layer.
+    // The loaded layer, not `sky_clouds::get` (which has the render
+    // overrides over it): the frame puts the look's layer back in the
+    // global state (`Look::put_in_force`), and the overrides, which the
+    // renderer applies itself, must not be written into it.
+    let clouds = sky_clouds::loaded();
+    let lighting = match app.pairing.engine.lighting_shown() {
+        Lighting::Retail => native_render::Lighting::Retail,
+        Lighting::Dynamic => native_render::Lighting::Dynamic,
+    };
+    // The Sun strip (`world.sun`) is the game's `render.sun` under
+    // Dynamic: once set, the Draft takes the same sun, so both pictures
+    // stand under one clock (docs/apps/studio/game-view.md, "Sun").
+    let live = &app.pairing.engine.sun;
+    let (sun, sun_scale) = if lighting == native_render::Lighting::Dynamic && live.touched {
+        let at = if live.by_time {
+            Sun::Hour(crate::play::sun::time_to_hours(live.time))
+        } else {
+            Sun::Angles([live.yaw, live.pitch])
+        };
+        (at, live.scale)
+    } else {
+        (sun, 1.0)
+    };
+    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting }
+}
+
 /// The sun's direction for `at` on `world` with the tag's sun `tag`.
 pub fn sun_dir(world: &World, tag: [f32; 3], at: SunAt) -> [f32; 3] {
     match at {
@@ -893,7 +932,7 @@ pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
 
 /// A static hour takes over a sun the Sun strip holds (a custom sun's
 /// angles, or its own time): the strip's sun is what the Draft draws once
-/// touched (`viewport::level::Inputs::of`), so it follows the bar.
+/// touched ([`level_inputs`]), so it follows the bar.
 fn follow_hour(e: &mut crate::play::engine::Engine, hour: f32) {
     if e.sun.touched {
         e.sun.set_time(hour / 24.0);
