@@ -258,7 +258,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
     let hovered = ui.is_item_hovered();
     let active = ui.is_item_active();
     let dl = ui.get_window_draw_list();
-    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
+    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::WELL).rounding(theme::CONTAINER_R).filled(true).build();
     let Some((_, drawn)) = &st.shown else { return };
     let drawn = match drawn {
         Ok(d) => d,
@@ -588,7 +588,7 @@ fn scrub(ui: &Ui, at: f32, last: f32, width: f32) -> Option<f32> {
     let cy = y + h * 0.5;
     let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(theme::pill_r(4.0)).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::WELL).rounding(theme::pill_r(4.0)).filled(true).build();
     dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(theme::pill_r(4.0)).filled(true).build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
     (ui.is_item_active() && last > 0.0).then(|| {

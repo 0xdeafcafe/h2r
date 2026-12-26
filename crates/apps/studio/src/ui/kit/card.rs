@@ -1,0 +1,87 @@
+//! Things shown by their picture: a card of a picker's grid, and a wide
+//! row with a picture at its left, as the Start Page lists levels.
+
+use dear_imgui_rs::{TextureId, Ui};
+
+use super::icon::{self, Icon};
+use super::tips::{Bound, Tip};
+use super::tokens::{self as t, size, space};
+use super::touch::{Touch, fill, label, line, text, touch};
+use crate::theme;
+
+/// A card, or a row with a picture.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Card<'a> {
+    pub id: &'a str,
+    /// Its name, what it is, and its keys.
+    pub tip: Tip<'a>,
+    /// Under the name: where it is, what game it is from.
+    pub note: &'a str,
+    /// Its picture, or while it has none the icon of its kind.
+    pub picture: Option<TextureId>,
+    pub icon: Icon,
+    pub selected: bool,
+    pub off: Option<&'a str>,
+}
+
+/// A card's picture and the words under it.
+pub(crate) const CARD: [f32; 2] = [132.0, 118.0];
+const CARD_PICTURE_H: f32 = 78.0;
+/// A picture row, and the picture in it.
+pub(crate) const PICTURE_ROW: f32 = 60.0;
+const ROW_PICTURE: [f32; 2] = [92.0, 52.0];
+
+impl Card<'_> {
+    fn picture(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
+        let dl = theme::paint();
+        fill(&dl, a, b, t::WELL);
+        match self.picture {
+            Some(picture) => {
+                ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
+            }
+            None => {
+                let mid = [(a[0] + b[0] - 24.0) * 0.5, (a[1] + b[1] - 24.0) * 0.5];
+                icon::draw_at(ui, self.icon, mid, 24.0, 0.6);
+            }
+        }
+    }
+
+    /// A card of a grid.
+    pub(crate) fn show(&self, ui: &Ui) -> Touch {
+        let off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), CARD, &self.tip.key(Bound::Own("Return")));
+        let dl = theme::paint();
+        let face = if self.selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) };
+        fill(&dl, on.min, on.max, face);
+        self.picture(ui, on.min, [on.max[0], on.min[1] + CARD_PICTURE_H]);
+        line(&dl, on.min, on.max, if self.selected { t::SELECTED } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
+        let x = on.min[0] + space::EDGE;
+        let y = on.min[1] + CARD_PICTURE_H + 2.0;
+        let room = CARD[0] - 2.0 * space::EDGE;
+        text(ui, &dl, x, y, size::ROW, room, t::TEXT, self.tip.name);
+        text(ui, &dl, x, y + size::ROW - 1.0, size::ROW, room, t::DIM, self.note);
+        on.ring(ui, &dl, false);
+        drop(off);
+        on
+    }
+
+    /// A row across `width`, its words beside the picture.
+    pub(crate) fn row(&self, ui: &Ui, width: f32) -> Touch {
+        let off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, PICTURE_ROW], &self.tip.key(Bound::Own("Return")));
+        let dl = theme::paint();
+        fill(&dl, on.min, on.max, if self.selected { t::SELECTED_IDLE } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::LINE) });
+        let a = [on.min[0] + space::ICON, on.min[1] + space::ICON];
+        let b = [a[0] + ROW_PICTURE[0], a[1] + ROW_PICTURE[1]];
+        self.picture(ui, a, b);
+        line(&dl, a, b, t::LINE);
+        let x = b[0] + 12.0;
+        let room = on.max[0] - x - space::WORD;
+        let ink = on.ease(t::TEXT, t::ACCENT_HOVER, t::LINK);
+        text(ui, &dl, x, on.min[1] + 11.0, size::ROW, room, ink, self.tip.name);
+        text(ui, &dl, x, on.min[1] + 11.0 + size::ROW, size::ROW, room, t::DIM, self.note);
+        on.ring(ui, &dl, false);
+        drop(off);
+        on
+    }
+}

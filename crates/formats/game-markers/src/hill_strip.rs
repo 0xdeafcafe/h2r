@@ -316,6 +316,14 @@ pub fn triangles(strip: &[StripVertex]) -> Vec<StripVertex> {
         .collect()
 }
 
+/// The colour of strip vertex `v` in a drawer that was sent the strip and
+/// has no hill look for it: the upright glow of `Boundary::wall`, brightest
+/// at the floor and gone at the top.
+pub fn glow_colour(v: &StripVertex) -> [f32; 4] {
+    let [r, g, b, alpha] = v.colour;
+    [r, g, b, alpha * v.uv[1].clamp(0.0, 1.0) * crate::look::BOUNDARY_WALL_OF_STRIP]
+}
+
 #[cfg(test)]
 #[path = "hill_strip_tests.rs"]
 mod tests;

@@ -165,7 +165,7 @@ fn scrub_bar(ui: &Ui, pitch: f32) -> Option<f32> {
     let cy = y + h * 0.5;
     let frac = ((pitch + 90.0) / 180.0).clamp(0.0, 1.0);
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(theme::pill_r(4.0)).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::WELL).rounding(theme::pill_r(4.0)).filled(true).build();
     dl.add_line([x + w * 0.5, cy - 5.0], [x + w * 0.5, cy + 5.0], theme::DIM).build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::OK).filled(true).build();
     let mut out = None;
@@ -205,7 +205,7 @@ fn side_view(ui: &Ui, app: &mut App, points: &[Point], selected: Option<usize>, 
     let view = held.map_or_else(|| SideView::fit(points, [x0, y0], width), |d| d.view);
     let to = |f: f32, u: f32| view.to(f, u);
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x0, y0], [x0 + width, y0 + SIDE_H], theme::INPUT).filled(true).build();
+    dl.add_rect([x0, y0], [x0 + width, y0 + SIDE_H], theme::WELL).filled(true).build();
     let origin = to(0.0, 0.0);
     dl.add_line([origin[0] - 6.0, origin[1]], [origin[0] + 6.0, origin[1]], theme::WARN).thickness(2.0).build();
     dl.add_line([origin[0], origin[1] - 6.0], [origin[0], origin[1] + 6.0], theme::WARN).thickness(2.0).build();

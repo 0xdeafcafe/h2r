@@ -504,7 +504,7 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     dl.add_rect(
         well_origin,
         [well_origin[0] + well[0], well_origin[1] + well[1]],
-        theme::INPUT,
+        theme::WELL,
     )
     .rounding(theme::CONTROL_R)
     .filled(true)
@@ -735,7 +735,7 @@ fn in_use(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     let drawn = app.bitmap_preview(size);
     let dl = ui.get_window_draw_list();
     let end = [origin[0] + view[0], origin[1] + view[1]];
-    dl.add_rect(origin, end, theme::INPUT)
+    dl.add_rect(origin, end, theme::WELL)
         .rounding(theme::CONTAINER_R)
         .filled(true)
         .build();

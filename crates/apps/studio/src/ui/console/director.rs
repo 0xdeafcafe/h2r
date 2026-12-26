@@ -879,7 +879,7 @@ fn pace_line(ui: &Ui, points: &[[f32; 3]]) {
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([width, height]);
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, y], [x + width, y + height], theme::INPUT)
+    dl.add_rect([x, y], [x + width, y + height], theme::WELL)
         .filled(true)
         .build();
     let (Some(first), Some(last)) = (points.first(), points.last()) else {

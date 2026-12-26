@@ -978,14 +978,17 @@ hill), item spawners and trigger volumes, all from the shared
   "default"` marks a flag with no shaped area; `flags` is a goal sized by
   its identifier-1 flags, `rules` a race checkpoint and `scenario` a spawn
   zone, whose `id` is `respawn_zones[n]` or `initial_spawn_zones[n]`.
-  `material` is `{shader, source, height, note}` for an area: the open
+  `material` is `{shader, source, height, colour, note}` for an area: the open
   map's hill shader (`null` when it holds none), `game` where Halo 2 draws
-  that boundary itself and `nearest` where it stands in, and both in words. `kind` is a name of
+  that boundary itself, in the game's own `colour`, and `nearest` where it
+  stands in, and both in words, with what else an author should know: a goal
+  flag no flag or bomb rule uses, a spawn zone whose height is the
+  multiplayer globals'. `kind` is a name of
   `markers.render`'s `kinds`; `layer` one of `spawn_points`, `flags`,
   `netgame_items`, `trigger_volumes`, `kill_volumes`, `bsp_switches`. A
   name that is neither is `INVALID_PARAMS`. A flag of a type the game
   does not read has no row. `NO_DOCUMENT` with no map open.
-- `markers.render {kind?, team?, teams?, form?, use?, area?, view?, background?, size?, out?}`:
+- `markers.render {kind?, team?, teams?, form?, areas?, state?, use?, area?, view?, background?, size?, out?}`:
   the shapes drawn offscreen through the viewport's renderer on a floor
   grid, to a PNG under the cache directory's `studio/markers/`, never into
   a Git checkout (`REFUSED`). It needs no map and no disc. With no `kind`
@@ -1008,11 +1011,20 @@ hill), item spawners and trigger volumes, all from the shared
   no `below` or `above`) replaces the area of a flag return, bomb goal,
   hill, territory, siege site or siege goal, and a refused area gives
   `Area::validate`'s sentence. A spawn is on the sheet twice, a respawn
-  point and a starting location (`SpawnUse`). `view` is `angled`
+  point and a starting location (`SpawnUse`). `areas` (`in_game` or
+  `simple`) draws the kinds that cover ground as the level view draws them
+  in that style (`gameplay_view::pack_dressed`), in place of the forms:
+  `in_game` with the hill shader of the open map, and `material` is then
+  `{shader, why}`, the shader's name or why the map lends none and an upright
+  glow stands in. `state` is `rest`, `hover`, `selected`, `filtered` or
+  `active`; with none, the sheet has a block of rows for each of the first
+  three. `areas` with `form`, with a `kind` that covers no ground, or
+  `state` without `areas` is `INVALID_PARAMS`. `view` is `angled`
   (default), `top` or `front`, +x to the right; `size` defaults to
   `[1280, 720]`. The answer is `{path, width, height, view, background,
-  forms, covered, kinds}`: `covered` counts the pixels that are not the corner's
-  background, and each of `kinds` has its `form`, `icon`, `cell`, its
+  forms, areas, states, material, covered, kinds}`: `covered` counts the
+  pixels that are not the corner's background, and each of `kinds` has its
+  `form` or `state`, `icon`, `cell`, its
   `center` in pixels and its mesh's `lines`, `triangles` and `bounds`
   (`null` for an empty cell), and `pixels`, the pixels inside its
   projected box that differ from the same view drawn with no markers, so

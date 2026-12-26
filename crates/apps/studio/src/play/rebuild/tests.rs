@@ -24,19 +24,21 @@ use crate::play::{Play, launch, local};
 
 const FLAG_AT: [f32; 3] = [5.0, 6.0, 7.0];
 /// Starts one invented game asks for at most: their sockets' links go.
-const STARTS: u32 = 8;
+pub(super) const STARTS: u32 = 8;
 
 /// An invented game with a picture of one shade, and what it was sent.
-struct Shown {
-    game: Game,
+pub(in crate::play) struct Shown {
+    pub game: Game,
     _ring: Ring,
     ring: PathBuf,
-    params: Arc<Mutex<Vec<Value>>>,
+    pub params: Arc<Mutex<Vec<Value>>>,
+    /// Gone with it: what runs beside this game ends then.
+    pub alive: Arc<()>,
 }
 
 impl Shown {
-    fn start(t: &Temp, tag: &str, shade: u8) -> Shown {
-        let game = Game::start(tag, "example", SessionKind::Local);
+    pub fn start(t: &Temp, tag: &str, map: &str, shade: u8) -> Shown {
+        let game = Game::start(tag, map, SessionKind::Local);
         game.agent.add_method("render.view", Access::Act, |_| Ok(json!({})));
         let params: Arc<Mutex<Vec<Value>>> = Arc::default();
         let sent = Arc::clone(&params);
@@ -51,12 +53,12 @@ impl Shown {
             camera: None, frame: 1, tick: Some(100), present: 1 << 40, time_us: 16_000, width: 4, height: 2,
         };
         ring.publish(meta, &[shade; 32]);
-        Shown { game, _ring: ring, ring: path, params }
+        Shown { game, _ring: ring, ring: path, params, alive: Arc::default() }
     }
 
     /// Studio's picture of it. The invented game answers
     /// `render.picture.open` with a refusal: it presents nothing.
-    fn picture(&self) -> Picture {
+    pub fn picture(&self) -> Picture {
         let opened = Opened {
             id: 1,
             transport: Transport::Ring,
@@ -83,7 +85,7 @@ impl Shown {
     }
 }
 
-fn script(path: &Path, body: &str) {
+pub(in crate::play) fn script(path: &Path, body: &str) {
     let _ = std::fs::remove_file(path);
     std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -91,13 +93,13 @@ fn script(path: &Path, body: &str) {
 
 /// A checkout with an `h2` built in it, its game at rest on an edited
 /// level, and the game a rebuild gives.
-struct Rig {
-    play: Play,
-    app: App,
-    old: Shown,
-    new: Shown,
-    first: u32,
-    t: Temp,
+pub(super) struct Rig {
+    pub play: Play,
+    pub app: App,
+    pub old: Shown,
+    pub new: Shown,
+    pub first: u32,
+    pub t: Temp,
 }
 
 impl Drop for Rig {
@@ -105,12 +107,13 @@ impl Drop for Rig {
         for n in self.first..self.first + STARTS {
             let _ = std::fs::remove_file(launch::socket_for_launch(n));
         }
+        let _ = std::fs::remove_dir_all(launch::scratch());
     }
 }
 
 impl Rig {
     /// `first` keeps this test's sockets apart from the other tests'.
-    fn new(tag: &str, first: u32) -> Rig {
+    pub fn new(tag: &str, first: u32) -> Rig {
         let t = Temp::new(tag);
         let disc = t.0.join("disc");
         std::fs::create_dir_all(disc.join("maps")).unwrap();
@@ -123,8 +126,8 @@ impl Rig {
         std::fs::write(root.join("Cargo.toml"), "").unwrap();
         std::fs::write(root.join("crates/apps/cli/Cargo.toml"), "").unwrap();
 
-        let old = Shown::start(&t, &format!("{tag}-old"), 40);
-        let new = Shown::start(&t, &format!("{tag}-new"), 80);
+        let old = Shown::start(&t, &format!("{tag}-old"), "example", 40);
+        let new = Shown::start(&t, &format!("{tag}-new"), "example", 80);
         script(&root.join("target/release/h2"), &old.h2(&t));
         script(&root.join("new-h2"), &new.h2(&t));
 
@@ -148,7 +151,7 @@ impl Rig {
         rig
     }
 
-    fn root(&self) -> PathBuf {
+    pub fn root(&self) -> PathBuf {
         self.t.0.join("checkout")
     }
 
@@ -188,7 +191,7 @@ impl Rig {
     }
 
     /// Rebuild with `builder` and give the end's status.
-    fn rebuild(&mut self, builder: &str) -> Value {
+    pub fn rebuild(&mut self, builder: &str) -> Value {
         script(&self.t.0.join("builder"), builder);
         let v = self.call(m::GAME_REBUILD, json!({})).unwrap();
         assert_eq!(v["state"], "building", "{v}");
@@ -202,7 +205,7 @@ impl Rig {
 }
 
 /// Cargo's words for two crates, then the new binary in place of the old.
-const BUILDS: &str = r#"echo "$@" > args
+pub(super) const BUILDS: &str = r#"echo "$@" > args
 echo '   Compiling clock v0.1.0 (/x)' >&2
 printf '    Building [==>       ] 1/2: clock\r' >&2
 echo '{"reason":"compiler-artifact","target":{"name":"clock"},"fresh":false}'

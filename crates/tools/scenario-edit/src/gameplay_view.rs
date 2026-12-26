@@ -328,9 +328,11 @@ impl Annotation {
         let color = self.rest_colour(palette);
         let look = self.dressed(dress);
         let rest = look.map_or(&self.rest, |g| &g.rest);
-        let tinted = |v: &Vertex| Vertex { color, alpha: v.alpha * opacity, ..*v };
-        out.fills.extend(rest.fills.iter().map(tinted));
-        out.glyphs.extend(rest.glyphs.iter().map(tinted));
+        // The strip and the light it throws keep the game's own colour.
+        let paint = look.map_or(color, |g| g.boundary.paint(color));
+        let tinted = |color| move |v: &Vertex| Vertex { color, alpha: v.alpha * opacity, ..*v };
+        out.fills.extend(rest.fills.iter().map(tinted(paint)));
+        out.glyphs.extend(rest.glyphs.iter().map(tinted(color)));
         let (firm, wide) = if look.is_some() {
             (1.0 + far * FAR_EDGE_GAIN, far * (FAR_EDGE_WIDTH - REST_WIDTH))
         } else {
@@ -348,11 +350,11 @@ impl Annotation {
         if dress.strips {
             out.hill.extend(rest.hill.iter().map(|v| {
                 let mut v = *v;
-                v.colour = [color[0], color[1], color[2], v.colour[3] * opacity];
+                v.colour = [paint[0], paint[1], paint[2], v.colour[3] * opacity];
                 v
             }));
         } else {
-            out.fills.extend(look.wall.iter().map(tinted));
+            out.fills.extend(look.wall.iter().map(tinted(paint)));
         }
     }
 

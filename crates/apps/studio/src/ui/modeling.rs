@@ -382,7 +382,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
         .collect();
     let now = Falloff::ALL.iter().position(|f| *f == b.falloff);
     let picked = controls::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
-        dl.add_rect(a, c, theme::INPUT).filled(true).build();
+        dl.add_rect(a, c, theme::WELL).filled(true).build();
         let points: Vec<[f32; 2]> = (0..=16)
             .map(|k| {
                 let x = k as f32 / 16.0;

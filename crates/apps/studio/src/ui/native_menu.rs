@@ -626,7 +626,7 @@ mod tests {
         let app = App::new();
         let menus = menus(&app);
         let titles: Vec<_> = menus.iter().map(|m| m.title).collect();
-        assert_eq!(titles, [crate::brand::PRODUCT, "File", "Edit", "View", "Go", "Game", "Window", "Help"]);
+        assert_eq!(titles, [crate::brand::PRODUCT, "File", "Edit", "View", "Go", "Game", "Tools", "Window", "Help"]);
         let all = items(&menus);
         let menu_of = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).map(|(m, _)| *m);
         assert_eq!(menu_of("quit"), Some(crate::brand::PRODUCT));

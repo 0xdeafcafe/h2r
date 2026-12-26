@@ -216,7 +216,7 @@ fn takes(ui: &Ui, app: &mut App, id: u64) {
         ui.same_line();
         match &state {
             RowState::Idle | RowState::Queued => ui.text_disabled("Waiting"),
-            RowState::Running => ui.text_colored(theme::ACCENT, "The model is saying it"),
+            RowState::Running => ui.text_colored(theme::ACCENT_BRIGHT, "The model is saying it"),
             RowState::Failed(w) => {
                 ui.text_colored(theme::WARN, format!("{} {}", icon::ALERT, voice::readable(w)))
             }
