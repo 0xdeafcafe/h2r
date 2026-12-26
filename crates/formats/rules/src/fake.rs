@@ -1167,6 +1167,14 @@ impl Game for FakeGame {
             }
             return;
         }
+        if call.entry.id == id::DAMAGE {
+            if let [Arg::Object(Some(o)), Arg::Fixed(part)] = call.args[..]
+                && let Some(health) = self.health.get_mut(&o)
+            {
+                *health = crate::caps::hurt(*health, part);
+            }
+            return;
+        }
         if matches!(call.entry.id, id::MOVE_TO | id::STOP | id::SET_OPEN) {
             // The VM keeps the mover or the open barrier; the steps arrive as
             // `step_object`.

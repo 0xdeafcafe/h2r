@@ -374,6 +374,21 @@ fn entry_note(entry: u16) -> Option<&'static str> {
         caps::id::RESET_TIME_OF_DAY => {
             "Gives the game type's own time of day back, or the map's light when it sets none."
         }
+        caps::id::TITLE => {
+            "Shows a line across the middle of every player's screen for three seconds, at most 62 characters. \
+             A later title takes its place."
+        }
+        caps::id::SET_CHECKPOINT => {
+            "From here on each player spawns at one of the starting locations nearest where they stand now. \
+             One who is down, or joins later, spawns near a team-mate's place. Everyone reads `Checkpoint`. \
+             The match is not saved and nothing is put back: scores, squads and doors stay as they are. \
+             It holds until the next one, a `spawn_areas` or `spawn_near` for the team, or the round's end."
+        }
+        caps::id::DAMAGE => {
+            "Takes a part of a full body from the object's health: 0.5 is half of it, 1.0 all of it. \
+             A shield does not stop it. At nothing left the object is killed or destroyed, with nobody to credit. \
+             An object that cannot be hurt is a refused call."
+        }
         _ => return None,
     })
 }

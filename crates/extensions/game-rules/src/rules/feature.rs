@@ -244,6 +244,7 @@ impl hooks::Feature for Rules {
         b.calls_guest_slice(crate::rules::objectives::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::guest::GUEST_CALLS);
         b.calls_guest_slice(crate::rules::world::squads::GUEST_CALLS);
+        b.calls_guest_slice(crate::rules::world::damage::GUEST_CALLS);
         use std::sync::atomic::Ordering;
         // The placement `set_loadout` builds each weapon in
         // (`super::world::loadout`).

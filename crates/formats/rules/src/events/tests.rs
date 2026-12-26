@@ -160,6 +160,9 @@ fn every_action() -> Vec<Action> {
         Action::Objective { team: None, text: "Take the base".into() },
         Action::Remove { what: "Core".into() },
         Action::Remove { what: "Wardens".into() },
+        Action::Title { text: "The Silent \"Yard\"".into() },
+        Action::Checkpoint,
+        Action::Damage { object: "Core".into(), percent: 50 },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(-1.0) },
         Action::ResetTimeOfDay,
         Action::Script { lines: "// mind the gap".into() },
@@ -238,21 +241,42 @@ fn sounds_and_a_players_message_go_to_source_and_back() {
 fn what_the_language_cannot_do_is_kept_as_a_comment_and_refused() {
     let missing = vec![
         Action::DropShip { squad: placing(4) },
-        Action::Title { text: "The Silent \"Yard\"".into() },
-        Action::Checkpoint,
-        Action::Damage { object: "Core".into(), percent: 50 },
         Action::Cinematic { name: "c01_intro".into() },
     ];
     let events = list(vec![Event::new("Later", Trigger::RoundStart, missing)]);
     let src = round_trips(&events);
-    assert!(src.contains("    // not yet: checkpoint\n"), "{src}");
+    assert!(src.contains("    // not yet: cinematic \"c01_intro\"\n"), "{src}");
     let found = errors(BASE, &events);
-    assert_eq!(found.len(), 5, "{}", shown(&found));
+    assert_eq!(found.len(), 2, "{}", shown(&found));
     for (i, f) in found.iter().enumerate() {
         assert_eq!((f.event, f.part), (Some(0), Part::Action(i)));
         assert!(matches!(f.problem, Problem::Missing(_)), "{f}");
     }
     assert!(build(BASE, &events, &level()).is_err());
+}
+
+/// Every percent is a part of its own, a part between two is the script a
+/// person wrote, and a title longer than the game's line holds is refused.
+#[test]
+fn damage_is_a_whole_percent_and_a_title_one_short_line() {
+    for percent in 1..=100 {
+        let hit = Action::Damage { object: "Core".into(), percent };
+        round_trips(&list(vec![Event::new("Hit", Trigger::RoundStart, vec![hit])]));
+    }
+    let hit = Action::Damage { object: "Core".into(), percent: 50 };
+    let src = round_trips(&list(vec![Event::new("Hit", Trigger::RoundStart, vec![hit])]));
+    assert!(src.contains(", 0.5)"), "{src}");
+    let back = read(&src.replace(", 0.5)", ", 0.505)")).unwrap().list;
+    assert!(matches!(&back.events[0].actions[..], [Action::Script { lines }] if lines.contains("0.505")), "{back:?}");
+    for (action, n) in [
+        (Action::Title { text: "x".repeat(62) }, 0),
+        (Action::Title { text: "x".repeat(63) }, 1),
+        (Action::Damage { object: "Core".into(), percent: 0 }, 1),
+        (Action::Damage { object: "Nothing".into(), percent: 10 }, 1),
+    ] {
+        let found = errors(BASE, &list(vec![Event::new("One", Trigger::RoundStart, vec![action])]));
+        assert_eq!(found.len(), n, "{}", shown(&found));
+    }
 }
 
 #[test]

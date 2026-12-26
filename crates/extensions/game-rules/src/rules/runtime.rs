@@ -207,6 +207,10 @@ pub const ACTIONS: &[u16] = &[
     id::MESSAGE,
     id::MESSAGE_TEAM,
     id::MESSAGE_ALL,
+    id::TITLE,
+    // Where the players stood is in the VM's state, which the spawn
+    // chooser's hooks read (`super::world::spawns`); its line is a cue.
+    id::SET_CHECKPOINT,
     // The multiplayer list's weapons (`super::world::loadout`).
     id::SET_LOADOUT,
     // Played at the audience's units and sent as sound cues
@@ -266,6 +270,8 @@ pub const ACTIONS: &[u16] = &[
     // and tells the game each tick's step.
     id::TELEPORT,
     id::PUSH,
+    // Taken from the object's health at the boundary (`super::world::damage`).
+    id::DAMAGE,
     id::MOVE_TO,
     id::STOP,
     // The VM keeps the open barriers and steps each to its place
@@ -420,6 +426,9 @@ pub enum Call {
     /// a show cue, made at the boundary by [`Runtime::pre_tick`]
     /// (`super::world::show`).
     Message(super::world::show::Outgoing),
+    /// `title`, or the line of a `set_checkpoint`: shown and sent at the
+    /// boundary, as a message is (`super::world::show::publish_lines`).
+    Line(super::world::show::Line),
     /// `sound_to`, `sound_to_team` or `sound_to_all`: a sound cue and a play
     /// for this machine's players, made at the boundary by
     /// [`Runtime::pre_tick`] (`super::world::audio`).
@@ -457,6 +466,9 @@ pub enum Call {
     Put(super::world::objects::Place),
     /// `push`: a velocity added to the object's (`super::world::objects`).
     Push(super::world::objects::Push),
+    /// `damage`: a part of the object's health taken
+    /// (`super::world::damage`).
+    Damage(super::world::damage::Blow),
     /// `offer_pick`: the value picker opened for one local player with the
     /// offer's rows (`super::world::pick`).
     OfferPick(super::world::pick::Ask),
@@ -499,6 +511,8 @@ impl Call {
             Call::End => "end_round",
             Call::NextRound => "next_round",
             Call::Message(_) => "message",
+            Call::Line(super::world::show::Line::Title(_)) => "title",
+            Call::Line(super::world::show::Line::Checkpoint) => "set_checkpoint",
             Call::SoundTo { .. } | Call::Play { .. } => "sound",
             Call::SoundAt { .. } | Call::PlayAt { .. } => "sound_at",
             Call::Say { .. } => "say",
@@ -507,6 +521,7 @@ impl Call {
             Call::SetLoadout { .. } => "set_loadout",
             Call::Put(_) => "put_object",
             Call::Push(_) => "push",
+            Call::Damage(_) => "damage",
             Call::OfferPick(_) => "offer_pick",
             Call::OfferChoice(_) => "offer",
             Call::PlaceSquad(_) => "place_squad",
@@ -1213,7 +1228,15 @@ impl Runtime {
         }
         let team = player.team(m).ok()? as u8;
         let starts = spawns::starts(m).ok()?;
-        if let Some(filter) = spawns::filter(r.vm.spawn_rule(team), &starts, &r.table, &r.zones) {
+        // In a free-for-all nobody is a mate, whatever colour they share.
+        let mates: Vec<u8> = if guest::variant(m, "team_play").unwrap_or(0) != 0 {
+            let players = read_players(m).unwrap_or_default();
+            players.into_iter().filter(|(p, _)| p.team == team).map(|(p, _)| p.slot).collect()
+        } else {
+            Vec::new()
+        };
+        let rule = r.vm.spawn_rule_for((handle & 0xffff) as u8, team, &mates);
+        if let Some(filter) = spawns::filter(rule, &starts, &r.table, &r.zones) {
             return Some(filter);
         }
         // The pending first spawn bit stays set until a spawn succeeds
@@ -1632,22 +1655,27 @@ impl Runtime {
         // machine that is not the authority shows none.
         let (messages, rest): (Vec<Call>, Vec<Call>) = std::mem::take(&mut r.pending)
             .into_iter()
-            .partition(|c| matches!(c, Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. }));
+            .partition(|c| {
+                matches!(c, Call::Message(_) | Call::Line(_) | Call::SoundTo { .. } | Call::SoundAt { .. })
+            });
         let mut plays = Vec::new();
         let held = match r.authority {
             Some(true) => {
                 let mut outgoing = Vec::new();
+                let mut lines = Vec::new();
                 let mut sounds = Vec::new();
                 let mut placed = Vec::new();
                 for c in messages {
                     match c {
                         Call::Message(o) => outgoing.push(o),
+                        Call::Line(line) => lines.push(line),
                         Call::SoundTo { to, path } => sounds.push((to, path)),
                         Call::SoundAt { at, path } => placed.push((at, path)),
                         _ => {}
                     }
                 }
                 super::world::show::publish(m, r.vm.ir(), tick, outgoing);
+                super::world::show::publish_lines(m, r.vm.ir(), tick, lines);
                 plays = super::world::audio::publish(m, r.vm.ir(), tick, sounds);
                 plays.extend(super::world::audio::publish_placed(r.vm.ir(), tick, placed));
                 Vec::new()

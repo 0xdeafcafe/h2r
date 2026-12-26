@@ -58,6 +58,7 @@ pub const CAPABILITIES: &[Capability] = &[
     cap("objects.create", "makes objects", false),
     cap("objects.delete", "removes objects", false),
     cap("objects.move", "moves objects", false),
+    cap("objects.damage", "hurts players, vehicles and objects", false),
     cap("ai.squads", "places and commands AI", false),
     cap("vehicles.drive", "flies and loads vehicles", false),
     cap("bots.orders", "gives bots orders", false),
@@ -386,6 +387,9 @@ pub mod id {
     pub const TIME_OF_DAY: u16 = 157;
     pub const SET_TIME_OF_DAY: u16 = 158;
     pub const RESET_TIME_OF_DAY: u16 = 159;
+    pub const TITLE: u16 = 160;
+    pub const SET_CHECKPOINT: u16 = 161;
+    pub const DAMAGE: u16 = 162;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -800,6 +804,20 @@ pub const ENTRIES: &[Entry] = &[
     vm(id::TIME_OF_DAY, "time_of_day", &[], Fixed),
     act(id::SET_TIME_OF_DAY, "set_time_of_day", &[Fixed, Fixed], Some("sky.time"), Now, Named),
     act(id::RESET_TIME_OF_DAY, "reset_time_of_day", &[], Some("sky.time"), Now, Named),
+    // `title(text)`: the game's timed centred line, for everyone, three
+    // seconds (`game_core::hud_kit::title`). A show cue, as `message` is.
+    act(id::TITLE, "title", &[Text], Some("hud.message"), Now, Named),
+    // `set_checkpoint()`: where each living player stands is kept in the
+    // VM's state (`vm::RulesExt::checkpoint`), and the spawn chooser's hooks
+    // keep their spawns to the starting locations nearest it. The match
+    // plays on: the engine's own save is of the whole world, which a
+    // networked match cannot put back.
+    act(id::SET_CHECKPOINT, "set_checkpoint", &[], Some("player.spawn"), Now, Named),
+    // `damage(o, part)`: `part` of a full body taken from the object's
+    // health, shields or not, queued to the tick boundary
+    // (`game::rules::world::damage`). At nothing left the object goes the
+    // way the engine kills one.
+    act(id::DAMAGE, "damage", &[Object, Fixed], Some("objects.damage"), Queued, Named),
 ];
 
 /// The fastest a `push` is and leaves an object, in world units a second.
@@ -822,6 +840,12 @@ pub fn pushed(now: [i32; 3], by: [i32; 3]) -> Result<[i32; 3], String> {
         return Ok(sum);
     }
     Ok(sum.map(|v| (i64::from(v) * i64::from(limit) / i64::from(speed)) as i32))
+}
+
+/// An object's health after a `damage` of `part`, both 16.16 of a full
+/// body: never above what it was, and none below zero.
+pub fn hurt(health: i32, part: i32) -> i32 {
+    health.max(0).saturating_sub(part.clamp(0, fixed::ONE)).max(0)
 }
 
 /// The word `message(to, text)` takes for everyone.
@@ -1358,6 +1382,23 @@ mod tests {
         for field in ["time_of_day", "day_night", "day_length"] {
             assert!(VARIANT_FIELDS.iter().any(|(n, _)| *n == field), "{field}");
         }
+    }
+
+    #[test]
+    fn the_title_the_checkpoint_and_the_damage_are_gated_and_named() {
+        for (name, id, args, cap, order) in [
+            ("title", id::TITLE, &[Text][..], "hud.message", Order::Now),
+            ("set_checkpoint", id::SET_CHECKPOINT, &[], "player.spawn", Order::Now),
+            ("damage", id::DAMAGE, &[Object, Fixed], "objects.damage", Order::Queued),
+        ] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.id, e.args, e.cap, e.order), (id, args, Some(cap), order), "{name}");
+            assert!(e.status.hostable() && e.hosts.is_none(), "{name}");
+            assert!(!capability(cap, API_VERSION).unwrap().grantable, "{name}");
+        }
+        const HALF: i32 = fixed::ONE / 2;
+        assert_eq!((hurt(fixed::ONE, HALF), hurt(HALF, fixed::ONE)), (HALF, 0));
+        assert_eq!((hurt(HALF, -HALF), hurt(HALF, 0), hurt(-1, HALF)), (HALF, HALF, 0), "it does not heal");
     }
 
     #[test]

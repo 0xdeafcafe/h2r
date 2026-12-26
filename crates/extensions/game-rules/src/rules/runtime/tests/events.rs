@@ -92,6 +92,9 @@ fn an_events_action_runs_here_when_the_list_says_so() {
         Action::Remove { what: "wardens".into() },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(1.0) },
         Action::ResetTimeOfDay,
+        Action::Title { text: "Onwards".into() },
+        Action::Checkpoint,
+        Action::Damage { object: gate(), percent: 50 },
     ] {
         hold(&format!("{a:?}"), a.support(), Event::new("one", Trigger::RoundStart, vec![a.clone()]));
     }

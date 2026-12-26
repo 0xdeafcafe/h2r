@@ -40,6 +40,8 @@ pub enum Write {
     /// `set_open`, when it changes the barrier.
     Gate,
     Push,
+    /// `damage` of an object.
+    Damage,
     /// `hunt`, one per squad a tick.
     Squad,
     /// `seat`, `eject`, `unload` and `place_squad_in`.
@@ -70,11 +72,12 @@ pub struct Cap {
 }
 
 impl Write {
-    pub const ALL: [Write; 11] = [
+    pub const ALL: [Write; 12] = [
         Write::Teleport,
         Write::Move,
         Write::Gate,
         Write::Push,
+        Write::Damage,
         Write::Squad,
         Write::Seat,
         Write::Cue,
@@ -90,6 +93,7 @@ impl Write {
             Write::Move => ("object moves", 8, 32, None),
             Write::Gate => ("barrier changes", 32, 64, None),
             Write::Push => ("pushes", 16, 120, None),
+            Write::Damage => ("damage calls", 32, 240, None),
             Write::Squad => ("squad orders", 16, 64, None),
             Write::Seat => ("seat changes", 8, 16, None),
             Write::Cue => ("messages and sounds", 32, 120, Some(32)),

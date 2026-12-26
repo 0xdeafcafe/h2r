@@ -67,7 +67,7 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             // Messages are made at the boundary by `Runtime::pre_tick`
             // (`crate::rules::world::show::publish`); one reaching this far makes
             // no engine call.
-            Call::Message(_) | Call::SoundTo { .. } | Call::SoundAt { .. } => Ok(()),
+            Call::Message(_) | Call::Line(_) | Call::SoundTo { .. } | Call::SoundAt { .. } => Ok(()),
             Call::PlayAt { at, ref path } => crate::rules::world::audio::play_placed(cx, at, path).await,
             Call::Say { unit, ref line } => crate::rules::world::audio::speak(cx, unit, line).await,
             Call::Music { ref from, ref to } => {
@@ -94,6 +94,7 @@ pub async fn make_calls(cx: &Cx, work: &Work) -> (Option<bool>, Vec<Refused>) {
             }
             Call::Put(place) => crate::rules::world::objects::put(cx, place).await,
             Call::Push(by) => crate::rules::world::objects::push(cx, by).await,
+            Call::Damage(blow) => crate::rules::world::damage::hurt(cx, blow).await,
             Call::OfferPick(ref ask) => crate::rules::world::pick::open(cx, ask).await,
             Call::OfferChoice(ref ask) => crate::rules::world::choice::open(cx, ask).await,
             Call::PlaceSquad(ref squad) => crate::rules::world::squads::place(cx, squad).await,

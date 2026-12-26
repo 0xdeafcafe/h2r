@@ -6,6 +6,7 @@ pub mod body;
 pub mod bots;
 pub mod choice;
 pub mod hud;
+pub mod damage;
 pub mod data;
 pub mod loadout;
 pub mod objects;

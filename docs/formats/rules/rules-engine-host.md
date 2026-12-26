@@ -57,7 +57,7 @@ kills, deaths, `alive`, `team_of`, `lives`, `round_time_left`,
 `label_of`, `zone_id`, `object_team`), `inside`, `player_of`, `object_pos`, `object_vel`, `squad_alive` and
 `time_of_day`; an action other than `place_squad`, `hunt`, `erase_squad`, `score`, `end_round`, `next_round`, `set_lives`, `respawn`,
 `role_traits`, `spawn_objective`, `reset_objective`, `delete`, the bot orders, the messages,
-`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `move_to` and `stop`; a variant field other than `team_play`, `score_limit`,
+`sound_to`, `sound_to_team`, `sound_to_all`, `sound_at`, `music`, `music_stop`, `set_time_of_day`, `reset_time_of_day`, `say`, `announce`, `set_loadout`, `spawn_areas`, `spawn_near`, `set_checkpoint`, `title`, `set_body`, `show_area`, `hide_area`, `show_marker`, `hide_marker`, `teleport`, `push`, `damage`, `move_to` and `stop`; a variant field other than `team_play`, `score_limit`,
 `time_limit`, `lives`, `time_of_day`, `day_night` and `day_length`, whose record offsets are not traced; a
 `grant`; a script that calls `set_loadout` and names a weapon off the
 multiplayer weapon list (`rules::weapons`), by the weapon's path; a script
@@ -321,6 +321,10 @@ retail map's starting locations carry no label and the start gate
 refuses a script whose `spawns` label needs members; `spawn_near`
 needs none. The evidence is in
 [notes/2026-11-24-siege-spawns-and-bodies.md](notes/2026-11-24-siege-spawns-and-bodies.md).
+
+`set_checkpoint()` gives each player a rule of their own: the four starting
+locations nearest where they stood (`rules::vm::RulesExt::checkpoint`,
+`Vm::spawn_rule_for`). A team's rule set after it stands over it.
 
 `set_body(team, tag)` (`rules/world/body.rs`) sets the body the team's
 players spawn in, the Spartan (`masterchief_mp`) or the Elite

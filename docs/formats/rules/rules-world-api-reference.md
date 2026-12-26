@@ -56,7 +56,8 @@ the compiler picks the entry form by type, as `message` does
 
 Capability `objects.move` ("moves objects"); `player.move` ("moves
 players") for a player's unit, so a hopper can deny one without the
-other.
+other. `damage` needs `objects.damage` ("hurts players, vehicles and
+objects").
 
 | Script | Entry | Engine | Status | Synced by |
 |---|---|---|---|---|
@@ -68,6 +69,7 @@ other.
 | `move_along(o, path, t)` | | | refused by name: it needs the `path` label kind, which W8 builds; `move_to` takes one point | |
 | `attach(o, to)`, `detach(o)` | `attach`, `detach` | no entry read; the object datum has a parent field, and HaloScript's `objects_attach` evaluator is not traced (R11). Needed: its address and arguments, and whether a client is told of the parent | untraced; refused by name | nothing generic: only a unit's parent vehicle replicates (**E**). Until traced, `move_to` with the parent's `at` each tick is the script's follow |
 | `set_open(o, open)` | `set_open(Object, Bool)`, now | a barrier opened or closed: the first `set_open(o, true)` notes where the object stands (`vm::Gate`, in `RulesExt::gates`, at most 16, the round's end closes them) and steps it 64 world units below, and `set_open(o, false)` steps it back and forgets it; asking for the state it is in does nothing, and a seventeenth open barrier is a script error. The steps are the host's puts (`OBJECT_SET_TRANSFORM`, as `teleport`), so the host adds no call; a put outside the world is a refused call, which the host tells the VM (`Vm::put_refused`, from `Runtime::finish`) when it was the put that opened a barrier: the VM forgets the barrier, so it stands closed in the state too and the next `set_open(o, true)` tries again | named (**Code**); whether the barrier stops blocking once put there and whether a client sees it move are R2 and R3 | position flag |
+| `damage(o, part)` | `damage(Object, Fixed)`, queued | `part` (0 to 1) of a full body off the object's health, the shield left alone (`rules/world/damage.rs`). The body's health (`+0xec`) is written and its entity marked, as the engine's damage step does. At nothing left the engine ends it: `unit_kill`'s bit for a unit or a vehicle, the pending kill for the rest. Nobody is credited. Refused: an object with no health, one that cannot take damage, one that is gone | named; at most 32 a tick | the health field of the object's entity, and its death as any other |
 | `set_power(o, f)`, `set_position(o, f)` on a device | `device_power`, `device_position` | Forge's device sinks ([forge-features.md](../../extensions/forge/forge-features.md#teleporters-buttons-and-triggers)); the engine setters are not traced | untraced | the device entity (type 16, **E**) |
 
 `create` and `delete` are the existing entries. A created object has no
@@ -357,6 +359,20 @@ waits for a tick boundary.
 |---|---|---|---|---|
 | `spawn_areas(team, label, n)` | `spawn_areas` | `SPAWN_LOCATION_FREE` (`0x23bb70`), the free-spot test of `PLAYER_SPAWN_LOCATION` (`0x14ef00`), answers "taken" for each starting location not labelled `label` and numbered `n`; the chooser's own weights pick among the rest | named | the spawned unit |
 | `spawn_near(team, zone, n)` | `spawn_near` | as above, keeping the `n` starting locations nearest the zone's middle; `none` or 0 lifts the rule | named | the spawned unit |
+| `set_checkpoint()` | `set_checkpoint` | as above, for each player their own: the four starting locations nearest where they stood when it was called | named | the spawned unit, and a `Checkpoint` cue for the line in the feed |
+
+A checkpoint is `RulesExt::checkpoint`, a place for each living player.
+
+| Who | Spawns near |
+|---|---|
+| a player who was alive | where they stood |
+| one who was down, or joined since | where the first living team-mate stood; in a free-for-all, the engine's pick |
+| a team given `spawn_areas` or `spawn_near` after it | that rule's locations |
+
+It lifts the teams' rules that stand when it is made. The round's end forgets
+it, and a player who leaves takes their own place with them. Nothing else is
+saved: a networked match cannot go back in time, so doors, squads and scores
+stay as they are.
 
 ### Bodies
 
@@ -525,6 +541,7 @@ widget or waypoint the script does not declare stops the script
 | Script | Entry | Engine | Status | Synced by |
 |---|---|---|---|---|
 | `message(to, "…{n}")` | exist | the notification insert (`hud_kit::NOTIFY`, E `0x24cbee`), per local user (**Code**, `crates/extensions/game-rules/src/rules/world/show.rs`); the timed centred text (`0x24cc73`) is not used | named | a `Cue` (**Code**) |
+| `title("…")` | `title` | the timed centred text (`hud_kit::title`), three seconds, for each local user, and a `Title` cue. One line of at most 62 characters with no holes; a longer literal is `text.long` | named | a cue; one who joins after it does not see it |
 | `hud_text(w, "…")`, `hud_value(w, n)`, `hud_fill(w, f)`, `hud_style(w, style)`, `hud_show(w, on)` | `hud_text`, `hud_value`, `hud_fill`, `hud_style`, `hud_show` | the VM's show state; `hud_kit::Handle::publish` draws it (**Code**, `crates/extensions/game-rules/src/rules/world/hud.rs`). The text is a literal: message holes and an audience (`to`) are not built | named | `Show` (**Code**) |
 | `hud_value_for(w, p, n)` | `hud_value_for` | the widget's value for the player in roster slot `p` (0 to 255), kept in the state's per-viewer table (`rules::show::PerViewer`: the widget's number and 16 bytes). `rules::show::view` gives each viewer the entry of its own slot in place of the widget's `value`; the fill, style and text stay shared. One widget at a time reads per viewer, and a second is a script error (`ErrorKind::Hud`); a `none` player sets nothing | named | `Show` (**Code**) |
 | `side_of(p)`, `slot_of(p)` | `side_of`, `slot_of` | the roster: the team's index in a game with teams, 16 and the slot in one without; the slot | named | none: a read |

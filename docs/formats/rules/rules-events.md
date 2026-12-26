@@ -1,6 +1,6 @@
 # Rules events: "when this, do that" as a list and as source
 
-Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and five actions have no words in the language.
+Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and two actions have no words in the language.
 Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`). Tests: `rules::events::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`.
 Switch: none.
 
@@ -58,9 +58,9 @@ test" is `h2 rules run`; "in a game" is the host in
 | spawn a squad or a wave, remove a squad | yes | yes, on a map with a Firefight kit | `place_squad`, `erase_squad` |
 | script lines | yes | what they call | themselves |
 | drop ship | no | no: only Firefight's director flies them | `// not yet: drop_ship` |
-| title | no | no: a message is the nearest | `// not yet: title` |
-| checkpoint | no | no | `// not yet: checkpoint` |
-| damage an object | no | no: a script reads damage and does none | `// not yet: damage` |
+| title | yes | yes | `title` |
+| checkpoint | yes | yes: each player's own spawns, and nothing else is saved | `set_checkpoint` |
+| damage an object | yes | yes | `damage` |
 | cinematic | no | no | `// not yet: cinematic` |
 
 A part a game refuses is a `NotInGame` finding and no error, so a scenario
@@ -128,7 +128,8 @@ event "Gate opens", action 2: the level has nothing named "main gate". Did you m
 | Change by hand | What `read` does |
 | --- | --- |
 | a number, a time, a text, a name comment | the list has the new value |
-| an action line the list has no row for, or a remark on one | an `Action::Script` |
+| an action line the list has no row for | an `Action::Script` |
+| a remark on an action's line | the line is an `Action::Script`, remark and all |
 | a condition added with `and` | a `Condition::Script` |
 | an event's state, header or an `or` in its test | `Changed`, at the event |
 | a line outside every event | `Stray` |
@@ -156,6 +157,12 @@ token by token, times and numbers by value. The first difference is the
 - A script line may use a word of the block. Renaming the thing changes the
   word, and the compiler then reports that action.
 - A sound that has started cannot be stopped; music can.
+- A checkpoint is where each living player stood. They spawn near it until
+  the round ends or another one is made; the doors, the squads and the score
+  stay as they are.
+- Damage is a part of a full body, 1 to 100 in a hundred, and leaves the
+  shield. A player's health starts to come back, as after any wound. An
+  object with no health is refused in the game's log.
 - Squads come from the map's Firefight kit: its classes, its 16 slots. A
   map with no kit, or without a class the list names, does not start the
   script and says which. A match holds 32 actors at once, so a wave is at

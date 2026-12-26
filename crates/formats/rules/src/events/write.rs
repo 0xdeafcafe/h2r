@@ -307,8 +307,9 @@ impl Book {
                 }
                 Action::PlaySound { at: Some(at), .. } => wanted.push((part, at, Wants::Spot)),
                 Action::Remove { what } => wanted.push((part, what, Wants::Removable)),
-                // A drop ship and damage name things too, but are comments
-                // for now: the level need not have them.
+                Action::Damage { object, .. } => wanted.push((part, object, Wants::Object)),
+                // A drop ship names things too, but is a comment for now:
+                // the level need not have them.
                 _ => {}
             }
         }
@@ -582,15 +583,18 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
                 _ => Ok(()),
             }
         }
-        Action::Title { text: t } => text(t),
+        Action::Title { text: t } => {
+            text(t)?;
+            if t.encode_utf16().count() > crate::show::TITLE_UNITS {
+                return Err(Problem::Text("a title is at most 62 characters"));
+            }
+            Ok(())
+        }
         Action::Objective { team: to, text: t } => {
             text(t)?;
             to.map_or(Ok(()), team)
         }
-        Action::Damage { object, percent } => {
-            one_line(object)?;
-            range("the damage", *percent, 1, 100)
-        }
+        Action::Damage { percent, .. } => range("the damage", *percent, 1, 100),
         Action::Cinematic { name } => one_line(name),
         Action::TimeOfDay { hour, pace } => {
             range("the hour", hour.0 / fixed::ONE, 0, 24)?;
@@ -986,7 +990,7 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
             };
             format!("message({to}, {})", quote(text))
         }
-        Action::Title { text } => format!("{NOT_YET} title {}", quote(text)),
+        Action::Title { text } => format!("title({})", quote(text)),
         Action::Objective { team, text } => {
             let q = quote(text);
             let say = match team {
@@ -998,8 +1002,10 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
                 None => say,
             }
         }
-        Action::Checkpoint => format!("{NOT_YET} checkpoint"),
-        Action::Damage { object, percent } => format!("{NOT_YET} damage {} {percent}", quote(object)),
+        Action::Checkpoint => "set_checkpoint()".into(),
+        Action::Damage { object, percent } => {
+            format!("damage({}, {})", word(object), decimal(Decimal::from(f64::from(*percent) / 100.0)))
+        }
         Action::Remove { what } => match names.thing(what) {
             Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),
             _ => format!("delete({})", word(what)),
