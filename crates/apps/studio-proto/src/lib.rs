@@ -845,6 +845,10 @@ pub mod method {
     pub const PLACE_SCATTER: &str = "place.scatter";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
+    // Strokes of another map's things (app/place_bring.rs).
+    pub const PLACE_WAITING: &str = "place.waiting";
+    pub const PLACE_SETTLE: &str = "place.settle";
+    pub const PLACE_UNBRING: &str = "place.unbring";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";

@@ -42,6 +42,7 @@ pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
+mod kept;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -117,6 +118,7 @@ pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod path_tool;
+pub mod place_bring;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -1125,6 +1127,8 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
+    /// Strokes of other maps' things, until the level holds them.
+    pub(crate) place_bring: place_bring::PlaceBring,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
@@ -1464,6 +1468,7 @@ impl App {
             layers: Layers::default(),
             tool_options: Default::default(),
             place_tools: Default::default(),
+            place_bring: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
             lighting: Default::default(),
@@ -1562,6 +1567,7 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.place_bring = place_bring::PlaceBring::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
