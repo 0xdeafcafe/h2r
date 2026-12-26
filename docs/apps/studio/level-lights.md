@@ -1,7 +1,7 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
-Status: Partly built. Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`). Design: partial bakes.
-Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`). Tests: beside each.
+Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), partial bakes. Partial bakes are not yet run on a real level.
+Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
 Switch: none.
 
 The core under the [Lighting tool](lighting-editor.md): it says which lights
@@ -174,8 +174,24 @@ Graphics page. Nothing else is offered. Evolve is stored as `dynamic`
 
 ### Partial bakes
 
-A changed light marks what it reached and what it reaches as out of date.
-Those clusters' pages are baked again and carried into the BSP's bundle.
+A light placed, moved, changed or removed marks the lightmap pages it fell on
+and falls on. The World's **Bake** bakes those pages alone and carries the
+others over from the bundle before, then the paired game reloads:
+
+```text
+light at A ──> pages under A ─┐
+light at B ──> pages under B ─┴─> bake --pages ──> this BSP's bundle: those pages new, the rest carried
+```
+
+The rest is marked out of date: the edit's bounce is not on it until the BSP
+bakes whole. The foot line reads "Lighting up to date where you edited · the
+rest is out of date", and `lighting.bake.status` answers `phase` `rest` and
+how many pages each BSP has left. A light drawn live only marks nothing.
+How it is told, kept and mended:
+[light-bake-background.md](light-bake-background.md#what-the-baker-can-and-cannot-do).
+
+A page is the smallest thing baked, so a level whose surfaces share few pages
+gains little.
 
 ## Limits
 
@@ -184,7 +200,11 @@ Those clusters' pages are baked again and carried into the BSP's bundle.
   beam is S: the game's own beams are on lights of objects.
 - An orthogonal light has one retail example and a pyramid none, so how the
   game draws a placed pyramid is not known.
-- Baked lights are in the lightmaps only once the level is baked again.
+- Baked lights are in the lightmaps only once their pages are baked again.
+- No level has been baked this way yet (Test: invented pages and a fake bake),
+  so the time it takes is not measured. The bake still reads the BSP and its
+  caches first; with no cache written it bakes the BSP whole and says so.
+- A light in more than one BSP bakes them whole.
 
 ## Related
 
