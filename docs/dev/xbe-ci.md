@@ -77,6 +77,10 @@ running the boot and simulation bridge differential suites. A separate
 comparison runs generated integer returns against the original image
 and fails if no matching entry runs. This job requires the R2 secrets.
 
+The second game build uses two Cargo jobs. Generated `ox_*` dependencies
+compile without optimization or incremental state for this verification
+run. The game and its other dependencies retain the play profile.
+
 The run summary separates installation decisions from measured graph
 removals. The first count is available before the second build. Only a
 successful discovery comparison publishes the removal count. The bindings

@@ -145,7 +145,15 @@ jobs:
           fi
       - name: Build h2 with the exported functions
         run: |
-          cargo build --profile play -p cli --bin h2
+          # Only generated dependencies need cheaper codegen. Keep the
+          # baseline game profile and its already-built dependencies intact.
+          awk -F '"' '/^name = "ox_[a-zA-Z0-9_]+"$/ {
+            print "[profile.play.package." $2 "]"
+            print "opt-level = 0"
+            print "incremental = false"
+          }' "$RUNNER_TEMP"/oxidised/crates/*/Cargo.toml > "$RUNNER_TEMP/generated.toml"
+          test -s "$RUNNER_TEMP/generated.toml"
+          cargo --config "$RUNNER_TEMP/generated.toml" build -j 2 --profile play -p cli --bin h2
       - name: Confirm installed entries leave the lifted image
         run: |
           target/play/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
