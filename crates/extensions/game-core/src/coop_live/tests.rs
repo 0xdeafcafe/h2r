@@ -1259,6 +1259,48 @@ fn the_retail_host_advertises_what_the_lobby_holds() {
     assert_eq!(live.coop.lock().unwrap().len(), 2);
 }
 
+/// The host picks other skulls, or another skull set, with the lobby open:
+/// its guests are told, and the start plays what they were told.
+#[test]
+fn skulls_picked_after_the_lobby_was_advertised_are_said_again() {
+    let live = Arc::new(FakeLive::default());
+    let picked: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(vec![1]));
+    let theirs = Arc::clone(&picked);
+    let lobby = Lobby::new(
+        levels_fixture(),
+        None,
+        Some(Arc::clone(&live) as Arc<dyn Live>),
+        Box::new(move |_| theirs.lock().unwrap().clone()),
+    );
+    let strong = crate::skulls_custom::Dials { gravity_scale: 0.25, ..Default::default() }.to_wire();
+    let set: Arc<Mutex<Option<SkullStrengths>>> = Arc::default();
+    let of_set = Arc::clone(&set);
+    lobby.set_strengths(Box::new(move |_| *of_set.lock().unwrap()));
+    lobby.host_retail();
+    let level = lobby.levels()[1].clone();
+    let mut s = session(1, 1);
+    (s.campaign, s.map, s.difficulty) = (level.campaign, level.map, 1);
+    lobby.observe_network(Some(s), true);
+    lobby.sync_retail();
+    lobby.sync_retail();
+    assert_eq!(live.coop.lock().unwrap().len(), 1, "nothing changed");
+
+    *picked.lock().unwrap() = vec![2, 5];
+    lobby.sync_retail();
+    lobby.sync_retail();
+    let calls = live.coop.lock().unwrap().clone();
+    assert_eq!(calls.len(), 2, "once for the change");
+    assert_eq!(calls[1].1, Some(vec![2, 5]));
+    assert_eq!(calls[1].0, calls[0].0, "on the same level");
+
+    // A set with the same skulls and other strengths.
+    *set.lock().unwrap() = Some(strong);
+    lobby.sync_retail();
+    let (campaign, _) = live.coop.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(campaign.unwrap().skull_strengths, Some(strong));
+    assert_eq!(lobby.start_strengths(), Some(Some(strong)));
+}
+
 /// A host with nothing to advertise says why, once per reason, and says
 /// nothing more once it advertised: the checklist waits for the advertised
 /// line, and this is what stands in its way.
