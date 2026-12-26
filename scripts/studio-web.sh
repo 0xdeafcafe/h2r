@@ -35,8 +35,15 @@ else
   exit 1
 fi
 
-# The module shares the provider's fixed 256 MiB memory; Rust's static data
-# and stack sit in the first 64 MiB, below the provider's GLOBAL_BASE, and
+# The one memory both modules share, in MiB: the module's --max-memory and
+# the provider's SHARED_MEMORY_SIZE. 256 holds the tag document and a
+# multiplayer level; a campaign level's scenario document needs 512
+# (docs/apps/studio-web/studio-crates.md, "Memory"). Studio's limits
+# follow it (crates/apps/studio/src/web/shell.rs, `max_level_bytes`).
+memory_mib=512
+
+# The memory is the provider's and does not grow; Rust's static data and
+# stack sit in the first 64 MiB, below the provider's GLOBAL_BASE, and
 # Rust's function table entries start at 4096, above the provider's
 # (dear-imgui-rs xtask, build_web_demo).
 echo "studio-web: cargo rustc -p studio-web (release, wasm32)"
@@ -44,7 +51,7 @@ echo "studio-web: cargo rustc -p studio-web (release, wasm32)"
   -C link-arg=--import-memory \
   -C link-arg=--export-memory \
   -C link-arg=--initial-memory=67108864 \
-  -C link-arg=--max-memory=268435456 \
+  -C link-arg=--max-memory=$((memory_mib * 1024 * 1024)) \
   -C link-arg=--import-table \
   -C link-arg=--growable-table \
   -C link-arg=--table-base=4096)
@@ -61,6 +68,18 @@ src="${STUDIO_WEB_PROVIDER_DIR:-$target/dear-imgui-rs-$imgui_version}"
 if [ ! -d "$src/.git" ] && [ -z "${STUDIO_WEB_PROVIDER_DIR:-}" ]; then
   git clone --depth 1 --branch "v$imgui_version" --recurse-submodules --shallow-submodules \
     https://github.com/Latias94/dear-imgui-rs "$src"
+fi
+# The provider's build has its memory as a constant: set it in the clone made
+# here. A checkout given to this script is not edited, only checked.
+xtask="$src/xtask/src/main.rs"
+want="const SHARED_MEMORY_SIZE: u32 = $memory_mib * 1024 * 1024;"
+if [ -z "${STUDIO_WEB_PROVIDER_DIR:-}" ]; then
+  sed "s/^const SHARED_MEMORY_SIZE: u32 = .*;\$/$want/" "$xtask" >"$xtask.new"
+  mv "$xtask.new" "$xtask"
+fi
+if ! grep -qxF "$want" "$xtask"; then
+  echo "studio-web: $xtask must have the line '$want', the module's own memory" >&2
+  exit 1
 fi
 # The checkout pins its own toolchain (rust-toolchain.toml) and lock.
 echo "studio-web: the imgui-sys-v1 provider from $src"

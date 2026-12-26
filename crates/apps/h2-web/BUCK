@@ -38,6 +38,7 @@ workspace_library(
         "default",
         "module",
         "movie",
+        "scenario",
     ],
     manifest = "crates/apps/h2-web",
     package = "h2-web",
@@ -56,6 +57,7 @@ workspace_library(
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
         "//crates/platform/assets:assets",
+        "//crates/tools/scenario-edit:scenario-edit",
     ],
 )
 
@@ -69,6 +71,7 @@ workspace_test(
         "default",
         "module",
         "movie",
+        "scenario",
     ],
     manifest = "crates/apps/h2-web",
     package = "h2-web",
@@ -88,5 +91,6 @@ workspace_test(
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
         "//crates/platform/assets:assets",
+        "//crates/tools/scenario-edit:scenario-edit",
     ],
 )

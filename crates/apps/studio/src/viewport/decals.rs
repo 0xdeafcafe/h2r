@@ -7,22 +7,21 @@
 use dear_imgui_rs::Ui;
 use scenario_edit::geometry::Camera;
 
-use crate::app::App;
+use super::desk::Desk;
 use crate::app::fx;
 use crate::theme;
 
 /// The decals to mark: those of the shown `deca`, or the shown element of
 /// the scenario's `decals`.
-fn marked(app: &App) -> Vec<(fx::Placed, f32)> {
+fn marked(desk: &Desk<'_>) -> Vec<(fx::Placed, f32)> {
     // The Tags tool's ids are the browsed map's while one is browsed.
-    if app.browsing().is_some() {
+    if desk.browsing.is_some() {
         return Vec::new();
     }
-    let nav = app.nav_location();
-    let Some(shown) = nav.tag() else {
+    let Some((nav, shown)) = desk.location().and_then(|nav| Some((nav, nav.tag()?))) else {
         return Vec::new();
     };
-    let doc = &app.tags;
+    let doc = desk.tags;
     let Some(entry) = doc.tag(shown) else {
         return Vec::new();
     };
@@ -61,8 +60,8 @@ fn marked(app: &App) -> Vec<(fx::Placed, f32)> {
 /// The marked decals in world space, for the game to draw
 /// (`super::world_marks`): the square and the line along the facing of
 /// [`overlay`].
-pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    for (p, r) in marked(app) {
+pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    for (p, r) in marked(desk) {
         let n = p.normal();
         let side = if n[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
         let u = normalize(cross(n, side));
@@ -80,8 +79,8 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
 /// Draw the marked decals over the viewport image at `rect` (origin and
 /// size): a square of the decal's size across its facing, a line along
 /// the facing, and its index.
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    let marked = marked(app);
+pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    let marked = marked(desk);
     if marked.is_empty() {
         return;
     }

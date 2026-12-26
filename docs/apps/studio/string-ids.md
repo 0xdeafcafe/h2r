@@ -82,15 +82,17 @@ and warnings and changes nothing.
 | `kept` | fields that keep the old name, because the rename was limited or their tag cannot be written here: they no longer match the ones renamed |
 | `clash` | two entries of one list end with the same name; the game takes the first |
 | `built` | longer names with this one as a word in them (`warthog_d_enter`), which stay as they are |
-| `code` | a marker the game's own code looks for by name (`h1_assets::models::mode::ENGINE_MARKERS`) |
+| `code` | a marker the game's own code looks for by name (`tags::engine_markers::ENGINE_MARKERS`) |
 
 The game finds an animation graph's modes, weapon classes, types, actions,
 overlays and damage entries, and the damage groups and armour modifiers of
-the globals, by binary search over the string ID. A rename changes the
-value, so it puts those lists (`string_ids::SORTED`) back in ascending
-order in the same step, and the numbers that point at their entries follow
-([tag-form-actions.md](tag-form-actions.md)). `tag.set` on one such name
-does not: use `string_id.rename` with `tag` and `path`.
+the globals, by binary search over the string ID. So every edit of one of
+those names, a rename here or a field set, pasted or reset in the tag, puts its list (`string_ids::SORTED`) back in ascending order in
+the same step, and the numbers that point at its entries follow
+([tag-form-actions.md](tag-form-actions.md)). `tag.set` and `tag.reset`
+answer the entry's new `path` when it moved, and an entry added, copied or
+pasted goes in where its name does (`sorted`, with its `index`). Such a
+list's entries are not moved by hand: the reason says so.
 
 Tests: `api/tests/string_id_tests.rs` and `app/string_ids.rs`.
 

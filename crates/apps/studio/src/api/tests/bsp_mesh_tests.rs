@@ -355,7 +355,7 @@ fn the_state_says_whether_an_edit_touches_collision_too() {
     // In step: the floor's edits rebuild the level collision.
     let s = down(&mut api, &mut app, 1.0, 1.0, false);
     assert_eq!((s["geometry"].clone(), s["keep_collision"].clone()), (json!("both"), json!(true)));
-    assert_eq!(app.geometry_kind(floor()).name(), "both");
+    assert_eq!(app.desk().geometry_kind(floor()).name(), "both");
     // The mesh methods on the same target agree.
     assert_eq!(call(&mut api, &mut app, m::MESH_STATS, Value::Null)["geometry"], "both");
     // Collision let go: visual geometry alone.

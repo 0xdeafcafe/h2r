@@ -51,18 +51,15 @@ fn capture_page(h: &mut Headless, app: &mut App, id: TagId, path: &Path, beside:
     anyhow::ensure!(app.tag_tab_shown(id).is_some_and(|s| s.tab == "data"), "wrong tab");
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
     anyhow::ensure!(form[2] - form[0] <= 800.5, "form too wide: {form:?}");
-    anyhow::ensure!(h.scene.items.iter().any(|i| i.label.contains("row-more") || i.label.contains("block-more")), "no row menus");
+    anyhow::ensure!(h.scene.items.iter().any(|i| i.label.contains("###section-")), "no sections");
     Ok(())
 }
 
 /// The review window, with the library folded and World beside the
-/// inspector. Keep the opening view too, then fold the switch grid so
-/// the first numbers are visible at the same scroll position.
+/// inspector: the opening view, then the first numbers in view.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_data_narrow_inspector() -> Result<()> {
-    use crate::script::{Button, Step};
-
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
     let (_temp, mut app) = disc_map(&iso, "lockout");
@@ -72,27 +69,20 @@ fn disc_tag_data_narrow_inspector() -> Result<()> {
     let mut h = Headless::new([1100.0, 760.0], 1.0)?;
     h.frames(&mut app, 4)?;
     let opened = capture_page(&mut h, &mut app, id, &out.join("tag-data-1100-initial.png"), true);
-    let fold = if h.scene.find("##tag-form>##b0").is_ok() {
-        h.step(&mut app, &Step::Click("##tag-form>flags-well".into(), Button::Left))
-    } else {
-        Ok(())
-    };
     let path = out.join("tag-data-1100-rows.png");
     h.screenshot(&mut app, 4, &path)?;
     eprintln!("Narrow inspector in {}", path.display());
     opened?;
-    fold?;
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
     anyhow::ensure!((368.0..480.0).contains(&(form[2] - form[0])), "expected the narrow inspector: {form:?}");
-    // At 28 pt pitch, Ready time sits one row below the fold at 1100x760.
-    h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
-    h.step(&mut app, &Step::Wheel(-1.0))?;
-    h.frames(&mut app, 2)?;
-    let turn = h.scene.find("##tag-form>Turn on time##label")?.0;
-    let ready = h.scene.find("##tag-form>Ready time##label")?.0;
-    let number = h.scene.find("##tag-form>##v-0")?.0;
-    anyhow::ensure!(number[0] > turn[2] && number[1] < turn[3] && number[3] > turn[1], "{turn:?} {number:?}");
-    anyhow::ensure!((ready[1] - turn[1] - 28.0).abs() < 0.5, "expected 28 pt pitch: {turn:?} {ready:?}");
+    crate::api::Api::new()
+        .call(&mut app, "tag.view", serde_json::json!({"tag": id.0, "tab": "data", "field": "turn_on_time"}))
+        .map_err(|e| anyhow!("tag.view: {e:?}"))?;
+    h.frames(&mut app, 6)?;
+    let turn = h.scene.find("##tag-form>###turn_on_time-name")?.0;
+    let ready = h.scene.find("##tag-form>###ready_time-name")?.0;
+    let pitch = crate::ui::kit::tokens::size::FORM_ROW;
+    anyhow::ensure!((ready[1] - turn[1] - pitch).abs() < 0.5, "expected {pitch} pt pitch: {turn:?} {ready:?}");
     Ok(())
 }
 
@@ -178,6 +168,7 @@ fn capture_pages(summary: bool) -> Result<()> {
                 }
                 for &(id, stem) in &found {
                     let path = out.join(format!("{stem}-{size}.png"));
+                    h.studio.tags.panel.open_overview(summary);
                     if let Err(e) = page(&mut h, &mut app, id, &path) {
                         failures.push(format!("{}: {e:#}", path.display()));
                     } else if summary && let Err(e) = check_summary(&h, &app, stem) {
@@ -213,16 +204,15 @@ fn check_summary(h: &Headless, app: &App, stem: &str) -> Result<()> {
     };
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("missing form"))?;
     let changed = h.scene.find("###summary-changed")?.0;
-    let first = h.scene.find("###card-fold")?.0;
-    anyhow::ensure!(changed[3] < first[1], "summary overlaps first section");
+    let first = h.scene.find("###section-")?.0;
+    anyhow::ensure!(changed[3] <= first[1], "the overview overlaps the first section");
     let mut rects: Vec<[f32; 4]> = Vec::new();
     for path in paths {
         let r = h.scene.find(&format!("###summary-{path}"))?.0;
         anyhow::ensure!(r[0] >= form[0] - 0.5 && r[2] <= form[2] + 0.5
-            && r[1] >= form[1] - 0.5 && r[3] <= changed[1], "{path} outside summary: {r:?}");
+            && r[1] >= form[1] - 0.5 && r[3] <= changed[1] + 0.5, "{path} outside the overview: {r:?}");
         for other in &rects {
-            anyhow::ensure!(r[2] <= other[0] || other[2] <= r[0] || r[3] <= other[1] || other[3] <= r[1],
-                "{path} overlaps another tile: {r:?} {other:?}");
+            anyhow::ensure!(r[3] <= other[1] + 0.5 || other[3] <= r[1] + 0.5, "{path} overlaps another row: {r:?} {other:?}");
         }
         rects.push(r);
     }
@@ -230,7 +220,7 @@ fn check_summary(h: &Headless, app: &App, stem: &str) -> Result<()> {
 }
 
 /// The real weapon at both widths. Save both pictures before reporting
-/// any wrong page, missing control or departure from the 28 pt pitch.
+/// any wrong page, missing control or departure from the rows' pitch.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_data_lined() -> Result<()> {
@@ -262,8 +252,9 @@ fn disc_tag_data_lined() -> Result<()> {
             continue;
         }
         let rows = &h.studio.tags.panel.drawn_y;
-        if !rows.windows(2).any(|p| (p[1] - p[0] - 28.0).abs() < 0.5) {
-            failures.push(format!("{}: no rows at 28 pt pitch", path.display()));
+        let pitch = crate::ui::kit::tokens::size::FORM_ROW;
+        if !rows.windows(2).any(|p| (p[1] - p[0] - pitch).abs() < 0.5) {
+            failures.push(format!("{}: no rows at {pitch} pt pitch", path.display()));
         }
     }
     eprintln!("Lined Tag data shots in {}", out.display());
@@ -323,7 +314,6 @@ fn disc_tag_field_kinds() -> Result<()> {
         };
         let temp = crate::app::shell_tests::Temp::new(&format!("field-kinds-{size}"));
         let (mut app, ..) = tag_tests::app_with_registry(&temp.0, tag_tests::kinds_source(), tag_tests::kinds_registry());
-        crate::probe::want(vec!["##enum-dropdown".into()]);
         app.frame.aside_folded = true;
         if let Err(e) = super::tag_fixes_shots::tag_data(&mut h, &mut app) {
             failures.push(format!("opening fixture {size}: {e:#}"));
@@ -355,19 +345,14 @@ fn disc_tag_field_kinds() -> Result<()> {
             }
         };
         pose("fields", &[], &[
-            "Name##label", "##v", "None###choose-0", "###choose-4", "##enum-dropdown",
-            "kit###ref-pick", "##ref-open", "None###ref-pick", "Missing 0x12345678###ref-pick",
-            "###swatch", "flags-well", "##b0",
-        ], &["###ref-clear", "###choose-3"]);
-        pose("flags-folded", &[click("flags-well")], &["flags-well"], &["##b0"]);
-        pose("dropdown", &[click("##enum-dropdown")], &["Undefined##pick-0", "Shotgun##pick-1", "Rocket launcher##pick-5"], &[]);
-        pose("flags-grid", &[
+            "###name-name", "##v", "None###choice", "Needler###choice", "kit###ref", "##ref-open", "###swatch", "Visible###flags-",
+        ], &[]);
+        pose("choice", &[click("Needler###choice")], &["Undefined###menu-choice-0", "Shotgun###menu-choice-1", "Rocket launcher###menu-choice-5"], &[]);
+        pose("flags", &[
             Step::Key(dear_imgui_rs::Key::Escape, 1),
-            click("flags-well"),
-            Step::Move("flags-well".into()),
+            Step::Move("Visible###flags-".into()),
             Step::Wheel(-30.0),
-        ], &["##b0", "##b29", "All on", "All off"], &[]);
-        crate::probe::want(Vec::new());
+        ], &["Lights###flags-"], &[]);
     }
     eprintln!("Tag field shots in {}", out.display());
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));

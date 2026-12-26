@@ -4,33 +4,34 @@ Status: Design. The field model, search, editing and save controls share one set
 Code: `crates/apps/studio/src/fields.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/app/field_units.rs`.
 Switch: none.
 
-[Tag editing](tag-editing.md) covers the sheet layout and the editor API.
-The [field grid](design-standards.md#the-sheet-row) sets the size and position of each control.
+[Tag editing](tag-editing.md) covers the page and the editor API.
+The form is drawn with the kit's parts ([component-kit.md](component-kit.md), "Tag forms"),
+on [one grid](design-standards.md#the-sheet-row).
 
 ## Tag data summary
 
-The root form starts with a read-only summary (`fields/summary.rs`).
-Click a tile to select its field and scroll there, or reach it with Tab
+The root form starts with **Overview** (`fields/summary.rs`), a section of
+read-only facts, folded until it is opened. Each fact is a row.
+Click a row to select its field and scroll there, or reach it with Tab
 (from no row, or ⇧Tab off the form's first row) and press Enter. The
 form opens the layer and list element on the way. Edit the value on its
 row ([Keys](tag-editing.md#keys)).
 
 | Kind | Facts in display order |
 |---|---|
-| Weapon | Class, magazine, autoaim, zoom levels, triggers, barrels, with the cached model beside them |
-| Biped | Model picture, default team, bounding radius, camera FOV, seats, weapons |
+| Weapon | Class, magazine, autoaim, zoom levels, triggers, barrels |
+| Biped | Default team, bounding radius, camera FOV, seats, weapons |
 | Style | Attitude, decay, behaviours on, special movement |
 | Sound | Class, sample rate, encoding, compression, pitch ranges, duration |
 | Bitmap | Layout, usage, import format, requested mips, sequences, images |
 | Effect | Events, locations, loop start, looping sound, always play distance, never play distance |
 
-The definition supplies each path. A missing path leaves out its tile.
+The definition supplies each path. A missing path leaves out its row.
 Magazine shows rounds per load times the number of full loads in the
 maximum total, plus any remainder. Autoaim pairs the angle with the range.
 
 Other kinds show each list and its count, the number of references set
-where there are references, and the first four set scalars. The arrows
-page through six facts at a time. The references tile goes to the first
+where there are references, and the first four set scalars. The references row goes to the first
 set reference or, when all are empty, the first reference.
 
 The last line counts changes across the tag and set fields among the
@@ -66,35 +67,30 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 | `live` | With a game connected and the field changed: sent, waiting, or refused, with why. | `play::issues::IssueIndex` |
 | `description`, `evidence` | The definition's `doc` and its meaning text. | `Field::doc`, `Field::meaning` |
 
-Each section starts with a 26 pt title row and a hairline. Its
-[Sheet rows](design-standards.md#the-sheet-row) have a change bar,
-a label, a typed control and space for a note. The label column
-is 220 pt across all sections, 180 below 720 pt of form width. Each control stays beside its label if it fits before the action slots.
+Rows stand in the form's one grid: a name on the left, then one value
+column 400 pt wide that starts at the same place in every section and at
+every depth ([The Sheet row](design-standards.md#the-sheet-row)). A nested row
+spends its indent from its name. A field with less than 96 pt beside its
+name goes under it.
 
-At 380 pt the section leaves 108 pt for the control. A 96 pt number
-fits from 368 pt of form width. A choice needs the width of its segments
-or dropdown, and a switch grid needs 64 pt per column.
-A wider control starts below its label.
-
-The 24 pt wells sit 4 pt apart on a 28 pt pitch. Each has 2 pt corners,
-a `PANE` fill and a 1 pt `LINE` border. Set values use `TEXT` and unset
-values use `DIM`.
-
-Every row ends in a faint `⋯` that brightens on hover or selection.
-Changed editable rows have a reset in the slot before it.
+A row shows a change by a 2 pt bar in front of its name, blue, or gold when
+the edit is kept for one level alone, and by the value it had after the
+field (`was 1.20`). A press on that value puts it back in one undo step.
+Outside a change the same place says what a run's numbers are (`min, max`).
 
 The [row cursor](tag-editing.md#keys) puts the description, storage,
-range, default and Disc and Saved values of the current row under the
-toolbar (`Cx::help_body`, `row::baseline`): a row a key moved to, or one
-clicked. Field details holds the evidence.
-Saved includes the enabled packages. Disc reads the map as shipped.
+range, default and Disc and Saved values of the current row in the page's
+status bar (`Cx::help_body`, `row::baseline`, `ui/tags/status.rs`): a row a
+key moved to, or one clicked. Pointing at a name shows the same in its
+tooltip. Saved includes the enabled packages. Disc reads the map as
+shipped.
 
-Open the row menu with `⋯`, ⌥Enter or a right-click anywhere on the row.
-It offers **Copy value**, **Copy path**, **Copy field** (or the picked
-fields), **Paste**, **Reset to saved** (`tag.reset`) and **Reset to disc**.
-References add **Choose tag**, **Clear** and **Import**, float runs add
-**View as** and unnamed values offer **Show as**. **Show in Bytes**
-comes last.
+Open the row menu with a right-click anywhere on the row, ⌥Enter or the
+menu key. It offers **Copy value**, **Copy path**, **Copy field** (or the
+picked fields), **Paste**, **Reset to saved** (`tag.reset`) and **Reset to
+disc**. References add **Choose tag**, **Clear** and **Import**, float runs
+add **View as** and unnamed values offer **Show as**. **Show in Bytes**
+comes last. Drag a changed row's name to another row to give it the value.
 
 Type words, shown in tooltips, details and `tag.data`:
 
@@ -123,8 +119,8 @@ rest with NULs (`tags::registry::text_bytes`). A `u8[n]` array stays
 numeric regardless of its contents.
 
 Numeric arrays use the definition's `axes=` labels. Two-value bounds
-default to `min` and `max`. Each label is faint inside its box's left
-(`X Y Z`, `min max`), never a coloured bar. `tag.data` returns these
+default to `min` and `max`. The words follow the field (`min, max`), an
+axis is told by the tint of its box, and pointing at a box names it. `tag.data` returns these
 names in `axes`.
 
 ## When it takes effect
@@ -257,9 +253,9 @@ Tests: `app/field_units.rs` and `api/tests/tag_units_tests.rs`.
 
 ## Unnamed fields
 
-A link at the foot of each section or list element reveals its unnamed
+A line at the foot of each section or list element opens its unnamed
 fields, reserved values and padding (`fields::row::split`,
-`fields::hierarchy::foot`). It counts fields and padding bytes separately.
+`Cx::unnamed` in `fields/rows.rs`). It counts fields and padding bytes separately.
 
 ```text
 > 3 unnamed · 1 reserved · 5 bytes of padding
@@ -271,8 +267,9 @@ and Hex. The editor keeps the choice per group and offset and reports it
 in `tag.view`.
 
 Reserved fields and padding are read only. Focus, an edit, a Pending
-mark or a search hit opens the foot. The toolbar's **Unnamed** chip opens
-the storage rows of every expanded section and stays with the layout. Where no field has
+mark or a search hit opens the foot. **Fields with no name** in the path
+bar's menu opens the storage rows of every expanded section and stays with
+the layout. Where no field has
 a name, unnamed values appear under `No field of this kind of tag has a
 name yet.`
 
@@ -282,90 +279,78 @@ header opens the element's bytes there with the selected field lit.
 
 ## Lists (blocks)
 
-A 30 pt head keeps the name, count, **+ Add** and one `⋯` visible
-whether the list is open or folded. The count shows occupied slots
-and capacity, such as `2 of 4`. After growth past the original allocation
-it shows the element count. A full list marks the count in amber and
-disables **+ Add** with the reason on hover.
+A list is one bordered block (`fields/block_bar.rs` over the kit's
+`BlockList`): a header with its tools, a row for each entry, and under the
+rows the fields of the entry shown, one level further in.
 
 ```text
-v Parts                 2 of 4                    + Add   ⋯
-  0  kit      1                         Duplicate   Delete   ⋯
-  Parts 0  kit · edits need Export map
-  Item                  [kit · Item collection]           ⋯
+ v Seats  3          [+] [insert] [duplicate] [delete] [copy] [paste]  Find [      ]
+   0  warthog_d      driver     vehicle_drive
+   1  warthog_p      passenger  vehicle_ride       <- the entry shown
+   2  warthog_g      gunner     turret_g
+   Show all 23
+ ┃ 1  warthog_p
+ ┃   Label           [ warthog_p             ]
 ```
 
-| Elements | Tag data opens the list as |
+| Part | Does |
 |---|---|
-| 0 | A single line. **Paste elements** is in the head menu |
-| 1 | The element's fields without tabs |
-| 2 to 8 | Underlined tabs that wrap as needed, with **Duplicate** and **Delete** for the shown element |
-| 9 and up | A filter and a scrolling table, initially eight rows tall. The shown element's fields follow when the table cannot edit them all |
+| Header | A press folds the list. The count stands beside the name, with what it was (`4, was 3`) when it changed. Each tool says why it is off |
+| Rows | The index, the title and the first two facts that tell the entries apart. The first six show until **Show all**; typing a number goes to that entry |
+| Picking | A press shows an entry, Shift picks a run, ⌘ or Ctrl adds one. The tools act on what is picked |
+| Dragging | Moves the picked entries, with a line where they will land; ⌥ copies them. The keys do the same ([Keys](tag-editing.md#keys)) |
+| Header menu | **Paste at the end**, **Copy all**, **Delete all**, **Show as a table**, **Open alone**, **Show in Bytes** |
+| Entry menu | Cut, copy, paste, **Paste over**, insert, duplicate, delete, move, and **Compare with** on another entry than the one shown |
 
-The head menu offers **Paste elements**, **Delete all**, **Copy all**,
-**Open alone** and **Show bytes**. Right-clicking the head opens the
-same menu. Right-click a tab or table row, or use the element's `⋯`,
-for insert, copy, cut, paste, move and compare.
-[The form](editor-tags.md#the-form) lists the commands.
+An empty list is its header alone, still taking **Add** and paste.
 
 Element titles use the definition's `title=`, then a fixed text field,
 a string ID, a referenced tag's leaf name or the index. Equal titles
-gain the first differing field when one exists. Drag a tab or a table
-grip to reorder. Shift-click picks a range and Cmd/Ctrl-click toggles
-an element in the selection.
+gain the first differing field when one exists.
 
-The table draws only the rows in view. **Filter** matches the index,
-title and cells, with `=0.65` for a value. Sorting keeps the real indices.
-**Columns** chooses named scalar and fixed text fields.
+**Show as a table** in the header's menu puts the entries side by side with
+their fields as columns (`fields/table.rs`), for the list it is set on. The
+table draws only the rows in view. **Filter** matches the index, title and
+cells, with `=0.65` for a value. Sorting keeps the real indices.
+**Columns** chooses named scalar and fixed text fields. Drag a table's grip
+to reorder within it.
 
-The form spends a single 12 pt inset from the label column for all
-nested lists. A list opens as its kind was last left until the tab
-chooses a fold state (`Settings::open_lists`, by group and path
-without indices, such as `weap:parts.bones`).
+A list opens as its kind was last left until the tab chooses a fold state
+(`Settings::open_lists`, by group and path without indices, such as
+`weap:parts.bones`). An element with three or more empty lists folds them
+behind **Show empty (n)**.
 
-The inspector has a position picker and a direct **Show bytes** button.
-Other embedded panels show one open element among rows labelled
-`index  title`. Past 12 elements a filter stays pinned while the rows
-scroll. When the commands would squeeze the title they share one menu,
-and a single remaining command has its own button.
+The inspector and other panels that show fields draw the same block, without
+the table and Compare.
 
 ## Choices, switches and references
 
 The controls use the names and indices from `fields::picker`, shared
 with `tag.choices`. Each edit is one undo step.
 
-- **Choice (enum).** Up to four named options share a segmented control.
-  Click a segment or move left and right with the arrow keys. Five or more
-  open a dropdown beneath the value, with a filter above twelve options.
-  The well fits the longest name and current value plus the chevron,
-  up to the column width or 280 pt.
+- **Choice (enum).** One combo, however few its names, with a filter above
+  twelve. Its list opens over the field.
 
   A group code such as `weap` reads as its kind name, `Weapon`. An
   unnamed value reads `Unknown (7)` in amber and stays intact until edited.
-  A field with no named options opens numeric entry directly.
+  A field with no named options has its number typed in a dialog, which
+  **Enter a number...** in the row menu opens for any choice.
 
-- **Switches (flags).** Up to twelve named bits appear as checkboxes
-  in two columns, three at a form width of 720 pt. Narrow columns can
-  reduce the grid to one checkbox per line. Arrow keys move between
-  switches and Space toggles the focused switch. **Unnamed bits** holds
-  the remaining bits, or the grid shows every bit as `Bit N` when none
-  has a name.
+- **Switches (flags).** One bordered list of rows, two to a line where the
+  names fit (`fields/flags.rs`). A press anywhere on a row flips its switch.
+  Arrow keys move between switches and Space flips the one the cursor is on.
+  The bits the definition names come first; the rest stay folded at the end
+  with their count. A word with no names shows every bit as `Bit N`. The row
+  menu turns every named switch on or off.
 
-  Longer grids have three columns where space permits. The count opens
-  and folds the grid, with active names on the folded line and a separate
-  count of unnamed bits. A section with more than six long grids starts
-  them folded. A filter appears above sixteen switches, and **All on**
-  and **All off** affect the switches visible in the main grid.
+- **Tag reference.** One line: the class's icon, the whole path, then open,
+  pick and clear. Press the path to choose a tag, or drop one of an allowed
+  type on it. Its tooltip has the path, the type and, where there is one,
+  the tag's picture. The row menu adds **Import...**.
 
-- **Tag reference.** One well holds the kind glyph, name, type and
-  `↗` to follow the tag. Click the name to choose a tag or drop one of
-  an allowed type onto the well. Hover for the full path. The row menu
-  offers **Choose tag...**, **Clear** and **Import...**.
-
-  **Clear** stores `0xffffffff` and keeps the kind word. An empty well
-  shows `None` with a **Choose…** hint. A reserved zero reads
-  `Unused (0)` and cannot be changed. A missing target keeps its id,
-  with a red border and a reason below the well.
+  **Clear** stores `0xffffffff` and keeps the kind word. An empty reference
+  shows `None`. A reserved zero reads `Unused (0)` and cannot be changed. A
+  missing target keeps its id, with the reason below the field.
 
   The picker lists matching tags as you type. Up and Down move the
   highlight and Enter picks a result. An empty result leaves the value
@@ -392,19 +377,20 @@ with `tag.choices`. Each edit is one undo step.
   eight recently visited tags when the search is empty. **Open in tab**
   opens the highlighted or current tag alongside the form and leaves
   the field unchanged.
-- **Data.** The well shows the length and, where space permits, the first
+- **Data.** The field shows the length and, where space permits, the first
   four bytes. **View** opens Bytes. Expand the row for the hex editor.
-  A recognised function has a sparkline inside the well and opens its
+  A recognised function draws its curve in the field and opens its
   curve editor.
-- **Name (string ID).** An M text box. Text the map lacks says `New
-  string` inside the box before it is committed; **Add as new string
-  ID** writes it.
+- **Name (string ID).** One field that finds the map's strings as you type
+  ([string-ids.md](string-ids.md)). Text the map lacks is new until **Add as
+  new string ID** writes it.
 
 ## Number runs
 
-A number sits flush right in a 96 pt well in 12 pt Mono
-with a faint unit inside the right edge (`1.00 °`). Zero and default
-values use `DIM`. Other numbers use `TEXT`. At rest a decimal trims
+A number fills the value column, its unit in words inside the field's right
+edge (`2.50 world units a second`, `1.00 °`). A field whose range is known
+fills behind the number by how far along it is. Zero and default values use
+`DIM`. Other numbers use `TEXT`. At rest a decimal trims
 trailing zeros to two places, with zero and large integers shown as
 `0` and `10000`.
 
@@ -417,9 +403,8 @@ too. Its range is the storage type's (`row::int_range`, shown in the help line).
 
 An angle is stored in radians and shown in degrees with the `°` unit;
 `tag.data` answers `value` in degrees and `raw` in radians, and
-`tag.set` takes degrees unless `raw: true`. A run of two or three shares
-the value width, its boxes equal with the axis letter inside; a longer
-run takes the wide width. A range whose min is above its max is saved as it is,
+`tag.set` takes degrees unless `raw: true`. A run shares the value
+column, its boxes equal. A range whose min is above its max is saved as it is,
 with an amber note under it.
 
 ## View as and the math popover
@@ -472,20 +457,12 @@ The popover (`Cx::math_popover`) holds a working copy of the run
 
 ## Finding a field
 
-The search field leads the toolbar under the tabs ([The tag sheet](tag-editing.md#the-tag-sheet)),
-280 wide or half the toolbar if that is less (`tags::toolbar`, `FIND_W`).
-After a hairline come two chips, lit while on: **Changed** (`Changed 3`,
-the unsaved count, while the tag has changes) and **Unnamed** (show the
-unnamed fields). After another hairline, **Compare** (Off, Saved, Disc;
-[Compare](#compare)); at the right end, two chevrons open or fold every
-list when the element has lists.
-
-On narrow pages **Unnamed** and the list buttons move to `⋯`.
-**Compare** stays on the toolbar and wraps to a second line when needed.
-
-| Toolbar at 1440 | |
-|---|---|
-| `[ Find a field  Cmd+F ] │ (Changed 3) (Unnamed) │ Compare [Off│Saved│Disc]      ⌄ ⌃` | search, filters, compare, open and fold all |
+**Find a field** stands at the right of the line over the form
+([The path bar](tag-editing.md#the-path-bar)), 180 wide or 30% of the page
+if that is less. The menu beside it says what the form shows
+(`path_bar::view_menu`): **Changed fields only**, **Fields with no name**,
+what each value is set beside ([Compare](#compare)), and **Open every list**
+or **Fold every list**. Its button stays lit while any of them is on.
 
 While it holds a query (or **Changed** is on) the results stand beside the
 form, in the outline column (`ui/tags/search.rs`); on a narrow page, in the
@@ -507,7 +484,7 @@ form under the search. The form keeps its rows and scrolls to a hit.
 |---|---|
 | **Names** | the schema (`fields::find::Schema`): every field of every layout once, with the lists it lives in and how many elements hold it. Complete and instant on any tag; built once per tag revision and scope. Then the values, as **Values** |
 | **Values** | the value walk (`fields::find::ValueWalk`): each element's value text (a number, a choice, the switches on, the referenced tag's name). A query starting `=` asks for values only (`=auto`, `=0.5`) |
-| **Changed** | the tag's change records (`fields::find::changed` over `App::tag_records`), not a walk: complete on a structure BSP. The **Filter** menu's **Changed only** is the same switch |
+| **Changed** | the tag's change records (`fields::find::changed` over `App::tag_records`), not a walk: complete on a structure BSP. The form menu's **Changed fields only** is the same switch |
 | **Refs** | the values of references |
 | **In:** | **Whole tag**, or **This element**: the element the form shows, its lists included. A search begun inside a list element starts there |
 | Frontier | the walk runs 4 ms a frame, shows hits as found and prints `Searched 5,000 of 19,365 . Triangles . 0 hits`. At 5,000 list items it waits for **Continue** (5,000 more) or **Search all**; it never stops on its own short of the last element |
@@ -524,8 +501,7 @@ panel walk `tag.view` and the command bar use: every element of every list
 from the element shown, to depth 12 and 5,000 elements, cut with `Search
 stopped after 5,000 list items. Open a list and search there.`
 
-Breadcrumbs sit under the header: `Weapon blaster > Parts > 1 barrel`.
-Each crumb goes there. Back and Forward (`nav.back`, `nav.forward`) step
+Back and Forward (`nav.back`, `nav.forward`) step
 through tags and elements.
 
 ## Details and bytes
@@ -609,20 +585,20 @@ reads `tag · breadcrumb · reason`, without addresses.
 
 ### Compare
 
-The toolbar's **Compare** sets a layer the form reads each row against
-(`fields::Compare`, kept with the tab's view): **Off**, **Saved** (the
-packages' value, `TagDoc::read_origin`) or **Disc** (the map as shipped,
-`TagDoc::read_disc`). Each row shows `was` and the other value beside
-the well or underneath when space is short (`Cx::compared`).
+The form menu's **Set each value beside** picks what the form reads each row
+against (`fields::Compare`, kept with the tab's view): **Nothing**, **The
+saved tag** (the packages' value, `TagDoc::read_origin`) or **The disc's
+tag** (the map as shipped, `TagDoc::read_disc`). A row that differs shows
+`was` and the other value after its field (`Cx::tail`).
 
-The reset arrow restores Saved for an unsaved edit and Disc for a
-package edit. With **Disc** selected it restores Disc in either case.
-Both targets use one undo step (`Cx::reset_button`, `tag_api::reset_to`).
+A press on it restores Saved for an unsaved edit and Disc for a package
+edit. With the disc's tag picked it restores Disc in either case. Both
+targets use one undo step (`Cx::reset_row`, `tag_api::reset_to`).
 
 ```text
- Weight          [ 0.85 kg]    was 1.2    ↺  ⋯
- Zoom levels     [       2]    was 1      ↺  ⋯
+ ▌ Weight          [ 0.85  ]    was 1.2
+ ▌ Zoom levels     [ 2     ]    was 1
 ```
 
-Read-only rows omit reset.
+Read-only rows only say it.
 **Changed** still means changed from Saved.

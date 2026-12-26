@@ -350,7 +350,6 @@ struct Cx<'s> {
     requires: Vec<(String, Pos)>,
     used_caps: BTreeSet<String>,
     handler_labels: HashMap<usize, (u16, usize)>,
-    handler_keys: Vec<(Event, Option<String>, Option<u16>)>,
     calls: BTreeMap<&'s str, Vec<&'s str>>,
     current_fn: Option<&'s str>,
     // The body being checked.
@@ -508,7 +507,6 @@ impl<'s> Cx<'s> {
             requires: Vec::new(),
             used_caps: BTreeSet::new(),
             handler_labels: HashMap::new(),
-            handler_keys: Vec::new(),
             calls: BTreeMap::new(),
             current_fn: None,
             binds: Vec::new(),
@@ -2081,8 +2079,6 @@ impl<'s> Cx<'s> {
             return;
         };
         self.reset_body();
-        let mut timer = None;
-        let mut key_label = None;
         if ev == Event::Timer {
             let [name] = args else {
                 self.err("event.args", pos, "on timer names one timer variable: on timer(t)");
@@ -2092,7 +2088,6 @@ impl<'s> Cx<'s> {
                 self.err("name.unknown", pos, format!("{name} is not a global timer"));
                 return;
             }
-            timer = Some(name.clone());
         } else {
             let tys = sig::event_args(ev);
             if args.len() > tys.len() {
@@ -2156,7 +2151,6 @@ impl<'s> Cx<'s> {
                 }
                 self.labels[ix].uses += 1;
                 self.handler_labels.insert(index, (ix as u16, k));
-                key_label = Some(ix as u16);
             }
             for (k, a) in args.iter().enumerate() {
                 let t = match labelled {
@@ -2166,16 +2160,8 @@ impl<'s> Cx<'s> {
                 self.bind(a, BindTy::Val(t));
             }
         }
-        let key = (ev, timer, key_label);
-        if self.handler_keys.contains(&key) {
-            let m = match key_label {
-                Some(ix) => format!("a second handler for on {event}({})", self.labels[ix as usize].name),
-                None => format!("a second handler for on {event}"),
-            };
-            self.err("decl", pos, m);
-        } else {
-            self.handler_keys.push(key);
-        }
+        // Lowering puts the bodies of one event into its one IR handler, in
+        // source order.
         self.block(body);
     }
 

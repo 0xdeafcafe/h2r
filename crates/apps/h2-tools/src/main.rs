@@ -39,8 +39,11 @@ mod map_testbuild;
 mod maps;
 mod object;
 mod package_cmd;
+mod palettes_cmd;
+mod palettes_read;
 mod playspace_cmd;
 mod playspace_interiors;
+mod playspace_slopes;
 mod playspace_terrain;
 mod rules_cmd;
 mod rules_editors;
@@ -101,6 +104,7 @@ fn main() -> Result<()> {
         "playspace" => playspace_cmd::run(rest),
         "building" => building_cmd::run(rest),
         "structures" => structures_cmd::run(rest),
+        "palettes" => palettes_cmd::run(rest),
         "siege" => siege_cmd::run(rest),
         "hud" => hud_cmd::run(rest),
         "object" => object::run(rest),

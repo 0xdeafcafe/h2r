@@ -23,14 +23,16 @@ pub(super) mod physics;
 pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
-    let Some(target) = crate::viewport::mesh_tool::mesh_target(app) else {
+    let Some(target) = crate::viewport::mesh_tool::mesh_target(&app.modeling) else {
         return;
     };
     let Some(mesh) = app.modeling.session.mesh(target) else {
         return;
     };
-    if let Some(key) = tools::viewport_row(ui, mesh, app.geometry_kind(target)) {
-        viewport.mesh_command(app, target, key, actions);
+    if let Some(key) = tools::viewport_row(ui, mesh, app.desk().geometry_kind(target)) {
+        let mut asked = Vec::new();
+        viewport.mesh_command(&app.desk(), target, key, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
     }
 }
 
@@ -135,7 +137,7 @@ fn target_picker(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate
 /// The controls for a target chosen from the source picker or the docked BSP tree.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, local: bool, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    let kind = app.geometry_kind(t);
+    let kind = app.desk().geometry_kind(t);
     let (can_undo, can_redo) = app.doc_can(Doc::Map);
     let g = &app.modeling.session;
     let editing = g.active == Some(t);
@@ -172,7 +174,7 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
 /// its kind adds, the tool panel, the collision box, then the UV layout
 /// and the sculpt brush, each closed until it is used.
 pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    let kind = app.geometry_kind(t);
+    let kind = app.desk().geometry_kind(t);
     let now = ui.frame_count();
     let mut preview = None;
     let g = &app.modeling.session;

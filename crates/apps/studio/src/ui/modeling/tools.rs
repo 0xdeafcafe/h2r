@@ -190,7 +190,7 @@ pub(in crate::ui) fn run(c: Command, params: &ToolParams, mesh: &Mesh, t: Target
     match c {
         Command::Key(k) => {
             if let Ok(Dispatch::Ops(ops)) = mesh_tool::key_ops(k, params, mesh, None) {
-                actions.extend(model::step(t, ops));
+                actions.extend(model::step(t, ops).map(Action::Model));
             }
         }
         Command::Lods => {
@@ -199,7 +199,7 @@ pub(in crate::ui) fn run(c: Command, params: &ToolParams, mesh: &Mesh, t: Target
         }
         other => {
             if let Some(ops) = clean_ops(other, params, mesh) {
-                actions.extend(model::step(t, ops));
+                actions.extend(model::step(t, ops).map(Action::Model));
             }
         }
     }

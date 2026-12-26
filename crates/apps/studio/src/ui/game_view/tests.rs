@@ -13,7 +13,7 @@ use super::*;
 use crate::app::Action;
 use crate::play::camera::Pose;
 use crate::play::testing::Temp;
-use crate::viewport::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView, gizmo_action, gizmo_operation};
+use crate::viewport::{GizmoOp, GizmoSurface, Pointer, Press, StageAction, ViewportView, gizmo_action, gizmo_operation};
 
 const ASPECT: f32 = 16.0 / 9.0;
 
@@ -114,7 +114,7 @@ fn a_gizmo_drag_in_the_picture_moves_the_placement_in_the_document() {
         let mut model = before.matrix();
         model[12] += step;
         model[13] -= step * 0.5;
-        app.dispatch(gizmo_action(GizmoOp::Translate, &before, op, &model));
+        app.stage_dispatch(gizmo_action(GizmoOp::Translate, &before, op, &model));
     }
     app.dispatch(Action::EndGesture);
 
@@ -152,7 +152,7 @@ fn both_surfaces(
     camera: &geometry::Camera,
     arm: impl Fn(&mut ViewportView),
     presses: &[([f32; 2], Press)],
-) -> (Vec<Action>, Vec<Action>) {
+) -> (Vec<StageAction>, Vec<StageAction>) {
     *app.session.camera_mut() = *camera;
     let mut run = |surface: GizmoSurface| {
         let mut viewport = ViewportView::new();
@@ -194,7 +194,7 @@ fn placing_from_the_picture_places_what_the_viewport_places() {
         both_surfaces(&mut app, &camera, arm, &[([0.4, 0.6], Press::click(false))]);
     assert_eq!(viewport, picture);
     assert!(
-        matches!(picture.as_slice(), [Action::PlaceAt(BlockKind::Weapons, None, at)]
+        matches!(picture.as_slice(), [StageAction::PlaceAt(BlockKind::Weapons, None, at)]
             if (at[2] - (target[2] - 0.1)).abs() < 1e-3),
         "{picture:?}"
     );
@@ -223,7 +223,7 @@ fn placing_applies_the_tool_options_the_same_on_both_surfaces() {
     let viewport = place(GizmoSurface::Viewport);
     let picture = place(GizmoSurface::Picture);
     assert_eq!(viewport, picture);
-    let [Action::PlaceAt(BlockKind::Weapons, None, at), Action::GestureSet { position, ypr }, Action::EndGesture] =
+    let [StageAction::PlaceAt(BlockKind::Weapons, None, at), StageAction::GestureSet { position, ypr }, StageAction::EndGesture] =
         picture.as_slice()
     else {
         panic!("{picture:?}");
@@ -246,7 +246,7 @@ fn a_spawn_point_placed_from_the_picture_is_the_viewports() {
     let (viewport, picture) =
         both_surfaces(&mut app, &camera, arm, &[([0.55, 0.5], Press::click(false))]);
     assert_eq!(viewport, picture);
-    let [Action::PlaceAt(BlockKind::StartingLocations, None, at)] = picture.as_slice() else {
+    let [StageAction::PlaceAt(BlockKind::StartingLocations, None, at)] = picture.as_slice() else {
         panic!("{picture:?}");
     };
     // On the grid, as the viewport's snapping puts it.
@@ -266,7 +266,7 @@ fn a_trigger_volume_drawn_on_the_picture_is_the_viewports() {
     let drag = [([0.4, 0.5], pressed()), ([0.6, 0.9], released())];
     let (viewport, picture) = both_surfaces(&mut app, &camera, ViewportView::arm_volume, &drag);
     assert_eq!(viewport, picture);
-    let [Action::AddVolume { frame: Some(frame), kill: false }] = picture.as_slice() else {
+    let [StageAction::AddVolume { frame: Some(frame), kill: false }] = picture.as_slice() else {
         panic!("{picture:?}");
     };
     assert!(frame.size[0] > 0.25 && frame.size[1] > 0.25, "{frame:?}");

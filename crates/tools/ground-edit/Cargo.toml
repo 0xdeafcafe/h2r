@@ -1,6 +1,6 @@
 [package]
 name = "ground-edit"
-description = "Studio's ground: a height sheet cut into the game's live patches, with brushes, ramps, clones, mirrors, slices, lakes and joins to mesh pieces, each one invertible operation, and adaptive triangles under a budget for drawing and collision"
+description = "Studio's ground: a height sheet cut into the game's live patches, with brushes, ramps, clones, mirrors, slices, erosion, new ground from a seed, paint by hand and by rule, lakes and joins to mesh pieces, each one invertible operation, and adaptive triangles under a budget for drawing and collision"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

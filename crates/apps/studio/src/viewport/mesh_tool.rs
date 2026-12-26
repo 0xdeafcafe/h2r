@@ -11,11 +11,11 @@ use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{EdgeId, SelectMode};
 use scenario_edit::geometry::Camera;
 
-use super::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView};
+use super::desk::Desk;
+use super::{GizmoOp, GizmoSurface, Pointer, Press, StageAction, ViewportView};
 use crate::app::bsp_whole::SelectTool;
 use crate::app::mesh_tool::{self, Dispatch, Grab, KEYMAP, ToolKey};
-use crate::app::modeling::{self, ModelAction};
-use crate::app::{Action, App};
+use crate::app::modeling::{self, ModelAction, Modeling};
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
 /// click.
@@ -25,8 +25,8 @@ const CLICK_SLACK: f32 = 0.008;
 const LASSO_STEP: f32 = 0.004;
 
 /// Whether a drag on `target` draws a lasso rather than a box.
-fn draws_lasso(app: &App, target: Target) -> bool {
-    target.kind == TargetKind::Cluster && app.surgery.drag == SelectTool::Lasso
+fn draws_lasso(desk: &Desk<'_>, target: Target) -> bool {
+    target.kind == TargetKind::Cluster && desk.surgery.drag == SelectTool::Lasso
 }
 
 const WIRE: [f32; 4] = [0.05, 0.05, 0.05, 0.55];
@@ -39,26 +39,26 @@ use super::bsp_area::{CHIP_FILL as LABEL_FILL, CHIP_TEXT as LABEL_TEXT};
 
 /// What the edit-mode label names: the area's chip for a BSP area, else
 /// the target's name.
-fn target_name(app: &App, target: Target) -> String {
-    app.areas
+fn target_name(desk: &Desk<'_>, target: Target) -> String {
+    desk.areas
         .chip(target)
-        .or_else(|| app.modeling.session.name(target).map(str::to_owned))
+        .or_else(|| desk.modeling.session.name(target).map(str::to_owned))
         .unwrap_or_else(|| target.id())
 }
 
 /// Edit mode's marks in world space, for the game to draw
 /// (`super::world_marks`): what [`ViewportView::mesh_overlay`] draws over a
 /// picture of its own.
-pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks::Marks) {
-    let Some(target) = mesh_target(app) else {
+pub(super) fn world(desk: &Desk<'_>, input: &MeshInput, marks: &mut super::world_marks::Marks) {
+    let Some(target) = mesh_target(desk.modeling) else {
         return;
     };
-    let Some(mesh) = app.modeling.session.mesh(target) else {
+    let Some(mesh) = desk.modeling.session.mesh(target) else {
         return;
     };
-    let kind = app.geometry_kind(target);
+    let kind = desk.geometry_kind(target);
     let (outline, face_fill) = (kind.outline(), kind.face());
-    let o = mesh_tool::overlay(mesh, &app.modeling.tool.overlays);
+    let o = mesh_tool::overlay(mesh, &desk.modeling.tool.overlays);
     for [a, b] in &o.wire {
         marks.line(*a, *b, WIRE, 1.0);
     }
@@ -87,8 +87,8 @@ pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks
     for [a, b] in &o.normals {
         marks.line(*a, *b, NORMAL, 1.0);
     }
-    if let Some(seal) = app.seal_status() {
-        if app.surgery.show_open_edges {
+    if let Some(seal) = desk.modeling.seal_status() {
+        if desk.surgery.show_open_edges {
             seal.seal.open.iter().for_each(|[a, b]| marks.line(*a, *b, OPEN_EDGE, 2.0));
             seal.seal.non_manifold.iter().for_each(|[a, b]| marks.line(*a, *b, NON_MANIFOLD, 2.0));
         }
@@ -96,7 +96,7 @@ pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks
             r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| marks.line(*a, *b, REFUSED_EDGE, 3.0));
         }
     }
-    for (d, snipped) in app.modeling.session.snipped().iter().enumerate() {
+    for (d, snipped) in desk.modeling.session.snipped().iter().enumerate() {
         let wire: Vec<[[f32; 3]; 2]> = snipped
             .mesh
             .edge_ids()
@@ -104,7 +104,7 @@ pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks
             .take(mesh_tool::OVERLAY_LIMIT)
             .collect();
         for (p, at) in snipped.placements.iter().enumerate() {
-            let colour = if app.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
+            let colour = if desk.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
             wire.iter().for_each(|[a, b]| marks.line(at.apply(*a), at.apply(*b), colour, 1.5));
         }
     }
@@ -174,8 +174,8 @@ pub(crate) fn about_pivot(from: &[f32; 16], to: &[f32; 16], pivot: [f32; 3]) -> 
 }
 
 /// The target in edit mode, when its mesh is open.
-pub(crate) fn mesh_target(app: &App) -> Option<Target> {
-    let session = &app.modeling.session;
+pub(crate) fn mesh_target(modeling: &Modeling) -> Option<Target> {
+    let session = &modeling.session;
     session.active.filter(|t| session.mesh(*t).is_some())
 }
 
@@ -219,14 +219,14 @@ impl ViewportView {
 
     /// One command of edit mode on `target`, from a key or a panel
     /// button: its ops as one undo step, or the gizmo's operation.
-    pub(crate) fn mesh_command(&mut self, app: &App, target: Target, key: ToolKey, actions: &mut Vec<Action>) {
-        let Some(mesh) = app.modeling.session.mesh(target) else {
+    pub(crate) fn mesh_command(&mut self, desk: &Desk<'_>, target: Target, key: ToolKey, actions: &mut Vec<StageAction>) {
+        let Some(mesh) = desk.modeling.session.mesh(target) else {
             return;
         };
-        match mesh_tool::key_ops(key, &app.modeling.tool.params, mesh, self.mesh_hover()) {
+        match mesh_tool::key_ops(key, &desk.modeling.tool.params, mesh, self.mesh_hover()) {
             Ok(Dispatch::Ops(ops)) => {
                 self.mesh.hint = None;
-                actions.extend(modeling::step(target, ops));
+                actions.extend(modeling::step(target, ops).map(StageAction::Model));
                 // What an extrude or a copy made is selected: the gizmo
                 // moves it next.
                 if matches!(key, ToolKey::Extrude | ToolKey::Duplicate) {
@@ -248,8 +248,8 @@ impl ViewportView {
     /// The keymap, while a target is in edit mode: each chord pressed
     /// this frame runs its command. Returns whether edit mode has the
     /// keys, so the scenario's own (W, E, R, X, F, Delete) stand down.
-    pub(crate) fn mesh_keys(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-        let Some(target) = mesh_target(app) else {
+    pub(crate) fn mesh_keys(&mut self, ui: &Ui, desk: &Desk<'_>, actions: &mut Vec<StageAction>) -> bool {
+        let Some(target) = mesh_target(desk.modeling) else {
             return false;
         };
         if self.looking() {
@@ -258,14 +258,14 @@ impl ViewportView {
         let io = ui.io();
         let held = (io.key_ctrl() || io.key_super(), io.key_shift(), io.key_alt());
         if held == (false, false, false) && ui.is_key_pressed_with_repeat(Key::Tab, false) {
-            actions.push(Action::Model(ModelAction::Close(target)));
+            actions.push(StageAction::Model(ModelAction::Close(target)));
             return true;
         }
         for (chord, key) in KEYMAP {
             if (chord.ctrl, chord.shift, chord.alt) == held
                 && imgui_key(chord.key).is_some_and(|k| ui.is_key_pressed_with_repeat(k, false))
             {
-                self.mesh_command(app, target, key, actions);
+                self.mesh_command(desk, target, key, actions);
             }
         }
         true
@@ -278,14 +278,14 @@ impl ViewportView {
     /// toggles).
     pub(crate) fn mesh_input(
         &mut self,
-        app: &App,
+        desk: &Desk<'_>,
         target: Target,
         surface: GizmoSurface,
         pointer: &Pointer,
         press: Press,
-        actions: &mut Vec<Action>,
+        actions: &mut Vec<StageAction>,
     ) {
-        let Some(mesh) = app.modeling.session.mesh(target) else {
+        let Some(mesh) = desk.modeling.session.mesh(target) else {
             return;
         };
         if inside(pointer.uv) {
@@ -304,7 +304,7 @@ impl ViewportView {
             if let Some((_, edge)) = self.mesh.hover.filter(|(s, _)| *s == surface) {
                 let ops = mesh_tool::loop_ops(mesh, edge, false, press.extend);
                 if !ops.is_empty() {
-                    actions.extend(modeling::step(target, ops));
+                    actions.extend(modeling::step(target, ops).map(StageAction::Model));
                 }
             }
             return;
@@ -313,7 +313,7 @@ impl ViewportView {
             self.mesh.down = Some((surface, pointer.uv));
             self.mesh.lasso.clear();
         }
-        if self.mesh.down.is_some_and(|(s, _)| s == surface) && draws_lasso(app, target) {
+        if self.mesh.down.is_some_and(|(s, _)| s == surface) && draws_lasso(desk, target) {
             let far = |last: &[f32; 2]| (0..2).any(|k| (pointer.uv[k] - last[k]).abs() > LASSO_STEP);
             if self.mesh.lasso.last().is_none_or(far) {
                 self.mesh.lasso.push(pointer.uv);
@@ -332,14 +332,14 @@ impl ViewportView {
             if dragged && !lasso.is_empty() {
                 if lasso.len() >= 3 {
                     let ops = mesh_tool::shape_ops(mesh, &pointer.camera, pointer.aspect, &lasso, press.extend);
-                    actions.extend(modeling::step(target, ops));
+                    actions.extend(modeling::step(target, ops).map(StageAction::Model));
                 }
                 return;
             }
             // In the BSP tab a click may land on another cluster, which
             // it opens (app::bsp_edit, `BspAction::Pick`).
-            if !dragged && surface == GizmoSurface::Viewport && super::bsp_area::bsp_tab(app) {
-                actions.push(Action::Bsp(crate::app::bsp_edit::BspAction::Pick {
+            if !dragged && surface == GizmoSurface::Viewport && super::bsp_area::bsp_tab(desk) {
+                actions.push(StageAction::Bsp(crate::app::bsp_edit::BspAction::Pick {
                     origin: pointer.ray.origin,
                     dir: pointer.ray.dir,
                     extend: press.extend,
@@ -353,7 +353,7 @@ impl ViewportView {
                 mesh_tool::click_ops(mesh, &pointer.ray, press.extend)
             };
             if !ops.is_empty() {
-                actions.extend(modeling::step(target, ops));
+                actions.extend(modeling::step(target, ops).map(StageAction::Model));
             }
         }
     }
@@ -364,26 +364,26 @@ impl ViewportView {
     pub(crate) fn mesh_overlay(
         &self,
         ui: &Ui,
-        app: &App,
+        desk: &Desk<'_>,
         surface: GizmoSurface,
         camera: &Camera,
         origin: [f32; 2],
         size: [f32; 2],
         by_game: bool,
     ) {
-        let Some(target) = mesh_target(app) else {
+        let Some(target) = mesh_target(desk.modeling) else {
             return;
         };
-        let Some(mesh) = app.modeling.session.mesh(target) else {
+        let Some(mesh) = desk.modeling.session.mesh(target) else {
             return;
         };
         let aspect = size[0] / size[1].max(1.0);
         // The selection wears its geometry kind's look (`app::geometry_kind`).
-        let kind = app.geometry_kind(target);
+        let kind = desk.geometry_kind(target);
         let (outline, face_fill) = (kind.outline(), kind.face());
         // The game draws the wire and the selection in its own frame
         // (`world`): only the box, the hint and the label stay here.
-        let o = if by_game { Default::default() } else { mesh_tool::overlay(mesh, &app.modeling.tool.overlays) };
+        let o = if by_game { Default::default() } else { mesh_tool::overlay(mesh, &desk.modeling.tool.overlays) };
         let px = |p: [f32; 3]| {
             camera
                 .project(p, aspect)
@@ -467,8 +467,8 @@ impl ViewportView {
                 list.add_line(a, b, colour).thickness(width).build();
             }
         };
-        if let Some(seal) = app.seal_status().filter(|_| !by_game) {
-            if app.surgery.show_open_edges {
+        if let Some(seal) = desk.modeling.seal_status().filter(|_| !by_game) {
+            if desk.surgery.show_open_edges {
                 seal.seal.open.iter().for_each(|[a, b]| line(*a, *b, OPEN_EDGE, 2.0));
                 seal.seal.non_manifold.iter().for_each(|[a, b]| line(*a, *b, NON_MANIFOLD, 2.0));
             }
@@ -476,7 +476,7 @@ impl ViewportView {
                 r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| line(*a, *b, REFUSED_EDGE, 3.0));
             }
         }
-        for (d, snipped) in app.modeling.session.snipped().iter().enumerate().filter(|_| !by_game) {
+        for (d, snipped) in desk.modeling.session.snipped().iter().enumerate().filter(|_| !by_game) {
             let wire: Vec<[[f32; 3]; 2]> = snipped
                 .mesh
                 .edge_ids()
@@ -484,7 +484,7 @@ impl ViewportView {
                 .take(mesh_tool::OVERLAY_LIMIT)
                 .collect();
             for (p, at) in snipped.placements.iter().enumerate() {
-                let colour = if app.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
+                let colour = if desk.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
                 wire.iter().for_each(|[a, b]| line(at.apply(*a), at.apply(*b), colour, 1.5));
             }
         }
@@ -503,7 +503,7 @@ impl ViewportView {
         }
         // Which geometry is being edited, under the hint: the kind's dot
         // (two for both) and its name with the target's.
-        let text = kind.hover_label(&target_name(app, target));
+        let text = kind.hover_label(&target_name(desk, target));
         let [w, h] = ui.calc_text_size(&text);
         let dots = if kind.second_outline().is_some() { 2.0 } else { 1.0 };
         let lead = 6.0 + dots * 10.0;

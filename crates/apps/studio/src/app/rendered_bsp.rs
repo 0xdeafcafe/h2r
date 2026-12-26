@@ -226,7 +226,7 @@ impl App {
                 (tag, geometry_edit::areas::short_name(&name).to_owned())
             })
             .collect();
-        let geoms = if named.len() > 1 { self.bsp_geoms() } else { Arc::default() };
+        let geoms = if named.len() > 1 { self.areas.geoms(&self.session) } else { Arc::default() };
         named
             .into_iter()
             .enumerate()

@@ -592,8 +592,8 @@ the window and the API stay one path.
   `dirty` until its edits have been saved. `doc.undo`, `doc.redo` work on
   that doc (a reshape, an added image, an added sequence and a sequence or sprite
   edit are one undo step each). docs/tools/mesh-edit/modeling.md, "Texture editing" and "Interfaces".
-- **Models.** `api/models.rs`: `model.list`, `model.read`, `model.parts`,
-  `model.render` and `model.check`, read-only over a map of their own
+- **Models.** `api/models.rs`: `model.list`, `model.read`,
+  `model.attachments`, `model.parts`, `model.render` and `model.check`, read-only over a map of their own
   (no actions, no undo); see "Models and customisation" below.
   `model.colors`, `model.emblem` and `custom.*` are planned there.
   `api/geometry/physics.rs` serves the open map’s `model.physics.*`.
@@ -909,6 +909,10 @@ The World's Path tool on any open level ([studio-path-tool.md](../../../tools/pa
 `through` is `[[x, y, z]]`, a smooth curve through the points (`smooth: false` for straight lines); `recipe.points` gives the handles, tilt and scale as well, and the two are not given together. A piece is `{block, palette?, length?}` or `{tag, block?, length?}`, an item of the level's palettes; `length` defaults to the model's.
 
 No level open is `NO_DOCUMENT`. A recipe that cannot be fitted, an unknown field, path, point or piece, and a taken id are `INVALID_PARAMS`. A write is `REFUSED` in Forge mode, when nothing fits on the path, or when a block cannot grow or hold as many; the level and the path stay as they were.
+
+### Palettes
+
+What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite` and `palettes.saved`. An entry's `id` is an item's `tag` in `place.scatter`, which brings what another map holds and waits with it (`place.waiting`, `place.settle`, `place.unbring`; [editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
 
 ### Plan
 

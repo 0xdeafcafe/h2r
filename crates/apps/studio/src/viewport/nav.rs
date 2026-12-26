@@ -9,9 +9,10 @@ use scenario_edit::layers::LayerId;
 use scenario_edit::nav_view::{
     self, BOT_LIFT, BotNav, LevelPathfinding, NavPick, PATHFINDING_LIFT, SpotKind,
 };
+use scenario_edit::Session;
 use scenario_edit::render::{self, Viewport};
 
-use crate::app::App;
+use super::desk::Desk;
 use crate::theme;
 
 /// Pushes line segments of one colour.
@@ -194,10 +195,10 @@ pub(super) fn spot_lines(b: &BotNav, selected: Option<usize>) -> Vec<render::Ver
 }
 
 /// Upload the three Navigation overlays (empty when hidden or not there).
-pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
-    let session = &app.session;
+pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, desk: &Desk<'_>) {
+    let session = desk.session;
     let selected = session.selected_nav();
-    let shown = |id| app.layers.visible(id);
+    let shown = |id| desk.layers.visible(id);
     let (tris, lines) = match session
         .pathfinding()
         .filter(|_| shown(LayerId::Pathfinding))
@@ -232,8 +233,7 @@ pub(crate) fn upload(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
 }
 
 /// A navigation pick as the status line and inspector name it.
-pub(crate) fn label(app: &App, pick: NavPick) -> String {
-    let session = &app.session;
+pub(crate) fn label(session: &Session, pick: NavPick) -> String {
     match pick {
         NavPick::Sector(i) => match session.pathfinding().and_then(|p| p.sectors.get(i)) {
             Some(s) => format!("BSP {} pathfinding sector {}", s.bsp, s.sector),

@@ -27,6 +27,8 @@ use tags::registry::{Field, Layout};
 use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
+use crate::ui::kit::field::Shown;
+use crate::ui::kit::tips::Tip;
 
 /// Why a function of a type the engine does not evaluate (6, 8, unknown)
 /// is shown only.
@@ -316,30 +318,31 @@ impl Open {
     }
 }
 
-/// A function field's well holds the sparkline, type and output range.
-/// One click anywhere in the well opens the editor, titled with the owning element and the field
-/// (`parts[1] › Speed`).
+/// A function's field holds the sparkline, type and output range. A press
+/// anywhere on it opens the editor, titled with the owning element and the
+/// field (`parts[1] › Speed`).
 pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f: Function) {
     let ui = cx.ui;
-    cx.label(at, layout, r, super::VALUE_MIN);
-    let width = cx.value_width(r);
+    cx.label(at, layout, r);
+    let Some(place) = cx.row else { return };
+    let width = place.place.w;
     let preview = ROW_PLOT[0].min((width * 0.35).floor());
     let words = well_words(&f);
-    let well = theme::field_preview(ui, "curve", &words, "", width, preview, theme::Trail::Chevron);
-    let origin = ui.item_rect_min().map(|v| v + 4.0);
-    let size = [(preview - 4.0).max(1.0), theme::control_h() - 8.0];
+    let facts = cx.facts(r);
+    let tip = Tip::new(&r.label, "Opens the curve editor").note(&facts);
+    let on = Shown { change: cx.change(r), lead: preview, ..Shown::new("curve", tip, &words, width) }.show(ui);
+    let origin = on.min.map(|v| v + 2.0);
+    let size = [(preview - 4.0).max(1.0), on.max[1] - on.min[1] - 4.0];
     let blend = if f.is_ranged() { 0.5 } else { 0.0 };
     plot(ui, origin, size, &f, blend, ROW_COLUMNS, false);
-    cx.hover(at, layout, r);
-    ui.set_item_tooltip("Open the curve editor");
-    if well || (cx.form && cx.st.cursor.entering(r.address)) {
+    if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
         let element = cx.prefix.trim_end_matches('.');
         let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
         cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
     }
     cx.tail(r);
     if !f.kind.is_evaluated() {
-        ui.text_disabled(EVALUATED_AS_ZERO);
+        cx.under_note(place, EVALUATED_AS_ZERO, theme::DIM);
     }
 }
 

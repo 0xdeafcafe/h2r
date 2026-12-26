@@ -381,6 +381,13 @@ pub(crate) fn pick_element(tag: TagId, list: &str, index: u32, how: Pick, seed: 
     });
 }
 
+/// Pick exactly `indices` of the list at `list`.
+pub(crate) fn set_elements(tag: TagId, list: &str, mut indices: Vec<u32>) {
+    indices.sort_unstable();
+    let anchor = indices.first().copied();
+    with(|s| s.elements = ElementPick { tag: Some(tag), list: list.to_owned(), indices, anchor });
+}
+
 /// Drop the picked elements (a plain click, a change to the list).
 pub(crate) fn clear_elements() {
     with(|s| s.elements = ElementPick::default());
@@ -492,6 +499,16 @@ pub(crate) fn drop_target(
     target: impl FnOnce(&Payload) -> Option<Target>,
     check: impl FnOnce(&Payload, &Target) -> Result<String, String>,
 ) -> Option<Action> {
+    dropped(ui, target, check).map(|(payload, target)| Action::Drop { payload, target })
+}
+
+/// [`drop_target`], giving what was dropped and where in place of the
+/// action.
+pub(crate) fn dropped(
+    ui: &Ui,
+    target: impl FnOnce(&Payload) -> Option<Target>,
+    check: impl FnOnce(&Payload, &Target) -> Result<String, String>,
+) -> Option<(Payload, Target)> {
     let payload = dragged()?;
     let slot = ui.drag_drop_target()?;
     let mut out = None;
@@ -509,7 +526,7 @@ pub(crate) fn drop_target(
                 }
             }
             if hit.delivery {
-                out = Some(Action::Drop { payload, target });
+                out = Some((payload, target));
             }
         }
     }

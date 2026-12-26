@@ -340,6 +340,41 @@ impl Blockout {
         Ok(())
     }
 
+    /// Leaves block-out mode; the document stays open.
+    pub fn turn_off(&mut self) {
+        self.drag = None;
+        self.on = false;
+    }
+
+    /// One edit of the open document, one undo step: `f` makes the next
+    /// document, the step's name and what the caller wants back.
+    pub fn edit<T>(&mut self, f: impl FnOnce(&Document) -> Result<(Document, String, T), String>) -> Result<T, String> {
+        let doc = self.doc().ok_or("no block-out document is open")?.clone();
+        let (next, what, out) = f(&doc)?;
+        self.commit(next, what)?;
+        Ok(out)
+    }
+
+    /// A face handle's drag let go: the brush takes the size and place the
+    /// drag made.
+    pub fn apply_brush(&mut self, brush: &Brush) -> Result<(), String> {
+        let id = brush.id.clone();
+        let change = Change {
+            size: Some(brush.size),
+            at: Some(brush.at),
+            ..Change::default()
+        };
+        self.edit(|d| set(d, &id, change).map(|(n, _)| (n, format!("resize {id}"), ())))
+    }
+
+    /// The picked brush is deleted.
+    pub fn remove_selected(&mut self) -> Result<(), String> {
+        let Some(id) = self.selected.clone() else { return Ok(()) };
+        self.edit(|d| remove(d, Some(id.as_str()), None).map(|(n, _)| (n, format!("remove {id}"), ())))?;
+        self.selected = None;
+        Ok(())
+    }
+
     /// Records package files already written (`files`, each with what it
     /// held before) as one undo step called `what`, the document unchanged.
     pub fn commit_files(&mut self, files: Vec<FileChange>, what: String) -> Result<(), String> {
@@ -868,12 +903,12 @@ impl App {
             self.blockout.retry_gauges();
             self.blockout_follow(map)?;
             self.blockout_read_gauges();
+            // The World stays the game's picture; block-out's grid and edges
+            // draw over it (`viewport::blockout::overlay`).
+            self.blockout.on = true;
         } else {
-            self.blockout.drag = None;
+            self.blockout.turn_off();
         }
-        // The World stays the game's picture; block-out's grid and edges
-        // draw over it (`viewport::blockout::overlay`).
-        self.blockout.on = on;
         Ok(())
     }
 
@@ -896,18 +931,6 @@ impl App {
         }
     }
 
-    /// One edit of the open document, one undo step: `f` makes the next
-    /// document, the step's name and what the caller wants back.
-    pub fn blockout_edit<T>(
-        &mut self,
-        f: impl FnOnce(&Document) -> Result<(Document, String, T), String>,
-    ) -> Result<T, String> {
-        let doc = self.blockout.doc().ok_or("no block-out document is open")?.clone();
-        let (next, what, out) = f(&doc)?;
-        self.blockout.commit(next, what)?;
-        Ok(out)
-    }
-
     /// Undo or redo one step of the document.
     pub(super) fn blockout_undo_redo(&mut self, undo: bool) {
         match self.blockout.step(undo) {
@@ -921,41 +944,18 @@ impl App {
         }
     }
 
-    /// A face handle's drag let go: the brush takes the size and place the
-    /// drag made.
-    pub fn blockout_apply_brush(&mut self, brush: &Brush) {
-        let id = brush.id.clone();
-        let change = Change {
-            size: Some(brush.size),
-            at: Some(brush.at),
-            ..Change::default()
-        };
-        if let Err(e) = self.blockout_edit(|d| set(d, &id, change).map(|(n, b)| (n, format!("resize {id}"), b))) {
-            self.error(e);
-        }
-    }
-
     /// The picked brush takes `form`.
     pub fn blockout_set_form(&mut self, id: &str, form: Form) {
         let change = Change { form: Some(form), ..Change::default() };
         let name = id.to_owned();
-        if let Err(e) = self.blockout_edit(|d| set(d, &name, change).map(|(n, b)| (n, format!("make {name} {}", form.name()), b))) {
+        if let Err(e) = self.blockout.edit(|d| set(d, &name, change).map(|(n, b)| (n, format!("make {name} {}", form.name()), b))) {
             self.error(e);
-        }
-    }
-
-    /// The picked brush is deleted.
-    pub fn blockout_remove_selected(&mut self) {
-        let Some(id) = self.blockout.selected.clone() else { return };
-        match self.blockout_edit(|d| remove(d, Some(id.as_str()), None).map(|(n, gone)| (n, format!("remove {id}"), gone))) {
-            Ok(_) => self.blockout.selected = None,
-            Err(e) => self.error(e),
         }
     }
 
     /// The grid takes `grid` units.
     pub fn blockout_set_grid(&mut self, grid: u16) {
-        let r = self.blockout_edit(|d| {
+        let r = self.blockout.edit(|d| {
             let mut next = d.clone();
             next.grid = grid;
             next.check().map_err(|e| e.to_string())?;

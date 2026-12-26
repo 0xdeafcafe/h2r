@@ -101,7 +101,7 @@ fn id(t: Option<Target>) -> Value {
 /// A target's geometry kind as the API spells it (`render`, `collision`,
 /// `both`); null with no target.
 fn geometry(app: &App, t: Option<Target>) -> Value {
-    t.map_or(Value::Null, |t| json!(app.geometry_kind(t).name()))
+    t.map_or(Value::Null, |t| json!(app.desk().geometry_kind(t).name()))
 }
 
 fn state(app: &App) -> Value {
@@ -122,7 +122,7 @@ fn list(app: &mut App) -> Value {
     let kinds: Vec<(Target, &'static str)> = groups
         .iter()
         .flat_map(|g| g.clusters.iter().chain(&g.instances))
-        .map(|r| (r.target, app.geometry_kind(r.target).name()))
+        .map(|r| (r.target, app.desk().geometry_kind(r.target).name()))
         .collect();
     let row = |r: &geometry_edit::areas::AreaRow| {
         json!({
@@ -199,9 +199,9 @@ fn hover(app: &mut App, p: &P) -> Reply {
         return Err(err(code::NO_DOCUMENT, "no map is open"));
     }
     let (origin, dir) = (p.vec3("origin")?, p.vec3("dir")?);
-    let hit = app.hover_area(origin, dir);
+    let hit = app.areas.hover_at(&app.session, origin, dir);
     let chip = hit.map(|(t, _)| app.area_chip(t));
-    let kind = hit.map(|(t, _)| app.geometry_kind(t));
+    let kind = hit.map(|(t, _)| app.desk().geometry_kind(t));
     let label = kind.zip(chip.as_deref()).map(|(k, c)| k.hover_label(c));
     Ok(json!({
         "target": id(hit.map(|h| h.0)),

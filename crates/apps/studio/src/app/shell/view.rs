@@ -989,7 +989,7 @@ impl App {
                 self.open_clip(&row)?;
             }
             _ => {
-                let logged = self.logged;
+                let logged = self.log.mark();
                 match crate::app::assets::AssetId::parse(key) {
                     Ok(_) => self.open_asset(key, None),
                     // A tag tab's key names the map it was opened on.
@@ -1004,8 +1004,8 @@ impl App {
                     }
                 }
                 // The opener says why it refused in the log, as an action does.
-                if self.logged > logged
-                    && let Some(line) = self.log.last()
+                if self.log.mark() > logged
+                    && let Some(line) = self.log.lines().last()
                     && let editor_core::Status::Error(why) = &line.status
                 {
                     return Err(why.clone());
@@ -1053,13 +1053,16 @@ impl App {
         }
     }
 
-    /// With no open level, show Everything without overwriting the scope
-    /// that will be used when the level opens.
+    /// With no open level, its scope shows Everything without overwriting
+    /// the scope that will be used when the level opens.
     pub fn library_scope(&self) -> frame::LibraryScope {
-        if self.session.is_open() { self.frame.library.scope } else { frame::LibraryScope::Everything }
+        match self.frame.library.scope {
+            frame::LibraryScope::Scenario if !self.session.is_open() => frame::LibraryScope::Everything,
+            scope => scope,
+        }
     }
 
-    /// What the sidebar lists. This scenario needs a level open.
+    /// What the sidebar lists. The level's tags need a level open.
     pub fn set_library_scope(&mut self, scope: frame::LibraryScope) {
         let level = self.session.is_open();
         self.frame.library.scope = match scope {

@@ -42,6 +42,8 @@ pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
+mod kept;
+pub(crate) mod palettes;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -68,6 +70,7 @@ mod editing;
 mod library;
 pub mod loading;
 mod navigation;
+mod desk;
 pub mod level_catalog;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
@@ -97,6 +100,7 @@ pub mod bsp_whole;
 pub mod geometry_kind;
 pub mod bsp_surgery;
 pub mod concepts;
+pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod light_inspect;
@@ -117,9 +121,11 @@ pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod path_tool;
+pub mod place_bring;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
+pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
@@ -174,6 +180,7 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod pixels;
@@ -237,6 +244,7 @@ pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use doc_save::PlaylistPlace;
 pub use edit_target::{EditChoice, EditState, Picker};
+pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
@@ -253,9 +261,6 @@ use hopper_edit::HopperSession;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::{BlockKind, MapSource as EditSource, Session};
 use variants::GameVariant;
-
-/// The log keeps at most this many lines.
-pub const LOG_LIMIT: usize = 500;
 
 /// The tools of the suite.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -929,57 +934,6 @@ pub enum Answer {
     Cancel,
 }
 
-/// Whether `line` is still the state of what is in front (`front`) at
-/// `now` seconds: logged with the same tab in front, and an information
-/// line no older than [`STATUS_INFO_SECS`].
-fn status_current(line: &LogLine, front: Option<Doc>, now: f64) -> bool {
-    line.front == front && (matches!(line.status, Status::Error(_)) || now - line.at <= STATUS_INFO_SECS)
-}
-
-#[cfg(test)]
-mod status_bar_tests {
-    use super::*;
-
-    #[test]
-    fn the_status_bar_shows_only_the_front_documents_current_line() {
-        let line = |status, front| LogLine { status, at: 10.0, quiet: false, debug: false, notice: false, front };
-        let failed = line(Status::Error("package did not open".into()), None);
-        // Still nothing in front: the failure is the state.
-        assert!(status_current(&failed, None, 500.0));
-        // A package opened since: the old failure is the Console's.
-        assert!(!status_current(&failed, Some(Doc::Package), 11.0));
-        let said = line(Status::Info("Map Pack opened".into()), Some(Doc::Map));
-        assert!(status_current(&said, Some(Doc::Map), 10.0 + STATUS_INFO_SECS));
-        assert!(!status_current(&said, Some(Doc::Map), 10.1 + STATUS_INFO_SECS));
-    }
-}
-
-/// A log line.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LogLine {
-    pub status: Status,
-    /// Seconds since the app started.
-    pub at: f64,
-    /// Kept in the Log only: the status bar never shows it.
-    pub quiet: bool,
-    /// Detail for debugging (a command line, an index summary): hidden
-    /// from the Log unless its filter asks, never in the status bar.
-    pub debug: bool,
-    /// An error that reports, not refuses: a change done whose result
-    /// cannot be kept somewhere (an edit no package line can say,
-    /// [`App::notice`]). [`App::perform`] does not count it as the action's
-    /// refusal.
-    pub notice: bool,
-    /// The tab in front when it was logged: the status bar shows the line
-    /// only while that tab still is ([`App::status_bar`]).
-    pub front: Option<Doc>,
-}
-
-/// How long the status bar shows an information line before it leaves it
-/// to the Console; an error stays while its tab is in front, until a later
-/// line supersedes it.
-pub const STATUS_INFO_SECS: f64 = 12.0;
-
 /// The whole studio state.
 pub struct App {
     pub(crate) campaign_evolved_scan: Option<campaign_evolved_scan::Scan>,
@@ -1043,13 +997,7 @@ pub struct App {
     pub hopper_selected: usize,
     /// The preset picked for the shown playlist, before it is applied.
     pub hopper_preset: Option<usize>,
-    log: Vec<LogLine>,
-    /// Lines ever logged (the log drops its oldest past [`LOG_LIMIT`]).
-    logged: u64,
-    /// The newest error line nobody has seen: the footer keeps it until
-    /// it is opened or dismissed ([`App::error_seen`]).
-    unseen_error: Option<String>,
-    started: std::time::Instant,
+    log: Log,
     quit: bool,
     /// Whether a newer Studio or game is on disk, and what waits on a restart.
     pub update: crate::update::Update,
@@ -1123,6 +1071,10 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
+    /// Strokes of other maps' things, until the level holds them.
+    pub(crate) place_bring: place_bring::PlaceBring,
+    /// The disc's things by palette, favourites and last placed.
+    pub(crate) palettes: palettes::Palettes,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
@@ -1423,10 +1375,7 @@ impl App {
             playlist_table: Default::default(),
             hopper_selected: 0,
             hopper_preset: None,
-            log: Vec::new(),
-            logged: 0,
-            unseen_error: None,
-            started: std::time::Instant::now(),
+            log: Log::default(),
             quit: false,
             update: Default::default(),
             device_build: Default::default(),
@@ -1462,6 +1411,8 @@ impl App {
             layers: Layers::default(),
             tool_options: Default::default(),
             place_tools: Default::default(),
+            place_bring: Default::default(),
+            palettes: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
             lighting: Default::default(),
@@ -1560,6 +1511,8 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.place_bring = place_bring::PlaceBring::at(&root);
+        self.palettes = palettes::Palettes::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
@@ -1737,12 +1690,12 @@ impl App {
         self.quit
     }
     pub fn log(&self) -> &[LogLine] {
-        &self.log
+        self.log.lines()
     }
     /// The latest log line the status bar shows (a quiet line is only in
     /// the Log).
     pub fn status(&self) -> Option<&Status> {
-        self.log.iter().rev().find(|l| !l.quiet).map(|l| &l.status)
+        self.log.status()
     }
 
     /// What the status bar shows: [`Self::status`] while it is the current
@@ -1750,8 +1703,7 @@ impl App {
     /// tab in front (an open that failed before this one) is left to the
     /// Console, as is an information line older than [`STATUS_INFO_SECS`].
     pub fn status_bar(&self) -> Option<&Status> {
-        let line = self.log.iter().rev().find(|l| !l.quiet)?;
-        status_current(line, self.tabs.front(), self.started.elapsed().as_secs_f64()).then_some(&line.status)
+        self.log.status_for(self.tabs.front())
     }
 
     /// The window title: the front tab's name as the strip shows it, then
@@ -1760,75 +1712,45 @@ impl App {
         crate::brand::title(self.front_tab_name().as_deref())
     }
 
+    /// The log to write to, its lines marked with the tab in front.
+    fn log_mut(&mut self) -> &mut Log {
+        self.log.front = self.tabs.front();
+        &mut self.log
+    }
     pub fn info(&mut self, msg: impl Into<String>) {
-        self.push(Status::Info(msg.into()), false);
+        self.log_mut().info(msg);
     }
     /// A report for the Log alone: the status bar keeps what it showed.
     pub fn log_only(&mut self, msg: impl Into<String>) {
-        self.push(Status::Info(msg.into()), true);
+        self.log_mut().log_only(msg);
     }
     /// A `Debug` line: in the Log only when its filter shows Debug.
     pub fn log_debug(&mut self, msg: impl Into<String>) {
-        self.push(Status::Info(msg.into()), true);
-        if let Some(line) = self.log.last_mut() {
-            line.debug = true;
-        }
+        self.log_mut().log_debug(msg);
     }
-    /// An error line. The same text twice in a row (a background step that
-    /// retries and meets the same refusal) is one line, not many. The
-    /// repeat still counts as logged, so [`Self::perform`] sees the
-    /// refusal of an action that meets the same one twice.
+    /// An error line ([`Log::error`]): the same text twice in a row is one
+    /// line, and [`Self::perform`] still sees the refusal.
     pub fn error(&mut self, msg: impl Into<String>) {
-        let status = Status::Error(msg.into());
-        if self.log.last().is_some_and(|l| l.status == status && !l.quiet) {
-            self.logged += 1;
-            // Met again: it shows again, even when it was dismissed.
-            if let Status::Error(e) = status {
-                self.unseen_error = Some(e);
-            }
-            return;
-        }
-        self.push(status, false);
+        self.log_mut().error(msg);
     }
 
     /// The newest error the footer keeps until it is seen: opened in the
     /// Console or dismissed ([`Self::error_seen`]).
     pub fn unseen_error(&self) -> Option<&str> {
-        self.unseen_error.as_deref()
+        self.log.unseen_error()
     }
 
     /// The footer's error was opened or dismissed: it leaves the footer
     /// and stays in the Console.
     pub fn error_seen(&mut self) {
-        self.unseen_error = None;
+        self.log.error_seen();
     }
     /// An error line that reports and does not refuse: the action it came
     /// from was done, and the line says what of it is not kept (a tag
     /// change no package line can say). The window shows it as an error;
     /// [`Self::perform`] answers the action as done.
     pub fn notice(&mut self, msg: impl Into<String>) {
-        self.push(Status::Error(msg.into()), false);
-        if let Some(line) = self.log.last_mut() {
-            line.notice = true;
-        }
-    }
-    fn push(&mut self, status: Status, quiet: bool) {
-        self.logged += 1;
-        if let (Status::Error(e), false) = (&status, quiet) {
-            self.unseen_error = Some(e.clone());
-        }
-        self.log.push(LogLine {
-            status,
-            at: self.started.elapsed().as_secs_f64(),
-            quiet,
-            debug: false,
-            notice: false,
-            front: self.tabs.front(),
-        });
-        if self.log.len() > LOG_LIMIT {
-            let extra = self.log.len() - LOG_LIMIT;
-            self.log.drain(..extra);
-        }
+        self.log_mut().notice(msg);
     }
     /// Logs an error; the caller logs success its own way.
     fn ok_or_log<T>(&mut self, r: scenario_edit::Result<T>) -> Option<T> {
@@ -2095,7 +2017,7 @@ impl App {
                 }
             }
             Action::PlaceWater => {
-                match self.water_set_tool(true) {
+                match self.desk_mut().water_set_tool(true) {
                     // The water is drawn in the game's picture: bring the
                     // World forward, not only the tool.
                     Ok(()) => {
@@ -2106,7 +2028,7 @@ impl App {
                     Err(why) => self.error(why),
                 }
             }
-            Action::PathTool(on) => match self.path_set_tool(on) {
+            Action::PathTool(on) => match self.desk_mut().path_set_tool(on) {
                 Ok(()) if on => {
                     if let Some(world) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == "viewport") {
                         world.open(self);
@@ -2819,7 +2741,31 @@ impl App {
             TagAction::SetPhysicsShape { tag, kind, index, edit } => {
                 self.edit_physics_shape(tag, kind, index, &edit)
             }
-            action => edit_target::run_on(self.tags_of_mut(of), action),
+            action => {
+                let doc = self.tags_of_mut(of);
+                let mark = doc.undo_len();
+                if action != TagAction::Seal {
+                    doc.sorted.clear();
+                }
+                let was = (mark, doc.rev());
+                let done = edit_target::run_on(doc, action).and_then(|()| match string_ids::keep_order(doc, mark) {
+                    Ok(0) => Ok(()),
+                    // The edit and the order it needs are one step, by its name.
+                    Ok(_) => {
+                        let label = doc.step_label_at(mark).unwrap_or_default();
+                        doc.squash(mark, label);
+                        Ok(())
+                    }
+                    Err(e) => {
+                        doc.rollback(mark);
+                        Err(e)
+                    }
+                });
+                if done.is_ok() {
+                    self.note_reach(of, was);
+                }
+                done
+            }
         };
         match r {
             Ok(()) => {

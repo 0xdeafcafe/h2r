@@ -1,0 +1,155 @@
+//! New ground from a seed and a style.
+//!
+//! A style is a shape, laid at a height and eased into the
+//! ground round it, and then some weather to wear it in. The same seed and style on
+//! the same ground give the same ground.
+
+use forge_shapes::noise::hash;
+use serde::{Deserialize, Serialize};
+
+use crate::area::Area;
+use crate::brush::MAX_BY;
+use crate::erode::{Weather, steepness};
+use crate::field::Field;
+use crate::shape::Shape;
+use crate::sheet::{CELL, Ground, Z_UNITS};
+use crate::{Result, within};
+
+/// The steps the new shape comes up in, before the weather.
+pub const RISES: u32 = 12;
+
+/// The kind of ground to make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Style {
+    /// Round hills and open ground, with crags that run out here and there.
+    Hills,
+    /// High ground cut by a winding floor, its walls in two cliffs with a
+    /// shelf between. The floor passes through the middle of the area and
+    /// right across it, and roads climb out of it on both sides.
+    Canyon,
+    /// Sea on one side and hills on the other, with beach between, wide in
+    /// some places and in others under a bluff. The shore passes near the
+    /// middle, the way the seed turns it.
+    Coast,
+    /// A flat floor with flat-topped, steep-sided hills, one of them in the
+    /// middle, each with a ramp to its top.
+    Mesa,
+    /// Sharp ridges, long one way, with passes through them and drifts
+    /// between.
+    SnowRidges,
+}
+
+fn soft() -> f32 {
+    8.0
+}
+
+/// Makes an area anew. Locked ground and joins stay, and it eases to them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Regenerate {
+    pub area: Area,
+    pub style: Style,
+    #[serde(default)]
+    pub seed: u32,
+    /// How far in from the area's edge, and off locked ground and joins, the
+    /// ground is wholly new, in world units.
+    #[serde(default = "soft")]
+    pub soft: f32,
+    /// How high it stands above its low ground, in world units. The style's
+    /// own when not given.
+    #[serde(default)]
+    pub rise: Option<f32>,
+    /// How large its hills or bends are, in world units. The style's own when
+    /// not given.
+    #[serde(default)]
+    pub scale: Option<f32>,
+    /// The height of its low ground; for a coast, of the sea. When not given,
+    /// the average height of the area, and for a coast the ground's water
+    /// level when it has one.
+    #[serde(default)]
+    pub level: Option<f32>,
+    /// How many of [`Regenerate::steps`] are done; all when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<u32>,
+}
+
+impl Style {
+    pub const ALL: [Style; 5] = [Style::Hills, Style::Canyon, Style::Coast, Style::Mesa, Style::SnowRidges];
+
+    /// How high and how large it is, in world units, when not told.
+    fn size(self) -> (f32, f32) {
+        match self {
+            Style::Hills => (10.0, 56.0),
+            Style::Canyon => (12.0, 64.0),
+            Style::Coast => (8.0, 64.0),
+            Style::Mesa => (11.0, 52.0),
+            Style::SnowRidges => (15.0, 64.0),
+        }
+    }
+
+    /// The weather that wears it in, and for how many steps.
+    fn weather(self, seed: u32) -> (Weather, u32) {
+        let (rain, settle, rest, steps) = match self {
+            Style::Hills => (0.15, 0.3, 48.0, 10),
+            Style::Canyon => (0.12, 0.3, 55.0, 8),
+            Style::Coast => (0.12, 0.4, 48.0, 10),
+            Style::Mesa => (0.06, 0.3, 55.0, 8),
+            Style::SnowRidges => (0.4, 0.4, 45.0, 14),
+        };
+        (Weather { rain, settle, rest: steepness(rest), seed: hash(seed, 0x7a11, 0, 0) }, steps)
+    }
+}
+
+impl Regenerate {
+    pub fn new(area: Area, style: Style, seed: u32) -> Regenerate {
+        Regenerate { area, style, seed, soft: soft(), rise: None, scale: None, level: None, stop: None }
+    }
+
+    /// How many steps the whole of it takes.
+    pub fn steps(&self) -> u32 {
+        RISES + self.style.weather(0).1
+    }
+
+    /// Checks it and works out what `field` becomes, before the weather.
+    pub(crate) fn plan(&self, base: &Ground) -> Result<Plan> {
+        let soft = within("new ground's edge", self.soft, 0.0, 1_024.0)?;
+        let (rise, scale) = self.style.size();
+        let rise = within("new ground's height", self.rise.unwrap_or(rise), 0.5, MAX_BY)?;
+        let scale = within("new ground's size", self.scale.unwrap_or(scale), 8.0, 512.0)?;
+        let level = self.level.map(|z| within("new ground's level", z, -4_096.0, 4_096.0)).transpose()?;
+        let field = Field::new(base, &self.area, soft)?;
+        let coast = self.style == Style::Coast;
+        let sea = base.water().filter(|_| coast).map(f64::from);
+        let mean = field.moving.iter().map(|&i| field.at[i as usize]).sum::<f64>() / field.moving.len() as f64 * CELL;
+        let level = level.or(sea).unwrap_or(mean);
+        let (lo, hi) = self.area.shape()?.bounds(base);
+        let middle = [0, 1].map(|a| (lo[a] + hi[a]) / 2.0);
+        let half = [0, 1].map(|a| (hi[a] - lo[a]) / 2.0);
+        let shape = Shape::new(self.style, self.seed, [rise, scale], middle, half);
+        let target = field
+            .moving
+            .iter()
+            .map(|&i| {
+                let [c, r] = field.sample(i as usize);
+                (level + shape.height(base.place(c, r))) / CELL
+            })
+            .collect();
+        let start = field.moving.iter().map(|&i| field.at[i as usize]).collect();
+        // A whole map made a coast has its sea; part of one is left to the
+        // caller, for the water is the whole map's.
+        let sea = (coast && self.area == Area::All && base.water().is_none()).then(|| (level * Z_UNITS).round() as i32);
+        Ok(Plan { field, start, target, sea, weather: self.style.weather(self.seed).0 })
+    }
+}
+
+/// A checked [`Regenerate`], ready to go.
+pub(crate) struct Plan {
+    pub field: Field,
+    /// Heights of [`Field::moving`], in cells: as they were, and as they come
+    /// to be.
+    pub start: Vec<f64>,
+    pub target: Vec<f64>,
+    /// The water level it sets, in height units.
+    pub sea: Option<i32>,
+    pub weather: Weather,
+}

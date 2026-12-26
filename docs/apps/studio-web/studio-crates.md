@@ -4,11 +4,11 @@ Status: Partly built. The crates behind Studio's documents take their files and 
 Code: `.github/workflows/ci.yml` (job `wasm32`, step "Check Studio's documents for wasm32"), `crates/formats/hostfs/src/lib.rs`, `crates/formats/zstd-any/src/lib.rs`, `crates/runtime/timeline/src/host_clock.rs`, `crates/apps/studio/src/web/files.rs`, `crates/apps/h2-web/src/ranges.rs` (`SentMap`).
 Switch: none.
 
-Studio's native build links 216 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
+Studio's native build links 217 crates of this workspace. This page says which of them build for `wasm32-unknown-unknown`, what stops the rest, and what the viewport needs. [web-editor.md](web-editor.md) is the browser build itself.
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 154 | in the graph of a CI step that must pass |
+| required | 155 | in the graph of a CI step that must pass |
 | advisory | 27 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
@@ -144,7 +144,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `games/h3-map` | advisory | files 5 |
 | `games/h3-render` | advisory | files 1 |
 | `hooking/guest-layout` | required | files 1 |
-| `live/bots` | required | files 30, clock 1, threads 5 |
+| `live/bots` | required | files 30, threads 3 |
 | `live/cloud-saves` | required | files 23 |
 | `live/coop` | required | threads 1, sockets 4 |
 | `live/film` | required | files 16 |
@@ -187,7 +187,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
-| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `effect-edit`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `shader-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
+| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `effect-edit`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `ground-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `shader-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
 
 | Group | Advisory |
 |---|---|
@@ -199,7 +199,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 
 ## Opening a map in a document
 
-Partly built: the open map is the file `/maps/<name>.map`, and the tag document opens it. The other documents take the same path, and wait for the worker to send the bytes they read.
+Partly built: the open map is the file `/maps/<name>.map`, and the tag and scenario documents open it. The other documents take the same path, and wait for the worker to send the bytes they read.
 
 | Step | Where | What | State |
 |---|---|---|---|
@@ -207,8 +207,14 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag document 
 | 2 | `run::start`, `page::install_clock` | the page's `performance.now()` and `Date.now()` are the `host_clock` | built |
 | 3 | `WebStudio::open_ranges`, `crates/apps/studio/src/web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
 | 4 | `shell::open_doc` | the document opens the path | built for the tag document |
-| 5 | `scenario_edit::Session::open`, `editor_core::MapSource` | open the same path. `h2-web` needs a recorded load for each: the scenario document reads the BSP regions and their raw geometry too | design |
-| 6 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+| 5 | `h2_web::scenario::record`, `h2w_scenario_open` | the worker opens the scenario document (`scenario_edit::Session`) over the map and the disc's shared caches, and sends the 4 KiB blocks of each file that were read | built |
+| 6 | `WebStudio::open_scenario`, `h2_web::scenario::open` | those files replace the map's, the shared caches beside it, and the same function opens the document from them | built |
+| 7 | `editor_core::MapSource` | opens the same path; `h2-web` needs a recorded load for each document over it | design |
+| 8 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |
+
+The level is read when asked for (the Viewport panel's **Read the level**), because a campaign level's files are many times its tags. It opens without its art (`Session::build_scenes` off): the sky, models and textures are not sent, and a document that reads them gets an error. It is the disc's level: the tag document's edits are not in it. Asking for another map drops it first.
+
+`scenario_edit::MapSource::on` names a file of a file system the caller has, with its shared caches beside it, on every target. The worker, Studio and the host tests all open the level through it.
 
 What the tools write in the `MemFs` stays from one map to the next. The map's own file is read only, and there is one at a time.
 
@@ -229,10 +235,11 @@ flowchart LR
 
 ### Device start
 
+`Win::new` (`crates/apps/studio/src/web/run.rs`) sets `GfxOptions::web()`, makes the device with `GfxContext::new` on `web_instance` and keeps the context as `Win::gpu`. The rest is design.
+
 | Function | File | Change |
 |---|---|---|
-| `Win::new` | `crates/apps/studio/src/web/run.rs` | call `gfx::options::set(GfxOptions::web())`, then `GfxContext::new(gfx::context::web_instance().await, Some(&surface)).await`, and keep the context. Its own `request_device` asks for WebGL2 limits, which have no storage buffers or compute |
-| `Gpu::ctx` | `crates/apps/studio/src/viewport.rs` | takes that context, as `main.rs` passes the window's |
+| `Gpu::ctx` | `crates/apps/studio/src/viewport.rs` | takes `Win::gpu`, as `main.rs` passes the window's |
 | `Headless::new` | `crates/apps/studio/src/headless.rs` | stays native: `GfxContext::headless` blocks on `pollster` and does not exist on wasm32 |
 
 `GfxContext::new` is asynchronous and takes any surface, so `gfx` needs no change here. `GfxContext::for_offscreen_canvas` is the worker's variant and not Studio's.
@@ -243,7 +250,7 @@ flowchart LR
 |---|---|---|
 | `Loading::start` | `crates/apps/studio/src/viewport/level.rs` | `background::spawn_load` in place of `thread::Builder`: a thread natively, a queued job in the browser |
 | `Win::draw` | `crates/apps/studio/src/web/run.rs` | call `background::run_queued()` first in each frame |
-| `Inputs::of`, `LevelView::draw`, `SkyLayer::new`, `objects_load` | `crates/apps/studio/src/viewport/level.rs` | `timeline::host_clock::Instant` in place of `std::time::Instant` |
+| `LevelView::draw`, `SkyLayer::new`, `objects_load` | `crates/apps/studio/src/viewport/level.rs` | built: `timeline::host_clock::Instant` |
 | the map load's threads | `crates/apps/studio/src/app/loading.rs`, `side_reads.rs` | `background::spawn_load`; the `thread::scope` pair runs in order |
 | `Compiler::with_worker_setup`, `Compiler::submit` | `crates/platform/gfx/src/compile.rs` | with no workers `submit` builds each pipeline at once. Keep background requests queued and add a call that builds them for a time budget each frame |
 | `COMPILER` | `crates/engine/native-render/src/pipelines.rs` | exposes that call to `Win::draw`, so a level's first frames draw with what is ready |
@@ -282,25 +289,25 @@ The browser keeps compiled shaders itself (**S**: per browser; a second visit's 
 
 | Step | What | Shown by |
 |---|---|---|
-| 1 | `Win::new` on `GfxContext`; the shell unchanged on the larger limits | the page draws as before |
-| 2 | a map opened as a `scenario_edit::Session` ("Opening a map in a document") | its placements listed |
-| 3 | `viewport.rs` and `viewport/level.rs` built under `web`; what they take of `App` passed in as `Inputs` is | they compile without `native` |
+| 1 (built) | `Win::new` on `GfxContext`; the shell unchanged on the larger limits | the page draws as before |
+| 2 (built) | a map opened as a `scenario_edit::Session` ("Opening a map in a document") | the Viewport panel's counts |
+| 3 | `viewport.rs` and `viewport/level.rs` built under `web`; what they take of `App` comes through `Desk` and `Stage` ([viewport-desk.md](viewport-desk.md)) | they compile without `native` |
 | 4 | the edit overlays (`scenario_edit::render::Viewport`) with no level | placements and volumes drawn, picked and moved |
 | 5 | the level (`LevelView`) with queued loads and budgeted compiles | a level drawn in the page |
 | 6 | the stored pipeline list | fewer stalls on the second visit |
 
 ### Memory
 
-Studio's module has a fixed 256 MiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. The first 64 MiB are below the provider's `GLOBAL_BASE`. Measured natively ([document-memory.md](notes/document-memory.md)):
+Studio's module has a fixed 512 MiB memory, shared with Dear ImGui's provider, and WebAssembly memory does not shrink. The first 64 MiB are below the provider's `GLOBAL_BASE`. Measured natively ([document-memory.md](notes/document-memory.md)):
 
-| Document | Largest level needs | Limit |
-|---|---|---|
-| tags | 8.5 MiB sent, about twice that held | 256 MiB |
-| scenario, multiplayer | about 100 MiB in all | 256 MiB |
-| scenario, campaign | about 375 MiB in all, before Dear ImGui's heap | 512 MiB, with the map before closed first |
-| the viewport's level | not measured | set from a measurement |
+| Document | Largest level needs | Fits | Refused above |
+|---|---|---|---|
+| tags | 9.6 MiB sent, about twice that held | 256 MiB | 32 MiB sent (`MAX_HELD_BYTES`) |
+| scenario, multiplayer | about 100 MiB in all | 256 MiB | `max_level_bytes`: 32 MiB sent |
+| scenario, campaign | about 375 MiB in all, before Dear ImGui's heap | 512 MiB | `max_level_bytes`: 74 MiB sent |
+| the viewport's level | not measured | set from a measurement | |
 
-The provider owns the memory, so its build and `--max-memory` in `scripts/studio-web.sh` change together.
+`memory_mib` in `scripts/studio-web.sh` is the one number: the module's `--max-memory`, and the constant the provider's build reads (`SHARED_MEMORY_SIZE`, set in the script's own clone and checked in a checkout it is given). Studio reads the memory it runs in (`shell::memory`) and works out a level's limit from it, so a 256 MiB build opens tags and multiplayer levels and refuses the campaign's with a message.
 
 A level's decoded textures pass through it on the way to the GPU. `NativeLoad::read` has to decode and upload one image at a time, dropping each, or the provider's memory has to grow (`scripts/studio-web.sh`, `--max-memory`).
 
@@ -313,14 +320,17 @@ A level's decoded textures pass through it on the way to the GPU. `NativeLoad::r
 
 ## Not verified
 
+- Studio's shell drawing in a browser on `GfxContext`'s device.
 - The step's crates have not been compiled for wasm32 with these layers; the states are read from the manifests, the lock file and the sources.
-- A document opened from `/maps/<name>.map` in a browser; the host tests open the tag document so.
+- A document opened from `/maps/<name>.map` in a browser; the host tests open the tag and scenario documents so, on invented maps.
+- A retail level recorded by the worker, its size and how long it takes.
 - How long a level's pipelines take to build on the page's thread, and how much memory a level's textures and meshes need.
 - `wgpu` 30's limits on the browsers Studio supports: `native-render` asks for more than the WebGPU defaults where the adapter offers it.
 
 ## Related
 
 - [web-editor.md](web-editor.md): Studio's browser build.
+- [viewport-desk.md](viewport-desk.md): what the viewport takes of the native `App`, and what stands in for it.
 - [wasm32-port.md](../web-runtime/wasm32-port.md): the game's crates on wasm32.
 - [hostfs.md](../../formats/hostfs/hostfs.md), [zstd-any.md](../../formats/zstd-any/zstd-any.md): the file and compression layers.
 - [background-work.md](../../runtime/background/background-work.md): jobs on a thread or a page.

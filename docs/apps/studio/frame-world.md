@@ -8,10 +8,11 @@ Switch: [Switches](../../runtime/switches.md).
 
 ## One World
 
-The World is one view that edits and plays, and it is always the game's
-own picture: the open map's game, at rest while editing
-(`Play::drive_rest`, its simulation unmounted) and running in Play. Studio
-draws no picture of the level. **Play**, **Walk here** and **Launch** mount
+The World is one view that edits and plays. It shows the open map's game,
+at rest while editing (`Play::drive_rest`, its simulation unmounted) and
+running in Play. While no game shows the level, the renderer's own process
+draws it with the same tools ([level-view.md](level-view.md)). Studio's
+window itself draws no picture of the level. **Play**, **Walk here** and **Launch** mount
 the simulation in the same game; **Stop** unmounts it and the World stays
 the game's picture at the same camera (`Play::back_to_map`). **Play here**
 in Block-out brings the test forward at the camera's ground point. The
@@ -49,7 +50,7 @@ pan, Alt-drag orbit; the moved pose goes to the game each frame it changes
 it shows the picture only, bar a Forge palette item placed by the game's
 own camera sample.
 
-Until the first frame on the open level, the canvas shows the
+With neither picture, the canvas shows the
 [loading and recovery screen](game-view.md#the-worlds-loading-and-recovery-screen)
 or the reason the picture is elsewhere (`PlayUi::world_note`). The World is
 never blank: every state below draws the game's picture, one loading line
@@ -60,7 +61,7 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 
 | State | Action |
 |---|---|
-| Live World off | **Enable Live World** starts the open level at rest |
+| No game set to start, and no picture from the renderer | **Enable Live World** starts the open level at rest, and why the renderer has none |
 | Starting | the start's steps and time; after 8 s what it waits on |
 | Restarting or reconnecting | why, the restart count and backoff, or how long the link is retried |
 | Crashed, lost, failed, level not loaded or stopped | why, the code or signal; one primary action for the state (**Reconnect now**, **Reload level**, **Restart game**, **Start live view**), **Stop** while something runs, and **More** with the other way out, **Copy details**, **Open log** and **Open crash report**; the log's last lines and the crash report's frames under **Technical details**. The screen scrolls inside the World at any size |
@@ -133,8 +134,8 @@ it, else the Outliner, and put the pointer back to Select
 (`App::leave_geometry`, `Action::LeaveGeometry`, `App::step_out`).
 Esc in a text field drops its focus first; a second Esc leaves the mode.
 
-With `game.settings {live_world: false}` (tests) the editor waits for
-**Enable Live World** or an explicit launch.
+With `game.settings {game_start: "play"}` (tests) the editor waits for
+Play, **Enable Live World** or an explicit launch.
 
 **One editor camera.** Studio's viewport camera is the only editor
 camera. The game is sent its pose and lens every frame it changes (outside Play it is the only camera: no

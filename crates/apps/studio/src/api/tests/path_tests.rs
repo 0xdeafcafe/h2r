@@ -201,16 +201,16 @@ fn forge_mode_in_the_middle_of_a_drag_puts_the_point_back() {
     let t = Temp::new("path-drag-forge");
     let (mut api, mut app) = level(&t);
     call(&mut api, &mut app, m::PATH_ADD, line(3));
-    app.path_set_tool(true).unwrap();
-    app.path_select(Some("path-1")).unwrap();
+    app.desk_mut().path_set_tool(true).unwrap();
+    app.desk_mut().path_select(Some("path-1")).unwrap();
     let before = app.path_tool.doc.clone();
     // As the viewport moves a point.
     app.path_tool.drag = Some(Drag { grip: Grip::Point(1), before: before.clone(), from: [0.0; 2], moving: true });
     app.path_tool.doc.recipe.points[1].position = [9.0, 0.0, 0.0];
-    app.path_touch();
+    app.path_tool.touch();
 
     app.forge_mode_begin("fixture", forge_doc::Sha256::of(b"an invented map")).unwrap();
-    app.paths_follow();
+    app.desk_mut().paths_follow();
     assert!(!app.path_tool.on && app.path_tool.drag.is_none() && !app.path_tool.dirty);
     assert_eq!(app.path_tool.doc, before);
 }
@@ -328,7 +328,7 @@ fn the_tool_draws_edits_and_steps_out() {
 
     // Drawn as clicks do, it waits for Place.
     for x in [0.0, 3.0] {
-        app.path_push_point([x, 0.0, 0.0]);
+        app.path_tool.push_point([x, 0.0, 0.0]);
     }
     let drawn = call(&mut api, &mut app, m::PATH_TOOL, json!({}));
     assert_eq!((&drawn["count"], &drawn["point"]), (&Value::Null, &json!(1)));
@@ -336,29 +336,29 @@ fn the_tool_draws_edits_and_steps_out() {
     let ready = call(&mut api, &mut app, m::PATH_TOOL, json!({"pieces": [{"block": "weapons"}]}));
     assert_eq!((&ready["count"], &ready["off"]), (&json!(3), &Value::Null));
     assert_eq!(weapons(&app).len(), own);
-    let id = app.path_place().unwrap();
+    let id = app.desk_mut().path_place().unwrap();
     assert_eq!((app.path_tool.id.as_deref(), weapons(&app).len()), (Some(id.as_str()), own + 3));
 
     // A gesture on the picked path is one step when it ends.
-    app.path_push_point([6.0, 0.0, 0.0]);
-    app.path_settle();
+    app.path_tool.push_point([6.0, 0.0, 0.0]);
+    app.desk_mut().path_settle();
     assert_eq!(weapons(&app).len(), own + 6);
     app.dispatch(Action::Undo);
-    app.paths_follow();
+    app.desk_mut().paths_follow();
     assert_eq!((app.path_tool.doc.recipe.points.len(), weapons(&app).len()), (2, own + 3));
 
     // One that cannot be written puts the path in hand back.
     app.path_tool.doc.recipe.start_offset = 50.0;
-    app.path_touch();
-    app.path_settle();
+    app.path_tool.touch();
+    app.desk_mut().path_settle();
     assert_eq!((app.path_tool.doc.recipe.start_offset, weapons(&app).len()), (0.0, own + 3));
 
     // Undoing the Place leaves the drawing; a redo picks the path again.
     app.dispatch(Action::Undo);
-    app.paths_follow();
+    app.desk_mut().paths_follow();
     assert_eq!((app.path_tool.id.as_deref(), app.path_tool.doc.recipe.points.len()), (None, 2));
     app.dispatch(Action::Redo);
-    app.paths_follow();
+    app.desk_mut().paths_follow();
     assert_eq!(app.path_tool.id.as_deref(), Some(id.as_str()));
 
     // Esc: the point, the path, the tool.
@@ -392,7 +392,7 @@ fn a_drawing_set_aside_outlives_undoing_the_path_picked_over_it() {
     call(&mut api, &mut app, m::PATH_TOOL, json!({"on": true, "through": [[0, 5, 0], [1, 5, 0], [2, 6, 0]]}));
     call(&mut api, &mut app, m::PATH_TOOL, json!({"select": "path-2"}));
     app.session.undo();
-    app.paths_follow();
+    app.desk_mut().paths_follow();
     call(&mut api, &mut app, m::PATH_TOOL, json!({"select": "path-1"}));
     let back = call(&mut api, &mut app, m::PATH_TOOL, json!({"select": ""}));
     assert_eq!(back["recipe"]["points"].as_array().unwrap().len(), 3);

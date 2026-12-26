@@ -44,6 +44,7 @@ mod blockout_edit;
 mod plan;
 mod concepts;
 mod look;
+mod level_values;
 mod light_bake;
 pub(crate) mod checks;
 mod problems;
@@ -112,6 +113,7 @@ mod physics_lab;
 mod environment;
 mod sky;
 mod path;
+mod palettes;
 mod place;
 mod water;
 mod inspect;
@@ -119,6 +121,7 @@ mod world_pick;
 pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
+mod model_damage;
 pub(crate) mod models;
 mod names;
 mod nav;
@@ -778,8 +781,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The tag library, the World tool, the divider and the drawer: `library` {open, width, scope} shows, sizes or scopes the tag library sidebar (scope scenario or all; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` sets the Scenario tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Scenario tags list's groups when a level is open; chain.get carries it as `layout`",
-        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,view?:type|path|related|similar,anchor?:tag id or name|null,uses?:tag id or name|null}"}"#,
+        "The tag library, the World tool, the divider and the drawer: `library` {open, width, scope} shows, sizes or scopes the tag library sidebar (scope scenario, all or changed; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` sets the Scenario tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Scenario tags list's groups when a level is open; chain.get carries it as `layout`",
+        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,view?:type|path|related|similar,anchor?:tag id or name|null,uses?:tag id or name|null}"}"#,
         r#"{"library":"{open,width,scope,overlay}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,view,anchor,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),

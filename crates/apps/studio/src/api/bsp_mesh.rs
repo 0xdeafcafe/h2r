@@ -181,7 +181,7 @@ pub fn state_json(s: Option<&BspStatus>, keep: bool) -> Value {
 fn state(app: &mut App) -> Value {
     let s = app.bsp_status();
     let mut v = state_json(s.as_ref(), app.bsp.keep_collision);
-    if let Some(seal) = app.seal_status() {
+    if let Some(seal) = app.modeling.seal_status() {
         let s = &seal.seal;
         v["sealed"] = json!({"sealed": s.is_sealed(), "open": s.open.len(), "non_manifold": s.non_manifold.len()});
     }
@@ -199,6 +199,7 @@ fn edges_json(s: &Seal) -> Value {
 /// `bsp.mesh.sealed`'s answer.
 fn sealed(app: &App) -> Result<Value, RpcError> {
     let seal = app
+        .modeling
         .seal_status()
         .ok_or_else(|| err(code::NO_DOCUMENT, "no area of the level is open (bsp.mesh.pick or area.select)"))?;
     let s = &seal.seal;

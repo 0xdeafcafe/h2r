@@ -1,0 +1,759 @@
+//! A tag form's sections and rows (docs/apps/studio/component-kit.md,
+//! "Tag forms"): a section's header and its rail, a row's name, the one
+//! value column, what the value was, and the menus of both. The parts are
+//! the kit's; what a value's field does is in the files beside this one.
+use std::sync::Arc;
+
+use dear_imgui_rs::{Key, MouseButton, WindowHoveredFlags};
+use tags::registry::{Field, Kind, Layout};
+
+use super::cursor::Place;
+use super::{Compare, Cx, EMPTY_FOLD, Element, Row, RowAt, Selected, empty_list, form, picker, row, view_as};
+use crate::app::interact::{ClipAction, PasteTo, Source};
+use crate::app::{Action, TagAction, tag_api};
+use crate::play::LinkTone;
+use crate::play::tag_sync::Effect;
+use crate::theme;
+use crate::ui::controls::sheet;
+use crate::ui::controls::{self, popup_anchor::Rect};
+use crate::ui::interact as pick;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::field::Change;
+use crate::ui::kit::form::{Head, Property, RowHit, top_rail};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::row as list_row;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::finish;
+use crate::ui::tags::keys;
+
+const ROW_MENU: &str = "##row-menu";
+
+/// Why the row is read-only, else what the field is for.
+pub(super) fn does<'t>(r: &'t Row) -> &'t str {
+    r.read_only.or(r.field.doc.as_deref().filter(|s| !s.is_empty())).unwrap_or(r.type_words)
+}
+
+/// What a row says of itself under the pointer.
+pub(super) fn tip<'t>(r: &'t Row, facts: &'t str) -> Tip<'t> {
+    Tip::new(&r.label, does(r)).note(facts)
+}
+
+/// Whether a row of the menu copies and resets as a single value.
+fn plain(r: &Row) -> bool {
+    !matches!(r.field.kind, Kind::Block(_) | Kind::Data)
+}
+
+impl Cx<'_, '_> {
+    /// One of an element's sections, the `n`th: its own fields, or those of
+    /// a struct in it. Going to a field in a folded one opens it before the
+    /// field is drawn, a list's inside it too.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn section(&mut self, n: usize, at: u32, layout: &Arc<Layout>, name: &str, named: &[&Row], foot: &[&Row], own: bool) {
+        let ui = self.ui;
+        let title = if name.is_empty() {
+            self.doc.tag(self.tag).map_or_else(|| "Fields".to_owned(), |t| row::kind_name(self.doc, t.group))
+        } else {
+            row::section_label(self.doc, layout, name)
+        };
+        let key = (self.tag, at, name.to_owned());
+        let target = named.iter().chain(foot).any(|r| {
+            self.st.focus_target == Some((self.tag, r.address))
+                || (self.st.has_field_focus(self.tag) && self.st.focus_blocks.contains(&r.address))
+        });
+        let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
+        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!self.form || !own || name.is_empty());
+        let place = Place::Section(at, name.to_owned());
+        let here = self.form && self.st.cursor.visit(place.clone());
+        let pressed = self.st.cursor.key.filter(|_| here);
+        match pressed {
+            Some("left") => open = false,
+            Some("right") => open = true,
+            Some("edit") => open = !open,
+            _ => {}
+        }
+        let was = open;
+        let id = format!("section-{at:x}-{name}");
+        let count = named.len();
+        let note = if changed > 0 { format!("{count}, {changed} changed") } else { count.to_string() };
+        let names: Vec<_> = named.iter().filter(|r| plain(r)).map(|r| r.field.name.clone()).collect();
+        let mut clip = pick::fields_clip();
+        if let Some(group) = &mut clip {
+            group.fields.retain(|f| names.contains(&f.path));
+        }
+        let paste = self
+            .doc
+            .refusal(self.tag)
+            .or_else(|| clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first"));
+        let can_reset = |r: &Row| r.edited && r.read_only.is_none() && plain(r);
+        let reset = (!named.iter().chain(foot).any(|r| can_reset(r))).then_some("The section has no unsaved fields");
+        let alone = (!layout.fields.iter().any(|f| f.section != name)).then_some("It is the only section");
+        let mut command = None;
+        let (reveal, menu_key) = (here && self.st.cursor.moved, pressed == Some("menu"));
+        let head = Head {
+            id: &id,
+            words: &title,
+            note: &note,
+            ink: (self.depth == 0).then(|| top_rail(n)),
+            here: here && self.st.cursor.by_keys,
+            tools_w: 0.0,
+        };
+        head.show(
+            ui,
+            &mut open,
+            |on| {
+                if reveal {
+                    ui.set_scroll_here_y(0.5);
+                }
+                if menu_key {
+                    menu::open_below(ui, &format!("##{id}-context"), false);
+                }
+                let Some(_menu) = menu::context(ui, &id, on) else { return };
+                for (words, does, icon, why) in [
+                    ("Copy section", "Copies its fields", Icon::Copy, names.is_empty().then_some("It has no fields to copy")),
+                    ("Paste into section", "Pastes the copied fields that match", Icon::Paste, paste),
+                    ("Reset section to saved", "Puts its fields back as they were saved", Icon::Undo, reset),
+                    ("Fold all others", "Leaves only this section open", Icon::Closed, alone),
+                    ("Show unnamed here", "Shows the fields nothing names", Icon::Show, foot.is_empty().then_some("It has no unnamed fields")),
+                ] {
+                    if MenuRow::new(words, words).does(does).icon(icon).off(why).show(ui) {
+                        command = Some(words);
+                    }
+                }
+            },
+            || (),
+            || {
+                if let Some(text) = form::note(layout, name) {
+                    form::note_line(ui, text);
+                }
+                self.section_rows(at, layout, named, foot);
+            },
+        );
+        if open != was && self.form {
+            self.st.cursor.choose(place.clone());
+        }
+        if self.form && self.st.cursor.here.as_ref() == Some(&place) && self.st.cursor.marked {
+            self.st.help_line = format!("{title} · {count} fields · {changed} changed");
+        }
+        match command {
+            Some("Copy section") => self.copy_section(names),
+            Some("Paste into section") => {
+                if let Some(group) = clip {
+                    pick::ask_review(self.tag, self.prefix.trim_end_matches('.').to_owned(), group);
+                }
+            }
+            Some("Reset section to saved") => {
+                for r in named.iter().chain(foot).filter(|r| can_reset(r)) {
+                    if let Ok(Some(action)) = tag_api::reset(self.doc, self.tag, &r.path) {
+                        self.actions.push(Action::Tag(action));
+                    }
+                }
+                self.actions.push(Action::Tag(TagAction::Seal));
+            }
+            Some("Fold all others") => {
+                for other in crate::ui::tags::outline::section_order(&layout.fields, true) {
+                    self.st.sections.insert((self.tag, at, other), false);
+                }
+                open = true;
+            }
+            Some("Show unnamed here") => {
+                open = true;
+                self.st.reveal_foot = foot.first().map(|r| (self.tag, r.address));
+            }
+            _ => {}
+        }
+        self.st.sections.insert(key, open);
+    }
+
+    fn copy_section(&mut self, names: Vec<String>) {
+        let element = self.prefix.trim_end_matches('.').to_owned();
+        self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields { tag: self.tag, element, names })));
+    }
+
+    pub(super) fn section_rows(&mut self, at: u32, layout: &Arc<Layout>, named: &[&Row], unnamed: &[&Row]) {
+        let empties: Vec<&str> = named.iter().filter(|r| self.form && empty_list(r)).map(|r| r.label.as_str()).collect();
+        let key = (self.tag, named.first().map_or(at, |r| r.address));
+        let fold = empties.len() >= EMPTY_FOLD;
+        let hidden = fold
+            && !self.st.show_empty.contains(&key)
+            && !named.iter().any(|r| empty_list(r) && self.st.focus_target == Some((self.tag, r.address)));
+        for r in named.iter().filter(|r| !(hidden && empty_list(r))) {
+            self.draw_row(at, layout, r);
+        }
+        if fold {
+            self.empty_toggle(key, &empties, hidden);
+        }
+        if !unnamed.is_empty() {
+            self.unnamed(at, layout, unnamed, named.is_empty());
+        }
+    }
+
+    pub(super) fn grid(&self) -> sheet::Grid {
+        let inset = (self.ui.cursor_screen_pos()[0] - self.body_x).max(0.0);
+        sheet::Grid::inset(self.ui.content_region_avail()[0], inset)
+    }
+
+    /// The line that shows or hides an element's empty lists (`empties`,
+    /// their names).
+    fn empty_toggle(&mut self, key: (map::TagId, u32), empties: &[&str], hidden: bool) {
+        let ui = self.ui;
+        let n = empties.len();
+        let words = if hidden { format!("Show empty ({n})") } else { format!("Hide empty ({n})") };
+        let mut names = empties.iter().take(16).copied().collect::<Vec<_>>().join(", ");
+        if n > 16 {
+            names.push_str(&format!(" and {} more", n - 16));
+        }
+        let does = format!("Lists with no entries: {names}");
+        ui.indent_by(sheet::LEAD);
+        if Button::new(&format!("empty-lists-{:x}", key.1), &words, &does).tone(Tone::Link).beside_field().show(ui) {
+            if hidden {
+                self.st.show_empty.insert(key);
+            } else {
+                self.st.show_empty.remove(&key);
+            }
+        }
+        ui.unindent_by(sheet::LEAD);
+    }
+
+    fn draw_row(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        let ui = self.ui;
+        let focused = self.st.focus_target == Some((self.tag, r.address));
+        let _id = ui.push_id(r.field.offset as usize);
+        if self.form {
+            let here = self.st.cursor.visit(Place::Field(r.address));
+            if focused || (here && self.st.cursor.moved) {
+                self.select(at, layout, r);
+            }
+            if here && self.st.cursor.moved {
+                self.st.cursor.moved = false;
+                let y = ui.cursor_screen_pos()[1];
+                // The header that stays covers the form's first line.
+                let top = ui.window_pos()[1] + size::BLOCK;
+                if y < top || y + size::FORM_ROW > ui.window_pos()[1] + ui.window_size()[1] {
+                    self.jump_y = Some(y);
+                }
+            }
+        }
+        self.st.drawn.push(r.drawn());
+        self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
+        let [x, y] = ui.cursor_screen_pos();
+        let right = x + ui.content_region_avail()[0];
+        self.field(at, layout, r);
+        let list = matches!(r.field.kind, Kind::Block(_));
+        if !list {
+            let bottom = ui.cursor_screen_pos()[1].max(y + size::FIELD);
+            // A click reaches the row while another control is held or being
+            // typed in: Dear ImGui's plain window hover is off then.
+            let over = ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+                && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
+            if over && ui.is_mouse_clicked(MouseButton::Left) {
+                if self.form && !self.st.cursor.field(r.address) {
+                    self.st.cursor.choose(Place::Field(r.address));
+                }
+                let io = ui.io();
+                if !io.key_shift() && !io.key_ctrl() && !io.key_super() && !self.is_selected(r) {
+                    pick::clear_rows();
+                    self.note_selected(at, layout, r);
+                }
+            }
+            if over && ui.is_mouse_clicked(MouseButton::Right) {
+                self.select(at, layout, r);
+                let m = ui.io().mouse_pos();
+                controls::open_popup_from(ui, ROW_MENU, Rect { min: m, max: m });
+            }
+        }
+        if self.form && self.st.cursor.field(r.address) {
+            // The outline comes with a key and goes with a click; the help
+            // line stays for a row the pointer made current. A list's
+            // header draws its own.
+            if self.st.cursor.by_keys && !list {
+                let bottom = (ui.cursor_screen_pos()[1] - 2.0).max(y + size::FORM_ROW);
+                let end = right.min(x + size::SECTION_W);
+                finish(ui, &theme::paint(), [x, y - 1.0], [end, bottom], true, false);
+            }
+            if self.st.cursor.marked {
+                self.st.help_line = self.help_body(at, r);
+            }
+        }
+        (self.mark_field)(self.tag, r.address);
+        if focused {
+            if self.form {
+                self.jump_y = Some(y);
+            } else {
+                ui.set_scroll_here_y(0.5);
+            }
+            self.st.clear_field_focus();
+        }
+    }
+
+    /// The element's fields nothing names: one line with what they hold,
+    /// folded unless [`row::opens`] says otherwise. A changed or marked one
+    /// opens it once, so it can be folded again.
+    fn unnamed(&mut self, at: u32, layout: &Arc<Layout>, group: &[&Row], no_names: bool) {
+        let ui = self.ui;
+        let no_names = no_names && group.iter().any(|r| !row::storage(r));
+        if no_names {
+            form::note_line(ui, row::NO_NAMES);
+        }
+        let key = (self.tag, group[0].address);
+        let focus = self.st.focus_target.filter(|(tag, _)| *tag == self.tag).map(|(_, a)| a);
+        let marked = group.iter().any(|r| r.edited || r.live.is_some());
+        // The toggle, an element nothing names and a focus open it every
+        // frame (row::opens with the marks left out).
+        let forced = self.st.settings.unnamed || no_names || group.iter().any(|r| focus == Some(r.address));
+        let reveal = self.st.reveal_foot.take_if(|k| *k == key).is_some();
+        if reveal || (marked && !self.st.auto_opened.contains(&key)) {
+            self.st.unnamed_open.insert(key);
+        }
+        if marked {
+            self.st.auto_opened.insert(key);
+        } else {
+            self.st.auto_opened.remove(&key);
+        }
+        let open = forced || self.st.unnamed_open.contains(&key);
+        let words = foot(group);
+        let hit = list_row::Row::new(&format!("unnamed{at:x}"), &words)
+            .tree(0, Some(open))
+            .dim(true)
+            .does("Fields nothing names yet")
+            .show(ui);
+        let to = hit.fold.or((hit.clicked || hit.opened).then_some(!open));
+        match to {
+            Some(true) => {
+                self.st.unnamed_open.insert(key);
+            }
+            Some(false) => {
+                self.st.unnamed_open.remove(&key);
+            }
+            None => {}
+        }
+        if open {
+            for r in group {
+                self.draw_row(at, layout, r);
+            }
+        }
+    }
+
+    /// How the row's value stands: a tag kept for one level changes only
+    /// there.
+    pub(super) fn change(&self, r: &Row) -> Change {
+        match (r.edited || r.saved_edited, self.st.level_only) {
+            (false, _) => Change::None,
+            (true, true) => Change::Level,
+            (true, false) => Change::Everywhere,
+        }
+    }
+
+    /// Whether what a changed row is set beside, and put back to, is the
+    /// disc's value: an unsaved one goes back to Saved unless Compare says
+    /// Disc.
+    fn beside_disc(&self, r: &Row) -> bool {
+        !r.edited || self.st.settings.compare == Compare::Disc
+    }
+
+    /// The bytes a changed row is set beside.
+    pub(super) fn set_beside(&self, at: u32, r: &Row) -> Option<Vec<u8>> {
+        let bytes = if self.beside_disc(r) { row::disc_bytes } else { row::saved_bytes };
+        bytes(self.doc, self.tag, at, r.field)
+    }
+
+    /// The start of a row ([`sheet::Grid`]): the bar that marks a change
+    /// and the name (a click selects the row, a right-click or the menu key
+    /// opens its menu, a changed one drags its value), then the cursor
+    /// where the field goes. A field with no room beside its name goes
+    /// under it. [`Cx::tail`] ends the row.
+    pub(super) fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        let ui = self.ui;
+        let [x, top] = ui.cursor_screen_pos();
+        let wx = ui.cursor_pos()[0];
+        let grid = self.grid();
+        let place = grid.place();
+        let facts = self.facts(r);
+        let change = self.change(r);
+        // The value as `tag.set` takes it, so another row can.
+        let value = if change != Change::None && plain(r) { tag_api::value(self.doc, self.tag, at, r.field).to_string() } else { String::new() };
+        let mut hit = RowHit::default();
+        let name = Property { id: &r.path, tip: tip(r, &facts), change, value: &value, selected: self.is_selected(r), off: None, was: "", note: "" };
+        let on = name.lead(ui, grid.label_w, &mut hit);
+        if hit.selected {
+            self.click(at, layout, r);
+        }
+        if hit.edit && self.form {
+            self.st.cursor.choose(Place::Field(r.address));
+            self.st.cursor.key = Some("edit");
+        }
+        if self.row_key(r, "menu") || on.key(ui, Key::Menu) {
+            self.select(at, layout, r);
+            menu::open_below(ui, ROW_MENU, false);
+        }
+        self.row_menu(at, layout, r);
+        if plain(r) && r.read_only.is_none() {
+            let end = [x + place.x + place.w, top + size::FORM_ROW];
+            name.take_value(ui, [x, top], end, &mut hit);
+        }
+        if let Some(text) = hit.copied {
+            self.take_copied(r, &text);
+        }
+        let control_y = if place.under { top + size::FORM_ROW } else { top };
+        ui.set_cursor_screen_pos([x + place.x, control_y]);
+        self.row = Some(RowAt { x, wx, grid, place, control_y });
+        ui.set_next_item_width(place.w);
+    }
+
+    /// Another row's value, dropped on this one, as one undo step.
+    fn take_copied(&mut self, r: &Row, text: &str) {
+        let set = serde_json::from_str(text)
+            .map_err(|e| e.to_string())
+            .and_then(|v| tag_api::set_field(self.doc, self.tag, &r.path, &v));
+        match set {
+            Ok(action) => {
+                self.actions.push(Action::Tag(action));
+                self.actions.push(Action::Tag(TagAction::Seal));
+            }
+            Err(why) => self.st.problem = Some(why),
+        }
+    }
+
+    /// The width of the row's field ([`Cx::label`]).
+    pub(super) fn value_width(&self) -> f32 {
+        self.row.map_or_else(|| self.ui.content_region_avail()[0].max(1.0), |row| row.place.w)
+    }
+
+    /// After the field: how the running game has it, then what the value
+    /// was (a press puts it back), or what its numbers are.
+    pub(super) fn tail(&mut self, r: &Row) {
+        let ui = self.ui;
+        let Some(row) = self.row.take() else { return };
+        let end = ui.cursor_screen_pos();
+        let mut x = row.x + row.place.x + row.place.w + 8.0;
+        let right = row.x + row.grid.avail;
+        if let Some(chip) = r.chip {
+            let w = ui.calc_text_size(chip)[0] + 18.0;
+            if x + w <= right {
+                let warn = r.effect == Effect::Reload || r.sending == Some(row::Sending::NotSent);
+                ui.set_cursor_screen_pos([x, row.control_y]);
+                theme::link_badge(ui, if warn { LinkTone::Warn } else { LinkTone::View }, chip);
+                if ui.is_item_hovered() {
+                    match &r.live {
+                        Some(live) => ui.tooltip_text(&live.text),
+                        None => ui.tooltip_text(format!("{} {}", r.effect.sentence(), r.why)),
+                    }
+                }
+                x += w + 6.0;
+            }
+        }
+        let change = self.change(r);
+        let disc = self.beside_disc(r);
+        let was = match change {
+            Change::None => String::new(),
+            _ => row::baseline(self.doc, self.tag, r.address - r.field.offset, r.field, disc).unwrap_or_else(|| "none".into()),
+        };
+        let mut hit = RowHit::default();
+        let fixed = r.read_only.or((!plain(r)).then_some("Its entries are put back one at a time"));
+        let words = Property { id: &r.path, tip: Tip::new(&r.label, ""), change, was: &was, note: &numbers_note(r.field), value: "", selected: false, off: fixed };
+        ui.set_cursor_screen_pos([x, row.control_y]);
+        words.trail(ui, (right - x).max(0.0), &mut hit);
+        if hit.reset {
+            self.reset_row(r, disc);
+        }
+        crate::ui::kit::touch::end_at(ui, [row.x, end[1].max(row.control_y + size::FORM_ROW)]);
+    }
+
+    /// Put the row's value back to the disc's, else to the saved one.
+    pub(super) fn reset_row(&mut self, r: &Row, disc: bool) {
+        if r.read_only.is_none() {
+            match tag_api::reset_to(self.doc, self.tag, &r.path, disc) {
+                Ok(Some(action)) => {
+                    self.actions.push(Action::Tag(action));
+                    self.actions.push(Action::Tag(TagAction::Seal));
+                }
+                Ok(None) => {}
+                Err(why) => self.st.problem = Some(why),
+            }
+        }
+    }
+
+    /// The small print of a row's tooltip: what it stores, its unit and
+    /// range, when a change is seen in the game, and where its meaning is
+    /// from.
+    pub(super) fn facts(&self, r: &Row) -> String {
+        let f = r.field;
+        let mut out = if f.named { r.type_words.to_owned() } else { format!("{} at +{:#x}. Nothing names it yet", r.type_words, f.offset) };
+        match crate::app::field_range::words(f) {
+            Some(range) => out.push_str(&format!(", {range}")),
+            None => {
+                if let Some(unit) = r.unit {
+                    out.push_str(&format!(", in {unit}"));
+                }
+            }
+        }
+        if self.st.link.connected() {
+            out.push_str(&format!("\n{} {}", r.effect.sentence(), r.why));
+        }
+        if !f.meaning.is_empty() {
+            out.push('\n');
+            out.push_str(&f.meaning);
+        }
+        out
+    }
+
+    /// Keep help in one place even for rows taller than the viewport.
+    fn help_body(&self, at: u32, r: &Row) -> String {
+        let f = r.field;
+        let mut parts = Vec::new();
+        if let Some(why) = r.read_only {
+            parts.push(why.trim_end_matches('.').to_owned());
+        }
+        if let Some(text) = f.doc.as_deref().filter(|s| !s.is_empty()) {
+            parts.push(text.replace(['\n', '\r'], " "));
+        }
+        parts.push(row::storage_words(&f.kind));
+        if let Some(range) = crate::app::field_range::words(f) {
+            parts.push(range);
+        } else if let Some((lo, hi)) = row::int_range(&f.kind) {
+            parts.push(format!("{} to {}", sheet::grouped(lo), sheet::grouped(hi)));
+        }
+        if let Some(default) = self.numeric_default(f) {
+            parts.push(format!("default {default}"));
+        }
+        for (label, disc) in [("Disc", true), ("Saved", false)] {
+            let value = row::baseline(self.doc, self.tag, at, f, disc).unwrap_or_else(|| "–".to_owned());
+            parts.push(format!("{label} {value}"));
+        }
+        parts.join(" · ")
+    }
+
+    /// A click on the row's name: Cmd/Ctrl adds or drops the row from
+    /// the rows picked for a group copy, Shift picks the rows from the
+    /// last one picked; a plain click picks the row alone.
+    pub(super) fn click(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        use pick::Pick;
+        let io = self.ui.io();
+        let how = if io.key_shift() {
+            Some(Pick::Range)
+        } else if io.key_ctrl() || io.key_super() {
+            Some(Pick::Toggle)
+        } else {
+            None
+        };
+        let pickable = |f: &Field| !matches!(f.kind, Kind::Block(_));
+        match how {
+            Some(how) if pickable(r.field) => {
+                let order: Vec<String> = layout.fields.iter().filter(|f| pickable(f)).map(|f| f.name.clone()).collect();
+                // The row last clicked alone is where a selection starts.
+                let seed = self
+                    .st
+                    .selected
+                    .as_ref()
+                    .filter(|s| s.tag == self.tag && s.at == at)
+                    .and_then(|s| layout.fields.iter().find(|f| at + f.offset == s.address))
+                    .filter(|f| pickable(f))
+                    .map(|f| f.name.clone());
+                pick::pick_row(self.tag, &self.prefix, &r.field.name, how, &order, seed.as_deref());
+            }
+            Some(_) => {}
+            None => pick::clear_rows(),
+        }
+        if how.is_none() {
+            self.select(at, layout, r);
+        }
+    }
+
+    /// The row's menu: copy its value or its path; copy the picked rows, or
+    /// this one, as a group, and paste a group copied before; put it back
+    /// to the saved or the disc's value; view a run of numbers another way;
+    /// show the field in Bytes.
+    fn row_menu(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        let ui = self.ui;
+        let Some(_menu) = menu::popup(ui, ROW_MENU) else { return };
+        let f = r.field;
+        match &f.kind {
+            Kind::TagRef { .. } | Kind::Datum { .. } => {
+                self.reference_menu(r);
+                menu::rule(ui);
+            }
+            Kind::Enum { .. } => {
+                let row = MenuRow::new("pick-number", "Enter a number...").does("Sets a value the list has no name for").off(r.read_only);
+                if row.show(ui) {
+                    self.open_picker(r, picker::What::Number);
+                }
+                menu::rule(ui);
+            }
+            Kind::Flags { bytes, bits } => {
+                self.flags_menu(r, *bytes, bits);
+                menu::rule(ui);
+            }
+            _ if super::colour::form(f).is_some() => {
+                super::colour::menu_rows(self, r);
+                menu::rule(ui);
+            }
+            _ => {}
+        }
+        if MenuRow::new("copy-value", "Copy value").does("Copies the value as text").icon(Icon::Copy).key(keys::bound("copy")).show(ui) {
+            let value = row::value_text(self.doc, self.tag, at, f);
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(value))));
+        }
+        if MenuRow::new("copy-path", "Copy path").does("Copies the field's path in the tag").icon(Icon::Copy).show(ui) {
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(r.path.clone()))));
+        }
+        let element = self.prefix.trim_end_matches('.').to_owned();
+        let names = match pick::picked_rows() {
+            Some(p) if p.tag == Some(self.tag) && p.prefix == self.prefix && p.names.contains(&f.name) => p.names,
+            _ => vec![f.name.clone()],
+        };
+        let n = names.len();
+        let words = if n == 1 { "Copy field".to_owned() } else { format!("Copy {n} fields") };
+        if MenuRow::new("copy-fields", &words).does("Copies the picked fields, to paste into another entry or tag").icon(Icon::Copy).show(ui) {
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields { tag: self.tag, element: element.clone(), names })));
+        }
+        let group = pick::fields_clip();
+        let system = pick::system_text(ui);
+        let empty = group.is_none() && !pick::value_clip() && system.as_deref().is_none_or(str::is_empty);
+        let why = r.read_only.or(empty.then_some("Copy a value, field or section first"));
+        if MenuRow::new("paste", "Paste").does("Pastes what was copied").icon(Icon::Paste).key(keys::bound("paste")).off(why).show(ui) {
+            if let Some(group) = group {
+                pick::ask_review(self.tag, element, group);
+            } else {
+                self.actions.push(Action::Clipboard(ClipAction::Paste { to: PasteTo::Field { tag: self.tag, path: r.path.clone() }, system }));
+            }
+        }
+        menu::rule(ui);
+        for (words, does, key, disc) in [
+            ("Reset to saved", "Puts back the value that is saved", "revert", false),
+            ("Reset to disc", "Puts back the value the game shipped", "revert_disc", true),
+        ] {
+            let reset = tag_api::reset_to(self.doc, self.tag, &r.path, disc);
+            let why = r.read_only.or(match &reset {
+                Ok(Some(_)) => None,
+                Ok(None) => Some("It has that value"),
+                Err(why) => Some(why.as_str()),
+            });
+            if MenuRow::new(key, words).does(does).icon(Icon::Undo).key(keys::bound(key)).off(why).show(ui) {
+                self.reset_row(r, disc);
+            }
+        }
+        // A run of numbers' other views, and its math popover.
+        if let Kind::Float { count, .. } = f.kind
+            && view_as::eligible(count as usize)
+        {
+            menu::rule(ui);
+            menu::group(ui, "View as");
+            self.view_as_items(r.address, f, count as usize);
+        }
+        menu::rule(ui);
+        if matches!(f.kind, Kind::Unknown { .. })
+            && MenuRow::new("show-as", "Show as...").does("Chooses how the value shows, for this field of every tag of the kind").icon(Icon::Show).show(ui)
+        {
+            self.open_picker(r, picker::What::ShowAs);
+        }
+        if MenuRow::new("show-bytes", "Show in Bytes").does("Shows the field in the Bytes tab").icon(Icon::Console).show(ui) {
+            self.select(at, layout, r);
+            self.st.open_bytes.set(true);
+        }
+    }
+
+    /// Select the row: the Bytes lens details it and shows its
+    /// element's bytes.
+    pub(super) fn select(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        if self.form {
+            self.st.cursor.choose(Place::Field(r.address));
+        }
+        self.note_selected(at, layout, r);
+    }
+
+    /// The selection alone, the row cursor left as it is.
+    fn note_selected(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        // What Cmd+C, Cmd+X, Cmd+V and Cmd+D act on in a field panel.
+        pick::pick_field(self.tag, &r.path, matches!(r.field.kind, Kind::Block(_)));
+        self.st.selected = Some(Selected {
+            tag: self.tag,
+            at,
+            layout: layout.clone(),
+            address: r.address,
+            prefix: self.prefix.clone(),
+            path: r.path.clone(),
+            shape: self.doc.shape_rev(),
+            origin: self.doc.element_origin(self.tag, at).ok(),
+        });
+        self.st.bytes = Some(Element { tag: self.tag, at, layout: layout.clone() });
+    }
+
+    pub(super) fn is_selected(&self, r: &Row) -> bool {
+        self.st.selected.as_ref().is_some_and(|s| s.tag == self.tag && s.address == r.address)
+            || pick::row_picked(self.tag, &self.prefix, &r.field.name)
+    }
+
+    /// A line under a row's field, in the value column: why what was typed
+    /// was refused, or what is odd about the value.
+    pub(super) fn under_note(&self, row: RowAt, text: &str, ink: [f32; 4]) {
+        let ui = self.ui;
+        let [_, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([row.x + row.place.x, y]);
+        let _wrap = ui.push_text_wrap_pos(row.wx + row.place.x + row.place.w);
+        ui.text_colored(ink, text);
+        crate::ui::kit::touch::end_at(ui, [row.x, ui.item_rect_max()[1] + 4.0]);
+    }
+}
+
+/// What the numbers of a run are, after the field: `min, max`.
+fn numbers_note(f: &Field) -> String {
+    let count = match f.kind {
+        Kind::Int { count, .. } | Kind::Float { count, .. } if super::colour::form(f).is_none() => count,
+        _ => 0,
+    };
+    if count < 2 {
+        return String::new();
+    }
+    let names: Vec<String> = (0..count as usize).map_while(|i| row::axis(f, i)).map(str::to_lowercase).collect();
+    names.join(", ")
+}
+
+/// The colour of the axis a number is on, if it is on one.
+pub(super) fn axis_ink(axis: Option<&str>) -> Option<[f32; 4]> {
+    let n = ["x", "y", "z"].iter().position(|a| axis.is_some_and(|b| b.eq_ignore_ascii_case(a)))?;
+    Some(theme::AXES[n])
+}
+
+/// A value nothing is written in: its ink.
+pub(super) fn ink(unset: bool) -> [f32; 4] {
+    if unset { theme::DIM } else { theme::TEXT }
+}
+
+/// The name of a run's number under the pointer: `Camera x`.
+pub(super) fn part_name(label: &str, axis: Option<&str>) -> String {
+    match axis {
+        Some(axis) => format!("{label} {axis}"),
+        None => label.to_owned(),
+    }
+}
+
+/// The line over fields nothing names: how many, and the bytes of padding
+/// with them, even folded.
+fn foot(rows: &[&Row]) -> String {
+    let (mut unnamed, mut reserved, mut padding) = (0, 0, 0);
+    for r in rows {
+        if let Kind::Pad { len } = r.field.kind {
+            padding += len;
+        } else if row::storage(r) {
+            reserved += 1;
+        } else {
+            unnamed += 1;
+        }
+    }
+    if padding == 0 && reserved == 0 {
+        return row::group_label(unnamed);
+    }
+    let mut parts = Vec::new();
+    if unnamed > 0 {
+        parts.push(format!("{unnamed} unnamed"));
+    }
+    if reserved > 0 {
+        parts.push(format!("{reserved} reserved"));
+    }
+    if padding > 0 {
+        let unit = if padding == 1 { "byte" } else { "bytes" };
+        parts.push(format!("{padding} {unit} of padding"));
+    }
+    parts.join(" · ")
+}

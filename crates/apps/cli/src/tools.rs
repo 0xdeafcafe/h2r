@@ -44,6 +44,7 @@ pub(crate) const TOOLS: &[&str] = &[
     "playspace",
     "building",
     "structures",
+    "palettes",
     "siege",
     "hud",
     "object",

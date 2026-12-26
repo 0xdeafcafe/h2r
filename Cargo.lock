@@ -2042,7 +2042,7 @@ dependencies = [
  "map",
  "png 0.18.1",
  "pogo",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -3430,7 +3430,7 @@ dependencies = [
  "libm",
  "map",
  "pathfind",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "tag-defs-data",
  "tag-repo-build",
@@ -3614,7 +3614,7 @@ dependencies = [
  "bots",
  "collision-build",
  "map",
- "scenario-edit",
+ "scenario-core",
  "tags",
 ]
 
@@ -4258,7 +4258,7 @@ dependencies = [
  "mesh-edit",
  "mopp",
  "pathfind",
- "scenario-edit",
+ "scenario-core",
  "tags",
 ]
 
@@ -4627,7 +4627,7 @@ dependencies = [
  "mopp",
  "pathfind",
  "rules",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_yaml_ng",
  "shaders",
@@ -4910,15 +4910,18 @@ dependencies = [
  "editor-core",
  "firefight-kit",
  "font8x8",
+ "forge",
  "forge-build",
  "forge-doc",
  "game-registry",
+ "ground-edit",
  "h1-game",
  "h2-game",
  "h3-game",
  "hs",
  "hud-kit",
  "level-geo",
+ "level-palettes",
  "lsp-server",
  "lsp-types",
  "map",
@@ -4961,6 +4964,7 @@ dependencies = [
  "infinitier_bik_decoder",
  "level-geo",
  "map",
+ "scenario-edit",
  "serde",
  "serde_json",
  "studio-proto",
@@ -5469,7 +5473,7 @@ dependencies = [
  "hud-kit-core",
  "map",
  "png 0.18.1",
- "scenario-edit",
+ "scenario-core",
  "tag-defs-data",
  "tags",
  "xiso",
@@ -5484,7 +5488,7 @@ dependencies = [
  "hud-edit",
  "hud-kit-core",
  "map",
- "scenario-edit",
+ "scenario-core",
  "serde_json",
  "tag-defs-data",
  "tags",
@@ -6306,6 +6310,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-palettes"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "serde",
+ "serde_json",
+ "structure-pack",
+]
+
+[[package]]
 name = "level-sources"
 version = "0.1.0"
 dependencies = [
@@ -6327,6 +6341,30 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "level-view"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "agent-proto-render",
+ "canvas-fit",
+ "editor-core",
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "level-frame",
+ "libc",
+ "map",
+ "native-render",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "sky-clouds",
+ "tags",
+ "wgpu",
+ "xbe",
 ]
 
 [[package]]
@@ -9682,12 +9720,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "scenario-edit"
+name = "scenario-core"
 version = "0.1.0"
 dependencies = [
  "assets",
  "bytemuck",
  "collision-build",
+ "content",
+ "content-hash",
+ "game-markers",
+ "gfx",
+ "hostfs",
+ "level-geo",
+ "map",
+ "mopp",
+ "sky-light",
+ "tags",
+ "tags-material",
+ "thiserror 2.0.21",
+ "xiso",
+]
+
+[[package]]
+name = "scenario-edit"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "bytemuck",
  "content",
  "content-hash",
  "frame-scene",
@@ -9697,16 +9756,14 @@ dependencies = [
  "level-geo",
  "level-light",
  "map",
- "mopp",
  "native-render",
+ "scenario-core",
  "scene-extract",
  "serde",
  "serde_json",
  "shaders",
- "sky-light",
  "tags",
  "tags-material",
- "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
  "wgpu",
@@ -11055,7 +11112,7 @@ dependencies = [
  "map",
  "mesh-edit",
  "png 0.18.1",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -11174,8 +11231,10 @@ dependencies = [
  "level-frame",
  "level-light",
  "level-packs",
+ "level-palettes",
  "level-sources",
  "libc",
+ "level-view",
  "live-hle",
  "live-mirror",
  "live-proto",
@@ -11247,7 +11306,7 @@ dependencies = [
  "forge-shapes",
  "map",
  "pathfind",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_json",
  "sim-collision",

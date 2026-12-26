@@ -225,6 +225,85 @@ impl GameViewUi {
         }
     }
 
+    /// The open level's picture from the renderer's own process
+    /// (`play::level_view`), edited in as the game's is: the same tools and
+    /// overlays, over the camera its frame was drawn from. `below` is what
+    /// the caller keeps for the line under it. The size it was drawn at,
+    /// once there is a frame.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_level(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        viewport: &mut ViewportView,
+        play: &crate::play::Play,
+        below: f32,
+        cancel: bool,
+        actions: &mut Vec<crate::app::Action>,
+    ) -> Option<[f32; 2]> {
+        use crate::play::pane_size;
+        let (pane, _) = pane(ui, app);
+        let size = [pane[0], (pane[1] - below).max(1.0)];
+        let scale = ui.io().display_framebuffer_scale();
+        let pane_px: [u32; 2] = std::array::from_fn(|i| (size[i] * scale[i]).round() as u32);
+        let picture = app.pairing.level_view.picture()?;
+        let texture = self.upload(picture, gpu)?;
+        let frame = picture.frame()?;
+        let (w, h, drawn_cam) = (frame.width, frame.height, frame.camera);
+        let crop = pane_size::crop(size, [w, h], 1.0);
+        app.frame.world.drawn = Some(pane_size::Drawn::cropped(pane_px, [w, h], crop));
+        let origin = ui.cursor_screen_pos();
+        let aspect = size[0] / size[1];
+        // The camera moves here at once and the process's next frame
+        // follows: until it comes the last one is seen from the new camera.
+        let prediction = seen_from_now(app, drawn_cam, [w, h]);
+        let warp = prediction
+            .as_ref()
+            .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, crop));
+        draw_picture(ui, texture, origin, size, crop, warp.as_deref());
+        let hovered = ui.is_item_hovered();
+        let camera = match (&warp, &prediction) {
+            (Some(_), Some((_, _, pose, seen))) => picture_camera(*pose, Some(*seen), [w, h], crop),
+            _ => {
+                let Some(pose) = crate::play::camera::Pose::of(app.session.camera(), aspect) else { return Some(size) };
+                picture_camera(pose, drawn_cam, [w, h], crop)
+            }
+        };
+        let mouse = ui.io().mouse_pos();
+        let uv = if hovered {
+            [(mouse[0] - origin[0]) / size[0], (mouse[1] - origin[1]) / size[1]]
+        } else {
+            [0.5, 0.5]
+        };
+        let pointer = Pointer::at(camera, uv, aspect);
+        app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
+            pixels: pane_px,
+            eye: Some(pointer.camera.eye()),
+            hit: (hovered && app.tool_options.readout).then(|| app.session.surface_hit(&pointer.ray)).flatten(),
+        });
+        // A game behind this picture may already draw the marks and the
+        // gizmo in its own: here they are Studio's.
+        let by_game = (app.pairing.placements.drawn_by_game(), app.pairing.gizmo.drawn_by_game());
+        app.pairing.placements.set_drawn_by_game(false);
+        app.pairing.gizmo.set_drawn_by_game(false);
+        let before = *app.session.camera();
+        let world = World { origin, size, camera, steer: true, cancel };
+        let mut asked = Vec::new();
+        viewport.draw(ui, app, gpu, &world, &mut asked);
+        actions.extend(crate::viewport::action::queued(asked));
+        app.pairing.placements.set_drawn_by_game(by_game.0);
+        app.pairing.gizmo.set_drawn_by_game(by_game.1);
+        if before != *app.session.camera() {
+            // Both are sent it before this frame is submitted, so the
+            // game's picture takes over from the same place.
+            let camera = *app.session.camera();
+            app.pairing.level_view.look_from(&camera, Instant::now());
+            play.camera_moved(app);
+        }
+        Some(size)
+    }
+
     /// The newest eye capture as a texture, uploaded when its `rev` changes.
     pub fn vr_shot(&mut self, shot: &crate::play::vr::Shot, gpu: &mut Gpu<'_>) -> Option<dear_imgui_rs::TextureId> {
         let size = (shot.size[0], shot.size[1]);
@@ -429,12 +508,18 @@ fn predicted(
     app: &App,
     drawn: Option<agent_proto::picture::PictureCamera>,
     frame: [u32; 2],
-) -> Option<(crate::play::predict::View, crate::play::predict::View, crate::play::camera::Pose, agent_proto::picture::PictureCamera)> {
-    use crate::play::predict::View;
+) -> Option<Prediction> {
     let live = app.pairing.view.mode() == Mode::Editor && app.pairing.view.drawn().is_some() && !app.pairing.input.captured();
-    if !live {
-        return None;
-    }
+    if live { seen_from_now(app, drawn, frame) } else { None }
+}
+
+/// The frame's view and the camera's now, with the pose now and the camera
+/// now in the frame's terms.
+type Prediction = (crate::play::predict::View, crate::play::predict::View, crate::play::camera::Pose, agent_proto::picture::PictureCamera);
+
+/// [`predicted`] for a frame the editor's camera drew.
+fn seen_from_now(app: &App, drawn: Option<agent_proto::picture::PictureCamera>, frame: [u32; 2]) -> Option<Prediction> {
+    use crate::play::predict::View;
     let aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
     let pose = crate::play::camera::Pose::of(app.session.camera(), aspect)?;
     let now = pose.camera(aspect);
@@ -657,7 +742,9 @@ fn edit(
         steer: app.pairing.view.mode() == Mode::Editor,
         cancel,
     };
-    viewport.draw(ui, app, gpu, &world, actions);
+    let mut asked = Vec::new();
+    viewport.draw(ui, app, gpu, &world, &mut asked);
+    actions.extend(crate::viewport::action::queued(asked));
     true
 }
 

@@ -26,7 +26,7 @@ use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
 use super::tag_structure::{self as structure, PasteFrom};
-use super::{Action, App, ToolKind, tag_api, tag_tree};
+use super::{Action, App, ToolKind, string_ids, tag_api, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
 pub const ENVELOPE: &str = "h2studio";
@@ -802,10 +802,14 @@ impl App {
         self.tag_gate()?;
         let mark = self.shown_tags().undo_len();
         self.shown_tags_mut().seal();
-        if let Err(e) = edit(self) {
+        self.shown_tags_mut().sorted.clear();
+        let was = (mark, self.shown_tags().rev());
+        let done = edit(self).and_then(|()| string_ids::keep_order(self.shown_tags_mut(), mark));
+        if let Err(e) = done {
             self.shown_tags_mut().rollback(mark);
             return Err(e);
         }
+        self.note_reach(self.shown_of(), was);
         if self.shown_tags().undo_len() > mark + 1 {
             self.shown_tags_mut().squash(mark, label);
         }
@@ -1827,14 +1831,14 @@ impl App {
     /// area. With nothing to leave, nothing happens.
     pub(super) fn step_out(&mut self) {
         if self.path_tool.on {
-            return self.path_step_out();
+            return self.desk_mut().path_step_out();
         }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
             if self.water.drag.take().is_some() || self.water.picker {
                 self.water.picker = false;
-            } else if !self.water_deselect() {
-                let _ = self.water_set_tool(false);
+            } else if !self.water.deselect() {
+                let _ = self.desk_mut().water_set_tool(false);
             }
             return;
         }

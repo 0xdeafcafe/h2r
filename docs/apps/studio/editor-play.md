@@ -58,9 +58,10 @@ a foreign game. F5 leaves the Edit switch as set. A game someone else started as
 maps, and Studio never ends it or loads another map into it. The other choice in the map prompt opens the game's map here.
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
-Opening a map with Live World enabled starts its game at rest. The World
-shows the editor camera through that game. Play mounts the simulation
-in place ([game-view.md](game-view.md#the-game-at-rest)).
+Opening a map starts its game at rest, unless **Start the game** says
+otherwise. The World shows the editor camera through the renderer's own
+process, then through that game ([level-view.md](level-view.md)). Play
+mounts the simulation in place ([game-view.md](game-view.md#the-game-at-rest)).
 
 The link gives a due status poll a turn between queued calls. Even when
 the poll is slow, a queued command gets a turn before the next poll.
@@ -371,7 +372,9 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 Stop on a walk unmounts the simulation and keeps the game at rest; the
 editor camera flies out of his head to behind him
 ([game-view.md](game-view.md), "Out of his head"). Walk here needs the game
-at rest on this level, and is off until it is ready.
+at rest on this level. While the renderer shows the level and that game is
+on its way, a walk is kept and made when it is ready
+([level-view.md](level-view.md#starting-the-game)); otherwise it is off.
 
 `game.play {mode: "walk", at?, superbounce?}` and `game.play {mode:
 "launch", variant?}` are the same two actions

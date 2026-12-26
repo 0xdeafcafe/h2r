@@ -55,8 +55,8 @@ Keep Simulation open to retain the sample history.
 
 ## Edit assets
 
-The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Assets → Tag library**
-browses the wider collection. Use **Path** to find a folder, **Related** for
+The tag library (Cmd+L) searches the current level under the level's name. **Assets → Tag library**
+browses the wider collection. Use **By folder** to find a folder, **Related** for
 direct references and **Similar** to compare candidates. A tag document can
 offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Changes**.
 

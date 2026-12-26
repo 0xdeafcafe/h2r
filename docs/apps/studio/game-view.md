@@ -681,8 +681,8 @@ game refuses the reload, the one started in its place is at rest too.
 
 | Step | What happens |
 |---|---|
-| Open a map | The game starts at rest and draws the World |
-| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest. The note is a solid card over the World (`controls::empty_card`), so the marks under it never show through its text |
+| Open a map | The renderer's own process draws the World while the game starts at rest behind it, then the game does ([level-view.md](level-view.md)) |
+| The game is set to start on Play, or never | The renderer's picture stays. With none, **Enable Live World** sets the game to start in the background and starts the open level at rest. The note is a solid card over the World (`controls::empty_card`), so the marks under it never show through its text |
 | The game cannot start | The empty World shows the reason and **Restart game** (`Play::retry_rest`) |
 | The level falls back to the game's menu | The game is alive: the World says `The level didn't load` with **Reload level** (`Play::reload_world`, which ends that game and its link and starts the level again) and **Stop** |
 | The game exits | started again once, at rest, after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |
@@ -725,7 +725,8 @@ is built once, and start work only when a Forge session or a Firefight
 round does. `load.timeline`'s `launch` reads the boot phase
 by phase, up to `first level frame`.
 
-`game.settings {live_world}` turns the start at rest off (on by default,
+**Start the game** in the Game menu, or `game.settings {game_start}`, turns
+the start at rest off ([level-view.md](level-view.md#starting-the-game);
 off under tests). A game that does not offer `sim.mount` plays and stops
 as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
 
@@ -749,7 +750,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | Part | What |
 |---|---|
 | The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines. A crash report found later adds `the game's crash report: <path>` |
-| The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, `The last game stopped: <reason>` on the new start until its picture shows (`recovery.after`), then, when that one ends too, the crash with its log, its crash report and **Restart game** |
+| The World | the renderer's picture with the reason and **Restart game** under it ([level-view.md](level-view.md#who-draws)). With no such picture, and under its **Details**, the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, `The last game stopped: <reason>` on the new start until its picture shows (`recovery.after`), then, when that one ends too, the crash with its log, its crash report and **Restart game** |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count. A game that was played comes back at rest, not in Play. A film, a stage and a package preview are not started again |
 | Another level | an exit belongs to its level (`Play::exited_on`): while another level loads the old one's game is not started, and the next level's first start waits for nothing and owes its own restart |
 | A stop meanwhile | `game.stop` and the screen's **Stop** call off a restart that is due and a start still being prepared, with no process to end yet (`LinkView::start_due`) |
@@ -1688,7 +1689,7 @@ and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 the game's live sun for a look that is not saved with the map. Under
 Dynamic, once the strip is set, Studio's own drawing takes the same sun
 (its time, or its yaw and pitch, and its strength) in place of the bar's
-(`viewport::level::Inputs::of`, `level_frame::Look::sun_scale`), so the
+(`app::environment::level_inputs`, `level_frame::Look::sun_scale`), so the
 Draft and the game stand under one clock.
 
 Dynamic draws the live sun and the sky term at once; it never waits on a bake.

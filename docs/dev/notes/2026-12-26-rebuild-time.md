@@ -98,3 +98,14 @@ The log is `events.jsonl` in kache's store, with older lines under
 `events.jsonl.archive/` (zstd). Take the lines with `"result":"miss"`, the
 checkout in `root` and `target/play/` in `rebuilt_path`. `ts` is a compile's
 end and `elapsed_ms` its length.
+
+## `scenario-core`
+
+With `scenario-core` split from `scenario-edit`, `h1-convert`,
+`h1-objects`, `h1-campaign`, `h1-import`, `content-kit`, `blockout-build`,
+`hud-kit`, `hud-edit`, `forge-nav`, `firefight-kit` and `structure-import`
+have no path to `native-render`, read from the manifests. By the figures
+above that is about 150 compile seconds (`h1-convert` 34, `content-kit` 40,
+`h1-objects` 33, `blockout-build` 7, the rest unmeasured) off a
+`native-render` edit. The longest chain is unchanged: it runs through
+`render-bridge`, `agent`, `game-core` and `game-render`. Not yet timed.

@@ -594,8 +594,6 @@ pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub const PICTURE_BACKING: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 /// A colour swatch with no colour to show.
 pub const SWATCH_NONE: [f32; 4] = [0.3, 0.3, 0.3, 1.0];
-/// The controls catalogue's sample tint, `#3366ff`.
-pub const SAMPLE_TINT: [f32; 4] = [0.2, 0.4, 1.0, 1.0];
 /// A cinematic frame's burn-in chips, over the picture.
 pub const BURN_IN_CHIP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 /// A cinematic frame's step-out switch at rest, over the picture.
@@ -1897,13 +1895,6 @@ pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
     ui.child_window(id).child_flags(ChildFlags::AUTO_RESIZE_Y).build(ui, body);
 }
 
-/// [`panel_body`] that leaves `reserve` points of the panel under it (a
-/// chat's input box), never less than four lines for the body itself.
-pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
-    let size = [0.0, panel_height(ui, reserve)];
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::BodyAbove, body);
-}
-
 /// A pane of a fixed `size` at screen position `at`, laid out by the
 /// caller (the Films page's grid and inspector), with window `flags` and
 /// child `child_flags`.
@@ -1982,7 +1973,6 @@ pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 enum Inset {
     Pane,
     Body,
-    BodyAbove,
 }
 
 fn inset_pane_with(
@@ -3058,23 +3048,6 @@ pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     clicked
 }
 
-/// The crumb a path ends on: a [`nav_tab`]'s box and hover fill, its text
-/// in the Medium font at full ink, and no underline (a crumb is a place,
-/// not a chosen tab).
-pub(crate) fn crumb_here(ui: &Ui, label: &str) -> bool {
-    let _medium = push_medium(ui);
-    let text = shown(label);
-    let pad = space().bar_control_pad;
-    let width = ui.calc_text_size(text)[0] + 2.0 * pad;
-    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + control_h()], Face::Bare, Press { selected: false, hovered, held });
-    dl.add_text([x + pad, text_top(ui, y, control_h())], ink(TEXT), text);
-    nav_ring(ui);
-    clicked
-}
-
 /// An ordinary navigation tab or one segment of a view selector.
 pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
     tab_button(ui, label, selected, false, None)
@@ -3385,15 +3358,10 @@ pub fn chevron(dl: &DrawListMut<'_>, centre: [f32; 2], dir: Chevron, size: f32, 
 /// filters goes in the preview, `All types`). The list's body is drawn
 /// while the token lives.
 pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<ComboBoxToken<'ui>> {
-    combo_face(ui, id, preview, width.max(96.0), None)
+    combo_face(ui, id, preview, width.max(96.0))
 }
 
-/// A content-sized dropdown sharing the Sheet input's face and focus line.
-pub(crate) fn field_combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32, tone: [f32; 4]) -> Option<ComboBoxToken<'ui>> {
-    combo_face(ui, id, preview, width.max(1.0), Some(tone))
-}
-
-fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f32; 4]>) -> Option<ComboBoxToken<'ui>> {
+fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32) -> Option<ComboBoxToken<'ui>> {
     let [x, y] = ui.cursor_screen_pos();
     let preview = fit(ui, preview, (w - FIELD_TRAIL_SPACE).max(0.0));
     ui.set_next_item_width(w);
@@ -3407,18 +3375,11 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f
     let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
     // Keyed before the list opens: inside it the ID scope is the list's.
     let key = ui.get_id(&hidden(id)).raw();
-    let token = if let Some(colour) = tone {
-        // On the raw stack with the rest: the list opens in here, and its
-        // rows take the plain style.
-        push_colour(StyleColor::Text, colour);
-        field_input(ui, &hidden(id), || ui.begin_combo_with_flags(hidden(id), preview, options))
-    } else {
-        ui.begin_combo_with_flags(hidden(id), preview, options)
-    };
+    let token = ui.begin_combo_with_flags(hidden(id), preview, options);
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
     pop_vars(1);
-    pop_colours(if tone.is_some() { 4 } else { 3 });
+    pop_colours(3);
     // Escape closes the open list: Dear ImGui's own cancel does not reach a
     // popup in Studio (as every anchored menu has found), so the list
     // would stay open and eat the click meant for what lies under it. A
@@ -3437,40 +3398,12 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f
     token
 }
 
-/// A choice in a short row. The hit target retains the whole name even
-/// when the column only has room for the start of the word.
-pub(crate) fn field_segment(ui: &Ui, value: u32, name: &str, width: f32, selected: bool, unset: bool) -> bool {
-    let h = control_h();
-    let (pick, hover, held) = press_box(ui, &format!("{name}###choose-{value}"), [width, h]);
-    let [x, y] = ui.item_rect_min();
-    let (base, _) = form_well(hover || held);
-    let fill = if !selected { base } else if held { SELECT_PRESS } else if hover { SELECT_HOVER } else { SELECT };
-    let dl = paint();
-    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(CONTROL_R).filled(true).build();
-    let text = fit(ui, name, (width - 8.0).max(0.0));
-    let tw = ui.calc_text_size(&text)[0];
-    if tw <= width {
-        let pos = [x + ((width - tw) * 0.5).round(), y + ((h - ui.text_line_height()) * 0.5).round()];
-        dl.add_text(pos, ink(if selected && (!unset || hover) { TEXT } else { DIM }), &text);
-    }
-    if name != text {
-        #[cfg(feature = "native")]
-        crate::probe::shown_last_item(&text);
-        if hover {
-            ui.set_item_tooltip(name);
-        }
-    }
-    nav_ring(ui);
-    pick
-}
-
 /// What ends a [`field_button`]'s text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trail {
     None,
     Chevron,
     Ellipsis,
-    View,
 }
 
 /// Left inset and space for the trailing chevron or ellipsis.
@@ -3480,49 +3413,14 @@ pub(crate) const FIELD_TRAIL_SPACE: f32 = 32.0;
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
 pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0, 0.0)
-}
-
-/// [`field_button`] in the unset ink (for example `None`).
-pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0, 0.0)
-}
-
-/// A field button with `glyph` drawn on its own at x + 8 (16 wide), `text`
-/// at x + 30 followed by `note` in [`FAINT`] (a kind word), and `reserve`
-/// points at its right end left clear for controls drawn over it.
-pub fn field_button_glyph(ui: &Ui, id: &str, glyph: (&str, [f32; 4]), text: &str, note: &str, width: f32, reserve: f32) -> bool {
-    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve, 22.0)
-}
-
-/// One hit target and one outline, leaving space inside for the caller's
-/// preview. The secondary text drops out first on narrow rows.
-pub(crate) fn field_preview(ui: &Ui, id: &str, text: &str, note: &str, width: f32, lead: f32, trail: Trail) -> bool {
-    field_button_inked(ui, id, None, text, Some(note), trail, width, false, 0.0, lead)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn field_button_inked(
-    ui: &Ui,
-    id: &str,
-    glyph: Option<(&str, [f32; 4])>,
-    text: &str,
-    note: Option<&str>,
-    trail: Trail,
-    width: f32,
-    faint: bool,
-    reserve: f32,
-    lead: f32,
-) -> bool {
     let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(control_h());
     let label = format!("{text}###{}", id.trim_start_matches('#'));
     let (clicked, hovered, held) = press_box(ui, &label, [w, control_h()]);
     let [x, y] = ui.item_rect_min();
     let room = match trail {
         Trail::None => 16.0,
-        Trail::View => 24.0 + ui.calc_text_size("View")[0],
         _ => FIELD_TRAIL_SPACE,
-    } + reserve + lead;
+    };
     let shown_text = fit(ui, text, (w - room).max(0.0));
     let dl = paint();
     // Read-only values lose the trail. Tag data keeps the well and value ink.
@@ -3536,34 +3434,18 @@ fn field_button_inked(
     } else if !locked {
         paint_face(&dl, [x, y], [x + w, y + control_h()], Face::Field, Press { selected: false, hovered, held });
     }
-    let faint = faint || (locked && !form);
+    let faint = locked && !form;
     let ty = text_top(ui, y, control_h());
     #[cfg(feature = "native")]
     if form && shown_text != text {
         crate::probe::shown_last_item(&shown_text);
     }
-    if let Some((glyph, colour)) = glyph {
-        dl.add_text([x + 8.0, ty], ink(colour), glyph);
-    }
-    let tx = x + 8.0 + lead;
-    dl.add_text([tx, ty], ink(if faint { unset_ink() } else { TEXT }), &shown_text);
-    if let Some(note) = note {
-        let tw = ui.calc_text_size(&shown_text)[0];
-        let nw = ui.calc_text_size(note)[0];
-        let at = tx + tw + 8.0;
-        if at + nw <= x + w - room + lead + 8.0 {
-            dl.add_text([at, ty], ink(FAINT), note);
-        }
-    }
+    dl.add_text([x + 8.0, ty], ink(if faint { unset_ink() } else { TEXT }), &shown_text);
     match trail {
         Trail::None => {}
         Trail::Chevron => {
             let ink = if form { FAINT } else { DIM };
             chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, ink);
-        }
-        Trail::View => {
-            let at = x + w - 8.0 - ui.calc_text_size("View")[0];
-            dl.add_text([at, ty], ink(if hovered { TEXT } else { DIM }), "View");
         }
         Trail::Ellipsis => {
             let ew = ui.calc_text_size(ELLIPSIS)[0];
@@ -3578,17 +3460,7 @@ fn field_button_inked(
 /// dots as its glyph (the More menu; the icon font has no ellipsis): dim,
 /// the hover and press fills. Whether it was clicked.
 pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
-    dots(ui, id, tip, size, None)
-}
-
-/// Always present in the sheet's menu column, bright on the active row.
-pub(crate) fn row_dots(ui: &Ui, id: &str, tip: &str, size: f32, hot: bool) -> bool {
-    dots(ui, id, tip, size, Some(if hot { TEXT } else { FAINT }))
-}
-
-fn dots(ui: &Ui, id: &str, tip: &str, size: f32, row: Option<[f32; 4]>) -> bool {
     bare_square(ui, id, tip, size, |dl, [cx, cy], colour| {
-        let colour = row.map_or(colour, |ink| if ui.is_item_hovered() { TEXT } else { ink });
         for dx in [-4.0, 0.0, 4.0] {
             dl.add_circle([cx + dx, cy], 1.25, ink(colour)).filled(true).build();
         }
@@ -5338,8 +5210,8 @@ pub(crate) fn push_caption(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>>
     CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
-/// [`panel_body_above`] for a list of rows `row_h` apart: its height is
-/// whole rows (at least four), so no half row shows at its foot.
+/// A scrolling list of rows `row_h` apart that leaves `reserve` points
+/// under it: whole rows (at least four), so no half row shows at its foot.
 pub fn panel_list_above(ui: &Ui, id: &str, reserve: f32, row_h: f32, body: impl FnOnce()) {
     let pitch = row_h.max(1.0);
     let rows = ((ui.content_region_avail()[1] - reserve) / pitch).floor().max(4.0);

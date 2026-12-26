@@ -258,7 +258,7 @@ fn detail(
             ui.text_wrapped(
                 "The sketch and the marks read from it are in the World's Plan layer: compare them, then approve the read or ask for changes.",
             );
-            match app.plan_draft(*draft) {
+            match app.plan.draft(*draft) {
                 Some(d) if d.digest() == *digest => {
                     let marks = d.plan.as_ref().map_or(0, |p| p.marks().count());
                     ui.text_disabled(format!("Draft {draft}: {marks} marks, as they were when the review was asked."));

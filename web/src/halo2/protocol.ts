@@ -21,6 +21,9 @@ export type Request = Base &
     /** Studio (docs/apps/studio-web/web-editor.md, "How files get in"): load the map
      * `tags` names and answer the byte ranges the load read (`DocOpened`). */
     | { op: "doc.open"; handle: number; inside?: string }
+    /** Read a level's scenario document: the map first, then its disc's shared
+     * caches; answers the parts of each file the read touched (`ScenarioOpened`). */
+    | { op: "scenario.open"; files: LevelFile[] }
     /** The same map with Studio's patches written into it (`DocSaved`). */
     | { op: "doc.save"; handle: number; inside?: string; patches: ArrayBuffer }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
@@ -58,6 +61,13 @@ export type Reply = { id: number } & ({ ok: unknown } | { error: string });
  * the bytes held and the map's own size, and the ranges buffer
  * (crates/apps/h2-web/src/ranges.rs, `Ranges::encode`), transferred. */
 export interface DocOpened { name: string; scenario: string; tags: number; held: number; map: number; ranges: ArrayBuffer }
+
+/** One file `scenario.open` reads: its name and where the worker holds it. */
+export type LevelFile = Held & { name: string };
+
+/** What `scenario.open` answers: how much the level holds, the bytes sent,
+ * and the files buffer (crates/apps/h2-web/src/scenario.rs, `encode`), transferred. */
+export interface ScenarioOpened { placements: number; triangles: number; held: number; files: ArrayBuffer }
 
 /** What `doc.save` answers: the patched map and its size. */
 export interface DocSaved { bytes: number; patches: number; blob: Blob }

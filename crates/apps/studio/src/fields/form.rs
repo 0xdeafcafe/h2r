@@ -1,9 +1,9 @@
 //! The one-page form (docs/apps/studio/editor-tags.md, "The form"): the Tags
 //! tool's shape of the field panel. Every list of the element shown is a
-//! bar on the page ([`super::block_bar`]) that folds, with the element it
-//! shows picked from a drop-down and the fields of that element under it,
-//! so a tag reads top to bottom on one scroll; and a section whose struct
-//! has a `doc=` gets its note in a box over its fields.
+//! header on the page ([`super::block_bar`]) that folds, with a row for
+//! each element and the fields of the one picked under them, so a tag
+//! reads top to bottom on one scroll; and a section whose struct has a
+//! `doc=` gets its note over its fields.
 //!
 //! [`Shown`] is which bars are open and which element each shows. It is
 //! kept with the panel's settings ([`super::Settings::form`]), so the
@@ -19,6 +19,9 @@ use tags::registry::{Kind, Layout};
 use super::{Cx, row};
 use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
 use crate::theme;
+use crate::ui::controls::sheet;
+use crate::ui::kit::touch;
+use crate::ui::kit::words::paragraph;
 
 /// Which bars are open and the element each shows, by tag and the list's
 /// `tag.set` path (`parts`, `parts[0].bones`). A list not in it is folded
@@ -355,29 +358,13 @@ pub fn notes(layout: &Layout) -> Vec<Value> {
     out
 }
 
-/// Space inside a note's box, in points.
-const NOTE_PAD: f32 = theme::GAP;
-
-/// A section's note in a box, under the section's rule.
-pub(super) fn note_box(ui: &Ui, text: &str) {
+/// A note over a section's rows, dim, as wide as its names and values.
+pub(super) fn note_line(ui: &Ui, text: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0];
-    ui.dummy([0.0, (NOTE_PAD - ui.clone_style().item_spacing()[1]).max(0.0)]);
-    ui.indent_by(NOTE_PAD);
-    {
-        let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        let right = ui.cursor_pos()[0] + (width - 2.0 * NOTE_PAD).max(1.0);
-        let _wrap = ui.push_text_wrap_pos(right);
-        ui.text(text);
-    }
-    ui.unindent_by(NOTE_PAD);
-    let bottom = ui.item_rect_max()[1] + NOTE_PAD;
-    ui.get_window_draw_list()
-        .add_rect([x, y], [x + width, bottom], theme::RULE)
-        .rounding(theme::CONTAINER_R)
-        .build();
-    ui.set_cursor_screen_pos([x, bottom]);
-    ui.dummy([width, 0.0]);
+    ui.set_cursor_screen_pos([x + sheet::LEAD, y + 2.0]);
+    let width = (ui.content_region_avail()[0] - sheet::LEAD).min(sheet::LABEL + sheet::VALUE);
+    paragraph(ui, text, theme::DIM, width.max(1.0));
+    touch::end_at(ui, [x, ui.item_rect_max()[1] + 4.0]);
 }
 
 impl Cx<'_, '_> {
@@ -530,7 +517,7 @@ mod tests {
         assert_eq!(crate::app::tag_structure::count_words(bar.count, bar.capacity), "2 of 2");
         assert_eq!(bar.json()["buttons"]["add"], full.unwrap());
         assert_eq!(bar.json()["position"], "1 of 2");
-        assert_eq!(bar.json()["opens"], "chips");
+        assert_eq!(bar.json()["opens"], "list");
         assert_eq!(bar.json()["buttons"]["delete"], Value::Null);
 
         shown.set_open(weap, "parts", true);

@@ -68,7 +68,7 @@ pub struct Use {
     pub at: PassAt,
     pub implementation: usize,
     /// The binding's word: the register it writes and how
-    /// (docs/formats/tags/shader-instances.md, "Parameter bindings").
+    /// (docs/formats/tags/shader-instances.md, "`stem` (root 0x60)").
     pub word: u16,
     /// A colour's lane mask.
     pub lanes: u8,

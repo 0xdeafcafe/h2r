@@ -83,9 +83,9 @@ and redo in the Tags tool step through tag edits.
 | Step | What happens |
 | --- | --- |
 | Open | The disc loads; each enabled local package's patches that its build receipt applies on the map (load order, then the write target) are applied and folded into Saved. The map is not dirty for them. |
-| Write, undo, redo | The draft changes. The draft's lines (`app/edit_lines.rs`) go to the recovery file `<data>/drafts/<map>.yaml`, in a patch's line format, with the checkpoints named in comments. The session's changed runs (`Session::set_tag_patches`, `set_bsp_patches`) are against the disc, so map files and packages include Saved and the draft. |
+| Write, undo, redo | The draft changes. The draft's lines (`app/edit_lines.rs`) go to the recovery file `<data>/drafts/<map>.yaml`, in a patch's line format, with the checkpoints and the lines for every map named in comments. The session's changed runs (`Session::set_tag_patches`, `set_bsp_patches`) are against the disc, so map files and packages include Saved and the draft. |
 | Next open after a run that did not end | The recovery file is set aside under `<data>/drafts/recovered/`; `App::restore_draft` applies its lines as the draft, `App::discard_draft` drops it. |
-| Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patches::file_draft`): each tag's `block` lines as one new patch, each `set` line in the patch that holds its field over the map or a new one scoped to the bench's maps. A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
+| Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patch_layers::file_layers`): each tag's `block` lines as one new patch, each `set` line for every map or for this one alone, as its edit was made ([Everywhere, or one level](#everywhere-or-one-level)). A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
 | Choosing another package | Moves nothing: the next Save files the whole draft there. |
 
 What a line says (`app/edit_lines.rs`, the draft against Saved; the format
@@ -182,6 +182,38 @@ move.
 **String IDs** are picked from a searched list or added as new text on
 **Add as new string ID**, then saved into the map's string tables: see
 [string-ids.md](string-ids.md).
+
+### Everywhere, or one level
+
+A tag belongs to every map that uses it, and a map can have a value of its
+own over the one every map has (`app/level_values.rs`):
+
+```
+ 7.5   only on coagulation     set line, maps [coagulation]
+ 7.0   everywhere else         set line, maps all
+ 6.0   the disc                (each map's own)
+```
+
+| What | How |
+| --- | --- |
+| The reach in force | `App::reach_in_force`: the last choice for the map (`App::set_reach`), else the bench's maps. It is for the edits that follow, never for those already made. |
+| An unsaved edit's reach | Noted by the bytes the edit wrote (`ReachNotes`), so an undo and a redo need nothing. The recovery file names the lines for every map in comments. |
+| A field with a value of the level's own | An edit changes that value, whatever the header says; `App::level_move` moves it. |
+| An entry of a list the level alone changes | Always the level's: its number there is not its number elsewhere, so what it is everywhere cannot be told, and the reason says so. |
+| Reading both | `App::field_values`: here, everywhere, the disc, whose value it is. `App::level_values` lists every one of the level's own; `LevelIndex` keeps what the packages give, by layer, until one changes. |
+| Taking the level's away | `App::level_clear`: an edit back to the value everywhere, one undo step. |
+| Moving one | `App::level_move`: an unsaved value is filed in the other layer at Save; a saved one moves in its package at once, a change its history takes back. |
+
+Save writes each value to its own layer (`workspace::patch_layers`): the
+other layer's line is never changed for it. A level's line sits after the
+one for every map, and goes when it says what the map has without it. A
+value for everywhere goes before the lines other maps have of their own,
+and a patch that names several maps comes apart when one of them moves a
+value out of it. `tag.save` with `reach` files them all for every map, or for
+this one alone, instead.
+
+Tests: `api/tests/level_values_tests.rs`, `app/level_values.rs` and
+`crates/tools/workspace/src/patch_layers.rs`.
 
 ### Browsing other maps and where tags live
 
@@ -348,13 +380,13 @@ document, `App::tags`, so both views show one draft.
 
 ### The side
 
-The tag library is a sidebar. In **Everything**, a click on a folder
+The tag library is a sidebar. In **All tags**, a click on a folder
 expands or folds its branch. Click a tag to preview it in the editor,
 or double-click to keep its tab. The fields and links belong to that tab.
 
 The tree names every tag type from `app/kinds.rs` `GROUP_WORDS`
 through `kinds::group_label`: one word per group, whatever case the stored
-code arrived in, with the code as a faint caption on a View by Type folder
+code arrived in, with the code in the tooltip of a class's folder
 and a lower-case code for a group with no word ([The tag library sidebar](frame.md#the-tag-library-sidebar),
 [Tag browser](frame-content.md#tag-browser)).
 
@@ -376,10 +408,10 @@ card's click dispatch the same action as the picker.
 
 #### Empty and first-run states
 
-The sidebar shows library setup and indexing messages in **Everything**
+The sidebar shows library setup and indexing messages in **All tags**
 (`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
 **Set up tag library**, which opens the setup form on Home.
-With a level open, **This scenario**
+With a level open, the level's scope
 can list the level's tags while the library builds.
 
 Over and in place of a tag's form:
@@ -532,55 +564,51 @@ When the tag has its own fields, inherited sections start folded until a
 click or a jump to a field opens them.
 
 ```text
- [Find a field]   [Changed] [Unnamed]   Compare [Off | Saved | Disc]
- v Weapon                                  5 fields   1 changed  ⋯
- ─────────────────────────────────────────────────────────────────
-   Speed               [ 2.50 wu/s]                          ↺   ⋯
-   Spread              [    0.25 °]                              ⋯
-   Mode                [ Auto  v]                                ⋯
-   Position            [ 1.00 ][ 2.00 ][ 3.00 ]                  ⋯
-   > Parts             2 of 2                        + Add       ⋯
-   > 3 unnamed · 1 reserved · 5 bytes of padding
+ blaster > Weapon       Edits apply to [Every level v] [Find a field] [v]
+ v Weapon                                                 5 fields
+   Speed               [ 2.5          world units a second ]  was 3
+   Spread              [ 0.25                            ° ]
+   Mode                [ Auto                            v ]
+   Position            [ 1         ][ 2         ][ 3       ]  x, y, z
+ > Parts  2            [+] [insert] [duplicate] [delete] [copy] [paste]
+ > 3 unnamed · 1 reserved · 5 bytes of padding
 
- > Item                                              22 fields   ⋯
- > Object                                            38 fields   ⋯
+ > Item                                                  22 fields
+ > Object                                                38 fields
 ```
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Value width | A single number takes 96 pt. A short run, colour or name uses up to 280 pt. A choice fits its longest option and current value plus the chevron within the same limit. A reference, curve or data uses up to 560 pt | `sheet::Size`, `Cx::value_width`, `choice_width` |
-| Well | A 1 pt line and 2 pt corners surround the panel fill. Set values use `TEXT`, unset values use `DIM`. Numbers align right in Mono with a faint unit inside the right edge | `theme::form_well` |
-| Label column | The [Sheet row](design-standards.md#the-sheet-row) keeps 220 pt for labels, 180 below 720 pt of form width. Nested indents come out of the column. Only a value that needs more than the remaining space goes under its label | `sheet::Grid::inset`, `Cx::label` |
-| Row menu | Every row ends with a faint `⋯`, bright on hover or selection. Right-clicking anywhere on the row opens the same commands, including copy, paste and reset. The slot before it holds reset on changed editable rows | `Cx::row_menu`, `Cx::reset_button` |
-| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
-| Section header | A 26 pt row above a hairline holds the fold chevron, 13 pt SemiBold title, field count, changed count and a menu with **Copy section**, **Paste into section**, **Reset section to saved**, **Fold all others** and **Show unnamed here** | `Cx::section`, `sheet::Section` |
-| Section body | One run of 24 pt controls at 28 pt pitch, inset 8 pt all round. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
-| List line | A 30 pt head with a fold arrow, title, occupied slots and capacity (`2 of 4`), **+ Add** and one faint `⋯`. After growth past capacity it reads `5 elements`. The open body has a rail and one 12 pt inset, shared by deeper lists | `fields/block_bar.rs`, `tag_structure::count_words` |
-| Opens by count | One element shows its fields directly, two to eight show tabs, nine or more show a table | `table::Opens` |
-| Element table | The grip reorders. The index, title, up to four default columns and one menu per element share a 32 pt pitch including the 8 × 4 pt cell inset. **Columns** picks scalar and fixed text fields. A list of names uses one editable name column | `fields/table.rs`, `fields/titles.rs` |
+| Grid | One name column and one value column 400 pt wide, at the same place in every section and at every depth ([the Sheet row](design-standards.md#the-sheet-row)). A field with less than 96 pt beside its name goes under it | `sheet::Grid::inset`, `Cx::label` |
+| Fields | Each type has one part of the kit ([component-kit.md](component-kit.md)). Set values use `TEXT`, unset values use `DIM`, units stand inside the field in words | `Cx::field`, `ui/kit/field.rs` |
+| Row menu | A right-click anywhere on the row, ⌥Enter or the menu key: copy, paste, reset, View as and Show in Bytes. What a changed value was stands after its field, and a press on it puts it back | `Cx::row_menu`, `Cx::tail` |
+| Selection | a grey fill marks the selected row and every picked row, blue while the form has the keys. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
+| Section header | A strip with the fold triangle, the name in its rail's colour, the count of fields and of changed ones, and a menu with **Copy section**, **Paste into section**, **Reset section to saved**, **Fold all others** and **Show unnamed here**. It stays at the top of the form while its rows scroll under it, with the way down to them | `Cx::section`, `ui/kit/form.rs` |
+| Rail | A bar down the left of each level, one colour a depth, the same as the level's crumb over the form | `form::rail`, `path_bar::draw` |
+| Section body | Rows 20 pt apart. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `Cx::unnamed` |
+| List | One bordered block: a header with the count and the tools, a row for each entry (index, title, two facts), the first six until **Show all**, and the fields of the entry shown under them | `fields/block_bar.rs`, `ui/kit/list.rs` |
+| Empty lists | An empty list is its header, which still adds and pastes. Three or more empty lists fold behind **Show empty (n)**. A focused empty list stays visible | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
+| List commands | The header's tools add, insert, duplicate, delete, copy and paste, each with its reason when off. Its right-click menu has **Paste at the end**, **Delete all**, **Copy all**, **Show as a table**, **Open alone** and **Show in Bytes** | `Cx::list_hit`, `Cx::list_menu` |
+| Picking and moving | Shift-click picks a run and Cmd/Ctrl-click toggles an entry. A drag moves the picked entries, ⌥ copies them. **Move to** takes an index from zero. Deletes and moves act on the picked entries in list order as one undo step | `Cx::list_hit`, `Cx::move_row`, `form::moved_order`, `app/tag_structure.rs` |
+| Entry menu | The tools again, with **Cut**, **Paste over**, **Move to** and **Compare with** | `Cx::element_menu` |
+| Element table | On by the list's **Show as a table**. The grip reorders. The index, title, up to four default columns and one menu per element share a 32 pt pitch including the 8 × 4 pt cell inset. **Columns** picks scalar and fixed text fields. A list of names uses one editable name column | `fields/table.rs`, `fields/titles.rs` |
 | Titles | Use the definition's title, fixed text, string ID, reference leaf or index, in that order. Equal titles gain the first differing field where possible | `row::element_title`, `titles::read` |
 | Table tools | **Filter** matches the index, title and cells (`=0.65` for a value). **Go to #** jumps by index. **Changed** shows edits. Click a heading to sort without changing the indices | `table::order`, `table::jump` |
 | Table editing | Enter sets a number, choice or text cell. The remaining fields open under the table when the cells cannot edit the whole element. Up and Down select, Cmd+Up and Cmd+Down jump to the ends, Alt+Up and Alt+Down move an element. The table starts at eight rows, draws only visible rows and resizes by its lower edge or the maximise button | `Cx::element_table` |
-| Compare | **Compare with element** *n* (the element menu) shows the two elements side by side in the element's place: a bar on each field that differs, **Only differing**, **Back to element** | `fields/compare.rs` |
-| Scope line | over an open list's element, on its fields' inset a row gap under the list's line, a faint hint: `Parts 0  kit · edits need Export map`, with each element it is inside (`Parts 1 › Bones 0`, indices as in `parts[1]`) and, with a chunk picked, how many. The tooltip gives the `tag.set` path | `Cx::scope_line`, `hierarchy::scope_words` |
-| Empty lists | An empty list has one line with **+ Add** and **Paste elements** in its menu. Three or more empty lists fold behind **Show empty (n)**. A focused empty list stays visible | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
-| Element strip | Underlined tabs wrap below the head. **Duplicate** and **Delete** sit at the right, or below when narrow. Drag a tab to reorder. Shift-click picks a range and Cmd/Ctrl-click toggles a picked element | `Cx::element_strip`, `ui::interact::pick_element` |
-| List commands | **+ Add** stays visible and gives the reason on hover when off. The head's `⋯` and right-click offer **Paste elements**, **Delete all**, **Copy all**, **Open alone** and **Show bytes**. Reset individual fields inside the list | `Cx::block_bar`, `Cx::list_menu` |
-| Element menu | **Duplicate** and **Delete** stay beside the shown element. Right-click a tab or table row, or use the element's `⋯`, to insert before or after, copy, cut, paste before, after or over, move up, down or to an index, or compare with a peer | `Cx::element_menu` |
-| Moving elements | Indices count from zero. The move box shows the valid range. Duplicate, Delete and moves act on a picked chunk in list order as one undo step | `Cx::move_box`, `form::moved_order`, `app/tag_structure.rs` |
-| Copy and paste | copied elements paste into any list of the same element, in this tag or another: before or after an element, at the end, or into an empty list with **Paste elements**. Pasted elements start with empty nested lists and data. **Paste over** replaces the values of the element and the ones after it (as many as were copied; none is added) and keeps their own nested lists | `app/interact.rs` (`paste_elements`, `paste_over`, `copy_elements`, `remove_elements`) |
+| Compare | **Compare with** *n* (another entry's menu) shows the two elements side by side in the element's place: a bar on each field that differs, **Only differing**, **Back to element** | `fields/compare.rs` |
+| Copy and paste | copied elements paste into any list of the same element, in this tag or another: before or after an element, at the end, or into an empty list from its header. Pasted elements start with empty nested lists and data. **Paste over** replaces the values of the element and the ones after it (as many as were copied; none is added) and keeps their own nested lists | `app/interact.rs` (`paste_elements`, `paste_over`, `copy_elements`, `remove_elements`) |
+| Duplicate, Delete and moves | act on the picked entries in list order as one undo step | `Cx::duplicate`, `Cx::delete`, `Cx::move_chunk`, `app/tag_structure.rs` |
 | Copy several fields | **Copy section** copies the named, non-list fields in a visible section. For a custom group, Cmd/Ctrl-click a row's label adds or drops it and Shift-click picks the range from the last row (lists are excluded); Cmd+C or **Copy N fields** copies the selection. The system clipboard includes the full source tag and element path, each field's relative path, label, kind and value. Cmd+V or **Paste N fields** shows the source and destination above wrapping Field, Old and New columns. Hover a field for both full paths. The review counts unchanged values and explains skipped fields. **Paste** applies the changes in one undo step, subject to the destination's edit scope. A plain click or Esc clears the selection. Fields match by name and kind, else by label and kind, so they can be pasted onto another element or tag | `fields.rs` (`Cx::element`, `Cx::click`, `Cx::row_menu`), `fields/paste.rs`, `app/field_clip.rs` |
-| Position | The table and inspector have a stepper. Its button shows the position (`1 of 2`) and opens a picker with a filter past 12 elements | `Cx::element_picker`, `form::position` |
 | **Add** | a blank element at the end, which becomes the one shown | `BlockOp::Add` |
 | **Insert** | a blank element before the one shown | `BlockOp::Insert` |
 | **Duplicate** | a copy of the one shown, after it. The copy is deep: its nested lists and data are new room with the same bytes, never shared; the tooltip counts them (`copies 1 list, 2 elements`). An element with nested elements needs room in the list as it is and growing on, and nested elements with no lists of their own; else Duplicate is off and says which | `tag_structure::copy_plan` |
 | **Delete** | removes the one shown; the element that moved down is shown, else the last | `BlockOp::Remove` |
 | Index fields | a field that names an entry of the list by its number ([Numbers that point at entries](tag-form-actions.md#numbers-that-point-at-entries)). Every list command and paste renumbers them in the same undo step; one that named a deleted element becomes -1 when signed | `tag_structure::index_refs`, `tag_structure::remapped`, `app/index_links.rs` |
-| **More → Delete all** | removes every element | `BlockOp::Clear` |
-| **More → Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
-| **More → Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
+| **Delete all** | removes every element | `BlockOp::Clear` |
+| **Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
+| **Show in Bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
-| Open-all and fold-all icon buttons | at the right end of the toolbar: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
+| **Open every list**, **Fold every list** | in the path bar's menu: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `path_bar::view_menu` |
 
 See [Tag form actions and tests](tag-form-actions.md) for navigation,
 the agent API and the tests for the tag editor.

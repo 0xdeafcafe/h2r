@@ -154,11 +154,13 @@ impl<'a> Row<'a> {
             at += size::ICON + space::ICON;
         }
         let end = x + w - trail - space::ICON;
-        let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + space::WORD };
+        // The name keeps at least half of the row.
+        let note = theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0));
+        let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
         text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
         let note_ink = if lit { t::ON_SELECTED_NOTE } else { t::DIM };
-        text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, self.note);
+        text(ui, &dl, end - note_w + space::WORD, y, size::ROW, note_w, note_ink, &note);
         on.ring(ui, &dl, lit);
         hit.opened = (on.hovered && ui.is_mouse_double_clicked(MouseButton::Left) && hit.fold.is_none()) || on.key(ui, Key::Enter);
         hit.rename = on.key(ui, Key::F2);

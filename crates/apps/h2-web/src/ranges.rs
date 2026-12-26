@@ -38,7 +38,7 @@ pub struct Ranges {
     pub len: u64,
     /// The container's length, as `SeekFrom::End` answers it.
     pub end: u64,
-    runs: BTreeMap<u64, Vec<u8>>,
+    pub(crate) runs: BTreeMap<u64, Vec<u8>>,
 }
 
 impl Ranges {
@@ -50,6 +50,11 @@ impl Ranges {
     /// The runs, by offset.
     pub fn runs(&self) -> impl Iterator<Item = (u64, &[u8])> {
         self.runs.iter().map(|(&o, b)| (o, b.as_slice()))
+    }
+
+    /// Keep `run`, which touches no run kept before it.
+    pub(crate) fn keep_run(&mut self, offset: u64, run: Vec<u8>) {
+        self.runs.insert(offset, run);
     }
 
     /// Keep `bytes` read at `offset`, merged with the runs they touch.
@@ -94,7 +99,18 @@ impl Ranges {
     /// One buffer: `"H2RR"`, version, base, len, end, the run count, then
     /// each run's offset, length and bytes. Little-endian.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(36 + self.held() as usize + self.runs.len() * 12);
+        let mut out = Vec::with_capacity(self.encoded_len());
+        self.encode_into(&mut out);
+        out
+    }
+
+    /// How long [`Ranges::encode`]'s buffer is.
+    pub fn encoded_len(&self) -> usize {
+        36 + self.held() as usize + self.runs.len() * 12
+    }
+
+    /// [`Ranges::encode`] at the end of `out`.
+    pub fn encode_into(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&VERSION.to_le_bytes());
         for v in [self.base, self.len, self.end] {
@@ -106,7 +122,6 @@ impl Ranges {
             out.extend_from_slice(&(b.len() as u32).to_le_bytes());
             out.extend_from_slice(b);
         }
-        out
     }
 
     /// The ranges [`Ranges::encode`] wrote.
@@ -133,19 +148,19 @@ impl Ranges {
     }
 }
 
-struct Cursor<'a> {
-    bytes: &'a [u8],
-    at: usize,
+pub(crate) struct Cursor<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub(crate) at: usize,
 }
 
 impl<'a> Cursor<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         let end = self.at.checked_add(n).filter(|&e| e <= self.bytes.len()).ok_or("the buffer ends early")?;
         let s = &self.bytes[self.at..end];
         self.at = end;
         Ok(s)
     }
-    fn u32(&mut self) -> Result<u32, String> {
+    pub(crate) fn u32(&mut self) -> Result<u32, String> {
         Ok(u32::from_le_bytes(self.take(4)?.try_into().expect("four bytes")))
     }
     fn u64(&mut self) -> Result<u64, String> {

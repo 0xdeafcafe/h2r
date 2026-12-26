@@ -122,7 +122,7 @@ fn rect_of(k: &str, v: &Value) -> Result<[f32; 4], agent_proto::RpcError> {
 }
 
 fn surface_json(app: &App, s: &level_packs::water_authored::Placed) -> Value {
-    json!({"id": s.id, "rect": s.rect, "height": s.height, "look": s.look, "style": app.water_style_of(&placed_key(&s.id))})
+    json!({"id": s.id, "rect": s.rect, "height": s.height, "look": s.look, "style": app.water.style_of(&placed_key(&s.id))})
 }
 
 /// The tool's state: what `water.tool` and `water.list` answer.
@@ -145,11 +145,11 @@ fn state(app: &App) -> Value {
         "selected": w.selected,
         "builtin_selected": w.builtin_selected,
         "source": w.selected.as_ref().map(|_| "placed").or(w.builtin_selected.as_ref().map(|_| "built_in")),
-        "style": app.water_selected_key().map(|k| app.water_style_of(&k).to_owned()),
+        "style": app.water.selected_key().map(|k| app.water.style_of(&k).to_owned()),
         "new_style": w.new_style(),
-        "built_in": w.built_in.iter().map(|b| json!({"id": b.id, "look": b.look, "centre": b.centre, "style": app.water_style_of(&b.id), "loaded_style": b.loaded_style})).collect::<Vec<_>>(),
-        "look": app.water_look(),
-        "looks": app.water_looks(),
+        "built_in": w.built_in.iter().map(|b| json!({"id": b.id, "look": b.look, "centre": b.centre, "style": app.water.style_of(&b.id), "loaded_style": b.loaded_style})).collect::<Vec<_>>(),
+        "look": app.desk().water_look(),
+        "looks": app.desk().water_looks(),
         "map": map,
         "package": package,
         "file": file,
@@ -189,20 +189,20 @@ fn tool(app: &mut App, p: &P) -> Reply {
         return Err(invalid("Use new_style or built_in_style separately from other water edits"));
     }
     if on == Some(false) {
-        app.water_set_tool(false).map_err(failed)?;
+        app.desk_mut().water_set_tool(false).map_err(failed)?;
         return Ok(state(app));
     }
     if on == Some(true) || look.is_some() || select.is_some() || style.is_some() || new_style.is_some() || built_in_style.is_some() || picker == Some(true) {
         level(app)?;
         if !app.water.on {
-            app.water_set_tool(true).map_err(|why| err(code::NO_DOCUMENT, why))?;
+            app.desk_mut().water_set_tool(true).map_err(|why| err(code::NO_DOCUMENT, why))?;
         }
     }
     if let Some(id) = select {
         if id.is_empty() {
-            app.water_deselect();
+            app.water.deselect();
         } else if app.water.doc().get(id).is_some() {
-            app.water_select_placed(Some(id.to_owned()));
+            app.water.select_placed(Some(id.to_owned()));
         } else if app.water.built_in.iter().any(|b| b.id == id) {
             app.water_select_builtin(id).map_err(failed)?;
         } else {
@@ -214,16 +214,16 @@ fn tool(app: &mut App, p: &P) -> Reply {
         }
     }
     if let Some(l) = look {
-        app.water_pick_look(l).map_err(failed)?;
+        app.desk_mut().water_pick_look(l).map_err(failed)?;
     }
     if let Some(s) = style {
-        app.water_set_style(s).map_err(failed)?;
+        app.desk_mut().water_set_style(s).map_err(failed)?;
     }
     if let Some(s) = new_style {
-        app.water_set_new_style(s).map_err(failed)?;
+        app.desk_mut().water_set_new_style(s).map_err(failed)?;
     }
     if let Some(s) = built_in_style {
-        app.water_set_built_in_style(s).map_err(failed)?;
+        app.desk_mut().water_set_built_in_style(s).map_err(failed)?;
     }
     if let Some(open) = picker {
         app.water.picker = open;
@@ -233,7 +233,7 @@ fn tool(app: &mut App, p: &P) -> Reply {
 
 fn list(app: &mut App) -> Reply {
     level(app)?;
-    app.water_follow().map_err(failed)?;
+    app.desk_mut().water_follow().map_err(failed)?;
     Ok(state(app))
 }
 
@@ -241,7 +241,7 @@ fn add(app: &mut App, p: &P) -> Reply {
     level(app)?;
     let rect = rect_of("rect", p.get("rect").ok_or_else(|| invalid("rect is required: [x0, y0, x1, y1]"))?)?;
     let height = p.opt_f32("height")?.ok_or_else(|| invalid("height is required: the surface's height in world units"))?;
-    let id = app.water_add(p.opt_str("id")?, rect, height, p.opt_str("look")?, p.opt_str("style")?).map_err(failed)?;
+    let id = app.desk_mut().water_add(p.opt_str("id")?, rect, height, p.opt_str("look")?, p.opt_str("style")?).map_err(failed)?;
     let surface = app.water.doc().get(&id).map(|s| surface_json(app, s));
     Ok(json!({"id": id, "surface": surface, "surfaces": app.water.doc().surfaces.len()}))
 }
@@ -250,20 +250,20 @@ fn set(app: &mut App, p: &P) -> Reply {
     level(app)?;
     let id = p.str("id")?;
     let rect = p.get("rect").map(|v| rect_of("rect", v)).transpose()?;
-    app.water_set(id, rect, p.opt_f32("height")?, p.opt_str("look")?).map_err(failed)?;
+    app.desk_mut().water_set(id, rect, p.opt_f32("height")?, p.opt_str("look")?).map_err(failed)?;
     Ok(json!({"surface": app.water.doc().get(id).map(|s| surface_json(app, s))}))
 }
 
 fn remove(app: &mut App, p: &P) -> Reply {
     level(app)?;
     let id = p.str("id")?;
-    app.water_remove(id).map_err(failed)?;
+    app.desk_mut().water_remove(id).map_err(failed)?;
     Ok(json!({"removed": id, "surfaces": app.water.doc().surfaces.len()}))
 }
 
 fn looks(app: &App) -> Reply {
     level(app)?;
-    Ok(json!({"looks": app.water_looks(), "current": app.water_look(), "plain": level_packs::water_authored::PLAIN}))
+    Ok(json!({"looks": app.desk().water_looks(), "current": app.desk().water_look(), "plain": level_packs::water_authored::PLAIN}))
 }
 
 fn apply(app: &mut App) -> Reply {
