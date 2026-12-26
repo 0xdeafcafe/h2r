@@ -62,7 +62,7 @@ use scenario_edit::render::{self, Viewport};
 use scenario_edit::volumes::Frame;
 use scenario_edit::{BlockKind, Session, geometry};
 
-use crate::app::{Action, App};
+use crate::app::App;
 use crate::camera;
 use crate::play::select;
 
@@ -276,7 +276,7 @@ pub(crate) fn open_sky(
 /// the selection. `skip` picks the thing that many behind it, wrapping
 /// (Alt-click, or a click again on the same spot).
 pub(crate) fn pick_click(
-    app: &mut App,
+    app: &App,
     ray: &geometry::Ray,
     extend: bool,
     skip: usize,
@@ -304,11 +304,7 @@ pub(crate) fn pick_click(
     let mut at = skip % n;
     if let Some(hit) = live {
         if at == 0 {
-            if let Some(action) = placement_action(app, hit, false) {
-                actions.push(action);
-            } else {
-                select::apply_loose(app, hit);
-            }
+            actions.push(select::apply(app, hit, false));
             return;
         }
         at -= 1;
@@ -672,7 +668,7 @@ impl ViewportView {
         let over_setup = cinematics::setup_pick(ui, app, &drawn_by, rect, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed() {
-            app.pairing.placements.show(placed, std::time::Instant::now());
+            app.pairing.placements.show(placed, timeline::host_clock::Instant::now());
         }
 
         self.gizmo_seen = None;
@@ -680,7 +676,7 @@ impl ViewportView {
         // The game draws the placement's or volume's gizmo: say where it is
         // and which handle is hot or held (`play::presence`).
         if let Some(mark) = self.gizmo_seen.take() {
-            app.pairing.gizmo.show(mark, std::time::Instant::now());
+            app.pairing.gizmo.show(mark, timeline::host_clock::Instant::now());
         }
         // The selection's brackets and label, clear of the gizmo and the
         // captions.
@@ -1618,7 +1614,7 @@ impl ViewportView {
 
 /// A linked hit uses the same frame action as an authored placement click.
 fn select_live_at(
-    app: &mut App,
+    app: &App,
     ray: &geometry::Ray,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
@@ -1626,23 +1622,8 @@ fn select_live_at(
     actions: &mut Vec<StageAction>,
 ) -> Option<geometry::Vec3> {
     let hit = clicked_live(app, ray, linked, projected)?;
-    if let Some(action) = placement_action(app, hit, extend) {
-        actions.push(action);
-    } else {
-        select::apply_loose(app, hit);
-    }
+    actions.push(select::apply(app, hit, extend));
     Some(hit.point)
-}
-
-/// The placement a live hit stands for, as the click that picks it
-/// (`play::select::placement_action`, which selects or toggles and makes
-/// nothing else).
-fn placement_action(app: &App, hit: select::Hit, extend: bool) -> Option<StageAction> {
-    match select::placement_action(app, hit, extend)? {
-        Action::Select(entry) => Some(StageAction::Select(entry)),
-        Action::ToggleSelect(entry) => Some(StageAction::ToggleSelect(entry)),
-        other => unreachable!("a live hit selects or toggles: {other:?}"),
-    }
 }
 
 /// A foreground authoring glyph or static mesh can cover a live object.
@@ -2113,6 +2094,7 @@ mod tests {
 #[cfg(test)]
 mod live_click_tests {
     use super::*;
+    use crate::app::Action;
     use crate::play::testing::Temp;
     use agent_proto::live::Object;
 
@@ -2153,7 +2135,7 @@ mod live_click_tests {
         let live = mirror::Scene::shown(&app);
         let mut actions = Vec::new();
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
-        assert!(select_live_at(&mut app, &ray, &live.linked, None, false, &mut actions).is_some());
+        assert!(select_live_at(&app, &ray, &live.linked, None, false, &mut actions).is_some());
         assert_eq!(actions, [StageAction::Select(Some((BlockKind::Weapons, 0)))]);
         assert_eq!(app.tool, crate::app::ToolKind::Tags);
         assert_eq!(app.session.selected(), None);
@@ -2165,7 +2147,7 @@ mod live_click_tests {
         // Extending selection goes through the same queue and inspector switch.
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
         let mut actions = Vec::new();
-        assert!(select_live_at(&mut app, &ray, &live.linked, None, true, &mut actions).is_some());
+        assert!(select_live_at(&app, &ray, &live.linked, None, true, &mut actions).is_some());
         assert_eq!(actions, [StageAction::ToggleSelect((BlockKind::Weapons, 0))]);
         crate::ui::dispatch_actions(&mut app, actions);
         assert_eq!(app.tool, crate::app::ToolKind::Scenario);
@@ -2177,7 +2159,8 @@ mod live_click_tests {
         assert!(live.linked.is_empty());
         let hit = clicked_live(&app, &ray, &live.linked, None).unwrap();
         assert_eq!(hit.placement, None);
-        select::apply(&mut app, hit, false);
+        let picked = select::apply(&app, hit, false);
+        app.stage_dispatch(picked);
         assert_eq!(select::selected_object(&app), Some(id));
         assert_eq!(app.selection(), Some(crate::app::Selection::Tag(scenario_edit::fixture::id(2))));
         // Choosing this same definition in the tag tree selects all instances of it.
