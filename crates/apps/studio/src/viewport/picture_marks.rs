@@ -26,12 +26,18 @@
 //! left out, as the Draft's depth test leaves it out. The captions
 //! show for the selection, a map annotation and the pointer only
 //! ([`mirror::update_picture_labels`]).
+//!
+//! The picture is clean until marks are asked for: a kind's markers draw
+//! while Show marks it (`Layers::marked`), while the Outliner's row of it is
+//! open and picked or a tool places it ([`Focus`]), and one marker while it
+//! is selected or under the pointer. The rest are quiet: no shape, dot,
+//! count or caption, but still hovered and picked (`Projected::keep_targets`).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, Projected, pack_selection};
+use scenario_edit::gameplay_view::{Annotation, Projected, Target, pack_selection};
 use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{self, Camera, transform};
 use scenario_edit::layers::{LayerId, Layers};
@@ -48,6 +54,19 @@ use crate::play::presence::placements::{self, Placed};
 /// and the game type and map text they name.
 type Built = (u64, Layers, (Option<variants::GameType>, u64));
 
+/// What is being worked on, whose marks draw without Show
+/// (docs/apps/studio/game-view.md, "Studio's marks over the picture").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Focus {
+    /// The kind whose row is picked in the Outliner and the kind the armed
+    /// tool places.
+    pub kinds: BTreeSet<BlockKind>,
+    /// The volumes, by their row or the trigger volume tool.
+    pub volumes: bool,
+    /// What the pointer is over.
+    pub hover: Option<Target>,
+}
+
 #[derive(Default)]
 pub(crate) struct PictureMarks {
     sources: gameplay::Sources,
@@ -56,6 +75,13 @@ pub(crate) struct PictureMarks {
     tags_rev: Option<u64>,
     built: Option<Built>,
     index: Vec<Annotation>,
+    /// The part of `index` that is drawn, and the kinds it was made for.
+    drawn: Vec<Annotation>,
+    drawn_ids: BTreeSet<Target>,
+    focus: Focus,
+    built_focus: (BTreeSet<BlockKind>, bool),
+    /// The quiet marker under the pointer `drawn` was made with.
+    drawn_hover: Option<Target>,
     labels: Vec<mirror::Label>,
     projected: Projected,
     view: Option<(Camera, [u32; 2])>,
@@ -215,6 +241,19 @@ impl PictureMarks {
         self.game_draws = on;
     }
 
+    /// What is being worked on this frame ([`Focus`]).
+    pub(crate) fn set_focus(&mut self, focus: Focus) {
+        self.focus = focus;
+    }
+
+    /// Whether `a`'s marks draw, the pointer aside.
+    fn asked_for(&self, a: &Annotation, layers: &Layers, selected: &(Vec<(BlockKind, usize)>, Option<usize>)) -> bool {
+        layers.marked(a.layer())
+            || matches!(a.layer(), LayerId::Volume(_))
+            || a.members.iter().any(|m| self.focus.kinds.contains(&m.0) || selected.0.contains(m))
+            || a.volume.is_some_and(|v| selected.1 == Some(v))
+    }
+
     /// The overlays' marks in world space (`viewport::world_marks::collect`)
     /// the game draws with the placements. Only a change from the last ones
     /// makes a new revision (at the next [`Self::refresh`]).
@@ -251,10 +290,21 @@ impl PictureMarks {
         // Compared in place: the layers are cloned only when they changed.
         let markers_rev = session.markers_rev();
         let text = (mirror::edited_game_type(app), app.map_text.rev);
+        let focus_changed = self.built_focus.0 != self.focus.kinds || self.built_focus.1 != self.focus.volumes;
         let rebuilt = sources_changed
+            || focus_changed
             || !matches!(&self.built, Some((rev, layers, t)) if *rev == markers_rev && *layers == app.layers && *t == text);
         if rebuilt {
-            self.index = self.sources.index(session.markers(), &app.layers, &BTreeSet::new());
+            // The volumes' row or tool shows their layers while it is up.
+            let shown = self.focus.volumes.then(|| {
+                let mut layers = app.layers.clone();
+                for id in LayerId::VOLUMES {
+                    layers.set(id, true);
+                }
+                layers
+            });
+            self.index = self.sources.index(session.markers(), shown.as_ref().unwrap_or(&app.layers), &BTreeSet::new());
+            self.built_focus = (self.focus.kinds.clone(), self.focus.volumes);
             self.labels = mirror::label_sources(app, &self.index);
             self.built = Some((markers_rev, app.layers.clone(), text));
         }
@@ -263,9 +313,22 @@ impl PictureMarks {
         // never for a camera move.
         let selection = (session.selection(), session.selected_volume());
         let selection_changed = self.placed_for.as_ref() != Some(&selection);
-        let base_stale = rebuilt || palette_changed || selection_changed;
+        // A quiet marker under the pointer draws in its hover state; one
+        // that is drawn already is left as it is.
+        let hover = self.focus.hover.filter(|&h| {
+            self.index.iter().any(|a| a.covers(h) && !self.asked_for(a, &app.layers, &selection))
+        });
+        let base_stale = rebuilt || palette_changed || selection_changed || self.drawn_hover != hover;
         if base_stale {
-            let batches = pack_selection(&self.index, &self.palette, None, &selection.0, selection.1, None);
+            self.drawn = self
+                .index
+                .iter()
+                .filter(|a| self.asked_for(a, &app.layers, &selection) || hover.is_some_and(|h| a.covers(h)))
+                .cloned()
+                .collect();
+            self.drawn_ids = self.drawn.iter().map(|a| a.target).collect();
+            self.drawn_hover = hover;
+            let batches = pack_selection(&self.drawn, &self.palette, None, &selection.0, selection.1, hover);
             self.base = placements::pack(&batches);
         }
         // The overlays' marks ride in the same entry: a new revision only
@@ -295,14 +358,24 @@ impl PictureMarks {
             // The pick targets, clusters and captions are the camera's, so
             // they stay Studio's (`projected`, `labels`).
             if self.game_draws {
-                self.projected.repack_targets(&self.index, &self.palette, camera, size, &selection.0, selection.1, None);
+                self.projected.repack_targets(&self.drawn, &self.palette, camera, size, &selection.0, selection.1, hover);
                 self.prims.clear();
             } else {
-                self.projected.repack(&self.index, &self.palette, camera, size, &selection.0, selection.1, None);
+                self.projected.repack(&self.drawn, &self.palette, camera, size, &selection.0, selection.1, hover);
                 let points = size.map(|n| n as f32);
                 project_batches(&mut self.prims, &self.projected.batches, camera, points, Some(&self.depth));
             }
-            mirror::update_picture_labels(&mut self.labels, &self.projected, &self.depth, app.layers.all_labels);
+            // The quiet ones stay under the pointer.
+            self.projected.keep_targets(&self.index, camera, size);
+            let drawn = &self.drawn_ids;
+            mirror::update_picture_labels(
+                &mut self.labels,
+                &self.projected,
+                &self.depth,
+                app.layers.all_labels,
+                |t| drawn.contains(&t),
+                hover,
+            );
             self.view = Some((*camera, size));
             self.made_for_game = self.game_draws;
         }
@@ -322,6 +395,12 @@ impl PictureMarks {
     #[cfg(test)]
     pub(crate) fn prims(&self) -> &[Prim] {
         &self.prims
+    }
+
+    /// The targets whose marks draw, for the tests.
+    #[cfg(test)]
+    pub(crate) fn drawn(&self) -> &BTreeSet<Target> {
+        &self.drawn_ids
     }
 
     /// The placements as last indexed, for the tests.

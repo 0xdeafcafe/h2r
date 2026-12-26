@@ -194,7 +194,7 @@ impl ViewportView {
         let room = size[0] - 60.0;
         let shown = crate::ui::controls::fit_text(ui, &text, room.max(40.0));
         let h = ui.calc_text_size(&shown)[1];
-        let at = [origin[0] + 10.0, super::status_rows::text_y(origin, size, 0, h)];
+        let at = [origin[0] + 10.0, super::status_rows::text_y(origin, size, super::daylight::shown(app, size), 0, h)];
         chip(at, &shown, kind);
         if shown != text {
             let w = ui.calc_text_size(&shown)[0] + 30.0;

@@ -222,6 +222,11 @@ fn layout(
     Strip { transform, placement, mode, menus }
 }
 
+/// The room Show and View take: they stand together, Show first.
+fn view_width(ui: &Ui) -> f32 {
+    controls::menu_width(ui, "Show") + controls::menu_width(ui, "View")
+}
+
 /// Leave room for the transform and placement groups before growing the
 /// BSP label. Below that threshold both pickers move into More together.
 pub(super) fn picker_budget(ui: &Ui, room: f32) -> Option<f32> {
@@ -232,7 +237,7 @@ pub(super) fn picker_budget(ui: &Ui, room: f32) -> Option<f32> {
         + controls::menu_width(ui, "BSPs");
     let menus = controls::menu_width(ui, "More")
         + controls::menu_width(ui, "Camera")
-        + controls::menu_width(ui, "View") - spacing;
+        + view_width(ui) - spacing;
     let needed = pickers + icons + (controls::strip_rule_width() - spacing) + menus;
     (room >= needed).then(|| (room - needed + ui.calc_text_size("BSPs")[0]).min(160.0))
 }
@@ -266,11 +271,11 @@ pub(super) fn draw(
         controls::strip_rule_width() - spacing,
         mode,
         mode_width,
-        controls::menu_width(ui, "View"),
+        view_width(ui),
         controls::menu_width(ui, "Camera"),
     );
     let menus = strip.menus;
-    let right_width = more + menus.iter().map(|tool| controls::menu_width(ui, tool.title())).sum::<f32>();
+    let right_width = more + menus.iter().map(|&tool| if tool == Tool::View { view_width(ui) } else { controls::menu_width(ui, tool.title()) }).sum::<f32>();
     let mut drawn = false;
     for group in [strip.transform, strip.placement, strip.mode] {
         for (i, &tool) in group.iter().enumerate() {
@@ -855,6 +860,11 @@ fn draw_tool_base(
             drop(off);
         }
         Tool::View => {
+            layers::show_menu(ui, app, actions);
+            if ui.is_item_hovered() {
+                *hint = Some("Choose whose markers stay drawn".into());
+            }
+            ui.same_line();
             layers::view_menu(ui, app, actions);
             if ui.is_item_hovered() {
                 *hint = Some("Choose what the viewport draws".into());

@@ -342,6 +342,26 @@ impl Projected {
         self.project::<false>(annotations, palette, camera, size, selected, selected_volume, hover);
     }
 
+    /// Keep `annotations` under the pointer without drawing them: each one
+    /// near enough to carry its glyph has it for ray picking, faded out, and
+    /// takes no dot, count or cluster. Call it after a repack, which clears
+    /// them; one the repack drew is left as it is.
+    pub fn keep_targets(&mut self, annotations: &[Annotation], camera: &Camera, size: [u32; 2]) {
+        if size.contains(&0) {
+            return;
+        }
+        let view = View::new(camera, size);
+        for a in annotations {
+            let at = a.anchor();
+            if a.distance(view.eye, at) >= FAR || (view.pixel(at).is_none() && !view.intersects(&a.bounds)) {
+                continue;
+            }
+            for t in a.targets() {
+                self.glyphs.entry(t).or_insert(0.0);
+            }
+        }
+    }
+
     fn project<const DRAW: bool>(
         &mut self,
         annotations: &[Annotation],

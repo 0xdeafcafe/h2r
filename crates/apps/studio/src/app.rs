@@ -227,6 +227,7 @@ pub mod map_tags;
 pub mod places;
 pub mod props;
 pub mod world;
+mod world_show;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use doc_save::PlaylistPlace;
@@ -1165,6 +1166,8 @@ pub struct App {
     pub disc: disc::DiscState,
     pub(crate) disc_index: std::cell::RefCell<disc_search::DiscCache>,
     pub(crate) favourites: favourites::Favourites,
+    /// Whose marks the World keeps drawn, between runs (`app::world_show`).
+    world_show: world_show::WorldShow,
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
     pub jobs: jobs::Jobs,
@@ -1472,6 +1475,7 @@ impl App {
             disc: Default::default(),
             disc_index: Default::default(),
             favourites: Default::default(),
+            world_show: Default::default(),
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
@@ -1529,6 +1533,7 @@ impl App {
             edit_target_seen: Default::default(),
         };
         app.session.share_steps(app.tags.step_clock());
+        app.world_show.apply(&mut app.layers);
         app
     }
 
@@ -1536,6 +1541,8 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.world_show = world_show::WorldShow::at(root.clone());
+        self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
@@ -2048,7 +2055,12 @@ impl App {
                 self.select_campaign_evolved_map(&path, &map)
             }
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
-            Action::SetLayers(layers) => self.layers = layers,
+            Action::SetLayers(layers) => {
+                if let Err(e) = self.world_show.keep(&layers) {
+                    self.error(format!("What the World shows could not be remembered: {e}"));
+                }
+                self.layers = layers;
+            }
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {

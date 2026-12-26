@@ -799,6 +799,54 @@ pub fn scratch() -> PathBuf {
     std::env::temp_dir().join(format!("h2studio-play-{}", std::process::id()))
 }
 
+/// How many games' logs [`log_dir`] keeps.
+pub const LOGS_KEPT: usize = 20;
+
+/// Where the games Studio starts write their logs: `<data>/logs/preview`,
+/// beside the `logs/play` of a windowed `h2 play`.
+pub fn log_dir(data: &Path) -> PathBuf {
+    data.join("logs").join("preview")
+}
+
+/// The log of launch `n` of this Studio, `<unix>-<pid>-<n>.log` with the time
+/// Studio first asked. The same launch has the same path however often it is
+/// asked: a renderer warmed before its level is known keeps writing to the
+/// file the launch then reads (`play::warm_copy`).
+pub fn log_file(data: &Path, n: u32) -> PathBuf {
+    static STARTED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let started = *STARTED.get_or_init(|| {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    });
+    log_dir(data).join(format!("{started}-{}-{n}.log", std::process::id()))
+}
+
+/// The log of launch `n`, its directory made and the oldest logs past
+/// [`LOGS_KEPT`] (this one counted) removed.
+pub fn new_log(data: &Path, n: u32) -> std::io::Result<PathBuf> {
+    let log = log_file(data, n);
+    let dir = log_dir(data);
+    std::fs::create_dir_all(&dir)?;
+    prune_logs(&dir, &log, LOGS_KEPT);
+    Ok(log)
+}
+
+/// Leaves the newest `keep` logs in `dir`, `current` among them whether or
+/// not it is written yet. Files of any other name are left alone.
+fn prune_logs(dir: &Path, current: &Path, keep: usize) {
+    let mut logs: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p != current && p.extension().is_some_and(|e| e == "log"))
+        .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
+        .collect();
+    logs.sort_by(|a, b| b.cmp(a));
+    for (_, old) in logs.into_iter().skip(keep.saturating_sub(1)) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
 /// The socket a launched game opens: in the agent's cache directory, where
 /// [`discover`] finds it (Unix socket paths must stay short, and
 /// `$TMPDIR` differs between sessions).
@@ -1651,6 +1699,33 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         assert!(env.iter().any(|(k, v)| k == agent_proto::ENV && v == "/c/film.sock"));
         assert!(env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV));
         assert!(!env.iter().any(|(k, _)| k == "H2_MAP_DIR"), "a film plays its own map");
+    }
+
+    /// Each launch has a log of its own under the data folder, and only the
+    /// newest stay: a crash is still there to read after Studio is closed.
+    #[test]
+    fn the_games_logs_are_kept_under_the_data_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let log = new_log(t.path(), 1).unwrap();
+        assert_eq!(log.parent(), Some(t.path().join("logs/preview").as_path()));
+        assert_eq!(log, log_file(t.path(), 1), "the warmed renderer and its launch share a log");
+        assert_ne!(log, log_file(t.path(), 2));
+
+        let dir = log_dir(t.path());
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
+        for i in 0..25u64 {
+            let file = std::fs::File::create(dir.join(format!("{i}-1-1.log"))).unwrap();
+            file.set_modified(old + std::time::Duration::from_secs(i)).unwrap();
+        }
+        std::fs::write(dir.join("notes.txt"), "kept").unwrap();
+        std::fs::write(&log, "boot").unwrap();
+        let next = new_log(t.path(), 2).unwrap();
+        std::fs::write(&next, "boot").unwrap();
+        let logs = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|e| e == "log")).count();
+        assert_eq!(logs, LOGS_KEPT);
+        assert!(log.is_file() && dir.join("24-1-1.log").is_file(), "the newest stay");
+        assert!(!dir.join("0-1-1.log").exists(), "the oldest go");
+        assert!(dir.join("notes.txt").is_file(), "only logs are removed");
     }
 
     #[test]

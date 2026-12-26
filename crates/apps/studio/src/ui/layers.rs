@@ -1,4 +1,5 @@
-//! The viewport's View menu: the one place that toggles what the viewport draws.
+//! The viewport's View menu, the one place that toggles what the viewport
+//! draws, and Show, the marks alone.
 
 use dear_imgui_rs::{Key, Ui};
 use scenario_edit::layers::{LayerId, Preset};
@@ -20,6 +21,58 @@ pub(super) fn view_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.close_current_popup();
         } else {
             controls(ui, app, actions);
+        }
+    }
+}
+
+/// Show (docs/apps/studio/game-view.md, "Studio's marks over the picture"):
+/// whose marks stay drawn over the clean picture. One call places it in a
+/// toolbar; the choice is remembered (`app::world_show`).
+pub(super) fn show_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    if let Some(_popup) = super::controls::drop_menu(
+        ui, "Show", "viewport-show", "Choose whose markers stay drawn",
+        || false,
+    ) {
+        if ui.is_key_pressed(Key::Escape) {
+            ui.close_current_popup();
+        } else {
+            show_rows(ui, app, actions);
+        }
+    }
+}
+
+/// Show's rows: a switch for each kind of marker, then for each kind of
+/// volume, in the type's glyph and ink with its count.
+fn show_rows(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    use super::controls::{self, MenuItem, MenuRow};
+    let item = |id: LayerId| {
+        let (glyph, colour) = layer_glyph(id);
+        let count = app.layer_count(id);
+        MenuItem::new(id, format!("show-{}", id.id()), glyph, id.label(), format!("{count} in the level"))
+            .colour(colour)
+            .switch(app.layers.marked(id))
+            .row()
+    };
+    let mut rows = vec![MenuRow::group("Markers")];
+    rows.extend(LayerId::markers().map(item));
+    rows.push(MenuRow::group("Volumes"));
+    rows.extend(LayerId::VOLUMES.map(item));
+    let width = controls::rich_width(ui, &rows);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));
+    for row in &rows {
+        match row {
+            MenuRow::Group(label) => theme::menu_group(ui, label, width),
+            MenuRow::Rule => theme::menu_rule(ui, width),
+            MenuRow::Item(item) => {
+                if controls::rich_row(ui, item, width) {
+                    let mut layers = app.layers.clone();
+                    // A solo would keep the other kinds quiet.
+                    layers.set_solo(None);
+                    layers.set_mark(item.key, !app.layers.marked(item.key));
+                    actions.push(Action::SetLayers(layers));
+                }
+            }
         }
     }
 }
@@ -123,7 +176,9 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 (true, false) => format!("{count} in the level; right-click to solo"),
                 (false, _) => format!("{count} in the level"),
             };
-            let item = MenuItem::new(id, id.id(), glyph, id.label(), explain).colour(colour).switch(layers.visible(id));
+            // A layer that is only markers is on while they are drawn.
+            let on = if id.only_marks() { layers.marked(id) } else { layers.visible(id) };
+            let item = MenuItem::new(id, id.id(), glyph, id.label(), explain).colour(colour).switch(on);
             (id, item)
         })
         .collect();
@@ -223,7 +278,11 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         if controls::rich_row(ui, item, width) {
             layers.set_solo(None);
-            layers.set(id, !layers.visible(id));
+            if id.only_marks() {
+                layers.set_mark(id, !layers.marked(id));
+            } else {
+                layers.set(id, !layers.visible(id));
+            }
             changed = true;
         }
         actions.extend(super::interact::drop_target(

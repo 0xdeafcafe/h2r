@@ -232,7 +232,7 @@ fn streamed_bounds(triangles: impl IntoIterator<Item = [Vec3; 3]>) -> Option<Bou
 #[derive(Default)]
 pub(super) struct SceneCache {
     scene: std::sync::Arc<Scene>,
-    inputs: Option<(u64, u64, u64, Option<u32>, u32, bool)>,
+    inputs: Option<(u64, u64, u64, Option<u32>, u32, bool, bool)>,
     display_revision: Option<u64>,
     // Unstamped samples (e.g. an injected headless scene) compare the wire records.
     objects: Vec<Object>,
@@ -243,6 +243,9 @@ pub(super) struct SceneCache {
 impl SceneCache {
     pub(super) fn shown(&mut self, app: &App) -> (std::sync::Arc<Scene>, bool) {
         let mut changed = false;
+        // Without Show's Live objects the scene still links and picks, and
+        // draws only what is selected.
+        let marked = app.layers.marked(LayerId::Live);
         let sample =
             app.pairing.shown.as_ref().filter(|_| {
                 app.layers.visible(LayerId::Live) && crate::play::select::matching(app)
@@ -255,6 +258,7 @@ impl SceneCache {
                 crate::play::select::selected_object(app),
                 placement_mask(app),
                 frustums_shown(app),
+                marked,
             ));
             let display = &app.pairing.display;
             let revision = display.segment().map(|_| display.revision());
@@ -263,7 +267,11 @@ impl SceneCache {
                     && (!crate::play::display::same_records(sample, &self.objects, &self.players)
                         || sample.cameras != self.cameras);
             if self.inputs != inputs || changed_records {
-                self.scene = std::sync::Arc::new(Scene::shown(app));
+                let mut scene = Scene::shown(app);
+                if !marked {
+                    scene.quiet();
+                }
+                self.scene = std::sync::Arc::new(scene);
                 changed = true;
                 self.inputs = inputs;
                 self.display_revision = revision;
@@ -553,21 +561,26 @@ pub(crate) fn update_labels(
 /// The captions over the game's picture (docs/apps/studio/game-view.md,
 /// "Studio's marks over the picture"): only the selection's, a map
 /// annotation's and the one under the pointer show, unless every label is
-/// asked for (`all_labels`); one the level's depth (`depth`, the picture's
+/// asked for (`all_labels`). A quiet marker (one `drawn` says no to) has
+/// none, whatever is near the pointer, until it is `hover`ed itself. One the level's depth (`depth`, the picture's
 /// camera) stands in front of is hidden.
 pub(crate) fn update_picture_labels(
     labels: &mut [Label],
     projected: &Projected,
     depth: &super::picture_depth::Depth,
     all_labels: bool,
+    drawn: impl Fn(Target) -> bool,
+    hover: Option<Target>,
 ) {
     for label in &mut *labels {
+        let quiet = label.target.is_some_and(|t| !drawn(t));
+        let under = label.target.is_some() && label.target == hover;
         // Only the few shown draw, so none fades with distance; a mark the
         // projection culled (off the picture, past the far tier) has none.
         label.alpha = label.target.map_or(1.0, |t| if projected.glyph_visible(t) || label.selected { 1.0 } else { 0.0 });
-        label.hovered = false;
-        label.pointer_hover = true;
-        label.base = label.selected || label.target.is_none() || all_labels;
+        label.hovered = under;
+        label.pointer_hover = !quiet;
+        label.base = label.selected || label.target.is_none() || all_labels && !quiet;
         let [x, y, z] = label.position;
         label.occluded = !label.selected && !depth.visible([x, y, z + 0.5]);
     }
@@ -832,6 +845,16 @@ fn placement_mask(app: &App) -> u32 {
 }
 
 impl Scene {
+    /// Leave out the marks of what is not selected: the links, the
+    /// players' lines and names, the views and the loose objects' crosses.
+    /// A played recording's path stays: playing it asked for it.
+    fn quiet(&mut self) {
+        self.links.clear();
+        self.players.clear();
+        self.frustums.clear();
+        self.glyphs.retain(|&(.., selected)| selected);
+    }
+
     pub(crate) fn shown(app: &App) -> Self {
         let Some(sample) = app.pairing.shown.as_ref() else {
             return Self::default();
@@ -1286,6 +1309,24 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&original, &again));
         app.pairing.shown.as_mut().unwrap().players[0].aim[0] = f32::from_bits(0x7fc0_4322);
         assert!(cache.shown(&app).1);
+    }
+
+    /// With no Live marks asked for, the streamed objects are linked and
+    /// picked but nothing of theirs is drawn; asking draws them again.
+    #[test]
+    fn live_objects_are_quiet_until_show_asks_for_them() {
+        let mut scene = Scene {
+            links: vec![([0.0; 3], [1.0; 3])],
+            glyphs: vec![([0.0; 3], 1.0, false), ([2.0; 3], 1.0, true)],
+            frustums: vec![[[0.0; 3]; 5]],
+            path: vec![[0.0; 3], [1.0; 3]],
+            linked: BTreeSet::from([(BlockKind::Vehicles, 0)]),
+            ..Default::default()
+        };
+        scene.quiet();
+        assert!(scene.links.is_empty() && scene.frustums.is_empty() && scene.players.is_empty());
+        assert_eq!(scene.glyphs, [([2.0; 3], 1.0, true)], "the selected object keeps its cross");
+        assert_eq!((scene.path.len(), scene.linked.len()), (2, 1));
     }
 
     #[test]

@@ -374,6 +374,10 @@ pub struct Play {
     /// The request the game has not answered yet, read once a frame from
     /// the link (`Link::unanswered`).
     unanswered: Option<(String, Duration)>,
+    /// The call that timed out and since when the game has answered nothing:
+    /// the World stays on "busy" between one unanswered call and the next,
+    /// until the game answers anything ([`Play::not_answered`]).
+    slow: Option<(String, Instant)>,
     launch_baseline: Option<(Baseline, tag_sync::TagBaseline, raw_sync::RawBaseline)>,
     /// Blocks with entries added or removed since the baseline.
     pub reload: Vec<BlockKind>,
@@ -540,6 +544,7 @@ impl Play {
             reload_copy: None,
             reload_why: None,
             unanswered: None,
+            slow: None,
             launch_baseline: None,
             reload: Vec::new(),
             controller: false,
@@ -1249,7 +1254,7 @@ impl Play {
         // A mission starts where the campaign or its level starts it.
         let placed = document && !menu && l.mission_file.is_none();
         let spawn = if placed && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
-        std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
+        let log = launch::new_log(&l.data, self.launches).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
         if placed && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
@@ -1257,7 +1262,6 @@ impl Play {
                 self.spawn_choice(app).label().to_lowercase()
             ));
         }
-        let log = launch::scratch().join(format!("play-{}.log", self.launches));
         let line = l.shell_line();
         match warm_copy::launch_or_resume(opening, &l, &log) {
             Ok((child, started)) => {
@@ -2164,7 +2168,7 @@ impl Play {
         Self::update_shared_camera(app);
         self.update_objects(app, now);
         self.expire_move_feedback(app, now);
-        self.unanswered = self.link.as_ref().and_then(Link::unanswered);
+        self.unanswered = self.unanswered_at(now);
         // The reload is over once its level shows again.
         if self.reload_why.is_some() && self.reload_copy.is_none() && self.picture_shown(app) {
             self.reload_why = None;
@@ -2598,9 +2602,15 @@ impl Play {
 
     fn on_event(&mut self, app: &mut App, e: Event) {
         let reconnecting = matches!(self.conn, Conn::Reconnecting { .. });
+        match &e {
+            Event::Slow => self.not_answered(app, method::STATUS),
+            Event::Answer { method, result: Err(e), .. } if link::timed_out(e) => self.not_answered(app, method),
+            Event::Connected | Event::ObjectSkipped(_) => {}
+            Event::Lost(_) | Event::Poll(_) | Event::Answer { .. } => self.slow = None,
+        }
         // Anything but a loss is the game answering: a reconnect that
         // hears from it waits for it (`play::link_watch`).
-        if !matches!(e, Event::Lost(_)) {
+        if !matches!(e, Event::Lost(_) | Event::Slow) {
             if let Conn::Reconnecting { backoff, .. } = &self.conn
                 && !link_watch::waiting(backoff.since, app.pairing.live_link.answered)
             {
@@ -2610,6 +2620,7 @@ impl Play {
         }
         match e {
             Event::ObjectSkipped(ticket) => self.objects.skipped(ticket, self.live_edits),
+            Event::Slow => {}
             Event::Connected if reconnecting && !self.same_process(app) => {
                 // The socket answers, but not from the process this session
                 // began with: nothing queued for the old one may reach it.
@@ -2780,6 +2791,10 @@ impl Play {
             (kind @ (Purpose::Indicator | Purpose::Marks), result) => {
                 self.presence_answer(app, kind, result);
             }
+            // Asked again: a busy game's methods are not "none".
+            (Purpose::Capabilities, Err(e)) if link::timed_out(&e) => {
+                self.call(method::METHODS, Value::Null, Purpose::Capabilities);
+            }
             (Purpose::Capabilities, result) => self.received_methods(app, result),
             (Purpose::Map, result) => self.edit_map(app, result),
             (Purpose::Journal(epoch), result) => self.edit_journal(app, epoch, result),
@@ -2875,11 +2890,11 @@ impl Play {
                 app.pairing.view.forget();
                 // One line for a streak of refusals, not one a RETRY.
                 let first = self.camera_refused.replace(Instant::now()).is_none();
-                if first && !self.quiet_refusal(&e) {
+                if first && !Self::quiet_refusal(&e) {
                     self.feedback.problem(app, format!("{method}: {e}"));
                 }
             }
-            (_, Err(e)) if self.quiet_refusal(&e) => {}
+            (_, Err(e)) if Self::quiet_refusal(&e) => {}
             (_, Err(e)) => self.feedback.problem(app, format!("{method}: {e}")),
             (Purpose::Other, Ok(v)) => app.info(format!("{method}: {v}")),
         }
@@ -2887,10 +2902,31 @@ impl Play {
 
     /// A refusal that only says the game is loading its level: the call
     /// is made again once it has, so it is not a problem to show. A load
-    /// refusal (`code::LOADING`), or the link's timeout for a call that
-    /// was queued as the load began.
-    fn quiet_refusal(&self, e: &agent_proto::RpcError) -> bool {
-        e.code == agent_proto::code::LOADING || (self.game_load().is_some() && link::timed_out(e))
+    /// refusal (`code::LOADING`), or the link's timeout: the game is busy, not
+    /// gone, and the World says so ([`Self::not_answered`]).
+    fn quiet_refusal(e: &agent_proto::RpcError) -> bool {
+        e.code == agent_proto::code::LOADING || link::timed_out(e)
+    }
+
+    /// The request the game has not answered at `now` and for how long. A
+    /// call that timed out began the wait, and the next one goes on with it.
+    fn unanswered_at(&self, now: Instant) -> Option<(String, Duration)> {
+        let held = self.link.as_ref().and_then(Link::unanswered);
+        let Some((method, since)) = &self.slow else { return held };
+        let method = held.map_or_else(|| method.clone(), |(method, _)| method);
+        Some((method, now.saturating_duration_since(*since)))
+    }
+
+    /// The game left `method` unanswered for the link's call timeout. It is
+    /// busy: the World's calm line says so (`recovery::busy`) until it answers
+    /// anything, and the log one line for the whole wait. What Studio drives
+    /// each frame (the camera, the status) is asked again by itself.
+    fn not_answered(&mut self, app: &mut App, method: &str) {
+        if self.slow.is_none() {
+            let since = Instant::now().checked_sub(link::CALL_TIMEOUT).unwrap_or_else(Instant::now);
+            self.slow = Some((method.to_owned(), since));
+            app.log_debug(format!("the live view's engine is busy: it has not answered {method}"));
+        }
     }
 
     fn preview_rules(
@@ -3360,7 +3396,7 @@ pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
 /// with one every few milliseconds. Capture and release say so once
 /// (`play::input`).
 pub(crate) fn quiet_control(what: &str) -> bool {
-    matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
+    matches!(what, "overlays" | "input" | "size" | "live" | "fill" | "environment" | "shading")
 }
 
 /// The World's one quiet line until the game's first frame of the level.

@@ -256,6 +256,31 @@ impl LayerId {
         }
     }
 
+    /// The row that says whether this row's markers stay drawn
+    /// ([`Layers::marked`]): a gameplay kind's own row stands for its
+    /// placement row. `None` for a layer that has no markers.
+    pub fn mark(self) -> Option<Self> {
+        match self {
+            Self::Live => Some(self),
+            Self::Volume(_) => None,
+            _ => self.solo_kind(),
+        }
+    }
+
+    /// Whether the layer is nothing but its markers: switching it on asks
+    /// to see them ([`Layers::set`]).
+    pub fn only_marks(self) -> bool {
+        matches!(self, Self::SpawnPoints | Self::Flags | Self::NetgameItems | Self::Live)
+    }
+
+    /// Every row the Show menu gives a marker switch, in its order.
+    pub fn markers() -> impl Iterator<Item = Self> {
+        layout::BLOCKS
+            .iter()
+            .filter_map(|b| Self::Placement(b.kind).mark())
+            .chain([Self::Live])
+    }
+
     pub fn group(self) -> &'static str {
         match self {
             Self::Structure | Self::Sky | Self::Objects | Self::Fog => "World",
@@ -321,6 +346,12 @@ impl Preset {
         }
     }
 
+    /// Whether it keeps every kind's markers drawn: the presets about the
+    /// placements themselves.
+    fn marks(self) -> bool {
+        matches!(self, Self::Gameplay | Self::Function | Self::Everything)
+    }
+
     fn shows(self, id: LayerId) -> bool {
         use LayerId::*;
         // The brushes show whatever the preset: the mode is on or it is not.
@@ -374,9 +405,15 @@ impl Preset {
 /// The viewport's shown layers. Everything starts shown except the
 /// collision, trigger volume, navigation and playtest layers, which cover
 /// the picture: the layer list and the presets that name them show them.
+///
+/// A shown placement kind is drawn by the game; its markers are quiet until
+/// asked for ([`Layers::marked`]), so the picture opens clean. A quiet
+/// marker is still under the pointer and still picked; a hidden one is not.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layers {
     hidden: BTreeSet<LayerId>,
+    /// The kinds whose markers stay drawn ([`LayerId::mark`]).
+    marks: BTreeSet<LayerId>,
     /// A temporary legend filter over the underlying layer switches.
     solo: Option<LayerId>,
     /// The Function preset exposes the available details on near objects.
@@ -402,6 +439,7 @@ impl Default for Layers {
                 .chain(LayerId::NAVIGATION)
                 .chain(LayerId::PLAYTEST)
                 .collect(),
+            marks: BTreeSet::new(),
             solo: None,
             function: false,
             xray: false,
@@ -446,11 +484,68 @@ impl Layers {
             && LayerId::gameplay(kind).is_none_or(|id| self.visible(id))
     }
 
+    /// Show `kind` again after it was hidden. Its markers stay as they
+    /// were, drawn or quiet.
+    pub fn unhide(&mut self, kind: BlockKind) {
+        self.hidden.remove(&LayerId::Placement(kind));
+        if let Some(gameplay) = LayerId::gameplay(kind) {
+            self.hidden.remove(&gameplay);
+        }
+    }
+
+    /// Whether `id`'s markers stay drawn: shown, and asked for (Show, a
+    /// preset, Solo). A layer without markers is marked while it is shown.
+    pub fn marked(&self, id: LayerId) -> bool {
+        let Some(mark) = id.mark() else {
+            return self.visible(id);
+        };
+        if self.solo.is_some() && mark.solo_kind().is_some() {
+            return self.visible(mark);
+        }
+        self.visible(id) && self.visible(mark) && self.marks.contains(&mark)
+    }
+
+    /// Keep `id`'s markers drawn, or leave them quiet. On also shows what
+    /// would hide them; off hides nothing, so they are still picked. A
+    /// layer without markers is shown or hidden.
+    pub fn set_mark(&mut self, id: LayerId, on: bool) {
+        let Some(mark) = id.mark() else {
+            return self.set(id, on);
+        };
+        if !on {
+            self.marks.remove(&mark);
+            return;
+        }
+        self.marks.insert(mark);
+        self.hidden.remove(&id);
+        self.hidden.remove(&mark);
+        if mark != LayerId::Live {
+            self.hidden.remove(&LayerId::Markers);
+        }
+        for block in layout::BLOCKS.iter().filter(|b| LayerId::gameplay(b.kind) == Some(mark)) {
+            self.hidden.remove(&LayerId::Placement(block.kind));
+        }
+    }
+
+    /// The kinds whose markers were asked for, to remember.
+    pub fn marks(&self) -> impl Iterator<Item = LayerId> + '_ {
+        self.marks.iter().copied()
+    }
+
+    /// Show or hide `id`. A layer that is only markers is also marked, or
+    /// not, with it.
     pub fn set(&mut self, id: LayerId, on: bool) {
         if on {
             self.hidden.remove(&id);
         } else {
             self.hidden.insert(id);
+        }
+        if id.only_marks() {
+            if on {
+                self.marks.insert(id);
+            } else {
+                self.marks.remove(&id);
+            }
         }
     }
 
@@ -458,6 +553,7 @@ impl Layers {
         self.solo = None;
         self.function = preset == Preset::Function;
         self.hidden = LayerId::all().filter(|&id| !preset.shows(id)).collect();
+        self.marks = if preset.marks() { LayerId::markers().collect() } else { BTreeSet::new() };
     }
 }
 
@@ -545,10 +641,65 @@ mod tests {
         for id in [LayerId::Sky, LayerId::Fog, LayerId::Structure, LayerId::Objects] {
             assert!(default.visible(id), "{id:?}");
         }
-        // The game type markers stay; the volume boxes wait to be shown.
+        // The game type markers are there to pick; the volume boxes wait to
+        // be shown.
         for id in [LayerId::Markers, LayerId::SpawnPoints, LayerId::Flags, LayerId::NetgameItems] {
             assert!(default.visible(id), "{id:?}");
         }
         assert!(LayerId::VOLUMES.iter().all(|&id| !default.visible(id)));
+    }
+
+    /// The picture opens clean: no kind's markers are drawn, though each is
+    /// shown and so still picked.
+    #[test]
+    fn the_default_view_keeps_every_marker_quiet() {
+        let default = Layers::default();
+        assert!(LayerId::markers().all(|id| default.visible(id) && !default.marked(id)));
+        assert!(!default.marked(LayerId::Volume(VolumeKind::Trigger)));
+        let rows: BTreeSet<_> = LayerId::markers().collect();
+        assert_eq!(rows.len(), LayerId::markers().count());
+    }
+
+    #[test]
+    fn a_kind_is_marked_by_show_a_preset_or_solo() {
+        let spawns = LayerId::Placement(BlockKind::StartingLocations);
+        let mut layers = Layers::default();
+        layers.set_mark(spawns, true);
+        assert!(layers.marked(spawns) && layers.marked(LayerId::SpawnPoints));
+        assert!(!layers.marked(LayerId::Flags));
+        // Quiet again, and still there to pick.
+        layers.set_mark(LayerId::SpawnPoints, false);
+        assert!(!layers.marked(spawns) && layers.placement(BlockKind::StartingLocations));
+        // A hidden kind is shown to be marked.
+        layers.set(LayerId::Markers, false);
+        layers.set(spawns, false);
+        layers.set(LayerId::SpawnPoints, false);
+        layers.set_mark(LayerId::SpawnPoints, true);
+        assert!(layers.marked(spawns) && layers.visible(LayerId::Markers));
+        // Volumes have no quiet state: shown is drawn.
+        layers.set_mark(LayerId::Volume(VolumeKind::Kill), true);
+        assert!(layers.marked(LayerId::Volume(VolumeKind::Kill)));
+        // Solo draws its kind alone and gives back what was marked.
+        layers.set_solo(Some(LayerId::Flags));
+        assert!(layers.marked(LayerId::Flags) && !layers.marked(spawns));
+        layers.set_solo(None);
+        assert!(!layers.marked(LayerId::Flags) && layers.marked(spawns));
+        layers.apply(Preset::Gameplay);
+        assert!(LayerId::markers().all(|id| layers.marked(id)));
+        layers.apply(Preset::Art);
+        assert!(LayerId::markers().all(|id| !layers.marked(id)));
+    }
+
+    /// A layer that is only markers is switched on to be seen; a kind the
+    /// game draws is shown without its boxes.
+    #[test]
+    fn showing_a_marker_layer_marks_it_and_showing_objects_does_not() {
+        let mut layers = Layers::default();
+        layers.set(LayerId::Live, true);
+        layers.set(LayerId::Placement(BlockKind::Weapons), true);
+        assert!(layers.marked(LayerId::Live));
+        assert!(!layers.marked(LayerId::Placement(BlockKind::Weapons)));
+        layers.set(LayerId::Live, false);
+        assert!(!layers.marked(LayerId::Live) && !layers.visible(LayerId::Live));
     }
 }

@@ -36,7 +36,7 @@ frame from) it draws every overlay and runs every tool on it:
 | Place, label, map text and volume tools; Encounters; Scatter and launchers | `viewport/tools.rs`, `viewport/encounters.rs`, `viewport/place_tools.rs` |
 | Block-out: grid, built edges, gauges, picked brush and its tools | `viewport/blockout.rs` |
 | BSP areas, edit mode, sculpt, the whole BSP | `viewport/bsp_area.rs`, `viewport/mesh_tool.rs`, `viewport/sculpt.rs`, `viewport/bsp_whole.rs` |
-| Time-of-day bar and the sun's handle | `viewport/daylight.rs` |
+| Time-of-day bar and the sun's handle, with the Lighting and Environment tools | `viewport/daylight.rs` |
 | The editing mode's palette with Done / Esc | `viewport/palette.rs` |
 | Layer overlays: live players, cinematics, decals, readiness, spots, encounters, game setup | `viewport/{mirror,cinematics,decals,readiness,spots_overlay,encounters,game_setup}.rs` |
 
@@ -116,8 +116,9 @@ up leaves room for the filter, three tree rows and six rows below the
 Properties heading when the window allows it (`ui/frame/docking.rs`).
 
 **The foot of the picture** is one stack with no overlap
-(`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
-(the BSP editor's "Editing BSP: ..." or the selection) above it. Each is
+(`viewport/status_rows.rs`): the time-of-day bar lowest while the
+Lighting or Environment tool shows it, the status line (the BSP editor's
+"Editing BSP: ..." or the selection) above it, or at the foot without it. Each is
 one row; text that does not fit is cut with an ellipsis and whole in its
 tooltip.
 

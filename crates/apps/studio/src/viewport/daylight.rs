@@ -1,6 +1,7 @@
 //! The level viewport's time of day (docs/apps/studio/light-lens.md,
-//! "Time of day"): a slim bar along the picture's foot, always shown on a
-//! level, and the sun's (and at night the moon's) handle in the sky.
+//! "Time of day"): a slim bar along the picture's foot and the sun's (and at
+//! night the moon's) handle in the sky, while a lighting tool is open
+//! ([`wanted`]).
 //!
 //! ```text
 //!  [▶] |▒▒▒░░░░░░◐░░░░░▒▒▒▒▒▒▒☀▒▒▒▒▒▒▒░░░░| 17:30  Dawn Noon Dusk Night  Day = 24 min ▾  Static ▾  ☁ ──●── 40%
@@ -26,6 +27,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 use crate::app::App;
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
+use crate::app::level_tab::LevelTab;
 use crate::app::sky_pick;
 use scenario_edit::geometry::Camera;
 use crate::theme::{self, Face, Paint, Press};
@@ -72,15 +74,22 @@ struct Bar {
     b: [f32; 2],
 }
 
+/// Whether the open tool is about light: Lighting, or Environment, which
+/// owns the time of day. The other tools keep the picture clear of it.
+pub(crate) fn wanted(app: &App) -> bool {
+    matches!(app.level_tab(), Some(LevelTab::Lighting | LevelTab::Environment))
+}
+
 /// Whether a picture `size` points across shows the bar (and the handles).
-pub(crate) fn shown(size: [f32; 2]) -> bool {
-    size[0] >= 260.0 && size[1] >= 120.0
+pub(crate) fn shown(app: &App, size: [f32; 2]) -> bool {
+    wanted(app) && size[0] >= 260.0 && size[1] >= 120.0
 }
 
 /// How far above a picture's foot the status rows start: the time-of-day
-/// bar's room when it is drawn, else the plain inset (`viewport::status_rows`).
-pub(crate) fn foot_clearance(size: [f32; 2]) -> f32 {
-    if shown(size) { HEIGHT + INSET + 4.0 } else { INSET }
+/// bar's room when it is drawn (`bar`, [`shown`]), else the plain inset
+/// (`viewport::status_rows`).
+pub(crate) fn foot_clearance(bar: bool) -> f32 {
+    if bar { HEIGHT + INSET + 4.0 } else { INSET }
 }
 
 /// The bar's top on a picture `height` points high, as a share of the
@@ -151,9 +160,15 @@ impl Daylight {
     /// Draws the bar and the sun's handle over the picture at `origin`,
     /// `size`, and runs their mouse. Returns whether the pointer is over
     /// either and whether one is being dragged, so picking and the camera
-    /// leave the mouse alone. Nothing shows with no level open.
+    /// leave the mouse alone. Nothing shows with no level open, or outside
+    /// the lighting tools ([`wanted`]).
     pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera) -> (bool, bool) {
-        if env::ensure(app).is_err() || !shown(size) {
+        let level = env::ensure(app).is_ok();
+        // A day that plays goes on under any tool.
+        if level && app.pairing.environment.playing() {
+            crate::perf::keep_drawing("time of day");
+        }
+        if !level || !shown(app, size) {
             self.drag = None;
             return (false, false);
         }
@@ -165,9 +180,6 @@ impl Daylight {
         }
         let (over_sun, using_sun) = self.sun_handle(ui, app, origin, size, camera, mouse);
         let (over_bar, using_bar) = self.bar(ui, app, origin, size, mouse);
-        if app.pairing.environment.playing() {
-            crate::perf::keep_drawing("time of day");
-        }
         (over_sun || over_bar, using_sun || using_bar)
     }
 
