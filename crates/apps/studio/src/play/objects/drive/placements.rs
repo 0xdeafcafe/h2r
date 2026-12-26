@@ -25,13 +25,16 @@ const MARK: &str = "placement_edit";
 
 /// Whether the game takes a block's added and removed entries live, and
 /// whether its records make objects. The game makes no live sound scenery
-/// (`placement::BLOCKS` lacks it), so that block waits for a reload.
+/// (`placement::BLOCKS` lacks it), and it reads device groups, lights and
+/// decals once, as the level loads. Those blocks wait for a reload, a
+/// changed field as an added entry does (`sync::diff`).
 pub(in crate::play) fn live(kind: BlockKind) -> Option<bool> {
     use BlockKind::*;
     match kind {
-        Scenery | Vehicles | Equipment | Weapons | Machines | Crates => Some(true),
+        Scenery | Vehicles | Equipment | Weapons | Machines | Crates | Controls => Some(true),
         StartingLocations | NetgameFlags | NetgameEquipment | StartingEquipment => Some(false),
         SoundScenery => None,
+        DeviceGroups | LightFixtures | Decals => None,
     }
 }
 

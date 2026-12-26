@@ -1186,6 +1186,13 @@ impl Session {
     pub fn share_steps(&mut self, steps: Arc<AtomicU64>) {
         self.steps = steps;
     }
+    /// Why [`Self::undo`] (else [`Self::redo`]) is not taken, when a
+    /// compiled script holds what it would take or move
+    /// ([`crate::edit::History::step_refusal`]).
+    pub fn step_refusal(&self, undo: bool) -> Option<String> {
+        let doc = self.doc.as_ref()?;
+        doc.history.step_refusal(&doc.scenario, undo)
+    }
     /// The number of the step [`Self::undo`] takes.
     pub fn step_serial(&self) -> Option<u64> {
         self.doc.as_ref()?.history.step_serial()

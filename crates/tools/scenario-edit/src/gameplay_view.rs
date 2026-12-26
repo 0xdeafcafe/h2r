@@ -80,9 +80,9 @@ pub fn family_of_block(block: BlockKind) -> Family {
         NetgameFlags => Family::Objective,
         Weapons | Equipment | NetgameEquipment | StartingEquipment => Family::Item,
         Vehicles => Family::Vehicle,
-        Machines => Family::Device,
+        Machines | Controls | DeviceGroups => Family::Device,
         SoundScenery => Family::Sound,
-        Scenery | Crates => Family::Scenery,
+        Scenery | Crates | LightFixtures | Decals => Family::Scenery,
     }
 }
 

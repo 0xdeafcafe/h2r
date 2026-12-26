@@ -212,6 +212,37 @@ fn scatter_adds_one_palette_entry_for_a_tag_no_palette_lists() {
 }
 
 #[test]
+fn scattered_scenery_rows_each_have_their_own_object_id() {
+    let t = Temp::new("place-scatter-ids");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let ids = |app: &App| -> Vec<u32> {
+        let s = app.session.scenario().unwrap();
+        s.blocks
+            .iter()
+            .filter(|b| b.def.object_type.is_some())
+            .flat_map(|b| (0..b.len()).map(|i| b.entry(i).unwrap()[0x28..0x2c].try_into().unwrap()))
+            .map(u32::from_le_bytes)
+            .collect()
+    };
+    let before = ids(&app);
+    let scenery = app.session.scenario().unwrap().block(BlockKind::Scenery).len();
+    // Neither within one scatter nor across two.
+    for _ in 0..2 {
+        let item = json!({"block": "scenery", "like": 0});
+        call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({"item": item, "count": 4})));
+    }
+    let s = app.session.scenario().unwrap();
+    assert_eq!(s.block(BlockKind::Scenery).len(), scenery + 8);
+    let mut added: Vec<u32> = (scenery..scenery + 8)
+        .map(|i| u32::from_le_bytes(s.block(BlockKind::Scenery).entry(i).unwrap()[0x28..0x2c].try_into().unwrap()))
+        .collect();
+    assert!(added.iter().all(|id| !before.contains(id)), "{added:?}");
+    added.sort_unstable();
+    added.dedup();
+    assert_eq!(added.len(), 8, "{added:?}");
+}
+
+#[test]
 fn scatter_keeps_clear_of_other_placements() {
     let t = Temp::new("place-scatter-avoid");
     let (mut api, mut app) = level(&t, flat(0.0));

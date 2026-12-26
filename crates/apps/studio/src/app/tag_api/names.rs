@@ -223,8 +223,12 @@ pub fn element_name(doc: &TagDoc, tag: TagId, at: u32, layout: &Layout) -> Strin
         })
 }
 
-/// The script name of a placement, from its name index or the names targeting it.
+/// The script name of a placement, from its name index or the names
+/// targeting it. A device group's row holds its own.
 pub fn placement_name(scenario: &Scenario, kind: BlockKind, index: usize) -> Option<&str> {
+    if kind == BlockKind::DeviceGroups {
+        return scenario.device_group_name(index).and_then(readable);
+    }
     let def = scenario.block(kind).def;
     def
         .field("name index")

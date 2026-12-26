@@ -658,7 +658,8 @@ pub struct Marker {
     pub axes: [Vec3; 3],
     /// Uniform scale (the block's scale field; 1 when it has none or 0).
     pub scale: f32,
-    /// The tag it places (palette entry or item reference), if any.
+    /// The object it places (palette entry or item reference), if any. A
+    /// light and a decal place a tag that is no object.
     pub object: Option<TagId>,
 }
 
@@ -704,6 +705,7 @@ pub fn markers(scenario: &Scenario) -> Vec<Marker> {
                 scale,
                 object: scenario
                     .object_tag(b.def.kind, index)
+                    .filter(|_| b.def.palette.is_none() || b.def.object_type.is_some())
                     .map(|r| r.id)
                     .filter(|id| *id != TagId::NULL),
             });
@@ -727,6 +729,9 @@ pub fn block_color(kind: BlockKind) -> Vec3 {
         NetgameFlags => [1.0, 0.2, 0.6],
         NetgameEquipment => [1.0, 0.25, 0.2],
         StartingEquipment => [0.7, 0.7, 0.7],
+        DeviceGroups | Controls => [0.6, 0.4, 0.9],
+        LightFixtures => [0.9, 0.9, 0.2],
+        Decals => [0.55, 0.55, 0.45],
     }
 }
 

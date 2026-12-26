@@ -45,7 +45,8 @@ impl App {
     }
 
     /// One step of the map back (`undo`) or again, said in the log.
-    /// `false` with none to take.
+    /// `false` with none to take. One a compiled script stands on is not
+    /// taken, and the log says why.
     pub(super) fn map_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
         let next = if undo { self.map_top() } else { self.map_redo() };
@@ -54,6 +55,10 @@ impl App {
         };
         match stack {
             Stack::Placements => {
+                if let Some(why) = self.session.step_refusal(undo) {
+                    self.error(format!("refused: {why}"));
+                    return true;
+                }
                 let done = if undo { self.session.undo() } else { self.session.redo() };
                 if done {
                     self.info(self.session.status().to_owned());

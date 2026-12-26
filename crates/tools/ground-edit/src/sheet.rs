@@ -1,0 +1,440 @@
+//! The sheet: heights at the corners of a grid, a hole bit a cell and a lock
+//! bit a sample.
+//!
+//! The sizes are the game's live patch
+//! (docs/engine/sim-collision/terrain-patches.md), so a block goes to the
+//! running game as it is. Heights are whole counts of 1/512 of a world unit
+//! from zero, in one array for the whole sheet: a sample on the edge between
+//! two blocks is one sample, read by both.
+
+use crate::edit::{Change, Edit, HeightEdit, Work};
+use crate::join::{self, Join};
+use crate::swath::steps;
+use crate::{Error, Result};
+
+/// A block's side, in world units.
+pub const SIZE: f64 = 32.0;
+/// Cells along a block's side.
+pub const CELLS: usize = 64;
+/// Samples along a block's side; the last row and column are the next
+/// block's first.
+pub const SAMPLES: usize = CELLS + 1;
+/// A cell's side, in world units.
+pub const CELL: f64 = 0.5;
+/// Height units in a world unit.
+pub const Z_UNITS: f64 = 512.0;
+/// The most a block may rise from its lowest sample to its highest, in height
+/// units: a patch holds each height as 16 bits above its lowest.
+pub const MAX_RISE: i32 = 65_535;
+/// The most blocks a sheet holds: the patches the game keeps live.
+pub const MAX_BLOCKS: usize = 256;
+/// How far from the origin a block may be, in blocks.
+pub const LATTICE: i32 = 3_125;
+/// The highest and lowest a sample may be, in height units (4,096 units).
+pub const MAX_HEIGHT: i32 = 4_096 * 512;
+
+/// A block of a sheet: column and row, counted from its south-west one.
+pub type BlockId = [usize; 2];
+
+/// A world height as height units, rounded to the nearest.
+pub(crate) fn units(z: f64) -> i32 {
+    (z * Z_UNITS).round() as i32
+}
+
+/// Height units as a world height.
+pub(crate) fn world(h: i32) -> f32 {
+    (f64::from(h) / Z_UNITS) as f32
+}
+
+/// A fixed row of bits.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub(crate) struct Bits(Vec<u64>);
+
+impl Bits {
+    pub fn new(len: usize) -> Bits {
+        Bits(vec![0; len.div_ceil(64)])
+    }
+
+    pub fn get(&self, i: usize) -> bool {
+        (self.0[i / 64] >> (i % 64)) & 1 == 1
+    }
+
+    pub fn set(&mut self, i: usize, on: bool) {
+        let bit = 1u64 << (i % 64);
+        if on {
+            self.0[i / 64] |= bit;
+        } else {
+            self.0[i / 64] &= !bit;
+        }
+    }
+}
+
+/// New values for part of a ground, not yet on it. An op writes each sample
+/// and each cell at most once.
+#[derive(Default)]
+pub(crate) struct Draft {
+    pub heights: Vec<(u32, i32)>,
+    pub holes: Vec<(u32, bool)>,
+    pub locks: Vec<(u32, bool)>,
+    /// Every join after the op, when it changes them.
+    pub joins: Option<Vec<Join>>,
+    /// The water level after the op, when it changes it.
+    pub water: Option<Option<i32>>,
+    /// Samples and cells the op looked at to decide.
+    pub visited: usize,
+}
+
+/// The ground of a level.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ground {
+    at: [i32; 2],
+    blocks: [usize; 2],
+    /// `r * columns + c`, `c` along +x and `r` along +y.
+    heights: Vec<i32>,
+    /// A bit a cell: no ground there.
+    holes: Bits,
+    /// A bit a sample: no op moves it.
+    locked: Bits,
+    joins: Vec<Join>,
+    /// A bit a cell: a join takes its ground. Follows `joins`.
+    covered: Bits,
+    /// The water level, in height units.
+    water: Option<i32>,
+}
+
+impl Ground {
+    /// Level ground at height `z`: `blocks` blocks east and north from
+    /// lattice cell `at`, whose south-west corner is world `at * 32`.
+    pub fn flat(at: [i32; 2], blocks: [usize; 2], z: f32) -> Result<Ground> {
+        check_place(at, blocks)?;
+        let n = (blocks[0] * CELLS + 1) * (blocks[1] * CELLS + 1);
+        Self::from_samples(at, blocks, &vec![z; n])
+    }
+
+    /// Ground from world heights, one a sample, row by row from the
+    /// south-west corner.
+    pub fn from_samples(at: [i32; 2], blocks: [usize; 2], z: &[f32]) -> Result<Ground> {
+        check_place(at, blocks)?;
+        let (cols, rows) = (blocks[0] * CELLS + 1, blocks[1] * CELLS + 1);
+        if z.len() != cols * rows {
+            return Err(Error::Sheet(format!("{} heights, but {cols} x {rows} samples", z.len())));
+        }
+        let limit = world(MAX_HEIGHT);
+        if let Some(v) = z.iter().find(|v| !(v.abs() <= limit)) {
+            return Err(Error::Sheet(format!("a height of {v} is past the limit of {limit}")));
+        }
+        let g = Ground {
+            at,
+            blocks,
+            heights: z.iter().map(|&v| units(f64::from(v))).collect(),
+            holes: Bits::new((cols - 1) * (rows - 1)),
+            locked: Bits::new(cols * rows),
+            joins: Vec::new(),
+            covered: Bits::new((cols - 1) * (rows - 1)),
+            water: None,
+        };
+        for b in g.block_ids() {
+            g.check_rise(b)?;
+        }
+        Ok(g)
+    }
+
+    /// The lattice cell of the south-west block.
+    pub fn at(&self) -> [i32; 2] {
+        self.at
+    }
+
+    /// Blocks east and north.
+    pub fn blocks(&self) -> [usize; 2] {
+        self.blocks
+    }
+
+    /// Every block, row by row from the south-west.
+    pub fn block_ids(&self) -> impl Iterator<Item = BlockId> + use<> {
+        let [w, h] = self.blocks;
+        (0..h).flat_map(move |j| (0..w).map(move |i| [i, j]))
+    }
+
+    /// The sheet's size, in world units.
+    pub fn size(&self) -> [f32; 2] {
+        self.blocks.map(|n| n as f32 * SIZE as f32)
+    }
+
+    /// Samples along x: one more than the cells.
+    pub fn columns(&self) -> usize {
+        self.blocks[0] * CELLS + 1
+    }
+
+    /// Samples along y.
+    pub fn rows(&self) -> usize {
+        self.blocks[1] * CELLS + 1
+    }
+
+    /// Cells along x and y.
+    pub(crate) fn cells(&self) -> [usize; 2] {
+        self.blocks.map(|n| n * CELLS)
+    }
+
+    /// The world place of sample `(0, 0)`.
+    pub(crate) fn origin(&self) -> [f64; 2] {
+        self.at.map(|v| f64::from(v) * SIZE)
+    }
+
+    pub(crate) fn sample_index(&self, c: usize, r: usize) -> usize {
+        r * self.columns() + c
+    }
+
+    pub(crate) fn cell_index(&self, c: usize, r: usize) -> usize {
+        r * self.cells()[0] + c
+    }
+
+    /// The world x and y of sample `(c, r)`.
+    pub fn place(&self, c: usize, r: usize) -> [f64; 2] {
+        let o = self.origin();
+        [o[0] + c as f64 * CELL, o[1] + r as f64 * CELL]
+    }
+
+    /// The height of sample `(c, r)`, in height units.
+    pub fn height(&self, c: usize, r: usize) -> i32 {
+        self.heights[self.sample_index(c, r)]
+    }
+
+    pub(crate) fn height_of(&self, sample: u32) -> i32 {
+        self.heights[sample as usize]
+    }
+
+    /// The height of sample `(c, r)`, in world units.
+    pub fn z(&self, c: usize, r: usize) -> f32 {
+        world(self.height(c, r))
+    }
+
+    /// The height everything under is water, in world units.
+    pub fn water(&self) -> Option<f32> {
+        self.water.map(world)
+    }
+
+    /// The joins to mesh pieces, in the order they were made.
+    pub fn joins(&self) -> &[Join] {
+        &self.joins
+    }
+
+    /// Whether cell `(c, r)` has no ground: a hole, or taken by a join.
+    pub fn bare(&self, c: usize, r: usize) -> bool {
+        let i = self.cell_index(c, r);
+        self.holes.get(i) || self.covered.get(i)
+    }
+
+    /// Whether cell `(c, r)` was made a hole.
+    pub fn hole(&self, c: usize, r: usize) -> bool {
+        self.holes.get(self.cell_index(c, r))
+    }
+
+    /// Whether sample `(c, r)` is locked.
+    pub fn locked(&self, c: usize, r: usize) -> bool {
+        self.locked.get(self.sample_index(c, r))
+    }
+
+    /// Whether any corner of cell `(c, r)` is locked, which locks its hole.
+    fn cell_locked(&self, c: usize, r: usize) -> bool {
+        self.locked(c, r) || self.locked(c + 1, r) || self.locked(c, r + 1) || self.locked(c + 1, r + 1)
+    }
+
+    /// The height at a world point between the samples, in height units,
+    /// weighed from the four round it; `None` off the sheet.
+    pub(crate) fn blend_at(&self, p: [f64; 2]) -> Option<f64> {
+        let ([fx, fy], [c, r]) = self.cell_and_part(p)?;
+        let h = |c: usize, r: usize| f64::from(self.height(c, r));
+        let south = h(c, r) + (h(c + 1, r) - h(c, r)) * fx;
+        let north = h(c, r + 1) + (h(c + 1, r + 1) - h(c, r + 1)) * fx;
+        Some(south + (north - south) * fy)
+    }
+
+    /// The cell a world point is in, and how far across it, 0 to 1. A point
+    /// on the sheet's far edge is in the last cell; `None` off the sheet.
+    pub(crate) fn cell_and_part(&self, p: [f64; 2]) -> Option<([f64; 2], [usize; 2])> {
+        let (o, n) = (self.origin(), self.cells());
+        let mut part = [0.0; 2];
+        let mut cell = [0; 2];
+        for a in 0..2 {
+            let v = (p[a] - o[a]) / CELL;
+            if !(v >= 0.0 && v <= n[a] as f64) {
+                return None;
+            }
+            cell[a] = (v.floor() as usize).min(n[a] - 1);
+            part[a] = v - cell[a] as f64;
+        }
+        Some((part, cell))
+    }
+
+    /// The samples in a box of the world, row by row.
+    pub(crate) fn samples_in(&self, lo: [f64; 2], hi: [f64; 2]) -> impl Iterator<Item = [usize; 2]> + use<> {
+        grid_in(self.origin(), [self.columns(), self.rows()], lo, hi)
+    }
+
+    /// The cells whose middles are in a box of the world, row by row.
+    pub(crate) fn cells_in(&self, lo: [f64; 2], hi: [f64; 2]) -> impl Iterator<Item = [usize; 2]> + use<> {
+        grid_in(self.origin().map(|v| v + CELL / 2.0), self.cells(), lo, hi)
+    }
+
+    /// The world x and y of the middle of cell `(c, r)`.
+    pub(crate) fn cell_middle(&self, [c, r]: [usize; 2]) -> [f64; 2] {
+        self.place(c, r).map(|v| v + CELL / 2.0)
+    }
+
+    /// `p`, moved to the nearest point of the sheet.
+    pub(crate) fn onto(&self, p: [f64; 2]) -> [f64; 2] {
+        let (o, s) = (self.origin(), self.size());
+        [0, 1].map(|a| p[a].max(o[a]).min(o[a] + f64::from(s[a])))
+    }
+
+    /// The lowest and highest height of a block, in height units.
+    pub(crate) fn range(&self, [i, j]: BlockId) -> (i32, i32) {
+        let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+        for r in j * CELLS..=(j + 1) * CELLS {
+            let row = self.sample_index(i * CELLS, r);
+            for &h in &self.heights[row..row + SAMPLES] {
+                lo = lo.min(h);
+                hi = hi.max(h);
+            }
+        }
+        (lo, hi)
+    }
+
+    fn check_rise(&self, block: BlockId) -> Result<()> {
+        let (lo, hi) = self.range(block);
+        if hi - lo > MAX_RISE {
+            return Err(Error::TooTall { block, rise: world(hi - lo), max: world(MAX_RISE) });
+        }
+        Ok(())
+    }
+
+    /// Puts a draft on the ground: drops what is locked or already so, writes
+    /// the rest, and refuses the whole of it when a block no longer fits the
+    /// game's patch.
+    pub(crate) fn commit(&mut self, mut draft: Draft) -> Result<Change> {
+        draft.heights.sort_unstable_by_key(|h| h.0);
+        draft.holes.sort_unstable_by_key(|h| h.0);
+        draft.locks.sort_unstable_by_key(|h| h.0);
+        debug_assert!(draft.heights.windows(2).all(|w| w[0].0 != w[1].0), "a sample drafted twice");
+        debug_assert!(draft.holes.windows(2).all(|w| w[0].0 != w[1].0), "a cell drafted twice");
+        let wide = self.cells()[0];
+        let mut edit = Edit::default();
+        for (at, after) in draft.heights {
+            let before = self.heights[at as usize];
+            if before == after || self.locked.get(at as usize) {
+                continue;
+            }
+            if after.abs() > MAX_HEIGHT {
+                return Err(crate::bad("height", format!("{} is past the limit of {}", world(after), world(MAX_HEIGHT))));
+            }
+            edit.heights.push(HeightEdit { at, before, after });
+        }
+        for (at, open) in draft.holes {
+            let i = at as usize;
+            if self.holes.get(i) != open && !self.cell_locked(i % wide, i / wide) {
+                edit.holes.push((at, open));
+            }
+        }
+        for (at, on) in draft.locks {
+            if self.locked.get(at as usize) != on {
+                edit.locks.push((at, on));
+            }
+        }
+        edit.joins = draft.joins.filter(|after| *after != self.joins).map(|after| (self.joins.clone(), after));
+        edit.water = draft.water.filter(|after| *after != self.water).map(|after| (self.water, after));
+        let blocks = self.write(&edit);
+        if !edit.heights.is_empty() {
+            if let Some(refused) = blocks.iter().find_map(|&b| self.check_rise(b).err()) {
+                self.write(&edit.inverse());
+                return Err(refused);
+            }
+        }
+        let work = Work { visited: draft.visited, samples: edit.heights.len(), cells: edit.holes.len() };
+        Ok(Change { blocks, edit, work })
+    }
+
+    /// Repeats an edit, or undoes one given its [`Edit::inverse`]. Refused
+    /// when the ground is not in the state the edit began from.
+    pub fn replay(&mut self, edit: &Edit) -> Result<Change> {
+        let (samples, cells) = (self.heights.len(), self.cells()[0] * self.cells()[1]);
+        let fits = edit.heights.iter().all(|h| (h.at as usize) < samples && self.heights[h.at as usize] == h.before)
+            && edit.holes.iter().all(|&(i, on)| (i as usize) < cells && self.holes.get(i as usize) != on)
+            && edit.locks.iter().all(|&(i, on)| (i as usize) < samples && self.locked.get(i as usize) != on)
+            && edit.joins.as_ref().is_none_or(|(before, _)| *before == self.joins)
+            && edit.water.is_none_or(|(before, _)| before == self.water);
+        if !fits {
+            return Err(Error::Stale);
+        }
+        let blocks = self.write(edit);
+        let work = Work { visited: 0, samples: edit.heights.len(), cells: edit.holes.len() };
+        Ok(Change { blocks, edit: edit.clone(), work })
+    }
+
+    /// Writes an edit and gives the blocks whose patch it changes, row by row.
+    fn write(&mut self, edit: &Edit) -> Vec<BlockId> {
+        let [bw, bh] = self.blocks;
+        let (cols, wide) = (self.columns(), self.cells()[0]);
+        let mut touched = vec![false; bw * bh];
+        for h in &edit.heights {
+            let i = h.at as usize;
+            self.heights[i] = h.after;
+            // A sample on an edge belongs to the blocks on both sides of it.
+            let (c, r) = (i % cols, i / cols);
+            for j in sharers(r, bh) {
+                for i in sharers(c, bw) {
+                    touched[j * bw + i] = true;
+                }
+            }
+        }
+        for &(at, open) in &edit.holes {
+            let i = at as usize;
+            self.holes.set(i, open);
+            // Under a join there is no ground either way.
+            if !self.covered.get(i) {
+                touched[(i / wide / CELLS) * bw + (i % wide) / CELLS] = true;
+            }
+        }
+        if let Some((_, after)) = &edit.joins {
+            let next = join::covered(self, after);
+            for i in 0..wide * bh * CELLS {
+                if next.get(i) != self.covered.get(i) && !self.holes.get(i) {
+                    touched[(i / wide / CELLS) * bw + (i % wide) / CELLS] = true;
+                }
+            }
+            self.covered = next;
+            self.joins = after.clone();
+        }
+        if let Some((_, after)) = edit.water {
+            self.water = after;
+        }
+        for &(at, on) in &edit.locks {
+            self.locked.set(at as usize, on);
+        }
+        self.block_ids().filter(|[i, j]| touched[j * bw + i]).collect()
+    }
+}
+
+/// The points `origin + (c, r) * CELL` of a grid in a box, row by row.
+fn grid_in(origin: [f64; 2], size: [usize; 2], lo: [f64; 2], hi: [f64; 2]) -> impl Iterator<Item = [usize; 2]> {
+    let span = |a: usize| steps(lo[a], hi[a], origin[a], CELL, size[a]).map_or(0..0, |(first, last)| first..last + 1);
+    let (across, up) = (span(0), span(1));
+    up.flat_map(move |r| across.clone().map(move |c| [c, r]))
+}
+
+/// The blocks along one axis, of `n`, that hold sample `k`.
+fn sharers(k: usize, n: usize) -> std::ops::RangeInclusive<usize> {
+    let own = k / CELLS;
+    let first = if k % CELLS == 0 && k > 0 { own - 1 } else { own };
+    first..=own.min(n - 1)
+}
+
+fn check_place(at: [i32; 2], blocks: [usize; 2]) -> Result<()> {
+    if blocks.contains(&0) || blocks[0].saturating_mul(blocks[1]) > MAX_BLOCKS {
+        return Err(Error::Sheet(format!("{} x {} blocks; a level holds 1 to {MAX_BLOCKS}", blocks[0], blocks[1])));
+    }
+    let far = |a: usize| i64::from(at[a]) + blocks[a] as i64 - 1;
+    if (0..2).any(|a| at[a] < -LATTICE || far(a) > i64::from(LATTICE)) {
+        return Err(Error::Sheet(format!("at {at:?} the ground is further out than the game goes")));
+    }
+    Ok(())
+}
