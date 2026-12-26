@@ -771,11 +771,12 @@ encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
 
 **Scatter** (a fold in the World toolbar's **Add placement** list, under the placeable kinds, `ui/place_tools.rs`, `ui/toolbar.rs::place_body`) puts
 many entries of one palette item over an area. `viewport/scatter.rs` makes
-the points; `App::scatter_commit` (`app/place_tools.rs`) adds them.
+the points; `App::scatter_commit` (`app/place_tools.rs`) adds them. Its
+**Brush** area paints them instead ([Painting](#painting)).
 
 ```text
  Scatter
- [👁] │ [▭ ◎ ▣ ⚑] │ [⟳]       show │ area: box circle volume flag │ random yaw
+ [👁] │ [▭ ◎ ▣ ⚑ ◕] │ [⟳]     show │ area: box circle volume flag brush │ random yaw
  Drag on the level to draw it
  [⛰ ▢ ⚔ ◈ 🚗 ⚙ 👥 ⚡]  [palette entry  v] [⧉]      block glyphs, entry, copy selected
  Count Density  [Count ▓▓▓▓░░ 20]
@@ -788,7 +789,7 @@ the points; `App::scatter_commit` (`app/place_tools.rs`) adds them.
 | Input | Control | What it does |
 |---|---|---|
 | Show | Eye toggle | Draws the area and its points on the level; with Box or Circle, a drag on the level draws the area |
-| Area | Four icons in one well | **Box** or **Circle**, dragged on the level; a trigger **Volume**; a netgame **Flag**'s area. A volume or flag shows one bar over the map's own ones and **Use** |
+| Area | Five icons in one well | **Box** or **Circle**, dragged on the level; a trigger **Volume**; a netgame **Flag**'s area; or the **Brush**, painted on the level. A volume or flag shows one bar over the map's own ones and **Use** |
 | Item | Eight block glyphs (scenery, crates, weapons, equipment, vehicles, machines, spawns, netgame equipment), a palette list, a Copy toggle | A block and its palette item. A block with no palette (spawns) copies the selected entry (the **Copy** toggle) |
 | Count / Density | Two segments and one bar | A count (1 to 500), or entries per 100 square world units of the area's floor (0 to 100) |
 | Spacing | Bar, 0 to 25 wu | The least distance across the floor between two points: a Poisson disc by dart throwing, 30 darts a point |
@@ -806,9 +807,10 @@ scatter that falls short (crowded, no ground) says how many and why.
 ### The brush
 
 A brush scatters several things at once along a stroke, or over any of
-the areas above, as one undo step (`viewport/brush.rs`, `App::brush_points`,
-`App::brush_commit`). Scatter is a brush of one thing with no limits. The
-section above has no controls for the rest: `place.scatter` reaches it.
+the areas above, as one undo step (`viewport/brush.rs`, `Desk::brush_points`,
+`DeskMut::brush_commit`). Scatter is a brush of one thing with no limits.
+`place.scatter` reaches all of it; the window paints with it
+([Painting](#painting)).
 
 ```text
  stroke ─► area ─► a dart ─► which thing, how big ─► on the ground, turned
@@ -831,6 +833,28 @@ stroke unless turned off, and off for one `item` over an area. Under a roof
 or a walkway a stroke lands on the floor it was drawn on. What was turned away
 is counted by reason (`steep`, `outside`, `walled`, `wet`, `kept`).
 
+
+### Painting
+
+With Scatter's **Brush** area showing, a drag on the level paints
+(`app/brush_tool.rs`, `viewport::brush::Painting`). It keeps to the limits
+above: off walls, out of water, clear of spawns and paths.
+
+```text
+ rest ─► a ring and what a touch lays, under the pointer
+ press ─► the stroke starts with exactly that
+ drag ─► each move lays on the ground it newly covers; what is laid stays put
+ let go ─► one undo step, the next seed        Esc ─► nothing is placed
+```
+
+| Setting | Where | What it does |
+|---|---|---|
+| Brush | Bar, 0.25 to 25 wu | Its radius |
+| Per 100 wu² | Bar | How dense it lays. A brush has no count, and is no denser where a stroke crosses itself. One stroke lays 500 at most |
+| What it lays | The section's item, or the things put in it by `place.brush` | Several things come by weight, each at its size. **One thing** goes back to the section's item |
+
+A stroke leaves nothing selected, so no gizmo stands in the next one's way.
+What it laid joins the palettes' last placed.
 
 ### From another map
 
@@ -912,6 +936,7 @@ surface it meets before the landing. A flight past 10 s is refused.
 | Agent call | What it does |
 |---|---|
 | `place.scatter` `{item\|items, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, slope, height, walls, water, keep_clear, seed, bring, preview}` | The points (and with `preview` nothing else), or adds them as one undo step. `item` is `{block, palette?, like?}`, or `{tag}` (`tag:<group>:<path>` of the open level): the palette entry that lists it, or a new one added in the same undo step, as a tag dropped on the viewport is placed; REFUSED when no palette takes the tag's kind |
+| `place.brush` `{item\|items, radius, density, slope, height, on}` | Puts a brush in the person's hand for [Painting](#painting), or away. It places nothing |
 | `place.waiting` | The strokes of other maps' things that wait for the open level, and whether it holds their tags (`ready`) |
 | `place.settle` `{id?}` | Places the ones that are ready, each as one undo step; the others say what they lack |
 | `place.unbring` `{id}` | Forgets a stroke and takes its tags back out of the package |
@@ -920,9 +945,11 @@ surface it meets before the landing. A flight past 10 s is refused.
 Tests: `viewport::scatter::tests` (spacing, count and density, seed,
 ground snap on an invented floor, align, avoid, area kinds),
 `viewport::brush::tests` (weights, sizes, slope and height, walls, floors
-under a roof, spawns, paths and water, an even stroke),
+under a roof, spawns, paths and water, an even stroke, a painted one that
+leaves what is laid and is no denser where it crosses itself),
 `viewport::launch::tests` (the stepped arc lands on the target, wall
-clearance, aim) and `api::tests::place_tests` (both calls, one undo step,
+clearance, aim) and `api::tests::place_tests` (the calls, one undo step,
+a painted stroke that is what was shown, Escape,
 the speed in the phantom of `fixture::fixture_with_launcher`) and
 `api::tests::place_bring_tests` (one change, waiting, settling, taking back).
 

@@ -43,6 +43,8 @@ pub enum BlockKind {
     LightFixtures,
     /// The placed decals block.
     Decals,
+    /// The placed creatures block: animals and other `crea` objects.
+    Creatures,
 }
 
 impl BlockKind {
@@ -64,6 +66,7 @@ impl BlockKind {
             Self::Controls => "controls",
             Self::LightFixtures => "light_fixtures",
             Self::Decals => "decals",
+            Self::Creatures => "creatures",
         }
     }
 
@@ -743,6 +746,21 @@ pub static BLOCKS: &[BlockDef] = &[
         add_refusal: None,
         max_count: Some(i16::MAX as usize),
         object_type: None,
+    },
+    // No map on the disc has an entry. The game makes one as it makes any
+    // object placement: its descriptor (`0x00468568`) names this block.
+    BlockDef {
+        kind: BlockKind::Creatures,
+        label: "Creatures",
+        offset: 0x368,
+        stride: 0x34,
+        stride_evidence: "E: object type table 0x00468630",
+        palette: palette(0x370, std::slice::from_ref(b"crea")),
+        fields: OBJECT,
+        remove_refusal: None,
+        add_refusal: None,
+        max_count: Some(placements(12)),
+        object_type: Some(12),
     },
 ];
 

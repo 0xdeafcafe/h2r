@@ -827,7 +827,17 @@ group scnr 0x3e0 align 4
     0x80 string flock_name
   0x358 tagref subtitles
   0x360 u8[8] decorators_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
-  0x368 u8[8] creatures_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+  0x368 block creatures 0x34 align 4 -- map/src/scenario_layout.rs (BLOCKS); E object type table 0x00468630, empty on disc
+    0x0 struct placement scnr_object_placement
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 word unique_id reserved=1 -- stable object identifier, not a cache tag datum
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 pad 0x1
+    0x32 i16 editor_folder_index
   0x370 block creatures_palette 0x28 align 4
     0x0 tagref creature
     0x8 pad 0x20
