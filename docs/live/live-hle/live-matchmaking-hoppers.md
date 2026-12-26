@@ -300,7 +300,11 @@ members        ◄─ the same list id, the same package
    refusal's sentence when this console cannot have one. A join of a session
    of the playlist builds what is missing and is refused the same way. A
    party searches without the queue; one that cannot have a map joins no
-   one and hosts. A console without the Map Pack skips the variants of its
+   one and hosts. A Clankermatch search finds no one, and reads and builds
+   the playlist's map variants before the console hosts. When the list was
+   never read, which entries have one is not known: the search stops with
+   "Live's map variants for playlist N could not be read." (a queued one asks
+   again until its time is up). A console without the Map Pack skips the variants of its
    maps, which it is never matched on. The server's answer stands for a
    minute.
 2. **At the draw** (`game::map_variant::playlist`, feature
@@ -311,12 +315,14 @@ members        ◄─ the same list id, the same package
    the same bytes on every console. Session setup copies it into the
    match's session as it does any map id.
 3. **An entry that is not ready is left out of the draw.** It never plays
-   the original map. With no entry left the read fails, as an unreadable
-   file does. An entry of a file other than the served one matches no
+   the original map. With no entry left, or with the list never read, the
+   read fails, as an unreadable file does. An entry of a file other than the served one matches no
    binding and plays its own map.
 4. **The advertisement** names the drawn map's `MapId`
    (`map_override::lobby_map_id`), which the server takes from a ranked
    session of that playlist only.
 
 A dedicated host's map is its launch setting, not a draw
-(`LIVE_DEDICATED_HOPPERS`), so it does not play an entry's variant.
+(`LIVE_DEDICATED_HOPPERS`), so it does not play an entry's variant and needs
+no list. A console that installs no maps (a browser tab) reads no list and
+draws from the file as it is.

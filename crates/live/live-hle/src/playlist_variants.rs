@@ -13,8 +13,10 @@
 //! one knows which entry the host will draw, and every console must hold
 //! the same bytes.
 //!
-//! [`PlaylistVariants::entries`] is what the host's draw reads
-//! (`game::map_variant::playlist`).
+//! [`PlaylistVariants::known`] is what the host's draw reads
+//! (`game::map_variant::playlist`). Until the server's answer has been read
+//! once, which entries have a map variant is not known: a search that would
+//! end with this console hosting stops with the reason, and so does a draw.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -50,6 +52,18 @@ pub struct Entry {
     pub map_id: MapId,
     pub name: String,
     pub state: EntryState,
+}
+
+/// What this console knows of a playlist's map variants.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Known {
+    /// The entries with a map variant, as last read.
+    Read(Vec<Entry>),
+    /// The server's answer was never read.
+    Unread,
+    /// This console installs no maps (a browser tab), or is not on Live: it
+    /// reads none.
+    NoMaps,
 }
 
 #[derive(Default)]
@@ -88,6 +102,12 @@ pub(crate) fn passing(why: &Refusal) -> bool {
     matches!(why, Refusal::Download(_))
 }
 
+/// Why a search or a draw of `hopper` cannot go on: its map variants were
+/// never read.
+pub fn unread(hopper: u32) -> String {
+    format!("Live's map variants for playlist {} could not be read.", hopper + 1)
+}
+
 impl PlaylistVariants {
     fn lock(&self) -> MutexGuard<'_, BTreeMap<u32, Playlist>> {
         self.playlists.lock().unwrap_or_else(|e| e.into_inner())
@@ -99,6 +119,24 @@ impl PlaylistVariants {
         let playlists = self.lock();
         let playlist = playlists.get(&hopper)?;
         playlist.read.is_some().then(|| playlist.entries.clone())
+    }
+
+    /// [`PlaylistVariants::entries`] for a draw.
+    pub fn known(&self, hopper: u32) -> Known {
+        self.entries(hopper).map_or(Known::Unread, Known::Read)
+    }
+
+    /// Reads `hopper`'s map variants when they never were: a search that can
+    /// end with this console hosting needs them for its draw. `Err` is the
+    /// sentence it stops with.
+    pub(crate) fn read(&self, gate: &MapGate, f: &dyn Fetch, hopper: u32) -> Result<(), String> {
+        match self.check(gate, f, hopper) {
+            Err(why) if self.entries(hopper).is_none() => {
+                eprintln!("live: playlist {}: {why}", hopper + 1);
+                Err(unread(hopper))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Reads `hopper`'s map variants, unless the last answer is fresh or
@@ -294,6 +332,33 @@ mod tests {
         let s = with_pins(server_of(&v), &[(4, 9999, &v)]);
         assert_eq!(p.check(&g, &s, 4), Ok(true));
         assert_eq!(p.entries(4), Some(vec![]));
+        std::fs::remove_dir_all(&maps).unwrap();
+    }
+
+    #[test]
+    fn a_playlist_never_read_stops_a_search_and_one_read_once_does_not() {
+        /// A server that answers nothing.
+        struct Down;
+        impl Fetch for Down {
+            fn get(&self, _: &str, _: u64) -> Result<Got, String> {
+                Err("HTTP 503".into())
+            }
+        }
+        let maps = dir("playlist-unread");
+        let v = variant("lockout");
+        let g = gate(&maps, true);
+        let p = g.playlists();
+        assert_eq!(p.read(&g, &Down, HOPPER), Err(unread(HOPPER)));
+        assert_eq!(p.known(HOPPER), Known::Unread);
+        let s = with_pins(server_of(&v), &[(HOPPER, DISC, &v)]);
+        assert_eq!(p.read(&g, &s, HOPPER), Ok(()));
+        let Known::Read(entries) = p.known(HOPPER) else { panic!("read") };
+        assert_eq!(entries.len(), 1);
+        // The answer is a minute old and the server is gone: the last one
+        // still says which entries have a variant.
+        p.lock().get_mut(&HOPPER).unwrap().read = Instant::now().checked_sub(FRESH);
+        assert_eq!(p.read(&g, &Down, HOPPER), Ok(()));
+        assert_eq!(p.known(HOPPER), Known::Read(entries));
         std::fs::remove_dir_all(&maps).unwrap();
     }
 

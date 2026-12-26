@@ -13,7 +13,10 @@
 //!
 //! An entry whose map variant is not ready here is left out of the draw. It
 //! never plays the original map. A draw with no entry left fails as an
-//! unreadable block does.
+//! unreadable block does, and so does one from a playlist whose map variants
+//! were never read: which entries have one is not known. Every search that
+//! ends with this console hosting reads them first. A dedicated host draws
+//! nothing (`LIVE_DEDICATED_HOPPERS` names its map).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -22,7 +25,7 @@ use bots::lobby;
 use content::MapId;
 use guest_layout::points::HOPPER_BLOCK_READ;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest};
-use live_hle::playlist_variants::{Entry, EntryState};
+use live_hle::playlist_variants::{Entry, EntryState, Known, unread};
 use live_proto::hopper::{BLOCK, HopperError, map_variants::record_hash, remap_block};
 
 use crate::layout_glue::Gm;
@@ -31,11 +34,22 @@ use crate::live_hopper::{PICKER_READ_RETURN, failed};
 /// The feature: `live-playlist-map-variants`.
 pub struct PlaylistMaps(pub Arc<live_hle::Hle>);
 
-/// A draw's read of a playlist with map variants, by guest thread.
+/// A draw's read of a playlist with map variants, by guest thread: its
+/// entries that have one, or none when they were never read.
 struct Read {
     hopper: u32,
     block: u32,
-    entries: Vec<Entry>,
+    entries: Option<Vec<Entry>>,
+}
+
+/// The entries a draw of a playlist in state `known` has to be given their
+/// map variants: `None` leaves the draw alone, `Some(None)` fails it.
+fn to_draw(known: Known) -> Option<Option<Vec<Entry>>> {
+    match known {
+        Known::Read(entries) => (!entries.is_empty()).then_some(Some(entries)),
+        Known::Unread => Some(None),
+        Known::NoMaps => None,
+    }
 }
 
 /// What [`redraw`] left of a block.
@@ -122,18 +136,11 @@ impl Feature for PlaylistMaps {
             if caller != PICKER_READ_RETURN {
                 return Ok(Flow::Continue);
             }
-            match hle.playlist_variants(hopper) {
-                Some(entries) if entries.is_empty() => {}
-                Some(entries) => {
-                    writes
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .insert(c.ctx.thread_id, Read { hopper, block, entries });
-                }
-                None => logging::warn!(
-                    target: "map_variants",
-                    "playlist {}: its map variants were never read; every entry plays its own map", hopper + 1
-                ),
+            if let Some(entries) = to_draw(hle.playlist_variants(hopper)) {
+                writes
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(c.ctx.thread_id, Read { hopper, block, entries });
             }
             Ok(Flow::Continue)
         });
@@ -150,6 +157,11 @@ impl Feature for PlaylistMaps {
                 if c.cpu.eax & 0xff == 0 {
                     return Ok(());
                 }
+                let Some(entries) = entries else {
+                    failed(hopper, PICKER_READ_RETURN, unread(hopper));
+                    c.cpu.eax &= !0xff;
+                    return Ok(());
+                };
                 let mut mem = c.ctx.memory();
                 let ids = crate::mod_slots::listed_ids(&*mem);
                 let mut bytes = vec![0; BLOCK];
@@ -247,6 +259,17 @@ mod tests {
         let entries = [entry(50, 1, 1, EntryState::Ready)];
         redraw(&mut b, &entries, |_| panic!("no entry matches")).unwrap();
         assert_eq!(maps(&b), [50]);
+    }
+
+    /// A playlist whose map variants were never read fails its draw; one with
+    /// none, and a console that installs no maps, draw as the file says.
+    #[test]
+    fn a_playlist_never_read_fails_its_draw() {
+        assert_eq!(to_draw(Known::Unread), Some(None));
+        assert_eq!(to_draw(Known::Read(vec![])), None);
+        assert_eq!(to_draw(Known::NoMaps), None);
+        let entries = vec![entry(50, 1, 1, EntryState::Preparing)];
+        assert_eq!(to_draw(Known::Read(entries.clone())), Some(Some(entries)));
     }
 
     /// Built beside the rotation filter, the plan orders the two.

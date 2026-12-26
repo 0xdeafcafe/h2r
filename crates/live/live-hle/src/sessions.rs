@@ -81,12 +81,12 @@ struct Record {
 }
 /// A guest task. `HeldEmpty` is a clanker hopper's search
 /// (docs/live/bots/bots.md §8.4): no sessions, answered at `until` (running till
-/// then).
+/// then) and once `maps`, the playlist's map variants, are read for the draw.
 enum Task {
     Session { id: [u8; 8], key: [u8; 16] },
     Done,
     EmptySearch,
-    HeldEmpty { until: timeline::host_clock::Instant },
+    HeldEmpty { until: timeline::host_clock::Instant, maps: Option<Pending> },
     Search {
         array: u32,
         count: u32,
@@ -99,6 +99,37 @@ enum Task {
     },
     QueueIncompatible(String),
     Failed(u32),
+}
+/// The task of a search that stops because this console cannot host the
+/// playlist, for the reason in `step`.
+fn refused(step: crate::matchmaking::Step) -> Option<Task> {
+    use crate::matchmaking::{Outcome, Step};
+    let Step::Complete(Outcome::MapUnavailable(reason)) = step else {
+        return None;
+    };
+    eprintln!("live: matchmaking: {reason}");
+    Some(Task::QueueIncompatible(reason))
+}
+/// A clanker hopper's search at `now`: empty once `until` is past and the
+/// playlist's map variants are read, refused when they could not be.
+fn held(
+    until: timeline::host_clock::Instant,
+    now: timeline::host_clock::Instant,
+    maps: Option<Pending>,
+) -> Task {
+    let maps = match maps.as_ref().and_then(Pending::take) {
+        None => maps,
+        Some(Err(e)) => return Task::Failed(e),
+        Some(Ok(Reply::Matchmaking(step))) => {
+            return refused(*step).unwrap_or(Task::Failed(INVALID_ARGUMENT));
+        }
+        Some(Ok(_)) => None,
+    };
+    if maps.is_none() && now >= until {
+        Task::EmptySearch
+    } else {
+        Task::HeldEmpty { until, maps }
+    }
 }
 enum Intent {
     Put {
@@ -1004,7 +1035,7 @@ impl Sessions {
             return Ok(None);
         };
         let task = match task {
-            Task::HeldEmpty { until } if timeline::host_clock::Instant::now() >= until => Task::EmptySearch,
+            Task::HeldEmpty { until, maps } => held(until, timeline::host_clock::Instant::now(), maps),
             task => task,
         };
         let task = if let Task::Pending { request, intent } = task {
@@ -1035,6 +1066,10 @@ impl Sessions {
                     Err(Failure::Hr(e)) => Task::Failed(e),
                     Err(Failure::Fault(f)) => return Err(f),
                 },
+                // A party's search of a playlist it could not host.
+                Some(Ok(Reply::Matchmaking(step))) => {
+                    refused(*step).unwrap_or_else(|| self.failed_request(&intent, INVALID_ARGUMENT))
+                }
                 _ => self.failed_request(&intent, INVALID_ARGUMENT),
             }
         } else {
@@ -1479,9 +1514,17 @@ impl Sessions {
                         );
                         d
                     });
+                    let maps = match (service, connection) {
+                        (Some(service), Some(connection)) => Some(
+                            service
+                                .match_request(connection, MatchRequest::PreparePlaylist(hopper))
+                                .map_err(Failure::Hr)?,
+                        ),
+                        _ => None,
+                    };
                     let h = storage.alloc(m, 8).ok_or(Failure::Hr(OUT_OF_MEMORY))?;
                     m.set_u32(a[6], h)?;
-                    self.tasks.insert(h, Task::HeldEmpty { until });
+                    self.tasks.insert(h, Task::HeldEmpty { until, maps });
                     return Ok(0);
                 }
                 if let (Some(service), Some(connection)) = (service, connection) {
@@ -2272,6 +2315,28 @@ mod tests {
         assert!(ping_moved(Some(30), Some(36)));
         assert!(!ping_moved(Some(200), Some(215)), "under a tenth");
         assert!(ping_moved(Some(200), Some(225)));
+    }
+
+    /// A clanker hopper's search is over once its time is up and the
+    /// playlist's map variants are read, and names why they were not.
+    #[test]
+    fn a_held_search_reads_its_playlist_before_the_console_hosts() {
+        use crate::matchmaking::{Outcome, Step};
+        let now = timeline::host_clock::Instant::now();
+        let answered = |reply| {
+            let p = Pending::new();
+            p.finish(reply);
+            Some(p)
+        };
+        assert!(matches!(held(now, now, None), Task::EmptySearch));
+        assert!(matches!(held(now, now, Some(Pending::new())), Task::HeldEmpty { maps: Some(_), .. }));
+        let read = || answered(Ok(Reply::Matches(Vec::new())));
+        assert!(matches!(held(now, now, read()), Task::EmptySearch));
+        let later = now + std::time::Duration::from_secs(4);
+        assert!(matches!(held(later, now, read()), Task::HeldEmpty { maps: None, .. }));
+        let step = Step::Complete(Outcome::MapUnavailable("not read".into()));
+        let task = held(later, now, answered(Ok(Reply::Matchmaking(Box::new(step)))));
+        assert!(matches!(task, Task::QueueIncompatible(why) if why == "not read"));
     }
 
     #[test]

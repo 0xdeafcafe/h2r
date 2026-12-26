@@ -755,9 +755,9 @@ impl Hle {
         self.lock().allow_hopper_addons(hopper)
     }
     /// The entries of `hopper` that play a map variant and where each stands
-    /// here, as last read; `None` before the first search or join of it.
-    /// Never waits on the server.
-    pub fn playlist_variants(&self, hopper: u32) -> Option<Vec<playlist_variants::Entry>> {
+    /// here, as last read: a search or a join reads them. Asks the server
+    /// nothing.
+    pub fn playlist_variants(&self, hopper: u32) -> playlist_variants::Known {
         self.lock().playlist_variants(hopper)
     }
     /// The clanker hoppers the server served last (docs/live/bots/bots.md §8):

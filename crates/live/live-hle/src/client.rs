@@ -165,7 +165,7 @@ struct Completion {
 #[derive(Clone)]
 pub(crate) struct Pending(Arc<Completion>);
 impl Pending {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(Arc::default())
     }
     pub fn take(&self) -> Option<Result<Reply, u32>> {
@@ -197,7 +197,7 @@ impl Pending {
             }
         }
     }
-    fn finish(&self, value: Result<Reply, u32>) {
+    pub(crate) fn finish(&self, value: Result<Reply, u32>) {
         *self.0.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
         self.0.ready.notify_one();
     }
@@ -354,6 +354,10 @@ pub(crate) enum MatchRequest {
         filters: live_proto::session::BrowserFilters,
     },
     Find(String),
+    /// Reads and builds a playlist's map variants before this console hosts
+    /// it without a search on the server (a clanker hopper): no sessions, or
+    /// `Outcome::MapUnavailable` when they could not be read.
+    PreparePlaylist(u32),
     /// The hosted session's players changed: `PlayerJoined` and
     /// `PlayerLeft` on `session-<id>`, one signed batch each, so a refused
     /// one (a bot of a replaced roster) holds back no other.
@@ -1520,10 +1524,23 @@ impl Worker {
             }
             Err(why) if crate::playlist_variants::passing(&why) => {
                 eprintln!("live: playlist {}: {why}", hopper + 1);
-                Some(Step::RefreshQueue)
+                Some(match gate.playlists().entries(hopper) {
+                    None => Step::PlaylistUnread(crate::playlist_variants::unread(hopper)),
+                    Some(_) => Step::RefreshQueue,
+                })
             }
             Err(why) => Some(Step::Complete(Outcome::MapUnavailable(why.to_string()))),
         }
+    }
+    /// Why a search outside the queue stops before it can end with this
+    /// console hosting `hopper`: its map variants were never read, so the
+    /// draw could not tell which entries have one.
+    fn playlist_unread(&self, hopper: u32) -> Option<String> {
+        let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
+            return None;
+        };
+        let fetch = crate::maps::HttpFetch { agent: &self.agent, api: &c.api, reader: self.reader() };
+        gate.playlists().read(gate, &fetch, hopper).err()
     }
     /// Fetches and builds the map variants of `hopper`'s entries; whether
     /// they are all here now.
@@ -1709,6 +1726,7 @@ impl Worker {
             }
             MatchRequest::Queue { .. }
             | MatchRequest::JoinDedicated(_)
+            | MatchRequest::PreparePlaylist(_)
             | MatchRequest::Browse { .. } => {
                 return Err(Error::Protocol);
             }
@@ -2507,6 +2525,22 @@ impl Worker {
                     return self
                         .browse_matches(&user, *limit, query, filters)
                         .map_err(Error::result);
+                }
+                let hosts = match request {
+                    MatchRequest::PreparePlaylist(hopper) => Some(*hopper),
+                    MatchRequest::Search { limit, optimatch: Some(query), .. } if *limit != 0 => {
+                        u32::try_from(query.hopper).ok()
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = hosts.and_then(|hopper| self.playlist_unread(hopper)) {
+                    use crate::matchmaking::{Outcome, Step};
+                    return Ok(Reply::Matchmaking(Box::new(Step::Complete(Outcome::MapUnavailable(reason)))));
+                }
+                if let MatchRequest::PreparePlaylist(hopper) = request {
+                    // One that cannot be had is left out of the draw.
+                    self.playlist_ready(*hopper);
+                    return Ok(Reply::Matches(Vec::new()));
                 }
                 let rows = self
                     .matches_request(&user, request.clone())

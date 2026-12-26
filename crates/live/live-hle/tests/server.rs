@@ -4816,6 +4816,51 @@ fn optimatch_searches_find_sessions_in_the_partys_level_window() {
     );
 }
 
+/// A search that ends with this console hosting reads the playlist's map
+/// variants first: a party's, which queues nowhere, and a clanker hopper's,
+/// which finds no one.
+#[test]
+fn a_party_and_a_clanker_search_read_the_playlists_map_variants() {
+    use live_hle::{maps::{Bases, MapGate}, playlist_variants::Known};
+    struct NoDisc;
+    impl Bases for NoDisc {
+        fn disc_hash(&self, _: &str) -> Option<content_hash::Sha256> {
+            None
+        }
+    }
+    let s = Server::new();
+    let a = s.account("Leader");
+    let maps = s.dir.join("console-maps");
+    std::fs::create_dir_all(&maps).unwrap();
+    let mut w = World::with_options(
+        &s.embedded.url,
+        &[&a],
+        ServerOptions {
+            request_timeout: Duration::from_secs(2),
+            heartbeat_interval: Duration::from_millis(100),
+            maps: Some(Arc::new(MapGate::new(&maps, Arc::new(NoDisc)))),
+            ..Default::default()
+        },
+    );
+    w.logon();
+    s.until(|| w.hle.clanker_hoppers().contains(8));
+    let cap = w.call("XOnlineMatchSearchResultsLen", &[50, 7, MATCH_SPEC]);
+    let query = |w: &World, hopper: u64, party: u32| {
+        attr(w, MATCH_ATTR, 0, hopper);
+        attr(w, MATCH_ATTR + 16, 0, 10);
+        for i in 2..12 {
+            let at = MATCH_ATTR + i * 16;
+            if i == 3 + party { attr(w, at, 0, 1) } else { attr(w, at, 0x00f0_0000, 0) }
+        }
+    };
+    for (hopper, party) in [(3, 2), (8, 1)] {
+        assert_eq!(w.hle.playlist_variants(hopper), Known::Unread);
+        query(&w, u64::from(hopper), party);
+        assert_eq!(w.call("XOnlineMatchSearch", &[1, 50, 12, MATCH_ATTR, cap, 0, OUT]), OK);
+        s.until(|| w.hle.playlist_variants(hopper) == Known::Read(Vec::new()));
+    }
+}
+
 /// `XOnlineFeedbackSend` as the title's wrapper 0x0008d3d0 calls it:
 /// controller, the target's XUID by value, the feedback type, a params
 /// block, no event, the task output.
