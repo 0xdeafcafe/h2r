@@ -71,7 +71,8 @@ struct Laying {
 /// What a [`Laying`] was made from.
 #[derive(Clone, Debug, PartialEq)]
 struct Key {
-    level: (u64, u64),
+    /// Its geometry, its placements, and how many rocks wait.
+    level: (u64, u64, usize),
     pieces: Vec<(Item, Piece)>,
     limits: [Option<[f32; 2]>; 2],
     pools: Vec<Pool>,
@@ -165,7 +166,7 @@ impl DeskMut<'_> {
             tool.brush.pieces.clone()
         };
         let key = Key {
-            level: (self.session.world_rev(), self.session.placement_rev()),
+            level: (self.session.world_rev(), self.session.placement_rev(), self.place_tools.rocks.waiting()),
             pieces,
             limits: [tool.brush.slope, tool.brush.height],
             pools,
