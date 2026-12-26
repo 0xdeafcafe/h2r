@@ -2559,9 +2559,7 @@ mod tests {
             assert!(r[0] >= bar[0] - 0.5 && r[2] <= bar[2] + 0.5, "{part} runs past the bar: {r:?} {bar:?}");
         }
         assert!(first_row >= path[3] - 0.5, "the form is under the path bar: {first_row} {path:?}");
-        let overview = h.scene.find("###overview").expect("the overview, folded").0;
         let fold = h.scene.find("Weapon section###section-").expect("the first section").0;
-        assert!(overview[3] <= fold[1] && fold[1] - overview[3] < size::ROW, "one line over the first section: {overview:?} {fold:?}");
         let first = *h.studio.tags.panel.drawn_y.first().expect("a field in the section");
         assert!((first - fold[3]).abs() <= 4.0, "Speed is the section's first line: {first} {fold:?}");
         let speed = h.scene.find("###speed-name").expect("the first field's row").0;

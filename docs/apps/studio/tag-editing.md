@@ -327,8 +327,8 @@ row.
 | ← → | Fold or open a section or list, change tabs or choose a segment | Move the caret or move across a grid |
 | Enter | Edit the value, open a picker or toggle a head | Commit and return to the row |
 | Space | Toggle a switch or play a sound reference. With no row outlined, peek the row under the pointer, as Space does everywhere | Type a space in text |
-| Tab, ⇧Tab | Edit the next or previous field. From no row Tab goes through the [Summary](tag-fields.md#tag-data-summary) first, its tiles then **n changed**; Tab off that edits the first field, and ⇧Tab off the first field returns to the Summary | Commit and move the same way |
-| Esc | Clear the cursor, or the Summary's focus | Cancel and return to the row |
+| Tab, ⇧Tab | Edit the next or previous field. From no row Tab edits the first field and ⇧Tab the last | Commit and move the same way |
+| Esc | Clear the cursor | Cancel and return to the row |
 | ⌥Enter | Open the row menu | |
 | ⌘⌫, ⌥⌘⌫ | Reset to Saved or Disc | |
 | ⌥⌘↑, ⌥⌘↓ | Previous or next section | |

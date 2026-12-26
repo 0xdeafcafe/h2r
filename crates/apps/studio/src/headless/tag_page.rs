@@ -451,3 +451,33 @@ fn the_path_bar_and_compare_at_1440_and_900() {
     }
     drop(turn);
 }
+
+/// What a tag has from the kinds it is made from starts folded under its
+/// own fields, and a press on its name opens it.
+#[test]
+fn an_inherited_section_starts_folded_and_opens_on_a_press() {
+    use tags::registry::Registry;
+    static REGISTRY: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        let text = "struct item 0x4\n  0x0 f32 speed\ngroup weap 0x8\n  0x0 struct item item\n  0x4 u32 magnification_levels\n";
+        defs.parse_into("layers", text).unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1100.0, 800.0], 1.0) else {
+        return;
+    };
+    let dir = temp("layers");
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, crate::app::tag_tests::map(), registry);
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+    let drawn = |h: &Headless, path: &str| h.studio.tags.panel.drawn.iter().any(|d| d.path == path);
+    assert!(drawn(&h, "magnification_levels"));
+    assert!(!drawn(&h, "speed"));
+    h.step(&mut app, &Step::Click("Item###section-".into(), crate::script::Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(drawn(&h, "speed"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

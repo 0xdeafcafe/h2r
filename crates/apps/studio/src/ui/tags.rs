@@ -46,7 +46,6 @@ pub(crate) mod layout;
 pub(crate) mod outline;
 pub(in crate::ui) mod receipt;
 pub(crate) mod search;
-pub(crate) mod status;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -194,15 +193,13 @@ const RESTORE_FRAMES: u8 = 3;
 
 impl TagsUi {
     /// The tag `t` is in front of a page: its view comes back with it, the
-    /// scope it was given before, and its facts for `tag.view`. How many of
-    /// its changes no package has.
-    pub(in crate::ui) fn begin(&mut self, app: &mut App, t: &TagEntry) -> usize {
+    /// scope it was given before, and its facts for `tag.view`.
+    pub(in crate::ui) fn begin(&mut self, app: &mut App, t: &TagEntry) {
         let mut heading = TagHeader::new(app, t);
-        let mut changed = 0;
         let editable = app.browsing().is_none() && t.access == Access::Edit;
         if editable {
             // The count is the Changes account's.
-            changed = changes::unsaved(app, &mut self.changes, t.id);
+            let changed = changes::unsaved(app, &mut self.changes, t.id);
             heading.unsaved = fields::row::unsaved_words(Some(changed));
         }
         self.header = heading.probe_lines();
@@ -211,7 +208,6 @@ impl TagsUi {
         if editable {
             self.keep_scope(app, &key);
         }
-        changed
     }
 
     /// Whether this frame puts the view's panes at the scroll they were

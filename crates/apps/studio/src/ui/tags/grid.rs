@@ -13,7 +13,6 @@
 //! B│Wave  Tag data  Bytes  Live ●  Changes ●3                               ⟩│ TABS_H 32
 //! D├──────────────────────────────────────────────────────┬────────────────┤
 //!  │ The kind's own editor                                │Preview ──── ⟩  │
-//! E│Description · storage · range  ! 1 problem      ● Live · lockout  Halo 2 Xbox│ STATUS_H 24
 //! ```
 //!   every pane's first row on one top edge; panes have no inset; a grip
 //!   is a 1 pt line with a 7 pt target; folded, the aside is a RAIL (28)
@@ -31,17 +30,15 @@ pub use sheet::{LABEL, VALUE, WIDE};
 
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
-/// text, the path bar's first crumb, the state bands, the status bar's
-/// first fact and the first section title row.
+/// text, the path bar's first crumb, the state bands and
+/// the first section title row.
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
 pub const EDGE: f32 = theme::WINDOW_PADDING[0];
 /// The bands' heights, top to bottom (docs/apps/studio/design-standards.md,
-/// "The tag document grid"): A the head, B the tabs, D the body (the rest),
-/// E the status bar.
+/// "The tag document grid"): A the head, B the tabs, D the body (the rest).
 pub const HEAD_H: f32 = theme::PANE_HEAD_H;
 pub const TABS_H: f32 = 32.0;
-pub const STATUS_H: f32 = 24.0;
 /// The head's second row, where the commands go on a document under
 /// [`HEAD_TWO_ROWS_UNDER`] wide. The folded aside's rail took 12 pt more
 /// from the document when every rail became one, so this moved with it.

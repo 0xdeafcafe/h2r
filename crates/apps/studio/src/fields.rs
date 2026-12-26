@@ -52,7 +52,6 @@ pub mod row;
 mod rows;
 pub mod shader;
 mod string_id;
-mod summary;
 pub mod table;
 pub mod titles;
 pub mod view_as;
@@ -375,7 +374,6 @@ pub struct Element {
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
-    summary: summary::State,
     cursor: cursor::Cursor,
     pub(crate) block_keys: bool,
     pub(crate) play_reference: Option<TagId>,
@@ -1080,9 +1078,6 @@ impl Cx<'_, '_> {
         }
         // Keep definition order within the two runs of each section.
         named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
-        if root && self.prefix.is_empty() {
-            self.summary(at, layout, &named);
-        }
         let own = named.iter().any(|r| r.field.section.is_empty());
         let mut n = 0;
         for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
