@@ -51,7 +51,7 @@ test" is `h2 rules run`; "in a game" is the host in
 | open or close a door | yes | yes: the map's own door by its machine, any other object by putting it out of the way | `set_open` |
 | lock a door, take its lock off | yes | yes | `set_open`, `set_locked` and a flag each opening event reads |
 | send a lift part of the way, 0 to 100 in a hundred | yes | yes: the map's own machines | `set_position` |
-| move an object to another thing's place | yes | yes | `move_to` |
+| move any other object to another thing's place | yes | yes | `move_to` |
 | message, objective | yes | yes | `message`, `objective` |
 | music, a sound | yes | yes, when the map has the tag | `music`, `music_stop`, `sound_to_all`, `sound_at` |
 | set the time of day | yes | yes | `set_time_of_day`, `reset_time_of_day` |
@@ -74,7 +74,7 @@ source keep it, and `build` refuses the script while it is there.
 // ---- events ----
 requires hud.message, objects.move
 label yard: zone = "yard" // area yard "Yard"
-label main_gate: object = "main_gate" // object main_gate "Main gate"
+label main_gate: object = "main_gate" // machine main_gate "Main gate"
 
 // event gate_opens "Gate opens"
 global var gate_opens_done: bool = false
@@ -110,9 +110,24 @@ on timer(gate_opens_wait) {
 ### Names of the level
 
 A list says "Main gate" and never a label. `Resolver::find` answers with a
-`Thing`: its `Kind` (object, area, squad place, squad slot) and the label the
-map gives it. `write` asks it for every name, so a renamed label needs no
-change to the list. A `BTreeMap<String, Thing>` is a resolver.
+`Thing`: its `Kind` and the label the map gives it. `write` asks it for every
+name, so a renamed label needs no change to the list. A
+`BTreeMap<String, Thing>` is a resolver.
+
+| `Kind` | What it is | An event may |
+| --- | --- | --- |
+| `Machine` | a door or a lift of the map | open, close, lock and send it part of the way; and what it may do with an object, but for Move |
+| `Object` | a switch, a crate, a vehicle | move, damage and remove it, and use it as a barrier with a door's actions |
+| `Area` | a trigger volume, or a netgame flag's area | hear who enters and leaves, and move or sound something there |
+| `SquadPlace`, `Squad` | where a squad is placed, and its slot | spawn, count and remove a squad |
+
+A person picks "move" and names the thing. `Action::moving` then gives Go to
+for a machine, to the end of its way, and Move for the rest. A Move of a
+machine is refused:
+
+```text
+event "Gate opens", action 1: "Lift" is a door or a lift, and it goes along its own way: use Go to and not Move
+```
 
 ### Findings
 
@@ -157,14 +172,21 @@ token by token, times and numbers by value. The first difference is the
   units below its place, and back. It has no way of its own, so sending it
   part of the way is refused in the game's log.
 
-| When | The doors and lifts | The locks |
-| --- | --- | --- |
-| the round ends | go back to where the map starts them | come off |
-| a player joins | are sent as they stand | hold: only the host opens a door |
-| the host leaves | stay as they stand | come off, as the script ends with its host |
-| the script is reloaded | stay as they stand | hold when the script still locks, else come off |
-| the script stops | stay as they stand, and automatic ones close | come off |
 
+What stays, and what a player who comes in sees. The script runs on the
+host alone, so it ends when the host leaves:
+
+| | The host leaves | A player joins | The script is reloaded | The round ends |
+| --- | --- | --- | --- | --- |
+| Doors, lifts | stay as they stand | are sent as they stand | stay as they stand | go back to where the map starts them |
+| Locks | come off | hold: only the host opens a door | hold when the script still locks, else come off | come off |
+| Squads | end with the script | are sent | stay when the script still uses squads | are removed |
+| Objective | ends with the script | is sent | carries on | is cleared |
+| Title | ends with the script | one that is over is not shown | has nothing to keep | has nothing to keep |
+| Checkpoint | ends with the script | the player starts near a team-mate's place | carries on | ends |
+
+- When a script stops in the middle of a match its locks come off, its squads
+  are removed and the map's automatic doors close.
 - "Object destroyed" needs the object's health to have been seen above 0
   first, and is at most a tick late.
 - `Happened` holds until the asked event's own reset: the round for once a

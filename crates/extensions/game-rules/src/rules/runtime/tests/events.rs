@@ -14,7 +14,8 @@ use super::*;
 fn level() -> BTreeMap<String, Thing> {
     let thing = |name: &str, kind: Kind| (name.to_string(), Thing { kind, label: name.into() });
     BTreeMap::from([
-        thing("gate", Kind::Object),
+        thing("gate", Kind::Machine),
+        thing("crate", Kind::Object),
         thing("yard", Kind::Area),
         thing("drop", Kind::SquadPlace),
         thing("wardens", Kind::Squad(0)),
@@ -85,7 +86,7 @@ fn an_events_action_runs_here_when_the_list_says_so() {
         Action::Door { door: gate(), to: Door::Lock },
         Action::Door { door: gate(), to: Door::Unlock },
         Action::GoTo { machine: gate(), percent: 50 },
-        Action::Move { object: gate(), to: "yard".into(), over: Ticks::seconds(2) },
+        Action::Move { object: "crate".into(), to: "yard".into(), over: Ticks::seconds(2) },
         Action::Spawn { squads: vec![squad] },
         Action::Message { to: Audience::Team(1), text: "Hello".into() },
         Action::Objective { team: Some(0), text: "Hold".into() },

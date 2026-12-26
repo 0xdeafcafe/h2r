@@ -217,11 +217,12 @@ pub struct Placing {
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Door { door: String, to: Door },
-    /// Sends a lift, or a door, to a part of the way along its own travel:
-    /// `percent` of it, 0 its start and 100 its end.
+    /// Sends a door or a lift ([`Kind::Machine`]) to a part of the way
+    /// along its own travel: `percent` of it, 0 its start and 100 its end.
     GoTo { machine: String, percent: u8 },
-    /// Moves an object that has no travel of its own to where another thing
-    /// of the level is.
+    /// Moves an object to where another thing of the level is. A door or a
+    /// lift goes by its own machine: [`Action::GoTo`]. [`Action::moving`]
+    /// makes the right one of the two.
     Move { object: String, to: String, over: Ticks },
     /// One squad, or the squads of a wave at once.
     Spawn { squads: Vec<Placing> },
@@ -306,6 +307,18 @@ impl Condition {
 }
 
 impl Action {
+    /// What a person who picks "move" for `name` means: [`Action::GoTo`]
+    /// the end of its way for a door or a lift, and [`Action::Move`] to
+    /// `to` for the rest. An editor offers this and never picks between the
+    /// two itself.
+    pub fn moving(name: &str, to: &str, over: Ticks, level: &dyn Resolver) -> Action {
+        if level.find(name).is_some_and(|t| t.kind == Kind::Machine) {
+            Action::GoTo { machine: name.into(), percent: 100 }
+        } else {
+            Action::Move { object: name.into(), to: to.into(), over }
+        }
+    }
+
     pub fn support(&self) -> Support {
         match self {
             Action::DropShip { .. } => {
@@ -320,8 +333,13 @@ impl Action {
 /// What a name of the level is to an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// One placed object: a door, a lift, a switch, a crate, a vehicle.
+    /// One placed object with no travel of its own: a switch, a crate, a
+    /// vehicle.
     Object,
+    /// One of the map's machines, which goes along its own travel: a door,
+    /// a lift. It is an object too, and is taken wherever one is, but for
+    /// [`Action::Move`].
+    Machine,
     /// One area: a trigger volume or a netgame flag's.
     Area,
     /// Where a squad is placed: one or more objects of one label.
@@ -334,6 +352,7 @@ impl Kind {
     pub fn words(self) -> &'static str {
         match self {
             Kind::Object => "an object",
+            Kind::Machine => "a door or a lift",
             Kind::Area => "an area",
             Kind::SquadPlace => "a squad place",
             Kind::Squad(_) => "a squad",
@@ -344,6 +363,7 @@ impl Kind {
     fn word(self) -> &'static str {
         match self {
             Kind::Object => "object",
+            Kind::Machine => "machine",
             Kind::Area => "area",
             Kind::SquadPlace => "place",
             Kind::Squad(_) => "squad",
@@ -351,7 +371,9 @@ impl Kind {
     }
 
     fn of_word(word: &str) -> Option<Kind> {
-        [Kind::Object, Kind::Area, Kind::SquadPlace, Kind::Squad(0)].into_iter().find(|k| k.word() == word)
+        [Kind::Object, Kind::Machine, Kind::Area, Kind::SquadPlace, Kind::Squad(0)]
+            .into_iter()
+            .find(|k| k.word() == word)
     }
 }
 
@@ -443,6 +465,8 @@ pub enum Problem {
     Unknown { name: String, near: Option<String> },
     #[error("\"{name}\" is {is}, and this takes {wants}")]
     WrongKind { name: String, is: &'static str, wants: &'static str },
+    #[error("\"{name}\" is a door or a lift, and it goes along its own way: use Go to and not Move")]
+    GoTo { name: String },
     #[error("\"{name}\" has the label \"{label}\", and a label is 1 to 32 lowercase letters, digits, _, - and .")]
     BadLabel { name: String, label: String },
     #[error("\"{name}\" and \"{other}\" have one label, so a script cannot tell them apart")]

@@ -16,8 +16,8 @@ const BODY: u32 = 0x4002_0000;
 fn level() -> BTreeMap<String, Thing> {
     let thing = |name: &str, kind: Kind, label: &str| (name.to_string(), Thing { kind, label: label.into() });
     BTreeMap::from([
-        thing("Main gate", Kind::Object, "main_gate"),
-        thing("Lift", Kind::Object, "lift"),
+        thing("Main gate", Kind::Machine, "main_gate"),
+        thing("Lift", Kind::Machine, "lift"),
         thing("Core", Kind::Object, "core"),
         thing("Lever", Kind::Object, "lever"),
         thing("Yard", Kind::Area, "yard"),
@@ -149,8 +149,9 @@ fn every_action() -> Vec<Action> {
         door(Door::Close),
         door(Door::Lock),
         door(Door::Unlock),
-        Action::Move { object: "Lift".into(), to: "Upper floor".into(), over: Ticks(45) },
-        Action::Move { object: "Lift".into(), to: "Core".into(), over: Ticks(7) },
+        Action::Move { object: "Core".into(), to: "Upper floor".into(), over: Ticks(45) },
+        Action::Move { object: "Core".into(), to: "Lift".into(), over: Ticks(7) },
+        Action::Door { door: "Core".into(), to: Door::Open },
         Action::GoTo { machine: "Lift".into(), percent: 0 },
         Action::GoTo { machine: "Lift".into(), percent: 75 },
         Action::Spawn { squads: vec![placing(3)] },
@@ -282,6 +283,48 @@ fn damage_is_a_whole_percent_and_a_title_one_short_line() {
         let found = errors(BASE, &list(vec![Event::new("One", Trigger::RoundStart, vec![action])]));
         assert_eq!(found.len(), n, "{}", shown(&found));
     }
+}
+
+/// Picking "move" gives a door or a lift its own way and the rest a place
+/// to go, and the wrong one of the two is refused with the right one named.
+#[test]
+fn a_lift_goes_by_its_machine_and_a_crate_is_moved() {
+    let one = |a: Action| list(vec![Event::new("One", Trigger::RoundStart, vec![a])]);
+    let moving = |name: &str| Action::moving(name, "Upper floor", Ticks(30), &level());
+    assert_eq!(moving("Lift"), Action::GoTo { machine: "Lift".into(), percent: 100 });
+    assert_eq!(moving("Core"), Action::Move { object: "Core".into(), to: "Upper floor".into(), over: Ticks(30) });
+    for name in ["Lift", "Core"] {
+        compiles(&one(moving(name)));
+    }
+    let lift = Action::Move { object: "Lift".into(), to: "Upper floor".into(), over: Ticks(30) };
+    assert_eq!(
+        shown(&errors(BASE, &one(lift.clone()))),
+        "event \"One\", action 1: \"Lift\" is a door or a lift, and it goes along its own way: use Go to and not Move\n"
+    );
+    // The same when another event has named the lift already.
+    let events = list(vec![
+        Event::new("First", Trigger::RoundStart, vec![moving("Lift")]),
+        Event::new("Second", Trigger::RoundStart, vec![lift]),
+    ]);
+    let found = errors(BASE, &events);
+    assert!(matches!(&found[..], [f] if f.event == Some(1) && f.problem == Problem::GoTo { name: "Lift".into() }));
+    assert_eq!(
+        shown(&errors(BASE, &one(Action::GoTo { machine: "Core".into(), percent: 10 }))),
+        "event \"One\", action 1: \"Core\" is an object, and this takes a door or a lift\n"
+    );
+}
+
+/// A script's own label for a lift is an object's, as the language has one
+/// word for both.
+#[test]
+fn a_scripts_own_label_for_a_lift_is_used() {
+    let base = format!("{BASE}label lifter: object = \"lift\"\n");
+    let up = Action::GoTo { machine: "Lift".into(), percent: 100 };
+    let events = list(vec![Event::new("Up", Trigger::RoundStart, vec![up])]);
+    let src = write(&base, &events, &level()).unwrap_or_else(|f| panic!("{}", shown(&f))).source;
+    assert!(src.contains("\n// machine lifter \"Lift\"\n"), "{src}");
+    assert!(src.contains("    set_position(lifter, 1.0)\n"), "{src}");
+    assert_eq!(read(&src).unwrap().list, events);
 }
 
 #[test]
@@ -594,7 +637,7 @@ fn the_block_uses_the_scripts_own_label_and_no_word_of_its() {
     assert!(found.is_empty(), "{}", shown(&found));
     let src = write(base, &events, &level()).unwrap().source;
     assert!(src.starts_with(base), "{src}");
-    assert!(src.contains("\n// object front \"Main gate\"\n"), "{src}");
+    assert!(src.contains("\n// machine front \"Main gate\"\n"), "{src}");
     assert!(src.contains("label yard_2: zone = \"yard\" // area yard_2 \"Yard\"\n"), "{src}");
     assert!(src.contains("requires objects.move\n"), "{src}");
     let back = read(&src).unwrap();

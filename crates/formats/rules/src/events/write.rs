@@ -209,7 +209,11 @@ struct Book {
 /// What a place in an event takes.
 #[derive(Clone, Copy)]
 enum Wants {
+    /// An object, a machine among them.
     Object,
+    /// An object to move: no machine.
+    Movable,
+    Machine,
     Area,
     /// An object or an area: somewhere to be.
     Spot,
@@ -224,19 +228,22 @@ enum Wants {
 impl Wants {
     fn takes(self, k: Kind) -> bool {
         match self {
-            Wants::Object => k == Kind::Object,
+            Wants::Object => matches!(k, Kind::Object | Kind::Machine),
+            Wants::Movable => k == Kind::Object,
+            Wants::Machine => k == Kind::Machine,
             Wants::Area => k == Kind::Area,
-            Wants::Spot => matches!(k, Kind::Object | Kind::Area),
+            Wants::Spot => matches!(k, Kind::Object | Kind::Machine | Kind::Area),
             Wants::SquadPlace => k == Kind::SquadPlace,
             Wants::Squad => matches!(k, Kind::Squad(_)),
-            Wants::Removable => matches!(k, Kind::Object | Kind::Squad(_)),
+            Wants::Removable => matches!(k, Kind::Object | Kind::Machine | Kind::Squad(_)),
             Wants::Any => true,
         }
     }
 
     fn words(self) -> &'static str {
         match self {
-            Wants::Object => Kind::Object.words(),
+            Wants::Object | Wants::Movable => Kind::Object.words(),
+            Wants::Machine => Kind::Machine.words(),
             Wants::Area => Kind::Area.words(),
             Wants::Spot => "an object or an area",
             Wants::SquadPlace => Kind::SquadPlace.words(),
@@ -295,9 +302,9 @@ impl Book {
                         locks.push(door);
                     }
                 }
-                Action::GoTo { machine, .. } => wanted.push((part, machine, Wants::Object)),
+                Action::GoTo { machine, .. } => wanted.push((part, machine, Wants::Machine)),
                 Action::Move { object, to, .. } => {
-                    wanted.push((part, object, Wants::Object));
+                    wanted.push((part, object, Wants::Movable));
                     wanted.push((part, to, Wants::Spot));
                 }
                 Action::Spawn { squads } => {
@@ -366,6 +373,8 @@ impl Book {
         let fits = |kind: Kind| {
             if wants.takes(kind) {
                 Ok(())
+            } else if matches!((wants, kind), (Wants::Movable, Kind::Machine)) {
+                Err(Problem::GoTo { name: name.into() })
             } else {
                 Err(Problem::WrongKind { name: name.into(), is: kind.words(), wants: wants.words() })
             }
@@ -395,7 +404,9 @@ impl Book {
             // The script may have a label of its own for the thing.
             let base = self.base.labels.iter().find(|(text, ..)| text == label);
             if let Some((_, word, kind)) = base.cloned() {
-                if kind != thing.kind {
+                // The language has one word for an object and a machine.
+                let same = kind == thing.kind || (kind, thing.kind) == (Kind::Object, Kind::Machine);
+                if !same {
                     return Err(Problem::Text("the script has a label of this text for another kind of thing"));
                 }
                 if let Some(other) = self.names.thing_at(&word) {
@@ -413,7 +424,7 @@ impl Book {
                 let kind = match thing.kind {
                     Kind::Area => "zone",
                     Kind::SquadPlace => "objects",
-                    Kind::Object | Kind::Squad(_) => "object",
+                    Kind::Object | Kind::Machine | Kind::Squad(_) => "object",
                 };
                 let decl = format!("label {word}: {kind} = {} {}", quote(label), shown(&word));
                 (word, decl)
