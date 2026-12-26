@@ -288,8 +288,12 @@ A `file` other than the one served is a 409.
 An entry's map variant is the pin of its hopper's ranked sessions: while it
 is listed and on an entry, a ranked session of that hopper may name it, as
 it may a map pinned with `h2 live maps pin`. `GET /v1/hoppers/pins` serves
-the playable ones as `variants`, beside the pins, and the game's own check
-reads them there.
+the playable ones as `variants`, beside the pins, each with its
+`hopper_id`, `entry`, `map` (the level id), `record` (the SHA-256 of the
+entry's 0x130-byte game variant) and the fields above. The game reads them
+there: for its own check, to build a playlist's map variants before it
+searches, and to tell which entry the host drew
+([live-matchmaking-hoppers.md](../../live-hle/live-matchmaking-hoppers.md#610-building-playlists-and-custom-maps-in-them)).
 
 ### Importing the base image
 

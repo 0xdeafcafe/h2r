@@ -1027,6 +1027,11 @@ impl Sessions {
                     self.matchmaking = Some((assignment, timeline::host_clock::Instant::now()));
                     Task::EmptySearch
                 }
+                Ok(Some(Outcome::MapUnavailable(reason))) => {
+                    self.matchmaking = None;
+                    eprintln!("live: matchmaking: {reason}");
+                    Task::QueueIncompatible(reason)
+                }
                 Ok(Some(Outcome::Incompatible(error))) => {
                     self.matchmaking = None;
                     let reason = error.to_string();

@@ -261,6 +261,7 @@ impl Live {
                     hopper_id: hopper as u32,
                     entry: entry as u32,
                     map,
+                    record: wire::record_hash(file.slot(hopper, entry).ok()?),
                     variant,
                 })
             })

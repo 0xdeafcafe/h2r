@@ -116,8 +116,9 @@ above follow.
 - That a write to a weapon's reserve on the ground survives its pickup, and that a spawn bias moves the chooser's pick (D5's probes, [notes/forge-probes.md](notes/forge-probes.md)).
 - How long a variant takes to build on a real map, and that the lobby
   can wait for it without a hold a player notices.
-- That the host can tell which record of a hopper matchmaking drew, so a
-  playlist entry's map variant is what a matchmade game loads
+- That session setup carries the package's list id the host's draw is
+  given (`map_variant::playlist`) into the match's session on every
+  console, so a matchmade game loads its playlist entry's map variant
   ([live-matchmaking-hoppers.md](../live/live-hle/live-matchmaking-hoppers.md)).
 - That a picked variant's slot and alias (`map_variant::queue_pick`)
   survive the game's own map load path in every lobby kind (split screen, System Link, Live).

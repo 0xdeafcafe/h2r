@@ -142,9 +142,15 @@ names it, and the format 2 `MapId`.
   for as long as the entry has it
   ([maps.md](../../formats/content/maps.md) section 5). Two records of one hopper with the
   same level id and the same variant record must name the same map
-  variant, so the host can tell which record matchmaking drew from the
-  map and variant it was handed (**S**: the drawn record's index is
-  not read at any named point).
+  variant, so the host can tell a record in the block it draws from by
+  its map and the hash of its game variant.
+- **A matchmade game plays its entry's variant.** Every map variant of a
+  playlist is built before a search queues or a join goes on
+  (`live_hle::playlist_variants`), and the host's draw gives the entry its
+  package's list id (`map_variant::playlist`). An entry whose variant is
+  not ready is left out of the draw; it never plays the original map
+  ([live-matchmaking-hoppers.md](../../live/live-hle/live-matchmaking-hoppers.md#610-building-playlists-and-custom-maps-in-them)).
+  A pick left from a custom game's lobby is not used there.
 - **A game variant only suggests.** Picking a game variant never
   changes the lobby's map or map variant. When the lobby's map has a
   suggested variant on this machine (`map_variant::suggest`: the
