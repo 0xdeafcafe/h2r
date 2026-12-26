@@ -687,6 +687,7 @@ pub(crate) fn key_of(name: &str) -> Option<Key> {
         "PageDown" => Key::PageDown,
         "F2" => Key::F2,
         "F5" => Key::F5,
+        "F6" => Key::F6,
         "F12" => Key::F12,
         "/" => Key::Slash,
         "." => Key::Period,

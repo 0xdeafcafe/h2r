@@ -67,7 +67,7 @@ pub(crate) fn app(t: &Path) -> App {
 /// An app with the invented map just opened, over [`registry`]: the level
 /// in front in the Scenario tool. [`app`] goes on to ask for the Tags
 /// tool, which is Disc's.
-fn level_app(t: &Path) -> App {
+pub(crate) fn level_app(t: &Path) -> App {
     tag_tests::opened_with_registry(t, tag_tests::map(), registry()).0
 }
 

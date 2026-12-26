@@ -7,6 +7,7 @@ use super::controls::{MenuItem, MenuRow};
 use super::{controls, layers};
 use crate::app::blockout_tools;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
 use crate::play::{Play, presence::CameraMode};
@@ -502,9 +503,9 @@ fn tool_id(tool: Tool) -> &'static str {
 fn key_text(tool: Tool) -> String {
     use crate::app::shortcuts::{Command as C, text};
     match tool {
-        Tool::Move => text(C::GizmoMove),
-        Tool::Rotate => text(C::GizmoRotate),
-        Tool::Scale => text(C::GizmoScale),
+        Tool::Move => text(C::Take(WorldTool::Move)),
+        Tool::Rotate => text(C::Take(WorldTool::Rotate)),
+        Tool::Scale => text(C::Take(WorldTool::Scale)),
         Tool::Axes => text(C::LocalAxes),
         Tool::Drop => text(C::SnapToGround),
         Tool::Duplicate => text(C::Duplicate),
