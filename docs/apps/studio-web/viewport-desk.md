@@ -236,7 +236,7 @@ The browser has no running game, so its picture comes from the snapshot's path, 
 | how it looks | `Inputs` with `Layers` in Studio, `LookParams` on the wire; `play::level_view::look_of` turns one into the other | one struct of those ten values, made from the `Desk` and `Stage::inputs` |
 | the placements | `Session::markers` at a `placement_rev`; `level.place` sends the whole list | nothing on `Stage`: both read the `Desk`'s `Session` |
 | what the picture lacks | `level_view::level::GAPS`, `viewport::level::Drawn::gaps` | the crate's list, shown in the page as in Studio |
-| who draws the marks and the gizmo | `ui/game_view.rs` (`draw_level`) sets `drawn_by_game` to false on the `Bridge` around `ViewportView::draw`, then puts it back | two fields of `World`, false for the process's picture and the page's, so `Live` has neither call |
+| who draws the marks and the gizmo | `World::marks_by_game` and `World::gizmo_by_game` (built): the `Bridge`'s answer over the game's picture, false over the process's | the same two fields, false over the page's |
 
 The process keeps what is its own: the socket, `OpenParams` with its paths, the reader thread, the picture's transports and `render.capture`.
 
