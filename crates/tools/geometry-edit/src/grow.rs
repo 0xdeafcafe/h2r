@@ -31,6 +31,7 @@ use tags::geometry_write::{
     EncodedSection, SectionData, encode_section, pack_normpacked3, quantize, snorm16,
 };
 
+use crate::skin::Reskin;
 use crate::visibility;
 use crate::write::{SectionSource, Stream};
 
@@ -50,6 +51,8 @@ pub(crate) struct Options<'a> {
     pub sky: bool,
     /// Rebuild the visibility code and table when the section has them.
     pub visibility: bool,
+    /// The bones its vertices name change.
+    pub skin: Option<&'a Reskin>,
 }
 
 /// One written part, for the owner's section counts.
@@ -210,6 +213,9 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
         put16(&mut p, 8, count as u16);
         put16(&mut p, 0xa, k);
         put16(&mut p, 0xc, 1);
+        if let Some(skin) = o.skin {
+            skin.part(&mut p);
+        }
         let mut verts: Vec<u32> = tris.iter().flatten().copied().collect();
         verts.sort_unstable();
         verts.dedup();
@@ -265,8 +271,13 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
             return Err("a vertex stream disagrees with the vertex count".into());
         }
         let mut rows = Vec::with_capacity(n * stream.stride);
+        let skin = o.skin.filter(|_| stream.kind.is_position());
         for i in 0..n {
-            rows.extend(row(src, stream, old, e, i, &templates, o)?);
+            let row = row(src, stream, old, e, i, &templates, o)?;
+            match skin {
+                Some(skin) => rows.extend(skin.row(&row, i)),
+                None => rows.extend(row),
+            }
         }
         set(
             &mut data,
@@ -288,6 +299,9 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
         visibility::check(boxes.len(), &code, &table)?;
         set(&mut data, ResourceKind::Data, visibility::CODE_FIELD, 0, code)?;
         set(&mut data, ResourceKind::Block, visibility::TABLE_FIELD, 0, table)?;
+    }
+    if let Some(skin) = o.skin {
+        skin.declare(src, &mut data)?;
     }
     let encoded = encode_section(layout, &data).map_err(|e| e.to_string())?;
     Ok(Grown {
@@ -315,7 +329,7 @@ fn set(
 
 /// Per mesh vertex, the first source vertex made from it: a new vertex's
 /// template.
-fn templates(e: &Export, n_src: usize) -> HashMap<u32, usize> {
+pub(crate) fn templates(e: &Export, n_src: usize) -> HashMap<u32, usize> {
     let mut out = HashMap::new();
     for (i, v) in e.vert_ids.iter().enumerate().take(n_src) {
         if let Some(v) = v {
@@ -443,7 +457,7 @@ fn row(
 
 /// The skin's nodes and weights in a skinned position row (the decoder's
 /// layout, docs/formats/map/map-format.md "Render-model geometry").
-fn write_skin(kind: VertexKind, row: &mut [u8], skin: Skin) {
+pub(crate) fn write_skin(kind: VertexKind, row: &mut [u8], skin: Skin) {
     let slots = match kind {
         VertexKind::OneNode => 1,
         VertexKind::TwoNodes => 2,
@@ -500,4 +514,4 @@ fn fit(skin: Skin, slots: usize) -> ([u8; 4], [u8; 4]) {
 
 #[cfg(test)]
 #[path = "grow_tests.rs"]
-mod tests;
+pub(crate) mod tests;

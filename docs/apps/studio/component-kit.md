@@ -191,6 +191,7 @@ short shows its whole name.
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
+| Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
 | Find box | Opens the command pane; the typing happens there | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
@@ -208,6 +209,9 @@ short shows its whole name.
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
+| Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |
+| Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
+| Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | Timeline clip | Selects and moves the playhead's snap to it | The middle moves it, an end trims, the top corner fades | Arrows move a frame, Shift ten |
 | Timeline ruler | Moves the playhead | Scrubs the picture and the sound | Space plays, I and O set the range |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |

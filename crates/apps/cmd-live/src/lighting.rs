@@ -2,6 +2,7 @@
 mod census;
 mod gi;
 mod measure;
+pub mod probe;
 mod seam_measure;
 mod seams;
 mod solver;

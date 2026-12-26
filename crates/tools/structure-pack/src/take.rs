@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use building_kit::{Corner, Face, Part};
 use mesh_edit::math::{Vec3, cross, length, normalize, sub};
 
-use crate::level::{EMPTY, Level, grow, placement, points};
+use crate::level::{EMPTY, Level, Light, grow, placement, points};
 use crate::matter::{Matter, Words, matter};
 use crate::recipe::{Recipe, Volume};
 use crate::volume::{Convex, Node, Side, area, whole};
@@ -56,13 +56,16 @@ pub struct Taken {
 }
 
 impl Taken {
-    /// The lightmap coordinates of a face, when the level has them.
-    pub fn lightmap(&self, level: &Level, face: usize) -> Option<[[f32; 2]; 3]> {
+    /// How the level lights a face, when it does.
+    pub fn lightmap(&self, level: &Level, face: usize) -> Option<Light> {
         let taken = &self.faces[face];
-        let whole = level.lightmap.get(taken.from as usize)?;
+        let whole = (*level.lightmap.get(taken.from as usize)?)?;
         Some(match &taken.of {
-            None => *whole,
-            Some(of) => of.map(|of| mix(&of, whole)),
+            None => whole,
+            Some(of) => Light {
+                at: of.map(|of| mix(&of, &whole.at)),
+                ..whole
+            },
         })
     }
 
@@ -77,14 +80,14 @@ fn mix<const N: usize>(of: &Vec3, values: &[[f32; N]; 3]) -> [f32; N] {
 }
 
 /// The volumes of one of a recipe's lists, and the rooms it names.
-struct Volumes {
+pub(crate) struct Volumes {
     shapes: Vec<(u16, Convex)>,
     rooms: BTreeSet<u32>,
     leave: bool,
 }
 
 impl Volumes {
-    fn new(volumes: &[Volume], leave: bool) -> Volumes {
+    pub fn new(volumes: &[Volume], leave: bool) -> Volumes {
         let mut out = Volumes {
             shapes: Vec::new(),
             rooms: BTreeSet::new(),
@@ -99,8 +102,22 @@ impl Volumes {
         out
     }
 
+    /// Whether `p` is in one of the rooms.
+    pub fn in_a_room(&self, level: &Level, p: Vec3) -> bool {
+        let mut rooms = self.rooms.iter();
+        rooms.any(|r| {
+            let room = level.clusters.get(*r as usize);
+            room.is_some_and(|c| c.holds(p, 0.0))
+        })
+    }
+
+    /// Whether `p` is in any of them, or no more than `slack` outside.
+    pub fn nearly_hold(&self, level: &Level, p: Vec3, slack: f32) -> bool {
+        self.in_a_room(level, p) || self.shapes.iter().any(|(_, s)| s.nearly_holds(p, slack))
+    }
+
     /// What of `polygon` is inside any of them, and what is in none.
-    fn split(&self, polygon: Vec<Node>) -> (Vec<Vec<Node>>, Vec<Vec<Node>>) {
+    pub fn split(&self, polygon: Vec<Node>) -> (Vec<Vec<Node>>, Vec<Vec<Node>>) {
         let (mut inside, mut rest) = (Vec::new(), vec![polygon]);
         for (volume, shape) in &self.shapes {
             let side = |plane| Side {
@@ -433,7 +450,13 @@ mod tests {
         let faces = &level.structure.faces;
         level.lightmap = faces
             .iter()
-            .map(|f| points(f).map(|p| [0.1 * p[0], 0.5 * p[2]]))
+            .map(|f| {
+                Some(Light {
+                    page: 3,
+                    palette: 1,
+                    at: points(f).map(|p| [0.1 * p[0], 0.5 * p[2]]),
+                })
+            })
             .collect();
         let t = took(
             &level,
@@ -441,7 +464,8 @@ mod tests {
         );
         for (i, f) in t.faces.iter().enumerate() {
             let light = t.lightmap(&level, i).unwrap();
-            for (c, l) in f.face.corners.iter().zip(light) {
+            assert_eq!((light.page, light.palette), (3, 1));
+            for (c, l) in f.face.corners.iter().zip(light.at) {
                 let p = c.position;
                 assert!((l[0] - 0.1 * p[0]).abs() < 1e-4 && (l[1] - 0.5 * p[2]).abs() < 1e-4);
                 assert!((c.uv[0] - p[0]).abs() < 1e-4 && (c.uv[1] - p[2]).abs() < 1e-4);

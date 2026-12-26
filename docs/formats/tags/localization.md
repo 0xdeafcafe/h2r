@@ -175,7 +175,10 @@ a zero unit dropped. `engine_wide(engine_bytes(units)) == units`.
 
 `LocaleTable::replace_text(id, units)` gives every row keyed `id` the new text
 (a key repeated across `unic` spans changes in each) and `Localization::replace_text`
-does so in one language. `LocaleTable::encode` answers the table as the cache
+does so in one language. `extend_range(range, rows)` is for a `unic` that gains
+strings: its own rows again at the end of the table and the new ones after them,
+as one range, so every other `unic` keeps its rows. It refuses a range past the
+signed 16-bit row a `unic` holds. `LocaleTable::encode` answers the table as the cache
 stores it, `(index, blob)`: every row keeps its place and key, so no `unic` span
 moves, and the blob holds each distinct text once, in the order the rows first
 name it. Rows that shared bytes still do, and bytes no row names are dropped.

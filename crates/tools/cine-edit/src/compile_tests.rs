@@ -217,7 +217,21 @@ fn an_actor_acts() {
     has(&doc, 50, "(unit_stop_custom_animation chief_object)");
     has(&doc, 60, "(recording_play chief_object chief_run)");
     has(&doc, 90, "(recording_kill chief_object)");
+    // On its way the build's own animation has the body, and then the walk
+    // starts again where the actor has come to.
     has(&doc, 10, "(object_teleport chief_object test_f2)");
+    has(
+        &doc,
+        10,
+        r#"(custom_animation chief_object "cinematics\\test\\chief_walk" "walk" false)"#,
+    );
+    has(&doc, 20, "(unit_stop_custom_animation chief_object)");
+    has(&doc, 20, "(object_teleport chief_object test_f3)");
+    has(
+        &doc,
+        20,
+        r#"(custom_animation_loop chief_object "objects\\chief" "walk" false)"#,
+    );
     has(
         &doc,
         5,
@@ -232,15 +246,19 @@ fn an_actor_acts() {
         .iter()
         .filter(|(_, c)| c.starts_with("(unit_stop"))
         .count();
-    assert_eq!(stops, 1, "the wave takes the walk over");
+    assert_eq!(stops, 2, "after the way, and the wave takes the walk over");
     let out = doc.compiled();
-    assert_eq!(out.flags.len(), 3);
-    assert_eq!(out.flags[2].position, [5.0, 0.0, 0.0]);
-    assert!(
-        out.limits
-            .iter()
-            .any(|l| l.lost && l.kind == Some(Kind::Move))
-    );
+    let along: Vec<f32> = out.flags[2..].iter().map(|f| f.position[0]).collect();
+    assert_eq!(along.len(), 2);
+    for (made, want) in along.iter().zip([5.0, 9.0]) {
+        assert!(
+            (made - want).abs() < 1e-5,
+            "{made}, want {want} within 1e-5"
+        );
+    }
+    assert_eq!(out.walks.len(), 1);
+    let lost: Vec<&Limit> = out.limits.iter().filter(|l| l.lost).collect();
+    assert!(lost.is_empty(), "{lost:?}");
 }
 
 #[test]
@@ -396,17 +414,11 @@ fn what_the_game_cannot_play_is_said() {
         .filter(|l| l.lost)
         .filter_map(|l| l.kind)
         .collect();
-    let want = [
-        Kind::Move,
-        Kind::Face,
-        Kind::Weapon,
-        Kind::Dialogue,
-        Kind::Light,
-    ];
+    let want = [Kind::Face, Kind::Light];
     assert_eq!(lost, want.into());
     let text = out.limits_text();
     assert!(
-        text.starts_with("Movement: not played: ") || text.contains("\nMovement: not played: "),
+        text.starts_with("Light: not played: ") || text.contains("\nLight: not played: "),
         "{text}"
     );
     let mut seen: Vec<&Limit> = Vec::new();
@@ -588,4 +600,97 @@ fn clips_that_sound_the_same_share_one_sound() {
         r#"(sound_impulse_start "cinematics\\test\\score" none 1)"#,
     );
     assert_eq!(out.sounds[2].file(), "other/score.mix.yaml");
+}
+
+#[test]
+fn a_line_shows_its_subtitle_for_as_long_as_its_clip() {
+    let say = |subtitle: &str| {
+        What::Dialogue(Line {
+            sound: r"sound\hello".into(),
+            speaker: Some("chief".into()),
+            subtitle: subtitle.into(),
+        })
+    };
+    let doc = with(|l| {
+        add(l, MAIN, 0, 45, say("Hello."));
+        add(l, MAIN, 60, 30, say("  "));
+        add(l, MAIN, 90, 30, say("Goodbye."));
+        add(l, MAIN, 150, 30, say("Hello."));
+    });
+    has(&doc, 0, "(cinematic_subtitle test_line_1 1.5)");
+    has(&doc, 90, "(cinematic_subtitle test_line_2 1)");
+    has(&doc, 150, "(cinematic_subtitle test_line_1 1)");
+    let out = doc.compiled();
+    let said: Vec<_> = out
+        .subtitles
+        .iter()
+        .map(|s| (s.name.as_str(), s.text.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [("test_line_1", "Hello."), ("test_line_2", "Goodbye.")]
+    );
+    assert!(!out.source.contains("test_line_3"), "{}", out.source);
+    assert!(out.limits.is_empty(), "{:?}", out.limits);
+
+    let mut doc = blank();
+    let line = doc.timeline.as_mut().unwrap();
+    add(line, MAIN, 0, 45, say(&"a".repeat(256)));
+    assert!(doc.check().unwrap_err().contains("at most 255"));
+}
+
+#[test]
+fn a_weapon_is_made_put_in_the_hand_and_taken_away() {
+    let smg = r"objects\weapons\smg";
+    let hold = |weapon: Option<&str>| {
+        What::Weapon(Weapon {
+            weapon: weapon.map(str::to_owned),
+        })
+    };
+    let doc = with(|l| {
+        add(l, MAIN, 0, 20, hold(Some(smg)));
+        add(l, MAIN, 20, 10, hold(Some(&format!("weap:{smg}"))));
+        // Over the end of the one before, and then nothing, and then the
+        // first again.
+        add(l, MAIN, 25, 10, hold(Some(r"objects\weapons\pistol")));
+        add(l, MAIN, 35, 10, hold(None));
+        add(l, MAIN, 45, 15, hold(Some(smg)));
+    });
+    let held: Vec<(u32, String)> = calls(&doc)
+        .into_iter()
+        .filter(|(_, c)| c.contains("_held"))
+        .collect();
+    let smg_on = [
+        "(object_create test_held)",
+        r#"(objects_attach chief_object "right_hand" test_held "")"#,
+    ];
+    let pistol_on = [
+        "(object_create test_held_2)",
+        r#"(objects_attach chief_object "right_hand" test_held_2 "")"#,
+    ];
+    let want = [
+        (0, smg_on[0]),
+        (0, smg_on[1]),
+        (25, "(object_destroy test_held)"),
+        (25, pistol_on[0]),
+        (25, pistol_on[1]),
+        (35, "(object_destroy test_held_2)"),
+        (45, smg_on[0]),
+        (45, smg_on[1]),
+        (60, "(object_destroy test_held)"),
+    ];
+    let want: Vec<(u32, String)> = want.iter().map(|(t, c)| (*t, (*c).to_owned())).collect();
+    assert_eq!(held, want);
+
+    let out = doc.compiled();
+    assert_eq!(out.held.len(), 2);
+    assert_eq!(out.held[0].weapon, smg);
+    assert_eq!(out.held[0].by, "chief_object");
+    for held in &out.held {
+        let gone = format!("(object_destroy {})", held.object);
+        assert!(out.end_source.contains(&gone), "{}", out.end_source);
+    }
+    let said: Vec<&Limit> = out.limits.iter().collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(!said[0].lost && said[0].kind == Some(Kind::Weapon));
 }

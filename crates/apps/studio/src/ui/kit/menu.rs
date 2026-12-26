@@ -102,6 +102,23 @@ pub(super) fn popup_over<'ui>(ui: &'ui Ui, id: &str, field: Rect, on: usize, row
     open
 }
 
+/// The menu `id` at the pointer, for a part that says itself what was
+/// pressed: open it with [`open_here`] in the frame of the press, and call
+/// this every frame after. Its rows are [`MenuRow`]s.
+pub(crate) fn here<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    let style = theme::popup_style(ui);
+    let open = popup_anchor::begin_placed(ui, id);
+    drop(style);
+    open
+}
+
+pub(crate) fn open_here(ui: &Ui, id: &str) {
+    ui.open_popup(id);
+}
+
 /// The right-click menu of the part just drawn (the menu key and Shift+F10
 /// open it while the part has the ring). Its rows are [`MenuRow`]s.
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {
@@ -305,7 +322,11 @@ pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut row
     let list = |n: usize| format!("##{id}-{n}");
     let open = (0..heads.len()).find(|n| ui.is_popup_open(list(*n)));
     let first = open.is_none() && ui.is_key_pressed(Key::F10) && !ui.io().key_shift();
-    let mut want = if first { Some(0) } else { ask };
+    let by_letter = || {
+        let c = super::keys::option_letter(ui)?;
+        heads.iter().position(|head| mnemonic(head).1.is_some_and(|(_, l)| l == c))
+    };
+    let mut want = if first { Some(0) } else { ask.or_else(by_letter) };
     if let Some(on) = open.filter(|_| !INSIDE.get()[1]) {
         let step = i32::from(ui.is_key_pressed(Key::RightArrow)) - i32::from(ui.is_key_pressed(Key::LeftArrow));
         if step != 0 {

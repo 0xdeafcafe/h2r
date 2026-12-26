@@ -3,18 +3,14 @@
 //! place, and the leg is bent to it ([`ik::solve`]).
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use tags::anim_keys::Kind;
-use tags::anim_sample::{NodeTransform, Pose};
 
+use crate::AnimDoc;
 use crate::clip::{Body, ease_over};
-use crate::fit::fit;
 use crate::ik::{self, Limb, add, len, scale, sub};
-use crate::layers::{key_at, unkeyed};
-use crate::skeleton::parent_of;
-use crate::turn::{IDENTITY, conj, hamilton, unit};
-use crate::{AnimDoc, Key};
+use crate::rig::Joints;
+use crate::worn::{Local, rekey, worn};
 
 /// A foot on the ground from one frame to another, both included.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,33 +27,6 @@ const SLOW: f32 = 0.02;
 /// Shorter than this is a foot passing through.
 const FRAMES: usize = 3;
 
-type Local = Vec<([f32; 4], [f32; 3])>;
-
-/// Each frame's local turns and places on `body`.
-fn worn(doc: &AnimDoc, body: &Body) -> Result<Vec<Local>, String> {
-    let bad = |err: tags::Error| err.to_string();
-    let rest = Pose {
-        nodes: vec![NodeTransform::default(); body.rest.len()],
-    }
-    .merged(body.rest)
-    .map_err(bad)?;
-    let one = |f: usize| -> Result<Local, String> {
-        let sample = doc.sample(f as f32);
-        let pose = if body.overlay {
-            let mut pose = rest.clone();
-            pose.add_overlay(&sample, 1.0).map_err(bad)?;
-            pose
-        } else {
-            sample.merged(body.rest).map_err(bad)?
-        };
-        Ok(pose
-            .nodes
-            .iter()
-            .map(|n| (n.rotation, n.translation))
-            .collect())
-    };
-    (0..doc.frames()).map(one).collect()
-}
 
 fn legs(doc: &AnimDoc) -> Vec<Limb> {
     let foot = |l: &Limb| {
@@ -126,6 +95,8 @@ pub(crate) fn lock(
     ease: usize,
 ) -> Result<(), String> {
     let nodes = doc.nodes().to_vec();
+    let limits = doc.limits().clone();
+    let joints = Joints { nodes: &nodes, rest: body.rest, limits: &limits };
     let frames = doc.frames();
     let mut local = worn(doc, body)?;
     let mut feet: BTreeMap<usize, Vec<Contact>> = BTreeMap::new();
@@ -176,48 +147,13 @@ pub(crate) fn lock(
             let world = ik::world(&nodes, &local[f]);
             let target = add(world[foot].1, *by);
             let pole = ik::default_pole(&world, leg);
-            let Some((upper, lower)) = ik::solve(&nodes, &local[f], leg, target, pole) else {
-                return Err(format!("the leg of bone {foot} has no length"));
-            };
-            local[f][leg.upper].0 = upper;
-            local[f][leg.lower].0 = lower;
-            let under =
-                parent_of(&nodes, foot).map_or(IDENTITY, |p| ik::world(&nodes, &local[f])[p].0);
-            local[f][foot].0 = unit(hamilton(conj(under), world[foot].0));
+            joints
+                .reach(&mut local[f], &[leg.upper, leg.lower, foot], target, Some(pole))
+                .map_err(|_| format!("the leg of bone {foot} has no length"))?;
         }
         let moved = |f: usize| by.get(f).is_some_and(|b| b.0 != 0.0);
         for bone in [leg.upper, leg.lower, foot] {
-            let kind = Kind::Rotation;
-            let rest = &body.rest[bone];
-            let mut had = doc.keys(bone, kind).to_vec();
-            if had.is_empty() {
-                let value = unkeyed(kind, (!body.overlay).then_some(rest));
-                had.push(Key {
-                    frame: 0,
-                    value,
-                    interp: crate::Interp::Linear,
-                    tangent: [0.0; 4],
-                });
-            }
-            let was = |f: usize| crate::value_at(kind, &had, f as f32).unwrap_or(IDENTITY);
-            let want: Vec<[f32; 4]> = (0..frames)
-                .map(|f| match (moved(f), body.overlay) {
-                    (false, _) => was(f),
-                    (true, true) => hamilton(conj(rest.rotation), local[f][bone].0),
-                    (true, false) => local[f][bone].0,
-                })
-                .collect();
-            // A key on the last frame left alone keeps the shape before it.
-            let mut like: BTreeMap<usize, Key> = had.iter().map(|k| (k.frame, *k)).collect();
-            for f in
-                (0..frames).filter(|f| !moved(*f) && (moved(f + 1) || (*f > 0 && moved(f - 1))))
-            {
-                like.entry(f)
-                    .or_insert_with(|| key_at(kind, &had, f, f as f64, f as f64, 1.0));
-            }
-            let like: Vec<Key> = like.into_values().collect();
-            doc.tracks
-                .insert((bone, kind), Arc::new(fit(kind, &like, &want)));
+            rekey(doc, body, bone, Kind::Rotation, &local, &moved);
         }
     }
     Ok(())

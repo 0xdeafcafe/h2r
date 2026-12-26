@@ -1,0 +1,436 @@
+//! The palettes' catalogue, read off the disc
+//! (docs/apps/studio/level-palettes.md). What the maps say of everything
+//! they can place, as the sorting is handed it (`level_palettes::Evidence`):
+//! each placeable tag's own fields, its model's materials and extents, and
+//! the tags it names. And the loose rocks and plants in a level's own
+//! geometry.
+use std::collections::BTreeSet;
+use std::io::{Read, Seek};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use anyhow::{Context as _, Result, anyhow, bail};
+use editor_core::MapSource;
+use level_palettes::loose::Stands;
+use level_palettes::{Catalogue, Evidence, Kind, Loose, Need, Team, loose};
+use map::{FourCC, Map, TagId};
+use structure_pack::Recipes;
+use structure_pack::recipe::LevelRow;
+use tags::object::{Context, Metadata, ResolvedModel};
+use tags::wire::TagReference;
+
+use crate::building::{self, Placements};
+use crate::side_by_side;
+
+/// `scen +0xbe`: bit 0, the scenery is simulated.
+const SCENERY_FLAGS: u32 = 0xbe;
+/// `crea +0xbc`: bit 1, an infection form. `+0xc0`: its side.
+const CREATURE_FLAGS: u32 = 0xbc;
+const INFECTION: u32 = 1 << 1;
+const CREATURE_TEAM: u32 = 0xc0;
+const TEAM_FLOOD: u16 = 4;
+const TEAM_SENTINEL: u16 = 5;
+/// `mode +0x14`: the compression block, one of `0x38` bytes, which starts
+/// with the least and most of x, y and z over the whole model.
+const COMPRESSION: u32 = 0x14;
+/// `DECR +0`: the shaders its variants draw with, a tag reference each.
+const DECORATOR_SHADER: u32 = 8;
+
+/// What to read.
+pub struct Ask<'a> {
+    /// The maps by name; none for every one the source has.
+    pub maps: &'a [String],
+    /// The levels' own rocks and plants as well, which takes most of the
+    /// time.
+    pub geometry: bool,
+    /// Maps read together, each a whole level in memory.
+    pub at_once: usize,
+}
+
+/// What was read.
+pub struct Found {
+    pub catalogue: Catalogue,
+    /// How many maps it is from.
+    pub maps: usize,
+    /// Each map, level or thing that did not decode, and why.
+    pub problems: Vec<String>,
+}
+
+/// Everything `source` can place. `names` gives a list of tag paths their
+/// names (`forge::palette::names`). `step` is told how many reads are done of
+/// how many, from whichever thread finished one, and the map it was.
+pub fn read(
+    source: &MapSource,
+    ask: &Ask,
+    names: &dyn Fn(&[String]) -> Vec<String>,
+    step: &(dyn Fn(usize, usize, &str) + Sync),
+) -> Result<Found> {
+    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed levels: {e}"))?;
+    let maps = in_order(source.map_names(), &recipes, ask.maps)?;
+    let rows: Vec<&LevelRow> = match ask.geometry {
+        true => maps.iter().filter_map(|m| recipes.level(m)).collect(),
+        false => Vec::new(),
+    };
+    let (of, done) = (maps.len() + rows.len(), AtomicUsize::new(0));
+    step(0, of, "");
+    let finished = |name: &str| step(done.fetch_add(1, Ordering::Relaxed) + 1, of, name);
+
+    let (mut evidence, mut problems) = (Vec::new(), Vec::new());
+    let found = side_by_side(ask.at_once, maps.len(), |i| {
+        let found = tags(source, &maps[i]);
+        finished(&maps[i]);
+        found
+    });
+    for (name, found) in maps.iter().zip(found) {
+        match found {
+            Ok(found) => {
+                evidence.extend(found.evidence);
+                problems.extend(found.failed);
+            }
+            Err(e) => problems.push(format!("{name}: {e:#}")),
+        }
+    }
+
+    let mut loose = Vec::new();
+    let found = side_by_side(ask.at_once, rows.len(), |i| {
+        let found = level(source, rows[i]);
+        finished(&rows[i].name);
+        found
+    });
+    for (row, found) in rows.iter().zip(found) {
+        match found {
+            Ok((found, failed)) => {
+                loose.extend(found);
+                if failed > 0 {
+                    problems.push(format!("{}: {failed} sections did not decode", row.name));
+                }
+            }
+            Err(e) => problems.push(format!("{}: {e:#}", row.name)),
+        }
+    }
+    if evidence.is_empty() && loose.is_empty() {
+        bail!("nothing could be read: {}", problems.join("; "));
+    }
+    Ok(Found {
+        catalogue: Catalogue::build(evidence, loose, &recipes.levels, names),
+        maps: maps.len(),
+        problems,
+    })
+}
+
+/// The maps to read: the levels first, in the recipe file's order, then the
+/// menu and the shared ones, so that an entry is described by a real level.
+fn in_order(on_disc: Vec<String>, recipes: &Recipes, wanted: &[String]) -> Result<Vec<String>> {
+    if let Some(missing) = wanted
+        .iter()
+        .find(|w| !on_disc.iter().any(|m| m.eq_ignore_ascii_case(w)))
+    {
+        bail!("the disc has no map {missing}");
+    }
+    let mut maps: Vec<String> = on_disc
+        .into_iter()
+        .filter(|m| wanted.is_empty() || wanted.iter().any(|w| w.eq_ignore_ascii_case(m)))
+        .collect();
+    let place = |m: &String| {
+        let at = recipes.levels.iter().position(|l| l.name == *m);
+        at.unwrap_or(usize::MAX)
+    };
+    maps.sort_by_key(place);
+    Ok(maps)
+}
+
+/// A map's placeable tags, and those that did not decode with why.
+struct Tags {
+    evidence: Vec<Evidence>,
+    failed: Vec<String>,
+}
+
+fn tags(source: &MapSource, name: &str) -> Result<Tags> {
+    let mut map = source.open_map(name)?;
+    let ctx = Context::read(&mut map).with_context(|| format!("{name}: its tags"))?;
+    let mut placeable: Vec<(TagId, Kind, String)> = ctx
+        .catalog
+        .tags
+        .values()
+        .filter_map(|t| Some((t.id, Kind::of_group(&code(t.group))?, t.name.clone()?)))
+        .collect();
+    placeable.sort_by_key(|(id, _, _)| id.0);
+    let mut out = Tags {
+        evidence: Vec::new(),
+        failed: Vec::new(),
+    };
+    for (id, kind, path) in placeable {
+        match one(&mut map, &ctx, name, id, kind, &path) {
+            Ok(e) => out.evidence.push(e),
+            Err(e) => out.failed.push(format!("{name}: {path}: {e:#}")),
+        }
+    }
+    Ok(out)
+}
+
+/// The loose rocks and plants of a level's own geometry, and how many
+/// sections of it did not decode.
+fn level(source: &MapSource, row: &LevelRow) -> Result<(Vec<Loose>, usize)> {
+    let read = building::level(source, &row.name, Placements::First)?;
+    let words = row.words();
+    let mut out = Vec::new();
+    for (structure, objects) in read.structures.iter().zip(&read.objects) {
+        let stands: Vec<Stands> = objects
+            .iter()
+            .map(|o| Stands {
+                times: o.times,
+                first: o.first,
+                collision: o.collision,
+            })
+            .collect();
+        out.extend(loose(structure, &stands, &words));
+    }
+    Ok((out, read.failed))
+}
+
+fn one<R: Read + Seek>(
+    map: &mut Map<R>,
+    ctx: &Context,
+    name: &str,
+    id: TagId,
+    kind: Kind,
+    path: &str,
+) -> Result<Evidence> {
+    let tag = ctx.catalog.root_tag(id)?;
+    let (address, _) = tag.location.context("no data")?;
+    let mut e = Evidence::new(kind, &code(tag.group), path, name);
+    let mut needs = BTreeSet::new();
+
+    if kind == Kind::Decorator {
+        let shaders = block(&ctx.meta, address, DECORATOR_SHADER)?;
+        let ids = shaders.chunks_exact(8).map(|r| TagId(u32_at(r, 4)));
+        let ids: Vec<TagId> = ids.collect();
+        e.materials = names(ctx, &ids);
+        needs.extend(ids.iter().filter_map(|id| need(ctx, *id)));
+        e.needs = needs.into_iter().collect();
+        return Ok(e);
+    }
+
+    let object = ctx.resolve_object(id)?;
+    let header = &object.header;
+    e.radius = header.bounding_radius;
+    for a in &header.attachments {
+        if a.kind.id != TagId::NULL {
+            e.attachments.push(code(a.kind.group));
+        }
+    }
+    let named = header.attachments.iter().map(|a| a.kind);
+    let named = named.chain(header.widgets.iter().copied());
+    let named = named.chain([header.creation_effect, header.model]);
+    needs.extend(named.filter_map(|r: TagReference| need(ctx, r.id)));
+
+    if let Some(model) = &object.model {
+        e.collision = model.collision_model.is_some();
+        e.physics = model.physics_model.is_some();
+        e.animation = model.animation.is_some();
+        let parts = [
+            &model.render_model,
+            &model.collision_model,
+            &model.physics_model,
+            &model.animation,
+        ];
+        needs.extend(parts.into_iter().flatten().filter_map(|l| need(ctx, l.id)));
+        for child in carried(model) {
+            if let Some(child) = need(ctx, child) {
+                e.carries.push(child.path.clone());
+                needs.insert(child);
+            }
+        }
+        if let Some(render) = &model.render_model {
+            e.model = true;
+            let shaders = tags::model::material_shaders(map, render.id, Some(&ctx.meta))?;
+            e.materials = names(ctx, &shaders);
+            e.extents = extents(ctx, render.id)?;
+        }
+    }
+
+    match kind {
+        Kind::Scenery => {
+            let flags = u16_at(ctx.meta.slice(address + SCENERY_FLAGS, 2)?, 0);
+            e.simulated = flags & 1 != 0;
+        }
+        Kind::Creature => {
+            let flags = u32_at(ctx.meta.slice(address + CREATURE_FLAGS, 4)?, 0);
+            let side = u16_at(ctx.meta.slice(address + CREATURE_TEAM, 2)?, 0);
+            e.team = Some(team(flags, side));
+        }
+        _ => {}
+    }
+    e.needs = needs.into_iter().collect();
+    Ok(e)
+}
+
+fn team(flags: u32, side: u16) -> Team {
+    match side {
+        _ if flags & INFECTION != 0 => Team::Flood,
+        TEAM_FLOOD => Team::Flood,
+        TEAM_SENTINEL => Team::Sentinel,
+        _ => Team::Other,
+    }
+}
+
+/// The objects any of a model's variants carry.
+fn carried(model: &ResolvedModel) -> BTreeSet<TagId> {
+    let variants = model.tag.layers.iter().flat_map(|l| l.elements("variants"));
+    variants
+        .flat_map(|v| v.elements("objects"))
+        .filter_map(|o| o.tag_ref("object"))
+        .map(|r| r.id)
+        .filter(|id| *id != TagId::NULL)
+        .collect()
+}
+
+/// A render model's extents. `None` when it has no compression record or
+/// nothing in it.
+fn extents(ctx: &Context, id: TagId) -> Result<Option<[f32; 3]>> {
+    let Some((address, _)) = ctx.catalog.root_tag(id)?.location else {
+        return Ok(None);
+    };
+    Ok(spans(block(&ctx.meta, address + COMPRESSION, 0x38)?))
+}
+
+fn spans(compression: &[u8]) -> Option<[f32; 3]> {
+    let at = |i: usize| {
+        let b = compression.get(i * 4..i * 4 + 4)?;
+        Some(f32::from_le_bytes(b.try_into().ok()?))
+    };
+    let mut out = [0.0; 3];
+    for (axis, out) in out.iter_mut().enumerate() {
+        *out = at(axis * 2 + 1)? - at(axis * 2)?;
+    }
+    let sound = out.iter().all(|s| s.is_finite() && *s >= 0.0);
+    (sound && out.iter().any(|s| *s > 0.0)).then_some(out)
+}
+
+/// The elements of the block whose count and address are at `at`.
+fn block(meta: &Metadata, at: u32, size: u32) -> tags::Result<&[u8]> {
+    let head = meta.slice(at, 8)?;
+    let (count, address) = (u32_at(head, 0), u32_at(head, 4));
+    if count == 0 {
+        return Ok(&[]);
+    }
+    meta.slice(address, u64::from(count) * u64::from(size))
+}
+
+/// The shaders' tag paths, each once, in order.
+fn names(ctx: &Context, shaders: &[TagId]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for id in shaders {
+        if let Some(name) = ctx.catalog.get(*id).and_then(|t| t.name.clone())
+            && !out.contains(&name)
+        {
+            out.push(name);
+        }
+    }
+    out
+}
+
+fn need(ctx: &Context, id: TagId) -> Option<Need> {
+    let tag = ctx.catalog.get(id)?;
+    Some(Need {
+        group: code(tag.group),
+        path: tag.name.clone()?,
+    })
+}
+
+/// A tag group's four letters.
+fn code(group: FourCC) -> String {
+    String::from_utf8_lossy(&group.0).trim_end().to_string()
+}
+
+fn u16_at(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([b[o], b[o + 1]])
+}
+
+fn u32_at(b: &[u8], o: usize) -> u32 {
+    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn floats(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn a_models_extents_are_its_compression_bounds() {
+        let bytes = floats(&[-1.0, 2.0, 0.0, 0.5, -0.25, 0.75, 9.0, 9.0]);
+        assert_eq!(spans(&bytes), Some([3.0, 0.5, 1.0]));
+        // No record, no size, and bounds the wrong way round.
+        assert_eq!(spans(&[]), None);
+        assert_eq!(spans(&floats(&[1.0; 6])), None);
+        assert_eq!(spans(&floats(&[2.0, 1.0, 0.0, 1.0, 0.0, 1.0])), None);
+    }
+
+    #[test]
+    fn a_block_is_read_from_its_count_and_address() {
+        let mut bytes = Vec::new();
+        for word in [2u32, 0x1010, 0, 0, 7, 8] {
+            bytes.extend(word.to_le_bytes());
+        }
+        let meta = Metadata::new(0x1000, bytes);
+        let found = block(&meta, 0x1000, 4).expect("in bounds");
+        assert_eq!((u32_at(found, 0), u32_at(found, 4)), (7, 8));
+        assert!(block(&meta, 0x1008, 4).expect("empty").is_empty());
+        assert!(block(&meta, 0x1000, 8).is_err());
+    }
+
+    #[test]
+    fn an_infection_form_is_the_floods_whatever_its_side() {
+        assert_eq!(team(INFECTION, 0), Team::Flood);
+        assert_eq!(team(0, TEAM_FLOOD), Team::Flood);
+        assert_eq!(team(0, TEAM_SENTINEL), Team::Sentinel);
+        assert_eq!(team(0, 3), Team::Other);
+    }
+
+    #[test]
+    fn levels_are_read_before_the_shared_maps() {
+        let recipes = Recipes::built_in().expect("the committed file");
+        let disc = ["shared", "zanzibar", "lockout", "mainmenu"];
+        let all = || disc.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let read = in_order(all(), &recipes, &[]).expect("all of them");
+        assert_eq!(read, ["lockout", "zanzibar", "shared", "mainmenu"]);
+        assert_eq!(
+            in_order(all(), &recipes, &["zanzibar".into()]).expect("one"),
+            ["zanzibar"]
+        );
+        assert!(in_order(all(), &recipes, &["nowhere".into()]).is_err());
+    }
+
+    #[test]
+    fn a_disc_that_does_not_read_says_so_and_counts_every_map() {
+        let dir = std::env::temp_dir().join(format!("level-read-palettes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        for name in ["one", "two"] {
+            std::fs::write(dir.join(format!("{name}.map")), b"no map").expect("written");
+        }
+        let source = MapSource::open(&dir).expect("a folder of maps");
+        let steps = std::sync::Mutex::new(Vec::new());
+        let ask = Ask {
+            maps: &[],
+            geometry: true,
+            at_once: 1,
+        };
+        let found = read(&source, &ask, &|paths| paths.to_vec(), &|done, of, name| {
+            steps
+                .lock()
+                .expect("one thread")
+                .push((done, of, name.to_owned()));
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        let why = found.err().expect("neither is a map").to_string();
+        assert!(why.contains("one: ") && why.contains("two: "), "{why}");
+        let steps = steps.into_inner().expect("done");
+        let of: Vec<_> = steps
+            .iter()
+            .map(|(done, of, name)| (*done, *of, name.as_str()))
+            .collect();
+        assert_eq!(of, [(0, 2, ""), (1, 2, "one"), (2, 2, "two")]);
+    }
+}

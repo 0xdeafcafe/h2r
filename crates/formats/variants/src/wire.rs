@@ -12,7 +12,17 @@
 //! of 5, 6 or out of 1..9 jumps through a zero or a stray entry. Its
 //! decoder refuses those. With the script index answered here, a script
 //! record encodes with no type area and decodes with a zero one.
+//!
+//! **The time of day with it.** A System Link game has no other way to its
+//! players, so there a record whose block sets a time of day takes it along
+//! ([`encode_lit`], [`decode_lit`]): the index [`LIT`] stands before the
+//! record's own, and the hour (5 bits), whether the sun moves (1) and the
+//! day's length (8) follow the type area. No record has that index, so a
+//! stream without a time of day is the game's own bit for bit, and a decoder
+//! that does not know it refuses the record. A name of 30 units or more
+//! leaves no room, and goes alone.
 
+use crate::ext::{self, Ext};
 use crate::record::{self, CleanUp, ENGINE_AT, RECORD_SIZE, SCRIPT_INDEX, TYPE_AREA};
 
 /// A guest bit stream (the reader `0x1959c0` and the writer `0x195720`
@@ -242,6 +252,17 @@ fn engine_of(r: &[u8; RECORD_SIZE]) -> i32 {
 /// The name's units on the wire (32, from `+4`).
 const NAME_UNITS: usize = record::NAME_UNITS;
 
+/// The index before the record's own when a time of day follows the record:
+/// one the game's decode has no type area for.
+pub const LIT: u32 = 0xf;
+/// The hour, whether the sun moves and the day's length, in bits.
+const LIGHT: [u32; 3] = [5, 1, 8];
+/// The longest name a time of day goes with: the units it is short of the
+/// whole name leave room for the bits that follow, so the stream is never
+/// longer than the game's longest.
+const LIT_NAME_UNITS: usize = NAME_UNITS - 3;
+const _: () = assert!(4 + LIGHT[0] + LIGHT[1] + LIGHT[2] <= 16 * (NAME_UNITS - 1 - LIT_NAME_UNITS) as u32);
+
 /// Why a record has no encoding: the game's encoder would jump through a
 /// zero or stray entry of its type-area table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -251,12 +272,30 @@ pub struct NoEncoding(pub i32);
 /// `0x7cc50` for `r` into `bits`, and the script index with no type area.
 /// Every value is cut to its bit count, as the game's writer does.
 pub fn encode(r: &[u8; RECORD_SIZE], bits: &mut Bits) -> Result<(), NoEncoding> {
+    put(r, bits, None)
+}
+
+/// [`encode`] with the time of day of the record's block after it. False,
+/// with nothing written, for a record that sets none or has no room for it.
+pub fn encode_lit(r: &[u8; RECORD_SIZE], bits: &mut Bits) -> Result<bool, NoEncoding> {
+    let block: &[u8; ext::LEN] = r[ext::AT..ext::AT + ext::LEN].try_into().unwrap();
+    let units = (0..NAME_UNITS).take_while(|k| load(r, (record::NAME_AT + 2 * k, Store::U16, 16)) != 0).count();
+    match Ext::in_effect(block).light() {
+        Some(light) if units <= LIT_NAME_UNITS && engine_of(r) != 0 => put(r, bits, Some(light)).map(|()| true),
+        _ => Ok(false),
+    }
+}
+
+fn put(r: &[u8; RECORD_SIZE], bits: &mut Bits, light: Option<Ext>) -> Result<(), NoEncoding> {
     let engine = engine_of(r);
     let area = match engine {
         0 => None,
         SCRIPT_INDEX => Some(Vec::new()),
         e => Some(type_area(e).ok_or(NoEncoding(e))?),
     };
+    if light.is_some() {
+        bits.write(LIT, 4);
+    }
     bits.write(engine as u32, 4);
     let Some(area) = area else {
         return Ok(());
@@ -272,6 +311,11 @@ pub fn encode(r: &[u8; RECORD_SIZE], bits: &mut Bits) -> Result<(), NoEncoding> 
     bits.write((r[record::DESCRIPTION_AT] as i8 as i32 + 1) as u32, 7);
     for &f in COMMON.iter().chain(&area) {
         bits.write(load(r, f), f.2);
+    }
+    if let Some(e) = light {
+        for (v, n) in [e.time_of_day, u8::from(e.day_night), e.day_length].into_iter().zip(LIGHT) {
+            bits.write(u32::from(v), n);
+        }
     }
     Ok(())
 }
@@ -290,6 +334,19 @@ pub enum Decoded {
 /// type area. It writes the fields it reads and nothing else; the clean-up
 /// at the end runs on a copy (for the script index, [`record::clean_up`]).
 pub fn decode(out: &mut [u8; RECORD_SIZE], bits: &mut Bits) -> Decoded {
+    take(out, bits, false)
+}
+
+/// [`decode`] of a stream [`is_lit`] names, with the time of day put in the
+/// record's block and nothing else in it.
+pub fn decode_lit(out: &mut [u8; RECORD_SIZE], bits: &mut Bits) -> Decoded {
+    take(out, bits, true)
+}
+
+fn take(out: &mut [u8; RECORD_SIZE], bits: &mut Bits, lit: bool) -> Decoded {
+    if lit {
+        bits.read(4);
+    }
     let engine = bits.read(4);
     out[ENGINE_AT..ENGINE_AT + 4].copy_from_slice(&engine.to_le_bytes());
     if engine == 0 {
@@ -329,6 +386,13 @@ pub fn decode(out: &mut [u8; RECORD_SIZE], bits: &mut Bits) -> Decoded {
             store(out, f, bits.read(f.2));
         }
     }
+    if lit {
+        let [hour, moves, length] = LIGHT.map(|n| bits.read(n) as u8);
+        let light = Ext { time_of_day: hour, day_night: moves != 0, day_length: length, ..Ext::RETAIL };
+        // Past its range it is no time of day, as in any other block.
+        let block = light.out_of_range().map_or_else(|| light.encode(), |_| [0; ext::LEN]);
+        out[ext::AT..ext::AT + ext::LEN].copy_from_slice(&block);
+    }
     let mut copy = *out;
     let kept = match record::clean_up(&mut copy) {
         CleanUp::Clean => true,
@@ -351,10 +415,88 @@ pub fn peek_engine(bits: &Bits) -> u32 {
     bits.clone().read(4)
 }
 
+/// Whether a time of day follows the record at the stream's position,
+/// without moving it.
+pub fn is_lit(bits: &Bits) -> bool {
+    peek_engine(bits) == LIT
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::record::{GameType, GameVariant};
+
+    fn lit(name: &str, e: Ext) -> [u8; RECORD_SIZE] {
+        let mut v = GameVariant::stock(GameType::Ctf).unwrap();
+        v.set_name(name).unwrap();
+        v.set_ext(&e).unwrap();
+        v.to_bytes()
+    }
+
+    #[test]
+    fn a_time_of_day_goes_with_the_record_and_nothing_else_of_its_block() {
+        for (hour, moves, length) in [(19, false, 0), (24, true, 240), (0, true, 0), (0, true, 12)] {
+            let light = Ext { time_of_day: hour, day_night: moves, day_length: length, ..Ext::RETAIL };
+            let r = lit("Dusk", Ext { gravity: 50, ..light });
+            let mut bits = Bits::new(0x200);
+            assert_eq!(encode_lit(&r, &mut bits), Ok(true));
+            let end = bits.pos;
+            bits.pos = 0;
+            assert!(is_lit(&bits));
+            assert_eq!(bits.pos, 0, "a look moves nothing");
+            let mut out = [0u8; RECORD_SIZE];
+            out[ext::AT..].fill(0x55);
+            assert_eq!(decode_lit(&mut out, &mut bits), Decoded::Kept);
+            assert_eq!(bits.pos, end, "what follows in the message is read from its start");
+            assert_eq!(out, lit("Dusk", light), "the record, its description and the light");
+            // A decode that does not know it refuses the record.
+            bits.pos = 0;
+            assert_eq!(decode(&mut [0; RECORD_SIZE], &mut bits), Decoded::Refused);
+        }
+    }
+
+    #[test]
+    fn a_record_with_no_time_of_day_is_the_games_own_on_the_wire() {
+        for e in [Ext::RETAIL, Ext { gravity: 50, ..Ext::RETAIL }] {
+            let r = lit("Plain", e);
+            let mut bits = Bits::new(0x200);
+            assert_eq!(encode_lit(&r, &mut bits), Ok(false));
+            assert_eq!(bits, Bits::new(0x200), "nothing is written");
+            encode(&r, &mut bits).unwrap();
+            bits.pos = 0;
+            assert!(!is_lit(&bits));
+        }
+        assert!(!is_lit(&Bits::new(0x200)), "no record");
+    }
+
+    /// The stream is never longer than the game's longest of the type.
+    #[test]
+    fn a_name_that_leaves_no_room_goes_alone() {
+        let dusk = Ext { time_of_day: 19, ..Ext::RETAIL };
+        let name = |n: usize| "x".repeat(n);
+        let mut longest = Bits::new(0x200);
+        encode(&lit(&name(record::MAX_NAME_UNITS), dusk), &mut longest).unwrap();
+        for n in 1..=record::MAX_NAME_UNITS {
+            let mut bits = Bits::new(0x200);
+            let went = encode_lit(&lit(&name(n), dusk), &mut bits).unwrap();
+            assert_eq!(went, n <= LIT_NAME_UNITS, "{n}");
+            assert!(bits.pos <= longest.pos, "{n}");
+        }
+    }
+
+    #[test]
+    fn a_light_out_of_its_range_is_none() {
+        let r = lit("Odd", Ext { time_of_day: 24, day_length: 240, ..Ext::RETAIL });
+        let mut bits = Bits::new(0x200);
+        encode_lit(&r, &mut bits).unwrap();
+        // The hour's five bits, before the sun's one and the length's eight.
+        bits.pos -= 14;
+        bits.write(0x1f, 5);
+        bits.pos = 0;
+        let mut out = [0u8; RECORD_SIZE];
+        assert_eq!(decode_lit(&mut out, &mut bits), Decoded::Kept);
+        assert_eq!(out[ext::AT..ext::AT + ext::LEN], [0; ext::LEN]);
+    }
 
     #[test]
     fn bits_go_least_significant_first_and_across_words() {

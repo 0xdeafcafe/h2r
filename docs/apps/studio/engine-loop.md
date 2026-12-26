@@ -30,7 +30,7 @@ Rebuild game ─> cargo build ─┬─ errors ──> Error List           the 
 2. **The old binary** is what starts again if the new one does not. Where
    cargo is about to write over it, it is copied to `h2-before` beside it
    first.
-3. **Progress** is the footer's line: the crate cargo is on, units done of
+3. **Progress** is the status bar's line: the crate cargo is on, units done of
    all, and the time. The units are cargo's own count, from its progress
    line and its JSON messages (`Output`).
 4. **Errors** are rows of the Error List with their file and line. Opening
@@ -156,8 +156,8 @@ h2 studio game.rebuild
 h2 studio game.rebuild.status
 ```
 
-**Rebuild game** is in the global bar while the last game's `h2` is in a
-cargo target directory (`ui::rebuild::button`). It is **Stop build** while
+**Rebuild game** is on the toolbar while the last game's `h2` is in a
+cargo target directory (`ui::rebuild::offers`). It is **Stop build** while
 it builds.
 
 ## Rules and limits

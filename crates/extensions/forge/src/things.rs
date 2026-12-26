@@ -44,7 +44,7 @@ pub enum ThingKind {
 impl ThingKind {
     /// The kind of an entry of `block` with these typed `fields`, or none
     /// for a block that holds no things: sound scenery, a light, a decal and
-    /// a device group have no body, a control is not one Forge places, and
+    /// a device group have no body, a control and a creature are not ones Forge places, and
     /// starting equipment has no decoded field worth a row. A netgame flag is a
     /// teleporter when its type is 7 (sender) or 8 (receiver), else a goal.
     pub fn of(block: BlockKind, fields: &[Value]) -> Option<Self> {
@@ -69,6 +69,7 @@ impl ThingKind {
             }
             BlockKind::SoundScenery | BlockKind::StartingEquipment => return None,
             BlockKind::DeviceGroups | BlockKind::Controls | BlockKind::LightFixtures | BlockKind::Decals => return None,
+            BlockKind::Creatures => return None,
         })
     }
 

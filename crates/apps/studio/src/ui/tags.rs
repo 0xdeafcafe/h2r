@@ -970,7 +970,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
         return;
     }
     // The chips: All links, then each kind with its count, wrapped to the
-    // width. In maps names the relationship and keeps the Maps menu distinct.
+    // width.
     const GAP: f32 = 4.0;
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut click = None;

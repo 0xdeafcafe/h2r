@@ -11,8 +11,9 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::brush_tool::{self, KEEP_CLEAR};
 use crate::app::place_bring::Thing;
-use crate::app::place_tools::{Item, LauncherInfo, LauncherPlan};
+use crate::app::place_tools::{AreaKind, Item, LauncherInfo, LauncherPlan};
 use crate::viewport::brush::{Brush, Piece, Water};
 use crate::viewport::launch::{self, Axis};
 use crate::viewport::scatter::{self, Amount, Region, Spec, Yaw};
@@ -23,6 +24,14 @@ const SCATTER: MethodDef = def(
     r#"{"item?":"{block:string, palette?:integer, like?:integer} | {tag:string, block?:string}","items?":"[item + {weight?:number, size?:[least,most], radius?:number}] (instead of item)","area":"{box:{min:[x,y,z],max:[x,y,z]}}|{circle:{center:[x,y,z],radius:number,height?:number}}|{volume:integer}|{flag:integer}|{stroke:{points:[[x,y,z]],radius:number,height?:number}}","slope?":"[least,most] degrees","height?":"[lowest,highest]","walls?":"boolean","water?":"boolean","keep_clear?":"number","count?":"integer","density?":"number","spacing?":"number","yaw?":"\"random\"|number (degrees)","align?":"upright|normal","scale_jitter?":"number","ground?":"boolean","avoid?":"number","seed?":"integer","bring?":"boolean","preview?":"boolean"}"#,
     r#"{"block":"string|null (null when the items go in several blocks)","points":"[{position:[x,y,z],ypr:[yaw,pitch,roll] degrees,scale,item (which of items),block}]","wanted":"integer","no_ground":"integer","crowded":"integer","steep":"integer","outside":"integer","walled":"integer","wet":"integer","kept":"integer","short":"string|null","seed":"integer","reroll":"integer (the seed Re-roll would draw next)","placed":"[integer]|null (each point's new entry in its block; null on a preview and for a stroke that waits)","brings":"[{tag,from,package,adds:integer (tags),raw_bytes:integer,ok,problems:[string]}]","waiting":"{id,map,package,changes:[string]}|null"}"#,
     r#"{"item":{"block":"weapons","palette":0},"area":{"box":{"min":[0,0,0],"max":[10,10,4]}},"count":5,"spacing":1,"ground":false,"seed":7,"preview":true}"#,
+);
+
+const BRUSH: MethodDef = def(
+    m::PLACE_BRUSH,
+    "Put a brush in the person's hand (docs/apps/studio/editor-scenario.md, \"Painting\"): a drag on the World viewport paints it, each stroke one undo step, with what a touch would lay shown under the pointer. It places nothing itself: place.scatter with `area.stroke` lays a stroke from here. `item` or `items` say what it lays (as place.scatter takes them, from the open level), else it keeps what it has; `radius` (0.25 to 50 world units), `density` (per 100 square world units), `slope` ([least, most] degrees) and `height` ([lowest, highest]), null for no limit. It keeps off walls, water, spawns and paths. `on: false` puts it away. `problem` says why it cannot lay as it is set",
+    r#"{"item?":"as place.scatter","items?":"as place.scatter","radius?":"number","density?":"number","slope?":"[least,most]|null","height?":"[lowest,highest]|null","on?":"boolean (default true)"}"#,
+    r#"{"on":"boolean","radius":"number","density":"number","slope":"[least,most]|null","height":"[lowest,highest]|null","lays":"[{block,palette:integer|null,like:integer|null,weight,radius,size:[least,most]}]","problem":"string|null"}"#,
+    r#"{"items":[{"block":"weapons","palette":0}],"radius":4,"density":10}"#,
 );
 
 const WAITING: MethodDef = def(
@@ -69,13 +78,14 @@ pub struct PlaceApi;
 
 impl Provider for PlaceApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![SCATTER, WAITING, SETTLE, UNBRING, LAUNCHER, SLIDE]
+        vec![SCATTER, BRUSH, WAITING, SETTLE, UNBRING, LAUNCHER, SLIDE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         match method {
             m::PLACE_SCATTER => Some(scatter_call(app, &p)),
+            m::PLACE_BRUSH => Some(brush_call(app, &p)),
             m::PLACE_WAITING => Some(waiting_call(app)),
             m::PLACE_SETTLE => Some(settle_call(app, &p)),
             m::PLACE_UNBRING => Some(unbring_call(app, &p)),
@@ -100,9 +110,6 @@ fn degrees(v: [f32; 3]) -> Value {
 
 /// The most things one brush lays.
 const MOST_ITEMS: usize = 32;
-/// How far a brush of several things, or a stroke, keeps from spawns and
-/// paths unless told, world units.
-const KEEP_CLEAR: f32 = 1.5;
 
 /// What to scatter: `item`, or `items` with how often, how big and how wide
 /// each is. An item is `{block, palette?, like?}`, or `{tag, block?}`, the
@@ -140,7 +147,7 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
             weight: over.opt_f32("weight")?.unwrap_or(1.0),
             radius: match (over.opt_f32("radius")?, &thing) {
                 (Some(r), _) => r,
-                (None, Thing::Here(item)) => app.brush_radius(item),
+                (None, Thing::Here(item)) => app.desk().brush_radius(item),
                 // Its model is not read before it is in the level: the
                 // disc's catalogue knows its size, where there is one.
                 (None, Thing::Foreign(key)) => catalogue
@@ -226,8 +233,8 @@ fn brush_of(app: &mut App, p: &P, pieces: Vec<Piece>, region: &Region) -> Result
         slope: pair(p, "slope")?,
         height: pair(p, "height")?,
         walls: flag(p, "walls", careful)?,
-        keep: if clear > 0.0 { app.brush_keeps(clear) } else { Vec::new() },
-        water: if flag(p, "water", careful)? { app.brush_water().map_err(refused)? } else { Water::default() },
+        keep: if clear > 0.0 { app.desk_mut().brush_keeps(clear) } else { Vec::new() },
+        water: if flag(p, "water", careful)? { app.desk_mut().brush_water().map_err(refused)? } else { Water::default() },
     };
     brush.problem().map_or(Ok(brush), |why| Err(invalid(why)))
 }
@@ -303,7 +310,7 @@ fn area_of(app: &App, p: &P) -> Result<Region, agent_proto::RpcError> {
                 .collect::<Result<_, _>>()?;
             let radius =
                 s.opt_f32("radius")?.filter(|r| *r > 0.0).ok_or_else(|| invalid("area.stroke.radius: a number above 0"))?;
-            let height = s.opt_f32("height")?.unwrap_or(radius.max(2.0));
+            let height = s.opt_f32("height")?.unwrap_or(brush_tool::reach(radius));
             if height < 0.0 {
                 return Err(invalid("area.stroke.height: 0 or more"));
             }
@@ -410,7 +417,7 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
     }
     let brush = brush_of(app, p, pieces, &region)?;
     let takes = app.takes_preview(&foreign).map_err(refused)?;
-    let made = app.brush_points(&spec, &brush, &region);
+    let made = app.desk().brush_points(&spec, &brush, &region);
     let points: Vec<Value> = made
         .points
         .iter()
@@ -443,6 +450,9 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
         let tool = &mut app.place_tools.scatter;
         tool.item = Item { tag: item.tag.filter(|_| !added), ..item };
         tool.region = Some(region);
+        if tool.kind == AreaKind::Brush {
+            tool.kind = AreaKind::default();
+        }
         tool.spec = spec;
         match spec.amount {
             Amount::Count(n) => (tool.count, tool.by_density) = (n, false),
@@ -475,6 +485,91 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
             "problems": t.problems(),
         })).collect::<Vec<_>>(),
         "waiting": waits.map(|w| json!({"id": w.id, "map": w.map, "package": w.package, "changes": w.changes})),
+    }))
+}
+
+/// `place.brush`.
+fn brush_call(app: &mut App, p: &P) -> Reply {
+    super::scenario::open(app)?;
+    app.sync_tags();
+    let mut brush = app.place_tools.scatter.brush.clone();
+    let mut alone = None;
+    if p.has("item") || p.has("items") {
+        let (things, pieces) = things_of(app, p)?;
+        let items = things
+            .iter()
+            .map(|thing| match thing {
+                Thing::Here(item) => Ok(*item),
+                Thing::Foreign(key) => Err(refused(format!(
+                    "{} is in another map: a brush in hand lays what the open level holds (place.scatter brings it)",
+                    crate::app::tag_tree::leaf(&key.path)
+                ))),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if let Some(why) = items.iter().find_map(|item| app.scatter_item_refusal(item)) {
+            return Err(invalid(why));
+        }
+        alone = items.first().copied().filter(|_| pieces.is_empty());
+        brush.pieces = items.into_iter().zip(pieces).collect();
+    }
+    if let Some(radius) = p.opt_f32("radius")? {
+        if !(0.25..=50.0).contains(&radius) {
+            return Err(invalid("radius: 0.25 to 50"));
+        }
+        brush.radius = radius;
+    }
+    let density = p.opt_f32("density")?.unwrap_or(app.place_tools.scatter.density);
+    if density < 0.0 {
+        return Err(invalid("density: 0 or more"));
+    }
+    for (name, limit) in [("slope", &mut brush.slope), ("height", &mut brush.height)] {
+        match p.0.get(name) {
+            None => {}
+            Some(Value::Null) => *limit = None,
+            Some(_) => *limit = pair(p, name)?,
+        }
+    }
+    let limits = Brush { slope: brush.slope, height: brush.height, ..Brush::default() };
+    if let Some(why) = limits.problem() {
+        return Err(invalid(why));
+    }
+    let on = flag(p, "on", true)?;
+    let tool = &mut app.place_tools.scatter;
+    tool.brush = brush;
+    tool.density = density;
+    if let Some(item) = alone {
+        tool.item = item;
+    }
+    if on {
+        (tool.armed, tool.kind, tool.region) = (true, AreaKind::Brush, None);
+    } else {
+        tool.brush.put_away();
+        tool.armed &= tool.kind != AreaKind::Brush;
+    }
+    let made = app.desk_mut().brush_lays();
+    let tool = &app.place_tools.scatter;
+    let lays: Vec<Value> = made
+        .iter()
+        .flatten()
+        .map(|(item, piece)| {
+            json!({
+                "block": super::params::block_name(item.block),
+                "palette": item.palette,
+                "like": item.like,
+                "weight": piece.weight,
+                "radius": piece.radius,
+                "size": piece.scale,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "on": tool.brushing(),
+        "radius": tool.brush.radius,
+        "density": tool.density,
+        "slope": tool.brush.slope,
+        "height": tool.brush.height,
+        "lays": lays,
+        "problem": made.err(),
     }))
 }
 

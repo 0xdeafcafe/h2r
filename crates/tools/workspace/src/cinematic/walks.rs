@@ -1,0 +1,223 @@
+//! The animations a cinematic's actors go their ways by: at each tick the
+//! poses its Body track has there, mixed as the timeline mixes them, with the
+//! first bone put where the way is.
+use std::collections::BTreeMap;
+
+use anim_edit::{AnimDoc, Node};
+use cine_edit::walk::{Step, Walk};
+use map::{FourCC, TagId};
+use tags::anim_keys::{Kind, Tolerance, lerp, reduce};
+use tags::anim_sample::{NodeTransform, Pose, hamilton};
+
+use crate::animation::alone::{self, Found};
+use crate::build::Cx;
+
+const JMAD: FourCC = FourCC(*b"jmad");
+
+/// A walk ready to go in a map.
+pub(super) struct Made {
+    pub graph: String,
+    /// The graph whose skeleton it moves.
+    like: TagId,
+    doc: AnimDoc,
+}
+
+/// The animations of `walks`, made of the map's own. Everything that stands
+/// in the way is named at once.
+pub(super) fn made(cx: &Cx<'_>, walks: &[Walk]) -> Result<Vec<Made>, Vec<String>> {
+    // Each is read once, however many walks take from it.
+    let mut read: BTreeMap<(&str, &str), Option<Found>> = BTreeMap::new();
+    let mut problems = Vec::new();
+    for play in walks.iter().flat_map(|w| &w.plays) {
+        let key = (play.graph.as_str(), play.animation.as_str());
+        if read.contains_key(&key) {
+            continue;
+        }
+        let found = found(cx, key.0, key.1);
+        read.insert(key, found.map_err(|why| problems.push(why)).ok());
+    }
+    let mut out = Vec::new();
+    for walk in walks {
+        let clips: Option<Vec<&Found>> = walk
+            .plays
+            .iter()
+            .map(|p| {
+                read.get(&(p.graph.as_str(), p.animation.as_str()))?
+                    .as_ref()
+            })
+            .collect();
+        // What isn't there has been named already.
+        let Some(clips) = clips else { continue };
+        match make(cx, walk, &clips) {
+            Ok(made) => out.push(made),
+            Err(why) => problems.push(format!("{}: {why}", walk.graph)),
+        }
+    }
+    if problems.is_empty() {
+        Ok(out)
+    } else {
+        problems.sort();
+        problems.dedup();
+        Err(problems)
+    }
+}
+
+pub(super) fn install(cx: &mut Cx<'_>, made: &[Made]) -> Result<(), String> {
+    for walk in made {
+        alone::install(cx, &walk.graph, walk.like, &walk.doc)?;
+    }
+    Ok(())
+}
+
+fn found(cx: &Cx<'_>, graph: &str, animation: &str) -> Result<Found, String> {
+    let id = cx
+        .find(&Cx::key(JMAD, graph))
+        .ok_or_else(|| format!("no animation graph {graph:?}"))?;
+    alone::find(cx, id, animation)
+        .map_err(|why| format!("the animation {animation:?} in {graph}: {why}"))?
+        .ok_or_else(|| format!("no animation {animation:?} in {graph}"))
+}
+
+fn make(cx: &Cx<'_>, walk: &Walk, clips: &[&Found]) -> Result<Made, String> {
+    let play = walk.plays.first().ok_or("it is made of nothing")?;
+    let like = cx
+        .find(&Cx::key(JMAD, &play.graph))
+        .ok_or("its graph left the map")?;
+    let nodes = alone::nodes(cx, like)?;
+    let poses = bake(walk, clips, &nodes)?;
+    let keys = reduce(&poses, Tolerance::DEFAULT);
+    Ok(Made {
+        graph: walk.graph.clone(),
+        like,
+        doc: AnimDoc::from_reduced(Walk::ANIMATION.to_owned(), nodes, keys)?,
+    })
+}
+
+/// A pose for each step, of the skeleton `nodes`.
+fn bake(walk: &Walk, clips: &[&Found], nodes: &[Node]) -> Result<Vec<Pose>, String> {
+    // Each clip's own place for a node, by its name.
+    let places: Vec<Vec<Option<usize>>> = clips
+        .iter()
+        .map(|c| {
+            let place = |n: &Node| c.nodes.iter().position(|o| o.name == n.name);
+            nodes.iter().map(place).collect()
+        })
+        .collect();
+    let mut poses = Vec::with_capacity(walk.steps.len());
+    for step in &walk.steps {
+        let mut pose = vec![NodeTransform::default(); nodes.len()];
+        for p in &step.poses {
+            let sampled = sample(clips[p.play], walk.plays[p.play].looped, p.frame)?;
+            for (to, place) in pose.iter_mut().zip(&places[p.play]) {
+                if let Some(at) = place {
+                    mix(to, &sampled.nodes[*at], p.weight as f32);
+                }
+            }
+        }
+        poses.push(Pose { nodes: pose });
+    }
+    hold(&mut poses, nodes.len());
+
+    for (pose, step) in poses.iter_mut().zip(&walk.steps) {
+        for (to, node) in pose.nodes.iter_mut().zip(nodes) {
+            if node.parent < 0 {
+                if !to.has_rotation || !to.has_translation {
+                    let name = node.name.as_deref().unwrap_or_default();
+                    return Err(format!("its animations don't move the first bone {name:?}"));
+                }
+                put(to, step);
+            }
+        }
+    }
+    // Two ways to write one turn: each frame's is the one near the last's.
+    for i in 1..poses.len() {
+        let (before, after) = poses.split_at_mut(i);
+        for (a, b) in before[i - 1].nodes.iter().zip(&mut after[0].nodes) {
+            let dot: f32 = a.rotation.iter().zip(&b.rotation).map(|(x, y)| x * y).sum();
+            if dot < 0.0 {
+                b.rotation = b.rotation.map(|v| -v);
+            }
+        }
+    }
+    Ok(poses)
+}
+
+/// A clip at a frame. Past the end a looped one goes on from where it loops
+/// to, and another stays at its last.
+fn sample(from: &Found, looped: bool, frame: f64) -> Result<Pose, String> {
+    let (count, back) = (from.clip.frame_count() as f64, from.loops_from as f64);
+    let frame = if looped && frame >= count {
+        back + (frame - count) % (count - back)
+    } else {
+        frame
+    };
+    let mut pose = from.clip.sample(frame as f32).map_err(|e| e.to_string())?;
+    let over = frame - (count - 1.0);
+    if looped && over > 0.0 {
+        let next = from.clip.sample(back as f32).map_err(|e| e.to_string())?;
+        for (to, next) in pose.nodes.iter_mut().zip(&next.nodes) {
+            mix(to, next, over as f32);
+        }
+    }
+    Ok(pose)
+}
+
+/// `t` of `from` over `to`, for the channels `from` has.
+fn mix(to: &mut NodeTransform, from: &NodeTransform, t: f32) {
+    let over = |kind: Kind, has: bool, a: [f32; 4], b: [f32; 4]| {
+        if has && t < 1.0 {
+            lerp(kind, a, b, t)
+        } else {
+            b
+        }
+    };
+    let wide = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
+    if from.has_rotation {
+        to.rotation = over(Kind::Rotation, to.has_rotation, to.rotation, from.rotation);
+        to.has_rotation = true;
+    }
+    if from.has_translation {
+        let [x, y, z, _] = over(
+            Kind::Translation,
+            to.has_translation,
+            wide(to.translation),
+            wide(from.translation),
+        );
+        to.translation = [x, y, z];
+        to.has_translation = true;
+    }
+    if from.has_scale {
+        let one = |v: f32| [v, 0.0, 0.0, 0.0];
+        to.scale = over(Kind::Scale, to.has_scale, one(to.scale), one(from.scale))[0];
+        to.has_scale = true;
+    }
+}
+
+/// Gives a channel only some of the poses have the value it had last, or the
+/// first it gets: one animation needn't move what another does.
+fn hold(poses: &mut [Pose], nodes: usize) {
+    let mut held = vec![NodeTransform::default(); nodes];
+    for pose in poses.iter().rev() {
+        for (held, node) in held.iter_mut().zip(&pose.nodes) {
+            mix(held, node, 1.0);
+        }
+    }
+    for pose in poses {
+        for (held, node) in held.iter_mut().zip(&mut pose.nodes) {
+            mix(held, node, 1.0);
+            *node = *held;
+        }
+    }
+}
+
+/// Puts a bone that hangs from nothing where the way is.
+fn put(node: &mut NodeTransform, step: &Step) {
+    let (sin, cos) = step.yaw.sin_cos();
+    let [x, y, z] = node.translation.map(f64::from);
+    let turned = [cos * x - sin * y, sin * x + cos * y, z];
+    node.translation = std::array::from_fn(|i| (turned[i] + step.position[i]) as f32);
+    let (sin, cos) = (step.yaw / 2.0).sin_cos();
+    let turned = hamilton([0.0, 0.0, sin as f32, cos as f32], node.rotation);
+    let length = turned.iter().map(|v| v * v).sum::<f32>().sqrt();
+    node.rotation = turned.map(|v| v / length);
+}

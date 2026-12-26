@@ -467,6 +467,7 @@ fn placeable(block: BlockKind, group: FourCC, def: &[u8]) -> Result<(Extent, Tag
         BlockKind::Controls => return Err("a control is placed in Studio, not in Forge".into()),
         BlockKind::LightFixtures => return Err("a light has no body to place or see".into()),
         BlockKind::Decals => return Err("a decal has no body to place or see".into()),
+        BlockKind::Creatures => return Err("a creature is placed in Studio, not in Forge".into()),
         _ => {}
     }
     let u32_at = |at: usize| {

@@ -197,6 +197,112 @@ pub struct FlagRow {
     pub identifier: i16,
 }
 
+/// One name the scenario gives an object placement (`scnr+0x48`), as the
+/// label a script finds it by ([`rules::labels::of_name`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameRow {
+    pub text: String,
+    pub block: BlockKind,
+    /// The placement's index in its block.
+    pub index: u32,
+}
+
+impl NameRow {
+    /// The row of an object names entry: its 32 bytes of text, the object
+    /// type and the placement it names. None for a name that names nothing,
+    /// and for one no label can spell.
+    pub fn of_entry(text: &[u8], object_type: i16, placement: i16) -> Option<Self> {
+        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+        let text = rules::labels::of_name(std::str::from_utf8(&text[..end]).ok()?)?;
+        let index = u32::try_from(placement).ok()?;
+        let def = map::scenario_layout::BLOCKS.iter().find(|d| d.object_type == Some(object_type))?;
+        Some(Self { text, block: def.kind, index })
+    }
+}
+
+/// A named trigger volume of the scenario (`scnr+0x108`), which a script
+/// finds as an area by its name ([`rules::labels::of_name`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VolumeRow {
+    pub text: String,
+    /// The volume's index in its block.
+    pub index: u32,
+}
+
+/// Why a script cannot find a trigger volume as an area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeFault {
+    NoName,
+    /// No label can spell its name.
+    Spelling,
+    /// It moves with an object, and an area stands still.
+    Moves,
+    /// It is a switch between parts of a structure
+    /// (`map::scenario_layout::cluster_switch`), whose box alone does not
+    /// say who is in it.
+    Switch,
+    /// Its box holds nothing.
+    Size,
+}
+
+impl VolumeRow {
+    /// The row of the trigger volume `entry` (its whole element) at `index`,
+    /// whose name's text is `name`.
+    pub fn of_entry(entry: &[u8], name: Option<&str>, index: u32) -> std::result::Result<Self, VolumeFault> {
+        use map::scenario_layout::{TRIGGER_VOLUME_FORWARD, TRIGGER_VOLUME_OBJECT, TRIGGER_VOLUME_SIZE, cluster_switch};
+        let name = name.filter(|n| !n.is_empty()).ok_or(VolumeFault::NoName)?;
+        let text = rules::labels::of_name(name).ok_or(VolumeFault::Spelling)?;
+        if entry.len() < cluster_switch::SIZE {
+            return Err(VolumeFault::Size);
+        }
+        if u16_at(entry, TRIGGER_VOLUME_OBJECT) as i16 >= 0 {
+            return Err(VolumeFault::Moves);
+        }
+        if cluster_switch::tagged(u16_at(entry, cluster_switch::FIRST)) {
+            return Err(VolumeFault::Switch);
+        }
+        let word = |at: usize| f32::from_le_bytes([entry[at], entry[at + 1], entry[at + 2], entry[at + 3]]);
+        let finite = (TRIGGER_VOLUME_FORWARD..TRIGGER_VOLUME_SIZE + 12).step_by(4).all(|at| word(at).is_finite());
+        let sized = (0..3).all(|i| word(TRIGGER_VOLUME_SIZE + 4 * i) > 0.0);
+        let [x, y, z, a, b, c] = std::array::from_fn(|i| word(TRIGGER_VOLUME_FORWARD + 4 * i));
+        let left = [y * c - z * b, z * a - x * c, x * b - y * a];
+        let turned = left.iter().map(|v| v * v).sum::<f32>() > 1e-6;
+        if finite && sized && turned { Ok(Self { text, index }) } else { Err(VolumeFault::Size) }
+    }
+
+    /// The volumes of `rows` a script finds: a thing of the same label wins
+    /// over a volume, so a name a script reads something else by keeps it.
+    pub fn found<'a>(rows: &'a [Self], things: &'a [LabelledThing]) -> impl Iterator<Item = &'a Self> {
+        rows.iter().filter(move |v| things.iter().all(|t| t.label.text != v.text))
+    }
+}
+
+/// The trigger volumes a census looks at, at most: more than any level has.
+pub const CENSUS_VOLUME_LIMIT: u32 = 1024;
+
+/// The most object names the engine reads (`cmp ax,280h`, `0x000bb765`).
+pub const CENSUS_NAME_LIMIT: u32 = 0x280;
+
+impl FlagRow {
+    /// The type of a flag that is not there for a match. No type the game
+    /// or a label names.
+    pub const LEFT_OUT: u16 = u16::MAX;
+
+    /// The row of a flag with these fields. One no setting of its game type
+    /// uses ([`map::scenario_layout::flag_rules::left_out`], which Studio's
+    /// Problems and readiness ask too) keeps its place in the rows, so the
+    /// flags after it keep their index, and has no type: only a document
+    /// can label it.
+    pub fn of(kind: u16, team: u16, identifier: i16, flags: u16) -> FlagRow {
+        let left_out = map::scenario_layout::flag_rules::left_out(kind, team, flags);
+        FlagRow {
+            kind: if left_out { FlagRow::LEFT_OUT } else { kind },
+            team,
+            identifier,
+        }
+    }
+}
+
 /// What a census reads of a map before its Forge document: each block's
 /// count, the netgame flags' type and team, each starting location's team
 /// (`scnr+0x100`, `+0x10`), and the object type of each tag the map names
@@ -207,6 +313,12 @@ pub struct MapRows {
     pub counts: BTreeMap<BlockKind, u32>,
     pub flags: Vec<FlagRow>,
     pub starts: Vec<i16>,
+    /// The names the scenario gives its objects.
+    pub names: Vec<NameRow>,
+    /// The trigger volumes a script can find. The running game holds their
+    /// names' string IDs only, so its rows have none and the host reads them
+    /// with the map file's strings (`game_rules::rules::census::volumes`).
+    pub volumes: Vec<VolumeRow>,
     pub tags: BTreeMap<String, ObjectType>,
     /// The path of each sound (`snd!`) the map names; none when the rows do
     /// not read tag paths (the running game's).
@@ -241,8 +353,9 @@ pub fn designator(v: i64) -> Option<u8> {
 
 /// Every labelled thing of the map `rows` describes, after `doc`, in block
 /// then final index order. A netgame flag takes its own label from the
-/// document, else its type's built-in one ([`builtin_label`]); a starting
-/// location or an object placement is labelled only by the document.
+/// document, else its type's built-in one ([`builtin_label`]); an object
+/// placement takes the document's, else the name the scenario gives it
+/// ([`NameRow`]); a starting location is labelled only by the document.
 /// Starting equipment is not a placement a script can find and is left
 /// out. `rows` are the map before the document: its placement ops are
 /// replayed over the flag and starting-location rows, so an added or
@@ -250,6 +363,7 @@ pub fn designator(v: i64) -> Option<u8> {
 pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledThing>> {
     let mut flags = rows.flags.clone();
     let mut starts = rows.starts.clone();
+    let mut names = rows.names.clone();
     let mut labels = Labels::default();
     // An item spawner's team is a property of the document
     // (`EntryOp::Property`), by the spawner's final index.
@@ -258,6 +372,7 @@ pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledTh
     let mut shown = std::collections::BTreeSet::new();
     if let Some(doc) = doc {
         labels = doc.labels(&rows.counts)?;
+        replay_names(&mut names, &rows.counts, doc)?;
         areas = doc.areas(&rows.counts)?;
         shown = doc.shown_flags(&rows.counts)?;
         let teams = crate::teams(&doc.ops);
@@ -339,8 +454,56 @@ pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledTh
             show: false,
         });
     }
+    // One label a placement: the document's, else its first name.
+    let mut taken: std::collections::BTreeSet<(BlockKind, u32)> =
+        labels.active.iter().map(|l| (l.block, l.index)).collect();
+    for n in names {
+        if taken.insert((n.block, n.index)) {
+            out.push(LabelledThing {
+                block: n.block,
+                index: n.index,
+                label: Label { text: n.text, number: None },
+                class: Class::Object,
+                team: None,
+                area: None,
+                show: false,
+            });
+        }
+    }
     out.sort_by_key(|t| (t.block, t.index));
     Ok(out)
+}
+
+/// Moves each name with its placement through `doc`'s edits: a removed
+/// placement's name goes, and the last one of the block, which takes the
+/// removed one's place, keeps its own.
+fn replay_names(names: &mut Vec<NameRow>, counts: &BTreeMap<BlockKind, u32>, doc: &ForgeDoc) -> Result<()> {
+    let edits = |op: &crate::Op| matches!(op.edit, Edit::Entry(_) | Edit::Placement(Placement::Remove { .. }));
+    if names.is_empty() || !doc.ops.iter().any(edits) {
+        return Ok(());
+    }
+    let resolved = crate::resolve(&doc.ops, counts)?;
+    let mut counts = counts.clone();
+    for op in &doc.ops {
+        let placement = match &op.edit {
+            Edit::Placement(p) => Some(p),
+            Edit::Entry(_) => resolved.lowered.get(&op.id),
+            _ => None,
+        };
+        match placement {
+            Some(Placement::Add { block, .. }) => *counts.entry(*block).or_default() += 1,
+            Some(Placement::Remove { block, index }) => {
+                let count = counts.entry(*block).or_default();
+                *count = count.saturating_sub(1);
+                names.retain(|n| n.block != *block || n.index != *index);
+                for n in names.iter_mut().filter(|n| n.block == *block && n.index == *count) {
+                    n.index = *index;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The netgame flags of the map `rows` describes, after `doc`.
@@ -468,6 +631,15 @@ pub fn census(things: &[LabelledThing], tags: &BTreeMap<String, ObjectType>) -> 
     census
 }
 
+/// Adds the trigger volumes `volumes` to the census of `things`
+/// ([`VolumeRow::found`]).
+pub fn add_volumes(census: &mut Census, volumes: &[VolumeRow], things: &[LabelledThing]) {
+    for v in VolumeRow::found(volumes, things) {
+        let member = Member { class: Class::Volume, number: None, team: None };
+        census.labels.entry(v.text.clone()).or_default().push(member);
+    }
+}
+
 /// The two builders of a census, with one result: from a map file and the
 /// lobby's Forge document, and from the running game's scenario and the
 /// session's document (docs/formats/rules/rules-start-gate.md, "The check"). A
@@ -484,13 +656,16 @@ pub trait CensusOf: Sized {
 impl CensusOf for Census {
     fn of_file<R: Read + Seek>(map: &mut map::Map<R>, doc: Option<&ForgeDoc>) -> Result<Self> {
         let rows = rows_of_file(map)?;
-        let mut census = census(&labelled(&rows, doc)?, &rows.tags);
+        let mut census = Self::of_game(&rows, doc)?;
         census.sounds = rows.sounds.clone();
         Ok(census)
     }
 
     fn of_game(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Self> {
-        Ok(census(&labelled(rows, doc)?, &rows.tags))
+        let things = labelled(rows, doc)?;
+        let mut census = census(&things, &rows.tags);
+        add_volumes(&mut census, &rows.volumes, &things);
+        Ok(census)
     }
 }
 
@@ -534,18 +709,36 @@ pub(crate) fn read_block<R: Read + Seek>(
     limit: u32,
 ) -> Result<Vec<Vec<u8>>> {
     let def = map::scenario_layout::block(kind);
-    let count = le_u32(root, def.offset as usize)?.min(limit);
+    read_rows(map, root, space, (def.offset, def.stride), limit)
+}
+
+/// The entries of the block at `offset` of the scenario root, `stride`
+/// bytes each; at most `limit` of them.
+fn read_rows<R: Read + Seek>(
+    map: &mut map::Map<R>,
+    root: &[u8],
+    space: map::AddressSpace,
+    (offset, stride): (u32, u32),
+    limit: u32,
+) -> Result<Vec<Vec<u8>>> {
+    let count = le_u32(root, offset as usize)?.min(limit);
     if count == 0 {
         return Ok(Vec::new());
     }
-    let address = le_u32(root, def.offset as usize + 4)?;
-    let len = count * def.stride;
+    let address = le_u32(root, offset as usize + 4)?;
+    let len = count * stride;
     let at = space.translate(address, len).map_err(map_error)?;
     let bytes = map.read_file_range(at, u64::from(len)).map_err(map_error)?;
     Ok(bytes
-        .chunks_exact(def.stride as usize)
+        .chunks_exact(stride as usize)
         .map(<[u8]>::to_vec)
         .collect())
+}
+
+/// The place in the map's strings of the string ID `entry` starts with: its
+/// low 24 bits, under its length.
+pub fn string_index(entry: &[u8]) -> usize {
+    entry.get(..3).map_or(0, |b| usize::from(b[0]) | usize::from(b[1]) << 8 | usize::from(b[2]) << 16)
 }
 
 fn u16_at(e: &[u8], at: usize) -> u16 {
@@ -577,10 +770,9 @@ pub fn rows_of_file<R: Read + Seek>(map: &mut map::Map<R>) -> Result<MapRows> {
         CENSUS_FLAG_LIMIT,
     )?
     .iter()
-    .map(|e| FlagRow {
-        kind: u16_at(e, 0x10),
-        team: u16_at(e, 0x12),
-        identifier: u16_at(e, 0x14) as i16,
+    .map(|e| {
+        let flags = u16_at(e, map::scenario_layout::flag_rules::FLAGS as usize);
+        FlagRow::of(u16_at(e, 0x10), u16_at(e, 0x12), u16_at(e, 0x14) as i16, flags)
     })
     .collect();
     rows.starts = read_block(
@@ -597,6 +789,25 @@ pub fn rows_of_file<R: Read + Seek>(map: &mut map::Map<R>) -> Result<MapRows> {
         .insert(BlockKind::NetgameFlags, rows.flags.len() as u32);
     rows.counts
         .insert(BlockKind::StartingLocations, rows.starts.len() as u32);
+    let names = (map::scenario_layout::OBJECT_NAMES, map::scenario_layout::OBJECT_NAME_STRIDE);
+    rows.names = read_rows(map, &root, loc.space, names, CENSUS_NAME_LIMIT)?
+        .iter()
+        .filter_map(|e| {
+            let (ty, at) = (map::scenario_layout::OBJECT_NAME_TYPE, map::scenario_layout::OBJECT_NAME_PLACEMENT);
+            NameRow::of_entry(&e[..ty], u16_at(e, ty) as i16, u16_at(e, at) as i16)
+        })
+        .collect();
+    let volumes = (map::scenario_layout::TRIGGER_VOLUMES, map::scenario_layout::cluster_switch::SIZE as u32);
+    // A block that does not read leaves the map with no volume to find.
+    let volumes = read_rows(map, &root, loc.space, volumes, CENSUS_VOLUME_LIMIT).unwrap_or_default();
+    rows.volumes = volumes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            let name = map.strings().get(string_index(e))?.as_deref();
+            VolumeRow::of_entry(e, name, i as u32).ok()
+        })
+        .collect();
     let mut sounds = std::collections::BTreeSet::new();
     for tag in map.tags() {
         if &tag.group.0 == b"snd!"

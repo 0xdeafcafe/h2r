@@ -18,6 +18,8 @@ path = "src/main.rs"
 agent-proto = { path = "../../extensions/agent-proto" }
 # `render.view`'s params, `render.capture`'s answer and the PNG writer.
 agent-proto-render = { path = "../../extensions/agent-proto-render" }
+# The draw loop and the readers run before the light volume's trace.
+background = { path = "../../runtime/background" }
 # The one widescreen rule, for a pose's lens.
 canvas-fit = { path = "../../platform/canvas-fit" }
 # The disc's `default.xbe` (`editor_core::MapSource::executable`).

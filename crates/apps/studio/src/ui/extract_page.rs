@@ -1,5 +1,5 @@
 //! The Extract page (docs/apps/studio/extract.md), a page of the strip
-//! (`LinkPage::Extract`, Assets > Extract): the tags of the map in front
+//! (`LinkPage::Extract`, Tag > Extract): the tags of the map in front
 //! that Extract writes, picked on the left; the output folder, the options
 //! and the last run's files on the right.
 //!

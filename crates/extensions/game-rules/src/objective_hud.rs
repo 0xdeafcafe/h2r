@@ -10,12 +10,14 @@
 //! mark's navpoint is over its zone for user 0 (the kit's navpoints are
 //! shared). A script that does not require `hud.objective` draws nothing:
 //! [`publish`] returns false and the runtime hides the HUD once. Every
-//! machine that runs the VM makes the same values from the same state.
+//! machine that runs the VM makes the same values from the same state, and a
+//! client from the objectives its host sends (`rules::show::Cue::Objective`).
 
 use std::sync::{Arc, OnceLock};
 
 use ::rules::ir::Ir;
-use ::rules::vm::{MarkKind as Kind, Objective, RulesExt};
+use ::rules::ty::MAX_TEAMS;
+use ::rules::vm::{MarkKind as Kind, Objective};
 use guest_layout::GuestMemory;
 use hud_kit_core::views::script_objective::{self as kit, Mark, MarkKind, ScriptObjective, View};
 
@@ -103,10 +105,16 @@ pub fn view_of(o: &Objective, strings: &[String], tick: u32, metres_to: &dyn Fn(
     }
 }
 
-/// Feeds the HUD from the VM's state for each local user of this machine,
-/// and puts each mark's navpoint over its zone for user 0. Returns whether
-/// the script feeds it, so the runtime hides it when none does.
-pub fn publish(m: &dyn GuestMemory, ir: &Ir, ext: &RulesExt, zones: &Zones) -> bool {
+/// Feeds the HUD from each team's `objectives` at `tick` for each local user
+/// of this machine, and puts each mark's navpoint over its zone for user 0.
+/// Returns whether the script feeds it, so the runtime hides it when none does.
+pub fn publish(
+    m: &dyn GuestMemory,
+    ir: &Ir,
+    objectives: &[Objective; MAX_TEAMS],
+    tick: u32,
+    zones: &Zones,
+) -> bool {
     if !fed_by(ir) {
         return false;
     }
@@ -120,11 +128,11 @@ pub fn publish(m: &dyn GuestMemory, ir: &Ir, ext: &RulesExt, zones: &Zones) -> b
         let me = bodies.iter().find(|b| b.slot == p.slot).map(|b| b.at);
         let o = p
             .team
-            .and_then(|t| ext.objectives.get(usize::from(t)))
+            .and_then(|t| objectives.get(usize::from(t)))
             .copied()
             .unwrap_or_default();
         let distance = |zone: u32| Some(metres(me?, middle(zone)?));
-        let view = view_of(&o, &ir.strings, ext.tick, &distance);
+        let view = view_of(&o, &ir.strings, tick, &distance);
         let values = kit::values(&view);
         if user == 0 {
             h.publish(values);

@@ -262,6 +262,37 @@ impl LocaleTable {
         }
         changed
     }
+    /// Rows for a `unic` that gains `rows`: its own rows of `range` again at
+    /// the table's end, then the new ones, so one range holds them all. The
+    /// rows that were there keep their places, so no other range moves.
+    /// Answers the new range. Nothing changes when it is refused.
+    pub fn extend_range(
+        &mut self,
+        range: LanguageRange,
+        rows: &[(StringId, Vec<u16>)],
+    ) -> Result<LanguageRange> {
+        let own = range.checked(self.entries.len())?;
+        let long = || Error::Invalid("too many locale rows for a unic range");
+        let start = i16::try_from(self.entries.len()).map_err(|_| long())?;
+        let count = i16::try_from(own.len() + rows.len()).map_err(|_| long())?;
+        let utf8 = |i: &usize| self.bytes(*i).is_some_and(|b| std::str::from_utf8(b).is_ok());
+        let cut = own.clone().filter(|i| !utf8(i)).count();
+        self.non_utf8 += cut;
+        self.entries.extend_from_within(own);
+        for (id, units) in rows {
+            let bytes = engine_bytes(units);
+            let offset = self.blob.len() as u32;
+            self.non_utf8 += usize::from(std::str::from_utf8(&bytes).is_err());
+            self.entries.push(LocaleEntry {
+                id: *id,
+                offset,
+                length: bytes.len() as u32,
+            });
+            self.blob.extend(bytes);
+            self.blob.push(0);
+        }
+        Ok(LanguageRange { start, count })
+    }
     fn find(&self, id: StringId, range: std::ops::Range<usize>) -> Option<usize> {
         self.entries
             .get(range.clone())?
@@ -367,6 +398,15 @@ impl Localization {
     /// [`LocaleTable::replace_text`] in one language's table.
     pub fn replace_text(&mut self, language: Language, id: StringId, units: &[u16]) -> usize {
         self.tables[language as usize].replace_text(id, units)
+    }
+    /// [`LocaleTable::extend_range`] in one language's table.
+    pub fn extend_range(
+        &mut self,
+        language: Language,
+        range: LanguageRange,
+        rows: &[(StringId, Vec<u16>)],
+    ) -> Result<LanguageRange> {
+        self.tables[language as usize].extend_range(range, rows)
     }
     /// Inspection only: returns the first full-key match in the whole language
     /// table. Conflicting duplicate IDs occur on disc, so this can return the

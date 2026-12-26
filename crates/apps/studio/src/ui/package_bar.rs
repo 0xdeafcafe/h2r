@@ -1,13 +1,11 @@
-//! The package chip in the global bar (docs/apps/studio/frame.md, "The
-//! package chip"): `Package: Reach BR · 12  ● 3 unsaved ▾`, the working
-//! package (the one saves go to; **Unsorted**, the local `scratch`, when
-//! none is chosen), how many changes it holds and how many edits are
-//! unsaved. Its menu: the working package, Unsorted, the five packages
-//! written last, **All packages…**, **New package…**, **Save to ▸** (one
-//! Save elsewhere, the working package left as it is) and **Open
-//! Changes**. While saves go to Unsorted and it holds changes, the chip is
-//! amber. When the running game does not have a change until its map is
-//! reloaded, the bar says how many and offers **Reload map**.
+//! **Saves to** in the toolbar (docs/apps/studio/frame.md, "Saves to"):
+//! the working package (the one saves go to; **Unsorted**, the local
+//! `scratch`, when none is chosen). Its tip says how many changes it holds
+//! and how many edits are unsaved. Its list: the working package,
+//! Unsorted, the five packages written last, **All packages...**, **New
+//! package...**, **Save to** (one Save elsewhere, the working package left
+//! as it is) and **Open Changes**. While saves go to Unsorted and it holds
+//! changes, the name is amber.
 //!
 //! The Packages bench below it lists the stack in load order with each
 //! package's switch, order, export and what overrides what, and
@@ -16,32 +14,27 @@
 //!
 //! The reads and writes are `app::package_stack`'s and `app::changes`';
 //! this file draws them.
-use std::cell::Cell;
-
-use crate::ui::controls::{self, MenuItem, MenuRow};
 use dear_imgui_rs::Ui;
 
-use super::play::PlayUi;
+use super::controls;
+use super::kit::field::Combo;
+use super::kit::icon::Icon;
+use super::kit::menu::{self, MenuRow};
+use super::kit::tips::Tip;
+use super::kit::tokens as t;
 use crate::app::changes::Summary;
 use crate::app::{Action, App, EditChoice};
-use crate::play::pair::Request;
-use crate::play::{Apply, LinkView};
-use crate::theme::{self, icon};
+use crate::theme;
 
 const IMPORT: &str = "Import package##bar-import";
 
-/// The chip's ID: its list is `##bar-writes-list` (`controls::menu`).
+/// The box's ID: its list is `##bar-writes-list` ([`Combo::list`]).
 const CHIP: &str = "bar-writes";
 
-/// How many packages the menu lists besides the working one and Unsorted.
+/// How many packages the list has besides the working one and Unsorted.
 const RECENT: usize = 5;
 
-thread_local! {
-    /// **Save to ▸** is open in the chip's menu.
-    static SAVE_TO: Cell<bool> = const { Cell::new(false) };
-}
-
-/// What the stack and the Package menu ask of the app this frame.
+/// What the stack and the list ask of the app this frame.
 #[derive(Clone)]
 enum Ask {
     Toggle(String, bool),
@@ -51,159 +44,121 @@ enum Ask {
     Scratch,
     NewPackage,
     Choose(String),
-    /// Open the Packages page: **All packages…** and **Open Changes**.
+    /// Open the Packages page: **All packages...** and **Open Changes**.
     Stack,
-    /// Open or close the **Save to ▸** rows.
-    SaveToRows,
     /// One Save of every unsaved edit to this package.
     SaveTo(String),
     /// The working package picked again: nothing to do.
     Stay,
 }
 
-/// The chip's words: `Package: Reach BR · 12`, then `● 3 unsaved` while
-/// anything is unsaved. The name is cut to [`LABEL_LIMIT`].
-fn chip_text(ui: Option<&Ui>, working: &Summary, unsaved: usize) -> String {
-    let name = match ui {
-        Some(ui) => controls::fit_text(ui, &working.name, LABEL_LIMIT),
-        None => working.name.clone(),
-    };
-    let mut text = format!("Package: {name} \u{b7} {}", working.changes);
-    if unsaved > 0 {
-        text.push_str(&format!("  \u{2022} {unsaved} unsaved"));
-    }
-    text
-}
-
-/// The chip is amber while saves go to Unsorted and it holds changes:
-/// they are saved, and not yet in a package that can be released.
+/// Whether the box is amber: saves go to Unsorted and it holds changes,
+/// saved and not yet in a package that can be released.
 fn amber(working: &Summary) -> bool {
     working.unsorted() && working.changes > 0
 }
 
-/// The chip's tooltip: what the package is, and where the unsaved edits go.
-fn chip_tip(working: &Summary, unsaved: usize) -> String {
+/// What the box says of itself: the package, what it holds, and where the
+/// unsaved edits go.
+fn holds(working: &Summary, unsaved: usize) -> String {
     let id = if working.unsorted() || working.id == working.name { String::new() } else { format!(" (package ID {})", working.id) };
-    let mut tip = format!("Saves go to {}{id}: {}", working.name, working.line());
+    let mut out = format!("Saves go to {}{id}: {}", working.name, working.line());
     if unsaved > 0 {
-        tip.push_str(&format!(". {} \u{2192} {} at the next Save", crate::app::frame::plural(unsaved, "unsaved edit", "unsaved edits"), working.name));
+        out.push_str(&format!(". {} \u{2192} {} at the next Save", crate::app::frame::plural(unsaved, "unsaved edit", "unsaved edits"), working.name));
     }
-    tip
+    out
 }
 
-/// The chip's menu (module docs).
-fn menu_rows(app: &App, working: &Summary, unsaved: usize, save_to: bool) -> Vec<MenuRow<Ask>> {
+/// A package in the list under the box.
+struct Pick {
+    ask: Ask,
+    id: String,
+    words: String,
+    does: String,
+    on: bool,
+}
+
+/// The working package, Unsorted and the five written last.
+fn packages(app: &App, working: &Summary) -> Vec<Pick> {
     let all = app.package_summaries();
-    let row = |s: &Summary| {
-        let key = if s.id == working.id {
+    let row = |s: &Summary| Pick {
+        ask: if s.id == working.id {
             Ask::Stay
         } else if s.unsorted() {
             Ask::Scratch
         } else {
             Ask::Choose(s.id.clone())
-        };
-        MenuItem::new(key, format!("writes-{}", s.id), icon::PACKAGE, s.name.clone(), s.line())
-            .current(s.id == working.id)
-            .row()
+        },
+        id: format!("writes-{}", s.id),
+        words: s.name.clone(),
+        does: s.line(),
+        on: s.id == working.id,
     };
     let mut rows = vec![row(working)];
-    if let Some(unsorted) = all.iter().find(|s| s.unsorted() && s.id != working.id) {
-        rows.push(row(unsorted));
-    }
+    rows.extend(all.iter().find(|s| s.unsorted() && s.id != working.id).map(row));
     rows.extend(all.iter().filter(|s| !s.unsorted() && s.id != working.id).take(RECENT).map(row));
-    let on = all.iter().filter(|s| s.on).count();
-    rows.push(
-        MenuItem::new(Ask::Stack, "writes-all", icon::LAYERS, "All packages\u{2026}", format!("{} \u{b7} {on} on: search, switch and order them", crate::app::frame::plural(all.len(), "package", "packages")))
-            .row(),
-    );
-    rows.push(MenuRow::Rule);
-    rows.push(MenuItem::new(Ask::NewPackage, "writes-new", icon::PLUS, "New package\u{2026}", "Make a package and save to it").row());
-    let off = (unsaved == 0).then_some("Nothing is unsaved");
-    rows.push(
-        MenuItem::new(Ask::SaveToRows, "writes-save-to", icon::SAVE, "Save to", "Save the unsaved edits to another package once")
-            .submenu()
-            .off(off)
-            .row(),
-    );
-    if save_to && off.is_none() {
-        for s in all.iter().filter(|s| s.id != working.id) {
-            rows.push(
-                MenuItem::new(Ask::SaveTo(s.id.clone()), format!("writes-save-to-{}", s.id), icon::SAVE, format!("    {}", s.name), format!("    Save {} here once", crate::app::frame::plural(unsaved, "unsaved edit", "unsaved edits")))
-                    .row(),
-            );
-        }
-    }
-    rows.push(MenuItem::new(Ask::Stack, "writes-changes", icon::DIFF, "Open Changes", "Every package's changes, and the stack").row());
     rows
 }
 
-// Leave space for command search and the game link on a laptop.
-const LABEL_LIMIT: f32 = 180.0;
-
-/// The width the bar's package controls take, with the spacing between them.
-pub(super) fn width(ui: &Ui, app: &App) -> f32 {
-    let working = app.working_summary();
-    let mut w = super::controls::menu_width(ui, &chip_text(Some(ui), &working, app.unsaved_count()));
-    if app.waiting_count() > 0 {
-        w += ui.calc_text_size(waiting_text(app.waiting_count()))[0]
-            + ui.clone_style().item_spacing()[0]
-            + controls::button_width(ui, "Reload map");
-    }
-    w
+/// Every other package, each for one Save that leaves the working one.
+fn elsewhere(app: &App, working: &Summary) -> Vec<Pick> {
+    let all = app.package_summaries();
+    all.iter()
+        .filter(|s| s.id != working.id)
+        .map(|s| Pick {
+            ask: Ask::SaveTo(s.id.clone()),
+            id: format!("writes-save-to-{}", s.id),
+            words: s.name.clone(),
+            does: format!("Save the unsaved edits to {} once", s.name),
+            on: false,
+        })
+        .collect()
 }
 
-fn waiting_text(n: usize) -> String {
+/// What the bar says while the running game has not got a change.
+pub(super) fn waiting_text(n: usize) -> String {
     format!("{} on a reload", crate::app::frame::plural(n, "change waits", "changes wait"))
 }
 
-/// Draw the buttons at the cursor, after the destinations.
-pub(super) fn draw(
-    ui: &Ui,
-    app: &mut App,
-    play: &mut PlayUi,
-    view: &LinkView,
-    dialogs: bool,
-    actions: &mut Vec<Action>,
-) {
-    let mut ask: Option<Ask> = None;
-    ui.same_line();
+/// The package saves go to, as the toolbar's combo at the cursor.
+pub(super) fn saves_to(ui: &Ui, app: &mut App, width: f32, dialogs: bool, actions: &mut Vec<Action>) {
     let working = app.working_summary();
     let unsaved = app.unsaved_count();
-    let label = chip_text(Some(ui), &working, unsaved);
-    let tip = chip_tip(&working, unsaved);
-    if !ui.is_popup_open(&format!("##{CHIP}-list")) {
-        SAVE_TO.with(|s| s.set(false));
-    }
-    if amber(&working) {
-        theme::tint_next_menu(theme::WARN);
-    }
-    let save_to = SAVE_TO.with(Cell::get);
-    let picked = controls::rich_menu(ui, &label, CHIP, &tip, || menu_rows(app, &working, unsaved, save_to));
-    match picked {
-        Some(Ask::Stack) => {
-            let target = app.write_target_name();
-            super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
+    let holds = holds(&working, unsaved);
+    let tip = Tip::new("Saves to", "Picks the package a save goes to").note(&holds);
+    let ink = if amber(&working) { t::GOLD } else { t::TEXT };
+    let mut ask: Option<Ask> = None;
+    Combo::new(CHIP, tip, &working.name, width).bar().icon(Icon::Package).ink(ink).list(ui, || {
+        for p in packages(app, &working) {
+            if MenuRow::new(&p.id, &p.words).does(&p.does).icon(Icon::Package).radio(p.on).show(ui) {
+                ask = Some(p.ask);
+            }
         }
-        Some(Ask::SaveToRows) => SAVE_TO.with(|s| s.set(!s.get())),
-        Some(Ask::Stay) | None => {}
-        Some(pick) => ask = Some(pick),
-    }
-    let waiting = app.waiting_count();
-    if waiting > 0 {
-        ui.same_line();
-        controls::readout(ui, &waiting_text(waiting), None);
-        ui.same_line();
-        let off = theme::off_if(ui, !view.paired, "Needs a game running");
-        if super::controls::ghost(ui, "Reload map", "bar-reload") {
-            play.play.request(Request::Apply(Apply::Reload));
+        let all = app.package_summaries();
+        let on = all.iter().filter(|s| s.on).count();
+        let does = format!("{} packages, {on} on: search, switch and order them", all.len());
+        if MenuRow::new("writes-all", "&All packages...").does(&does).show(ui) {
+            ask = Some(Ask::Stack);
         }
-        drop(off);
-        ui.set_item_tooltip("Read the map again with the packages as they are now");
-    }
+        menu::rule(ui);
+        if MenuRow::new("writes-new", "&New package...").does("Makes a package and saves to it").icon(Icon::New).show(ui) {
+            ask = Some(Ask::NewPackage);
+        }
+        let off = (unsaved == 0).then_some("Nothing is unsaved");
+        menu::sub(ui, "writes-save-to", "Save to", "Saves the unsaved edits to another package once", off, || {
+            for p in elsewhere(app, &working) {
+                if MenuRow::new(&p.id, &p.words).does(&p.does).icon(Icon::Package).show(ui) {
+                    ask = Some(p.ask);
+                }
+            }
+        });
+        if MenuRow::new("writes-changes", "&Open Changes").does("Every package's changes, and the stack").show(ui) {
+            ask = Some(Ask::Stack);
+        }
+    });
     if let Some(ask) = ask {
         run(app, ask, dialogs, actions);
     }
-    import_dialog(ui, app);
 }
 
 /// The Changes page's **Stack** tab (`ui/changes_page.rs`): every package
@@ -311,8 +266,12 @@ fn run(app: &mut App, ask: Ask, dialogs: bool, actions: &mut Vec<Action>) {
             app.save_all_to(&id);
             Ok(())
         }
-        // The menu handles these itself.
-        Ask::Stack | Ask::SaveToRows | Ask::Stay => Ok(()),
+        Ask::Stack => {
+            let target = app.write_target_name();
+            super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
+            Ok(())
+        }
+        Ask::Stay => Ok(()),
     };
     if let Err(e) = done {
         app.error(e);
@@ -320,7 +279,7 @@ fn run(app: &mut App, ask: Ask, dialogs: bool, actions: &mut Vec<Action>) {
 }
 
 /// The import preflight, modal while an archive is read.
-fn import_dialog(ui: &Ui, app: &mut App) {
+pub(super) fn import_dialog(ui: &Ui, app: &mut App) {
     let Some(open) = app.patch_state.import.clone() else {
         return;
     };
@@ -392,33 +351,22 @@ mod tests {
     use super::*;
     use crate::app::patch_store::{SCRATCH, SCRATCH_LABEL};
 
-    fn keys(rows: &[MenuRow<Ask>]) -> Vec<String> {
-        rows.iter()
-            .filter_map(|r| match r {
-                MenuRow::Item(i) => Some(i.id.clone()),
-                _ => None,
-            })
-            .collect()
-    }
-
     #[test]
-    fn the_chip_names_unsorted_with_its_counts() {
+    fn the_box_names_unsorted_with_its_counts() {
         let t = crate::app::map_cards_tests::Temp::new("bar-scratch");
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         assert_eq!(app.edit_target(), None);
         let working = app.working_summary();
         assert_eq!(working.name, SCRATCH_LABEL);
-        assert_eq!(chip_text(None, &working, 0), "Package: Unsorted \u{b7} 0");
-        assert_eq!(chip_text(None, &working, 3), "Package: Unsorted \u{b7} 0  \u{2022} 3 unsaved");
         assert!(!amber(&working), "an empty Unsorted is not amber");
         let full = Summary { changes: 5, ..working.clone() };
         assert!(amber(&full), "Unsorted holding changes is amber");
-        assert_eq!(chip_tip(&full, 3), "Saves go to Unsorted: 5 changes. 3 unsaved edits \u{2192} Unsorted at the next Save");
+        assert_eq!(holds(&full, 3), "Saves go to Unsorted: 5 changes. 3 unsaved edits \u{2192} Unsorted at the next Save");
     }
 
     #[test]
-    fn the_chip_names_the_working_package_by_its_display_name_after_a_rename() {
+    fn the_box_names_the_working_package_by_its_display_name_after_a_rename() {
         let t = crate::app::map_cards_tests::Temp::new("bar-named");
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
@@ -426,7 +374,7 @@ mod tests {
         crate::app::package_doc::new(&data, "ux-5", "Review").unwrap();
         crate::app::package_doc::edit_target(&data, Some("ux-5"), false).unwrap();
         app.packages_changed();
-        assert_eq!(chip_text(None, &app.working_summary(), 0), "Package: Review \u{b7} 0");
+        assert_eq!(packages(&app, &app.working_summary())[0].words, "Review");
         app.dispatch(Action::PackageCommand {
             method: studio_proto::method::PACKAGE_SET,
             params: serde_json::json!({"id": "ux-5", "path": "name", "value": "ReviewUX"}),
@@ -436,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_lists_working_unsorted_five_recent_then_the_commands() {
+    fn the_list_has_the_working_one_unsorted_and_five_recent() {
         let t = crate::app::map_cards_tests::Temp::new("bar-menu");
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
@@ -447,19 +395,15 @@ mod tests {
         crate::app::package_doc::edit_target(&data, Some("p-3"), false).unwrap();
         app.packages_changed();
         let working = app.working_summary();
-        let rows = menu_rows(&app, &working, 0, false);
-        let ids = keys(&rows);
+        let rows = packages(&app, &working);
+        let ids: Vec<&str> = rows.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids[0], "writes-p-3", "the working package first: {ids:?}");
+        assert!(rows[0].on && rows[1..].iter().all(|p| !p.on));
         assert_eq!(ids[1], format!("writes-{SCRATCH}"), "Unsorted second: {ids:?}");
-        let listed = ids.iter().filter(|i| i.starts_with("writes-p-")).count();
-        assert_eq!(listed, 1 + RECENT, "the working one and five more: {ids:?}");
-        assert_eq!(&ids[ids.len() - 4..], ["writes-all", "writes-new", "writes-save-to", "writes-changes"]);
-        let MenuRow::Item(save_to) = rows.iter().find(|r| matches!(r, MenuRow::Item(i) if i.id == "writes-save-to")).unwrap() else { unreachable!() };
-        assert_eq!(save_to.off.as_deref(), Some("Nothing is unsaved"));
-        // Opened, Save to lists every other package, each a one-off Save.
-        let rows = menu_rows(&app, &working, 2, true);
-        let once: Vec<_> = keys(&rows).into_iter().filter(|i| i.starts_with("writes-save-to-")).collect();
-        assert_eq!(once.len(), 7, "Unsorted and the six others: {once:?}");
-        assert!(!once.contains(&"writes-save-to-p-3".to_owned()));
+        assert_eq!(ids.len(), 2 + RECENT, "{ids:?}");
+        // Save to lists every other package, each a one-off Save.
+        let once = elsewhere(&app, &working);
+        assert_eq!(once.len(), 7, "Unsorted and the six others");
+        assert!(once.iter().all(|p| p.id != "writes-save-to-p-3" && matches!(p.ask, Ask::SaveTo(_))));
     }
 }

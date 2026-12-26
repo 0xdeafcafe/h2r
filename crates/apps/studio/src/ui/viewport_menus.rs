@@ -29,7 +29,7 @@ const ADD_ROWS: usize = 9;
 const TYPES_PER_BLOCK: usize = 60;
 
 /// The groups the add menu lists, as the Outliner groups placements.
-const GROUPS: [(&str, &[BlockKind]); 7] = [
+const GROUPS: [(&str, &[BlockKind]); 8] = [
     ("Scenery", &[BlockKind::Scenery, BlockKind::Machines]),
     ("Crates", &[BlockKind::Crates]),
     ("Spawns", &[BlockKind::StartingLocations]),
@@ -37,6 +37,7 @@ const GROUPS: [(&str, &[BlockKind]); 7] = [
     ("Equipment", &[BlockKind::Equipment, BlockKind::NetgameEquipment]),
     ("Weapons", &[BlockKind::Weapons]),
     ("Vehicles", &[BlockKind::Vehicles]),
+    ("Creatures", &[BlockKind::Creatures]),
 ];
 
 /// What an add row places: a new entry of the block, or a copy of an

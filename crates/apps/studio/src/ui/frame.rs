@@ -42,7 +42,6 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
 
 pub(crate) mod brush_lens;
 pub(crate) mod docking;
-mod footer;
 mod sidebar;
 mod level_panel;
 pub(crate) mod plan_lens;
@@ -164,7 +163,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let vp = ui.main_viewport();
     let (pos, size) = (vp.work_pos(), vp.work_size());
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
-    let row_h = theme::DRAWER_ROW;
+    let row_h = super::shell::foot::HEIGHT;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
@@ -356,7 +355,7 @@ pub(super) fn show_map(app: &mut App) {
     }
 }
 
-/// The tag library sidebar shown on the open level's tags (Modes > Scenario
+/// The tag library sidebar shown on the open level's tags (View > Scenario
 /// tags), its search focused.
 pub(super) fn show_map_tags(app: &mut App) {
     app.show_library(Some(frame::LibraryScope::Scenario));
@@ -1632,7 +1631,7 @@ impl Studio {
         body: Option<Rect>,
         actions: &mut Vec<Action>,
     ) {
-        self.footer(ui, app, row);
+        self.foot(ui, app, row);
         let (Some(r), Some(d)) = (body, active_drawer(app)) else {
             return;
         };

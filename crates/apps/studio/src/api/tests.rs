@@ -334,6 +334,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.set_loaded_map("example");
             app.place_bring.wait_for_test("stroke-1", "example");
         }
+        // A folder with every map in it, as far as its names go.
+        m::PALETTES_READ => palettes_tests::disc(t),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
         n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -665,7 +667,42 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         }
         // A synthetic swatch the sample example reads.
         m::REFERENCE_SAMPLE => reference_tests::write_swatch(&t.path("out/swatch.png")),
+        // The invented effects, with room for a longer one.
+        m::EFFECT_TIMELINE
+        | m::EFFECT_ITEM
+        | m::EFFECT_EDIT
+        | m::EFFECT_COPY
+        | m::EFFECT_PASTE
+        | m::EFFECT_START
+        | m::EFFECT_FIT => {
+            let map = t.path("effect.map");
+            std::fs::write(&map, super::effect::tests::burst_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            app.dispatch(Action::SetAllowGrowth(true));
+        }
+        // A graph is open, with a step to undo; the one to open is saved.
+        m::SHADER_GRAPH_READ
+        | m::SHADER_GRAPH_EDIT
+        | m::SHADER_GRAPH_UNDO
+        | m::SHADER_GRAPH_TIDY
+        | m::SHADER_GRAPH_COPY
+        | m::SHADER_GRAPH_COMPILE
+        | m::SHADER_GRAPH_SAVE
+        | m::SHADER_GRAPH_CLOSE => {
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            c(m::SHADER_GRAPH_NEW, json!({"template": "hologram"}));
+            c(m::SHADER_GRAPH_EDIT, json!({"graph": 1, "edits": [{"op": "rename", "name": "Strip"}]}));
+        }
+        m::SHADER_GRAPH_OPEN => {
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            c(m::SHADER_GRAPH_NEW, json!({"template": "glow_strip"}));
+            let path = t.path("out/strip.h2shader").display().to_string();
+            c(m::SHADER_GRAPH_SAVE, json!({"graph": 1, "path": path}));
+            c(m::SHADER_GRAPH_CLOSE, json!({"graph": 1}));
+        }
         m::SHADER_READ
+        | m::SHADER_VIEW
+        | m::SHADER_EDIT
         | m::SHADER_SET
         | m::SHADER_PREVIEW
         | m::SHADER_CODE
@@ -1222,6 +1259,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     json!({"tag": r"jmad:invented\stickman", "name": "wave", "frames": 30}),
                 );
                 assert_eq!(opened["doc"], 1, "the example's document");
+            }
+        }
+        // The same model, one section open in edit mode.
+        m::RIG_READ | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => {
+            let map = t.path("rig.map");
+            std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            app.dispatch(Action::SetAllowGrowth(true));
+            if name != m::RIG_MARKERS {
+                call(api, app, m::MESH_OPEN, json!({"tag": "stickman"}));
             }
         }
         // The invented two-bone graph for the animation editor.
@@ -2421,6 +2468,9 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/lighting_tests.rs).
                         | m::LIGHT_EDIT
                         | m::LIGHT_PLACE
+                        | m::LIGHT_NEW
+                        // Its BSP is no level the light bake reads.
+                        | m::LIGHTING_AT
                         // The invented stickman's map has no sound to lip-sync
                         // (api/tests/pose_tests.rs drives the mouth by weight).
                         | m::POSE_LIPSYNC

@@ -72,6 +72,10 @@ pub(crate) trait Stage {
         Err("no light can be moved here".into())
     }
 
+    /// The Scatter tool's brush may have laid a stroke of the palettes'
+    /// things: they count as used.
+    fn brush_laid(&mut self) {}
+
     /// An item of the Forge palette waits for a click on the level.
     fn forge_armed(&self) -> bool {
         false

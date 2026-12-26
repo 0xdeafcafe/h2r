@@ -1371,6 +1371,9 @@ impl Play {
                 // the World says "Preparing the live view of <level>…"
                 // (docs/apps/studio/design-standards.md, "Editor words").
                 app.log_debug(format!("{line} (log: {})", log.display()));
+                if document {
+                    app.say_left_out_of_play();
+                }
                 Ok(())
             }
             Err(e) => Err(format!("starting {}: {e}", l.h2.display())),
