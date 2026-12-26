@@ -357,6 +357,9 @@ pub struct Play {
     /// When the World cuts from Studio's frame to this game's picture
     /// (`world_cut`): fed every polled status, started over per game.
     pub world_cut: world_cut::Cut,
+    /// Whether the renderer's picture stays after that cut
+    /// (`level_view::handover`).
+    handover: level_view::handover::Handover,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
     /// When the own game in Forge's object pool is read next
@@ -560,6 +563,7 @@ impl Play {
             status: None,
             status_activation: None,
             world_cut: world_cut::Cut::default(),
+            handover: Default::default(),
             next_live_status: Instant::now(),
             next_forge_pool: Instant::now(),
             scenario_tag: None,
@@ -2952,6 +2956,7 @@ impl Play {
             (Purpose::Moment(launch), result) => self.moment_answer(app, launch, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
+            (Purpose::Handover, result) => self.handover_answer(result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
             (Purpose::RenderBsp(to), result) => self.rendered_bsp_answer(app, to, result),

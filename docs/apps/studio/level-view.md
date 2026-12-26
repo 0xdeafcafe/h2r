@@ -179,7 +179,7 @@ of that one.
 |---|---|---|
 | A level is opening | the last level's frame is gone; the footer has the read's progress | starting, low priority |
 | The level is read | `level-view` | starting, low priority |
-| The game has drawn the level | the game | at rest, normal priority |
+| The game has drawn the level, its sky and objects with it | the game | at rest, normal priority |
 | Play before the game is up | `level-view`, and one line of progress with **Cancel** under it | normal priority |
 | Playing | the game | running |
 | The game stops or crashes | `level-view`, and the reason with **Restart game** and **Details** under it | gone |
@@ -200,10 +200,14 @@ comes back on Edit (**Design**).
 
 1. Studio opens the game's picture beside the one on show. Both are
    given the editor's camera.
-2. The game's picture replaces the other when its first frame of the
-   level is in hand (`play::world_cut`), in the same UI frame. No frame is
-   drawn with neither.
-3. `level-view` stays up and is sent the camera, so going back is the same
+2. The game's first frames of a level lack what its programs still compile
+   for: its sky and its objects. Once its first frame is in hand
+   (`play::world_cut`), Studio asks it four times a second for its compile
+   jobs (`host.memory`, `gfx.pipeline_draw_jobs`).
+3. The game's picture replaces the other when it has had none for half a
+   second, or after 20 seconds (`play::level_view::handover`), in the same
+   UI frame. No frame is drawn with neither. Play does not wait for it.
+4. `level-view` stays up and is sent the camera, so going back is the same
    change the other way. It draws only when something changed and a reader
    shows its picture: hidden, it costs memory and no GPU time.
 

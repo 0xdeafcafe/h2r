@@ -79,6 +79,8 @@ pub enum Purpose {
     Rules,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
     LightingReload,
+    /// `host.memory`, for what the game still compiles (`play::level_view::handover`).
+    Handover,
     /// The Water tool's `water.reload` after an edit (`play::water`).
     WaterReload,
     /// The Water tool's `water.state`: the looks the level's water has.
