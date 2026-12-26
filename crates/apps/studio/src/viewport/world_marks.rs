@@ -8,7 +8,7 @@
 //! mesh) has a world form: lines, triangles and glyphs in world units, with
 //! no camera in them. [`Marks`] collects them in the placements' vertex
 //! format; [`collect`] gathers every overlay's marks, and the panel merges
-//! them into the placements' entry (`play::presence::placements::merge`).
+//! them into the placements' entry (`viewport::placed::merge`).
 //! The entry is sent again only when the packed marks differ, never for a
 //! camera move.
 //!
@@ -24,7 +24,7 @@ use scenario_edit::marker_view::Vertex;
 use super::mirror::Scene;
 use super::desk::Desk;
 use crate::app::physics_lab::PhysicsLab;
-use crate::play::presence::placements;
+use super::placed;
 
 /// The width of a cross, a frustum, a link or a wire, in pixels at 1080p; the
 /// game scales it to the display and draws it anti-aliased.
@@ -62,7 +62,7 @@ impl Marks {
 
     /// The marks as the wire geometry, wires grouped by look.
     pub(crate) fn geometry(&self) -> PlacementGeometry {
-        placements::pack(&self.batches)
+        placed::pack(&self.batches)
     }
 
     /// A line of `width` pixels (at 1080p) and straight-alpha `color`.
@@ -275,7 +275,7 @@ pub(crate) fn collect(
     physics_trail(desk.physics_lab, desk.session.map_name(), frame, &mut marks);
     let own = marks.geometry();
     match state.live.as_ref() {
-        Some(live) if !live.is_empty() => placements::merge(live, &own),
+        Some(live) if !live.is_empty() => placed::merge(live, &own),
         _ => own,
     }
 }

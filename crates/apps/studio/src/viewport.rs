@@ -19,6 +19,7 @@ mod game_setup;
 mod lighting;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
+pub(crate) mod gizmo_mark;
 pub(crate) mod blockout;
 pub(crate) mod blockout_textured;
 pub(crate) mod bsp_area;
@@ -35,6 +36,8 @@ mod world_pick;
 pub(crate) mod scatter;
 pub(crate) mod brush;
 pub(crate) mod launch;
+pub(crate) mod live_records;
+pub(crate) mod placed;
 pub(crate) mod placements;
 pub(crate) mod picture_depth;
 pub(crate) mod picture_marks;
@@ -469,7 +472,7 @@ pub struct ViewportView {
     /// The game draws the gizmo being run: ImGuizmo's handles are clear.
     game_draws_gizmo: bool,
     /// The World's gizmo this frame, as `editor.marks` takes it.
-    gizmo_seen: Option<crate::play::presence::gizmo::GizmoMark>,
+    gizmo_seen: Option<gizmo_mark::GizmoMark>,
     /// The selection's label this frame (x0, y0, x1, y1) and its text.
     selection_chip: Option<([f32; 4], String)>,
     /// The placements' captions over the game's picture.
@@ -1523,7 +1526,7 @@ impl ViewportView {
         if self.world_gizmo
             && let Some(points_per_unit) = picture.points_per_unit([model[12], model[13], model[14]])
         {
-            self.gizmo_seen = crate::play::presence::gizmo::build(&crate::play::presence::gizmo::Frame {
+            self.gizmo_seen = gizmo_mark::build(&gizmo_mark::Frame {
                 model,
                 operation,
                 local: self.local,
@@ -1668,7 +1671,7 @@ fn clicked_live(
     ray: &geometry::Ray,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
-) -> Option<crate::play::select::Hit> {
+) -> Option<live_records::Hit> {
     let live = live?.pick(ray)?;
     let (session, layers) = (desk.session, desk.layers);
     let Some(entry) = gameplay::pick(session, ray, layers, linked, projected) else {

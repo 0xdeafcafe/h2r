@@ -220,7 +220,7 @@ pub(crate) trait MapFiles {
 | `play::select::{viewport_pick, apply}` | `viewport.rs` | `pick(ray)`, `pick_action(hit, extend)`: the action selects the placement a live object stands for, or the object itself (`SelectLive`) | the level's own picks only |
 | `shown`, `select::{matching, selected_object}`, `placement_matches`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene() -> Option<LiveScene<'_>>`, `None` when the game runs another map | an empty `Scene` |
 
-Plain data the viewport takes from `play` moves out with no trait, in step 7: `select::Hit`, `presence::CameraMode`, `presence::gizmo::{Frame, GizmoMark, build}`, `presence::placements::Placed`, `display::same_records`, `sun::time_to_hours`. `crate::camera` names only `CameraMode`, so it follows.
+Plain data the game and the viewport share needs no trait and sits with the viewport: `viewport/{gizmo_mark,placed,live_records}.rs`, and `CameraMode` in `camera.rs`. `play/` keeps when each is sent.
 
 ## The picture
 

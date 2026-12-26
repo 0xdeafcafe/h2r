@@ -48,7 +48,7 @@ use super::picture_depth::Depth;
 use super::{gameplay, mirror};
 use agent_proto::editor::PlacementGeometry;
 
-use crate::play::presence::placements::{self, Placed};
+use super::placed::{self, Placed};
 
 /// What the captions were made for: the placements' revision, the layers,
 /// and the game type and map text they name.
@@ -343,14 +343,14 @@ impl PictureMarks {
                 selection.1,
                 hover,
             );
-            self.base = placements::pack(&batches);
+            self.base = placed::pack(&batches);
         }
         // The overlays' marks ride in the same entry: a new revision only
         // when they or the placements' geometry changed.
         if base_stale || self.extras_dirty || self.placed.is_none() {
             self.next_rev += 1;
             self.placed =
-                Some(Arc::new(Placed { rev: self.next_rev, geometry: placements::merge(&self.base, &self.extras) }));
+                Some(Arc::new(Placed { rev: self.next_rev, geometry: placed::merge(&self.base, &self.extras) }));
             self.extras_dirty = false;
         }
         let structure = desk.layers.visible(LayerId::Structure);

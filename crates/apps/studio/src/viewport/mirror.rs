@@ -265,7 +265,7 @@ impl SceneCache {
             let revision = live.revision;
             let changed_records = self.display_revision != revision
                 || revision.is_none()
-                    && (!crate::play::display::same_records(sample, &self.objects, &self.players)
+                    && (!super::live_records::same_records(sample, &self.objects, &self.players)
                         || sample.cameras != self.cameras);
             if self.inputs != inputs || changed_records {
                 let mut scene = Scene::of(desk, &live);

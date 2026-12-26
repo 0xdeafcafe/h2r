@@ -15,17 +15,17 @@ use scenario_edit::geometry::{Camera, Ray, Vec3};
 
 use super::StageAction;
 use super::desk::{Desk, DeskMut};
+use super::gizmo_mark::GizmoMark;
+use super::live_records::Hit;
 use super::mirror::ModelBounds;
+use super::placed::Placed;
 use crate::app::Refused;
 use crate::app::environment::{CycleKind, EnvState, SkyPick};
 use crate::app::interact::{Payload, Target};
 use crate::app::sky_pick::Lights;
 use crate::app::tag_browse::AnyMap;
 use crate::app::world_pick::{Picked, Source};
-use crate::play::presence::CameraMode;
-use crate::play::presence::gizmo::GizmoMark;
-use crate::play::presence::placements::Placed;
-use crate::play::select::Hit;
+use crate::camera::CameraMode;
 
 /// What holds the level the viewport edits. The calls without a body are
 /// the ones no viewport works without; a build that has none of the rest
