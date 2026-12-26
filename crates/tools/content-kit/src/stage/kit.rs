@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use h1_convert::clusters::{self, Portal, Visibility};
-use h1_convert::shad::{self, Bound, Fixed, ILLUM, Library, Role, TEX_BUMP};
+use h1_convert::shad::{self, Bound, Fixed, ILLUM, Library, Role, TEX_BUMP, TEX_BUMP_DETAIL_BLEND_DETAIL};
 use h1_convert::structure::{
     self, COLLISION_MATERIAL, Mesh as Part, Sound, Structure, Templates, Vertex,
 };
@@ -169,6 +169,9 @@ pub struct Facts {
     /// The self-illuminated stem the sky's dome is drawn with: it takes
     /// no light from a lightmap.
     pub illum: TagKey,
+    /// The stem two pictures of open ground are blended with
+    /// ([`crate::stage::brushed::Blend`]); `None` when the base has none.
+    pub blend: Option<TagKey>,
     /// Each of [`FIXED`]: its bitmap and LOD offset.
     pub fixed: Vec<(Fixed, TagKey, f32)>,
 }
@@ -285,6 +288,8 @@ impl Facts {
         if src.read(&illum)?.is_none() {
             return Err(Error::Base(format!("the base has no {illum}")));
         }
+        let blend = TagKey::new(STEM, TEX_BUMP_DETAIL_BLEND_DETAIL.stem);
+        let blend = src.read(&blend)?.is_some().then_some(blend);
         let mut fixed = Vec::new();
         for f in FIXED {
             let key = TagKey::new(BITM, f.path());
@@ -304,8 +309,14 @@ impl Facts {
             shaders: HashMap::new(),
             stem,
             illum,
+            blend,
             fixed,
         })
+    }
+
+    /// The index of the global material `name`, when the base has it.
+    pub fn material_named(&self, name: &str) -> Option<u16> {
+        self.material_names.iter().position(|m| m == name).and_then(|i| u16::try_from(i).ok())
     }
 
     /// Reads, for each of `keys` (base shaders), the part kind its
@@ -768,7 +779,11 @@ pub(super) fn install_with_surfaces(
         ));
     }
     let illum = find(set, &facts.illum)?;
-    let library = Library::new(&[(TEX_BUMP.stem, stem), (ILLUM.stem, illum)], &fixed);
+    let mut stems = vec![(TEX_BUMP.stem, stem), (ILLUM.stem, illum)];
+    if let Some(blend) = &facts.blend {
+        stems.push((TEX_BUMP_DETAIL_BLEND_DETAIL.stem, find(set, blend)?));
+    }
+    let library = Library::new(&stems, &fixed);
 
     let mut rows: Vec<Timing> = Vec::new();
     let pictures = [texture::grid(layout), texture::ruler()];
@@ -829,12 +844,45 @@ pub(super) fn install_with_surfaces(
             pictures.push([id, shader]);
         }
     }
+    // Its open ground: each picture's bitmap once, then a shader a blend.
+    let mut blends: Vec<TagId> = Vec::new();
+    let mut repeating: HashMap<&str, (TagId, f32)> = HashMap::new();
+    for m in brushed.iter().flat_map(|b| &b.materials) {
+        let BrushMaterial::Blend(b) = m else { continue };
+        if facts.blend.is_none() {
+            let stem = TEX_BUMP_DETAIL_BLEND_DETAIL.stem;
+            return Err(Error::Base(format!("the base has no {stem}, which open ground is drawn with")));
+        }
+        let bitmap = |rows: &mut Vec<Timing>, set: &mut TagSet, name: &str, image: &Picture| -> Result<(TagId, f32)> {
+            let id = timing::timed(rows, "bitmaps", || colour_bitmap(image))?
+                .install(set, &Brushed::bitmap_key(name, keys).path)
+                .map_err(|e| fail(name, e))?;
+            Ok((id, shad::lod_offset(image.width as u16, image.height as u16)))
+        };
+        let (over, lod_offset) = bitmap(&mut rows, set, &b.name, &b.over)?;
+        let mut maps = HashMap::from([(Role::Base, Bound { id: over, scale: [1.0, 1.0], lod_offset })]);
+        for (role, (p, times)) in [Role::Detail, Role::OpaqueDetail].into_iter().zip(b.pictures.iter().zip(b.times)) {
+            let (id, lod_offset) = match repeating.get(p.name.as_str()) {
+                Some(known) => *known,
+                None => {
+                    let made = bitmap(&mut rows, set, &p.name, &p.image)?;
+                    repeating.insert(&p.name, made);
+                    made
+                }
+            };
+            maps.insert(role, Bound { id, scale: [times as f32; 2], lod_offset });
+        }
+        let tree = library.build(&TEX_BUMP_DETAIL_BLEND_DETAIL, &maps).map_err(|e| fail(&b.name, e))?;
+        let [_, key] = Brushed::blend_keys(b, keys);
+        blends.push(set.add_tag(SHAD, &key.path, TagPayload::Built(tree)).map_err(|e| fail(&b.name, e))?);
+    }
     let mesh = match brushed {
         Some(b) => b.mesh.clone(),
         None => Mesh::build(layout),
     };
     let lighting = brushed.map_or(Lighting::Quick, |b| b.lighting);
-    let baked = timing::timed(&mut rows, "light", || light::bake_lit(layout, &mesh, lighting))?;
+    let chart = brushed.and_then(|b| b.chart.as_ref());
+    let baked = timing::timed(&mut rows, "light", || light::bake_charted(layout, &mesh, lighting, chart))?;
     let lightmap = timing::timed(&mut rows, "bitmaps", || lightmap_bitmap(&baked))?
         .install(set, &keys.lightmap.path)
         .map_err(|e| fail("the lightmap bitmap", e))?;
@@ -895,6 +943,7 @@ pub(super) fn install_with_surfaces(
         Some(b) => {
             let mut ids = Vec::new();
             let mut next = 0;
+            let mut blends = blends.iter();
             for m in &b.materials {
                 ids.push(match m {
                     BrushMaterial::Stage(s) => shaders[s.index() as usize],
@@ -903,6 +952,9 @@ pub(super) fn install_with_surfaces(
                         let id = pictures[next][1];
                         next += 1;
                         id
+                    }
+                    BrushMaterial::Blend(b) => {
+                        *blends.next().ok_or_else(|| Error::Build(format!("{} has no shader", b.name)))?
                     }
                 });
             }
@@ -947,7 +999,11 @@ pub(super) fn install_with_surfaces(
             kind = structure::PART_KIND_DECAL;
         }
         templates.part_kinds.push(kind);
-        let material = known.and_then(|s| s.material).unwrap_or(facts.material);
+        let made_of = match brushed.and_then(|b| b.materials.get(i)) {
+            Some(BrushMaterial::Blend(b)) => facts.material_named(&b.made_of),
+            _ => known.and_then(|s| s.material),
+        };
+        let material = made_of.unwrap_or(facts.material);
         let mut row = [0u8; COLLISION_MATERIAL];
         row[4..8].copy_from_slice(&TagId::NULL.0.to_le_bytes());
         row[8..10].copy_from_slice(&material.to_le_bytes());

@@ -865,12 +865,10 @@ fn name_base_sky(set: &mut TagSet, keys: &Keys, k: &TagKey) -> Result<()> {
     }
 }
 
-/// A brushed structure's picture tags: the bitmap and shader of each in turn.
+/// A brushed structure's picture tags: the bitmap and shader of each in turn,
+/// then its open ground's.
 pub fn picture_keys(b: &crate::stage::brushed::Brushed, keys: &Keys) -> Vec<TagKey> {
-    b.picture_keys(keys)
-        .into_iter()
-        .flat_map(|(bitmap, shader)| [bitmap, shader])
-        .collect()
+    b.made_keys(keys)
 }
 
 /// Refuses a base that already holds one of the keys the build adds.
@@ -1257,6 +1255,8 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         }
     }
     roots.push(facts.stem.clone());
+    // Kept whether or not it is used yet: ground may be laid on the map later.
+    roots.extend(facts.blend.clone());
     roots.extend(facts.fixed.iter().map(|(_, k, _)| k.clone()));
     roots.extend(extra_roots);
     let mut seen = HashSet::new();
