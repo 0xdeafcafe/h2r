@@ -108,6 +108,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::PlaceAt(..)
         | Action::PlaceLabelAt { .. }
         | Action::PlaceMapTextAt(_)
+        | Action::StandTag { .. }
         | Action::Delete
         | Action::Duplicate
         | Action::Add(_)

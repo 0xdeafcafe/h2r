@@ -4,24 +4,92 @@
 use scenario_edit::BlockKind;
 
 use super::hand::Hand;
+use super::lay::{self, Lay};
 use super::parts;
 use crate::app::App;
+use crate::app::piece_pictures::Model;
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::{self, WorldTool};
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
+use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place as Side, Status};
+use crate::viewport::ghost::{Next, Stand, Way as Comes};
 use crate::viewport::tools::PLACEABLE;
 
-/// Place: the piece in hand goes down at each press.
+const PANE: &str = "place";
+/// The most kinds of thing that wait to be shown at once: a model is held
+/// for each.
+const WAITING: usize = 8;
+
+/// Place: the piece in hand goes down at each press, or all over an area.
 #[derive(Default)]
 pub(super) struct Place {
     /// The piece the picture was armed with.
     armed: Option<String>,
+    lay: Lay,
+}
+
+/// How the piece in hand goes down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Way {
+    /// One at each press.
+    One,
+    /// Along a line drawn on the ground: the Path tool's.
+    Along,
+    /// Many over an area.
+    Scatter,
+}
+
+const WAYS: [(Way, &str, Icon, &str, &str); 3] = [
+    (Way::One, "place-one", Icon::Crate, "One", "Each press puts one down"),
+    (Way::Along, "place-along", Icon::Path, "Along a path", "Lays them along a line you draw on the ground"),
+    (Way::Scatter, "place-scatter", Icon::Point, "Scatter", "Lays many of them over an area you drag"),
+];
+
+fn way(app: &App) -> Way {
+    if app.place_scatters() { Way::Scatter } else { Way::One }
+}
+
+/// The ways, one of them on: Place and Path are one tool to whoever places.
+fn ways(cx: &mut Cx<'_, '_>, now: Way) {
+    let ui = cx.ui;
+    let along = cx.app.place_along_off();
+    let mut picked = None;
+    for (n, (way, id, icon, name, does)) in WAYS.into_iter().enumerate() {
+        if n > 0 {
+            bar::next(ui);
+        }
+        let off = along.as_deref().filter(|_| way == Way::Along && now != way);
+        if Tool::new(id, icon, name, does).on(way == now).off(off).show(ui) && way != now {
+            picked = Some(way);
+        }
+    }
+    let asked = match picked {
+        Some(Way::Along) => cx.app.place_along(),
+        Some(way) => cx.app.take_world_tool(WorldTool::Place).map(|()| cx.app.place_scatter(way == Way::Scatter)),
+        None => Ok(()),
+    };
+    if let Err(why) = asked {
+        cx.app.info(why);
+    }
+}
+
+/// The model of piece `id`, once it is read.
+pub(super) fn model(cx: &mut Cx<'_, '_>, id: &str) -> Option<std::sync::Arc<scenario_edit::native_view::preview::Piece>> {
+    match cx.app.piece_model(id) {
+        Model::Ready(piece) => Some(piece),
+        Model::Reading => {
+            crate::perf::keep_drawing("piece model");
+            None
+        }
+        Model::None(_) => None,
+    }
 }
 
 /// What a piece (`WorldState::piece`) is called.
@@ -70,21 +138,35 @@ impl Hand for Place {
         let ui = cx.ui;
         parts::snap(cx);
         bar::gap(ui);
-        let options = &mut cx.app.tool_options;
+        let now = way(cx.app);
+        ways(cx, now);
+        bar::gap(ui);
+        let scatter = cx.app.place_scatters();
+        let on = cx.app.tool_options.gravity || scatter;
+        let off = scatter.then_some("A scatter always lies on the ground");
         let does = "Rests each new thing on the ground under it";
-        if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(options.gravity).show(ui) {
-            options.gravity = !options.gravity;
+        if Tool::new("place-drop", Icon::Drop, "Rest on the ground", does).switch(on).off(off).show(ui) {
+            cx.app.tool_options.gravity = !on;
         }
         bar::next(ui);
-        let does = "Tips each new thing to lie flat on a slope";
-        if Tool::new("place-lean", Icon::Ramp, "Lean with the slope", does).switch(options.snap_normal).show(ui) {
-            options.snap_normal = !options.snap_normal;
+        let (on, does) = (lay::leans(cx), "Tips each new thing to lie flat on a slope");
+        if Tool::new("place-lean", Icon::Ramp, "Lean with the slope", does).switch(on).show(ui) {
+            lay::set_leans(cx, !on);
         }
         bar::next(ui);
-        let does = "Turns each new thing a different way";
-        if Tool::new("place-turn", Icon::Refresh, "Turn each one", does).switch(options.random[0]).show(ui) {
-            options.random[0] = !options.random[0];
+        let (on, does) = (lay::turns(cx), "Turns each new thing a different way");
+        if Tool::new("place-turn", Icon::Refresh, "Turn each one", does).switch(on).show(ui) {
+            lay::set_turns(cx, !on);
         }
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new(PANE, "Place", Icon::Crate, Side::Right).size(size::RIGHT.0)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        let (ui, room, way) = (cx.ui, cx.room, way(cx.app));
+        scroll(ui, "##place-pane", room, || self.lay.draw(cx, way));
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
@@ -95,6 +177,10 @@ impl Hand for Place {
 
     fn status(&self, app: &App) -> Status {
         let hint = match app.world.piece.as_deref() {
+            Some(piece) if app.place_scatters() && app.place_tools.scatter.region.is_some() => {
+                format!("Place, in the pane, lays {} there. Drag again for another area.", piece_words(piece))
+            }
+            Some(piece) if app.place_scatters() => format!("Drag over the ground to scatter {}. Esc puts the tool away.", piece_words(piece)),
             Some(piece) => format!("Click to place {}. Esc puts the tool away.", piece_words(piece)),
             None => "Pick a piece in the Library, or hold the tool for a new entry. Then click in the picture.".to_owned(),
         };
@@ -119,11 +205,24 @@ impl Hand for Place {
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {
         cx.studio.viewport.disarm();
+        cx.app.place_scatter(false);
         self.armed = None;
     }
 
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        self.ghosts(cx);
         let view = &mut cx.studio.viewport;
+        if cx.app.place_scatters() {
+            // One a menu armed goes down first.
+            if view.tool_armed() && self.armed.is_none() {
+                cx.app.place_scatter(false);
+                self.armed.clone_from(&cx.app.world.piece);
+            } else {
+                view.disarm();
+                self.armed = None;
+            }
+            return;
+        }
         if view.modal.is_some() || (view.tool_armed() && self.armed == cx.app.world.piece) {
             return;
         }
@@ -135,6 +234,51 @@ impl Hand for Place {
             },
             None => view.disarm(),
         }
+    }
+}
+
+/// What stands or lands in the picture whatever the tool: the things that
+/// wait for the level to be opened again, and the piece `carried` over it.
+pub(super) fn coming(cx: &mut Cx<'_, '_>, carried: Option<String>) {
+    let ghost = &mut cx.studio.viewport.tools.ghost;
+    ghost.next = None;
+    ghost.standing.clear();
+    let mut waiting: Vec<(String, Vec<Stand>)> = Vec::new();
+    for stroke in cx.app.waiting() {
+        for (n, tag) in stroke.tags.iter().enumerate() {
+            let points = stroke.points.iter().filter(|p| p.tag == n).map(|p| Stand { at: p.at, ypr: p.ypr, scale: p.scale });
+            let id = format!("tag:{tag}");
+            match waiting.iter_mut().find(|(of, _)| *of == id) {
+                Some((_, stands)) => stands.extend(points),
+                None => waiting.push((id, points.collect())),
+            }
+        }
+    }
+    for (id, stands) in waiting.into_iter().take(WAITING) {
+        if let Some(piece) = model(cx, &id) {
+            cx.studio.viewport.tools.ghost.standing.push((piece, stands));
+        }
+    }
+    if let Some(id) = carried {
+        let piece = model(cx, &id);
+        cx.studio.viewport.tools.ghost.next = Some(Next { way: Comes::Drop, piece });
+    }
+}
+
+impl Place {
+    /// What the picture shows before it is there: the one the next press
+    /// puts down, or every one of a scatter.
+    fn ghosts(&self, cx: &mut Cx<'_, '_>) {
+        let Some(id) = cx.app.world.piece.clone().filter(|_| !drag::carrying()) else { return };
+        let piece = if world_tool::piece_block(&id).is_none() { model(cx, &id) } else { None };
+        if !cx.app.place_scatters() {
+            cx.studio.viewport.tools.ghost.next = Some(Next { way: Comes::Press, piece });
+            return;
+        }
+        let scales = cx.app.piece_scales();
+        let (Some(piece), Some(made)) = (piece, cx.app.place_points()) else { return };
+        let stands = made.points.iter().map(|p| Stand { at: p.at, ypr: p.ypr, scale: if scales { p.scale } else { 1.0 } }).collect();
+        cx.studio.viewport.tools.ghost.standing.push((piece, stands));
     }
 }
 
@@ -161,6 +305,8 @@ impl Hand for Path {
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         parts::snap(cx);
+        bar::gap(ui);
+        ways(cx, Way::Along);
         bar::gap(ui);
         let mut asked = Ok(());
         if Tool::new("path-new", Icon::Add, "New path", "Leaves this path as it is, and the next press starts another").show(ui) {

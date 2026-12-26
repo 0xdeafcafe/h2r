@@ -22,6 +22,7 @@ pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub(crate) mod piece_pictures;
 pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
@@ -134,6 +135,7 @@ pub mod sky_library;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod place_piece;
 pub mod place_tools;
 pub mod plants;
 pub mod water;
@@ -704,6 +706,9 @@ pub enum Action {
     /// A screenshot in the viewer.
     OpenShot(PathBuf),
     PlaceMapTextAt([f32; 3]),
+    /// Place's press with a tag of another map (`tag:<group>:<path>`): it is
+    /// brought in, and stands there once the level is opened again.
+    StandTag { asset: String, at: [f32; 3], ypr: [f32; 3] },
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
     /// brought forward.
@@ -1128,6 +1133,8 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// What the pieces look like before they are placed.
+    pub(crate) piece_pictures: piece_pictures::PiecePictures,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
@@ -1487,6 +1494,7 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            piece_pictures: Default::default(),
             structure_shelf: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
@@ -2327,6 +2335,7 @@ impl App {
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
+            Action::StandTag { asset, at, ypr } => self.run_stand(&asset, at, ypr),
             Action::OpenEngineVr => self.open_link_page(shell::LinkPage::Vr),
             Action::OpenPage(key) => {
                 if let Err(why) = self.open_page(&key) {

@@ -1,20 +1,28 @@
 //! The pieces Place can put down, as the Library pane lists them
 //! (docs/apps/studio/level-palettes.md): the level's palettes off the
 //! owner's disc, the favourites and the last placed, and the new entries
-//! that need no tag. A press takes one in hand; a drag carries it. The
-//! structures of the player's own pack are among them ([`super::structures`]).
+//! that need no tag. Each is shown by its picture. A press takes one in hand;
+//! a drag carries it. The structures of the player's own pack are among them
+//! ([`super::structures`]).
 
 use std::collections::BTreeSet;
 
+use dear_imgui_rs::TextureId;
 use level_palettes::{Entry, Filter, Kind, Palette, Place as Spot, Source, Within};
 
+use crate::app::tags_side::Thumb;
 use crate::app::world_tool::{self, WorldTool};
 use crate::theme;
+use crate::ui::interact;
+use crate::ui::kit::card::{Card, PICTURE_ROW};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::end_at;
 use crate::ui::shell::Cx;
 use crate::viewport::tools::PLACEABLE;
 
@@ -33,7 +41,7 @@ pub(in crate::ui) struct Pieces {
     found: Option<(String, usize, Vec<Vec<usize>>)>,
 }
 
-/// What a press or the star of a row asks.
+/// What a press on a piece, or its menu, asks.
 enum Did {
     Take(String),
     Star(String, bool),
@@ -60,8 +68,23 @@ fn off(entry: &Entry) -> Option<&'static str> {
     }
 }
 
-/// How large it is, for the end of its row.
-fn note(entry: &Entry) -> String {
+/// What shows a piece that has no picture yet, or none at all.
+pub(super) fn icon_of(entry: &Entry) -> Icon {
+    match entry.place {
+        Spot::Palette(palette) => icon(palette),
+        _ => Icon::Crate,
+    }
+}
+
+/// The picture of piece `id`, once it is drawn.
+pub(super) fn picture(cx: &mut Cx<'_, '_>, id: &str) -> Option<TextureId> {
+    let Thumb::Ready(picture) = cx.app.piece_picture(id) else { return None };
+    let picture = picture.clone();
+    cx.studio.map_list.picture(cx.gpu, &format!("piece:{id}"), &picture)
+}
+
+/// How large it is: across, deep and high.
+pub(super) fn note(entry: &Entry) -> String {
     match entry.extents {
         Some([x, y, z]) => format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}"),
         None => String::new(),
@@ -81,6 +104,9 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, find: &str) {
         palettes(cx, &mut state, find, &mut did);
     }
     cx.studio.pieces = state;
+    if cx.app.piece_pictures_waiting() {
+        crate::perf::keep_drawing("piece pictures");
+    }
     for asked in did {
         match asked {
             Did::Take(piece) => match cx.app.take_world_tool(WorldTool::Place) {
@@ -162,7 +188,7 @@ fn plain(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<Did>
 }
 
 fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<Did>) {
-    let Some(catalogue) = cx.app.palettes.known() else { return };
+    let Some(catalogue) = cx.app.palettes.held() else { return };
     let entries = &catalogue.entries;
     let fresh = state.found.as_ref().is_none_or(|(words, count, _)| words != find || *count != entries.len());
     if fresh {
@@ -180,8 +206,8 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
     let finding = !find.is_empty();
     if !finding {
         let shelf = cx.app.palettes.shelf();
-        for (key, words, icon, ids) in [("pieces-favourites", "Favourites", Icon::Star, &shelf.favourites), ("pieces-recent", "Last placed", Icon::Clock, &shelf.recent)]
-        {
+        let (favourites, recent) = (shelf.favourites.clone(), shelf.recent.clone());
+        for (key, words, icon, ids) in [("pieces-favourites", "Favourites", Icon::Star, favourites), ("pieces-recent", "Last placed", Icon::Clock, recent)] {
             let kept: Vec<&Entry> = ids.iter().filter_map(|id| catalogue.get(id)).collect();
             if group(cx, state, key, words, icon, kept.len(), false) {
                 for entry in kept {
@@ -214,42 +240,46 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
 }
 
 /// One piece, in the group `of`.
-fn row(cx: &Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
+fn row(cx: &mut Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
+    let ui = cx.ui;
     let id = entry.id();
-    let on = cx.app.world.piece.as_deref() == Some(id.as_str());
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    let shown = ui.is_rect_visible([w, PICTURE_ROW]);
+    let picture = if shown { picture(cx, &id) } else { None };
     let kept = cx.app.palettes.shelf().is_favourite(&id);
     let path = match &entry.source {
         Source::Tag { path, .. } => path.as_str(),
         Source::Level(_) => entry.why.as_str(),
     };
-    let does = format!("{path}. In {}", entry.maps.join(", "));
-    let icon = match entry.place {
-        Spot::Palette(palette) => icon(palette),
-        _ => Icon::Crate,
-    };
-    let large = note(entry);
-    let line = format!("{of}-{id}");
-    let part = Row::new(&line, &entry.name).icon(icon).note(&large).tree(1, None).selected(on, cx.focused).does(&does).off(off(entry));
-    let part = if kept {
-        part.trail(Icon::Star, "Not a favourite", "Takes it off your favourites")
-    } else {
-        part.trail_on_hover(Icon::Star, "Favourite", "Keeps it at the top of the pieces")
-    };
-    let hit = part.show(cx.ui);
-    if hit.trail {
-        did.push(Did::Star(id, !kept));
-        return;
-    }
-    if let (Source::Tag { group, path }, None) = (&entry.source, off(entry)) {
-        drag::carry(cx.ui, &hit.at, || Carried {
+    let does = format!("{path}. In {}. Right click to keep it as a favourite", entry.maps.join(", "));
+    let (line, large, icon, off) = (format!("{of}-{id}"), note(entry), icon_of(entry), off(entry));
+    let selected = cx.app.world.piece.as_deref() == Some(id.as_str());
+    let hit = Card { id: &line, tip: Tip::new(&entry.name, &does), note: &large, picture, icon, selected, off }.row(ui, w);
+    let takes = off.is_none() && matches!(entry.source, Source::Tag { .. });
+    if let (Source::Tag { group, path }, true) = (&entry.source, takes) {
+        drag::carry(ui, &hit, || Carried {
             what: Cargo::Tag { path: path.clone(), class: group.clone() },
             name: entry.name.clone(),
             icon,
-            picture: None,
+            picture,
             count: 1,
         });
-        if hit.clicked {
-            did.push(Did::Take(id));
+    }
+    if let Some(_menu) = menu::context(ui, &format!("piece-{line}"), &hit) {
+        if MenuRow::new("piece-take", "Place this").does("Each press in the picture puts one down").icon(Icon::Crate).off(off).show(ui) {
+            did.push(Did::Take(id.clone()));
         }
+        let does = if kept { "Takes it off your favourites" } else { "Keeps it at the top of the pieces" };
+        if MenuRow::new("piece-favourite", "Favourite").does(does).check(kept).show(ui) {
+            did.push(Did::Star(id.clone(), !kept));
+        }
+        if MenuRow::new("piece-path", "Copy path").does("Copies the tag's path").icon(Icon::Copy).show(ui) {
+            interact::set_system_text(ui, path);
+        }
+    }
+    end_at(ui, [x, y + PICTURE_ROW]);
+    if hit.clicked && takes {
+        did.push(Did::Take(id));
     }
 }

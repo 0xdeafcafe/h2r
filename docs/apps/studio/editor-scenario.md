@@ -766,6 +766,22 @@ facing-only placement (a flag) has no tilt.
 Not covered: the Game panel's picture slides too (it shares the gizmo), but an
 encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
 
+### The ghost
+
+Place shows a thing in the level before it is there (`viewport/ghost.rs`): its
+own model, over the game's picture and from the same camera.
+
+| Shown | Where |
+|---|---|
+| The piece in hand | Where a press would put it, turned as the press would turn it: both ask `viewport::placing::resolve` |
+| A piece carried from the Library | Upright, where it would land |
+| A scatter | One at each point, the first 400 |
+| Things that wait ([From another map](#from-another-map)) | Where they will stand |
+
+A ring and a line on the ground say where the next one goes and which way it
+faces, also for a thing with no model. The ghost is laid over the picture:
+what is nearer in the level does not hide it.
+
 ### Scatter
 
 **Scatter** (a fold in the World toolbar's **Add placement** list, under the placeable kinds, `ui/place_tools.rs`, `ui/toolbar.rs::place_body`) puts
@@ -798,6 +814,9 @@ the points; `App::scatter_commit` (`app/place_tools.rs`) adds them. Its
 | Snap to ground | Switch | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
 | Avoid | Switch and a bar, 0.01 to 25 wu | Keep this far from every other placement |
 | Seed | **Re-roll**; the seed is its tooltip | The same seed makes the same points; Re-roll draws the next seed. `place.scatter` takes a `seed` |
+
+Place's **Scatter** ([design/world.md](design/world.md#place)) uses the same
+state and the same points with the piece in hand, a box or a circle.
 
 The level shows the area's outline and each point while the section is
 open. **Place N** adds every point as one undo step and selects them. A
@@ -900,6 +919,10 @@ in two steps, each undone on its own.
 | The stroke | Every tag it needs, with what each reaches, as takes (`App::takes_write`). A blocked one refuses the lot | `place.unbring`, which also forgets the points |
 | `place.settle` | The points as placements, and their palette entries | Undo |
 
+- A press of Place, and a drop on the picture, with a thing the level lacks is
+  a stroke of one point (`App::stand_foreign`).
+- The World places what it can by itself each time a level opens
+  (`App::settle_ready`); Place's pane says what still waits.
 - `brings` in a preview says how many tags and bytes each thing adds.
 - Two strokes of the same thing share its take. It leaves the package with the
   last of them.

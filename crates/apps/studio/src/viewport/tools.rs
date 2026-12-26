@@ -20,7 +20,7 @@ use scenario_edit::{BlockKind, geometry};
 use super::{GizmoSurface, StageAction, ViewportView, pick_click, snap_to_grid};
 use super::stage::Stage;
 #[cfg(feature = "native")]
-use crate::app::interact::{Payload, Target};
+use crate::app::interact::{Payload, Target, asset_tag};
 
 /// Where a picture's cursor points: the camera the picture was drawn
 /// from (its yaw faces a new ground label) and the ray under the cursor.
@@ -217,6 +217,10 @@ impl ViewportView {
             return;
         };
         let placed = self.placed_at(stage, hit);
+        if asset_tag(stage.desk().tags, &asset).is_err() {
+            actions.push(StageAction::StandTag { asset, at: placed.at, ypr: placed.ypr });
+            return;
+        }
         actions.push(StageAction::Drop { payload: Payload::Tag(asset), target: Target::Viewport { at: placed.at } });
         actions.extend(super::placing::turn_actions(placed));
     }

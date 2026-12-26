@@ -197,6 +197,13 @@ moves and collides, its maps) and its `route`. Its `id` is what
 map"). A level's own rock is refused there by name: it is a structure, and the
 editor has no call that adds one.
 
+The Library's Pieces and Place show each thing by its picture
+(`App::piece_picture`, `app/piece_pictures.rs`): its own model, read from a map
+the catalogue says it is in and drawn on a worker, six at a time and only for
+the rows in sight. Pictures are kept in `studio/piece-pictures` of the cache
+folder, so one drawn before opens no map. A sound, a decal, a decorator and a
+level's own ground have no model and keep their icon.
+
 Favourites and the last placed belong to the person, for every level, in
 `<data>/studio/palette-shelf.json`. Every scatter, brush stroke and settled
 stroke counts as placed.

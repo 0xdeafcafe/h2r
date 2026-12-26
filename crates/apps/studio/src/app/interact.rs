@@ -1650,6 +1650,9 @@ impl App {
             {
                 let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open scenario")?;
                 let map = self.loaded_map().ok_or("no level is open")?;
+                if matches!(target, Target::Viewport { .. }) && self.placing_block(key.group).is_some() {
+                    return Ok(format!("brings {} in, to stand here once the level is opened again", tag_tree::leaf(&key.path)));
+                }
                 Ok(format!(
                     "copies {} into {map} ({}); drop it again to use it once {map} holds it",
                     tag_tree::leaf(&key.path),
@@ -1740,7 +1743,10 @@ impl App {
             && matches!(target, Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
             && let Some((key, _)) = self.foreign_tag(asset)
         {
-            return self.bring_dropped(&key);
+            return match target {
+                Target::Viewport { at } if self.placing_block(key.group).is_some() => self.stand_foreign(&key, *at, [0.0; 3]),
+                _ => self.bring_dropped(&key),
+            };
         }
         match (payload, target) {
             (Payload::Files(files), target) => {
@@ -1867,7 +1873,23 @@ impl App {
 
     /// [`Action::Drop`].
     pub(super) fn run_drop(&mut self, payload: Payload, target: Target) {
-        match self.drop_apply(&payload, &target) {
+        let done = self.drop_apply(&payload, &target);
+        self.tell_drop(done);
+    }
+
+    /// Place's press with a tag another map holds.
+    pub(super) fn run_stand(&mut self, asset: &str, at: [f32; 3], ypr: [f32; 3]) {
+        self.sync_tags();
+        let target = Target::Viewport { at };
+        let done = match self.foreign_tag(asset) {
+            Some((key, _)) if self.placing_block(key.group).is_some() => self.stand_foreign(&key, at, ypr),
+            _ => self.drop_apply(&Payload::Tag(asset.to_owned()), &target),
+        };
+        self.tell_drop(done);
+    }
+
+    fn tell_drop(&mut self, done: Result<String, String>) {
+        match done {
             Ok(said) if said.is_empty() => {}
             Ok(said) => self.info(said),
             Err(why) => self.error(why),

@@ -194,3 +194,28 @@ fn a_waiting_stroke_outlives_the_window() {
     again.set_loaded_map("midship");
     assert!(again.waiting().is_empty(), "another level's strokes are not this one's");
 }
+
+#[test]
+fn a_thing_let_go_of_over_the_level_waits_there_and_stands_once_it_is_opened_again() {
+    use crate::app::interact::{Payload, Target};
+    let t = Temp::new("place-bring-drop");
+    let (mut api, mut app) = level(&t);
+    let before = weapons(&app);
+    let (payload, target) = (Payload::Tag(format!("tag:{KIT}")), Target::Viewport { at: [3.0, 4.0, 0.0] });
+    assert!(app.drop_check(&payload, &target).unwrap().contains("opened again"));
+    app.dispatch(Action::Drop { payload, target });
+    assert_eq!((weapons(&app), app.waiting_things()), (before, 1));
+    assert_eq!(app.waiting()[0].points[0].at, [3.0, 4.0, 0.0]);
+    assert_eq!(takes(&app), [KIT]);
+    // A press of Place turns it as its options say.
+    app.dispatch(Action::StandTag { asset: format!("tag:{KIT}"), at: [5.0, 4.0, 0.0], ypr: [1.0, 0.0, 0.0] });
+    assert_eq!(app.waiting_things(), 2);
+    assert_eq!(app.settle_ready(), 0, "the level does not hold it yet");
+
+    open_map(&mut api, &mut app, &t, "with-kit.map", fixture::fixture_with_spare_weapon());
+    opened(&mut app);
+    let before = weapons(&app);
+    assert_eq!(app.settle_ready(), 2);
+    assert_eq!((weapons(&app), app.waiting_things()), (before + 2, 0));
+    assert_eq!(app.settle_ready(), 0, "once for each opening");
+}

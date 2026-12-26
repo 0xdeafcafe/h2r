@@ -109,13 +109,33 @@ about the level.
 
 ### Place
 
-The Library turns to **Pieces**: palettes at the top, pictures below, and the
+The Library turns to **Pieces**: palettes that fold, a picture for each thing,
+and the
 [structures of the player's own pack](../structure-pack.md#in-studios-library),
-which are dragged onto the level. The pane
-says how a piece lands (what it rests on, how far it leans, how deep it
-sinks), how each one differs (turn, size, which piece), what is like it, and
-how much room the level has. **One**, **Along a path** and **Scatter** are in
-the options bar.
+which are dragged onto the level. A press takes a piece in hand, a drag
+carries it, and a right click keeps it as a favourite. In the level the piece
+is seen where it will be before it is put down
+([the ghost](../editor-scenario.md#the-ghost)).
+
+| Options bar | Then |
+|---|---|
+| **One** | Each press puts one down |
+| **Along a path** | Takes the Path tool with the piece as what it lays. Off for a piece the level does not hold yet |
+| **Scatter** | A drag draws a box or a circle. Every point shows its piece, and **Place n** in the pane puts them down as one step of Undo |
+
+| Band of the pane | What is there |
+|---|---|
+| The piece | Its picture, size, triangles and the levels that have it. A press goes to the Library |
+| How it lands | On the ground, with the slope, onto the marker near it. A scatter keeps its own answers and always lies on the ground |
+| Each one differs | Turn, tilt and roll; in a scatter, turn and size |
+| Scatter | Box or circle, a number or so many by the area, how far apart, how far from what is there, **Shuffle** |
+| More like this | Up to six pictures. A press takes that one |
+| Room in the level | How many of its kind there are, and the most there can be |
+
+A piece from another level is brought into the package and waits, shown where
+it will stand, until this level is opened again. The pane says how many wait,
+with **Open again** and **Take back**
+([From another map](../editor-scenario.md#from-another-map)).
 
 ### Ground
 
@@ -222,8 +242,8 @@ Xbox, or the level is over it.
 
 ## Not verified
 
-- Not built: the box drag on nothing, the pictures' ghost of a carried piece,
-  Group and Mirror, a row of a group's own, One, Along a path and Scatter in
-  Place, and Rooms, Buildings, Events and Cinematics in the Level pane.
+- Not built: the box drag on nothing, the ghost of a carried structure, Group
+  and Mirror, a row of a group's own, how deep a piece sinks in Place, and
+  Rooms, Buildings, Events and Cinematics in the Level pane.
 - Building has no Studio calls. The crates named above do the
   work; the app's side is to be made with the screens.

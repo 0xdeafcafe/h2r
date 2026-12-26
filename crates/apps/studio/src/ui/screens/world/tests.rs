@@ -337,3 +337,98 @@ fn a_volume_is_worked_on_in_the_same_pane() {
         assert!((now[2] - 3.0).abs() < 1e-3 && (now[0] - was[0]).abs() < 1e-3, "{now:?}");
     });
 }
+
+/// A floor under the level, and its first weapon in hand.
+fn with_a_weapon(h: &mut Headless, app: &mut App) {
+    use scenario_edit::geometry::Tri;
+    let (at, n) = (|x: f32, y: f32| [x, y, 0.0], [0.0, 0.0, 1.0]);
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.session.set_world_for_tests(vec![
+        Tri { p: [at(-1e2, -1e2), at(1e2, -1e2), at(1e2, 1e2)], n },
+        Tri { p: [at(-1e2, -1e2), at(1e2, 1e2), at(-1e2, 1e2)], n },
+    ]);
+    app.sync_tags();
+    let tag = app.session.scenario().unwrap().block(BlockKind::Weapons).palette[0].id;
+    let name = app.tags.tags().iter().find(|t| t.id == tag).unwrap().name.clone();
+    app.world.piece = Some(format!("tag:weap:{name}"));
+    press(h, app, "strip-world>##place");
+}
+
+const PLACE: &str = "pane-world-place";
+
+#[test]
+fn places_pane_says_what_is_in_hand_and_a_scatter_keeps_its_own_ways() {
+    world("world-place-pane", |h, app| {
+        press(h, app, "strip-world>##place");
+        assert!(h.scene.find(&format!("{PLACE}>###place-none")).is_ok(), "nothing is in hand");
+        press(h, app, "strip-world>##select");
+        with_a_weapon(h, app);
+        for part in ["###place-piece", "###place-triangles", "###place-lands", "###place-differs", "###place-have"] {
+            assert!(h.scene.find(&format!("{PLACE}>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find(&format!("{PLACE}>###place-lay")).is_err(), "one at a press has no area");
+        press(h, app, &format!("{PLACE}>###place-slope-on"));
+        assert!(app.tool_options.snap_normal);
+        press(h, app, "tools-world>##place-scatter");
+        assert!(app.place_scatters() && !h.studio.viewport.tool_armed(), "a drag draws: a press puts nothing down");
+        assert!(!app.place_tools.scatter.spec.align, "a scatter has its own");
+        press(h, app, "tools-world>##place-one");
+        assert!(!app.place_scatters() && h.studio.viewport.tool_armed());
+    });
+}
+
+#[test]
+fn a_scatter_is_placed_from_the_pane_and_goes_with_its_tool() {
+    world("world-place-scatter", |h, app| {
+        with_a_weapon(h, app);
+        press(h, app, "tools-world>##place-scatter");
+        let count = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+        let before = count(app);
+        press(h, app, &format!("{PLACE}>###place-lay"));
+        assert_eq!(count(app), before, "no area is drawn");
+        let tool = &mut app.place_tools.scatter;
+        tool.region = Some(crate::viewport::scatter::Region::Box { min: [-20.0, -20.0, -2.0], max: [20.0, 20.0, 6.0] });
+        tool.count = 4;
+        frames(h, app, 2);
+        press(h, app, &format!("{PLACE}>###place-lay"));
+        assert_eq!(count(app), before + 4);
+        assert!(app.place_scatters(), "the next area can be drawn at once");
+        press(h, app, "strip-world>##select");
+        assert!(!app.place_tools.scatter.armed, "put away with its tool");
+    });
+}
+
+#[test]
+fn along_a_path_takes_the_path_tool_with_the_piece_and_one_comes_back() {
+    world("world-place-along", |h, app| {
+        with_a_weapon(h, app);
+        press(h, app, "tools-world>##place-along");
+        assert_eq!(app.world_tool(), WorldTool::Path);
+        assert_eq!(app.path_tool.doc.pieces[0].block, BlockKind::Weapons);
+        press(h, app, "tools-world>##place-one");
+        assert_eq!(app.world_tool(), WorldTool::Place);
+        assert!(h.studio.viewport.tool_armed());
+    });
+}
+
+#[test]
+fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
+    use level_palettes::{Catalogue, Evidence, Kind};
+    world("world-pieces-cards", |h, app| {
+        let rock = Evidence { model: true, extents: Some([2.0; 3]), radius: 2.0, ..Evidence::new(Kind::Scenery, "scen", "objects\\test\\rock", "one") };
+        let names = |paths: &[String]| vec!["rock".to_owned(); paths.len()];
+        let all = Catalogue::build(vec![rock], Vec::new(), &[], &names);
+        let place = all.entries[0].place;
+        let level_palettes::Place::Palette(palette) = place else { panic!("a rock is sorted: {place:?}") };
+        let folder = app.data_root().join("studio");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("palettes.json"), serde_json::to_vec(&all).unwrap()).unwrap();
+        press(h, app, "strip-world>##place");
+        press(h, app, &format!("pane-world-library>###{}", palette.key()));
+        let card = format!("pane-world-library>###{}-tag:scen:objects\\test\\rock", palette.key());
+        let (at, _) = h.scene.find(&card).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(at[3] - at[1] >= crate::ui::kit::card::PICTURE_ROW - 1.0, "with room for its picture");
+        press(h, app, &card);
+        assert_eq!(app.world.piece.as_deref(), Some("tag:scen:objects\\test\\rock"));
+    });
+}

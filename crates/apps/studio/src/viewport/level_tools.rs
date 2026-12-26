@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, camera_track,
-    cinematics, daylight, decals, encounters, event_tool, game_setup, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
+    cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
     picture_marks, place_tools, readiness, sculpt, spots_overlay, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -59,6 +59,8 @@ pub(crate) struct ToolView {
     pub(crate) event: event_tool::EventInput,
     /// The Squad tool's press ([`encounters`]).
     pub(crate) squad: encounters::SquadInput,
+    /// What is not placed yet ([`ghost`]).
+    pub(crate) ghost: ghost::Ghosts,
 }
 
 impl ToolView {
@@ -93,6 +95,7 @@ impl ToolView {
         self.event.world(desk, marks);
         game_setup::world(desk, marks);
         place_tools::world(desk, marks);
+        self.ghost.world(marks);
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
         path_tool::world(desk, marks);
@@ -245,6 +248,8 @@ impl ViewportView {
         actions: &mut Vec<StageAction>,
     ) -> (bool, bool) {
         let Over { camera, origin, size, by_game } = *over;
+        // What is not placed yet, under every handle.
+        self.ghosts(ui, &*stage, gpu, over, free);
         // The sculpt brush, while Modeling's brush is on.
         let (over_brush, using_brush) = self.tools.sculpt.run(ui, stage, origin, size, camera);
         // The whole BSP: its selection gestures, drags and paint

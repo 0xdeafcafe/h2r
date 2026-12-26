@@ -112,6 +112,11 @@ impl Palettes {
         self.read.as_ref().map(|(_, catalogue)| &**catalogue)
     }
 
+    /// [`Self::known`], to keep while the app is changed.
+    pub(crate) fn held(&self) -> Option<Arc<Catalogue>> {
+        self.read.as_ref().map(|(_, catalogue)| catalogue.clone())
+    }
+
     pub(crate) fn shelf(&self) -> &Shelf {
         self.shelf.now()
     }
@@ -203,7 +208,7 @@ impl App {
 
     /// The first source at hand with every map on it: a map on its own, or a
     /// folder of someone's maps, is not the disc.
-    fn whole_disc(&self) -> Option<MapSource> {
+    pub(super) fn whole_disc(&self) -> Option<MapSource> {
         let mut at = self.halo2_sources();
         // A test never reads the owner's disc.
         if !cfg!(test) {

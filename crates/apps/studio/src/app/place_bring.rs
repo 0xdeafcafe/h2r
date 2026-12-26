@@ -18,7 +18,7 @@ use scenario_edit::BlockKind;
 use scenario_edit::geometry::Vec3;
 use serde::{Deserialize, Serialize};
 
-use super::App;
+use super::{Action, App};
 use super::interact::asset_tag;
 use super::kept::Kept;
 use super::package_journal::ChangeRef;
@@ -67,11 +67,13 @@ pub struct Stood {
 /// The strokes that wait, of every level.
 pub(crate) struct PlaceBring {
     waiting: Kept<Vec<Waiting>>,
+    /// The opened level [`App::settle_ready`] last looked at.
+    looked: Option<(String, u64)>,
 }
 
 impl Default for PlaceBring {
     fn default() -> Self {
-        Self { waiting: Kept::named(FILE) }
+        Self { waiting: Kept::named(FILE), looked: None }
     }
 }
 
@@ -92,7 +94,7 @@ impl PlaceBring {
     }
 
     pub(super) fn at(root: &std::path::Path) -> Self {
-        Self { waiting: Kept::at(root, FILE) }
+        Self { waiting: Kept::at(root, FILE), looked: None }
     }
 }
 
@@ -216,6 +218,60 @@ impl App {
         }
         self.palette_placed(&stroke.tags);
         Ok(stroke)
+    }
+
+    /// Put one of the tag `key`, which another map holds, at `at`: it waits
+    /// there until the level holds the tag. What was done, in words.
+    pub(crate) fn stand_foreign(&mut self, key: &TagKey, at: Vec3, ypr: Vec3) -> Result<String, String> {
+        let previews = self.takes_preview(std::slice::from_ref(key))?;
+        let point = Point { at, ypr, scale: 1.0, normal: [0.0, 0.0, 1.0] };
+        let made = Scatter { points: vec![point], pieces: vec![0], wanted: 1, ..Scatter::default() };
+        let stroke = self.stroke_wait(&[Thing::Foreign(key.clone())], &made, &previews)?;
+        Ok(format!(
+            "{} is brought into {}, and stands here once the level is opened again",
+            super::tag_tree::leaf(&key.path),
+            stroke.package
+        ))
+    }
+
+    /// How many things wait for the open level.
+    pub(crate) fn waiting_things(&self) -> usize {
+        self.waiting().iter().map(|w| w.points.len()).sum()
+    }
+
+    /// What opens the level again, with what was brought into it.
+    pub(crate) fn open_again(&self) -> Option<Action> {
+        let package = self.opened_package().and_then(|dir| self.packages.iter().find(|e| e.dir == dir));
+        package.map(|e| Action::OpenPackageEntry(e.key())).or_else(|| self.loaded_map().map(|m| Action::SelectMap(m.to_owned())))
+    }
+
+    /// Place the strokes whose tags the level holds. Looks once for each time
+    /// a level opens. How many things were placed.
+    pub(crate) fn settle_ready(&mut self) -> usize {
+        let Some(map) = self.loaded_map() else { return 0 };
+        let now = (map.to_owned(), self.session.world_rev());
+        if self.place_bring.looked.as_ref() == Some(&now) || self.waiting().is_empty() {
+            return 0;
+        }
+        self.place_bring.looked = Some(now);
+        self.sync_tags();
+        let holds = |w: &&Waiting| w.tags.iter().all(|tag| asset_tag(&self.tags, tag).is_ok());
+        let ready: Vec<String> = self.waiting().into_iter().filter(holds).map(|w| w.id.clone()).collect();
+        let mut placed = 0;
+        for id in ready {
+            match self.settle(Some(&id)) {
+                Ok(done) => {
+                    for (_, made) in done {
+                        match made {
+                            Ok(entries) => placed += entries.len(),
+                            Err(why) => self.error(format!("what waited was not placed: {why}")),
+                        }
+                    }
+                }
+                Err(why) => self.error(why),
+            }
+        }
+        placed
     }
 
     /// Place the strokes that wait for the open level (only `id`, when one is

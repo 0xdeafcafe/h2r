@@ -62,6 +62,8 @@ pub(crate) mod event_tool;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
+pub(crate) mod ghost;
+#[cfg(feature = "native")]
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
