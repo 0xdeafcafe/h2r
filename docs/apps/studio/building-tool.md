@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces are built; fitting, the plan, `building.yaml`, the checks, the disc command and Studio's page are not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/style.rs`. Tests: `building_kit::pieces::tests`, and each module's own.
+Status: Partly built. Pieces and fitting are built; the plan, `building.yaml`, the checks, the disc command and Studio's page are not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`. Tests: `building_kit::pieces::tests`, `building_kit::fit::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into pieces, each with its open edges measured,
@@ -84,20 +84,58 @@ An `OpenEdge` holds its points, texture coordinates, length, height,
 facing, normal and material, and `beyond`: what stood across it in the
 level, and where.
 
+### Fitting
+
+Two edges close when one runs back along the other. There are eight ways
+to try, four quarter turns and their mirrors. A mirror is refused for a
+piece with writing or symbols (`Piece::mirrors`), and a turn when
+`Piece::turns` is off.
+
+| Grade | Mean distance | Largest | What it takes |
+|---|---|---|---|
+| Exact | 0.005 | 0.01 | nothing |
+| Close | 0.03 | 0.08 | the corners drawn together |
+| Needs trim | 0.1 | 0.25 | a trim piece over the joint |
+| Refused | more | more | |
+
+Distances are in world units, about 3 m each. A shorter edge may close
+part of a longer one, from either end (`Fit::covers`).
+
+The score, lowest first, adds up:
+
+| Part | Weight | 0 | 1 |
+|---|---|---|---|
+| Shape | 1 | the same line | the last limit |
+| Texture | 0.6 | runs on | another material (0.4 when the level puts the two side by side) |
+| Lie | 0.5 | as the level's own neighbour lay | the other way up |
+| Left open | 0.3 | closes all of it | closes none |
+| Mirrored | 0.05 | no | yes |
+| Untried | 0.02 | the level's own neighbour in its place | anything else |
+
+Equal scores go by name, edge and place, so the order is always the same.
+
 ## Interfaces
 
 | Call | Gives |
 |---|---|
 | `Library::read(style, structures, settings)` | the style's pieces, or an error for a level of another style |
+| `Target::of(piece, edge, at)` | an open edge of a standing piece |
+| `fit(target, piece, style, ask)` | every way that piece closes it, or a `Refusal` |
+| `fits(target, library, ask)` | the library ranked, the refusals counted, the nearest reason |
 
 The caller turns a disc map into a `Structure`. `Structure::openings` takes
 only door-size upright portals (`pathfind::interior::socket`).
+
+`Refusal` prints as a sentence for the window: "Its edge is 2.00 units too
+long."
 
 ## Rules and limits
 
 - The crate builds for wasm32: no file access, threads or native
   libraries. It uses no trigonometry, so the Mac and the browser agree.
 - A piece stands upright. Only its turn about +z changes.
+- Whether a piece runs into others already standing is not checked by a
+  fit.
 - The style is one level so far: Delta stone, `05a_deltaapproach`.
 
 ## Not verified

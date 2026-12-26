@@ -6,6 +6,8 @@
 //! - [`style`]: which levels a building may take its pieces from.
 //! - [`pieces`]: the level cut into pieces ([`Library::read`]), each with
 //!   its role and its open edges measured.
+//! - [`fit`]: which pieces close an open edge, where they go, and why the
+//!   others do not.
 //!
 //! No face is ever made up: a piece is faces of the level, moved.
 //!
@@ -14,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod cut;
+pub mod fit;
 pub mod geom;
 pub mod pieces;
 mod profile;
@@ -25,6 +28,7 @@ pub mod style;
 mod fixtures;
 
 pub use cut::Settings;
+pub use fit::{Ask, Fit, Fits, Grade, Had, Refusal, Target, Want, fit, fits};
 pub use geom::Transform;
 pub use pieces::{Library, Light, Piece, PieceFace, PieceId, Skipped};
 pub use profile::{Beyond, Door, OpenEdge};
