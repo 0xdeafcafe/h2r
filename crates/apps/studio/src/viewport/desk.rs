@@ -3,9 +3,10 @@
 //! the layers, the tools' state and what the open tab shows, under the names
 //! `App`'s fields have. A file that takes a [`Desk`] or a [`DeskMut`] names
 //! no `App`, so any holder of these pieces can draw and edit with it.
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use scenario_edit::Session;
+use scenario_edit::{BlockKind, Session};
 use scenario_edit::layers::Layers;
 
 use crate::app::blockout::Blockout;
@@ -35,6 +36,8 @@ use crate::app::{NavHistory, NavLocation};
 #[derive(Clone, Copy)]
 pub(crate) struct Desk<'a> {
     pub(crate) session: &'a Session,
+    /// The placements a tag's uses name, squared on the ground.
+    pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
     /// The outliner's filter.
     pub(crate) filter: &'a str,
@@ -107,6 +110,8 @@ pub(crate) trait ToolStore {
 /// at once. What only reads takes [`Self::read`].
 pub(crate) struct DeskMut<'a> {
     pub(crate) session: &'a mut Session,
+    /// The placements a tag's uses name, squared on the ground.
+    pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
     pub(crate) filter: &'a str,
     pub(crate) playtest: &'a Shown,
@@ -146,6 +151,7 @@ impl DeskMut<'_> {
     pub(crate) fn read(&self) -> Desk<'_> {
         Desk {
             session: self.session,
+            highlighted: self.highlighted,
             layers: self.layers,
             filter: self.filter,
             playtest: self.playtest,

@@ -44,6 +44,7 @@ pub(crate) mod readiness;
 mod spots_overlay;
 pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
+pub(crate) mod stage;
 pub(crate) mod tools;
 mod paint;
 pub(crate) mod level;
@@ -1822,14 +1823,14 @@ thread_local! {
 /// surface's edges in collision's kind colour; and the placed objects'
 /// collision shapes as wire under Object collision. A hidden layer uploads
 /// nothing, so a large map's collision costs nothing until it is shown.
-fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
+fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<'_>) {
     use scenario_edit::marker_view::game_markers::{ZoneState, look};
     const BARRIER_FACE: f32 = look::BARRIER_FACE;
     const BARRIER_EDGE: f32 = ZoneState::Rest.look().edge;
     #[cfg(test)]
     COLLISION_UPLOADS.with(|n| n.set(n.get() + 1));
     use scenario_edit::collision_view::{CollisionSurface, SurfaceClass};
-    let selected = app.session.selected_surface();
+    let selected = desk.session.selected_surface();
     let layers: [(LayerId, fn(&CollisionSurface) -> bool); 3] = [
         (LayerId::LevelCollision, |s| s.instance.is_none()),
         (LayerId::InstanceCollision, |s| s.instance.is_some()),
@@ -1843,7 +1844,7 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
         // (`game_markers::volume_look`): faint faces under quiet edges, the
         // selected surface's edges white and full.
         let barrier = id == LayerId::CollisionOnly;
-        if let Some(c) = app.session.collision().filter(|_| app.layers.visible(id)) {
+        if let Some(c) = desk.session.collision().filter(|_| desk.layers.visible(id)) {
             let color = crate::theme::layer_color(id);
             for (i, s) in c.surfaces.iter().enumerate() {
                 if !keep(s) {
@@ -1886,12 +1887,12 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
         vp.set_layer_overlay(device, id, &faces, &lines);
     }
     let mut lines = Vec::new();
-    if app.layers.visible(LayerId::ObjectCollision) {
+    if desk.layers.visible(LayerId::ObjectCollision) {
         let color = crate::theme::layer_color(LayerId::ObjectCollision);
-        let selection = app.session.selection();
-        for shape in app.session.placed_object_shapes() {
+        let selection = desk.session.selection();
+        for shape in desk.session.placed_object_shapes() {
             let m = shape.marker;
-            if !app.layers.placement(m.block) {
+            if !desk.layers.placement(m.block) {
                 continue;
             }
             let edge = if selection.contains(&(m.block, m.index)) {
@@ -1913,29 +1914,19 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
     vp.set_layer_overlay(device, LayerId::ObjectCollision, &[], &lines);
 }
 
-pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
-    let mut tris = Vec::new();
-    if let Some(source) = app.compare().and_then(|c| c.view.as_ref().ok()) {
-        let color = crate::theme::layer_color(LayerId::Halo1);
-        tris = render::overlay_vertices(&crate::app::library_tris(source), color);
-        tris.extend(render::glyph_vertices_styled(
-            &crate::app::library_markers(source),
-            &[],
-            |_| false,
-            |_| (color, None),
-        ));
-    }
-    vp.set_layer_overlay(device, LayerId::Halo1, &tris, &[]);
+/// `halo1` is a converted map's own source, laid over it.
+pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<'_>, halo1: &[render::Vertex]) {
+    vp.set_layer_overlay(device, LayerId::Halo1, halo1, &[]);
     // `tag.uses highlight`: a square on the ground around each placement
     // it named.
     let mut lines = Vec::new();
-    if !app.highlighted.is_empty() {
+    if !desk.highlighted.is_empty() {
         let color = crate::theme::layer_color(LayerId::Markers);
-        for m in app
+        for m in desk
             .session
             .markers()
             .iter()
-            .filter(|m| app.highlighted.contains(&(m.block, m.index)))
+            .filter(|m| desk.highlighted.contains(&(m.block, m.index)))
         {
             let r = 0.75 * m.scale.max(0.25);
             let [f, l, u] = m.axes;

@@ -61,6 +61,7 @@ impl App {
     pub(crate) fn desk(&self) -> Desk<'_> {
         Desk {
             session: &self.session,
+            highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
             playtest: &self.playtest,
@@ -97,6 +98,7 @@ impl App {
         self.log.front = self.tabs.front();
         DeskMut {
             session: &mut self.session,
+            highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
             playtest: &self.playtest,
