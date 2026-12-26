@@ -32,11 +32,16 @@ pub enum Hit {
 
 fn shape(n: &Node) -> Shape {
     let (inputs, outputs) = (n.kind.inputs().len(), n.kind.outputs().len());
+    let picture = n.kind.picture().is_some();
     Shape {
         node: n.id,
-        rect: canvas::node(n.at, inputs.max(outputs)),
-        inputs: (0..inputs).map(|i| canvas::input(n.at, i)).collect(),
-        outputs: (0..outputs).map(|i| canvas::output(n.at, i)).collect(),
+        rect: canvas::node(n.at, inputs.max(outputs), picture),
+        inputs: (0..inputs)
+            .map(|i| canvas::input(n.at, i, picture))
+            .collect(),
+        outputs: (0..outputs)
+            .map(|i| canvas::output(n.at, i, picture))
+            .collect(),
     }
 }
 
@@ -46,17 +51,24 @@ impl Graph {
         self.nodes.iter().map(shape).collect()
     }
 
-    /// A wire's curve.
-    pub fn line(&self, wire: &Wire) -> Option<[[f32; 2]; 4]> {
+    /// The two ends of a wire.
+    fn ends(&self, wire: &Wire) -> Option<[[f32; 2]; 2]> {
         let (from, to) = (self.node(wire.from.node)?, self.node(wire.to.node)?);
         let out = from.kind.outputs();
         let out = out.iter().position(|p| p.id == wire.from.port)?;
         let into = to.kind.inputs();
         let into = into.iter().position(|p| p.id == wire.to.port)?;
-        Some(canvas::wire(
-            canvas::output(from.at, out),
-            canvas::input(to.at, into),
-        ))
+        Some([
+            canvas::output(from.at, out, from.kind.picture().is_some()),
+            canvas::input(to.at, into, to.kind.picture().is_some()),
+        ])
+    }
+
+    /// A wire's curves, one for each piece between its bends.
+    pub fn line(&self, wire: &Wire) -> Option<Vec<[[f32; 2]; 4]>> {
+        let [from, to] = self.ends(wire)?;
+        let bends: Vec<[f32; 2]> = wire.bends.iter().map(|b| b.map(|v| v as f32)).collect();
+        Some(canvas::path(from, &bends, to))
     }
 
     /// What is under a pointer: the nearest end within `reach`, then the
@@ -85,7 +97,10 @@ impl Graph {
                 return Some(Hit::Node(n.id));
             }
             for w in &self.wires {
-                let d = self.line(w).map(|l| canvas::distance(&l, at));
+                let d = self.line(w).map(|l| {
+                    let far = l.iter().map(|piece| canvas::distance(piece, at));
+                    far.fold(f32::INFINITY, f32::min)
+                });
                 let d = d.filter(|d| *d <= reach);
                 if let Some(d) = d
                     && best.as_ref().is_none_or(|b| d < b.0)

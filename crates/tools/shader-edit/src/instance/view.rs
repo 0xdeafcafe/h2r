@@ -90,7 +90,7 @@ impl View {
         let rects: Vec<Rect> = self
             .nodes
             .iter()
-            .map(|n| canvas::node([0.0; 2], 1 + n.fields.len()))
+            .map(|n| canvas::node([0.0; 2], 1 + n.fields.len(), false))
             .collect();
         let sizes: Vec<[f32; 2]> = rects.iter().map(|r| r.size).collect();
         let wires: Vec<(usize, usize)> = self

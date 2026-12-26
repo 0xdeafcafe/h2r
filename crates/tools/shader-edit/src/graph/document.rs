@@ -8,7 +8,7 @@ use editor_core::UndoStack;
 use serde::{Deserialize, Serialize};
 
 use super::kinds::{Kind, Unwired, Value};
-use super::{End, Graph, Look, MAX_NODES, Node, NodeId, Wire, wrong_value};
+use super::{End, Graph, Group, Look, MAX_NODES, Node, NodeId, Wire, wrong_value};
 use crate::{Result, refuse};
 
 /// Nodes copied with the wires among them.
@@ -37,6 +37,30 @@ pub enum Op {
     /// Takes nodes out, with their wires. The surface stays.
     Remove {
         nodes: Vec<NodeId>,
+    },
+    /// Takes nodes out and joins what fed each to what it gave, where the
+    /// two fit.
+    TakeOut {
+        nodes: Vec<NodeId>,
+    },
+    /// Turns nodes off, or on again. What one that is off is given goes
+    /// past it unchanged.
+    Off {
+        nodes: Vec<NodeId>,
+        off: bool,
+    },
+    /// Another kind of node in a node's place, with the wires and the
+    /// values that fit it.
+    Replace {
+        node: NodeId,
+        kind: Kind,
+    },
+    /// Frames nodes together under a name, taken out of the groups they
+    /// were in. With no name they are in none.
+    Group {
+        nodes: Vec<NodeId>,
+        #[serde(default)]
+        name: String,
     },
     Move {
         nodes: Vec<NodeId>,
@@ -74,6 +98,11 @@ pub enum Op {
     Disconnect {
         to: End,
     },
+    /// The places a wire goes through on its way.
+    Bend {
+        to: End,
+        bends: Vec<[i32; 2]>,
+    },
     Look {
         look: Look,
     },
@@ -97,6 +126,17 @@ impl Op {
         match self {
             Self::Add { kind, .. } => format!("add {}", kind.label().to_lowercase()),
             Self::Remove { nodes } => format!("remove {}", count(nodes.len())),
+            Self::TakeOut { nodes } => format!("take out {}", count(nodes.len())),
+            Self::Off { nodes, off: true } => format!("turn off {}", count(nodes.len())),
+            Self::Off { nodes, off: false } => format!("turn on {}", count(nodes.len())),
+            Self::Replace { kind, .. } => {
+                format!("replace with {}", kind.label().to_lowercase())
+            }
+            Self::Group { nodes, name } if name.trim().is_empty() => {
+                format!("ungroup {}", count(nodes.len()))
+            }
+            Self::Group { nodes, .. } => format!("group {}", count(nodes.len())),
+            Self::Bend { .. } => "bend a wire".to_owned(),
             Self::Move { nodes, .. } => format!("move {}", count(nodes.len())),
             Self::Arrange { places } => format!("arrange {}", count(places.len())),
             Self::Name { .. } => "name a node".to_owned(),
@@ -252,13 +292,18 @@ impl Graph {
     /// Whether `other` compiles to the same program.
     fn same_program(&self, other: &Self) -> bool {
         self.look == other.look
-            && self.wires == other.wires
+            && self.wires.len() == other.wires.len()
+            && self
+                .wires
+                .iter()
+                .zip(&other.wires)
+                .all(|(a, b)| a.to == b.to && a.from == b.from)
             && self.nodes.len() == other.nodes.len()
             && self
                 .nodes
                 .iter()
                 .zip(&other.nodes)
-                .all(|(a, b)| a.id == b.id && a.kind == b.kind)
+                .all(|(a, b)| a.id == b.id && a.kind == b.kind && a.off == b.off)
     }
 
     fn known(&mut self, id: NodeId) -> Result<&mut Node> {
@@ -286,14 +331,53 @@ impl Graph {
                 return Ok(vec![self.add(kind.clone(), *at)]);
             }
             Op::Remove { nodes } => {
+                self.spare(nodes)?;
+                self.remove(nodes);
+            }
+            Op::TakeOut { nodes } => {
+                self.spare(nodes)?;
                 for id in nodes {
-                    if self.known(*id)?.kind == Kind::Surface {
-                        return refuse("a shader keeps its surface");
-                    }
+                    self.bridge(*id);
+                    self.remove(&[*id]);
                 }
-                self.nodes.retain(|n| !nodes.contains(&n.id));
-                self.wires
-                    .retain(|w| !nodes.contains(&w.from.node) && !nodes.contains(&w.to.node));
+            }
+            Op::Off { nodes, off } => {
+                for id in nodes {
+                    let node = self.known(*id)?;
+                    if node.kind == Kind::Surface {
+                        return refuse("the surface is what is drawn: it stays on");
+                    }
+                    node.off = *off;
+                }
+            }
+            Op::Replace { node, kind } => {
+                self.spare(&[*node])?;
+                if *kind == Kind::Surface {
+                    return refuse("a shader has one surface");
+                }
+                self.replace(*node, kind);
+            }
+            Op::Group { nodes, name } => {
+                for id in nodes {
+                    self.known(*id)?;
+                }
+                self.ungroup(nodes);
+                let name = name.trim();
+                if !name.is_empty() && !nodes.is_empty() {
+                    let mut nodes = nodes.clone();
+                    nodes.sort_unstable();
+                    nodes.dedup();
+                    self.groups.push(Group {
+                        name: name.to_owned(),
+                        nodes,
+                    });
+                }
+            }
+            Op::Bend { to, bends } => {
+                let Some(w) = self.wires.iter_mut().find(|w| w.to == *to) else {
+                    return refuse("nothing is wired there to bend");
+                };
+                w.bends.clone_from(bends);
             }
             Op::Move { nodes, by } => {
                 for id in nodes {
@@ -338,11 +422,8 @@ impl Graph {
                 self.known(*node)?.values.remove(input);
             }
             Op::Connect { from, to } => {
-                if let Some(why) = self.misfit(from, to) {
+                if let Some(why) = self.cannot_join(from, to) {
                     return refuse(why);
-                }
-                if self.leads_to(to.node, from.node) {
-                    return refuse("that would make these nodes feed each other in a loop");
                 }
                 self.wire(from.clone(), to.clone());
             }
@@ -363,6 +444,7 @@ impl Graph {
             let node = self.known(id)?;
             node.name.clone_from(&n.name);
             node.values.clone_from(&n.values);
+            node.off = n.off;
             ids.insert(n.id, id);
             made.push(id);
         }

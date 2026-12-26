@@ -79,7 +79,7 @@ fn a_shader_is_read_as_nodes_and_wires() {
     let wires = r["wires"].as_array().unwrap();
     assert_eq!(wires.len(), 2, "{wires:?}");
     for w in wires {
-        let line = w["line"].as_array().unwrap();
+        let line = w["line"][0].as_array().unwrap();
         assert_eq!(line.len(), 4);
         assert!(
             line[0][0].as_f64().unwrap() < line[3][0].as_f64().unwrap(),
@@ -212,7 +212,7 @@ fn a_graph_is_made_wired_and_undone() {
         ports.iter().find(|p| p["id"] == e["port"]).unwrap()["at"].clone()
     };
     assert_eq!(
-        (&w["line"][0], &w["line"][3]),
+        (&w["line"][0][0], &w["line"][0][3]),
         (&end(&w["from"], "outputs"), &end(&w["to"], "inputs"))
     );
 

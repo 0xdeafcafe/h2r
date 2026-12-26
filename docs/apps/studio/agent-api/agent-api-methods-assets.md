@@ -314,7 +314,9 @@ code is `api/effect.rs` and `api/shader_graph.rs`, over
   `tag.import`. `effect.timeline` lists the tags an effect names in `needs`.
 - **Pictures.** `row` of an effect's item, and `rect`, `at` and `line` of a
   shader's nodes, ports and wires, are where to draw them, so a page and an
-  agent see one layout. `effect.item`'s `line` is the game's own curve.
+  agent see one layout. A wire's `line` is a list of curves of four points,
+  one more than it has `bends`. `effect.item`'s `line` is the game's own
+  curve.
 - `effect.start` makes an effect over from a template. For a new one, copy
   an effect with `tag.new_from` first.
 - `effect.copy` keeps its items until the next copy, for `effect.paste` in

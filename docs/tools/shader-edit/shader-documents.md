@@ -104,11 +104,23 @@ compile again.
 
 | Change | What it costs |
 |---|---|
-| a value, a name, a node's place | new numbers in one buffer at most (`Graph::values`) |
-| a wire, a node, a picture, a setting, the look | `Graph::compile` and a new shader module |
+| a value, a name, a node's place, a wire's bends, a group | new numbers in one buffer at most (`Graph::values`) |
+| a wire, a node, one turned off, a picture, a setting, the look | `Graph::compile` and a new shader module |
 
 `apply_all` makes several `Op`s one step, or none of them and says which
 was refused. `Op::label` names a step.
+
+| `Op` | What happens to the wires |
+|---|---|
+| `Remove` | they go with the nodes |
+| `TakeOut` | what fed a node is joined to what it gave, through its first input of the same type (`Kind::passes`) |
+| `Off` | they stay; the program reads past the node the same way |
+| `Replace` | the wires and values the new kind has a place for stay |
+| `Bend` | one goes through the given places, for looks alone |
+| `Group` | none; nodes are framed under a name, each in one group at most |
+
+`Graph::cannot_join` says why two ends don't fit. `Graph::put_into` gives the
+two joins that put a node into the middle of a wire.
 
 ### On a canvas
 
@@ -118,7 +130,7 @@ A page draws a graph and asks it what the pointer is on; the sizes are
 | Ask | Answer |
 |---|---|
 | `Graph::shapes` | each node's rectangle, and where its inputs and outputs are |
-| `Graph::line` | a wire's curve, as four points |
+| `Graph::line` | a wire's curves of four points, one for each piece between its bends |
 | `Graph::hit` | the end, node or wire under a point: an end first, then a node, then a wire |
 | `Graph::within` | the nodes a dragged rectangle touches |
 | `Graph::tidy` | an `Op::Arrange` that lays nodes out in columns by what feeds what |

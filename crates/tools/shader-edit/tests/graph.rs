@@ -849,9 +849,10 @@ fn a_pointer_finds_an_end_then_a_node_then_a_wire() {
     assert_eq!(g.hit([-300.0, 10.0], 6.0), Some(Hit::Node(pulse)));
 
     let line = g.line(&g.wires[0]).expect("a curve");
-    assert_eq!((line[0], line[3]), (from, to));
+    assert_eq!(line.len(), 1, "nothing bends it");
+    assert_eq!((line[0][0], line[0][3]), (from, to));
     let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
-    assert!(distance(&line, middle) < 1.0, "the curve is even");
+    assert!(distance(&line[0], middle) < 1.0, "the curve is even");
     assert_eq!(g.hit(middle, 6.0), Some(Hit::Wire(opacity)));
     assert_eq!(g.hit([middle[0], middle[1] + 300.0], 6.0), None);
 
@@ -944,4 +945,188 @@ fn a_batch_is_one_step_or_nothing() {
     let done = d.apply_all(&[add.clone(), add], None).expect("two nodes");
     assert_eq!(done.nodes, [NodeId(1), NodeId(2)]);
     assert!(d.undo() && !d.can_undo());
+}
+
+// ------------------------------------------------------------- whole nodes
+
+/// A picture through a tint and a glow to the surface.
+fn chain() -> (Document, [NodeId; 3]) {
+    let mut d = document();
+    let picture = add(&mut d, texture("test/paint"));
+    let tint = add(&mut d, Kind::Tint);
+    let glow = add(&mut d, Kind::Glow);
+    connect(&mut d, (picture, "colour"), (tint, "colour"));
+    connect(&mut d, (tint, "colour"), (glow, "colour"));
+    connect(&mut d, (glow, "colour"), (SURFACE, "colour"));
+    (d, [picture, tint, glow])
+}
+
+#[test]
+fn nodes_taken_out_leave_their_wires_joined() {
+    let (mut d, [picture, tint, glow]) = chain();
+    d.apply(&Op::TakeOut {
+        nodes: vec![tint, glow],
+    })
+    .expect("both go");
+    assert_eq!(d.graph().nodes.len(), 2);
+    assert_eq!(
+        d.graph().source(SURFACE, "colour"),
+        Some(&End::new(picture, "colour"))
+    );
+    check(d.graph(), "joined up");
+    assert!(d.undo());
+    // A picture takes a place and gives a colour, so nothing goes past it.
+    d.apply(&Op::TakeOut {
+        nodes: vec![picture],
+    })
+    .expect("it goes");
+    assert_eq!(d.graph().source(tint, "colour"), None);
+    let why = refused(
+        &mut d,
+        &Op::TakeOut {
+            nodes: vec![SURFACE],
+        },
+    );
+    assert_eq!(why, "a shader keeps its surface");
+}
+
+#[test]
+fn a_node_that_is_off_is_not_there() {
+    let (mut d, [picture, tint, glow]) = chain();
+    let off = |nodes: &[NodeId], off| Op::Off {
+        nodes: nodes.to_vec(),
+        off,
+    };
+    assert!(d.apply(&off(&[tint, glow], true)).expect("off").program);
+    let (program, _) = check(d.graph(), "two off");
+    assert!(
+        program
+            .wgsl
+            .contains(&format!("out.colour = n{}.rgb;", picture.0))
+    );
+    assert!(!program.wgsl.contains(&format!("let n{} =", tint.0)));
+
+    // With nothing wired to it, its own value goes past.
+    d.apply(&Op::Disconnect {
+        to: End::new(tint, "colour"),
+    })
+    .expect("cut");
+    let slots = d.graph().slots();
+    let own = slots
+        .iter()
+        .position(|s| s.node == tint && s.input == "colour")
+        .expect("a value");
+    let (program, _) = check(d.graph(), "its own value");
+    assert!(
+        program
+            .wgsl
+            .contains(&format!("out.colour = graph_material.values[{own}].xyz;"))
+    );
+    let why = refused(&mut d, &off(&[SURFACE], true));
+    assert!(why.contains("stays on"), "{why}");
+}
+
+#[test]
+fn a_node_dropped_on_a_wire_goes_into_it() {
+    let (mut d, [picture, tint, _]) = chain();
+    let split = add(&mut d, Kind::Split);
+    let to = End::new(tint, "colour");
+    // Numbers do for a colour, so even a split fits there.
+    assert!(d.graph().put_into(split, &to).is_some());
+    let detail = add(
+        &mut d,
+        Kind::Detail {
+            picture: "test/dirt".to_owned(),
+        },
+    );
+    let ops = d.graph().put_into(detail, &to).expect("it fits");
+    d.apply_all(&ops, None).expect("in the middle");
+    assert_eq!(
+        d.graph().source(detail, "colour"),
+        Some(&End::new(picture, "colour"))
+    );
+    assert_eq!(
+        d.graph().source(tint, "colour"),
+        Some(&End::new(detail, "colour"))
+    );
+    assert_eq!(d.graph().put_into(detail, &to), None, "it has wires");
+    let pulse = add(&mut d, Kind::Time);
+    assert_eq!(d.graph().put_into(pulse, &to), None, "it takes nothing");
+}
+
+#[test]
+fn another_kind_keeps_what_fits() {
+    let (mut d, [_, tint, glow]) = chain();
+    d.apply(&Op::Value {
+        node: tint,
+        input: "tint".to_owned(),
+        value: Value::Colour([1.0, 0.0, 0.0]),
+    })
+    .expect("a tint");
+    d.apply(&Op::Replace {
+        node: tint,
+        kind: Kind::Combine {
+            how: Combine::Screen,
+        },
+    })
+    .expect("a combine");
+    let g = d.graph();
+    assert!(g.node(tint).expect("it").values.is_empty());
+    assert!(g.source(tint, "a").is_some(), "its first colour is wired");
+    assert_eq!(g.source(glow, "colour"), Some(&End::new(tint, "colour")));
+    assert!(g.problems().is_empty());
+    let why = refused(
+        &mut d,
+        &Op::Replace {
+            node: tint,
+            kind: Kind::Surface,
+        },
+    );
+    assert_eq!(why, "a shader has one surface");
+}
+
+#[test]
+fn bends_and_groups_are_for_looks_alone() {
+    let (mut d, [picture, tint, glow]) = chain();
+    let to = End::new(SURFACE, "colour");
+    let bent = Op::Bend {
+        to: to.clone(),
+        bends: vec![[80, 240]],
+    };
+    assert!(!d.apply(&bent).expect("a bend").program);
+    let g = d.graph();
+    let wire = g.wires.iter().find(|w| w.to == to).expect("a wire");
+    let line = g.line(wire).expect("a curve");
+    assert_eq!(line.len(), 2);
+    assert_eq!((line[0][3], line[1][0]), ([80.0, 240.0], [80.0, 240.0]));
+    assert_eq!(g.hit([80.0, 241.0], 4.0), Some(Hit::Wire(to.clone())));
+
+    let group = |nodes: &[NodeId], name: &str| Op::Group {
+        nodes: nodes.to_vec(),
+        name: name.to_owned(),
+    };
+    assert!(
+        !d.apply(&group(&[tint, picture], "Paint"))
+            .expect("a group")
+            .program
+    );
+    d.apply(&group(&[tint, glow], "Light")).expect("another");
+    let names = |d: &Document| -> Vec<(String, usize)> {
+        let all = d.graph().groups.iter();
+        all.map(|g| (g.name.clone(), g.nodes.len())).collect()
+    };
+    assert_eq!(
+        names(&d),
+        [("Paint".to_owned(), 1), ("Light".to_owned(), 2)]
+    );
+    d.apply(&Op::Remove {
+        nodes: vec![picture],
+    })
+    .expect("gone");
+    assert_eq!(names(&d), [("Light".to_owned(), 2)]);
+    let text = serde_json::to_string(d.graph()).expect("json");
+    let back: Graph = serde_json::from_str(&text).expect("a graph");
+    assert_eq!(&back, d.graph());
+    d.apply(&group(&[tint, glow], "")).expect("none");
+    assert!(d.graph().groups.is_empty());
 }

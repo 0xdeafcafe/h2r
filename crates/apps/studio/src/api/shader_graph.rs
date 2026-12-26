@@ -162,7 +162,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     let mut wires = Vec::with_capacity(view.wires.len());
     for w in &view.wires {
         let mut wire = value(w)?;
-        wire["line"] = json!(view.line(w, &places));
+        wire["line"] = json!(view.line(w, &places).map(|line| [line]));
         wires.push(wire);
     }
     let settings: Vec<Value> = shader
@@ -267,6 +267,7 @@ fn state(open: &OpenGraph) -> Reply {
         "look": g.look,
         "nodes": nodes,
         "wires": wires,
+        "groups": g.groups,
         "problem": problem(g),
     }))
 }
