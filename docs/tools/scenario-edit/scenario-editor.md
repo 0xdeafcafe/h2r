@@ -113,8 +113,10 @@ target point `+0x4c`, width `+0x58`, height scale `+0x5c`, field of view
 
 **Decals** (`0x10`): palette index `+0x0`, yaw `+0x2` and pitch `+0x3`,
 position `+0x4` (V, C). Yaw and pitch are signed bytes, 127 for half a
-turn (C). The editor shows them as raw bytes and does not work them out
-from the surface.
+turn (C). The Properties panel shows and edits them in degrees
+(`app::props::half_turn_degrees`), in the byte's steps of about 1.4. The
+level document, the package and `scenario.get` and `scenario.set` have the
+byte. The editor does not work them out from the surface.
 
 **Player starting locations** (`0x34`): position `+0x00` (E `0x0023cec7`),
 facing `+0x0c` f32 (E `0x0023cee1`), team `+0x10` i16 (V, C), player type

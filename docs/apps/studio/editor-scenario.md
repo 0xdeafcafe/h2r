@@ -49,6 +49,7 @@ its words and titles `app/props.rs`.
 | Position | Position and rotation reserve an 18 pt gutter for each axis stripe and letter. Each number has its own well with the fill along the foot, below the digits. The three bars share a span centred on zero that widens fourfold as needed, starting at 60 half nudge steps each side. Double-click to type a value within the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
 | Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
+| A decal's yaw and pitch | A bar in degrees each, over the half turn either way the map's signed byte holds. The value moves in the byte's steps (about 1.4°), and the tooltip gives the byte. Opening a value and leaving it writes nothing |
 | Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
 | Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
 | Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
