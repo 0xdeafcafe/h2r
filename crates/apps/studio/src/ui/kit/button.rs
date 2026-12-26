@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, text, tight, touch};
+use super::touch::{Touch, end_at, fill, finish, label, line, mid, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// What a [`Button`] is for.
@@ -57,6 +57,14 @@ impl<'a> Button<'a> {
     /// As tall as the field it stands beside.
     pub(crate) fn beside_field(mut self) -> Self {
         self.height = Some(size::FIELD);
+        self
+    }
+
+    /// A dialog's, at least as wide as they all are.
+    pub(crate) fn dialog(mut self, ui: &Ui) -> Self {
+        let [least, height] = size::DIALOG_BUTTON;
+        self.width = Some(self.natural(ui).max(least));
+        self.height = Some(height);
         self
     }
 
@@ -112,7 +120,7 @@ impl<'a> Button<'a> {
         };
         let mut x = on.min[0] + ((w - self.content(ui)) * 0.5).max(0.0).round();
         if let Some(icon) = self.icon {
-            icon::draw(ui, icon, [x, on.min[1] + ((h - size::ICON) * 0.5).floor()]);
+            icon::draw(ui, icon, [x, mid(on.min[1], h, size::ICON)]);
             x += size::ICON + space::ICON;
         }
         text(ui, &dl, x, on.min[1], h, on.max[0] - x, ink, self.words);
@@ -142,6 +150,7 @@ pub(crate) struct Tool<'a> {
     does: &'a str,
     key: Bound,
     on: bool,
+    lit: bool,
     more: bool,
     side: f32,
     accent: bool,
@@ -155,7 +164,7 @@ thread_local! {
 
 impl<'a> Tool<'a> {
     pub(crate) fn new(id: &'a str, icon: Icon, name: &'a str, does: &'a str) -> Self {
-        Self { id, icon, name, does, key: Bound::None, on: false, more: false, side: size::TOOL, accent: false, off: None }
+        Self { id, icon, name, does, key: Bound::None, on: false, lit: false, more: false, side: size::TOOL, accent: false, off: None }
     }
 
     pub(crate) fn key(mut self, key: Bound) -> Self {
@@ -163,9 +172,16 @@ impl<'a> Tool<'a> {
         self
     }
 
-    /// The tool in hand, or a switch that is on.
+    /// The tool in hand: the accent's face.
     pub(crate) fn on(mut self, on: bool) -> Self {
         self.on = on;
+        self
+    }
+
+    /// A switch, and whether it is on: a dark face with a blue edge, so it
+    /// never reads as the tool in hand.
+    pub(crate) fn switch(mut self, on: bool) -> Self {
+        self.lit = on;
         self
     }
 
@@ -204,11 +220,16 @@ impl<'a> Tool<'a> {
         let dl = theme::paint();
         let face = if self.on {
             on.ease(t::ACCENT, t::ACCENT_HOVER, t::ACCENT_PRESS)
+        } else if self.lit {
+            on.ease(t::PANE, t::BUTTON, t::ACCENT)
         } else {
             let hot = if self.accent { t::ON_ACCENT_HOVER } else { theme::Surface::Chrome.hover() };
             on.ease(theme::FLAT_BUTTON, hot, if self.accent { t::ACCENT_PRESS } else { t::ACCENT })
         };
         fill(&dl, on.min, on.max, face);
+        if self.lit {
+            line(&dl, on.min, on.max, t::LINK);
+        }
         let side = size::ICON.min(self.side - 2.0);
         let inset = ((self.side - side) * 0.5).round();
         icon::draw_at(ui, self.icon, [on.min[0] + inset, on.min[1] + inset], side, 1.0);
@@ -268,23 +289,25 @@ pub(crate) enum Split {
     Menu,
 }
 
-/// A command with a menu of its kind at its right: Play here.
-pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, off: Option<&str>) -> Option<Split> {
+/// A command with a menu of its kind at its right: Play here. `lit` while
+/// what it starts is running.
+pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off: Option<&str>) -> Option<Split> {
     let words = tip.name;
     let w = size::ICON + space::ICON + ui.calc_text_size(words)[0] + 2.0 * space::FIELD;
     let _off = theme::off(ui, off);
     let main = touch(ui, &label(words, id), [w.ceil(), size::TOOL], tip);
     let dl = theme::paint();
     let hot = theme::Surface::Chrome.hover();
-    fill(&dl, main.min, main.max, main.ease(theme::FLAT_BUTTON, hot, t::ACCENT));
-    icon::draw(ui, icon, [main.min[0] + space::FIELD, main.min[1] + 3.0]);
+    let rest = if lit { t::PLAY_ON } else { theme::FLAT_BUTTON };
+    fill(&dl, main.min, main.max, main.ease(rest, hot, t::ACCENT));
+    icon::draw(ui, icon, [main.min[0] + space::FIELD, mid(main.min[1], size::TOOL, size::ICON)]);
     let x = main.min[0] + space::FIELD + size::ICON + space::ICON;
     text(ui, &dl, x, main.min[1], size::TOOL, main.max[0] - x, t::TEXT, words);
     main.ring(ui, &dl, false);
     ui.same_line_with_spacing(0.0, 0.0);
     let more = touch(ui, &format!("##{id}-more"), [14.0, size::TOOL], &Tip::new("More", "Shows the other ways to do it"));
-    fill(&dl, more.min, more.max, more.ease(theme::FLAT_BUTTON, hot, t::ACCENT));
-    icon::draw_at(ui, Icon::Down, [more.min[0], more.min[1] + 4.0], 14.0, 1.0);
+    fill(&dl, more.min, more.max, more.ease(rest, hot, t::ACCENT));
+    icon::draw_at(ui, Icon::Down, [more.min[0], mid(more.min[1], size::TOOL, 14.0)], 14.0, 1.0);
     more.ring(ui, &dl, false);
     if more.pressed || more.clicked && more.focused || main.key(ui, Key::DownArrow) {
         Some(Split::Menu)
@@ -339,7 +362,7 @@ fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<
     let _off = theme::off(ui, off);
     let at = touch(ui, &label(tip.name, id), [w, size::BUTTON], tip);
     let dl = theme::paint();
-    let a = [at.min[0], at.min[1] + ((size::BUTTON - size::CHECK) * 0.5).floor()];
+    let a = [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)];
     box_face(&dl, a, mark, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
     text(ui, &dl, a[0] + box_w + space::TAB, at.min[1], size::BUTTON, f32::MAX, t::TEXT, tip.name);
     at.ring(ui, &dl, false);
@@ -435,7 +458,7 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         let at = tight(ui, || touch(ui, &label(name, &format!("{id}-{}", flag.bit)), [cell, size::FLAG], &tip));
         fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
         let changed = was.is_some_and(|w| (w ^ *value) & mask != 0);
-        box_face(&dl, [left + 5.0, top + 2.0], Mark::Tick, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
+        box_face(&dl, [left + 5.0, mid(top, size::FLAG, size::CHECK)], Mark::Tick, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
         text(ui, &dl, left + 5.0 + size::CHECK + space::TAB, top, size::FLAG, cell - 30.0, t::TEXT, name);
         finish(ui, &dl, at.min, at.max, at.focused || here == Some(flag.bit), false);
         if painted(ui, id, &at, on, off.is_some()) {
@@ -451,7 +474,7 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         let tip = Tip::new(&words, "Shows or hides the bits nobody has named");
         let at = tight(ui, || touch(ui, &label(&words, &format!("{id}-unnamed")), [width - 2.0, size::FLAG], &tip));
         fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
-        icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [x + 4.0, top + 1.0]);
+        icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [x + 4.0, mid(top, size::FLAG, size::ICON)]);
         text(ui, &dl, x + 6.0 + size::CHECK + space::TAB, top, size::FLAG, width - 32.0, t::DIM, &words);
         at.ring(ui, &dl, false);
         if at.clicked {

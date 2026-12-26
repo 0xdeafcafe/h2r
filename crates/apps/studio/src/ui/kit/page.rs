@@ -282,6 +282,9 @@ fn buttons(ui: &Ui, s: &mut Sample) {
         row("Tool", &mut |state| {
             Tool::new("tool", Icon::Move, "Move", "Moves what is selected").on(state.on()).off(state.off()).show(ui);
         });
+        row("Switch on a bar", &mut |state| {
+            Tool::new("switch", Icon::Light, "Show lights", "Shows where the lights are").switch(true).off(state.off()).show(ui);
+        });
         row("Tool with more", &mut |state| {
             let tool = Tool::new("more", Icon::Paint, "Paint", "Paints the ground. Hold for the other brushes").more().on(state.on()).off(state.off());
             let hit = tool.answer(ui);
@@ -294,7 +297,7 @@ fn buttons(ui: &Ui, s: &mut Sample) {
             }
         });
         row("Split button", &mut |state| {
-            button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.off());
+            button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.on(), state.off());
         });
         row("Checkbox", &mut |state| {
             let mut on = if state == State::Live { s.ticked } else { state.on() };
@@ -612,7 +615,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     ui.dummy([1.0, space::EDGE]);
     tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
-    tabs::edge_tabs(ui, "kit-edge", &["Error List", "Output", "Jobs", "Timeline", "Console"], Some(2));
+    tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "Table");
     let columns = [
         Column { title: "Where", width: 260.0, right: false },
@@ -642,7 +645,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
         bar::next(ui);
     }
     bar::gap(ui);
-    button::split(ui, "kit-play", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), None);
+    button::split(ui, "kit-play", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), false, None);
     bar::next(ui);
     // Retail and Evolve are the two ways Studio lights a level.
     let lights = ["Retail", "Evolve"];
@@ -689,21 +692,28 @@ fn panes(ui: &Ui, s: &mut Sample) {
     bar::steer_note(ui, "Camera");
     end_at(ui, [gx, gy + 120.0 + space::EDGE]);
     heading(ui, "Status bar");
+    for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {
+        bar::status(ui, mode, 900.0, hint, &[Status { id: "kit-game", words: "60 fps", ..Status::default() }]);
+        ui.dummy([1.0, space::ICON]);
+    }
     bar::status(
         ui,
+        bar::Mode::Ready,
         900.0,
         "Click to select, drag to move",
         &[
             Status { id: "kit-at", words: "12.4, -3.1, 0.8", ..Status::default() },
             Status { id: "kit-fps", words: "60 fps", ..Status::default() },
-            Status { id: "kit-live", words: "LIVE", does: "The game follows your edits", acts: true },
+            Status { id: "kit-work", words: "Baking light, 42%", does: "Shows the job", acts: true, work: Some(Some(0.42)), ..Status::default() },
+            Status { id: "kit-wrong", words: "warthog did not save", does: "Shows it in the Console", acts: true, icon: Some(Icon::Error), ..Status::default() },
+            Status { id: "kit-live", words: "LIVE", does: "The game follows your edits", acts: true, ..Status::default() },
         ],
     );
     ui.set_cursor_screen_pos([x + 940.0, y]);
     ui.group(|| {
         heading(ui, "Tool strip");
         for (n, (icon, name)) in [(Icon::Select, "Select"), (Icon::Move, "Move"), (Icon::Rotate, "Rotate"), (Icon::Scale, "Scale"), (Icon::Add, "Add"), (Icon::Path, "Path"), (Icon::Ground, "Ground")].into_iter().enumerate() {
-            Tool::new(&format!("kit-strip-{n}"), icon, name, "Takes the tool in hand").side(26.0).on(n == 1).more().show(ui);
+            Tool::new(&format!("kit-strip-{n}"), icon, name, "Takes the tool in hand").on(n == 1).more().show(ui);
         }
     });
 }
@@ -747,11 +757,19 @@ fn found() -> Vec<Found> {
 fn floats(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
     heading(ui, "Menu");
-    menu::bar(ui, "kit-menu", &["&File", "&Edit", "&View"], |ui, n| {
+    menu::bar(ui, "kit-menu", &["&File", "&Edit", "&View"], None, |ui, n| {
         for (id, words, does) in [("a", "&New", "Makes a new one"), ("b", "&Open", "Opens one"), ("c", "&Save", "Saves it")] {
             MenuRow::new(&format!("{n}-{id}"), words).does(does).show(ui);
         }
+        menu::rule(ui);
+        menu::sub(ui, &format!("{n}-recent"), "Recent", "What was open last", None, || {
+            for name in ["coagulation", "warthog.vehicle"] {
+                MenuRow::new(name, name).does("Opens it again").show(ui);
+            }
+        });
     });
+    ui.dummy([1.0, space::EDGE]);
+    bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0);
     ui.dummy([1.0, space::EDGE]);
     {
         let _still = (ui.push_item_flag(ItemFlags::NO_TAB_STOP, true), ui.push_item_flag(ItemFlags::NO_NAV, true));

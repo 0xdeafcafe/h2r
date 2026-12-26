@@ -688,7 +688,7 @@ share it.
 | Planes | Move shows XY, YZ and XZ as small squares at 0.3 alpha, each in its normal's colour |
 | Centre | A 7 pt ring round the centre dot marks the free move in the view's plane |
 | Rings | Rotate draws the facing half of each ring at full colour and the whole ring faintly behind it. A facing-only placement has the Z ring alone |
-| Scale | Scale handles show in Scale (Shift+S) only |
+| Scale | Scale handles show in Scale (S) only |
 | Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
 | Snapping | Moves snap to the grid step and turns to the angle step (15° by default), each with its toolbar toggle. Holding Ctrl or Cmd while dragging turns each the other way (`gizmo_look::snap_now`) |
 | Axes | Click **World axes** or **Local axes** beside Rotate, or press Alt+X to switch |
@@ -717,10 +717,10 @@ selection is edited as in Blender. Each key is a row of
 | Key | Does |
 |---|---|
 | Shift+A | The add menu at the cursor (`ui::viewport_menus`): a search box over the groups Scenery, Crates, Spawns, Flags, Equipment, Weapons and Vehicles. Each lists a new entry of its block and a copy of each object type the level already places. A pick places through the placing tool's path (`ViewportView::place_at_hit`: tool options, grid snap, ground), where the cursor met the level when the menu opened, and selects it. Enter picks the first row |
-| G, R, S | Grab, rotate and scale the selection (`viewport::modal`). The mouse moves it; X, Y and Z lock a world axis (the same key again frees it); typed digits, `-` and `.` give an exact distance, degrees (Z yaw, Y pitch, X roll) or scale factor; Backspace deletes a digit; Enter or a left click keeps it; Esc or a right click puts it back. Scale refuses a placement with no scale field. Grid and angle snapping apply |
+| X, Y or Z after G, R or S | Move, rotate or scale the selection along that world axis (`viewport::modal`). The mouse moves it; X, Y and Z change the axis (the same key again frees it); typed digits, `-` and `.` give an exact distance, degrees (Z yaw, Y pitch, X roll) or scale factor; Backspace deletes a digit; Enter or a left click keeps it; Esc or a right click puts it back. Scale refuses a placement with no scale field. Grid and angle snapping apply |
 | Shift+D | Duplicate the selection and grab the copies. A cancel takes the copies away too |
-| X, Delete, Backspace | Delete the selection; Cmd+Z brings it back |
-| Q, or a middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. A middle drag still pans |
+| Delete, Backspace | Delete the selection; Cmd+Z brings it back |
+| A middle click that does not drag | The pie menu on the cursor: Move, Rotate, Scale, Duplicate, Delete, To ground, Frame and Add. A middle drag still pans |
 
 A run is the gizmo's own gesture (`Action::GestureSet`,
 `Action::GestureScale`, `Action::EndGesture`), so it is one undo step and
@@ -729,8 +729,8 @@ the paired game follows it live; the add, duplicate and delete are
 goes it has every key (`ui::Studio::shortcuts` stands down). W, A, S, D, Q
 and E fly the camera while the right button is held, so a row on one of
 them never fires then (`shortcuts::flies`); `shortcuts::TABLE`'s test
-fails when a panel's own row takes one. Because R and X are the modal's
-here, the scale gizmo is Shift+S and the local axes Alt+X.
+fails when a panel's own row takes one. Local axes are Alt+X, since X alone
+is an axis.
 
 ### Snap to ground and move along the ground
 

@@ -106,7 +106,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_PAUSE,
-        "Pause while playing (the Play bar's Pause, P): the own game's simulation freezes in place (no ticks, the picture held live), the Spartan stays where he stands, and the World's camera leaves his head for the free editor camera. game.resume carries on from the same tick; play.state and game.status report paused. Refused unless the game ick started is playing. Needs the window or --serve",
+        "Pause while playing (the Play bar's Pause, F6): the own game's simulation freezes in place (no ticks, the picture held live), the Spartan stays where he stands, and the World's camera leaves his head for the free editor camera. game.resume carries on from the same tick; play.state and game.status report paused. Refused unless the game ick started is playing. Needs the window or --serve",
         "{}",
         r#"{"requested":"boolean"}"#,
         "null",
@@ -120,7 +120,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_MODE,
-        "The Edit/Play switch (the Play bar's button, P). `edit` freezes the Spartan in place (the pause path: simulation unmounted, free editor camera); `play` carries on from the same tick when he is frozen, else stands him at the camera's ground point (Walk here). `here: true` is Spartan to camera: Walk here again, replacing him. With play, free_camera runs the held level at its current tick and keeps the editor camera. It excludes here. Answers the mode asked for. game.stop still ends the game. Refused with no game of ick's at rest or playing. Needs the window or --serve",
+        "The Edit/Play switch (the Play bar's button, F6). `edit` freezes the Spartan in place (the pause path: simulation unmounted, free editor camera); `play` carries on from the same tick when he is frozen, else stands him at the camera's ground point (Walk here). `here: true` is Spartan to camera: Walk here again, replacing him. With play, free_camera runs the held level at its current tick and keeps the editor camera. It excludes here. Answers the mode asked for. game.stop still ends the game. Refused with no game of ick's at rest or playing. Needs the window or --serve",
         r#"{"mode":"edit|play","here?":"boolean","free_camera?":"boolean"}"#,
         r#"{"mode":"edit|play","requested":"boolean"}"#,
         r#"{"mode":"play"}"#,

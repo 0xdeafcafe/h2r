@@ -2866,9 +2866,9 @@ mod tests {
         (app, dir, world)
     }
 
-    /// G, R and S over the game's picture run the modal grab, rotate and
-    /// scale (`viewport/modal.rs`): a click keeps a grab, Esc takes a
-    /// rotate back. G with a selection is Grab, not Walk here.
+    /// G, R and S take their tool over the game's picture, and an axis key
+    /// then runs it from the keyboard (`viewport/modal.rs`): a click keeps
+    /// a move, Esc takes a turn back.
     #[cfg(unix)]
     #[test]
     fn g_r_and_s_run_over_the_game_picture() {
@@ -2878,9 +2878,11 @@ mod tests {
         let (mut app, _dir, _world) = over_the_world(&mut h, "world-grs", Some((BlockKind::Scenery, 0)));
         let start = app.session.selected_transform().expect("a scenery transform");
         h.step(&mut app, &Step::Key(Key::G, 1)).unwrap();
+        assert!(h.studio.viewport.modal.is_none(), "the tool alone moves nothing");
+        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
         assert!(
             matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Grab)),
-            "G grabs over the game's picture"
+            "G then X moves along X over the game's picture"
         );
         let r = h.studio.viewport.shown().unwrap();
         let aside = format!("{},{}", r[0] + r[2] * 0.7, r[1] + r[3] * 0.6);
@@ -2891,6 +2893,7 @@ mod tests {
         assert_ne!(moved.position, start.position, "the grab moved the scenery");
 
         h.step(&mut app, &Step::Key(Key::R, 1)).unwrap();
+        h.step(&mut app, &Step::Key(Key::Z, 1)).unwrap();
         assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Rotate)));
         h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
@@ -2898,12 +2901,13 @@ mod tests {
         assert_eq!(app.session.selected_transform().unwrap().ypr(), moved.ypr(), "and takes it back");
 
         h.step(&mut app, &Step::Key(Key::S, 1)).unwrap();
+        h.step(&mut app, &Step::Key(Key::X, 1)).unwrap();
         assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Scale)));
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         assert!(h.studio.viewport.modal.is_none());
     }
 
-    /// Shift+A opens the Add menu and Q the pie at the cursor over the
+    /// Shift+A opens the Add menu and a middle click the pie at the cursor over the
     /// game's picture; Esc closes them.
     #[cfg(unix)]
     #[test]
@@ -2922,9 +2926,12 @@ mod tests {
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         assert!(!open(&h, "##viewport-add"));
         h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
-        h.step(&mut app, &Step::Key(Key::Q, 1)).unwrap();
+        h.button(dear_imgui_rs::MouseButton::Middle, true);
+        h.frames(&mut app, 1).unwrap();
+        h.button(dear_imgui_rs::MouseButton::Middle, false);
+        h.frames(&mut app, 2).unwrap();
         // The pie's slots are its popup's items.
-        assert!(h.scene.find("###pie-move").is_ok(), "Q over the game's picture");
+        assert!(h.scene.find("###pie-move").is_ok(), "a middle click over the game's picture");
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
         assert!(h.scene.find("###pie-move").is_err());
     }

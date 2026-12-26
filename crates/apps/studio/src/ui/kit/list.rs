@@ -19,7 +19,7 @@ use super::menu::{self, MenuRow};
 use super::pane::Splitter;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, scroll, text, tight, touch};
+use super::touch::{Touch, end_at, fill, finish, label, mid, scroll, text, tight, touch};
 use crate::theme;
 
 /// The rows a long list shows at first, and in full before it scrolls.
@@ -373,7 +373,8 @@ impl<'a> BlockList<'a> {
         let is = picked.all.contains(&n);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if is { t::PICKED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::BUTTON_PRESS) });
-        super::pane::grip(&dl, [x + 5.0, y + 4.0], [x + 9.0, y + 14.0], if on.hovered { t::TEXT } else { t::DIM });
+        let top = mid(y, size::ROW, 10.0);
+        super::pane::grip(&dl, [x + 5.0, top], [x + 9.0, top + 10.0], if on.hovered { t::TEXT } else { t::DIM });
         text(ui, &dl, x + GRIP_W, y, size::ROW, NUMBER_W, t::DIM, &n.to_string());
         let left = x + GRIP_W + NUMBER_W;
         let facts_w = ui.calc_text_size(&entry.facts)[0].min(w * 0.5);
@@ -466,16 +467,16 @@ impl<'a> BlockList<'a> {
         let all = format!("Show all {}", theme::thousands(self.count));
         let id = format!("{}-all", self.id);
         let (words, does) = if picked.full { ("Show fewer", "Shows only the first entries") } else { (all.as_str(), "Shows every entry in a frame that scrolls") };
-        ui.set_cursor_screen_pos([x + space::ICON, y + 1.0]);
+        ui.set_cursor_screen_pos([x + space::ICON, y + size::FORM_FIELD]);
         if Button::new(&id, words, does).tone(Tone::Link).beside_field().show(ui) {
             picked.full = !picked.full;
         }
-        ui.set_cursor_screen_pos([x + w - FIND_W - NUMBER - 2.0 * space::ICON - 4.0, y + 1.0]);
+        ui.set_cursor_screen_pos([x + w - FIND_W - NUMBER - 2.0 * space::ICON - 4.0, y + size::FORM_FIELD]);
         let tip = Tip::new("Find in list", "Shows only the entries with these words");
         if TextField::new(&format!("{}-find", self.id), tip, "Find in list", FIND_W).show(ui, &mut picked.find) {
             picked.full |= !picked.find.trim().is_empty();
         }
-        ui.set_cursor_screen_pos([x + w - NUMBER - space::ICON, y + 1.0]);
+        ui.set_cursor_screen_pos([x + w - NUMBER - space::ICON, y + size::FORM_FIELD]);
         let tip = Tip::new("Go to a number", "Picks the entry with this number and shows it").key(Bound::Own("Return"));
         TextField::new(&format!("{}-number", self.id), tip, "Go to #", NUMBER).show(ui, &mut picked.number);
         if ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter) {
@@ -538,9 +539,9 @@ mod tests {
     #[test]
     fn only_the_rows_in_sight_are_drawn() {
         assert_eq!(in_sight(0.0, 20.0 * size::ROW, 312), 0..20);
-        assert_eq!(in_sight(9.0, 36.0, 312), 0..3);
-        assert_eq!(in_sight(310.0 * size::ROW, 36.0, 312), 310..312);
-        assert_eq!(in_sight(0.0, 360.0, 3), 0..3);
+        assert_eq!(in_sight(0.5 * size::ROW, 2.0 * size::ROW, 312), 0..3);
+        assert_eq!(in_sight(310.0 * size::ROW, 2.0 * size::ROW, 312), 310..312);
+        assert_eq!(in_sight(0.0, 20.0 * size::ROW, 3), 0..3);
     }
 
     #[test]

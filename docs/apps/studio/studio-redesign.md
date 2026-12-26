@@ -1843,10 +1843,12 @@ waits for the return to World.
 | F, Enter (Scene list) | A level | Frame the selection |
 | Up, Down | The Scene list | The placement above, below |
 | The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
-| Shift+A, Q (or a middle click) | The viewport | The add menu, the pie menu at the cursor |
-| G, R, S, Shift+D, X | The viewport | Grab, rotate, scale, duplicate and grab, delete ([Blender keys](editor-scenario.md#blender-keys)) |
-| Shift+S, Alt+X | A level | The scale gizmo; local or world axes |
-| Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+L, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, Path, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep W, E, End, Cmd+D, Del and Cmd+F. The rows show the key |
+| Shift+A, a middle click | The viewport | The add menu, the pie menu at the cursor |
+| Shift+D | The viewport | Duplicate and grab ([Blender keys](editor-scenario.md#blender-keys)) |
+| Q, G, R, S, A, P, V, W, K, L | A level | Take a tool: Select, Move, Rotate, Scale, Place, Path, Volume, Water, Sky, Light ([the World](design/world.md#tools)). Held, the key only lends it |
+| X, Y, Z | A level | After G, R or S, along that axis from the keys; Z otherwise turns the lighting off and on |
+| Alt+X | A level | Local or world axes |
+| Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+L, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, Path, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep G, R, End, Cmd+D, Del and Cmd+F. The rows show the key |
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 

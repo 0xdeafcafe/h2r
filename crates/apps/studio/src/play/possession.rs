@@ -104,7 +104,7 @@ impl State {
     }
 }
 
-const RESUME: &str = "Resume Play before driving a unit (P)";
+const RESUME: &str = "Resume Play before driving a unit (F6)";
 const RECORDING: &str = "Release the actor in Cinematics before switching units";
 
 pub(crate) fn request(app: &mut App, op: Op) -> Result<(), String> {

@@ -1,5 +1,5 @@
 //! The Edit/Play switch (docs/apps/studio/editor-play.md, "Edit and Play"):
-//! one key (P), one bar button and `game.mode` move between **Edit** (the
+//! one key (F6), one bar button and `game.mode` move between **Edit** (the
 //! free editor camera, the Spartan frozen where he stands, the simulation
 //! unmounted) and **Play** (the Spartan's view, the simulation mounted).
 //! It is the pause/resume path of `play::sim_pause` (same tick, same
