@@ -1981,7 +1981,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         ("host:screen_progress", 25, 5285),
         ("host:saved_game_screens", 37, 2685),
         ("host:screen_widgets", 32, 3368),
-        ("host:simulation_boundary", 150, 11319),
+        ("host:simulation_boundary", 152, 11455),
         ("host:havok_convex_shape", 28, 3861),
         ("host:havok_simulation_island", 20, 3385),
         ("host:havok_world_listeners", 12, 1397),
