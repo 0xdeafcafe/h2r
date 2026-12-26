@@ -59,7 +59,11 @@ func TestWireBootGraphReplay(t *testing.T) {
 			"plan.calls = super::profiles::profile_calls(&super::profiles::profile_plans());",
 			"plan.calls.extend(targets.filter(|pc| !plan.entries.contains_key(pc)));",
 		},
-		audio: {"c.keep.dropped.contains_key(&pc) && available.insert(pc)", "available.contains(&entry)", "available.contains(&next)"},
+		audio: {
+			"c.keep.dropped.contains_key(&pc) && available.insert(pc)",
+			"assert_eq!(available, baseline.keep_graph(c.x, &c.graph).keep.kept);",
+			"available.contains(&entry)", "available.contains(&next)",
+		},
 	} {
 		src := read(rel)
 		for _, fragment := range fragments {

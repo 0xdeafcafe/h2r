@@ -250,7 +250,7 @@ pub(super) fn restore_oxidised(plan: &mut emit::pruned::Replaced) {
 	}
 	files[tests] = string(registration)
 	// A standalone expected-family row has no graph replays.
-	if bytes.Contains(bytes.TrimSpace(registration), []byte("\n")) {
+	if !regexp.MustCompile(`^\s*\("host:simulation_boundary", [0-9]+, [0-9]+\),\s*$`).Match(registration) {
 		edits = append(edits, [][3]string{
 			{tests, after, after + replay},
 			{tests, numbers, "    restore_oxidised(&mut plan);\n" + numbers},

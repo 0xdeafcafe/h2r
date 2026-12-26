@@ -317,7 +317,8 @@ A generated target needs an unhooked entry, a matching stack cleanup and
 results for all seven word registers. Each callee gets its own target list.
 Cycles and unresolved host calls keep the caller lifted. The runtime checks
 each target and cleanup pair before dispatch. Held and table references
-keep their exact callback addresses, including interior targets.
+keep their exact callback addresses, including interior targets. Unconverted
+callees stay rooted so each removal has a matching binding.
 The install log groups candidates by export status and retention reason.
 
 These experimental bindings project integer results and guest memory.

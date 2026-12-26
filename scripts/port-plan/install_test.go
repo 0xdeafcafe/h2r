@@ -83,7 +83,7 @@ func TestInstallOverlay(t *testing.T) {
 	for path, fragments := range map[string][]string{
 		filepath.Join(out, "bindings.tsv"):               {"00001000\tinstalled", "00002000\tretained"},
 		filepath.Join(boot, "Cargo.toml"):                {"oxidised = ", "callback-tests = "},
-		filepath.Join(boot, "src/oxidised_boundary.rs"):  {"references:&[0x00002000,0x00002004,]", "targets = &[(0x00004000,8),]", "game::lookup(&mut *h,input.ecx)?", "Ok(4)", "site(0x00001000,10,0x123456789abcdef0,run,&[])"},
+		filepath.Join(boot, "src/oxidised_boundary.rs"):  {"references:&[0x00002000,0x00002004,0x00003000,]", "targets = &[(0x00004000,8),]", "game::lookup(&mut *h,input.ecx)?", "Ok(4)", "site(0x00001000,10,0x123456789abcdef0,run,&[])"},
 		filepath.Join(boot, "src/lib.rs"):                {"native_callbacks(&oxidised_boundary::FAMILY)", "mod oxidised_boundary;"},
 		filepath.Join(boot, "src/registration/tests.rs"): {"(\"host:oxidised\", 1, 10)"},
 	} {
