@@ -385,7 +385,8 @@ port + 4.
   bearer's. The browser's transport does this itself
   ([web-network.md](../../../apps/web-runtime/web-network.md#tickets)).
 - The session must be open and created with `flags: "coop"` or
-  `flags: "forge"` (a shared Forge session, [forge-design.md](../../../extensions/forge/forge-design.md)).
+  `flags: "forge"` (a shared Forge session, [forge-design.md](../../../extensions/forge/forge-design.md),
+  or a lobby in FORGE, [party-lobby.md](../../../extensions/game/party-lobby.md) "Other machines").
   The account
   must be its host or a guest who accepted an invitation. The upgrade
   gets HTTP 403 if membership is refused or 404 if the session is missing.

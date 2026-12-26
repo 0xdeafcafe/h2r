@@ -1125,6 +1125,21 @@ impl Hle {
             .unwrap_or_else(|e| e.into_inner())
             .set_forge(on)
     }
+    /// Marks this console's sessions, open and new, as a lobby's in FORGE
+    /// (docs/extensions/game/party-lobby.md, "Other machines"), beside
+    /// [`Hle::set_forge`]'s shared Forge session: either says
+    /// `flags: "forge"`. Returns at once; an unchanged lobby sends nothing.
+    /// No guest memory access.
+    pub fn set_forge_lobby(&self, on: bool) {
+        self.lock().set_forge_lobby(on)
+    }
+    /// Whether the session this console joined is a Forge lobby's, from the
+    /// last cached advertisement. Reads the Live cache without requesting a
+    /// refresh; false when no joined session is cached.
+    pub fn cached_host_forge(&self) -> bool {
+        let keys = self.network.registered_keys();
+        self.lock().cached_host_forge(&keys)
+    }
     /// The co-op relay of `session` (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// its WebSocket URL and the bearer token for its upgrade, or why this
     /// console cannot serve one. Asks the Live worker (which mints the

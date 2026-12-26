@@ -795,6 +795,10 @@ fn kind_words(kind: ErrorKind) -> String {
             "more than {} areas are shown at once; hide_area takes one off",
             vm::MAX_SHOWN_AREAS
         ),
+        ErrorKind::Markers => format!(
+            "more than {} markers are shown at once; hide_marker takes one off",
+            vm::MAX_SHOWN_MARKERS
+        ),
         ErrorKind::Hud => "a HUD call names a widget or waypoint the script does not declare".into(),
         ErrorKind::Movers => format!(
             "more than {} objects are moving at once; stop takes one off",

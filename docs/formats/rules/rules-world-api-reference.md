@@ -236,9 +236,11 @@ as one zone, `Area::of_corners`: the convex hull of their positions
 across the floor; else the default area of the flag's marker around
 it (`zones::default_area`): `Area::plate()` for a flag return, a bomb
 goal and a siege goal, the capture plate their marker draws, and
-`Area::default`, an upright cylinder, for any other. `rules.zones` reports each zone's source (`area`, `corners`
+`Area::default`, an upright cylinder, for any other. A race checkpoint
+is Halo 1's touch test round its flag
+([race.md](../../games/h1/multiplayer/race.md#the-touch-test)). `rules.zones` reports each zone's source (`area`, `corners`
 or `default`). The default's sizes are ours ("Not verified"). A body is a living
-player's unit; the event order and the 64 zone events a tick are the
+player's unit, at its position, or at its vehicle's while it rides one; the event order and the 64 zone events a tick are the
 host runtime's ([rules-engine.md](rules-engine.md#the-host-runtime)).
 
 | Script | Entry | Engine | Status | Synced by |
@@ -249,6 +251,7 @@ host runtime's ([rules-engine.md](rules-engine.md#the-host-runtime)).
 | `ticks_held(zone, team)` | `ticks_held`, a VM read | the VM's own counters over `Game::zone_holder`: the one team whose living players alone are inside, `none` when the zone is empty or contested | named | the state blob |
 | `on enter(zone, o)`, `on leave(zone, o)`; `on spawn(p)`, `on death(p)` | VM events | the roster's and the zones' changes since the last tick (`world::zones::events`), in the order the host runtime tells them | named | the state blob |
 | `show_area(zone, team)`, `hide_area(zone)` | `show_area`, `hide_area` | no engine call: the zone is kept in the VM's state (`RulesExt::shown`, at most eight, in the order first shown; a ninth is a script error; `none` for the team is neutral; the round's end clears them), and the runtime hands the zones' shapes to the world-line source after each tick (`world/walls.rs`), which draws each wall alone in the team's colour ([gametype-markers.md](../game-markers/gametype-markers.md), "When a marker shows"). No capability: it is a display | named | the state blob; a machine that runs the VM draws it, a film's re-run included. A client that does not run the script draws it from a walls cue ([the show channel](rules-world-api.md#the-show-channel)) |
+| `show_marker(zone, team)`, `hide_marker(zone)` | `show_marker`, `hide_marker` | no engine call: as `show_area`, in a list of its own (`RulesExt::markers`, at most sixteen; a seventeenth is a script error). The runtime hands each flag's marker in its play form to the world-line source after each tick (`world/walls.rs`, `markers`; [gametype-marker-forms.md](../game-markers/gametype-marker-forms.md), "When a form shows"); a flag whose label has no marker or no play form draws nothing | named | the state blob, as `show_area`. A client that does not run the script draws it from the markers cues |
 
 ### Loadouts
 

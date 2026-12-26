@@ -26,7 +26,8 @@
 //!    or a siege goal (`Area::plate`), so the plate drawn is the plate
 //!    scored; a race checkpoint's (`race_checkpoint`, never grouped as
 //!    corners) is a ball of Halo 1's reach
-//!    (`game_markers::area::RACE_CHECKPOINT_RADIUS`); else
+//!    (`game_markers::area::RACE_CHECKPOINT_RADIUS`), and who is in it is
+//!    Halo 1's touch test ([`checkpoint_touched`]); else
 //!    [`Area::default`], an upright cylinder of [`RADIUS`]
 //!    from [`BELOW`] under it to [`ABOVE`] over it. [`Source::Default`].
 //!
@@ -35,7 +36,9 @@
 //! "Not verified".
 //!
 //! A body is a living player's unit ([`bodies`]): its roster slot, team,
-//! unit datum and position. [`Zones::occupancy`] is who is in which zone
+//! unit datum and place. A unit in a vehicle holds its position relative to
+//! the seat, so its place is the vehicle's
+//! ([`super::objects::position`]). [`Zones::occupancy`] is who is in which zone
 //! now; [`Seen`] is what the VM was last told, and [`events`] is the
 //! difference, in the order the VM hears it: deaths, spawns, leaves, then
 //! enters. A zone event the VM carries to the next tick
@@ -43,9 +46,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use guest_layout::GuestMemory;
+use guest_layout::view::objects;
+use guest_layout::{DatumHandle, GuestMemory, Object};
 use forge_doc::BlockKind;
 use game_markers::Area;
+use game_markers::area::{RACE_CHECKPOINT_HEIGHT, RACE_CHECKPOINT_RADIUS, RACE_CHECKPOINT_VEHICLE_RADIUS};
 
 use crate::firefight::runtime::read_players;
 use crate::rules::census::Table;
@@ -117,6 +122,30 @@ pub struct Zone {
     pub reporter: u32,
     /// Which step of the order made the shape.
     pub source: Source,
+    /// A race checkpoint with no area of its own: [`Zone::holds`] is Halo
+    /// 1's touch test round its flag, not the shape.
+    pub checkpoint: bool,
+}
+
+impl Zone {
+    /// Whether a player's body is in the zone.
+    pub fn holds(&self, b: &Body) -> bool {
+        match &self.shape {
+            Shape::Area { at, .. } if self.checkpoint => checkpoint_touched(*at, b),
+            shape => shape.contains(b.at),
+        }
+    }
+}
+
+/// Halo 1's touch test of a race checkpoint at `flag`
+/// (docs/games/h1/multiplayer/race.md, "The touch test"): on foot the
+/// player's middle within [`RACE_CHECKPOINT_RADIUS`] and
+/// [`RACE_CHECKPOINT_HEIGHT`] of the flag's height, in a vehicle the
+/// vehicle's middle within [`RACE_CHECKPOINT_VEHICLE_RADIUS`].
+pub fn checkpoint_touched(flag: [f32; 3], b: &Body) -> bool {
+    let [x, y, z] = [0, 1, 2].map(|i| b.middle[i] - flag[i]);
+    let radius = if b.riding { RACE_CHECKPOINT_VEHICLE_RADIUS } else { RACE_CHECKPOINT_RADIUS };
+    (b.riding || z.abs() <= RACE_CHECKPOINT_HEIGHT) && x * x + y * y + z * z <= radius * radius
 }
 
 /// Every flag's zone in a game, by handle.
@@ -133,7 +162,13 @@ pub struct Body {
     /// The unit's salted datum: what `on enter` passes and `player_of`
     /// reads.
     pub unit: u32,
+    /// Its place in the world: the unit's position, or its vehicle's.
     pub at: [f32; 3],
+    /// The middle of the unit, or of the vehicle it rides: the centre of
+    /// the object's bounding sphere.
+    pub middle: [f32; 3],
+    /// Whether the unit is in a vehicle.
+    pub riding: bool,
 }
 
 /// The game's living players' units, from the roster.
@@ -142,11 +177,18 @@ pub fn bodies(m: &dyn GuestMemory) -> Vec<Body> {
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(p, unit)| {
+            let unit = unit.filter(|_| p.alive)?;
+            let own = DatumHandle::from_raw(unit)?;
+            // A parent that cannot be read leaves the unit its own place.
+            let root = super::objects::root(m, own).map_or(own, |(root, _)| root);
+            let (kind, body) = objects::get(m, root).ok()??;
             Some(Body {
                 slot: p.slot,
                 team: p.team,
-                unit: unit?,
-                at: p.position.filter(|_| p.alive)?,
+                unit,
+                at: body.position(m).ok()?,
+                middle: Object::at(body.addr).bound_center(m).ok()?,
+                riding: root != own && kind == objects::VEHICLE,
             })
         })
         .collect()
@@ -193,7 +235,7 @@ pub fn unit_of(m: &dyn GuestMemory, slot: u8) -> Option<u32> {
 /// (`game_markers::Kind::of_label`), else [`Area::default`].
 pub fn default_area(label: &str) -> Area {
     if label == forge_doc::RACE_CHECKPOINT_LABEL {
-        return Area::sphere(game_markers::area::RACE_CHECKPOINT_RADIUS);
+        return Area::sphere(RACE_CHECKPOINT_RADIUS);
     }
     game_markers::Kind::of_label(label)
         .and_then(|k| k.area().cloned())
@@ -237,6 +279,7 @@ impl Zones {
                 },
                 reporter: t.handle(),
                 source: Source::Area,
+                checkpoint: false,
             });
             let corners = || {
                 let group = t.number.and_then(|n| groups.get(&(t.text.as_str(), n)))?;
@@ -250,6 +293,7 @@ impl Zones {
                     shape: Shape::Area { at: centre, yaw: 0.0, area },
                     reporter: group.iter().map(|(h, _)| *h).min().unwrap_or(t.handle()),
                     source: Source::Corners,
+                    checkpoint: false,
                 })
             };
             let zone = own.or_else(corners).unwrap_or_else(|| Zone {
@@ -260,6 +304,7 @@ impl Zones {
                 },
                 reporter: t.handle(),
                 source: Source::Default,
+                checkpoint: t.text == forge_doc::RACE_CHECKPOINT_LABEL,
             });
             zones.insert(t.handle(), zone);
         }
@@ -291,16 +336,22 @@ impl Zones {
         self.zones.iter().map(|(&h, z)| (h, z))
     }
 
-    /// Whether `at` is inside `zone`; a handle with no zone holds nothing.
+    /// Whether `at` is inside `zone`'s shape; a handle with no zone holds
+    /// nothing.
     pub fn contains(&self, zone: u32, at: [f32; 3]) -> bool {
         self.zones.get(&zone).is_some_and(|z| z.shape.contains(at))
+    }
+
+    /// Whether a player's body is in `zone` ([`Zone::holds`]).
+    pub fn holds(&self, zone: u32, b: &Body) -> bool {
+        self.zones.get(&zone).is_some_and(|z| z.holds(b))
     }
 
     /// `ticks_held`'s zone test: the one team whose living players alone
     /// are inside `zone`; none when it is empty or contested.
     pub fn holder(&self, zone: u32, bodies: &[Body]) -> Option<u8> {
         let mut team = None;
-        for b in bodies.iter().filter(|b| self.contains(zone, b.at)) {
+        for b in bodies.iter().filter(|b| self.holds(zone, b)) {
             match team {
                 None => team = Some(b.team),
                 Some(t) if t == b.team => {}
@@ -319,7 +370,7 @@ impl Zones {
             if z.reporter != handle || !reports(handle) {
                 continue;
             }
-            for b in bodies.iter().filter(|b| z.shape.contains(b.at)) {
+            for b in bodies.iter().filter(|b| z.holds(b)) {
                 out.insert((handle, b.unit));
             }
         }
@@ -433,6 +484,8 @@ mod tests {
             team,
             unit: 0xe000_0000 | u32::from(slot),
             at,
+            middle: at,
+            riding: false,
         }
     }
 
@@ -638,6 +691,33 @@ mod tests {
             default_area(forge_doc::RACE_CHECKPOINT_LABEL),
             Area::sphere(game_markers::area::RACE_CHECKPOINT_RADIUS)
         );
+    }
+
+    /// Halo 1's touch test: on foot the middle within 1.5 of the flag and
+    /// 0.6 of its height; in a vehicle the vehicle's middle within 2.5 at
+    /// any height in the ball. Where the feet are does not matter.
+    #[test]
+    fn a_race_checkpoint_reaches_further_for_a_vehicle_and_not_up_for_a_walker() {
+        let m = flag_map(&[([10.0, 0.0, 2.0], forge_doc::RACE_CHECKPOINT, 0)]);
+        let t = table(&m);
+        let zones = Zones::read(&m, &t);
+        let flag = t.labelled(forge_doc::RACE_CHECKPOINT_LABEL)[0].object;
+        assert!(zones.get(flag).unwrap().checkpoint);
+        let at = |x: f32, z: f32, riding: bool| Body {
+            middle: [10.0 + x, 0.0, 2.0 + z],
+            riding,
+            ..body(0, 0, [-50.0; 3])
+        };
+        assert!(zones.holds(flag, &at(1.4, 0.0, false)));
+        assert!(!zones.holds(flag, &at(1.6, 0.0, false)));
+        assert!(zones.holds(flag, &at(0.0, 0.55, false)));
+        assert!(!zones.holds(flag, &at(0.0, 0.65, false)), "jumped over");
+        assert!(!zones.holds(flag, &at(0.0, -0.65, false)), "under it");
+        assert!(zones.holds(flag, &at(2.4, 0.0, true)));
+        assert!(zones.holds(flag, &at(0.0, 2.4, true)), "the height test is for a walker");
+        assert!(!zones.holds(flag, &at(2.6, 0.0, true)));
+        assert_eq!(zones.occupancy(&[at(2.4, 0.0, true)], |_| true).len(), 1);
+        assert!(zones.occupancy(&[at(2.4, 0.0, false)], |_| true).is_empty());
     }
 
     #[test]

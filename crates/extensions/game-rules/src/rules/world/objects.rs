@@ -46,7 +46,7 @@ pub fn from_fixed(v: i32) -> f32 {
 
 /// The body of the root ancestor of the object `handle` names: the object's
 /// own when it has no parent.
-fn root(m: &dyn GuestMemory, handle: DatumHandle) -> Option<(DatumHandle, objects::Body)> {
+pub(super) fn root(m: &dyn GuestMemory, handle: DatumHandle) -> Option<(DatumHandle, objects::Body)> {
     let mut at = handle;
     for _ in 0..MAX_DEPTH {
         let (_, body) = objects::get(m, at).ok()??;

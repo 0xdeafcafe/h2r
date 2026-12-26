@@ -41,7 +41,7 @@ impl ShowCue {
     }
 }
 
-/// Whether the authority sends the walls cue now: the list changed since
+/// Whether the authority sends the walls cue, or the markers cues, now: the list changed since
 /// the last one (an emptied list included), or it is not empty and the
 /// last one is `WALLS_REPEAT` ticks old. Nothing shown and nothing sent is
 /// nothing to say.
@@ -113,6 +113,20 @@ impl Runtime {
         }
     }
 
+    /// Sends the markers the script shows to the clients
+    /// (`::rules::show::Cue::Markers`), as [`Runtime::send_walls`] sends
+    /// its areas.
+    pub fn send_markers(&mut self, tick: u32) {
+        let shown = match &self.status {
+            Status::Running(r) if r.authority == Some(true) && !self.film => r.vm.shown_markers(),
+            _ => return,
+        };
+        if walls_due(self.marker_cue.as_ref(), shown, tick) {
+            crate::rules::world::show::markers(tick, shown);
+            self.marker_cue = Some((shown.to_vec(), tick));
+        }
+    }
+
     /// Sends the pickers' offers to the clients as `Pick` cues
     /// (`::rules::show::Cue::Pick`), one per picker, from the authority
     /// that runs the script: again when the offers change and every
@@ -161,6 +175,27 @@ impl Runtime {
         match self.running() {
             Some(r) => crate::rules::world::walls::of(r.vm.shown_areas(), &r.zones),
             None => Vec::new(),
+        }
+    }
+
+    /// The markers the running script shows in play (`show_marker`), in the
+    /// order it showed them.
+    pub fn markers(&self) -> Vec<crate::markers_world::Entry> {
+        match self.running() {
+            Some(r) => crate::rules::world::walls::markers(r.vm.shown_markers(), &r.zones, &r.table),
+            None => Vec::new(),
+        }
+    }
+
+    /// Hands the shown markers to the window's world-line source, as
+    /// [`Runtime::publish_walls`] hands it the walls.
+    pub fn publish_markers(&mut self) {
+        let shows = self
+            .running()
+            .is_some_and(|r| !r.vm.shown_markers().is_empty());
+        if shows || self.marked {
+            self.marked = shows;
+            crate::markers_world::publish_script(self.markers());
         }
     }
 

@@ -47,6 +47,7 @@ pub const IDS: Family = ids::family("lobby tabs");
 pub mod header;
 pub mod input;
 pub mod picker;
+pub mod seen;
 pub mod switch;
 
 // ---- the modes ----
@@ -191,9 +192,12 @@ impl Tab {
     }
 }
 
-/// Forge is a local lobby choice. A guest in a custom lobby sees Custom Games.
-pub fn seen_mode(leader: bool, own: Mode) -> Mode {
-    if leader && own == Mode::Forge { Mode::Forge } else { Mode::Multiplayer }
+/// The mode of ours the header names: the leader's own Forge choice, or for
+/// a member its host's (`host_forge`, [`seen`]). A guest in any other custom
+/// lobby sees Custom Games.
+pub fn seen_mode(leader: bool, own: Mode, host_forge: bool) -> Mode {
+    let forge = if leader { own == Mode::Forge } else { host_forge };
+    if forge { Mode::Forge } else { Mode::Multiplayer }
 }
 
 // ---- which tabs there are ----

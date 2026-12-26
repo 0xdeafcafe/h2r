@@ -143,3 +143,42 @@ fn a_script_that_never_calls_show_area_shows_none() {
     assert!(game.shown.is_empty());
     assert!(vm.shown_areas().is_empty());
 }
+
+/// A script shows a flag return's marker in blue and takes it off, apart
+/// from the areas it shows.
+#[test]
+fn a_script_shows_a_flag_return_in_blue_and_hides_it() {
+    const PLATE: &str = r#"
+rules "Plate" 1
+type slayer
+teams 2
+label goal: zones at least 1 = "ctf_flag_return"
+global var phase: int = 0
+on tick {
+    phase = phase + 1
+    if phase == 2 { for each goal z { show_marker(z, team 1) } }
+    if phase == 4 { for each goal z { hide_marker(z) } }
+}
+"#;
+    let ir = rules::compile(PLATE).unwrap();
+    let scenario = Scenario {
+        players: vec![seat(0, 100)],
+        map: Some(vec![ScenarioLabel {
+            class: Some(Class::Flag),
+            ..ScenarioLabel::new("ctf_flag_return", HILL)
+        }]),
+        ..Scenario::default()
+    };
+    let mut game = game_of(&ir, &scenario).unwrap();
+    let mut vm = Vm::new(ir, 0, 0).unwrap();
+    let mut seen = Vec::new();
+    for t in 0..6 {
+        step(&mut vm, &mut game, t, true, &[]);
+        assert_eq!(game.markers, vm.shown_markers(), "the fake keeps what the VM does");
+        assert!(vm.shown_areas().is_empty(), "a marker is not an area");
+        if seen.last() != Some(&game.markers) {
+            seen.push(game.markers.clone());
+        }
+    }
+    assert_eq!(seen, [vec![], vec![(HILL, Some(1))], vec![]]);
+}

@@ -242,7 +242,7 @@ impl Game for GuestGame<'_> {
             id::INSIDE => match (p, call.args.get(1), self.zones) {
                 (Some(p), Some(Arg::Object(Some(zone))), Some(z)) => zones::bodies(m)
                     .iter()
-                    .any(|b| b.slot == p && z.contains(*zone, b.at))
+                    .any(|b| b.slot == p && z.holds(*zone, b))
                     as i32,
                 _ => 0,
             },
@@ -352,9 +352,9 @@ impl Game for GuestGame<'_> {
             // The VM keeps the body in its state, which the spawn's hooks
             // read (`crate::rules::world::body`).
             id::SET_BODY => None,
-            // The VM keeps the shown areas in its state; the walls are
-            // drawn from it (`crate::rules::world::walls`).
-            id::SHOW_AREA | id::HIDE_AREA => None,
+            // The VM keeps the shown areas and markers in its state; both
+            // are drawn from it (`crate::rules::world::walls`).
+            id::SHOW_AREA | id::HIDE_AREA | id::SHOW_MARKER | id::HIDE_MARKER => None,
             // The VM keeps the show state; the HUDs are drawn from it
             // (`crate::rules::world::hud`).
             id::HUD_VALUE
