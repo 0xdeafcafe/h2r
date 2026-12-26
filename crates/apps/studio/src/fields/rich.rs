@@ -6,7 +6,7 @@
 //! its plain form and `tag.data` gives the word in its `view` key. A
 //! **tag view** is attached to a tag's group and shows as a tab beside
 //! **Tag data** ([`tabs`]); the table is [`TAG_VIEWS`], and each slice that
-//! adds a view adds one line to it (the Shader tab, `super::shader`).
+//! adds a view adds one line to it.
 //! Nothing here writes: a view reads and writes through `TagDoc` (or the
 //! Scenario session) like the panel does.
 
@@ -33,7 +33,6 @@ pub struct ViewCx<'a, 'g> {
     pub gpu: &'a mut Gpu<'g>,
     pub pictures: &'a mut MapListUi,
     pub panel: &'a mut PanelState,
-    pub shader: &'a mut super::shader::ShaderUi,
     /// The effects family's views' state (`super::fx`).
     pub fx: &'a mut super::fx::FxUi,
 }
@@ -60,7 +59,7 @@ pub const TAG_VIEWS: &[TagView] = &[
         id: "shader",
         label: "Shader",
         groups: &[crate::app::shader::SHAD],
-        draw: super::shader::draw,
+        draw: super::shader::placeholder,
     },
     // The effects family (`super::fx`; rich-editors.md, "Effects,
     // particles, decals and sky").

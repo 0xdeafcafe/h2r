@@ -1,0 +1,617 @@
+//! The Preview pane (docs/apps/studio/design/material.md, "Preview"): the
+//! material on a ball, a sheet or an object of the level, turned and gone
+//! nearer. A graph of our own is drawn by Studio (`app::graph_picture`), a
+//! material of the disc by the game's own passes. It draws again only when
+//! something it shows is another one, and while it plays.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use dear_imgui_rs::{MouseButton, TextureId, Ui};
+use dear_imgui_wgpu::ExternalTextureId;
+use map::{FourCC, TagId};
+use scenario_edit::geometry::{Camera, Ortho};
+use scenario_edit::native_view::preview::{self, Shape as OnShape};
+use shader_edit::graph::{End, Graph, Kind, NodeId, ObjectBlock, Op, Program, Template};
+
+use super::disc::Disc;
+use super::sheet::Sheet;
+use super::words;
+use crate::app::App;
+use crate::app::art_reads::{Got, MapKey};
+use crate::app::graph_picture::{BACKGROUND, Mesh, Painter, Shape, Shown, Target};
+use crate::fields::picker;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::field::{Combo, Number, search};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::stage::{Stage, StageHit};
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::scroll;
+use crate::ui::shell::Cx;
+use crate::viewport::Gpu;
+
+/// Objects, and the collections that stand for their first.
+const OBJECTS: [FourCC; 3] = [FourCC(*b"obje"), FourCC(*b"itmc"), FourCC(*b"vehc")];
+const LIST_W: f32 = 280.0;
+/// Rows of the list of objects seen at once, and how many it finds.
+const LIST_ROWS: usize = 12;
+const FOUND: usize = 60;
+/// How much of the picture what is on it fills.
+const FILL: f32 = 0.86;
+/// How near and how far it is looked at from.
+const NEAR: [f32; 2] = [0.2, 20.0];
+/// The least height of the picture.
+const LEAST: f32 = 80.0;
+/// A small picture's texels: a node's well, and a card's.
+const SMALL: [u32; 2] = [280, 128];
+const CARD: [u32; 2] = [264, 156];
+
+/// What lights it. The retail look is the disc material's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Light {
+    #[default]
+    Room,
+    Sun,
+    Night,
+}
+
+impl Light {
+    const ALL: [Self; 3] = [Self::Room, Self::Sun, Self::Night];
+    const WORDS: [&'static str; 3] = ["Room", "Sun", "Night"];
+
+    fn block(self) -> ObjectBlock {
+        let room = ObjectBlock::default();
+        match self {
+            Self::Room => room,
+            Self::Sun => ObjectBlock { light: [[0.22, 0.26, 0.34], [0.0; 3], [0.0; 3], [0.1, 0.12, 0.16]], key_colour: [1.5, 1.4, 1.2], ..room },
+            Self::Night => ObjectBlock { light: [[0.05, 0.06, 0.09], [0.0; 3], [0.0; 3], [0.02, 0.03, 0.05]], key_colour: [0.2, 0.25, 0.38], ..room },
+        }
+    }
+}
+
+/// A picture on the device that the window shows.
+#[derive(Default)]
+struct Face {
+    target: Option<Target>,
+    id: Option<ExternalTextureId>,
+}
+
+impl Face {
+    /// Its target, `size` in texels.
+    fn fit(&mut self, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Option<&Target> {
+        if self.target.as_ref().is_none_or(|t| t.size != size) {
+            let target = Target::new(gpu.device, size);
+            let kept = self.id.filter(|id| gpu.renderer.update_external_texture(*id, &target.view).is_ok());
+            self.id = kept.or_else(|| gpu.renderer.register_external_texture(&target.view).ok());
+            self.target = Some(target);
+        }
+        self.target.as_ref()
+    }
+
+    fn texture(&self) -> Option<TextureId> {
+        self.id.map(|id| id.texture_id())
+    }
+
+    fn free(self, gpu: &mut Gpu<'_>) {
+        if let Some(id) = self.id {
+            let _ = gpu.renderer.unregister_external_texture(id);
+        }
+    }
+}
+
+/// Everything the picture is made of: it is drawn again when any is not
+/// what it was.
+#[derive(Clone, PartialEq)]
+struct Look {
+    program: Option<Arc<Program>>,
+    values: Vec<[f32; 4]>,
+    part: Option<u16>,
+    turn: [f32; 2],
+    near: f32,
+    light: Light,
+    seconds: f32,
+    hurt: [f32; 2],
+    size: [u32; 2],
+    /// Counts the shapes and the pictures that came in.
+    came: u64,
+}
+
+pub(super) struct Preview {
+    painter: Option<Painter>,
+    of: Option<(MapKey, u64)>,
+    pub on: OnShape,
+    /// The one material of the object a graph goes on; every one without.
+    part: Option<u16>,
+    stand: Option<(OnShape, Got<(Shape, Mesh)>)>,
+    turn: Option<[f32; 2]>,
+    near: f32,
+    light: Light,
+    pub playing: bool,
+    seconds: f32,
+    hurt: [f32; 2],
+    came: u64,
+    face: Face,
+    drawn: Option<Look>,
+    /// A frame was drawn that says the next one builds.
+    said: bool,
+    /// The pictures of the nodes, by path, and whether each is of the
+    /// picture as it is now.
+    small: BTreeMap<String, (Face, bool)>,
+    cards: [Face; Template::ALL.len()],
+    typed: String,
+}
+
+impl Preview {
+    pub(super) fn new() -> Self {
+        Self {
+            painter: None,
+            of: None,
+            on: OnShape::Sphere,
+            part: None,
+            stand: None,
+            turn: None,
+            near: 1.0,
+            light: Light::Room,
+            playing: false,
+            seconds: 0.0,
+            hurt: [1.0; 2],
+            came: 0,
+            face: Face::default(),
+            drawn: None,
+            said: false,
+            small: BTreeMap::new(),
+            cards: Default::default(),
+            typed: String::new(),
+        }
+    }
+
+    /// Lets go what is of another map, or of tags as they were.
+    pub(super) fn follow(&mut self, app: &App) {
+        let now = (app.art_map(), app.shown_tags().rev());
+        if self.of.as_ref() == Some(&now) {
+            return;
+        }
+        if self.of.as_ref().is_some_and(|(map, _)| *map != now.0) && matches!(self.on, OnShape::Object(_)) {
+            self.stand_on(OnShape::Sphere);
+        }
+        self.of = Some(now);
+        self.came += 1;
+        if let Some(p) = &mut self.painter {
+            p.forget_pictures();
+        }
+        for (_, fresh) in self.small.values_mut() {
+            *fresh = false;
+        }
+    }
+
+    fn stand_on(&mut self, on: OnShape) {
+        if self.on != on {
+            (self.on, self.part, self.stand, self.turn, self.near) = (on, None, None, None, 1.0);
+        }
+    }
+
+    /// The pictures of `graph`'s nodes that are ready, by node.
+    pub(super) fn small(&mut self, app: &mut App, gpu: &mut Gpu<'_>, graph: &Graph) -> BTreeMap<NodeId, TextureId> {
+        let paths: Vec<(NodeId, &str)> = graph.nodes.iter().filter_map(|n| Some((n.id, n.kind.picture().filter(|p| !p.is_empty())?))).collect();
+        let ready = self.pictures(app, gpu, &paths.iter().map(|(_, p)| *p).collect::<Vec<_>>());
+        paths.into_iter().filter_map(|(node, p)| Some((node, *ready.get(p)?))).collect()
+    }
+
+    /// The pictures at `paths` that are ready, small. One is made a frame.
+    pub(super) fn pictures(&mut self, app: &mut App, gpu: &mut Gpu<'_>, paths: &[&str]) -> BTreeMap<String, TextureId> {
+        let mut out = BTreeMap::new();
+        let mut made = false;
+        let gone: Vec<String> = self.small.keys().filter(|k| !paths.contains(&k.as_str())).cloned().collect();
+        for (face, _) in gone.into_iter().filter_map(|k| self.small.remove(&k)) {
+            face.free(gpu);
+        }
+        for path in paths {
+            if !made && !self.small.get(*path).is_some_and(|(_, fresh)| *fresh) {
+                made = self.make_small(app, gpu, path);
+            }
+            if let Some(id) = self.small.get(*path).and_then(|(face, _)| face.texture()) {
+                out.insert((*path).to_owned(), id);
+            }
+        }
+        out
+    }
+
+    /// Draws the picture at `path` small. Whether it was in, and drawn.
+    fn make_small(&mut self, app: &mut App, gpu: &mut Gpu<'_>, path: &str) -> bool {
+        let Some((program, values)) = alone(path) else { return false };
+        let painter = self.painter.get_or_insert_with(|| Painter::new(gpu.device, gpu.queue));
+        if !fetch(painter, app, &program, &mut self.came) {
+            return false;
+        }
+        let (mut face, _) = self.small.remove(path).unwrap_or_default();
+        // One that did not decode has no picture: its node says so.
+        if painter.lacks(&program).is_empty()
+            && let Some(target) = face.fit(gpu, SMALL)
+        {
+            let shape = painter.shape(&Mesh::sheet());
+            let shown = Shown { program: &program, values: &values, on: None };
+            painter.draw(target, &shape, Some(shown), &square_on(&shape), &ObjectBlock::default(), BACKGROUND);
+        }
+        self.small.insert(path.to_owned(), (face, true));
+        crate::perf::keep_drawing("node pictures");
+        true
+    }
+
+    /// The pictures of the starts, on a ball. One is made a frame.
+    pub(super) fn cards(&mut self, gpu: &mut Gpu<'_>) -> [Option<TextureId>; Template::ALL.len()] {
+        if let Some(n) = self.cards.iter().position(|c| c.target.is_none()) {
+            let graph = Template::ALL[n].graph();
+            let painter = self.painter.get_or_insert_with(|| Painter::new(gpu.device, gpu.queue));
+            if let Some(target) = self.cards[n].fit(gpu, CARD)
+                && let Ok(program) = graph.compile()
+            {
+                let shape = painter.shape(&Mesh::ball());
+                let (yaw, pitch) = OnShape::Sphere.view();
+                let camera = preview::framing_fill(shape.bounds, yaw, pitch, CARD, FILL);
+                let block = ObjectBlock { shield: 0.6, seconds: 0.4, ..Light::Room.block() };
+                let shown = Shown { program: &program, values: &graph.values(), on: None };
+                painter.draw(target, &shape, Some(shown), &camera, &block, BACKGROUND);
+            }
+            crate::perf::keep_drawing("material starts");
+        }
+        std::array::from_fn(|n| self.cards[n].texture())
+    }
+
+    /// The shape it stands on, once it is read.
+    fn stand(&mut self, app: &mut App, gpu: &Gpu<'_>) {
+        if self.stand.as_ref().is_some_and(|(on, _)| *on == self.on) {
+            return;
+        }
+        let mesh = match self.on {
+            OnShape::Sphere => Some(Ok(Mesh::ball())),
+            OnShape::Quad => Some(Ok(Mesh::sheet())),
+            OnShape::Object(object) => app.art_mesh(object),
+        };
+        if let Some(mesh) = mesh {
+            let painter = self.painter.get_or_insert_with(|| Painter::new(gpu.device, gpu.queue));
+            self.stand = Some((self.on, mesh.map(|m| (painter.shape(&m), m))));
+            self.came += 1;
+        }
+    }
+
+    /// The pane for a graph of our own.
+    pub(super) fn graph(&mut self, cx: &mut Cx<'_, '_>, sheet: &Sheet, name: &str) {
+        let ui = cx.ui;
+        self.stand(cx.app, cx.gpu);
+        let hurts = words::hurts(&sheet.graph);
+        let room = self.head(cx, &[], true, hurts);
+        let mut words = String::new();
+        let mut busy = false;
+        let size = texels(ui, room);
+        let built = &sheet.built;
+        let ready = match (&built.program, &self.stand) {
+            (Some(program), Some((_, Ok(_)))) => {
+                let painter = self.painter.get_or_insert_with(|| Painter::new(cx.gpu.device, cx.gpu.queue));
+                busy |= !fetch(painter, cx.app, program, &mut self.came);
+                // A new program takes a moment to build: a frame says so
+                // over the last picture first.
+                let wait = !painter.is_ready(program) && !std::mem::replace(&mut self.said, true);
+                if wait {
+                    crate::perf::keep_drawing("material builds");
+                }
+                busy |= wait;
+                !wait
+            }
+            (_, Some((_, Err(why)))) => {
+                words.clone_from(why);
+                false
+            }
+            (None, _) => {
+                words.push_str("Put the errors right to see it");
+                false
+            }
+            _ => {
+                busy = true;
+                false
+            }
+        };
+        if ready {
+            self.said = false;
+            self.paint(cx.gpu, &built.program, &built.values, size);
+        }
+        let seen = matches!(&self.stand, Some((on, Ok(_))) if *on == self.on) && built.program.is_some() && self.drawn.is_some();
+        if seen {
+            let on = match (&self.stand, self.part) {
+                (Some((_, Ok((_, mesh)))), None) if mesh.parts.len() > 1 => format!("On {} parts", mesh.parts.len()),
+                (Some((_, Ok((_, mesh)))), Some(m)) => format!("On {}", part_words(mesh, m)),
+                _ => String::new(),
+            };
+            let old = built.old.map(|since| words::ago(ui.time() - since));
+            words = format!("{name}   {}", old.unwrap_or(on));
+        } else if busy {
+            words = "Reading it\u{2026}".to_owned();
+        }
+        let tip = Tip::new("Preview", "Drag to turn it, wheel to go nearer, click a part to put the material there alone");
+        let picture = self.face.texture().filter(|_| seen);
+        let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: words.trim_end(), busy }.show(ui, room);
+        if let Some(at) = hit.at {
+            self.pick_part(at, size);
+        }
+        self.look(&hit);
+    }
+
+    /// The pane for a material of the disc.
+    pub(super) fn disc(&mut self, cx: &mut Cx<'_, '_>, disc: &mut Disc) {
+        let ui = cx.ui;
+        let users = disc.users(cx.app);
+        let plays = disc.plays();
+        let room = self.head(cx, &users, false, false);
+        let size = texels(ui, room);
+        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
+        let moving = ui.is_mouse_down(MouseButton::Left);
+        let picture = disc.paint(cx.gpu, size, moving, turn, self.near, f64::from(self.seconds));
+        let words = disc.said();
+        let tip = Tip::new("Preview", "Drawn by the game's own passes. Drag to turn it, wheel to go nearer");
+        let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy: disc.waiting }.show(ui, room);
+        self.look(&hit);
+        self.playing &= plays;
+    }
+
+    /// What is asked of the stage.
+    fn look(&mut self, hit: &StageHit) {
+        if hit.moved() {
+            let [yaw, pitch] = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
+            self.turn = Some([yaw - hit.turn[0], (pitch + hit.turn[1]).clamp(-1.5, 1.5)]);
+            self.near = (self.near * hit.nearer).clamp(NEAR[0], NEAR[1]);
+        }
+        if self.playing {
+            crate::perf::keep_drawing("material plays");
+        }
+    }
+
+    /// What it is on, whether it plays and what lights it, over the
+    /// picture; the room left for that, the cursor at its corner.
+    fn head(&mut self, cx: &mut Cx<'_, '_>, users: &[(TagId, String)], ours: bool, hurts: bool) -> [f32; 2] {
+        const LIGHT_W: f32 = 76.0;
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let [w, h] = cx.room;
+        if self.playing {
+            self.seconds += ui.io().delta_time();
+        }
+        let gap = space::ICON;
+        let light = if ours { LIGHT_W + gap } else { 0.0 };
+        let on_w = (w - 2.0 * gap - size::TOOL - gap - light).max(60.0);
+        ui.set_cursor_screen_pos([x + gap, y + gap]);
+        let shown = on_words(cx.app, self.on);
+        let tip = Tip::new("Shown on", "A ball, a flat sheet or any object of the level");
+        let mut to = None;
+        Combo::new("material-on", tip, &shown, on_w).icon(Icon::Show).list(ui, || to = self.places(ui, cx.app, users));
+        if let Some(to) = to {
+            self.stand_on(to);
+        }
+        ui.set_cursor_screen_pos([x + gap + on_w + gap, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
+        let play = if self.playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
+        if Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(self.playing).show(ui) {
+            self.playing = !self.playing;
+        }
+        if ours {
+            ui.set_cursor_screen_pos([x + w - gap - LIGHT_W, y + gap]);
+            let on = Light::ALL.iter().position(|l| *l == self.light).unwrap_or(0);
+            let tip = Tip::new("Light", "What lights the preview. A level has its own");
+            if let Some(n) = Combo::new("material-light", tip, Light::WORDS[on], LIGHT_W).icon(Icon::Light).choose(ui, &Light::WORDS, on) {
+                self.light = Light::ALL[n];
+            }
+        }
+        let mut top = y + size::PANE_TOOLS;
+        if ours && self.parts(ui, [x + gap, top], w - 2.0 * gap) {
+            top += size::PROPERTY;
+        }
+        if hurts {
+            let each = ((w - 3.0 * gap) * 0.5).max(1.0);
+            for (n, (id, name, does)) in [("material-health", "Health", "How whole the object is, 1 to 0"), ("material-shield", "Shield", "How full its shield is, 1 to 0")].into_iter().enumerate() {
+                ui.set_cursor_screen_pos([x + gap + n as f32 * (each + gap), top]);
+                Number::new(id, Tip::new(name, does), each).unit(name).ends([0.0, 1.0]).step(0.01, 2).show(ui, &mut self.hurt[n]);
+            }
+            top += size::PROPERTY;
+        }
+        ui.set_cursor_screen_pos([x, top]);
+        [w.max(1.0), (h - (top - y)).max(LEAST)]
+    }
+
+    /// Which of the object's materials a graph goes on. Whether there is a
+    /// choice.
+    fn parts(&mut self, ui: &Ui, at: [f32; 2], w: f32) -> bool {
+        let Some((_, Ok((_, mesh)))) = &self.stand else { return false };
+        let mut materials: Vec<u16> = mesh.parts.iter().map(|p| p.material).collect();
+        materials.sort_unstable();
+        materials.dedup();
+        if materials.len() < 2 {
+            return false;
+        }
+        let names: Vec<String> = std::iter::once("Every part".to_owned()).chain(materials.iter().map(|m| part_words(mesh, *m))).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let on = self.part.and_then(|p| materials.iter().position(|m| *m == p)).map_or(0, |n| n + 1);
+        ui.set_cursor_screen_pos(at);
+        let tip = Tip::new("Goes on", "Which of the object's parts have the material. The rest keep their own");
+        if let Some(n) = Combo::new("material-part", tip, names[on], w).choose(ui, &names, on) {
+            self.part = n.checked_sub(1).and_then(|n| materials.get(n)).copied();
+        }
+        true
+    }
+
+    /// The list of what there is to show it on. The one picked.
+    fn places(&mut self, ui: &Ui, app: &App, users: &[(TagId, String)]) -> Option<OnShape> {
+        let mut to = None;
+        for (id, words, icon, on) in [("on-ball", "A ball", Icon::Material, OnShape::Sphere), ("on-sheet", "A flat sheet", Icon::Picture, OnShape::Quad)] {
+            if MenuRow::new(id, words).icon(icon).check(self.on == on).show(ui) {
+                to = Some(on);
+            }
+        }
+        if !users.is_empty() {
+            menu::group(ui, "Has this material");
+            for (object, name) in users.iter().take(LIST_ROWS) {
+                if MenuRow::new(&format!("on-user-{:x}", object.0), words::leaf(name)).does(name).icon(Icon::Crate).check(self.on == OnShape::Object(*object)).show(ui) {
+                    to = Some(OnShape::Object(*object));
+                }
+            }
+        }
+        menu::group(ui, "An object of the level");
+        search(ui, "material-on-find", Tip::new("Find an object", "Shows only the objects with these words"), "Find an object", &mut self.typed, LIST_W);
+        let doc = app.shown_tags();
+        let found = picker::tags(doc, &OBJECTS, None, &self.typed);
+        let rows = found.len().clamp(1, LIST_ROWS);
+        scroll(ui, "##material-objects", [LIST_W, rows as f32 * size::MENU_ROW], || {
+            if found.is_empty() {
+                menu::group(ui, "No object by that name");
+            }
+            for t in found.iter().take(FOUND) {
+                if MenuRow::new(&format!("on-{:x}", t.id.0), words::leaf(&t.name)).does(&t.name).icon(crate::ui::tags::class::icon(t.group)).check(self.on == OnShape::Object(t.id)).show(ui) {
+                    to = Some(OnShape::Object(t.id));
+                }
+            }
+        });
+        if to.is_some() {
+            ui.close_current_popup();
+        }
+        to
+    }
+
+    fn paint(&mut self, gpu: &mut Gpu<'_>, program: &Option<Arc<Program>>, values: &[[f32; 4]], size: [u32; 2]) {
+        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
+        let look = Look {
+            program: program.clone(),
+            values: values.to_vec(),
+            part: self.part,
+            turn,
+            near: self.near,
+            light: self.light,
+            seconds: self.seconds,
+            hurt: self.hurt,
+            size,
+            came: self.came,
+        };
+        if self.drawn.as_ref() == Some(&look) {
+            return;
+        }
+        let (Some(painter), Some((_, Ok((shape, _)))), Some(program)) = (&mut self.painter, &self.stand, program) else { return };
+        let Some(target) = self.face.fit(gpu, size) else { return };
+        let camera = camera(shape.bounds, turn, self.near, size);
+        let block = ObjectBlock { seconds: self.seconds, health: self.hurt[0], shield: self.hurt[1], ..self.light.block() };
+        painter.draw(target, shape, Some(Shown { program, values, on: self.part }), &camera, &block, BACKGROUND);
+        self.drawn = Some(look);
+    }
+
+    /// Puts the material on the part at `at`, or on every part again.
+    fn pick_part(&mut self, at: [f32; 2], size: [u32; 2]) {
+        let Some((_, Ok((shape, mesh)))) = &self.stand else { return };
+        let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
+        let hit = part_at(mesh, &camera(shape.bounds, turn, self.near, size), at, size);
+        self.part = hit.filter(|m| self.part != Some(*m) && mesh.parts.iter().any(|p| p.material != *m));
+    }
+}
+
+fn camera(bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], near: f32, size: [u32; 2]) -> Camera {
+    let mut camera = preview::framing_fill(bounds, turn[0], turn[1], size, FILL);
+    camera.distance /= near.max(NEAR[0]);
+    camera
+}
+
+/// The material of the triangle seen at `at` (0 to 1 from the top left).
+fn part_at(mesh: &Mesh, camera: &Camera, at: [f32; 2], size: [u32; 2]) -> Option<u16> {
+    let ray = camera.ray(at[0], at[1], size[0] as f32 / size[1].max(1) as f32);
+    let corner = |i: usize| mesh.vertices.get(*mesh.indices.get(i)? as usize).map(|v| v.position);
+    let mut best: Option<(f32, u16)> = None;
+    for part in &mesh.parts {
+        let (first, end) = (part.first as usize, (part.first + part.count) as usize);
+        for i in (first..end).step_by(3) {
+            let (Some(a), Some(b), Some(c)) = (corner(i), corner(i + 1), corner(i + 2)) else { continue };
+            if let Some(far) = ray.triangle(&[a, b, c]).filter(|far| best.is_none_or(|(near, _)| *far < near)) {
+                best = Some((far, part.material));
+            }
+        }
+    }
+    best.map(|(_, material)| material)
+}
+
+fn part_words(mesh: &Mesh, material: u16) -> String {
+    let shader = mesh.shaders.iter().find(|(m, _)| *m == material).and_then(|(_, s)| s.as_deref());
+    shader.map_or_else(|| format!("part {material}"), |s| words::leaf(s).to_owned())
+}
+
+fn on_words(app: &App, on: OnShape) -> String {
+    match on {
+        OnShape::Sphere => "On a ball".to_owned(),
+        OnShape::Quad => "On a flat sheet".to_owned(),
+        OnShape::Object(id) => match app.shown_tags().tag(id) {
+            Some(t) => format!("On the {}", words::leaf(&t.name)),
+            None => "On an object".to_owned(),
+        },
+    }
+}
+
+/// A picture's texels for `room` points.
+fn texels(ui: &Ui, room: [f32; 2]) -> [u32; 2] {
+    let scale = ui.io().display_framebuffer_scale();
+    [0, 1].map(|i| ((room[i] * scale[i].max(1.0)).round() as u32).clamp(8, 4096))
+}
+
+/// Asks for the pictures `program` draws from. Whether all of them are in.
+fn fetch(painter: &mut Painter, app: &mut App, program: &Program, came: &mut u64) -> bool {
+    let mut all = true;
+    for path in painter.wants(program) {
+        match app.art_image(&path) {
+            Some(image) => {
+                painter.take(&path, image.as_ref().ok());
+                *came += 1;
+            }
+            None => all = false,
+        }
+    }
+    all
+}
+
+/// A picture alone, as a program.
+fn alone(path: &str) -> Option<(Program, Vec<[f32; 4]>)> {
+    let mut doc = shader_edit::graph::Document::open(Graph::new("")).ok()?;
+    let node = doc.graph().next_id();
+    let kind = Kind::Texture { picture: path.to_owned(), repeat: true };
+    doc.apply(&Op::Add { kind, at: [-240.0, 0.0] }).ok()?;
+    let graph = doc.graph().showing(&End::new(node, "colour")).ok()?;
+    Some((graph.compile().ok()?, graph.values()))
+}
+
+/// The sheet from straight above, its picture the way up it is stored and
+/// across the whole width.
+fn square_on(shape: &Shape) -> Camera {
+    let mut camera = preview::framing(shape.bounds, -std::f32::consts::FRAC_PI_2, 1.57);
+    let span = shape.bounds.1[0] - shape.bounds.0[0];
+    camera.ortho = Some(Ortho { span, near: 0.01, far: camera.distance * 2.0 });
+    camera
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_finds_the_part_it_is_on() {
+        let mut mesh = Mesh::ball();
+        let bounds = mesh.bounds;
+        // Half of the ball is another material.
+        let part = mesh.parts[0].clone();
+        let half = part.count / 6 * 3;
+        mesh.parts = vec![
+            crate::app::graph_picture::Part { material: 1, count: half, ..part.clone() },
+            crate::app::graph_picture::Part { material: 2, first: part.first + half, count: part.count - half, ..part },
+        ];
+        let look = camera(bounds, [0.8, 1.4], 1.0, [200, 200]);
+        let under = camera(bounds, [0.8, -1.4], 1.0, [200, 200]);
+        let [a, b] = [look, under].map(|c| part_at(&mesh, &c, [0.5, 0.5], [200, 200]));
+        assert!(a.is_some() && b.is_some() && a != b, "{a:?} {b:?}");
+        assert_eq!(part_at(&mesh, &under, [0.01, 0.01], [200, 200]), None, "past its edge");
+    }
+
+    #[test]
+    fn a_picture_alone_reads_that_picture() {
+        let (program, _) = alone(r"objects\paint").unwrap();
+        assert_eq!(program.pictures.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), [r"objects\paint"]);
+    }
+}

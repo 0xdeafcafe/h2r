@@ -8,7 +8,7 @@
 17 fields/model_view.rs
 2 fields/paste.rs
 2 fields/picker.rs
-9 fields/shader.rs
+2 fields/shader.rs
 1 fields/table.rs
 8 fields/view_as_ui.rs
 8 ui.rs

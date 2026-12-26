@@ -236,7 +236,7 @@ the window and the API stay one path.
   `shader.read`, `shader.set`, `shader.preview`, `shader.code`,
   `shader.override`, `shader.push` and `shader.revert` (S5; the link sends
   the queued push in `play::send_shader_overrides`), over
-  `app/shader.rs` (the Shader tab's read, on the shown map with the
+  `app/shader.rs` (the Material screen's read, on the shown map with the
   document's edits), `native_view::preview::material_at` (the preview clock),
   `native_view::animate` (the properties' values at a time) and
   `native_view::code::pass_code` (S4); `shader.set` is `tag.set` at the

@@ -1,7 +1,7 @@
 # Studio screens
 
-Status: Partly built. The trait, its panes and the first screen (Keyboard
-shortcuts) are in; pages without a screen still draw their old panels.
+Status: Partly built. The trait, its panes and the screens in `all()` are in;
+pages without a screen still draw their old panels.
 Code: `crates/apps/studio/src/ui/shell/` (`Screen`, `Studio::screen`), screens in
 `crates/apps/studio/src/ui/screens/`.
 Switch: none.
