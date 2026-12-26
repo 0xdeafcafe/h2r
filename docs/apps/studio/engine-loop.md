@@ -1,7 +1,7 @@
 # The engine edit loop
 
-Status: Built. A new game starts its level afresh: ticks, objects moved by play and a Spartan's place are not carried over.
-Code: `crates/apps/studio/src/app/rebuild.rs` (the build, `Rebuild`), `src/play/rebuild.rs` (the restart, `Play::drive_rebuild`), `src/api/rebuild.rs` (`game.rebuild`), `src/ui/rebuild.rs` (the button and the wipe). Tests: `src/app/rebuild/tests.rs`, `src/play/rebuild/tests.rs`.
+Status: Built. The game goes on from the same moment where a machine snapshot can hold it, and says why where it cannot ([The moment](#the-moment)).
+Code: `crates/apps/studio/src/app/rebuild.rs` (the build, `Rebuild`), `src/app/rebuild/state_code.rs` (whether the code that saves state changed), `src/play/rebuild.rs` (the restart, `Play::drive_rebuild`), `src/play/rebuild/moment.rs` (the moment), `src/api/rebuild.rs` (`game.rebuild`), `src/ui/rebuild.rs` (the button and the wipe). Tests: `src/app/rebuild/tests.rs`, `src/play/rebuild/tests.rs`, `src/play/rebuild/moment_tests.rs`.
 Switch: none.
 
 Edit an engine crate, press **Rebuild game**, and the open World shows the
@@ -14,9 +14,9 @@ until the build has worked**.
 
 ```text
 Rebuild game ─> cargo build ─┬─ errors ──> Error List           the old game runs on
-                             └─ built ──> picture ─> stop ─> start ─> picture ─> before | after
-                                                              │
-                                                              └─ exit, no picture ─> the old binary again
+                             └─ built ─> picture ─> save ─> stop ─> start ─> load ─> picture ─> before | after
+                                                                      │
+                                                                      └─ exit, no picture ─> the old binary again
 ```
 
 1. **The build** (`Rebuild::start`). `cargo build -p cli --bin h2` runs in
@@ -34,8 +34,9 @@ Rebuild game ─> cargo build ─┬─ errors ──> Error List           the 
 4. **Errors** are rows of the Error List with their file and line. Opening
    one opens the file there, in the editor a script opens in
    ([editor-guide.md](guide/editor-guide.md)). The next build clears them.
-5. **The restart** (`Play::begin_restart`). The World's picture is saved,
-   the old game ends and the new one starts the way the old one ran.
+5. **The restart** (`Play::begin_restart`). The World's picture and the
+   game's state are saved, the old game ends, the new one starts the way
+   the old one ran and loads that state.
 6. **The picture after** is taken 1.5 s after the first picture
    (`SETTLE`), so the camera, the placements and the live values are in it.
 
@@ -47,6 +48,7 @@ What is put back, and by what:
 | The camera | the editor's own camera, given to the start |
 | At rest, playing, a walkthrough, a mission or Forge | the start asked for (`How`) |
 | Live `render.param` values, the sun and the lighting set in Studio | `engine::live_pump`, once for every game Studio starts |
+| Ticks, objects moved by play, a Spartan's place | a machine snapshot, where one can be right (below) |
 
 A value an agent set on the game's own socket is not Studio's, and is lost.
 
@@ -56,7 +58,38 @@ runs the same way, the answer says why the new one did not, and later
 starts use `h2-before` until a build's game starts. If that one does not
 start either, no game runs and the answer has both reasons.
 
-**Compare** shows the two pictures one over the other: drag to wipe
+### The moment
+
+The old game answers `state.save` before it ends and the new one
+`state.load` once its level is up
+([snapshots.md](../../runtime/snapshot/snapshots.md)). A snapshot is only
+tried where it can be right, and everything else starts the level afresh:
+
+| Starts afresh when | Because |
+|---|---|
+| The code that saves state is not known to be the same in both builds | a snapshot's key is the game image and its switches, and does not see how the Rust lays a section out |
+| `map.reload` loaded another copy in the running game | a snapshot refuses such a copy until that game exits |
+| The new game's play copy is not the old one's, byte for byte | the snapshot holds the old level's tags: it would undo every edit since the start |
+| The old game refuses the save, or the new one the load | `why` has the game's own words |
+
+**The code that saves state** (`StateCode::read`) is every source of a
+crate that depends on `snapshot`, and in any other game crate the files
+that declare a section (`SnapshotPolicy::section`), tests left out. An edit
+to a renderer or simulation file with no section keeps the moment. An edit
+to `game-core`, `agent`, `kernel`, `xapi`, `audio`, `dsound`, `wma`, `game`
+or `boot` does not. The sources of the running game are known when Studio
+built it, or when none of them is newer than its binary. A saved type
+defined in some third file is not seen.
+
+A load that stops half way, a memory hash that differs after it, or a game
+that ends once it was asked to load starts the same new binary once more
+with no snapshot, so the moment never counts against a build. A refusal
+that changed nothing leaves the new game running. A game that goes back to
+the old binary goes on from the same snapshot. The snapshot and the link to
+the old play copy are deleted when the rebuild ends.
+
+**Compare** shows
+ the two pictures one over the other: drag to wipe
 between them. It opens by itself after a rebuild the button started, never
 after an agent's.
 
@@ -82,6 +115,7 @@ linker's, cargo's own) has nulls. `result` is:
 | `boot_s`, `first_picture_s` | from the old game's stop to the new one in its level, and to its first picture |
 | `crates` | the crates compiled |
 | `before`, `after` | the two pictures, PNG files under Studio's output directory (`game/rebuild`); the last five rebuilds' are kept |
+| `moment` | `{held, tick, why}`: whether the game went on from where the old one was, the tick, and why not; null when no game was started again |
 
 ```sh
 h2 studio game.rebuild '{"check":true}'
@@ -108,6 +142,7 @@ it builds.
 
 ## Not verified
 
+- A real game's snapshot loaded by another build of `h2`.
 - A real cargo build from the window, and the times on a warm target
   directory.
 - The wipe on screen.

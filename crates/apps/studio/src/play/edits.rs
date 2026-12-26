@@ -1089,6 +1089,7 @@ impl Play {
         self.reload_copy = None;
         self.pending_spawn = None;
         self.spawn_deadline = None;
+        self.reload_at_rest = false;
         self.waiting = Waiting::Idle;
     }
 
@@ -1115,10 +1116,16 @@ impl Play {
                 let why = e.data.as_ref().and_then(|v| v["why"].as_str()).unwrap_or(&e.message);
                 let destination = self.pending_spawn;
                 let resume_edits = copy.resume_edits;
+                let at_rest = std::mem::take(&mut self.reload_at_rest);
                 self.cancel_reload();
                 if self.own_game() {
                     app.info(format!("map.reload: {why}; relaunching the game"));
-                    if let Err(why) = self.relaunch_copy(app, destination, resume_edits) {
+                    // The game that takes over from one at rest is at rest.
+                    app.pairing.hold_next = at_rest;
+                    let destination = destination.filter(|_| !at_rest);
+                    let relaunched = self.relaunch_copy(app, destination, resume_edits);
+                    app.pairing.hold_next = false;
+                    if let Err(why) = relaunched {
                         app.error(format!("Play: {why}"));
                     }
                 } else {
@@ -1214,6 +1221,8 @@ impl Play {
         if self.paused {
             self.resume();
         }
+        // A machine snapshot cannot hold a copy loaded this way.
+        self.own_reloaded |= self.own_game();
         self.call(
             agent_proto::sim::method::MAP_RELOAD,
             json!({"file": file, "confirm_peers": self.edits.confirmed}),

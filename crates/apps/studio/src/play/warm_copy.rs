@@ -372,6 +372,8 @@ impl Play {
             && !self.is_paired()
             && self.rest_tried.is_some()
             && self.rest_tried.as_deref() == app.session.map_name()
+            // A Stop taken with the start it stops.
+            && !app.pairing.run.is_stopped(app.session.map_name())
     }
 
     pub(super) fn begin_rest_copy(&mut self, app: &mut App) {

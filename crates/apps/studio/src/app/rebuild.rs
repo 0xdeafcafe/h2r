@@ -17,7 +17,8 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Instant;
+use std::thread::JoinHandle;
+use std::time::{Instant, SystemTime};
 
 use serde_json::{Value, json};
 
@@ -25,6 +26,9 @@ use super::jobs::ChildJob;
 use super::problems::Problem;
 use super::rules_edit;
 use crate::api::checks::Severity;
+
+mod state_code;
+use state_code::StateCode;
 
 /// The Error List's area for compile errors.
 pub const AREA: &str = "engine";
@@ -105,6 +109,25 @@ impl Running {
     }
 }
 
+/// Whether the new game went on from where the old one was
+/// (docs/apps/studio/engine-loop.md, "The moment").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Moment {
+    /// The old game's machine was put back, at this game tick.
+    Held(u64),
+    /// The level started afresh, and why.
+    Fresh(String),
+}
+
+impl Moment {
+    fn json(&self) -> Value {
+        match self {
+            Self::Held(tick) => json!({"held": true, "tick": tick, "why": null}),
+            Self::Fresh(why) => json!({"held": false, "tick": null, "why": why}),
+        }
+    }
+}
+
 /// What a rebuild gave (`game.rebuild.status`' `result`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
@@ -123,6 +146,8 @@ pub struct Outcome {
     pub crates: Vec<String>,
     pub before: Option<PathBuf>,
     pub after: Option<PathBuf>,
+    /// `None` when no game was started again.
+    pub moment: Option<Moment>,
 }
 
 impl Outcome {
@@ -140,6 +165,7 @@ impl Outcome {
             "crates": self.crates,
             "before": self.before,
             "after": self.after,
+            "moment": self.moment.as_ref().map(Moment::json),
         })
     }
 
@@ -160,6 +186,11 @@ impl Outcome {
         };
         if let Some(s) = self.first_picture_s {
             out.push_str(&format!(", first picture after {s:.1} s"));
+        }
+        match &self.moment {
+            Some(Moment::Held(tick)) => out.push_str(&format!(", at the same moment (tick {tick})")),
+            Some(Moment::Fresh(why)) => out.push_str(&format!(", the level started afresh ({})", why.trim_end_matches('.'))),
+            None => {}
         }
         if let Some(why) = &self.why {
             out.push_str(". ");
@@ -483,6 +514,22 @@ fn short(text: &str) -> String {
     out
 }
 
+/// A binary as its file was: its length and its last change.
+type Stamp = (u64, SystemTime);
+
+fn stamp(file: &Path) -> Option<Stamp> {
+    let meta = file.metadata().ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+/// The reading of the sources that write saved state, beside the build.
+struct Reading {
+    thread: JoinHandle<StateCode>,
+    since: SystemTime,
+    /// The binary of the game that runs; `None` when it is no longer there.
+    running: Option<Stamp>,
+}
+
 /// The engine edit loop, on [`super::App::rebuild`].
 #[derive(Default)]
 pub struct Rebuild {
@@ -511,6 +558,14 @@ pub struct Rebuild {
     /// The copy is what runs: the next build must not write the broken
     /// binary over it.
     on_kept: bool,
+    /// The binary the running game was started from, as it was then.
+    launched_as: Option<Stamp>,
+    reading: Option<Reading>,
+    /// The last build's binary, and the hash of the state code it is of.
+    built_from: Option<(Stamp, u64)>,
+    /// Whether this build is of other state code than the running game, or
+    /// that cannot be told.
+    state_code_changed: bool,
     /// The window asked for this one: its before and after open when it ends.
     from_window: bool,
     /// Taken by the window: show the before and after.
@@ -546,6 +601,7 @@ impl Rebuild {
     /// A game was started from `h2`.
     pub(crate) fn launched_from(&mut self, h2: &Path) {
         let kept = self.on_kept && self.run_instead.as_deref() == Some(h2);
+        self.launched_as = stamp(h2);
         if !kept && self.launched.as_deref() != Some(h2) {
             self.launched = Some(h2.to_owned());
             self.offered = profile_dir(h2).is_some();
@@ -578,6 +634,8 @@ impl Rebuild {
             None => crate::play::launch::find_h2(None).ok_or(crate::play::launch::NO_H2)?,
         };
         let plan = Plan::of(&h2, profile, check)?;
+        // Read before cargo starts: it writes over the file.
+        let running = stamp(&h2).filter(|s| !self.on_kept && self.launched_as == Some(*s));
         if check || self.on_kept {
             // Nothing is written, or the copy from an earlier build runs.
         } else if plan.h2.is_file() && same_file(&plan.h2, &h2) {
@@ -594,6 +652,10 @@ impl Rebuild {
         }
         let job = ChildJob::spawn_command(plan.command(self.builder.as_deref()), "cargo")
             .map_err(|e| format!("Could not start the build. Check that cargo is installed. {e}"))?;
+        self.reading = (!check).then(|| {
+            let root = plan.root.clone();
+            Reading { since: SystemTime::now(), thread: std::thread::spawn(move || StateCode::read(&root)), running }
+        });
         self.id += 1;
         self.child = Some(job);
         self.plan = Some(plan);
@@ -641,7 +703,10 @@ impl Rebuild {
                 self.finish(End::Cancelled, None, Running::Old);
             }
             Ok(_) if check => self.finish(End::Done, None, Running::Old),
-            Ok(_) => self.phase = Phase::Built,
+            Ok(_) => {
+                self.judge_state_code();
+                self.phase = Phase::Built;
+            }
             Err(why) => {
                 self.output.failure(&why);
                 let n = self.output.errors.len();
@@ -651,6 +716,29 @@ impl Rebuild {
             }
         }
         true
+    }
+
+    /// The build is done: whether the game it gives reads the state the
+    /// running one saves. Both are known by the sources they were built
+    /// from; a running game Studio did not build is of these sources when
+    /// none of them is newer than its binary.
+    fn judge_state_code(&mut self) {
+        self.state_code_changed = true;
+        let Some(Reading { thread, since, running }) = self.reading.take() else { return };
+        let Ok(code) = thread.join() else { return };
+        let settled = code.unchanged_since(since);
+        let before = running.and_then(|running| match self.built_from {
+            Some((binary, hash)) if binary == running => Some(hash),
+            _ => code.older_than(running.1).then_some(code.hash),
+        });
+        self.state_code_changed = !settled || before != Some(code.hash);
+        let built = self.plan.as_ref().and_then(|p| stamp(&p.h2));
+        self.built_from = built.filter(|_| settled).map(|binary| (binary, code.hash));
+    }
+
+    /// Whether the new game may read the running one's state wrongly.
+    pub(crate) fn state_code_changed(&self) -> bool {
+        self.state_code_changed
     }
 
     fn outcome(&self, end: End, why: Option<String>, game: Running) -> Outcome {
@@ -665,6 +753,7 @@ impl Rebuild {
             crates: self.output.crates.clone(),
             before: None,
             after: None,
+            moment: None,
         }
     }
 
