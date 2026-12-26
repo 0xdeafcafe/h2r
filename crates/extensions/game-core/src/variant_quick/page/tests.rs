@@ -293,7 +293,7 @@ fn quick_options_is_greyed_for_a_script_with_no_marks() {
     assert_eq!(entry(found.as_deref(), false), Entry::Retail);
 }
 
-/// Exercise every preview state, including Siege filling all eight slots.
+/// Exercise every preview state, including both pages of Siege's nine rows.
 /// Check the variant title, help, fallback layout and picker.
 #[test]
 fn the_page_draws_in_every_state() {
@@ -302,7 +302,18 @@ fn the_page_draws_in_every_state() {
     let names: Vec<&str> = specs.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        ["focus-0", "focus-3", "focus-4", "three-marks", "refused", "siege", "siege-rounds", "siege-clock"]
+        [
+            "focus-0",
+            "focus-3",
+            "focus-4",
+            "three-marks",
+            "refused",
+            "siege",
+            "siege-rounds",
+            "siege-more",
+            "siege-clock",
+            "siege-hour"
+        ]
     );
     for (name, s) in &specs {
         let siege = name.starts_with("siege");
@@ -366,7 +377,7 @@ fn the_page_draws_in_every_state() {
         lines("three-marks"),
         ["Respawn Time", "Starting Weapon", "Shields", "Day-night cycle", "Time of day"]
     );
-    // Siege's page is every option of its: the marks, then the rest.
+    // Siege's first page is every option of its: the marks, then the rest.
     assert_eq!(
         lines("siege"),
         [
@@ -377,7 +388,21 @@ fn the_page_draws_in_every_state() {
             "Sites",
             "Overtime (seconds)",
             "Rounds",
-            "Day-night cycle"
+            "More settings"
+        ]
+    );
+    // The second ends at its last row and fills the dialog from the first.
+    assert_eq!(
+        lines("siege-hour"),
+        [
+            "Phase time (seconds)",
+            "Capture time (seconds)",
+            "Sites",
+            "Overtime (seconds)",
+            "Rounds",
+            "Day-night cycle",
+            "Time of day",
+            "More settings"
         ]
     );
     let focused = |n: &str| {
@@ -394,6 +419,8 @@ fn the_page_draws_in_every_state() {
     );
     assert_eq!(focused("refused"), "7 is not a value of Respawn Time");
     assert!(focused("siege-clock").contains("map clock"));
+    assert!(focused("siege-hour").contains("hour"));
+    assert!(focused("siege-more").contains("Choose a page"));
     assert_eq!(focused("siege-rounds"), "How many rounds; the sides swap at each");
     // A opens the picker on the row's values, the held one focused; left
     // and right step nothing.
@@ -458,7 +485,7 @@ fn sieges_page_changes_every_option_through_a_picker() {
     let d = Arc::new(Dialog::new(Arc::clone(&changes)));
     d.open(record.clone(), Arc::clone(&ir), Some(sample_offer()));
     let rows = d.rows();
-    assert_eq!(rows.len(), 8);
+    assert_eq!(rows.len(), 9);
     assert_eq!(d.name(), "Siege");
     // Game Setup's Quick Options row opens this page for the listed Siege
     // entry, a record on Slayer's index.
@@ -468,8 +495,8 @@ fn sieges_page_changes_every_option_through_a_picker() {
         entry(crate::variant_quick::script_for(&listed.record).as_deref(), true),
         Entry::Ours
     );
-    assert_eq!(rows[7].mark, Mark::DayNight);
-    for (slot, row) in rows.iter().enumerate() {
+    assert_eq!((rows[7].mark, rows[8].mark), (Mark::DayNight, Mark::TimeOfDay));
+    for (slot, row) in rows.iter().take(7).enumerate() {
         let filled = d.fill(slot).unwrap();
         assert_eq!(filled.label, row.label);
         assert!(filled.help.is_some_and(|h| !h.is_empty()), "{}", row.label);
@@ -519,4 +546,44 @@ fn sieges_page_changes_every_option_through_a_picker() {
     let line = d.choose(rounds, 9);
     assert!(line.contains("not changed"), "{line}");
     assert_eq!(d.fill(rounds).unwrap().help.unwrap(), "9 is not a value of Rounds");
+}
+
+/// The last slot of a list longer than the dialog turns its page by a
+/// picker. A change and a refusal on the second page are its rows', the page
+/// stays through a change, and another opening starts at the first.
+#[test]
+fn a_list_longer_than_the_dialog_has_pages() {
+    let ir = Arc::new(::rules::compile(::rules::builtin::SIEGE).unwrap());
+    let record = variants::portable::record_for(&ir, &[]).unwrap();
+    let changes = Arc::new(Changes::default());
+    let d = Arc::new(Dialog::new(Arc::clone(&changes)));
+    d.open(record.clone(), Arc::clone(&ir), Some(sample_offer()));
+    let shown = |d: &Dialog| -> Vec<String> { (0..).map_while(|s| d.fill(s)).map(|f| f.label).collect() };
+    let labels: Vec<String> = d.rows().into_iter().map(|r| r.label).collect();
+    let more = || std::iter::once(MORE.to_string());
+    assert_eq!(shown(&d), labels[..7].iter().cloned().chain(more()).collect::<Vec<_>>());
+    assert_eq!(d.fill(7).unwrap().shown, "1 of 2");
+    assert!(d.choose(7, 1).contains("no row"), "a page is no setting");
+
+    let pick = d.offer(7).unwrap();
+    assert_eq!((pick.values.clone(), pick.current), (vec!["1 of 2".to_string(), "2 of 2".to_string()], 0));
+    (pick.set)(1);
+    assert_eq!(shown(&d), labels[2..].iter().cloned().chain(more()).collect::<Vec<_>>());
+    assert_eq!(d.fill(7).unwrap().shown, "2 of 2");
+    assert_eq!(d.offer(7).unwrap().current, 1);
+    assert!(!changes.waiting(), "a page changes nothing");
+
+    // The hour, the last row, on the seventh slot.
+    assert!(d.choose(6, 19).contains("Dusk"));
+    assert_eq!((d.rows()[8].value, d.fill(6).unwrap().shown.as_str()), (19, "Dusk"));
+    assert_eq!(d.fill(7).unwrap().shown, "2 of 2", "the page stays");
+    let handed = drain(&changes, &d, 1);
+    assert_eq!(GameVariant::from_bytes(&handed[0]).unwrap().ext().time_of_day, 19);
+    assert!(d.choose(6, 99).contains("not changed"));
+    assert_ne!(d.fill(6).unwrap().help, d.fill(5).unwrap().help);
+    d.turn(0);
+    let help: Vec<_> = (0..7).map(|s| d.fill(s).unwrap().help).collect();
+    d.open(record, ir, Some(sample_offer()));
+    assert_eq!(d.fill(7).unwrap().shown, "1 of 2");
+    assert_eq!(help, (0..7).map(|s| d.fill(s).unwrap().help).collect::<Vec<_>>(), "the refusal is the hour's");
 }
