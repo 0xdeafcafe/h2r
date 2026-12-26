@@ -5,10 +5,13 @@
 //!   pictures, colours, numbers and curves are named slots, wired to the
 //!   passes its template (`stem`) draws. An untouched document writes back
 //!   the bytes it read.
+//! - [`graph`]: a shader of our own, as nodes and wires, compiled to WGSL
+//!   for our renderer.
 //!
 //! Nothing here reads a file, a clock or the game: the owner hands in tags
 //! and takes tags and text back, so the crate builds for the browser.
 
+pub mod graph;
 pub mod instance;
 
 /// Why a document refused, in a sentence for the person who asked.

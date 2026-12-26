@@ -10049,8 +10049,10 @@ version = "0.1.0"
 dependencies = [
  "editor-core",
  "map",
+ "naga",
  "serde",
  "serde_json",
+ "shaders",
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
