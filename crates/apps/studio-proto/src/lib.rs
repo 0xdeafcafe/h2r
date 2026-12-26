@@ -1242,6 +1242,7 @@ pub mod method {
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";
     pub const MODEL_READ: &str = "model.read";
+    pub const MODEL_ATTACHMENTS: &str = "model.attachments";
     pub const MODEL_PARTS: &str = "model.parts";
     pub const MODEL_PHYSICS_SHAPES: &str = "model.physics.shapes";
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";

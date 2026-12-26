@@ -52,6 +52,25 @@ several tags is `INVALID_PARAMS` with the candidates.
   the node count; the render model's markers (`mode +0x58`, name and
   node); the object's change-colour count; and for a `weap` its
   `first_person` entries with their `model` and `animations` and paths.
+- `model.attachments {tag, variant?}`: the object's parts that come and
+  go, as `groups` of `{name, kind, options, current, parts}`, worked out
+  from the `hlmt` alone (`api/models/attach.rs`):
+
+  | `kind` | Is | From |
+  |---|---|---|
+  | `choice` | parts that replace each other: one option is on | child objects no variant has together (at one marker first, then across markers), with `none`; a region its variants draw with two or more permutations |
+  | `switch` | parts that only come off: `on` or `off` | a child object on its own; a region a variant or a damage state hides, or one that breaks by itself |
+
+  A region breaks by itself when its smallest damage section holds less
+  of the health than the body's, the largest under 1 (the Warthog's hull
+  0.5, a wheel 0.12, the windshield 0.05). A permutation a damage state
+  names is that one's look, never an option. Switches whose names differ
+  by the side alone are one (`lf_wheel` and the other three are `wheels`),
+  and read `some` when their `parts` differ. The retail Warthog answers
+  `turret` (`chaingun`, `gauss`, `none`), `bumper`, `hulls`, `wheels` and
+  `windshield`; the Wraith `turret` (`mortar`, `mortar_mp`, `none`),
+  `miniguns`, `cockpit` and `rudders`. An object only another map's variant attaches
+  is not among a turret's options.
 - `model.parts {tag}`: every drawn part of the object's render model (or
   of a `mode` named directly), each region's every permutation at its
   highest-detail section: `region`, `permutation`, `section`, `part`, the
@@ -104,7 +123,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   not. The answer has `path`, `width`, `height`, `model_pixels` (pixels off
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
-- `model.render {tag, view?, variant?, character?, biped?, pose?, hands?, hands_model?,
+- `model.render {tag, view?, variant?, parts?, character?, biped?, pose?, hands?, hands_model?,
   animation?, frame?, size?, camera?, out?}`: the model drawn offscreen through the
   viewport's native object renderer
   (`scenario_edit::native_view::preview`, wgpu headless) to a PNG under
@@ -112,7 +131,13 @@ several tags is `INVALID_PARAMS` with the candidates.
   (`REFUSED`). `NO_GPU` where there is no adapter. `view` is one of:
   - `ground` (the default): the object's world model at its variant, or a standalone `mode`,
     orbited to fit (`camera` takes `yaw`, `pitch` in degrees, `distance`,
-    `target`).
+    `target`). `parts` (`{"turret": "gauss", "wheels": "off"}`) draws the
+    child objects too, each at its marker as its own default variant, with
+    every group of `model.attachments` set as given: a choice to one of its
+    options, a switch or one of its parts (`lf_wheel`) to `on`, `off` or a
+    boolean. A group left out is as the variant has it, so `{}` is the whole
+    variant. The answer's `groups` are what was drawn, and `notes` names an
+    object that could not be. Without `parts` the object is drawn alone.
   - `third_person`: on a player biped (the globals' player
     representation `character`, default 0, or `biped`), the weapon at the
     biped's right-hand marker (`unit right_hand_node`). `pose` is `rest`

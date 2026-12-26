@@ -142,6 +142,18 @@ pub(crate) fn anim_map_with(link: bool, setup: bool) -> Vec<u8> {
 
 /// [`anim_map_with`], and with `setup` the `hlmt` as `shape` leaves it.
 pub(crate) fn anim_map_shaped(link: bool, setup: bool, shape: &dyn Fn(&mut defs::Record)) -> Vec<u8> {
+    anim_map_parts(link, setup, &[], &|r: &mut defs::Record, _: &[TagId]| shape(r))
+}
+
+/// [`anim_map_shaped`] with an object of each name in `guns` for `shape` to
+/// attach, all drawing the stickman's own model, which then has a marker
+/// `turret` one unit up from its body.
+pub(crate) fn anim_map_parts(
+    link: bool,
+    setup: bool,
+    guns: &[&str],
+    shape: &dyn Fn(&mut defs::Record, &[TagId]),
+) -> Vec<u8> {
     use h1_assets::models::{jmad, mode};
 
     // A fresh multiplayer set (not a decomposed map, whose pinned index
@@ -176,7 +188,19 @@ pub(crate) fn anim_map_shaped(link: bool, setup: bool, shape: &dyn Fn(&mut defs:
         node_list_checksum: 1,
         lod_cutoffs: [0.0; 5],
         base_map_scale: [1.0, 1.0],
-        markers: vec![],
+        markers: (!guns.is_empty())
+            .then(|| h1::Marker {
+                name: "turret".into(),
+                instances: vec![h1::MarkerInstance {
+                    region: -1,
+                    permutation: -1,
+                    node: 0,
+                    translation: [0.0, 0.0, 1.0],
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                }],
+            })
+            .into_iter()
+            .collect(),
         nodes: vec![
             h1::Node {
                 name: "body".into(),
@@ -313,7 +337,22 @@ pub(crate) fn anim_map_shaped(link: bool, setup: bool, shape: &dyn Fn(&mut defs:
         }],
     })
     .unwrap();
-    let hlmt = if setup { with_variant(hlmt, shape) } else { hlmt };
+    let bipd = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let object = |set: &mut TagSet, name: &str, hlmt: TagId| {
+        let mut r = defs::default_record(bipd);
+        r.set("unit.obje.model", Val::tag(FourCC(*b"hlmt"), hlmt)).unwrap();
+        let root = defs::to_built(bipd, &r, &mut |_| None).unwrap();
+        set.add_tag(FourCC(*b"bipd"), name, TagPayload::Built(root)).unwrap()
+    };
+    let guns: Vec<TagId> = guns
+        .iter()
+        .map(|gun| {
+            let name = format!(r"invented\{gun}");
+            let own = set.add_tag(FourCC(*b"hlmt"), &name, TagPayload::Built(hlmt.clone())).unwrap();
+            object(&mut set, &name, own)
+        })
+        .collect();
+    let hlmt = if setup { with_variant(hlmt, &|r: &mut defs::Record| shape(r, &guns)) } else { hlmt };
     let hlmt = set
         .add_tag(
             FourCC(*b"hlmt"),
@@ -323,17 +362,7 @@ pub(crate) fn anim_map_shaped(link: bool, setup: bool, shape: &dyn Fn(&mut defs:
         .unwrap();
 
     if link {
-        let bipd = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
-        let mut r = defs::default_record(bipd);
-        r.set("unit.obje.model", Val::tag(FourCC(*b"hlmt"), hlmt))
-            .unwrap();
-        let root = defs::to_built(bipd, &r, &mut |_| None).unwrap();
-        set.add_tag(
-            FourCC(*b"bipd"),
-            r"invented\stickman",
-            TagPayload::Built(root),
-        )
-        .unwrap();
+        object(&mut set, r"invented\stickman", hlmt);
     }
     set.build().unwrap().0
 }
