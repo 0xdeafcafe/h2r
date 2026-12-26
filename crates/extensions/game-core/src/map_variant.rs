@@ -44,8 +44,9 @@
 //! **Other machines.** A member that joins on a variant builds it from the
 //! document Live names, ground and all ([`build_document`], which
 //! `live_hle::maps::MapGate` calls) and keeps the id it loaded
-//! ([`set_loaded`]). A replica and a film's playback have no pick: their
-//! running pick is made from that package's own document
+//! ([`set_loaded`]). One that cannot does not join, and the host's lobby
+//! says who and why ([`members`]). A replica and a film's playback have no
+//! pick: their running pick is made from that package's own document
 //! ([`begin_run_replica`]), so Map Waves plays the set the host's document
 //! holds and the log's genesis is the host's.
 
@@ -59,6 +60,7 @@ use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
 
 pub mod goals;
+pub mod members;
 pub mod playlist;
 
 // Both hosts supply the active packages before the lobby reads the store.

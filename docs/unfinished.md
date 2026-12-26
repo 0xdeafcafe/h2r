@@ -51,7 +51,7 @@ picking one up. Finished features are in [features.md](features.md).
 | Feature | Works | Missing | Size | Needs |
 |---|---|---|---|---|
 | [Forge editing](extensions/forge/forge-editing.md) | moving, snapping, undo, the object menu, Properties, the Objects, Links, Nav and AI tools | the Volumes, Emitters, Shape and Paint tools ([Forge features](extensions/forge/forge-features.md)) | L | owner, game |
-| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground, joining on a variant, Live upload and listing, playlist entries, the site's pages, Studio's side | a member's refusal at the host, a dedicated host playing an entry's variant, a check in a running game | M | game |
+| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground, joining on a variant, Live upload and listing, playlist entries, the site's pages, Studio's side | a dedicated host playing an entry's variant, a check in a running game | M | game |
 | [Map variant screens](extensions/forge/forge-map-variants-ui.md) | the Forge screens, the map picker with its goal game types | the readout's ring feed, a check in a running game | S | game |
 | [Forge block-out pieces](extensions/forge/forge-blockout.md) | shapes, natural pieces, dev textures, barrier rows | tag slots and live writes (BO10), the barrier's enable input, collision group options | L | game |
 | [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime, stats, skulls, two player teams | the 16-player playlist (FF13, waits on a CPU probe) | S | hardware, game |

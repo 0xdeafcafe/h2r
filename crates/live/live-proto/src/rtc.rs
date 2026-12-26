@@ -8,6 +8,8 @@
 //! - A joiner offers to the session's host (`to: None`); the host answers
 //!   the account that offered. One offer starts one link, named by the
 //!   offerer's [`Outgoing::link`].
+//! - A player who cannot have the session's map tells the host so in place
+//!   of joining ([`Signal::Refused`]): it opens no link.
 //! - On the data channel (unordered, no retransmits, so it behaves as UDP)
 //!   each message is one game datagram: [`encode_frame`]'s channel byte
 //!   (the XNet port offset, 0 to [`MAX_CHANNEL`]) and the payload.
@@ -15,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::Xuid;
+use crate::maps::MapId;
 
 /// The data channel's label.
 pub const CHANNEL_LABEL: &str = "h2";
@@ -39,6 +42,8 @@ pub const INBOX_MAX: usize = 64;
 pub const MAX_SIGNAL_TEXT: usize = 16 * 1024;
 /// The longest link id.
 pub const MAX_LINK: usize = 64;
+/// The longest refusal name.
+pub const MAX_REFUSAL: usize = 32;
 
 /// One signalling message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +62,14 @@ pub enum Signal {
     },
     /// The link is over.
     Bye,
+    /// The sender cannot have the session's map, so it does not join.
+    Refused {
+        map_id: MapId,
+        /// The refusal's name, 1 to [`MAX_REFUSAL`] of `[a-z_]`, as
+        /// `variant_base_missing`. Never a sentence: the host writes its
+        /// own, so no player puts words on another's screen.
+        code: String,
+    },
 }
 
 impl Signal {
@@ -66,6 +79,19 @@ impl Signal {
             Signal::Offer { sdp } | Signal::Answer { sdp } => sdp.len(),
             Signal::Candidate { candidate, mid } => candidate.len() + mid.as_ref().map_or(0, String::len),
             Signal::Bye => 0,
+            Signal::Refused { code, .. } => code.len(),
+        }
+    }
+
+    /// Whether what it carries is well formed: a refusal's name is one. An
+    /// SDP or a candidate is the peer's to read.
+    pub fn valid(&self) -> bool {
+        match self {
+            Signal::Refused { code, .. } => {
+                (1..=MAX_REFUSAL).contains(&code.len())
+                    && code.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            }
+            _ => true,
         }
     }
 }
@@ -169,6 +195,22 @@ mod tests {
         let bye: Signal = serde_json::from_str(r#"{"kind":"bye"}"#).unwrap();
         assert_eq!(bye, Signal::Bye);
         assert!(serde_json::from_str::<Signal>(r#"{"kind":"offer"}"#).is_err());
+    }
+
+    #[test]
+    fn a_refusal_carries_a_name_and_never_a_sentence() {
+        let refused = |code: &str| Signal::Refused { map_id: MapId([0xab; 32]), code: code.into() };
+        let r = refused("variant_base_missing");
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"kind": "refused", "map_id": "ab".repeat(32), "code": "variant_base_missing"})
+        );
+        assert_eq!(serde_json::from_value::<Signal>(v).unwrap(), r);
+        assert!(r.valid());
+        for bad in ["", "You lost.", "Variant", &"a".repeat(MAX_REFUSAL + 1)] {
+            assert!(!refused(bad).valid(), "{bad:?}");
+        }
     }
 
     #[test]

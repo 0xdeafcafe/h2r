@@ -214,6 +214,20 @@ async fn an_invite_only_session_admits_only_invited_accounts() {
 }
 
 #[tokio::test]
+async fn a_player_who_cannot_have_the_map_tells_the_host() {
+    let h = harness().await;
+    let (host, joiner, _) = accounts(&h).await;
+    let id = session(&h, &host, Visibility::Public).await;
+    let signal = json!({"kind": "refused", "map_id": "ab".repeat(32), "code": "variant_base_missing"});
+    let r = post(&h, &joiner, &id, json!({"link": "r1", "signal": signal})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    let got = inbox(&read(&h, &host, &id, 0).await).signals;
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].from, joiner.xuid);
+    assert_eq!(serde_json::to_value(&got[0].signal).unwrap(), signal);
+}
+
+#[tokio::test]
 async fn a_missing_session_and_a_bad_body_are_refused() {
     let h = harness().await;
     let (host, joiner, _) = accounts(&h).await;
@@ -227,6 +241,8 @@ async fn a_missing_session_and_a_bad_body_are_refused() {
         offer(""),
         json!({"link": "a1", "signal": {"kind": "offer", "sdp": "x".repeat(16 * 1024 + 1)}}),
         json!({"link": "a1", "signal": {"kind": "nonsense"}}),
+        json!({"link": "a1", "signal": {"kind": "refused", "map_id": "ab".repeat(32), "code": "Words for the host."}}),
+        json!({"link": "a1", "signal": {"kind": "refused", "map_id": "ab", "code": "variant_missing"}}),
     ] {
         let r = post(&h, &joiner, &id, bad).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.error());

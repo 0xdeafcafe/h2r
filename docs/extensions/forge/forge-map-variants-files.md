@@ -212,9 +212,16 @@ the map variant the session opens.
    ([forge-editing.md](forge-editing.md), "The object menu").
    Without a builder in the game (`game::map_variant::install`) a pick
    is `variant_build`. A member whose machine refuses the variant prints
-   the sentence there (`live_hle::client`, `map_ready`) and does not join;
-   nothing carries it to the host, so `variant_member`
-   (`Refusal::member`) is not shown.
+   the sentence there (`live_hle::client`, `map_ready`) and does not join.
+   It tells the host why with one signal through the session's
+   [signalling mailbox](../../live/live-server/api/live-api-social.md#webrtc-signalling)
+   (`live_hle::rtc::refusals`): the map and the refusal's name, never a
+   sentence. The host's status line then says `<gamertag>: ` and the
+   table's sentence for its own pick (`variant_member`,
+   `map_variant::members`) for 20 seconds, while that is still its map.
+   A countdown stays in view, and Start Game is not held: that player
+   never joined. A failed download is not told, and neither is a refusal
+   in a matchmade session. System Link has no mailbox.
 
 The row is absent when the `forge` feature is off. Only the party
 leader picks, as for the map.

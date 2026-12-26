@@ -1846,7 +1846,9 @@ impl Worker {
     }
     /// Whether a session's map can be had (docs/formats/content/maps.md §5): checked for a
     /// search result, made ready (downloaded) for a join. A refusal is
-    /// printed with its reason and the session is dropped.
+    /// printed with its reason and the session is dropped; a refused join of
+    /// a custom game on a map variant is told to its host
+    /// (`crate::rtc::refusals`).
     fn map_ready(&self, s: &live_proto::session::Session, join: bool) -> bool {
         if s.advertisement.hopper_id.is_some()
             && self.maps.as_ref().is_none_or(|gate| !gate.has_map_pack())
@@ -1903,6 +1905,9 @@ impl Worker {
             Ok(()) => true,
             Err(why) => {
                 eprintln!("live: not joining {}'s game: {why}", s.host_gamertag);
+                if join {
+                    crate::rtc::refusals::say(s, &why);
+                }
                 false
             }
         }

@@ -418,6 +418,10 @@ serves them from the same in-memory `Live` as the native server.
 - **`POST`** takes `{to?, link, signal}` (`rtc::Outgoing`) and answers 200
   `{seq}`. `link` is 1 to 64 of `A-Z a-z 0-9 - _`; a signal's text is at
   most 16 KiB; `to` is not the caller. A breach is 400.
+- **`{"kind": "refused", "map_id", "code"}`** is the one signal that opens
+  no link: a player who cannot have the session's map tells the host so in
+  place of joining. `code` is the refusal's name, 1 to 32 of `a-z _`
+  (`variant_base_missing`); the host's game writes the sentence.
 - **`GET ?after=<seq>`** answers 200 `{signals: [{seq, from, link, signal}]}`:
   the caller's signals in that session with `seq` above `after` (default
   0), oldest first. Reading takes nothing: a signal stays until it runs
