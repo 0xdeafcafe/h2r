@@ -9,6 +9,7 @@ mod placed;
 mod volume;
 
 use agent_proto_render::{PickKind, PickRecord, short_tag_name};
+use dear_imgui_rs::Ui;
 
 use super::{land, parts};
 use crate::app::bsp_areas::{AreaAction, AreaMode};
