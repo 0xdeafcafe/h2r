@@ -7777,6 +7777,23 @@ fn view_layers_marks_kinds_as_the_show_menu_does() {
     assert_eq!(row(&quiet, "spawn_points"), (true, false));
 }
 
+/// `view.layers` reads and sets how the areas draw; a name it does not know
+/// changes nothing.
+#[test]
+fn view_layers_draws_areas_as_in_the_game_or_simple() {
+    use scenario_edit::marker_view::game_markers::Style;
+    let t = Temp::new("view-layers-areas");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(call(&mut api, &mut app, m::VIEW_LAYERS, Value::Null)["areas"], "in_game");
+    let simple = call(&mut api, &mut app, m::VIEW_LAYERS, json!({"areas": "simple", "preset": "everything"}));
+    assert_eq!(simple["areas"], "simple");
+    assert_eq!(app.layers.area_style, Style::Simple);
+    let refused = api.call(&mut app, m::VIEW_LAYERS, json!({"areas": "plain", "xray": true}));
+    assert_eq!(code_of(refused), code::INVALID_PARAMS);
+    assert!(!app.layers.xray && app.layers.area_style == Style::Simple);
+}
+
 /// Every kind's markers drawn, as Show turns them on.
 fn show_every_marker(app: &mut App) {
     for id in scenario_edit::layers::LayerId::markers() {

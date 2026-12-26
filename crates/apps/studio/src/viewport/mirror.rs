@@ -10,6 +10,7 @@ use scenario_edit::geometry::{
 };
 use scenario_edit::gameplay_view::{Annotation, Projected, Shape, Target};
 use scenario_edit::layers::LayerId;
+use scenario_edit::marker_view::GoalRole;
 use scenario_edit::marker_view::game_markers::{Source, SpawnUse};
 use scenario_edit::render::{Instance, object_light};
 use scenario_edit::{BlockKind, Session};
@@ -565,6 +566,9 @@ pub(crate) fn label_sources(app: &App, index: &[Annotation]) -> Vec<Label> {
 fn borrowed_material(app: &App, a: &Annotation) -> Option<&'static str> {
     let Shape::Marker { placed, .. } = &a.shape else { return None };
     let boundary = placed.boundary()?;
+    if placed.goal == GoalRole::Unused {
+        return Some("no flag or bomb rule uses it, so the game draws no ring");
+    }
     if super::gameplay::hill_shader(&app.tags).is_none() {
         return Some("no hill shader in this map, drawn as a plain glow");
     }

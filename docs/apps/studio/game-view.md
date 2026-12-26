@@ -1425,7 +1425,7 @@ crosses, links, players' names and views) and for each kind of volume
 (`ui::layers::show_menu`). The presets **Gameplay**, **Function** and
 **Everything** switch every kind on, and the others switch them off. The choice
 is kept in `<data root>/studio/world-show.json` (`app::world_show`) and is
-there at the next start; Solo is not part of it.
+there at the next start, with whether the areas draw simple; Solo is not part of it.
 
 
 ### The overlays' marks are the game's
@@ -1477,11 +1477,11 @@ whole geometry again each time it changes.
 
 ### The placements' markers are the game's
 
-The markers' glyphs, fills and
-wires are packed once in world space with no camera in them
+The markers' glyphs, fills,
+wires and the areas' strips are packed once in world space with no camera in them
 (`gameplay_view::pack_selection`, `picture_marks::PictureMarks::refresh`;
 `play/presence/placements.rs`: wires grouped by look, triangles as ten
-numbers a vertex), under a revision that changes only when the placements,
+numbers a vertex, an area's strip as one triangle strip), under a revision that changes only when the placements,
 the layers, the selection, the palette or the map's tags do. The viewport
 leaves them in `Published` each frame; `play::presence` puts them in the
 `editor.marks` set as a `placements` entry
@@ -1496,9 +1496,18 @@ and a camera move sends nothing.
 
 ```
  viewport: pack_selection ─> Placed {rev, geometry} ─> Published
- Published ─> play::presence ─> editor.marks {placements: rev (+ geometry)} ─> game: tris + lines, same present
+ Published ─> play::presence ─> editor.marks {placements: rev (+ geometry)} ─> game: tris + lines + strips, same present
  game refuses "revision N is not held" ─> the next set carries the geometry again
 ```
+
+A hill, a goal, a territory or a zone is sent as its boundary's strip
+(`PlacementGeometry::strips`) with its ground glow and edge, and the game draws
+the strip with the hill shader and bitmap of the map it runs, in the pass its
+own walls use (`editor_glue::Converted`, `markers_world::publish_editor_strips`,
+`Batch::hill`). A map with no hill shader has an upright glow there. The
+panel's fallback over the picture has the glow too, since ImGui's draw list
+binds no shader ([gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md),
+"Boundaries as in the game").
 
 While the game draws them (`Published::drawn_by_game`, true on a reply that
 is drawn or waits for its frame, as the gizmo's) the viewport stops making
