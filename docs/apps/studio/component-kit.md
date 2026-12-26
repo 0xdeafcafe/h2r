@@ -190,6 +190,9 @@ short shows its whole name.
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
+| Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
+| Find box | Opens the command pane; the typing happens there | | ⌘K |
+| Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |

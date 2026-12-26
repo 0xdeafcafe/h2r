@@ -267,7 +267,7 @@ impl Shell {
 
         let said = screen.status(cx.app);
         part(cx, &format!("###status-{id}"), foot, |cx| {
-            let cells: Vec<bar::Status<'_>> = said.cells.iter().map(|c| bar::Status { id: c.id, words: &c.words, does: c.does, acts: c.acts }).collect();
+            let cells: Vec<bar::Status<'_>> = said.cells.iter().map(|c| bar::Status { id: c.id, words: &c.words, does: c.does, acts: c.acts, ..Default::default() }).collect();
             if let Some(hit) = bar::status(cx.ui, cx.room[0], &said.hint, &cells) {
                 screen.pressed(said.cells[hit].id, cx);
             }
