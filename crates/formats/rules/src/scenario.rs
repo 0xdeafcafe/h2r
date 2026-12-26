@@ -216,12 +216,12 @@ fn one() -> u32 {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioTick {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<ScenarioEvent>,
     /// Picks the players made in the pickers the script offered, reported
     /// after the tick runs ([`crate::vm::Vm::choose`]), as the host reports
     /// them from its own UI.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<ScenarioPick>,
 }
 
