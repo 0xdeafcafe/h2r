@@ -218,7 +218,8 @@ impl Start {
     }
 
     /// The row's description: why the mission does not start, or what the
-    /// campaign sets for it and the skulls it starts with. The skulls are
+    /// campaign sets for it, the players' skull sets and the skulls it
+    /// starts with. The skulls are
     /// counted where naming them does not leave room for the rest.
     fn about(&self) -> String {
         let skulls = self.0.enabled_skulls();
@@ -226,9 +227,12 @@ impl Start {
         if let Some(why) = mission.as_ref().and_then(Mission::refusal) {
             return why;
         }
-        let Some(set) = mission.as_ref().and_then(Mission::set_by_campaign) else {
+        let said: Vec<String> =
+            mission.as_ref().and_then(Mission::set_by_campaign).into_iter().chain(self.0.set_notes()).collect();
+        if said.is_empty() {
             return skulls;
-        };
+        }
+        let set = said.join(" ");
         let whole = format!("{set} {skulls}");
         let lines = crate::ui_kit::spec::wrap(&whole, text_fit::SUMMARY, &text_fit::width).len();
         if lines <= ABOUT_ROWS && whole.encode_utf16().count() < 256 {
@@ -430,6 +434,21 @@ mod tests {
         assert_eq!(missing.level, "Level 87");
         assert_eq!(missing.game, "Halo 2");
         assert_eq!(missing.picture, None);
+    }
+
+    #[test]
+    fn review_names_a_players_skull_set() {
+        use crate::skull_sets::{self, tests};
+        let setup = setup();
+        setup.open_for("Chief".into(), h1_options::CAMPAIGN, Some(Mission::sample()));
+        setup.set_sets(Arc::new(tests::sets("review")), "Chief");
+        let start = Start(Arc::clone(&setup));
+        let about = || start.text(skulls_menu::START_DESCRIPTION_ID).unwrap();
+        setup.store().profile_text_set("Chief", skull_sets::KEY, tests::LANDING).unwrap();
+        assert_eq!(about(), "Skull set Hard landing. 2 skulls enabled: Iron, Fall Damage");
+        setup.store().profile_text_set("Chief", skull_sets::KEY, tests::BROKEN).unwrap();
+        assert_eq!(about(), "Skull set broken is refused and not used. No skulls enabled");
+        assert_eq!(start.press(0), Chosen::Act, "the mission still starts");
     }
 
     #[test]

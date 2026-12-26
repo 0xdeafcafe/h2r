@@ -287,24 +287,24 @@ fn a_variants_gravity_composes_with_low_gravity_on_physics_memory() {
 
 #[test]
 fn flight_follows_the_view_and_crouch_drops() {
-    assert_eq!(fly(-5.0, 1.0, 0.0), Some(FLY_SPEED), "look up: climb");
-    assert_eq!(fly(-5.0, 0.0, 0.0), Some(0.0), "level: hover");
+    assert_eq!(Dials::default().fly(-5.0, 1.0, 0.0), Some(FLY_SPEED), "look up: climb");
+    assert_eq!(Dials::default().fly(-5.0, 0.0, 0.0), Some(0.0), "level: hover");
     assert_eq!(
-        fly(-5.0, -0.5, 0.0),
+        Dials::default().fly(-5.0, -0.5, 0.0),
         Some(-0.5 * FLY_SPEED),
         "look down: sink slowly"
     );
-    assert_eq!(fly(6.0, 1.0, 0.0), None, "already rising faster (a jump)");
-    assert_eq!(fly(-5.0, 1.0, 1.0), None, "crouched: drop");
-    assert_eq!(fly(f32::NAN, 1.0, 0.0), None);
+    assert_eq!(Dials::default().fly(6.0, 1.0, 0.0), None, "already rising faster (a jump)");
+    assert_eq!(Dials::default().fly(-5.0, 1.0, 1.0), None, "crouched: drop");
+    assert_eq!(Dials::default().fly(f32::NAN, 1.0, 0.0), None);
 }
 
 #[test]
 fn hard_landings_hurt_shield_first() {
-    assert_eq!(fall_damage(FALL_SAFE), 0.0);
-    assert_eq!(fall_damage(2.0), 0.0);
-    assert!((fall_damage(FALL_SAFE + 2.0) - 2.0 * FALL_DAMAGE_PER_SPEED).abs() < 1e-6);
-    assert_eq!(fall_damage(f32::INFINITY), 0.0);
+    assert_eq!(Dials::default().fall_damage(FALL_SAFE), 0.0);
+    assert_eq!(Dials::default().fall_damage(2.0), 0.0);
+    assert!((Dials::default().fall_damage(FALL_SAFE + 2.0) - 2.0 * FALL_DAMAGE_PER_SPEED).abs() < 1e-6);
+    assert_eq!(Dials::default().fall_damage(f32::INFINITY), 0.0);
     assert_eq!(take(1.0, 1.0, 0.5), (0.5, 1.0, false));
     assert_eq!(take(0.25, 1.0, 0.5), (0.0, 0.75, false));
     assert_eq!(take(0.0, 0.5, 2.0), (0.0, 0.0, true));
@@ -350,8 +350,8 @@ fn hard_landings_hurt_shield_first() {
         None,
         "bumped a ceiling"
     );
-    assert_eq!(topped([0, 2]), [GRENADE_CAP, GRENADE_CAP]);
-    assert_eq!(topped([6, 4]), [6, 4], "more than the cap is kept");
+    assert_eq!(Dials::default().topped([0, 2]), [GRENADE_CAP, GRENADE_CAP]);
+    assert_eq!(Dials::default().topped([6, 4]), [6, 4], "more than the cap is kept");
 }
 
 #[test]
@@ -429,7 +429,7 @@ fn game() -> FakeGuest {
 
 fn tick(g: &mut FakeGuest, a: Active, falls: &mut HashMap<u32, Fall>) -> Effects {
     let units = local_units(g).unwrap();
-    apply_units(g, a, &units, falls).unwrap()
+    apply_units(g, a, &Dials::default(), &units, falls).unwrap()
 }
 
 #[test]
@@ -585,6 +585,8 @@ fn a_snapshot_carries_the_runs_skull_state() {
     let a = Custom::new(Arc::new(store()), None, None, false);
     let saved_campaign = CAMPAIGN.load(Ordering::SeqCst);
     CAMPAIGN.store(Active::of(&[LOW_GRAVITY]).0, Ordering::SeqCst);
+    let light = Dials { gravity_scale: 0.25, grenade_cap: 7, ..Dials::default() };
+    let saved_dials = CAMPAIGN_DIALS.lock().unwrap().replace(light);
     a.said.store(0b101, Ordering::SeqCst);
     a.found
         .store(Active::of(&[FALL_DAMAGE]).0, Ordering::SeqCst);
@@ -620,6 +622,7 @@ fn a_snapshot_carries_the_runs_skull_state() {
 
     let b = Custom::new(Arc::new(store()), None, None, false);
     CAMPAIGN.store(0, Ordering::SeqCst);
+    *CAMPAIGN_DIALS.lock().unwrap() = None;
     b.load_state(&bytes).unwrap();
     assert_eq!(campaign(), Active::of(&[LOW_GRAVITY]));
     assert_eq!(b.found.load(Ordering::SeqCst), Active::of(&[FALL_DAMAGE]).0);
@@ -631,6 +634,7 @@ fn a_snapshot_carries_the_runs_skull_state() {
         assert!(level.uncollected);
     }
     assert_eq!(b.falls.lock().unwrap()[&0xe2a0_0003].vz, -7.25);
+    assert_eq!(campaign_dials(), light, "as strong as before");
     assert_eq!(b.save_state(), bytes, "the same state again");
     // Damaged bytes change nothing.
     assert!(b.load_state(&bytes[..bytes.len() - 1]).is_err());
@@ -640,6 +644,7 @@ fn a_snapshot_carries_the_runs_skull_state() {
     b.work.lock().unwrap().push(Work::Wake { datum: 1 });
     assert!(b.snapshot_live().unwrap().contains("queued"));
     CAMPAIGN.store(saved_campaign, Ordering::SeqCst);
+    *CAMPAIGN_DIALS.lock().unwrap() = saved_dials;
 }
 
 /// A skull set names skulls by their settings key without `skulls.`
@@ -660,4 +665,27 @@ fn the_dials_default_to_the_skulls_constants() {
     assert_eq!(d("fall_damage", "fall_safe"), FALL_SAFE);
     assert_eq!(d("fall_damage", "fall_damage_per_speed"), FALL_DAMAGE_PER_SPEED);
     assert_eq!(d("unlimited_grenades", "grenade_cap"), f32::from(GRENADE_CAP));
+}
+
+#[test]
+fn a_skull_sets_dials_change_the_effects() {
+    let set = content::skull_set::SkullSet::parse(
+        "format = 1\nname = \"Hard landing\"\non = [\"fall_damage\", \"unlimited_grenades\"]\n\
+         [tuning.fall_damage]\nfall_safe = 2.0\nfall_damage_per_speed = 0.5\n\
+         [tuning.unlimited_grenades]\ngrenade_cap = 7\n",
+    )
+    .unwrap();
+    let d = Dials::of(&set);
+    assert_eq!(d, Dials { fall_safe: 2.0, fall_damage_per_speed: 0.5, grenade_cap: 7, ..Dials::default() });
+    assert_eq!(Dials::of(&content::skull_set::SkullSet::new("Plain")), Dials::default());
+    assert_eq!(d.fall_damage(3.0), 0.5, "safe without the set");
+    // On a unit: the counts are kept at the set's cap.
+    let mut g = game();
+    let units = local_units(&g).unwrap();
+    apply_units(&mut g, Active::of(&[UNLIMITED_GRENADES]), &d, &units, &mut HashMap::new()).unwrap();
+    assert_eq!(g.u8(BODY + UNIT_GRENADES).unwrap(), 7);
+    // Low Gravity and Acrophobia at their own strength.
+    let light = Dials { gravity_scale: 0.25, fly_speed: 8.0, ..Dials::default() };
+    assert_eq!(gravity_step(light.gravity_scale, 4.0, &mut Gravity::default()), Some(1.0));
+    assert_eq!(light.fly(-5.0, 1.0, 0.0), Some(8.0));
 }

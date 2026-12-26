@@ -552,6 +552,8 @@ pub fn register_core_film(
     // campaign start turns on the profile's chosen skulls (docs/extensions/game/skulls.md).
     // Headless runs (no settings store) leave skulls as retail. Hooks on
     // the feature plan; the line after the plan installs says where.
+    // The packages' skull sets first, one of which a profile may play with.
+    crate::skull_sets::prepare(i.data_root);
     let skulls = skulls::install(features, i.settings.clone()).context("installing the skulls")?;
     // Skulls in multiplayer games: the host's set, advertised to guests on
     // our Live service and applied on every machine at game start
