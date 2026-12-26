@@ -57,6 +57,8 @@ pub struct Now<'a> {
     /// Light round the sun, which stays a while after it has set.
     glows: Vec3,
     horizon: bool,
+    /// The cosine and sine of the sky's turn.
+    turn: [f32; 2],
     layers: Vec<Drawn>,
 }
 
@@ -147,7 +149,7 @@ impl Sky {
             Backdrop::Picture(p) => {
                 let picture = picture.ok_or_else(|| bad("sky's picture", format!("{:?} is not loaded", p.name)))?;
                 let times = scaled(day::at(&p.tint, hour), of(&p.strength));
-                Behind::Picture { picture, turn: of(&p.turn), times }
+                Behind::Picture { picture, turn: of(&p.turn) + self.turn, times }
             }
         };
         let painted = matches!(&self.backdrop, Backdrop::Picture(p) if p.has_sun);
@@ -163,7 +165,7 @@ impl Sky {
                     Field::new(stars, hour, if self.horizon { 1.0 - day } else { 1.0 }).map(What::Stars)
                 }
                 Kind::Moon(orb) | Kind::Planet(orb) => Some(What::Orb(self.disc(orb, hour))),
-                Kind::Ring(ring) => Some(What::Ring(Band::new(ring))),
+                Kind::Ring(ring) => Some(What::Ring(Band::new(ring, self.turn))),
                 Kind::Clouds(clouds) => {
                     let cover = Cover::new(clouds, hour, self.blown(&clouds.drift, seconds));
                     // Gaps let the sun through until most of the sky is cloud.
@@ -188,13 +190,14 @@ impl Sky {
             glow: if painted { 0.0 } else { of(&self.sun.glow) },
             glows: scaled(times(colour, air), if self.horizon { day } else { 1.0 }),
             horizon: self.horizon,
+            turn: [self.turn.to_radians().cos(), self.turn.to_radians().sin()],
             layers,
         })
     }
 
     pub(crate) fn disc(&self, orb: &Orb, hour: f32) -> Disc {
         let to = match &orb.place {
-            Place::At { azimuth, up } => way(day::at(azimuth, hour), day::at(up, hour)),
+            Place::At { azimuth, up } => way(day::at(azimuth, hour) + self.turn, day::at(up, hour)),
             Place::AcrossSun { on } => self.day.across(hour, *on),
         };
         let side = cross(to, [0.0, 0.0, 1.0]);
@@ -309,6 +312,9 @@ impl Now<'_> {
         let air = self.air(to);
         // What is over ground: a soft line a tenth of a degree high.
         let above = if self.horizon { smooth(up / 0.1 + 0.5) } else { 1.0 };
+        // That way before the sky was turned.
+        let [turned, side] = self.turn;
+        let still = [to[0] * turned + to[1] * side, to[1] * turned - to[0] * side, to[2]];
         let mut c = air;
         if sun && self.disc > 0.0 {
             let on = smooth((self.disc - apart(to, self.sun)) / (self.disc * 0.1) + 0.5) * above;
@@ -319,7 +325,7 @@ impl Now<'_> {
             c = match &layer.what {
                 What::Stars(field) => {
                     let low = if self.horizon { smooth(up / 14.0) } else { 1.0 };
-                    plus(c, times(tint, scaled(field.at(to), field.shown * low)))
+                    plus(c, times(tint, scaled(field.at(still), field.shown * low)))
                 }
                 What::Orb(disc) => match disc.at(to, self.sun) {
                     // It is behind the air: its dark side is sky.
@@ -345,7 +351,7 @@ impl Now<'_> {
                     None => c,
                 },
                 What::Far(hills) => {
-                    let on = smooth((hills.height(azimuth) - up) / 0.12 + 0.5) * smooth(up / 0.1 + 1.0);
+                    let on = smooth((hills.height(angles(still)[0]) - up) / 0.12 + 0.5) * smooth(up / 0.1 + 1.0);
                     let light = plus(scaled(self.sunlight, 0.35), self.air(way(azimuth, 50.0)));
                     let own = times(times([0.13, 0.14, 0.12], tint), light);
                     mix3(c, mix3(own, self.air(way(azimuth, 1.0)), hills.haze), on)
@@ -438,8 +444,8 @@ impl Disc {
 }
 
 impl Band {
-    fn new(ring: &Ring) -> Band {
-        let along = way(ring.azimuth, 0.0);
+    fn new(ring: &Ring, turn: f32) -> Band {
+        let along = way(ring.azimuth + turn, 0.0);
         let side = cross([0.0, 0.0, 1.0], along);
         let (s, c) = ring.tilt.to_radians().sin_cos();
         let over = plus(scaled([0.0, 0.0, 1.0], c), scaled(side, s));

@@ -24,6 +24,10 @@ pub struct Sky {
     /// There is ground all round: the sun, stars, bodies and clouds stop at
     /// the horizon. Off for a map in space.
     pub horizon: bool,
+    /// Degrees everything but the sun is turned, counter-clockwise seen from
+    /// above: the picture, stars, the ring, hills, models, and bodies with a
+    /// place of their own. The sun and what is across from it go by the day.
+    pub turn: f32,
     /// Before the backdrop and the sun, the furthest first.
     pub layers: Vec<Layer>,
     /// Changes to the light the sky gives the map.
@@ -344,6 +348,7 @@ impl Default for Sky {
             sun: Sun::default(),
             backdrop: Backdrop::default(),
             horizon: true,
+            turn: 0.0,
             layers: vec![
                 Layer::new("stars", Kind::Stars(Stars::default())),
                 Layer::new("clouds", Kind::Clouds(Clouds::default())),
@@ -371,6 +376,9 @@ pub enum Op {
     },
     Horizon {
         on: bool,
+    },
+    Turn {
+        degrees: f32,
     },
     Light {
         light: Lit,
@@ -461,6 +469,7 @@ impl Sky {
             Op::Sun { sun } => Op::Sun { sun: replace(&mut next.sun, sun) },
             Op::Backdrop { backdrop } => Op::Backdrop { backdrop: replace(&mut next.backdrop, backdrop) },
             Op::Horizon { on } => Op::Horizon { on: replace(&mut next.horizon, on) },
+            Op::Turn { degrees } => Op::Turn { degrees: replace(&mut next.turn, degrees) },
             Op::Light { light } => Op::Light { light: replace(&mut next.light, light) },
             Op::Weather { weather } => Op::Weather { weather: replace(&mut next.weather, weather) },
             Op::Wind { wind } => Op::Wind { wind: replace(&mut next.wind, wind) },
@@ -533,6 +542,7 @@ impl Sky {
             }
         }
         self.day.check()?;
+        within("sky's turn", self.turn, -360.0, 360.0)?;
         dial::check(self)?;
         if let Backdrop::Picture(picture) = &self.backdrop {
             named("sky's picture", &picture.name)?;

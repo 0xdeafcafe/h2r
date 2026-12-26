@@ -187,3 +187,35 @@ fn every_preset_gives_a_sound_colour_every_way() {
         }
     }
 }
+
+#[test]
+fn a_turned_sky_takes_all_but_the_sun_with_it() {
+    let mut sky = plain([0.0; 3]);
+    sky.day = arc(180.0, 40.0, 6.0);
+    sky.horizon = false;
+    let ring = Ring { azimuth: 10.0, ..Ring::default() };
+    let there = Place::At { azimuth: 40.0.into(), up: 30.0.into() };
+    let stars = Stars { size: 2.0.into(), ..Stars::default() };
+    sky.layers = vec![
+        Layer::new("stars", Kind::Stars(stars)),
+        Layer::new("ring", Kind::Ring(ring)),
+        Layer {
+            kind: Kind::Planet(Orb { place: there, size: 20.0.into(), roll: 0.0.into(), lit: false, art: None }),
+            ..moon(Place::AcrossSun { on: 0.0 })
+        },
+    ];
+    let mut turned = sky.clone();
+    turned.turn = 90.0;
+    let (was, now) = (sky.at(0.0, 0.0, None).expect("a sky"), turned.at(0.0, 0.0, None).expect("a sky"));
+    assert_eq!(was.sun, now.sun);
+    // How a star or the ring catches the light aside, each way is dark or
+    // bright as the way a quarter turn before it was.
+    let same = (0..2_000)
+        .map(|k| (k as f32 * 7.7, k as f32 * 0.08 - 80.0))
+        .filter(|&(azimuth, up)| {
+            let (a, b) = (was.colour(way(azimuth, up)), now.colour(way(azimuth + 90.0, up)));
+            (bright(a) > 1e-3) == (bright(b) > 1e-3)
+        })
+        .count();
+    assert!(same >= 1_980, "{same} of 2000");
+}

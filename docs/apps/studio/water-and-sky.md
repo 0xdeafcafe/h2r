@@ -144,6 +144,7 @@ towards west. Colours are in linear light.
 | `sun` | strength, colour, size, glow, and how far the air reddens it when it is low |
 | `backdrop` | `Gradient` (top, middle, horizon, below) or `Picture` (a named panorama, turned, tinted) |
 | `horizon` | whether ground hides what is under it; off for a map in space |
+| `turn` | degrees the picture and the layers are turned; the sun, and a moon across from it, go by the day |
 | `layers` | up to 32, the furthest first |
 | `light` | changes to the light the sky gives |
 | `fog`, `weather`, `wind` | the air |

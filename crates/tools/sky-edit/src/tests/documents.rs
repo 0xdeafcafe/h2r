@@ -18,6 +18,7 @@ fn every_edit_is_undone_by_what_it_gives() {
         Op::Sun { sun: Sun { strength: 1.4.into(), ..Sun::default() } },
         Op::Backdrop { backdrop: Backdrop::Picture(Picture::new("mine")) },
         Op::Horizon { on: false },
+        Op::Turn { degrees: 70.0 },
         Op::Light { light: Lit { above: Some([0.2; 3].into()), ..Lit::default() } },
         Op::Weather { weather: Weather::default() },
         Op::Wind { wind: Wind { speed: 4.0.into(), ..Wind::default() } },
