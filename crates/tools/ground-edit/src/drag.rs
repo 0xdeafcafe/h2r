@@ -55,20 +55,9 @@ impl Drag {
     pub fn set(&mut self, ground: &mut Ground, stroke: Stroke) -> Result<Change> {
         let mut draft = stroke.draft(&self.base, 0)?;
         // What the stroke no longer reaches goes back.
-        draft.heights.sort_unstable_by_key(|h| h.0);
-        draft.holes.sort_unstable_by_key(|h| h.0);
-        let gone = |list: &[(u32, i32)], at: u32| list.binary_search_by_key(&at, |h| h.0).is_err();
-        let heights: Vec<_> =
-            self.edit.heights.iter().filter(|h| gone(&draft.heights, h.at)).map(|h| (h.at, h.before)).collect();
-        let holes: Vec<_> = self
-            .edit
-            .holes
-            .iter()
-            .filter(|h| draft.holes.binary_search_by_key(&h.0, |d| d.0).is_err())
-            .map(|&(at, open)| (at, !open))
-            .collect();
-        draft.heights.extend(heights);
-        draft.holes.extend(holes);
+        put_back(&mut draft.heights, self.edit.heights.iter().map(|h| (h.at, h.before)));
+        put_back(&mut draft.holes, self.edit.holes.iter().map(|&(at, open)| (at, !open)));
+        put_back(&mut draft.hand, self.edit.hand.iter().map(|h| (h.at, h.before)));
         let change = ground.commit(draft)?;
         self.edit = self.edit.then(&change.edit);
         self.stroke = stroke;
@@ -83,5 +72,16 @@ impl Drag {
     /// Gives up the stroke and puts the ground back.
     pub fn cancel(self, ground: &mut Ground) -> Result<Change> {
         ground.replay(&self.edit.inverse())
+    }
+}
+
+/// Adds to a draft what was there before, wherever it says nothing.
+fn put_back<T>(draft: &mut Vec<(u32, T)>, before: impl Iterator<Item = (u32, T)>) {
+    draft.sort_unstable_by_key(|d| d.0);
+    let own = draft.len();
+    for (at, was) in before {
+        if draft[..own].binary_search_by_key(&at, |d| d.0).is_err() {
+            draft.push((at, was));
+        }
     }
 }
