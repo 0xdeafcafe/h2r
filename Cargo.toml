@@ -40,6 +40,7 @@ tag-writers = { path = "crates/formats/tag-writers" }
 tags-material = { path = "crates/formats/tags-material" }
 tag-defs-data = { path = "crates/formats/tag-defs-data" }
 anim-edit = { path = "crates/tools/anim-edit" }
+cine-edit = { path = "crates/tools/cine-edit" }
 sound-edit = { path = "crates/tools/sound-edit" }
 map = { path = "crates/formats/map" }
 assets = { path = "crates/platform/assets" }

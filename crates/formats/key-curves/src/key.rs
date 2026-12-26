@@ -53,6 +53,20 @@ impl Ease {
         }
     }
 
+    /// How far the value has come, 0 to 1, when `u` of the time has gone:
+    /// a fade. Without keys around it or handles, Smooth and Free are
+    /// straight lines.
+    pub fn of(self, u: f64) -> f64 {
+        let u = u.clamp(0.0, 1.0);
+        match self {
+            Ease::Step => u.floor(),
+            Ease::Linear | Ease::Smooth | Ease::Free => u,
+            Ease::EaseIn => u * u,
+            Ease::EaseOut => u * (2.0 - u),
+            Ease::EaseInOut => u * u * (3.0 - 2.0 * u),
+        }
+    }
+
     /// The same movement run backwards.
     pub fn reversed(self) -> Self {
         match self {

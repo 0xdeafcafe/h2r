@@ -1,0 +1,25 @@
+[package]
+name = "cine-edit"
+description = "The cinematic document: camera points, shots, and a timeline of camera, actors, dialogue, sound, lights, effects, titles and events, evaluated at any time and compiled to a HaloScript cutscene"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/cinematics.md"]
+status = "in progress"
+
+# No files, devices, clocks or threads: the browser editor runs it too.
+[dependencies]
+# Keys on a value, and the curve between them.
+key-curves.workspace = true
+# A camera's or an actor's path, by distance.
+path-array = { path = "../path-array" }
+# Angles that come out the same on every machine.
+libm = "0.2"
+serde.workspace = true
+serde_yaml_ng.workspace = true
+
+[lints]
+workspace = true

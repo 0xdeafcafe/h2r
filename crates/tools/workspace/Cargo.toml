@@ -35,6 +35,8 @@ anim-edit.workspace = true
 # The level build asks the Weapons axis's game whether a match dual wields
 # (`sandbox_source::dual_wield`, docs/dev/game-capabilities.md).
 game-registry.workspace = true
+# The cinematic document the `cinematic` builder checks.
+cine-edit.workspace = true
 # The sound builder renders a sidecar's edit list before it encodes.
 sound-edit.workspace = true
 serde.workspace = true
