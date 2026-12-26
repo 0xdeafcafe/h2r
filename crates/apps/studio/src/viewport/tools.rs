@@ -303,7 +303,7 @@ impl ViewportView {
         } else {
             None
         };
-        pick_click(app, &pointer.ray, press.extend, skip, linked, projected, actions);
+        pick_click(&app.desk(), Some(&*app), &pointer.ray, press.extend, skip, linked, projected, actions);
         if press.double
             && !press.extend
             && matches!(&actions[before..], [StageAction::Select(None)])

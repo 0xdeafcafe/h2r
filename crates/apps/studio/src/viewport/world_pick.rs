@@ -12,6 +12,7 @@ use scenario_edit::geometry::Camera;
 
 use super::{Pointer, StageAction};
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT, screen_points};
+use super::stage::Live;
 use crate::app::App;
 use agent_proto_render::{PickKind, PickRecord};
 
@@ -41,7 +42,7 @@ pub(super) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
         }
     };
     // The pick, while the Inspector still shows it: solid.
-    if let Some(p) = app.world_picked().cloned() {
+    if let Some(p) = app.picked().cloned() {
         match p.source.area {
             Some(t) if app.areas.mode == crate::app::bsp_areas::AreaMode::Objects => outline(app, t, 1.0, 2.5),
             Some(_) => {}
@@ -51,11 +52,11 @@ pub(super) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
     if !live {
         return;
     }
-    let Some(record) = app.pairing.world_pick.seen_at(uv).cloned() else {
+    let Some(record) = app.seen_at(uv).cloned() else {
         return;
     };
-    let source = app.hover_source(&record);
-    let picked = app.world_picked().is_some_and(|p| p.record.key == record.key);
+    let source = app.source_of(&record);
+    let picked = app.picked().is_some_and(|p| p.record.key == record.key);
     match (source.area, record.pick_kind()) {
         (Some(t), _) if !picked => outline(app, t, HOVER_ALPHA, 1.0),
         (None, Some(k)) if !matches!(k, PickKind::Cluster | PickKind::Instance | PickKind::Water) => {
@@ -80,31 +81,31 @@ pub(super) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
 /// Studio's lets go of the pick.
 pub(super) fn click(app: &mut App, pointer: &Pointer, skip: usize, actions: &mut Vec<StageAction>, before: usize) {
     if !matches!(&actions[before..], [StageAction::Select(None)]) {
-        app.drop_world_pick();
+        app.drop_pick();
         return;
     }
     if app.areas.mode != crate::app::bsp_areas::AreaMode::Objects {
         return;
     }
-    let Some(answer) = app.pairing.world_pick.hover_at(pointer.uv).cloned() else {
-        if app.pairing.world_pick.pointer.is_some() {
-            app.pairing.world_pick.click = Some(pointer.uv);
+    let Some(answer) = app.answer_at(pointer.uv).cloned() else {
+        if app.hovering() {
+            app.click_at(pointer.uv);
         } else {
-            app.drop_world_pick();
+            app.drop_pick();
         }
         return;
     };
     let seen: Vec<PickRecord> = answer.hit.iter().chain(answer.under.iter().filter(|r| !r.hidden)).cloned().collect();
     let Some(record) = seen.get(skip % seen.len().max(1)).cloned() else {
-        app.drop_world_pick();
+        app.drop_pick();
         return;
     };
     if record.pick_kind() == Some(PickKind::Sky) {
         // The viewport's own sky pick answers open sky.
-        app.drop_world_pick();
+        app.drop_pick();
         return;
     }
     actions.truncate(before);
     let under = seen.into_iter().filter(|r| r.key != record.key).collect();
-    app.select_world_pick(record, under);
+    app.pick_record(record, under);
 }

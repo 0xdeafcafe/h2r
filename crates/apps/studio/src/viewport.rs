@@ -66,7 +66,7 @@ use scenario_edit::{BlockKind, Session, geometry};
 
 use crate::app::App;
 use crate::camera;
-use crate::play::select;
+use stage::Live;
 
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
 /// live viewport does (`view.snapshot` builds its own): how many textures
@@ -262,14 +262,15 @@ impl GizmoHolds {
 /// no shown surface is under it. The viewport's click and hover and
 /// `view.pick` ask this (`app::sky_pick` says which of the sky).
 pub(crate) fn open_sky(
-    app: &App,
+    desk: &desk::Desk<'_>,
+    live: Option<&dyn Live>,
     ray: &geometry::Ray,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
 ) -> bool {
-    select::viewport_pick(app, ray).is_none()
-        && matches!(pick_action(&app.session, ray, false, &app.layers, linked, projected), Some(StageAction::Select(None)))
-        && app.session.surface_hit_visible(ray, &app.layers).is_none()
+    live.and_then(|l| l.pick(ray)).is_none()
+        && matches!(pick_action(desk.session, ray, false, desk.layers, linked, projected), Some(StageAction::Select(None)))
+        && desk.session.surface_hit_visible(ray, desk.layers).is_none()
 }
 
 /// A left click at `ray`, on the viewport or the Game panel's picture:
@@ -277,8 +278,10 @@ pub(crate) fn open_sky(
 /// level does not hide; with `extend` (Ctrl/Cmd) it adds to or takes from
 /// the selection. `skip` picks the thing that many behind it, wrapping
 /// (Alt-click, or a click again on the same spot).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_click(
-    app: &App,
+    desk: &desk::Desk<'_>,
+    live: Option<&dyn Live>,
     ray: &geometry::Ray,
     extend: bool,
     skip: usize,
@@ -287,26 +290,26 @@ pub(crate) fn pick_click(
     actions: &mut Vec<StageAction>,
 ) {
     if extend || skip == 0 {
-        if select_live_at(app, ray, linked, projected, extend, actions).is_some() {
+        if select_live_at(desk, live, ray, linked, projected, extend, actions).is_some() {
             return;
         }
-        if let Some(action) = pick_action(&app.session, ray, extend, &app.layers, linked, projected) {
+        if let Some(action) = pick_action(desk.session, ray, extend, desk.layers, linked, projected) {
             actions.push(action);
         }
         return;
     }
     // Cycling: the live object is the first of the things under the pointer.
-    let live = clicked_live(app, ray, linked, projected);
-    let stack = pick_stack(&app.session, ray, &app.layers, linked, projected);
-    let n = usize::from(live.is_some()) + stack.len();
+    let hit = clicked_live(desk, live, ray, linked, projected);
+    let stack = pick_stack(desk.session, ray, desk.layers, linked, projected);
+    let n = usize::from(hit.is_some()) + stack.len();
     if n == 0 {
         actions.push(StageAction::Select(None));
         return;
     }
     let mut at = skip % n;
-    if let Some(hit) = live {
+    if let Some((live, hit)) = live.zip(hit) {
         if at == 0 {
-            actions.push(select::apply(app, hit, false));
+            actions.push(live.pick_action(hit, false));
             return;
         }
         at -= 1;
@@ -653,7 +656,7 @@ impl ViewportView {
         // hidden behind the level (`picture_marks`, `picture_depth`).
         let captions = {
             let _t = crate::perf::span("viewport.labels");
-            let (live, live_changed) = self.live_scene.shown(app);
+            let (live, live_changed) = self.live_scene.shown(&app.desk(), Some(&*app));
             // The game draws the markers and volumes, and every overlay's
             // world marks, once it holds them (`play::presence::placements`):
             // until then these are Studio's, and after it only the captions
@@ -678,7 +681,7 @@ impl ViewportView {
         let over_setup = cinematics::setup_pick(ui, &app.desk(), &drawn_by, rect, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed() {
-            app.pairing.placements.show(placed, timeline::host_clock::Instant::now());
+            app.show_marks(placed);
         }
 
         self.gizmo_seen = None;
@@ -686,7 +689,7 @@ impl ViewportView {
         // The game draws the placement's or volume's gizmo: say where it is
         // and which handle is hot or held (`play::presence`).
         if let Some(mark) = self.gizmo_seen.take() {
-            app.pairing.gizmo.show(mark, timeline::host_clock::Instant::now());
+            app.show_gizmo(mark);
         }
         // The selection's brackets and label, clear of the gizmo and the
         // captions.
@@ -737,7 +740,7 @@ impl ViewportView {
             let hit = app.session.surface_hit_visible(&ray, &app.layers);
             app.tool_options.pointer = hit.map(|p| if self.snap.grid { snap_to_grid(p, self.snap.grid_step) } else { p });
         }
-        app.pairing.camera.cursor = hovered.then_some((ray, app.session.world_rev()));
+        app.point_ray(hovered.then_some((ray, app.session.world_rev())));
         // What the pointer is over, found again only when it moves: its
         // annotation draws in its hover state from the next frame. The
         // marks are packed at the picture's size in points.
@@ -767,7 +770,7 @@ impl ViewportView {
                 && self.placing_text.is_none();
             let sky = pointer_at
                 .filter(|_| selects && target.is_none() && cluster.is_none())
-                .filter(|_| open_sky(app, &ray, &linked, projected))
+                .filter(|_| open_sky(&app.desk(), Some(&*app), &ray, &linked, projected))
                 .map(|_| crate::app::sky_pick::open_sky_pick(ray.dir, crate::app::sky_pick::has_clouds(app)));
             if self.sky_hover != sky {
                 self.sky_hover = sky;
@@ -775,12 +778,12 @@ impl ViewportView {
             }
             // Anything else drawn there: the paired game's `world.pick`
             // (viewport/world_pick.rs).
-            app.pairing.world_pick.point(pointer_at.filter(|_| selects && target.is_none() && cluster.is_none()).map(|_| uv));
+            app.hover(pointer_at.filter(|_| selects && target.is_none() && cluster.is_none()).map(|_| uv));
         }
         // The open sky's hover: a thin rule along the picture's edge and
         // what a click there edits.
         if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying)
-            .filter(|_| app.pairing.world_pick.seen_at(uv).is_none())
+            .filter(|_| app.seen_at(uv).is_none())
         {
             let paint = crate::theme::paint();
             paint
@@ -927,7 +930,7 @@ impl ViewportView {
     ) {
         let ray = *ray;
         let projected = Some(self.picture_marks.projected());
-        if let Some(point) = select_live_at(app, &ray, linked, projected, false, actions) {
+        if let Some(point) = select_live_at(&app.desk(), Some(&*app), &ray, linked, projected, false, actions) {
             let to = camera::focus_point(app.session.camera(), point, 30.0);
             self.camera.go_to(app.session.camera_mut(), to);
             return;
@@ -1079,18 +1082,17 @@ impl ViewportView {
         self.camera.speed = app.fly_speed();
         // The flight out of the Spartan's head (`play::fly_out`), stepped by
         // `Play::drive_fly_out`: any input of the user's own ends it.
-        if let Some(flight) = app.pairing.flight {
+        if app.in_flight() {
             let user = input.fly || input.orbit || input.pan || input.wheel != 0.0 || input.keys.iter().any(|&k| k != 0.0);
-            if user {
-                *app.session.camera_mut() = flight.leave();
-                app.pairing.flight = None;
+            if user && let Some(camera) = app.leave_flight() {
+                *app.session.camera_mut() = camera;
             }
             // The flight is not a change from outside to glide to.
             self.camera.reset();
             crate::perf::keep_drawing("camera");
         }
-        self.camera
-            .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
+        let mode = app.camera_mode();
+        self.camera.update_shared(app.session.camera_mut(), &input, mode);
         app.set_fly_speed(self.camera.speed);
         // A glide or a fly easing out moves with no input: keep drawing
         // (crate::perf::Redraw).
@@ -1623,28 +1625,30 @@ impl ViewportView {
 
 /// A linked hit uses the same frame action as an authored placement click.
 fn select_live_at(
-    app: &App,
+    desk: &desk::Desk<'_>,
+    live: Option<&dyn Live>,
     ray: &geometry::Ray,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
     extend: bool,
     actions: &mut Vec<StageAction>,
 ) -> Option<geometry::Vec3> {
-    let hit = clicked_live(app, ray, linked, projected)?;
-    actions.push(select::apply(app, hit, extend));
+    let hit = clicked_live(desk, live, ray, linked, projected)?;
+    actions.push(live?.pick_action(hit, extend));
     Some(hit.point)
 }
 
 /// A foreground authoring glyph or static mesh can cover a live object.
 fn clicked_live(
-    app: &App,
+    desk: &desk::Desk<'_>,
+    live: Option<&dyn Live>,
     ray: &geometry::Ray,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
-) -> Option<select::Hit> {
-    let live = select::viewport_pick(app, ray)?;
-    let session = &app.session;
-    let Some(entry) = gameplay::pick(session, ray, &app.layers, linked, projected) else {
+) -> Option<crate::play::select::Hit> {
+    let live = live?.pick(ray)?;
+    let (session, layers) = (desk.session, desk.layers);
+    let Some(entry) = gameplay::pick(session, ray, layers, linked, projected) else {
         return Some(live);
     };
     let Some(marker) = session
@@ -1658,13 +1662,13 @@ fn clicked_live(
         .scene()
         .and_then(|s| s.models.get(s.model_of(marker)?));
     let glyph_drawn = projected.is_none_or(|p| p.glyph_visible(scenario_edit::gameplay_view::Target::Placement(entry.0, entry.1)))
-        && app.layers.visible(LayerId::Markers)
+        && layers.visible(LayerId::Markers)
         && (model.is_none() || LayerId::gameplay(marker.block).is_some() || linked.contains(&entry) || session.selection().contains(&entry));
     if glyph_drawn && geometry::pick_glyph([marker], ray).is_some_and(|(t, _, _)| t < live.distance)
     {
         return None;
     }
-    if app.layers.visible(LayerId::Objects)
+    if layers.visible(LayerId::Objects)
         && !linked.contains(&entry)
         && let Some(model) = model
     {
@@ -2094,6 +2098,7 @@ mod tests {
 mod live_click_tests {
     use super::*;
     use crate::app::Action;
+    use crate::play::select;
     use crate::play::testing::Temp;
     use agent_proto::live::Object;
 
@@ -2134,7 +2139,7 @@ mod live_click_tests {
         let live = mirror::Scene::shown(&app);
         let mut actions = Vec::new();
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
-        assert!(select_live_at(&app, &ray, &live.linked, None, false, &mut actions).is_some());
+        assert!(select_live_at(&app.desk(), Some(&app), &ray, &live.linked, None, false, &mut actions).is_some());
         assert_eq!(actions, [StageAction::Select(Some((BlockKind::Weapons, 0)))]);
         assert_eq!(app.tool, crate::app::ToolKind::Tags);
         assert_eq!(app.session.selected(), None);
@@ -2146,7 +2151,7 @@ mod live_click_tests {
         // Extending selection goes through the same queue and inspector switch.
         app.dispatch(Action::SetTool(crate::app::ToolKind::Tags));
         let mut actions = Vec::new();
-        assert!(select_live_at(&app, &ray, &live.linked, None, true, &mut actions).is_some());
+        assert!(select_live_at(&app.desk(), Some(&app), &ray, &live.linked, None, true, &mut actions).is_some());
         assert_eq!(actions, [StageAction::ToggleSelect((BlockKind::Weapons, 0))]);
         crate::ui::dispatch_actions(&mut app, actions);
         assert_eq!(app.tool, crate::app::ToolKind::Scenario);
@@ -2156,7 +2161,7 @@ mod live_click_tests {
         app.session.remove_entry(BlockKind::Weapons, 0).unwrap();
         let live = mirror::Scene::shown(&app);
         assert!(live.linked.is_empty());
-        let hit = clicked_live(&app, &ray, &live.linked, None).unwrap();
+        let hit = clicked_live(&app.desk(), Some(&app), &ray, &live.linked, None).unwrap();
         assert_eq!(hit.placement, None);
         let picked = select::apply(&app, hit, false);
         app.stage_dispatch(picked);

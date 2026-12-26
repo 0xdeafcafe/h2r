@@ -758,7 +758,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             }
             _ => {
                 let mut actions = Vec::new();
-                crate::viewport::pick_click(app, &ray, false, cycle, &empty, None, &mut actions);
+                crate::viewport::pick_click(&app.desk(), Some(&*app), &ray, false, cycle, &empty, None, &mut actions);
                 app.pairing.environment.picked = None;
                 for a in actions {
                     app.stage_dispatch(a);
