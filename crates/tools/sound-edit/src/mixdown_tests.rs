@@ -208,3 +208,15 @@ fn a_loop_past_the_end_of_the_sound_is_filled_with_silence() {
         (640, None, None)
     );
 }
+
+#[test]
+fn a_mixer_that_is_playing_mixes_down_as_its_project_does_and_plays_on() {
+    let (mut project, pool) = open(&sine(1, 22_050, 440.0, 8_000.0, 4_000));
+    let clip = project.tracks[0].clips[0].id;
+    project.clip_mut(clip).unwrap().effects.insert(crate::fx::Effect::Reverse, None).unwrap();
+    let mut mixer = Mixer::begin(&project, &pool).unwrap();
+    mixer.seek(700).unwrap();
+    let made = mixdown_of(&mixer, None, &out(22_050, 1)).unwrap();
+    assert_eq!(made, mixdown(&project, &pool, None, &out(22_050, 1)).unwrap());
+    assert_eq!(mixer.position(), 700);
+}

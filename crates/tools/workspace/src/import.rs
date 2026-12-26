@@ -216,6 +216,40 @@ pub fn converted(name: &str, class: u8, e: &Encoded) -> ConvertedSound {
     }
 }
 
+/// What a sidecar says of how a sound is heard, over what the sound or its
+/// class has.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Heard {
+    /// At its loudest up to the first, silent past the second, world units.
+    pub distance: Option<[f64; 2]>,
+    /// How much lower and higher it may play each time, cents.
+    pub pitch_cents: Option<[i16; 2]>,
+}
+
+impl Heard {
+    pub fn of(doc: &sound_edit::SoundDoc) -> Self {
+        Self { distance: doc.distance, pitch_cents: doc.pitch_cents }
+    }
+
+    /// Written into the sound's playback row: its distances (`+0`, `+4`),
+    /// which the flags then no longer take from the class, and the bounds of
+    /// its pitch (`+0x18`, `+0x1a`).
+    fn put(self, sound: &mut ConvertedSound) {
+        if let Some([near, far]) = self.distance {
+            sound.playback[..4].copy_from_slice(&(near as f32).to_le_bytes());
+            sound.playback[4..8].copy_from_slice(&(far as f32).to_le_bytes());
+            let at = snd::FLAGS..snd::FLAGS + 2;
+            let flags = u16::from_le_bytes([sound.header[at.start], sound.header[at.start + 1]]);
+            let own = flags & !(snd::CLASS_MIN_DISTANCE | snd::CLASS_MAX_DISTANCE);
+            sound.header[at].copy_from_slice(&own.to_le_bytes());
+        }
+        if let Some([low, high]) = self.pitch_cents {
+            sound.playback[0x18..0x1a].copy_from_slice(&low.to_le_bytes());
+            sound.playback[0x1a..0x1c].copy_from_slice(&high.to_le_bytes());
+        }
+    }
+}
+
 /// Write `clip` into the build as the `snd!` at `path`, and its rows into
 /// the map's gestalt (made if the map has none).
 /// `mouth` is its mouth curve, none for a sound nobody says.
@@ -225,6 +259,7 @@ pub fn install(
     clip: &Clip,
     class: u8,
     mouth: Vec<u8>,
+    heard: Heard,
 ) -> Result<(), String> {
     let key = Cx::key(SND, path);
     cx.check_free(&key)?;
@@ -232,6 +267,7 @@ pub fn install(
     let leaf = key.path.rsplit('\\').next().unwrap_or(&key.path);
     let mut sound = converted(leaf, class, &encoded);
     sound.ranges[0].permutations[0].mouth = mouth;
+    heard.put(&mut sound);
     // The gestalt this sound joins, as the build first found it.
     let before = SoundGestalt::slot(cx.set).and_then(|slot| {
         let slot = &cx.set.slots[slot];
@@ -340,13 +376,14 @@ pub fn replacement(
 /// its datum, so everything that names it plays the new samples. Its rows
 /// join the gestalt as an added sound's do ([`install`]); the old rows and
 /// raw stay where they were, unused. See [`replacement`] for what is kept.
-pub fn replace(cx: &mut Cx<'_>, path: &str, parts: &[Part], class: Option<u8>) -> Result<(), String> {
+pub fn replace(cx: &mut Cx<'_>, path: &str, parts: &[Part], class: Option<u8>, heard: Heard) -> Result<(), String> {
     let key = Cx::key(SND, path);
     let id = cx.replace_in_place(&key)?;
     cx.touch(id)?;
     let old = cx.read_block(id)?.bytes;
     let gestalt = SoundGestalt::from_set(cx.set).map_err(|e| format!("the map's sound gestalt: {e}"))?;
-    let sound = replacement(&old, &gestalt, parts, class)?;
+    let mut sound = replacement(&old, &gestalt, parts, class)?;
+    heard.put(&mut sound);
     let ugh = SoundGestalt::slot(cx.set).and_then(|slot| {
         let slot = &cx.set.slots[slot];
         Some((slot.tag.as_ref()?.id, slot.name.clone()))
