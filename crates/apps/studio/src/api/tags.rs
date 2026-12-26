@@ -77,6 +77,22 @@ impl Provider for TagGraph {
     }
 }
 
+/// A `group` param: a tag group as tag.list writes it (`weap`, `snd!`).
+pub(super) fn group_code(want: &Value) -> Result<FourCC, RpcError> {
+    let text = want
+        .as_str()
+        .filter(|t| !t.is_empty() && t.len() <= 4)
+        .ok_or_else(|| {
+            err(
+                code::INVALID_PARAMS,
+                "group: up to four characters, as tag.list writes them",
+            )
+        })?;
+    let mut bytes = *b"    ";
+    bytes[..text.len()].copy_from_slice(text.as_bytes());
+    Ok(FourCC(bytes))
+}
+
 /// `tag.kinds`: the rows, the default, and every group the registry or
 /// the open map has with the row it gets; with `group`, that group's line
 /// alone (an unknown group gets the default).
@@ -84,18 +100,7 @@ fn kinds_list(app: &App, params: &Value) -> Reply {
     use crate::app::kinds::{self, DEFAULT, KINDS};
     use crate::app::live::Target;
     if let Some(want) = params.get("group").filter(|v| !v.is_null()) {
-        let text = want
-            .as_str()
-            .filter(|t| !t.is_empty() && t.len() <= 4)
-            .ok_or_else(|| {
-                err(
-                    code::INVALID_PARAMS,
-                    "group: up to four characters, as tag.list writes them",
-                )
-            })?;
-        let mut bytes = *b"    ";
-        bytes[..text.len()].copy_from_slice(text.as_bytes());
-        return Ok(kinds::group_json(FourCC(bytes)));
+        return Ok(kinds::group_json(group_code(want)?));
     }
     let mut groups: std::collections::BTreeSet<[u8; 4]> =
         app.tags.registry().groups.keys().map(|g| g.0).collect();
