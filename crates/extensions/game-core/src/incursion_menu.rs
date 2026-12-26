@@ -403,7 +403,10 @@ mod tests {
         assert!(selected(&impostor).is_none());
         record.set_name("My expedition").unwrap();
         let rows = variant_quick::dialog_rows_with(&record, &ir, None);
+        // The cycle is the last row: the expedition has its own hours, so
+        // it offers no time of day.
         assert_eq!(rows.len(), 6);
+        assert_eq!(rows[5].name, "day_night");
         for (i, pick) in [(0, 3), (1, 2), (5, 1)] {
             record = variant_quick::page::change(&record, &ir, &rows[i], pick).unwrap();
         }

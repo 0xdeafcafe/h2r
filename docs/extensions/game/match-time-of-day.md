@@ -47,7 +47,7 @@ They are set in five places, all writing the one block of the variant:
 
 | Place | Rows |
 |---|---|
-| Game Setup → Quick Options | **Day-night cycle** and **Time of day**, where the script's own rows leave room |
+| Game Setup → Quick Options | **Day-night cycle** and **Time of day**, where the script's own rows leave room. Incursion shows only the cycle: its expedition has its own hours |
 | The variant editor → More Options | **Time of Day** (every hour) and **Moving Sun** |
 | Studio's game type editor | the settings table's three rows |
 | A script's `settings` block | `time_of_day = dusk` |
