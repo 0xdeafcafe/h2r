@@ -1,5 +1,5 @@
 //! The scenario's spawn zones, read only
-//! (docs/apps/studio/view-gameplay-objects.md, "Spawn influence"): the
+//! (docs/apps/studio/view-gameplay-objects.md, "Players"): the
 //! weighted cylinders Halo 2 adds to a spawn's score, from the scenario's
 //! spawn data (root `+0x318`). The game reads them at `0x0023b170` and scores
 //! them at `0x0023b060`: a zone's whole weight inside its inner radius,

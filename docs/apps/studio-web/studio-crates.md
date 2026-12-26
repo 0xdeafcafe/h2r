@@ -100,7 +100,7 @@ The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers 
 | `games/h1-sim` | none |
 | `games/h1-view` | files 3 |
 | `games/h3-sim` | none |
-| `platform/voice` | threads 1 |
+| `crates/platform/voice` | threads 1 |
 | `runtime/lifted` | files 1 |
 | `tools/hud-kit` | files 3 |
 | `tools/light-bake` | files 8, clock 87, threads 8 |
@@ -152,14 +152,14 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `live/live-proto` | required | clock 4, sockets 6 |
 | `live/live-telemetry` | required | files 5, threads 2, sockets 2 |
 | `live/sim-bench` | required | files 4 |
-| `platform/audio` | required | clock 5, threads 2 |
-| `platform/bink-hle` | required | files 2 |
-| `platform/dsound` | required | files 1, threads 2 |
-| `platform/gfx` | required | files 7, threads 3 |
-| `platform/hot-render` | required | files 5, threads 1 |
-| `platform/input` | required | threads 2 |
-| `platform/sky-light` | required | files 3 |
-| `platform/sound-clips` | required | threads 1 |
+| `crates/platform/audio` | required | clock 5, threads 2 |
+| `crates/platform/bink-hle` | required | files 2 |
+| `crates/platform/dsound` | required | files 1, threads 2 |
+| `crates/platform/gfx` | required | files 7, threads 3 |
+| `crates/platform/hot-render` | required | files 5, threads 1 |
+| `crates/platform/input` | required | threads 2 |
+| `crates/platform/sky-light` | required | files 3 |
+| `crates/platform/sound-clips` | required | threads 1 |
 | `recompiler/emit` | required | files 47, threads 4, process 10, process id 1 |
 | `recompiler/locate` | required | files 1, clock 2 |
 | `runtime/logging` | required | files 2 |
@@ -205,7 +205,7 @@ Partly built: the open map is the file `/maps/<name>.map`, and the tag document 
 |---|---|---|---|
 | 1 | `web/src/halo2/worker.ts`, `h2_web::ranges::record` | the worker loads the document over a `Recorder` and sends the ranges it read | built for the tag document |
 | 2 | `run::start`, `page::install_clock` | the page's `performance.now()` and `Date.now()` are the `host_clock` | built |
-| 3 | `WebStudio::open_ranges`, `web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
+| 3 | `WebStudio::open_ranges`, `crates/apps/studio/src/web/files.rs` | the ranges are a `SentMap` in an `Overlay` over one `MemFs`, installed as `hostfs`'s file system. A read outside them is an error, not zeroes | built |
 | 4 | `shell::open_doc` | the document opens the path | built for the tag document |
 | 5 | `scenario_edit::Session::open`, `editor_core::MapSource` | open the same path. `h2-web` needs a recorded load for each: the scenario document reads the BSP regions and their raw geometry too | design |
 | 6 | Save | the tag document's patches go to `doc.save`. Another document writes to `hostfs`, and the page downloads the file | built for the tag document |

@@ -2,6 +2,7 @@
 //! (`building_kit::Structure`, docs/apps/studio/building-tool.md): the
 //! structure BSPs' own triangles with their materials and rooms, each
 //! instanced object where it first stands, and the doorways between rooms.
+//! [`Placements::Every`] keeps each object everywhere it stands instead.
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
@@ -11,7 +12,7 @@ use level_geo::store::StructureSections;
 use pathfind::interior::{self, Portal};
 use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
 use tags::geometry::TagView;
-use tags::structure::StructureRender;
+use tags::structure::{InstancedGeometryInstance, StructureRender};
 
 /// `sbsp +0x5c`: portals, `0x24` bytes: back and front cluster (`i16`) at
 /// `+0` and `+2`, the polygon at `+0x1c` (12 bytes a corner).
@@ -20,17 +21,43 @@ const PORTAL_SIZE: usize = 0x24;
 const PORTAL_VERTICES: usize = 0x1c;
 const NO_SHADER: &str = "(no shader)";
 
+/// Which placements of an instanced object are read.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum Placements {
+    /// Where it first stands: the same object placed twice is one piece.
+    /// `Part::Object` is the object's number.
+    First,
+    /// Everywhere it stands. `Part::Object` is the placement's number.
+    Every,
+}
+
 /// A level's structures, and how many of their sections did not decode.
 pub(super) struct Level {
     pub structures: Vec<Structure>,
+    /// One for each of `structures`.
+    pub rooms: Vec<Rooms>,
     pub failed: usize,
 }
 
-pub(super) fn level(source: &MapSource, name: &str) -> Result<Level> {
+/// A structure's rooms and what lies between them.
+pub(super) struct Rooms {
+    pub clusters: Vec<Cluster>,
+    /// Every portal, a door's size or not.
+    pub portals: Vec<Portal>,
+}
+
+pub(super) struct Cluster {
+    /// `[x0, x1, y0, y1, z0, z1]`.
+    pub bounds: [f32; 6],
+    /// Whether a sky is seen from it.
+    pub sky: bool,
+}
+
+pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> Result<Level> {
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
     let ids = scenario_bsps(&mut map)?;
-    let (mut structures, mut failed) = (Vec::new(), 0);
+    let (mut structures, mut rooms, mut failed) = (Vec::new(), Vec::new(), 0);
     for (bsp, &id) in ids.iter().enumerate() {
         let what = || format!("{name}, structure {bsp}");
         let render = StructureRender::read(&mut map, id).with_context(what)?;
@@ -57,20 +84,23 @@ pub(super) fn level(source: &MapSource, name: &str) -> Result<Level> {
             }
         }
         for (i, d) in render.instance_definitions.iter().enumerate() {
-            // The same object placed twice is one piece.
-            let stands = render
-                .instances
-                .iter()
-                .find(|p| p.definition as usize == i && p.is_rigid() && p.scale > 0.0);
-            let Some(at) = stands else { continue };
+            let stands = stands(&render.instances, i, placements);
+            if stands.is_empty() {
+                continue;
+            }
             match sections.definition(i, &d.geometry, &mut raw, materials) {
                 Ok(None) => {}
                 Ok(Some(s)) => {
-                    let place = |p| at.transform(p);
-                    let turn = |n| at.rotate(n);
-                    match section_parts(&s, &shaders, None, None, &place, &turn) {
-                        Some(parts) => builder.add(Part::Object(i as u32), &parts, &mut name_of),
-                        None => failed += 1,
+                    for (number, at) in stands {
+                        let place = |p| at.transform(p);
+                        let turn = |n| at.rotate(n);
+                        match section_parts(&s, &shaders, None, None, &place, &turn) {
+                            Some(parts) => builder.add(Part::Object(number), &parts, &mut name_of),
+                            None => {
+                                failed += 1;
+                                break;
+                            }
+                        }
                     }
                 }
                 Err(_) => failed += 1,
@@ -80,36 +110,73 @@ pub(super) fn level(source: &MapSource, name: &str) -> Result<Level> {
         let address = map.tag(id)?.location.as_ref().map(|l| l.address);
         let bytes = map.read_tag_bytes(id)?;
         let view = TagView::new(&bytes, address.context("structure without a payload")?);
-        builder.structure.openings = openings(&view).with_context(what)?;
+        let portals = portals(&view).with_context(what)?;
+        builder.structure.openings = openings(&portals);
         structures.push(builder.structure);
+        let cluster = |c: &tags::structure::Cluster| Cluster {
+            bounds: c.bounds,
+            sky: c.sky_index >= 0,
+        };
+        rooms.push(Rooms {
+            clusters: render.clusters.iter().map(cluster).collect(),
+            portals,
+        });
     }
-    Ok(Level { structures, failed })
+    Ok(Level {
+        structures,
+        rooms,
+        failed,
+    })
 }
 
-/// The portals that are upright and of a door's size.
-fn openings(view: &TagView<'_>) -> Result<Vec<Opening>> {
+/// Where the object `definition` stands, each with the number its faces
+/// carry. A placement that is not rigid is left out.
+fn stands(
+    instances: &[InstancedGeometryInstance],
+    definition: usize,
+    placements: Placements,
+) -> Vec<(u32, &InstancedGeometryInstance)> {
+    let mut all = instances
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.definition as usize == definition && p.is_rigid() && p.scale > 0.0)
+        .map(|(number, p)| (number as u32, p));
+    match placements {
+        Placements::First => all.next().map(|(_, p)| (definition as u32, p)).into_iter().collect(),
+        Placements::Every => all.collect(),
+    }
+}
+
+/// Every portal of the structure.
+fn portals(view: &TagView<'_>) -> Result<Vec<Portal>> {
     let i16_at = |b: &[u8], o: usize| i16::from_le_bytes([b[o], b[o + 1]]);
     let f32_at = |b: &[u8], o: usize| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
     let mut out = Vec::new();
-    for (i, e) in view
-        .block(view.bytes(), PORTALS, PORTAL_SIZE)?
-        .iter()
-        .enumerate()
-    {
+    for e in view.block(view.bytes(), PORTALS, PORTAL_SIZE)? {
         let points: Vec<[f32; 3]> = view
             .block(e, PORTAL_VERTICES, 12)?
             .iter()
             .map(|p| [f32_at(p, 0), f32_at(p, 4), f32_at(p, 8)])
             .collect();
         let clusters = [i16_at(e, 0), i16_at(e, 2)];
-        let portal = Portal { clusters, points };
-        if interior::socket(i, &portal, clusters[1], [0.0; 3]).is_some() {
-            out.push(Opening {
-                points: portal.points,
-            });
-        }
+        out.push(Portal { clusters, points });
     }
     Ok(out)
+}
+
+/// The portals that are upright and of a door's size.
+fn openings(portals: &[Portal]) -> Vec<Opening> {
+    let door = |(i, p): &(usize, &Portal)| {
+        interior::socket(*i, p, p.clusters[1], [0.0; 3]).is_some()
+    };
+    portals
+        .iter()
+        .enumerate()
+        .filter(door)
+        .map(|(_, p)| Opening {
+            points: p.points.clone(),
+        })
+        .collect()
 }
 
 /// A structure being filled.
@@ -164,6 +231,45 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_is_read_once_unless_every_placement_is_asked_for() {
+        let at = |definition: i16, x: f32, scale: f32| InstancedGeometryInstance {
+            scale,
+            basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            position: [x, 0.0, 0.0],
+            definition,
+            raw: Vec::new(),
+        };
+        // Object 1 stands three times, once with no size.
+        let placed = [at(0, 1.0, 1.0), at(1, 2.0, 0.0), at(1, 3.0, 1.0), at(1, 4.0, 1.0)];
+        let read = |definition, placements| -> Vec<(u32, f32)> {
+            stands(&placed, definition, placements)
+                .into_iter()
+                .map(|(number, p)| (number, p.position[0]))
+                .collect()
+        };
+        assert_eq!(read(1, Placements::First), [(1, 3.0)]);
+        assert_eq!(read(1, Placements::Every), [(2, 3.0), (3, 4.0)]);
+        assert_eq!(read(0, Placements::Every), [(0, 1.0)]);
+        assert!(read(2, Placements::First).is_empty());
+    }
+
+    #[test]
+    fn only_a_doorway_is_an_opening() {
+        let portal = |width: f32| Portal {
+            clusters: [0, 1],
+            points: vec![
+                [0.0, 0.0, 0.0],
+                [width, 0.0, 0.0],
+                [width, 0.0, 1.2],
+                [0.0, 0.0, 1.2],
+            ],
+        };
+        let found = openings(&[portal(30.0), portal(1.5)]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].points[1], [1.5, 0.0, 0.0]);
+    }
 
     #[test]
     fn a_shader_drawn_two_ways_is_two_materials() {

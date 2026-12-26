@@ -2,11 +2,11 @@
 //! sound over each other at a new spacing, each slid a little to where it
 //! carries on best from the one before (WSOLA). Pitch is that, then a
 //! resample back to the length it had.
-use audio::resample::resample_sinc;
+use audio::resample::{resample_sinc_part, sinc_frames};
 
 use super::stretched;
 use crate::fft::hann;
-use crate::pool::BUS;
+use crate::pool::{BUS, CONVERTED};
 
 /// Half a piece (s): long enough to hold a low voice's period.
 const HOP_S: f64 = 0.02;
@@ -56,65 +56,170 @@ fn slide(mono: &[f32], next: i64, ideal: i64, hop: usize, reach: i64, step: usiz
     best(&mut (rough - near..=rough + near), 1, rough)
 }
 
-/// Interleaved left and right `input`, `factor` times as fast at the same
-/// pitch.
-pub(crate) fn speed(input: &[f32], factor: f64, rate: u32) -> Vec<f32> {
-    let frames = input.len() / BUS;
-    if frames == 0 || factor == 1.0 {
-        return input.to_vec();
-    }
-    let out_frames = stretched(frames as u64, factor) as usize;
-    let hop = ((HOP_S * f64::from(rate)) as usize).max(8);
-    let reach = (REACH_S * f64::from(rate)) as i64;
-    let step = (rate / COARSE_HZ).max(1) as usize;
-    let window = hann(2 * hop);
-    let mono: Vec<f32> = input
-        .as_chunks::<BUS>()
-        .0
-        .iter()
-        .map(|[l, r]| l + r)
-        .collect();
+/// Frames added up at once.
+const PIECE: usize = 16_384;
 
-    // Piece `k` is centred on output frame `k * hop`; the buffer starts a
-    // hop early so the first one fits.
-    let mut out = vec![0f32; (out_frames + 3 * hop) * BUS];
-    let mut before: Option<i64> = None;
-    for k in 0.. {
-        let to = k * hop;
-        if to >= out_frames + hop {
-            break;
-        }
-        let ideal = (to as f64 * factor).round() as i64 - hop as i64;
-        let from = match before {
-            None => ideal,
-            Some(b) => slide(&mono, b + hop as i64, ideal, hop, reach, step),
+/// A sound being made `factor` times as fast at the same pitch, a piece at a
+/// time.
+pub(crate) struct Speeding {
+    /// Interleaved left and right, as `out` is.
+    input: Vec<f32>,
+    factor: f64,
+    /// Both sides added up, as far as that has got.
+    mono: Vec<f32>,
+    hop: usize,
+    reach: i64,
+    step: usize,
+    window: Vec<f64>,
+    out: Vec<f32>,
+    /// Pieces laid down, and where the last came from.
+    laid: usize,
+    before: Option<i64>,
+}
+
+impl Speeding {
+    pub fn new(input: Vec<f32>, factor: f64, rate: u32) -> Self {
+        let frames = input.len() / BUS;
+        let hop = ((HOP_S * f64::from(rate)) as usize).max(8);
+        let same = frames == 0 || factor == 1.0;
+        let out = if same {
+            0
+        } else {
+            stretched(frames as u64, factor) as usize
         };
-        for (i, w) in window.iter().enumerate() {
-            let Ok(src) = usize::try_from(from + i as i64) else {
+        Speeding {
+            input,
+            factor,
+            mono: Vec::with_capacity(if same { 0 } else { frames }),
+            hop,
+            reach: (REACH_S * f64::from(rate)) as i64,
+            step: (rate / COARSE_HZ).max(1) as usize,
+            window: hann(2 * hop),
+            out: vec![0.0; out * BUS],
+            laid: 0,
+            before: None,
+        }
+    }
+
+    /// Do one more piece; whether that was the last.
+    pub fn step(&mut self) -> bool {
+        if self.out.is_empty() {
+            return true;
+        }
+        let (input, _) = self.input.as_chunks::<BUS>();
+        let added = self.mono.len();
+        if added < input.len() {
+            let part = &input[added..(added + PIECE).min(input.len())];
+            self.mono.extend(part.iter().map(|[l, r]| l + r));
+            return false;
+        }
+
+        // Piece `k` is centred on output frame `k * hop`: it starts a hop
+        // before that.
+        let (hop, frames) = (self.hop, self.out.len() / BUS);
+        let to = self.laid * hop;
+        if to >= frames + hop {
+            return true;
+        }
+        let ideal = (to as f64 * self.factor).round() as i64 - hop as i64;
+        let from = match self.before {
+            None => ideal,
+            Some(b) => slide(
+                &self.mono,
+                b + hop as i64,
+                ideal,
+                hop,
+                self.reach,
+                self.step,
+            ),
+        };
+        for (i, w) in self.window.iter().enumerate() {
+            let (Ok(src), Some(at)) = (usize::try_from(from + i as i64), (to + i).checked_sub(hop))
+            else {
                 continue;
             };
-            if src >= frames {
+            if src >= input.len() || at >= frames {
                 break;
             }
             for side in 0..BUS {
-                out[(to + i) * BUS + side] += (f64::from(input[src * BUS + side]) * w) as f32;
+                self.out[at * BUS + side] += (f64::from(input[src][side]) * w) as f32;
             }
         }
-        before = Some(from);
+        self.before = Some(from);
+        self.laid += 1;
+        false
     }
-    out.drain(..hop * BUS);
-    out.truncate(out_frames * BUS);
-    out
+
+    /// What it made, once [`Speeding::step`] has said it is done.
+    pub fn finish(self) -> Vec<f32> {
+        if self.out.is_empty() {
+            self.input
+        } else {
+            self.out
+        }
+    }
 }
 
-/// Interleaved left and right `input`, `semitones` higher and no shorter.
-pub(crate) fn pitch(input: &[f32], semitones: f64, rate: u32) -> Vec<f32> {
-    if input.is_empty() || semitones == 0.0 {
-        return input.to_vec();
-    }
-    let up = 2f64.powf(semitones / 12.0);
-    let long = speed(input, 1.0 / up, rate);
-    let mut out = resample_sinc(&long, BUS, (up * RATIO).round() as u32, RATIO as u32);
-    out.resize(input.len(), 0.0);
-    out
+/// A sound being made `semitones` higher and no shorter, a piece at a time.
+pub(crate) struct Pitching {
+    speeding: Option<Speeding>,
+    /// As long as it takes to be the right length at the new pitch.
+    long: Vec<f32>,
+    from: u32,
+    out: Vec<f32>,
+    /// Frames of `out` done.
+    done: usize,
 }
+
+impl Pitching {
+    pub fn new(input: Vec<f32>, semitones: f64, rate: u32) -> Self {
+        let up = 2f64.powf(semitones / 12.0);
+        let out = vec![0.0; input.len()];
+        if input.is_empty() || semitones == 0.0 {
+            return Pitching {
+                speeding: None,
+                long: input,
+                from: RATIO as u32,
+                out,
+                done: 0,
+            };
+        }
+        Pitching {
+            speeding: Some(Speeding::new(input, 1.0 / up, rate)),
+            long: Vec::new(),
+            from: (up * RATIO).round() as u32,
+            out,
+            done: 0,
+        }
+    }
+
+    /// Do one more piece; whether that was the last.
+    pub fn step(&mut self) -> bool {
+        if let Some(speeding) = &mut self.speeding {
+            if speeding.step() {
+                self.long = self
+                    .speeding
+                    .take()
+                    .map(Speeding::finish)
+                    .unwrap_or_default();
+            }
+            return false;
+        }
+        let made = sinc_frames(self.long.len() / BUS, self.from, RATIO as u32);
+        let frames = made.min(self.out.len() / BUS);
+        let to = (self.done + CONVERTED).min(frames);
+        let out = &mut self.out[self.done * BUS..to * BUS];
+        resample_sinc_part(&self.long, BUS, self.from, RATIO as u32, self.done, out);
+        self.done = to;
+        to == frames
+    }
+
+    /// What it made, once [`Pitching::step`] has said it is done.
+    pub fn finish(self) -> Vec<f32> {
+        self.out
+    }
+}
+
+#[cfg(test)]
+#[path = "stretch_tests.rs"]
+mod tests;
