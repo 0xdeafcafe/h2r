@@ -392,6 +392,22 @@ pub struct PinnedImage {
     pub grown: Vec<GrownTag>,
 }
 
+/// An array of a pinned map's BSP in place of the one it has. A BSP region
+/// is laid out in the file's prefix and cannot grow there, so the new array
+/// goes in the ordinary metadata, which is loaded with every BSP, and only
+/// the count and address the BSP holds are written over. The old array
+/// stays where it was with nothing pointing at it. Unlike
+/// [`TagSet::append_pinned_blocks`], the array may name raw resources.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BspArray {
+    /// File offset of the array's count, its address following it.
+    pub pair: u32,
+    /// Elements in `array`; 0 writes an empty pair and places nothing.
+    pub count: u32,
+    /// The elements, with what they point at.
+    pub array: Block,
+}
+
 /// A pinned tag an edit grew past its own bytes ([`PinnedImage::grown`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct GrownTag {
@@ -437,6 +453,8 @@ pub struct TagSet {
     pub raw: Vec<RawBlob>,
     /// Built BSP regions.
     pub bsps: Vec<BspSection>,
+    /// Arrays of a pinned map's BSPs written anew ([`BspArray`]).
+    pub bsp_arrays: Vec<BspArray>,
     /// Base for new datum salts: slot `n` gets salt `salt_base + n`.
     pub salt_base: u16,
     /// Verbatim parts of a decomposed map, if any.
@@ -582,6 +600,7 @@ impl TagSet {
             index_word_14: 0,
             raw: Vec::new(),
             bsps: Vec::new(),
+            bsp_arrays: Vec::new(),
             salt_base: 0xe174,
             pinned: None,
             header_template: None,
@@ -1005,6 +1024,7 @@ impl TagSet {
             index_word_14: index_word(0x14),
             raw: Vec::new(),
             bsps: Vec::new(),
+            bsp_arrays: Vec::new(),
             salt_base: 0xe174,
             reuse_free_space: true,
             reverse_built: false,
@@ -1462,6 +1482,13 @@ impl<'a> Builder<'a> {
                 });
             }
         }
+        for a in &set.bsp_arrays {
+            a.array.visit(&mut |k| {
+                if let FixupKind::StringId(s) = k {
+                    wanted.push(s);
+                }
+            });
+        }
         for s in wanted {
             intern(&mut b.strings, &mut b.lookup, s)?;
         }
@@ -1514,6 +1541,17 @@ impl<'a> Builder<'a> {
         }
         for r in &set.raw {
             check_align(r.align.max(4))?;
+        }
+        for (i, a) in set.bsp_arrays.iter().enumerate() {
+            let end = set.pinned.as_ref().map_or(0, |p| {
+                HEADER as u64 + p.file_in_source.max(p.file.len() as u64)
+            });
+            if a.pair < HEADER as u32 || u64::from(a.pair) + 8 > end {
+                return Err(Error::Invalid("a BSP array outside the pinned map's BSPs"));
+            }
+            if set.bsp_arrays[..i].iter().any(|b| b.pair.abs_diff(a.pair) < 8) {
+                return Err(Error::Invalid("two arrays for one place in a BSP"));
+            }
         }
         Ok(())
     }
@@ -1794,6 +1832,20 @@ impl<'a> Builder<'a> {
                 }
                 tag_layout[i] = (addr, size as u32);
             }
+        }
+        // Arrays of pinned BSPs, after every tag: their pairs, in the file
+        // prefix, point here.
+        for a in &set.bsp_arrays {
+            let mut pair = [0u8; 8];
+            if a.count > 0 {
+                let from = u64::from(metadata_base) + append as u64;
+                meta.cursor = (phase_up(from, a.array.max_align(), a.array.phase)
+                    - u64::from(metadata_base)) as usize;
+                put(&mut pair, 0, a.count);
+                put(&mut pair, 4, meta.emit(&a.array, &resolve)?);
+                append = meta.cursor;
+            }
+            file.write_at(a.pair as usize, pair.len(), &pair);
         }
         // Pointers into tags, now that every tag has its address.
         for (pos, tag, offset) in std::mem::take(&mut meta.deferred) {
