@@ -16,6 +16,11 @@ on:
 permissions:
   contents: read
 
+# A started run finishes; only the newest one waits behind it.
+concurrency:
+  group: xbe-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_BUILD_JOBS: 4
   CARGO_INCREMENTAL: "0"

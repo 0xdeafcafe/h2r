@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A started run finishes; only the newest one waits behind it.
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   CC: clang
   CXX: clang++

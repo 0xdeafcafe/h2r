@@ -25,6 +25,11 @@ on:
 permissions:
   contents: read
 
+# A started run finishes; only the newest one waits behind it.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_INCREMENTAL: "0"
   RUSTC_WRAPPER: ""

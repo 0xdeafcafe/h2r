@@ -11,9 +11,10 @@ on:
 permissions:
   contents: read
 
+# A started run finishes; only the newest one waits behind it.
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_INCREMENTAL: "0"

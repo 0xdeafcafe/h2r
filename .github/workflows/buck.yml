@@ -21,6 +21,11 @@ on:
 permissions:
   contents: read
 
+# A started run finishes; only the newest one waits behind it.
+concurrency:
+  group: buck-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   RUSTC_WRAPPER: ""
   # buck2 release 2026-11-15: bump the tag and the checksum together.
