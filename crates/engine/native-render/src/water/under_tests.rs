@@ -1,24 +1,6 @@
-use std::sync::Arc;
-
 use level_packs::water_pack::Underwater;
-use sim_core::water::{Bodies, Sample, WaveSurfaces};
 
 use super::*;
-
-/// A flat sheet of water at height `z` over x and y in 0..8.
-struct Sheet(f32);
-
-impl WaveSurfaces for Sheet {
-    fn sample(&self, p: [f32; 3], _tick: u32) -> Option<Sample> {
-        ((0.0..=8.0).contains(&p[0]) && (0.0..=8.0).contains(&p[1])).then_some(Sample { height: self.0, normal: [0.0, 0.0, 1.0] })
-    }
-}
-
-fn bodies() -> Bodies {
-    let b = Bodies::default();
-    b.register(Arc::new(Sheet(10.0)));
-    b
-}
 
 // A fog colour channel (0.318), kept as written, not 1/pi.
 #[allow(clippy::approx_constant)]
@@ -52,19 +34,15 @@ fn the_fog_formula_is_fog_plus_half_t_of_the_scene_less_fog() {
     assert!((transmittance(0.5, 2.0) - (-1.0f32).exp()).abs() < 1e-6);
 }
 
-/// The eye above the surface skips the stage; below it, the setting
-/// applies; outside every sheet, or with no setting, it is skipped.
+/// The view adapter supplies the underwater decision. The renderer
+/// chooses the first fog setting when one exists.
 #[test]
 // A fog colour channel (0.318), kept as written, not 1/pi.
 #[allow(clippy::approx_constant)]
-fn an_eye_above_water_skips_the_stage() {
-    let b = bodies();
-    assert_eq!(active(&b, &settings(), [4.0, 4.0, 12.0], 0), None, "above");
-    let a = active(&b, &settings(), [4.0, 4.0, 8.0], 0).expect("below the sheet");
+fn underwater_fog_uses_the_first_setting() {
+    let a = select(&settings()).unwrap();
     assert_eq!((a.murkiness, a.fog), (1.0, [0.318, 0.459, 0.659]), "the first setting");
-    assert_eq!(active(&b, &settings(), [20.0, 4.0, 8.0], 0), None, "beside the water");
-    assert_eq!(active(&b, &[], [4.0, 4.0, 8.0], 0), None, "no setting");
-    assert_eq!(active(&Bodies::default(), &settings(), [4.0, 4.0, 8.0], 0), None, "no water");
+    assert_eq!(select(&[]), None, "no setting");
 }
 
 /// A look block written with no setting is untouched by the flag and fog

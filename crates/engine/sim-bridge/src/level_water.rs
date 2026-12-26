@@ -67,6 +67,12 @@ impl State {
         let (key, waves) = active.as_ref()?;
         accepts(*key).then(|| Arc::clone(waves))
     }
+
+    fn is_underwater(&self, structure: Structure, eye: [f32; 3], tick: u32) -> bool {
+        self.snapshot(|key| key == structure)
+            .and_then(|waves| waves.depth(eye, tick))
+            .is_some_and(|depth| depth > 0.0)
+    }
 }
 
 fn process_state() -> Arc<State> {
@@ -85,10 +91,7 @@ pub(crate) fn current() -> Option<Waves> {
 /// Test an eye against the active waves for the BSP a view draws.
 /// Look up the key on each draw so a restore can replace the waves.
 pub fn is_underwater(structure: Structure, eye: [f32; 3], tick: u32) -> bool {
-    process_state()
-        .snapshot(|key| key == structure)
-        .and_then(|waves| waves.depth(eye, tick))
-        .is_some_and(|depth| depth > 0.0)
+    process_state().is_underwater(structure, eye, tick)
 }
 
 type Loader = dyn Fn(Structure) -> Bodies + Send + Sync;
@@ -170,7 +173,10 @@ mod tests {
     struct Sheet(f32);
 
     impl WaveSurfaces for Sheet {
-        fn sample(&self, _position: [f32; 3], _tick: u32) -> Option<Sample> {
+        fn sample(&self, position: [f32; 3], _tick: u32) -> Option<Sample> {
+            if !(0.0..=8.0).contains(&position[0]) || !(0.0..=8.0).contains(&position[1]) {
+                return None;
+            }
             Some(Sample {
                 height: self.0,
                 normal: [0.0, 0.0, 1.0],
@@ -189,6 +195,27 @@ mod tests {
             .put_u32(STRUCTURE + 8, structure_checksum)
             .put_u32(global::CACHE_MAP_NAME.base - 0x198 + 0x2d0, 0x1122_3344);
         guest
+    }
+
+    #[test]
+    fn only_an_eye_below_the_active_sheet_is_underwater() {
+        let state = State::default();
+        let key = Structure::read(&guest(0, 2)).unwrap();
+        let other = Structure::read(&guest(1, 3)).unwrap();
+        let below = [4.0, 4.0, 8.0];
+        assert!(!state.is_underwater(key, below, 0));
+        state.refresh(Some(key), &|_| {
+            let waves = Bodies::default();
+            waves.register(Arc::new(Sheet(10.0)));
+            waves
+        });
+        assert!(state.is_underwater(key, below, 0));
+        assert!(!state.is_underwater(key, [4.0, 4.0, 12.0], 0));
+        assert!(!state.is_underwater(key, [4.0, 4.0, 10.0], 0));
+        assert!(!state.is_underwater(key, [20.0, 4.0, 8.0], 0));
+        assert!(!state.is_underwater(other, below, 0));
+        state.refresh(Some(other), &|_| Bodies::default());
+        assert!(!state.is_underwater(other, below, 0));
     }
 
     #[test]
