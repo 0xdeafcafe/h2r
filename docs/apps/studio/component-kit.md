@@ -213,6 +213,9 @@ short shows its whole name.
 | Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
+| Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
+| Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |

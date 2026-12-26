@@ -538,8 +538,7 @@ mod tests {
         assert!(rows > 0, "the pane is in front at the foot");
         let last = h.scene.items.iter().rfind(|i| i.label.starts_with("Nothing uses")).expect("its row").label.clone();
         let own = last.rsplit_once("###").unwrap().1.to_owned();
-        let ([_, y0, x1, y1], _) = h.scene.find(&format!("pane-material-problems>###{own}")).unwrap();
-        click(&mut h, &mut app, &format!("{},{}", x1 - 20.0, (y0 + y1) * 0.5));
+        click(&mut h, &mut app, &format!("###{own}-fix"));
         assert_eq!(app.shader_graphs.get(id).unwrap().doc.graph().nodes.len(), count - 1);
     }
 }
