@@ -2346,6 +2346,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
+                        // No game of a build to rebuild, and no build runs here
+                        // (play/rebuild/tests.rs builds with an invented one).
+                        | m::GAME_REBUILD
+                        | m::GAME_REBUILD_CANCEL
                         // No game session of Studio's own to stop.
                         | m::STUDIO_RESTART
                         // The chain starts at Here: nothing behind it or

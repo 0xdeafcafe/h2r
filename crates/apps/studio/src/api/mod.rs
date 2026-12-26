@@ -135,6 +135,7 @@ mod vr_bench;
 mod vr_editor;
 mod params;
 mod perf;
+mod rebuild;
 mod update;
 pub(crate) mod packages;
 pub(crate) mod preview;

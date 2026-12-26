@@ -190,6 +190,7 @@ pub mod chat_session;
 pub mod rush_bin;
 pub mod rush_run;
 pub mod activity;
+pub mod rebuild;
 pub mod jobs;
 pub mod extract;
 pub mod imports;
@@ -1039,6 +1040,8 @@ pub struct App {
     pub update: crate::update::Update,
     /// The local device build, deployment or live debug session.
     pub device_build: crate::device_build::DeviceBuild,
+    /// The engine edit loop: `h2` built and its game started again ([`rebuild`]).
+    pub rebuild: rebuild::Rebuild,
     /// The outliner's filter text.
     pub filter: String,
     /// Where edits go and what waits for it (`app::edit_target`).
@@ -1412,6 +1415,7 @@ impl App {
             quit: false,
             update: Default::default(),
             device_build: Default::default(),
+            rebuild: Default::default(),
             filter: String::new(),
             edits: EditState::default(),
             packages: Vec::new(),

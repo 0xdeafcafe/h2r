@@ -89,6 +89,7 @@ mod light_reload;
 mod water;
 mod rendered_bsp;
 mod physics_lab;
+mod rebuild;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -475,6 +476,8 @@ pub struct Play {
     spawn_deadline: Option<Instant>,
     pause_on_return: bool,
     launches: u32,
+    /// The engine edit loop's restart under way (`play::rebuild`).
+    restart: Option<rebuild::Restart>,
     /// The `h2` binary typed in the panel (empty: found as `launch::find_h2`).
     pub h2_path: String,
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
@@ -595,6 +598,7 @@ impl Play {
             spawned_at: None,
             crash_look: None,
             guest_look: None,
+            restart: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -1115,8 +1119,7 @@ impl Play {
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
         }
-        let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
-            .ok_or(launch::NO_H2)?;
+        let h2 = self.next_h2(app).ok_or(launch::NO_H2)?;
         let disc = app.play_disc()
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
         let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
@@ -1277,6 +1280,7 @@ impl Play {
                 let endpoint = Endpoint::Unix(l.socket.clone());
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
+                app.rebuild.launched_from(&l.h2);
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.sandbox_preview = document && l.map_dir.is_none();
                 if self.sandbox_preview {
@@ -2098,6 +2102,7 @@ impl Play {
                 }
             }
         }
+        self.drive_rebuild(app, now);
         // Revalidate queued controls against the newest map, session and local unit.
         self.prepare_opening(app);
         self.take_requests(app, now);
