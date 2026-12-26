@@ -10,11 +10,10 @@ use building_kit::{Corner, Face, Material, Opening, Part, Structure};
 use editor_core::MapSource;
 use level_geo::store::StructureSections;
 use pathfind::interior::{self, Portal};
-use scenario_core::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
+use scenario_core::geometry::{Lit, WorldPart, bsp_shaders, scenario_bsp_lightmaps, section_parts};
+use structure_pack::Light;
 use tags::geometry::TagView;
-use tags::structure::{
-    InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender,
-};
+use tags::structure::{InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender};
 
 /// `sbsp +0x5c`: portals, `0x24` bytes: back and front cluster (`i16`) at
 /// `+0` and `+2`, the polygon at `+0x1c` (12 bytes a corner).
@@ -43,6 +42,9 @@ pub struct Level {
     pub objects: Vec<Vec<Object>>,
     /// For each of `structures`, the shader of each of its materials.
     pub shaders: Vec<Vec<map::TagId>>,
+    /// For each of `structures`, how each of its faces is lit. Empty unless
+    /// [`lit`] read it.
+    pub lightmaps: Vec<Vec<Option<Light>>>,
     pub failed: usize,
 }
 
@@ -71,18 +73,32 @@ pub struct Cluster {
     pub sky: bool,
 }
 
+/// A level's structures, without how they are lit.
 pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<Level> {
+    read(source, name, placements, false)
+}
+
+/// A level's structures with every placement, and how the level's own
+/// lightmaps light each face.
+pub fn lit(source: &MapSource, name: &str) -> Result<Level> {
+    read(source, name, Placements::Every, true)
+}
+
+fn read(source: &MapSource, name: &str, placements: Placements, light: bool) -> Result<Level> {
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
-    let ids = scenario_bsps(&mut map)?;
+    let bsps = scenario_bsp_lightmaps(&mut map)?;
     let (mut structures, mut rooms, mut objects, mut drawn_with, mut failed) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
-    for (bsp, &id) in ids.iter().enumerate() {
+    let mut lightmaps = Vec::new();
+    for (bsp, &(id, lightmap)) in bsps.iter().enumerate() {
         let what = || format!("{name}, structure {bsp}");
         let render = StructureRender::read(&mut map, id).with_context(what)?;
         let shaders = bsp_shaders(&mut map, id).with_context(what)?;
         let sections = StructureSections::read(&mut map, &mut raw, id)
             .map_err(|e| anyhow::anyhow!("{}: {e}", what()))?;
+        let lightmap = lightmap.filter(|_| light);
+        let (lit, _) = Lit::read(&mut map, &mut raw, lightmap, render.checksum, 0);
         let mut builder = Builder::new(name, bsp as u32);
         let mut name_of = |shader: map::TagId| {
             (shader != map::TagId::NULL)
@@ -95,10 +111,12 @@ pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<L
         for (i, c) in render.clusters.iter().enumerate() {
             match sections.cluster(i, &c.geometry, &mut raw, materials) {
                 Ok(None) => {}
-                Ok(Some(s)) => match section_parts(&s, &shaders, None, None, &|p| p, &|n| n) {
-                    Some(parts) => builder.add(Part::Room(i as u32), &parts, &mut name_of),
-                    None => failed += 1,
-                },
+                Ok(Some(s)) => {
+                    match section_parts(&s, &shaders, lit.cluster(i), None, &|p| p, &|n| n) {
+                        Some(parts) => builder.add(Part::Room(i as u32), &parts, &mut name_of),
+                        None => failed += 1,
+                    }
+                }
                 Err(_) => failed += 1,
             }
         }
@@ -117,7 +135,15 @@ pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<L
                     for (number, at) in stands {
                         let place = |p| at.transform(p);
                         let turn = |n| at.rotate(n);
-                        match section_parts(&s, &shaders, None, None, &place, &turn) {
+                        // The first placement's number is the object's own.
+                        let (page, own) = match placements {
+                            Placements::First => (None, None),
+                            Placements::Every => (
+                                lit.instance(number as usize),
+                                lit.instance_uvs(number as usize, s.vertex_count()),
+                            ),
+                        };
+                        match section_parts(&s, &shaders, page, own, &place, &turn) {
                             Some(parts) => builder.add(Part::Object(number), &parts, &mut name_of),
                             None => {
                                 failed += 1;
@@ -137,6 +163,7 @@ pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<L
         builder.structure.openings = openings(&portals);
         drawn_with.push(builder.shaders());
         structures.push(builder.structure);
+        lightmaps.push(if light { builder.light } else { Vec::new() });
         let cluster = |c: &tags::structure::Cluster| Cluster {
             bounds: c.bounds,
             sky: c.sky_index >= 0,
@@ -149,7 +176,14 @@ pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<L
                 collision: has_collision(&d.raw),
             }
         };
-        objects.push(render.instance_definitions.iter().enumerate().map(object).collect());
+        objects.push(
+            render
+                .instance_definitions
+                .iter()
+                .enumerate()
+                .map(object)
+                .collect(),
+        );
         rooms.push(Rooms {
             clusters: render.clusters.iter().map(cluster).collect(),
             portals,
@@ -160,6 +194,7 @@ pub fn level(source: &MapSource, name: &str, placements: Placements) -> Result<L
         rooms,
         objects,
         shaders: drawn_with,
+        lightmaps,
         failed,
     })
 }
@@ -240,6 +275,8 @@ struct Builder {
     structure: Structure,
     /// By shader and whether it is drawn transparent.
     materials: BTreeMap<(u32, bool), u16>,
+    /// How each face is lit.
+    light: Vec<Option<Light>>,
 }
 
 impl Builder {
@@ -251,6 +288,7 @@ impl Builder {
                 ..Structure::default()
             },
             materials: BTreeMap::new(),
+            light: Vec::new(),
         }
     }
 
@@ -289,6 +327,15 @@ impl Builder {
                 part,
             });
             self.structure.faces.extend(faces);
+            let light = |t: &[u32; 3]| {
+                let by = d.lightmap?;
+                Some(Light {
+                    page: by.page,
+                    palette: by.palette,
+                    at: t.map(|i| d.lightmap_uvs[i as usize]),
+                })
+            };
+            self.light.extend(d.tris.iter().map(light));
         }
     }
 }
@@ -377,5 +424,34 @@ mod tests {
         assert_eq!(b.shaders(), [map::TagId(7); 2]);
         assert_eq!(s.faces[2].corners[1].position, [1.0, 0.0, 0.0]);
         assert_eq!(s.faces[0].part, Part::Room(4));
+    }
+
+    #[test]
+    fn a_face_keeps_the_page_and_place_that_light_it() {
+        let drawn = |lightmap| WorldPart {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            uvs: vec![[0.0; 2]; 3],
+            tris: vec![[2, 0, 1]],
+            lightmap,
+            lightmap_uvs: vec![[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]],
+            ..WorldPart::default()
+        };
+        let by = scenario_core::geometry::LightmapRef {
+            pages: 0,
+            page: 7,
+            palette: 2,
+        };
+        let mut b = Builder::new("invented", 0);
+        b.add(Part::Room(0), &[drawn(None), drawn(Some(by))], &mut |_| {
+            "stone_wall".into()
+        });
+        assert_eq!(b.light.len(), b.structure.faces.len());
+        let light = Light {
+            page: 7,
+            palette: 2,
+            at: [[0.5, 0.6], [0.1, 0.2], [0.3, 0.4]],
+        };
+        assert_eq!(b.light, [None, Some(light)]);
     }
 }
