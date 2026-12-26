@@ -12,6 +12,7 @@
 //! - [`foot`]: the line where it met the ground.
 //! - [`close`]: its holes closed with the level's own pieces, or listed.
 //! - [`snap`]: a cut moved to the level's own corners and doorways.
+//! - [`settle`]: those four done to a chosen structure.
 //!
 //! No face is ever made up: a structure is faces of the level, some of them
 //! split where the volume ends.
@@ -25,6 +26,8 @@ pub mod matter;
 mod plan;
 pub mod recipe;
 pub mod rim;
+pub mod settle;
+mod shell;
 pub mod snap;
 pub mod take;
 pub mod volume;
@@ -33,12 +36,13 @@ pub mod volume;
 mod fixtures;
 
 pub use close::{Closed, Hole, Patch, PatchFace, Unclosed, Was, close};
-pub use find::{Found, Proposal, Settings, choose, find, number};
+pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number};
 pub use foot::{Foot, Loose, Rim, foot};
 pub use level::{Cluster, Level};
 pub use matter::{Matter, Words, matter};
 pub use recipe::{Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
+pub use settle::Settled;
 pub use snap::snap;
 pub use take::{CutEdge, Taken, TakenFace, take};
 pub use volume::{Convex, Side};

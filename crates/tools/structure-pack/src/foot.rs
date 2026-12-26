@@ -62,6 +62,8 @@ pub enum Why {
 /// Where a structure stood.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Foot {
+    /// Every stretch where ground meets it, closed way round or not.
+    pub line: Vec<[Vec3; 2]>,
     pub rims: Vec<Rim>,
     pub loose: Vec<Loose>,
     /// Square units inside the rims where the floor was the ground itself,
@@ -69,6 +71,26 @@ pub struct Foot {
     pub bare: f32,
     /// By open edge: whether ground meets or hides it.
     pub grounded: Vec<bool>,
+}
+
+impl Foot {
+    /// The height of the middle of the line, by its length. `None` when no
+    /// ground met it.
+    pub fn height(&self) -> Option<f32> {
+        let mut parts: Vec<(f32, f32)> = self
+            .line
+            .iter()
+            .map(|[a, b]| (0.5 * (a[2] + b[2]), length(sub(*b, *a))))
+            .collect();
+        parts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let half = 0.5 * parts.iter().map(|p| p.1).sum::<f32>();
+        let mut before = 0.0;
+        let middle = parts.iter().find(|(_, long)| {
+            before += long;
+            before >= half
+        });
+        middle.map(|p| p.0)
+    }
 }
 
 /// The level's ground round a structure.
@@ -262,6 +284,7 @@ pub fn foot(
     let mut out = trace(&parts);
     out.bare = bare(taken, &ground, &out.rims);
     out.grounded = grounded;
+    out.line = parts.iter().map(|part| part.ends).collect();
     out
 }
 

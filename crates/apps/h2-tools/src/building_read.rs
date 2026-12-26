@@ -40,6 +40,8 @@ pub(super) struct Level {
     pub rooms: Vec<Rooms>,
     /// For each of `structures`, what stands in it by instanced object.
     pub objects: Vec<Vec<Object>>,
+    /// For each of `structures`, the shader of each of its materials.
+    pub shaders: Vec<Vec<map::TagId>>,
     pub failed: usize,
 }
 
@@ -72,8 +74,8 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
     let ids = scenario_bsps(&mut map)?;
-    let (mut structures, mut rooms, mut objects, mut failed) =
-        (Vec::new(), Vec::new(), Vec::new(), 0);
+    let (mut structures, mut rooms, mut objects, mut drawn_with, mut failed) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), 0);
     for (bsp, &id) in ids.iter().enumerate() {
         let what = || format!("{name}, structure {bsp}");
         let render = StructureRender::read(&mut map, id).with_context(what)?;
@@ -128,6 +130,7 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
         let view = TagView::new(&bytes, address.context("structure without a payload")?);
         let portals = portals(&view).with_context(what)?;
         builder.structure.openings = openings(&portals);
+        drawn_with.push(builder.shaders());
         structures.push(builder.structure);
         let cluster = |c: &tags::structure::Cluster| Cluster {
             bounds: c.bounds,
@@ -151,6 +154,7 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
         structures,
         rooms,
         objects,
+        shaders: drawn_with,
         failed,
     })
 }
@@ -231,6 +235,15 @@ impl Builder {
             },
             materials: BTreeMap::new(),
         }
+    }
+
+    /// The shader of each material, in their order.
+    fn shaders(&self) -> Vec<map::TagId> {
+        let mut out = vec![map::TagId::NULL; self.structure.materials.len()];
+        for ((shader, _), material) in &self.materials {
+            out[usize::from(*material)] = map::TagId(*shader);
+        }
+        out
     }
 
     fn add(
@@ -335,6 +348,7 @@ mod tests {
         assert_eq!((s.bsp, s.materials.len()), (2, 2));
         let used: Vec<u16> = s.faces.iter().map(|f| f.material).collect();
         assert_eq!(used, [0, 1, 0]);
+        assert_eq!(b.shaders(), [map::TagId(7); 2]);
         assert_eq!(s.faces[2].corners[1].position, [1.0, 0.0, 0.0]);
         assert_eq!(s.faces[0].part, Part::Room(4));
     }

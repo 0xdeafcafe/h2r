@@ -4885,6 +4885,7 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "asf",
+ "assets",
  "audio",
  "building-kit",
  "campaign-evolved-game",

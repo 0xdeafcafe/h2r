@@ -1,0 +1,124 @@
+//! What is done to each structure once it is chosen: its cut moved to the
+//! level's own edges, its ground line measured and its holes closed.
+
+use building_kit::Library;
+
+use crate::close::{Closed, close};
+use crate::foot::{Foot, foot};
+use crate::level::Level;
+use crate::matter::Words;
+use crate::recipe::{Kind, Recipe, Volume, fine};
+use crate::rim::{OpenEdge, rim};
+use crate::snap::snap;
+use crate::take::{Taken, take};
+
+/// A ground line this near the recipe's is the same.
+const SAME: f32 = 0.01;
+
+/// A structure's open edges and what became of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Settled {
+    pub edges: Vec<OpenEdge>,
+    pub foot: Foot,
+    pub closed: Closed,
+}
+
+/// Takes a structure out and closes it, just as its recipe says.
+pub fn settle(
+    level: &Level,
+    recipe: &Recipe,
+    words: &Words,
+    library: &Library,
+) -> (Taken, Settled) {
+    let taken = take(level, recipe, words);
+    let edges = rim(level, &taken, words);
+    let foot = foot(level, recipe, &taken, &edges, words);
+    let closed = close(level, &taken, &edges, &foot, library);
+    let settled = Settled {
+        edges,
+        foot,
+        closed,
+    };
+    (taken, settled)
+}
+
+/// A proposed recipe with its cut on the level's own edges and its ground
+/// line where ground met it.
+pub fn moved(level: &Level, recipe: &Recipe, words: &Words) -> Recipe {
+    let mut out = if take(level, recipe, words).cuts.is_empty() {
+        recipe.clone()
+    } else {
+        snap(level, recipe, words)
+    };
+    // As the file has them, so that a recipe read back cuts the same.
+    for volume in &mut out.cut {
+        if let Volume::Prism { prism, from, to } = volume {
+            prism.iter_mut().for_each(|p| *p = p.map(fine));
+            (*from, *to) = (fine(*from), fine(*to));
+        }
+    }
+    if out.kind != Kind::Room {
+        let taken = take(level, &out, words);
+        let edges = rim(level, &taken, words);
+        let line = foot(level, &out, &taken, &edges, words);
+        match line.height() {
+            Some(z) if (z - out.ground).abs() > SAME => out.ground = fine(z),
+            Some(_) => {}
+            None => {
+                out.ground = fine(taken.bounds[0][2]);
+                out.note = [out.note.as_str(), "It met no ground."]
+                    .join(" ")
+                    .trim()
+                    .into();
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::{STONE, Sketch, recipe};
+    use building_kit::{Settings, Style};
+
+    fn round(from: f32) -> Recipe {
+        recipe(vec![Volume::Prism {
+            prism: vec![[-1.0, -1.0], [9.0, -1.0], [9.0, 7.0], [-1.0, 7.0]],
+            from,
+            to: 9.0,
+        }])
+    }
+
+    #[test]
+    fn the_ground_line_is_where_ground_met_it() {
+        let mut s = Sketch::new();
+        s.ground([-20.0, -20.0], [20.0, 20.0], 0.5);
+        s.cuboid([0.0, 0.0, -1.0], [8.0, 6.0, 4.0], STONE);
+        let (level, words) = (s.level(), Words::default());
+        let there = moved(&level, &round(-2.0), &words);
+        assert_eq!((there.ground, there.note.as_str()), (0.5, ""));
+        assert_eq!(there.cut, round(-2.0).cut);
+
+        let library = Library::read(
+            &Style::new("invented", "Invented", &["invented"], &[]),
+            std::slice::from_ref(&level.structure),
+            &Settings::default(),
+        );
+        let (taken, settled) = settle(&level, &there, &words, &library.unwrap());
+        assert_eq!(taken.faces.len(), 12);
+        assert_eq!(settled.foot.rims.len(), 1);
+        assert!(settled.edges.is_empty() && settled.closed.left.is_empty());
+    }
+
+    #[test]
+    fn what_hangs_in_the_air_says_so() {
+        let mut s = Sketch::new();
+        s.cuboid([0.0, 0.0, 2.0], [8.0, 6.0, 4.0], STONE);
+        let there = moved(&s.level(), &round(0.0), &Words::default());
+        assert_eq!(
+            (there.ground, there.note.as_str()),
+            (2.0, "It met no ground.")
+        );
+    }
+}
