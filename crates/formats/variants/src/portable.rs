@@ -787,7 +787,7 @@ pub fn set_row(v: &mut GameVariant, index: u16, value: i32) -> Result<(), Portab
 /// Attaches the built-in script of `v`'s engine to a record that names
 /// none: mode 2, its prefix and its default options. The block keeps the
 /// extras the table has rows for (gravity, damage, shield, health,
-/// speed, unlimited grenades) and drops the rest. Returns false and changes
+/// speed, unlimited grenades, the match's light) and drops the rest. Returns false and changes
 /// nothing for a record that names a script already, one whose block is
 /// ignored, and an engine with no built-in script.
 pub fn attach_builtin(v: &mut GameVariant) -> Result<bool, PortableError> {
@@ -815,6 +815,8 @@ pub fn attach_builtin(v: &mut GameVariant) -> Result<bool, PortableError> {
         speed: now.speed,
         unlimited_grenades: now.unlimited_grenades,
         day_night: now.day_night,
+        time_of_day: now.time_of_day,
+        day_length: now.day_length,
         ..ext::Ext::default()
     };
     e.script = ext::Script {
@@ -983,6 +985,9 @@ fn write_setting(
             let percent = || {
                 u16::try_from(s.value).map_err(|_| PortableError::Setting(row.name.to_string()))
             };
+            let byte = || {
+                u8::try_from(s.value).map_err(|_| PortableError::Setting(row.name.to_string()))
+            };
             match field {
                 ExtField::Gravity => e.gravity = percent()?,
                 ExtField::Damage => e.damage = percent()?,
@@ -991,6 +996,8 @@ fn write_setting(
                 ExtField::Speed => e.speed = percent()?,
                 ExtField::UnlimitedGrenades => e.unlimited_grenades = s.value != 0,
                 ExtField::DayNight => e.day_night = s.value != 0,
+                ExtField::TimeOfDay => e.time_of_day = byte()?,
+                ExtField::DayLength => e.day_length = byte()?,
             }
         }
         Store::Setting(_) | Store::Score | Store::Paired { .. } => {
@@ -1023,6 +1030,8 @@ pub fn setting_value(v: &GameVariant, row: &rules::settings::Row, carrier: u8) -
                 ExtField::Speed => i32::from(e.speed),
                 ExtField::UnlimitedGrenades => i32::from(e.unlimited_grenades),
                 ExtField::DayNight => i32::from(e.day_night),
+                ExtField::TimeOfDay => i32::from(e.time_of_day),
+                ExtField::DayLength => i32::from(e.day_length),
             })
         }
         Store::Setting(_) | Store::Score | Store::Paired { .. } => {
@@ -2086,6 +2095,36 @@ settings {
         assert_eq!(setting_value(&v, row("time_limit"), 2), Some(480));
         assert_eq!(setting_value(&v, row("juggernaut_movement"), 2), None);
     }
+
+    #[test]
+    fn a_script_sets_the_time_of_day_by_name_or_hour() {
+        let row = |name| rules::settings::named(name).unwrap().1;
+        for (lines, hour, length, moving) in [
+            ("time_of_day = dusk\n", 19, 0, false),
+            ("time_of_day = 17\n", 17, 0, false),
+            ("time_of_day = map_default\n", 0, 0, false),
+            ("day_night = true\ntime_of_day = dawn\nday_length = 10\n", 6, 10, true),
+        ] {
+            let v = record_for(&compiled(&carried("slayer", lines)), &[]).unwrap();
+            let e = v.ext();
+            assert_eq!((e.time_of_day, e.day_length, e.day_night), (hour, length, moving), "{lines}");
+            assert_eq!(setting_value(&v, row("time_of_day"), 2), Some(i32::from(hour)));
+            assert_eq!(setting_value(&v, row("day_length"), 2), Some(i32::from(length)));
+        }
+        for bad in ["time_of_day = 25\n", "day_length = 241\n", "time_of_day = teatime\n"] {
+            assert!(rules::compile(&carried("slayer", bad)).is_err(), "{bad}");
+        }
+        // The editor's way in, and a plain variant keeps its light when the
+        // game type's own script is attached.
+        let mut v = GameVariant::stock(GameType::Slayer).unwrap();
+        let (hour, _) = rules::settings::named("time_of_day").unwrap();
+        set_row(&mut v, hour, 22).unwrap();
+        assert!(set_row(&mut v, hour, 25).is_err());
+        assert!(attach_builtin(&mut v).unwrap());
+        assert_eq!(v.ext().time_of_day, 22);
+        assert_ne!(v.ext().script, ext::Script::default());
+    }
+
     fn suggestion(n: u8, name: &str) -> MapSuggestion {
         MapSuggestion {
             base: format!("{:064x}", 1),

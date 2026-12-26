@@ -71,7 +71,14 @@ pub enum Mark {
     Option { index: u16 },
     /// Shared match setting in the variant extension block.
     DayNight,
+    /// The hour the match is lit for, in the same block.
+    TimeOfDay,
 }
+
+/// The hours the dialog's picker offers, beside the one held: the map's own
+/// light, then round the clock. More Options and Studio have every hour.
+const DIALOG_HOURS: [u8; 9] = [0, 3, 6, 9, 12, 15, 17, 19, 22];
+const _: () = assert!(DIALOG_HOURS.len() < PICKER_VALUES);
 
 /// One Quick Options row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,7 +216,32 @@ pub fn dialog_rows_with(
             values: vec![(0, "Map default".into()), (1, "On".into())],
         });
     }
+    if rows.len() < DIALOG_ROWS {
+        rows.push(time_of_day_row(ext.time_of_day));
+    }
     rows
+}
+
+fn time_of_day_row(hour: u8) -> QuickRow {
+    let mut hours = DIALOG_HOURS.to_vec();
+    if !hours.contains(&hour) {
+        hours.push(hour);
+        hours.sort_unstable();
+    }
+    let text = crate::variant_page::time_choice;
+    QuickRow {
+        mark: Mark::TimeOfDay,
+        name: "time_of_day".into(),
+        label: "Time of day".into(),
+        value: i32::from(hour),
+        text: text(hour),
+        help: Some(
+            "The hour this match is lit for. Use Dynamic lighting to see it: Retail lighting keeps the map's baked \
+             light."
+                .into(),
+        ),
+        values: hours.into_iter().map(|h| (i32::from(h), text(h))).collect(),
+    }
 }
 
 /// The values a picker lists for a row holding `current`: all of
@@ -391,7 +423,7 @@ pub fn quick_of(record: &GameVariant, ir: Option<&Ir>, on: bool) -> agent::varia
             .map(|(slot, r)| wire::Row {
                 slot: slot as u8,
                 kind: match r.mark {
-                    Mark::Setting { .. } | Mark::DayNight => wire::Kind::Setting,
+                    Mark::Setting { .. } | Mark::DayNight | Mark::TimeOfDay => wire::Kind::Setting,
                     Mark::Option { .. } => wire::Kind::Option,
                 },
                 line: r.line(),
@@ -556,8 +588,15 @@ mod tests {
         let (ir, record) = superbounce();
         assert!(ir.options.len() > DIALOG_ROWS);
         let mut dialog = dialog_rows_with(&record, &ir, None);
+        let time = dialog.pop().unwrap();
+        assert_eq!((time.mark, time.line().as_str()), (Mark::TimeOfDay, "Time of day: As the Map"));
+        assert!(time.values.len() <= PICKER_VALUES);
         assert_eq!(dialog.pop().unwrap().mark, Mark::DayNight);
         assert_eq!(dialog, rows_with(&record, &ir, None));
+        // An hour the picker lacks is offered while it is held, in its place.
+        let held = time_of_day_row(17 + 1);
+        assert_eq!(held.text, "18:00");
+        assert!(held.values.is_sorted() && held.values.contains(&(18, "18:00".into())));
         let ir = ::rules::compile(::rules::builtin::SLAYER).unwrap();
         let record = variants::portable::record_for(&ir, &[]).unwrap();
         assert!(dialog_rows_with(&record, &ir, None).is_empty());

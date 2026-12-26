@@ -16,6 +16,8 @@ pub fn ensure(mem: &dyn guest_layout::memory::GuestMemory, map: &str, generation
         let loopback = game_core::editor_bots::requested().is_some_and(|request| request.count == 0);
         match_clock(map, loopback, enabled, game_core::incursion_menu::local_day_night())
     }, &level);
+    // The level's own light is on: the match's time of day goes over it.
+    game_core::match_sun::loaded(generation);
 }
 
 // A typical expedition should reach dusk and night without spending

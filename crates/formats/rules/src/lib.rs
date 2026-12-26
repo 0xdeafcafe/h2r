@@ -25,6 +25,7 @@ pub mod scenario;
 pub mod settings;
 pub mod show;
 pub mod sim;
+pub mod sun;
 pub mod ty;
 pub mod types;
 pub mod vehicles;

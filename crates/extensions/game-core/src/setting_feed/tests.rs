@@ -73,6 +73,27 @@ fn a_value_set_through_the_feed_is_the_records_and_reads_back() {
     assert_eq!(bytes, record());
 }
 
+/// The match's light is three fields of the block; a value it cannot hold
+/// changes nothing.
+#[test]
+fn the_time_of_day_is_fed_from_the_block() {
+    let (feed, store) = (feed(), store());
+    let mut bytes = record();
+    let hour = number(&feed, "time-of-day");
+    assert_eq!(feed.get(hour, &bytes, &store), Some(0));
+    feed.set(hour, 19, &mut bytes, &store).unwrap();
+    feed.set(number(&feed, "moving-sun"), 1, &mut bytes, &store).unwrap();
+    feed.set(number(&feed, "day-length"), 10, &mut bytes, &store).unwrap();
+    let e = GameVariant::from_bytes(&bytes).unwrap().ext();
+    assert_eq!((e.time_of_day, e.day_night, e.day_length), (19, true, 10));
+    let held = bytes.clone();
+    assert!(feed.set(hour, 25, &mut bytes, &store).is_err());
+    assert!(Field::TimeOfDay.set(&mut Ext::default(), 25).unwrap_err().contains("out of range"));
+    assert!(Field::DayLength.set(&mut Ext::default(), 300).unwrap_err().contains("does not fit"));
+    assert!(Field::DayNight.set(&mut Ext::default(), 2).is_err());
+    assert_eq!(bytes, held);
+}
+
 #[test]
 fn a_value_set_through_the_feed_is_what_h2_settings_reads() {
     let (feed, store) = (feed(), store());
@@ -129,8 +150,9 @@ fn the_shipped_more_options_page_feeds_the_record() {
     let (lists, rows): (Vec<_>, Vec<_>) = feed
         .rows()
         .partition(|(_, r)| matches!(r.source, Source::List { .. }));
-    // Gravity, grenades, teams, four scales and two weapons; the list's slots apart.
-    assert_eq!(rows.len(), 9);
+    // Gravity, grenades, teams, four scales, two weapons, the hour, the
+    // moving sun and its day; the list's slots apart.
+    assert_eq!(rows.len(), 12);
     assert_eq!(lists.len(), 32);
     for (n, row) in rows {
         let mut bytes = record();
