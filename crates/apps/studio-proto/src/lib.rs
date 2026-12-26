@@ -849,6 +849,11 @@ pub mod method {
     pub const PLACE_WAITING: &str = "place.waiting";
     pub const PLACE_SETTLE: &str = "place.settle";
     pub const PLACE_UNBRING: &str = "place.unbring";
+    // What a level is filled from (api/palettes.rs; docs/apps/studio/level-palettes.md).
+    pub const PALETTES_LIST: &str = "palettes.list";
+    pub const PALETTES_SIMILAR: &str = "palettes.similar";
+    pub const PALETTES_FAVOURITE: &str = "palettes.favourite";
+    pub const PALETTES_SAVED: &str = "palettes.saved";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";

@@ -105,6 +105,7 @@ mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
 mod path_tests;
+mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
 mod water_tests;
@@ -333,6 +334,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.set_loaded_map("example");
             app.place_bring.wait_for_test("stroke-1", "example");
         }
+        // A catalogue of a few invented things (api/tests/palettes_tests.rs).
+        n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
         m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {

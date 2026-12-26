@@ -43,6 +43,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 mod kept;
+pub(crate) mod palettes;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -1129,6 +1130,8 @@ pub struct App {
     pub place_tools: place_tools::PlaceTools,
     /// Strokes of other maps' things, until the level holds them.
     pub(crate) place_bring: place_bring::PlaceBring,
+    /// The disc's things by palette, favourites and last placed.
+    pub(crate) palettes: palettes::Palettes,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
@@ -1469,6 +1472,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             place_bring: Default::default(),
+            palettes: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
             lighting: Default::default(),
@@ -1568,6 +1572,7 @@ impl App {
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
         self.place_bring = place_bring::PlaceBring::at(&root);
+        self.palettes = palettes::Palettes::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();

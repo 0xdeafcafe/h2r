@@ -11148,6 +11148,7 @@ dependencies = [
  "level-frame",
  "level-light",
  "level-packs",
+ "level-palettes",
  "level-sources",
  "libc",
  "live-hle",

@@ -5,6 +5,7 @@
 //! changes nothing.
 
 use ::tags::repo::TagKey;
+use ::workspace::edits::key_text;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -111,6 +112,7 @@ const KEEP_CLEAR: f32 = 1.5;
 /// With `bring`, a `tag` another map holds is a thing too.
 fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::RpcError> {
     let bring = p.bool("bring")?;
+    let catalogue = app.palettes.known();
     let list = match (p.get("item"), p.get("items")) {
         (Some(v), None) => return Ok((vec![thing_from(app, v, "item", bring)?], Vec::new())),
         (None, Some(v)) => v
@@ -139,8 +141,11 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
             radius: match (over.opt_f32("radius")?, &thing) {
                 (Some(r), _) => r,
                 (None, Thing::Here(item)) => app.brush_radius(item),
-                // Its model is not read before it is in the level.
-                (None, Thing::Foreign(_)) => 0.0,
+                // Its model is not read before it is in the level: the
+                // disc's catalogue knows its size, where there is one.
+                (None, Thing::Foreign(key)) => catalogue
+                    .and_then(|c| c.get(&format!("tag:{}", key_text(key))))
+                    .map_or(0.0, level_palettes::Entry::footprint),
             },
             scale: scale.unwrap_or([1.0; 2]),
         });
@@ -152,6 +157,17 @@ fn things_of(app: &App, p: &P) -> Result<(Vec<Thing>, Vec<Piece>), agent_proto::
 /// The thing `v` names: [`item_from`], or a tag only another map holds.
 fn thing_from(app: &App, v: &Value, name: &str, bring: bool) -> Result<Thing, agent_proto::RpcError> {
     let asset = if v.is_object() { P(v).opt_str("tag")? } else { None };
+    if let Some(id) = asset.filter(|a| a.starts_with("level:")) {
+        let entry = app.palettes.known().and_then(|c| c.get(id));
+        return Err(refused(match (entry, entry.and_then(|e| e.recipe.as_ref())) {
+            (Some(e), Some(r)) => format!(
+                "{} is part of a level's own geometry, so a brush cannot lay it: it is built as the structure {}",
+                e.name, r.key
+            ),
+            (Some(e), None) => format!("{} is a piece of its level's ground, not a loose thing", e.name),
+            (None, _) => format!("no {id} in the palettes"),
+        }));
+    }
     let Some((key, maps)) = asset.and_then(|a| app.foreign_tag(a)) else {
         return item_from(app, v, name).map(Thing::Here);
     };
@@ -372,6 +388,9 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
     // `item.tag` names a tag of the open map: its document is read here, not
     // left to the next frame.
     app.sync_tags();
+    // A brush of other maps' things takes their sizes from the catalogue. With
+    // none, each takes the room its `radius` says.
+    let _ = app.palettes.catalogue();
     let (things, pieces) = things_of(app, p)?;
     let blocks = things.iter().map(|t| thing_block(app, t)).collect::<Result<Vec<_>, _>>()?;
     let region = area_of(app, p)?;

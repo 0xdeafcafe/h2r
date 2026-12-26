@@ -113,6 +113,7 @@ mod physics_lab;
 mod environment;
 mod sky;
 mod path;
+mod palettes;
 mod place;
 mod water;
 mod inspect;

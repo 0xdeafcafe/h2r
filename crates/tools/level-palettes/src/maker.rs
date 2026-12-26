@@ -15,6 +15,18 @@ pub enum Look {
 }
 
 impl Look {
+    pub const ALL: [Look; 5] = [
+        Look::Nature,
+        Look::Human,
+        Look::Covenant,
+        Look::Forerunner,
+        Look::Flood,
+    ];
+
+    pub fn of_name(name: &str) -> Option<Look> {
+        Look::ALL.into_iter().find(|l| l.name() == name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Look::Nature => "nature",

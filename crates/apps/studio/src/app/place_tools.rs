@@ -21,6 +21,7 @@ use scenario_edit::geometry::{self, Marker, Vec3};
 use scenario_edit::{BlockKind, Role, Value};
 
 use super::App;
+use super::place_bring::Thing;
 use super::tag_api;
 use super::tag_doc::{TagAction, TagWrite};
 use crate::viewport::brush::{self, Brush, Keep, Pool};
@@ -448,6 +449,10 @@ impl App {
             [(_, first), .., (_, last)] if more.len() == 1 => format!("scattered {n} {what} ({first} to {last})"),
             _ => format!("scattered {n} {what}"),
         });
+        // A copy of an entry goes by no tag: it is not one of the palettes'.
+        let tags: Vec<String> =
+            used.values().filter_map(|item| self.thing_tag(&Thing::Here(*item)).ok()).collect();
+        self.palette_placed(&tags);
         Ok(placed)
     }
 

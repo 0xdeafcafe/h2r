@@ -163,7 +163,7 @@ impl App {
     }
 
     /// The tag a thing of the open level places, `<group>:<path>`.
-    fn thing_tag(&self, thing: &Thing) -> Result<String, String> {
+    pub(super) fn thing_tag(&self, thing: &Thing) -> Result<String, String> {
         let item = match thing {
             Thing::Foreign(key) => return Ok(key_text(key)),
             Thing::Here(item) if item.like.is_some() => {
@@ -217,6 +217,7 @@ impl App {
             let left = back.err().map(|why| format!("; its tags stay in {}: {why}", stroke.package)).unwrap_or_default();
             return Err(format!("the stroke was not kept: {e}{left}"));
         }
+        self.palette_placed(&stroke.tags);
         Ok(stroke)
     }
 

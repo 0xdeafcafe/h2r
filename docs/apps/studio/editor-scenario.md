@@ -845,8 +845,9 @@ in two steps, each undone on its own.
 - Two strokes of the same thing share its take. It leaves the package with the
   last of them.
 - A copy of an entry (`like`) cannot be in a stroke that waits.
-- A thing of another map takes no room across the floor unless its `radius` is
-  given: its model is not read before the level holds it.
+- A thing of another map takes the room the palettes' catalogue says it is
+  wide, or its `radius` when given. With no catalogue
+  ([level-palettes.md](level-palettes.md)) it takes none.
 
 ### Paths
 
