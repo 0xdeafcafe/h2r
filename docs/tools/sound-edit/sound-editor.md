@@ -31,6 +31,9 @@ Sound passes through these in order:
 | Track | its clips added up, effects, gain, volume line, pan |
 | Mix | the tracks added up, effects, gain, volume line |
 
+A cinematic plays a project as a clip, and the package build makes the sound
+([cinematics.md](../../apps/studio/cinematics.md#in-a-built-map)).
+
 Times are whole frames at the project's rate. Projects are saved with
 `Project::to_yaml` and read with `Project::from_yaml`; a source is found
 again by the `file` it names.

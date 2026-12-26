@@ -626,8 +626,11 @@ impl App {
     }
 
     /// The patches the enabled local packages give `map`, each with its
-    /// package, in load order as the build's receipt applies them.
+    /// package, in load order as the build's receipt applies them. The
+    /// placement patches read into the open level are its rows, and not
+    /// among them (`App::read_level_patches`).
     pub(super) fn patches_on(&mut self, map: &str) -> Vec<(String, Patch)> {
+        let open = self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map));
         let mut out = Vec::new();
         for pkg in self.stack_packages() {
             if self.patches_read(&pkg).map_or(true, |l| l.is_empty()) {
@@ -638,7 +641,8 @@ impl App {
             };
             let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(map)).map(|(_, r)| r);
             for p in &list {
-                if verdict(&list, on_map, &p.id, map).is_none() {
+                let read = open && self.level_file.has_patch(&pkg, &p.id);
+                if !read && verdict(&list, on_map, &p.id, map).is_none() {
                     out.push((pkg.clone(), p.clone()));
                 }
             }
@@ -868,7 +872,8 @@ impl App {
     /// Apply every patch the enabled local packages give `map`, in load
     /// order as the build's receipt applies them, to `doc`, and fold the
     /// result into its Saved layer: the open map's on open, a browsed map's
-    /// as it is browsed (`App::open_browse`). Answers what did not apply.
+    /// as it is browsed (`App::open_browse`). The placement patches read
+    /// into the open level are not among them. Answers what did not apply.
     /// A document whose edits go to no package (a test's) is left alone.
     pub(super) fn fold_saved(&mut self, doc: &mut TagDoc, map: &str) -> Vec<String> {
         if !self.edits.armed {

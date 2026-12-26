@@ -9,7 +9,7 @@ use crate::build::{Cx, Failure};
 
 /// Bumped when a builder's output for the same source changes, so that
 /// every cached build is stale ([`crate::cache_key`]).
-pub const BUILDERS_VERSION: u32 = 11;
+pub const BUILDERS_VERSION: u32 = 12;
 
 /// One item to build: the manifest's entry, its source file's bytes
 /// (empty for an item with no source) and the package's files by path, for a
@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 34] = [
+static REGISTRY: [Builder; 35] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -236,6 +236,12 @@ static REGISTRY: [Builder; 34] = [
         apply: crate::cinematic::apply,
         check: crate::cinematic::check,
     },
+    Builder {
+        kind: Kind::Level,
+        name: "level",
+        apply: crate::level_item::apply,
+        check: crate::level_item::check,
+    },
 ];
 
 /// Every builder this build has, one per kind of "Contents". `data` changes
@@ -290,7 +296,6 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::Lightmap
         | Kind::Water
         | Kind::SkyPreset
-        | Kind::Cinematic
         | Kind::Kit => false,
         Kind::Sound => item.tag.as_deref().is_some_and(|t| !t.is_empty()),
         _ => true,

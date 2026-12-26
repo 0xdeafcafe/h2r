@@ -25,10 +25,12 @@ pub enum Role {
     Trim,
     /// Rock or ground that meets stonework.
     GroundJoin,
+    /// Gives light. Only a module is one.
+    Lamp,
 }
 
 impl Role {
-    pub const ALL: [Role; 10] = [
+    pub const ALL: [Role; 11] = [
         Role::Wall,
         Role::Doorway,
         Role::Floor,
@@ -39,6 +41,7 @@ impl Role {
         Role::Broken,
         Role::Trim,
         Role::GroundJoin,
+        Role::Lamp,
     ];
 
     /// What the window and the report call it.
@@ -54,6 +57,7 @@ impl Role {
             Role::Broken => "Broken",
             Role::Trim => "Trim",
             Role::GroundJoin => "Ground join",
+            Role::Lamp => "Lamp",
         }
     }
 }

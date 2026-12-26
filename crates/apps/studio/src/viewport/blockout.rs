@@ -93,7 +93,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         && desk.blockout.drag.is_none()
         && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace))
     {
-        if let Err(e) = desk.blockout.remove_selected() {
+        if let Err(e) = desk.blockout.remove_selected(&*desk.store) {
             desk.error(e);
         }
         return true;
@@ -141,7 +141,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
                     // any other click picks (a group is picked with its brushes).
                     match from {
                         Some(g) if click && hit.is_none() => {
-                            if let Err(e) = desk.blockout.place(&tool, [g[0], g[1]], [g[0], g[1]]) {
+                            if let Err(e) = desk.blockout.place(&*desk.store, &tool, [g[0], g[1]], [g[0], g[1]]) {
                                 desk.error(e);
                             }
                         }
@@ -169,7 +169,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
                 let to = ground.map_or(to, |g| [g[0], g[1]]);
                 if ended {
                     let tool = desk.blockout.tool.clone();
-                    if let Err(e) = desk.blockout.place(&tool, from, to) {
+                    if let Err(e) = desk.blockout.place(&*desk.store, &tool, from, to) {
                         desk.error(e);
                     }
                     None
@@ -183,7 +183,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
                 if ended {
                     if by != [0.0, 0.0] {
                         let ids = desk.blockout.picked();
-                        if let Err(e) = desk.blockout.move_by(&ids, [by[0], by[1], 0.0]) {
+                        if let Err(e) = desk.blockout.move_by(&*desk.store, &ids, [by[0], by[1], 0.0]) {
                             desk.error(e);
                         }
                     }
@@ -214,7 +214,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
                 };
                 if ended {
                     if current != original {
-                        if let Err(e) = desk.blockout.apply_brush(&current) {
+                        if let Err(e) = desk.blockout.apply_brush(&*desk.store, &current) {
                             desk.error(e);
                         }
                     }

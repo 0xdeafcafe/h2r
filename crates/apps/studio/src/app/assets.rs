@@ -131,6 +131,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::Lightmap => "Lighting",
         ItemKind::Water => "Water",
         ItemKind::Cinematic => "Cinematics",
+        ItemKind::Level => "Levels",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }

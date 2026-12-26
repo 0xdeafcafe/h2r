@@ -714,7 +714,7 @@ impl Markers {
         vp.set_layers(&Layers::default());
         // The open map's own material, as the level view reads it.
         let material = match areas {
-            Some(Style::InGame) => Some(match read_hill_look(app) {
+            Some(Style::InGame) => Some(match read_hill_look(&*app) {
                 Ok((look, name)) => {
                     vp.set_hill_look(&gpu.device, &gpu.queue, Some(std::sync::Arc::new(look)));
                     json!({"shader": name, "why": null})

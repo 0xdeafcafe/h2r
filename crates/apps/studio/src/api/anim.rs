@@ -25,6 +25,10 @@ mod transfer;
 mod player;
 #[path = "anim/rig.rs"]
 mod rig;
+#[path = "anim/graph.rs"]
+mod graph;
+#[path = "anim/clip.rs"]
+mod clip;
 
 const LIST: MethodDef = def(
     m::ANIM_LIST,
@@ -45,7 +49,7 @@ const READ: MethodDef = def(
     m::ANIM_READ,
     "Read a jmad clip's keys and reduction measurements or inspect an open document's current keys. For a jmad clip, doc identifies the editable copy with the default tolerance when available. Aim grids have no document. For an open document, keys include interpolation and tangent data",
     r#"{"tag?":"string (with animation)","animation?":"string|integer (its name or index)","doc?":"integer (instead of tag and animation)","tolerance?":{"rotation_degrees?":"number (default 0.1)","translation?":"number (default 0.001)","scale?":"number (default 0.001)"},"keys?":"boolean (default true; false lists key counts only)"}"#,
-    r#"{"doc":"integer|null","tag?":"string (jmad clip)","animation?":"{index,name,type,frames,codecs,aim_grid,error} (jmad clip)","name?":"string (document)","status?":"{state:source|edited|new|saved|edited_since_save,source_clip,edited,in_package,saved:{package,source,revision}|null} (document)","revision?":"integer (document)","frame_rate":"number (30)","frames":"integer","duration":"number (seconds)","tolerance?":"{rotation_degrees,translation,scale} (jmad clip)","nodes":"[{index,name,parent,channels:[{kind,moves,key_count,keys?:[{frame,value:[number],interp?,tangent?}]}]}]","reduction?":"{channels,dense_values,keys,max_error:{rotation_degrees,translation,scale}} (jmad clip)","events?":"{frame,sound,effect,decoded} (jmad clip)","notes?":"[string] (jmad clip)"}"#,
+    r#"{"doc":"integer|null","tag?":"string (jmad clip)","animation?":"{index,name,type,frames,codecs,aim_grid,error} (jmad clip)","name?":"string (document)","status?":"{state:source|edited|new|saved|edited_since_save,source_clip,edited,in_package,saved:{package,source,revision}|null} (document)","revision?":"integer (document)","layers?":"integer (document; anim.clip.layers lists them, and the keys here are those under them)","frame_rate":"number (30)","frames":"integer","duration":"number (seconds)","tolerance?":"{rotation_degrees,translation,scale} (jmad clip)","nodes":"[{index,name,parent,channels:[{kind,moves,key_count,keys?:[{frame,value:[number],interp?,tangent?}]}]}]","reduction?":"{channels,dense_values,keys,max_error:{rotation_degrees,translation,scale}} (jmad clip)","events?":"{frame,sound,effect,decoded} (jmad clip)","notes?":"[string] (jmad clip)"}"#,
     r#"{"tag":"jmad:invented\\stickman","animation":"combat:idle"}"#,
 );
 const FACE: MethodDef = def(
@@ -337,6 +341,12 @@ impl Provider for Anim {
             rig::NODES,
             rig::KEY_POSE,
             rig::KEYS,
+            graph::GRAPH,
+            graph::FIND,
+            graph::CLIP,
+            graph::EDIT,
+            clip::EDIT,
+            clip::LAYERS,
             save::SAVE,
             transfer::RETARGET,
             transfer::IMPORT,
@@ -362,6 +372,12 @@ impl Provider for Anim {
             m::ANIM_NODES => rig::nodes(app, &p),
             m::ANIM_KEY_POSE => rig::key_pose(app, &p),
             m::ANIM_KEYS => rig::keys(app, &p),
+            m::ANIM_GRAPH => graph::graph(app, &p),
+            m::ANIM_GRAPH_FIND => graph::find(app, &p),
+            m::ANIM_GRAPH_CLIP => graph::clip(app, &p),
+            m::ANIM_GRAPH_EDIT => graph::edit(app, &p),
+            m::ANIM_CLIP_EDIT => clip::edit(app, &p),
+            m::ANIM_CLIP_LAYERS => clip::layers(app, &p),
             m::ANIM_SAVE => save::save(app, &p),
             m::ANIM_RETARGET => transfer::retarget(app, &p),
             m::ANIM_IMPORT => transfer::import(app, &p),
@@ -582,6 +598,12 @@ pub(crate) mod tests;
 #[path = "anim/read_tests.rs"]
 pub(super) mod read_tests;
 
+#[cfg(test)]
+#[path = "anim/graph_tests.rs"]
+mod graph_tests;
+#[cfg(test)]
+#[path = "anim/clip_tests.rs"]
+mod clip_tests;
 #[cfg(test)]
 #[path = "anim/transfer_tests.rs"]
 pub(super) mod transfer_tests;

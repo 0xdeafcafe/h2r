@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 pub mod announcer;
 pub(crate) mod halo2_disc;
 pub mod anim;
+pub mod anim_graph;
 pub mod pose;
 pub mod pose_brow;
 pub mod pose_catalog;
 pub mod pose_clip;
-pub mod pose_ik;
+pub use anim_edit::ik as pose_ik;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub mod pose_level;
@@ -35,6 +36,7 @@ pub mod edit_owner;
 pub mod content_sources;
 pub mod content_library;
 pub mod disc;
+pub(crate) mod disc_mark;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
@@ -71,6 +73,7 @@ mod library;
 pub mod loading;
 mod navigation;
 mod desk;
+mod stage;
 pub mod level_catalog;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
@@ -103,6 +106,8 @@ pub mod concepts;
 pub mod log;
 pub mod look;
 pub mod inspect;
+pub mod level_file;
+mod level_patches;
 pub mod light_inspect;
 pub mod lighting;
 pub mod physics_lab;
@@ -229,6 +234,7 @@ pub mod voice_batch;
 pub mod new_line;
 pub mod voices;
 pub mod voice_inventory;
+pub mod flag_rules;
 pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
@@ -514,6 +520,12 @@ pub enum Action {
     /// (clearing the placements, the volume and the surface), or none.
     /// Read only.
     SelectNav(Option<scenario_edit::nav_view::NavPick>),
+    /// Select an object alive in the game that no placement stands for, by
+    /// its handle, with its definition in the tag tree.
+    SelectLive {
+        object: u32,
+        tag: Option<map::TagId>,
+    },
     /// The viewport gizmo's drag on the selected volume: its new box.
     /// Every one until [`Action::EndGesture`] is one undo step.
     VolumeGesture(scenario_edit::volumes::Frame),
@@ -725,6 +737,9 @@ pub enum Action {
     RefreshProblems(Option<String>),
     /// Open the document of row `.0` of the Problems list (`app::problems`).
     OpenProblem(usize),
+    /// Put every netgame flag the game leaves out in play, in one undo step
+    /// (`app::flag_rules`).
+    FixLeftOutFlags,
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -982,6 +997,8 @@ pub struct App {
     pub reads: side_reads::SideReads,
     /// The open map's write in flight ([`saves`]).
     pub saves: saves::Saves,
+    /// Whether the open map was built from the disc ([`disc_mark`]).
+    open_map_mark: disc_mark::OpenMap,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, Unsaved)>,
@@ -1082,6 +1099,8 @@ pub struct App {
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
     pub path_tool: path_tool::PathTool,
+    /// The package that keeps the open level ([`level_file`]).
+    pub level_file: level_file::LevelFile,
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
@@ -1376,6 +1395,7 @@ impl App {
             loads: Default::default(),
             reads: Default::default(),
             saves: Default::default(),
+            open_map_mark: Default::default(),
             pending: None,
             data_root: None,
             bot_nav: Default::default(),
@@ -1424,6 +1444,7 @@ impl App {
             palettes: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
+            level_file: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
             highlighted: BTreeSet::new(),
@@ -2096,6 +2117,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::FixLeftOutFlags => self.fix_left_out_flags(),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_tab(doc),
@@ -2196,6 +2218,7 @@ impl App {
                 self.session.select_nav(pick);
                 self.record_placement_selection(before);
             }
+            Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
             Action::VolumeGesture(frame) => {
                 if let Err(e) = self.session.volume_gesture(&frame) {
                     self.error(e.to_string());
@@ -2690,7 +2713,7 @@ impl App {
         self.ok_or_log(r);
         let r = self.session.set_bsp_patches(self.tags.bsp_patches());
         self.ok_or_log(r);
-        let r = self.session.set_tag_grown(self.tags.grown(), self.tags.grown_trees());
+        let r = self.session.set_tag_blocks(self.tags.grown(), self.tags.grown_trees());
         self.ok_or_log(r);
         let r = self
             .session
@@ -2775,6 +2798,7 @@ impl App {
                 });
                 if done.is_ok() {
                     self.note_reach(of, was);
+                    self.follow_order(of);
                 }
                 done
             }
@@ -3138,10 +3162,11 @@ impl App {
     }
 
     /// File > Save for a map with no home of its own: the tags' draft is
-    /// filed as patches in package `id` (`App::save_tags`), and the level
+    /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
-    /// "Saving"). The other edits ([`App::edits_beyond_lines`]:
-    /// placements first) are neither, so Save names them as not saved and
+    /// "Saving") and the placements as its level document
+    /// (`App::save_level`). The other edits ([`App::edits_beyond_lines`])
+    /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
     /// package's build receipt applies on the map, not the lines asked for;
@@ -3185,11 +3210,20 @@ impl App {
             }
             self.push_geometry_changes();
         }
+        let level = if self.level_goes_to_package() {
+            self.save_level(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
         }
+        said.extend(level);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();
@@ -3202,8 +3236,9 @@ impl App {
         let mut not = missed;
         if !beyond.is_empty() {
             not.push(format!(
-                "{map}'s {}: {id} holds tag edits and level geometry only, so Export map... writes them with the whole map",
-                beyond.join(", ")
+                "{map}'s {}: {id} holds {}, so Export map... writes them with the whole map",
+                beyond.join(", "),
+                self.package_holds()
             ));
             self.offer_export();
         }

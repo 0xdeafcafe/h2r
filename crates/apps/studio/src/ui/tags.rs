@@ -508,6 +508,7 @@ pub fn fields(
         // Band C: the way down to the field, where edits go, the search.
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x, y + ((layout::PATH_BAR_H - size::TOOL) * 0.5).round()]);
+        st.panel.follow_level(app, id);
         path_bar::draw(ui, app, st, id, width, narrow && has_outline, actions);
         drawn.path_bar = Some([x, y, x + width, y + layout::PATH_BAR_H]);
         ui.set_cursor_screen_pos([x, y + layout::PATH_BAR_H]);

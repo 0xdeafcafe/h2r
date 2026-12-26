@@ -24,7 +24,7 @@ use super::App;
 use super::place_bring::Thing;
 use super::tag_api;
 use super::tag_doc::{TagAction, TagWrite};
-use crate::viewport::brush::{self, Brush, Keep, Pool};
+use crate::viewport::brush::{self, Brush, Keep, Pool, Water};
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::launch::{self, Axis, Clearance, Launch};
 use crate::viewport::scatter::{self, Amount, Point, Region, Scatter, Spec};
@@ -486,7 +486,7 @@ impl App {
     /// spawn, flag and netgame weapon, and beside every path of the Path
     /// tool.
     pub fn brush_keeps(&mut self, clear: f32) -> Vec<Keep> {
-        self.paths_follow();
+        self.desk_mut().paths_follow();
         let kept = |kind: BlockKind| {
             matches!(kind, BlockKind::StartingLocations | BlockKind::NetgameFlags | BlockKind::NetgameEquipment)
         };
@@ -496,20 +496,26 @@ impl App {
         spots.chain(paths).map(|line| Keep { line, radius: clear }).collect()
     }
 
-    /// The water a brush keeps out of: what the Water tool placed on the
-    /// open level. The level's own has no surface to read here.
-    pub fn brush_water(&mut self) -> Result<Vec<Pool>, String> {
-        // Where no water can be placed, none is.
-        if self.water_off().is_some() {
-            return Ok(Vec::new());
+    /// The water a brush keeps out of: the open level's own and what the
+    /// Water tool placed on it.
+    pub fn brush_water(&mut self) -> Result<Water, String> {
+        let mut water = Water::default();
+        let own = self.session.water().map_err(|e| format!("the level's own water does not read: {e}"))?;
+        if let Some(own) = own {
+            water.pools.extend(own.open.iter().map(|o| Pool { rect: o.rect, height: o.height }));
+            water.surfaces.clone_from(&own.surfaces);
         }
-        self.water_follow()?;
-        Ok(self.water.doc().surfaces.iter().map(|s| Pool { rect: s.rect, height: s.height }).collect())
+        // Where no water can be placed, none is.
+        if self.water_off().is_none() {
+            self.desk_mut().water_follow()?;
+            water.pools.extend(self.water.doc().surfaces.iter().map(|s| Pool { rect: s.rect, height: s.height }));
+        }
+        Ok(water)
     }
 
     /// The points `brush` makes over `region` on the open level.
     pub fn brush_points(&self, spec: &Spec, brush: &Brush, region: &Region) -> Scatter {
-        brush::lay(spec, brush, region, self.session.world().0, &self.placement_points())
+        brush::lay(spec, brush, region, self.session.world().0, &self.desk().placement_points())
     }
 
     /// How far across the floor `item` reaches from where it is placed, at

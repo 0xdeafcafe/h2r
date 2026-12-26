@@ -1268,6 +1268,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::ANIM_NODES
         | m::ANIM_KEY_POSE
         | m::ANIM_KEYS
+        | m::ANIM_CLIP_EDIT
+        | m::ANIM_CLIP_LAYERS
+        | m::ANIM_GRAPH
+        | m::ANIM_GRAPH_FIND
+        | m::ANIM_GRAPH_CLIP
+        | m::ANIM_GRAPH_EDIT
         | m::ANIM_SAVE => {
             let map = t.path("timeline.map");
             std::fs::write(&map, super::anim::read_tests::read_map()).unwrap();
@@ -1282,6 +1288,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     | m::ANIM_NODES
                     | m::ANIM_KEY_POSE
                     | m::ANIM_KEYS
+                    | m::ANIM_CLIP_EDIT
+                    | m::ANIM_CLIP_LAYERS
                     | m::ANIM_SAVE
             ) {
                 let opened = call(
@@ -2452,7 +2460,7 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/pose_tests.rs drives the mouth by weight).
                         | m::POSE_LIPSYNC
                         // The stickman has no hand, foot or head for IK or the
-                        // Look tool (app/pose_ik.rs tests them on an invented arm).
+                        // Look tool (anim-edit/src/ik.rs tests them on an invented arm).
                         | m::POSE_IK
                         | m::POSE_LOOK
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
@@ -5094,7 +5102,7 @@ mod mirror_presence {
     use crate::play::{Conn, Play, select::EYE_HEIGHT, testing::fake};
     use agent_proto::{editor, live, sim};
     use std::sync::atomic::Ordering;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     const WEAPON: u32 = 0x0010_0003;
 
@@ -5230,7 +5238,8 @@ mod mirror_presence {
                 && a.pairing.pending.iter().any(|r| r["target"] == row)
         });
         let hit = select::from_aim(&app).unwrap();
-        select::apply(&mut app, hit, false);
+        let picked = select::apply(&app, hit, false);
+        app.stage_dispatch(picked);
         assert_eq!(select::selected_object(&app), Some(WEAPON));
         assert_eq!(app.selection(), Some(Selection::Tag(fixture::id(2))));
 
@@ -5254,7 +5263,7 @@ mod mirror_presence {
             m::SCENARIO_SELECT,
             json!({"block":"weapons","index":0}),
         );
-        let start = Instant::now();
+        let start = timeline::host_clock::Instant::now();
         fake::presence_at(&mut play, &mut app, start);
         let first = game.calls(editor::method::MARKS);
         assert_eq!(first.len(), 1);
@@ -5328,7 +5337,7 @@ mod mirror_presence {
             let (mut api, mut app, mut play) = (Api::new(), app(&t), Play::new());
             connect(&mut api, &mut app, &mut play, &game);
             call(&mut api, &mut app, m::SCENARIO_SELECT, json!({"block":"weapons","index":0}));
-            let now = Instant::now();
+            let now = timeline::host_clock::Instant::now();
             fake::presence_at(&mut play, &mut app, now);
             game.edits.lock().unwrap().mark_replies.push_back(Err(
                 agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, "fixture clear failed"),
@@ -5368,7 +5377,7 @@ mod mirror_presence {
         app.session.select_many(vec![(BlockKind::Weapons, 0), (BlockKind::NetgameFlags, 0)]);
         // The weapon has both a selected and a candidate mark. The flag has a
         // fixed box which the host still holds if the weapon disappears.
-        let start = Instant::now();
+        let start = timeline::host_clock::Instant::now();
         call(&mut api, &mut app, m::MIRROR_AIM_SELECT, json!({"enabled":true}));
         let why = "no camera for the presented frame";
         let refused = json!([

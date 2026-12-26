@@ -369,6 +369,16 @@ fn a_kit_add_writes_the_spare_row_then_raises_the_count() {
     assert_eq!(g.bytes(STARTS, START).unwrap(), vec![0; START]);
 }
 
+/// An item spawner nobody gave a game type spawns in every one, and holds
+/// no item, as the built map's new entry.
+#[test]
+fn a_new_item_spawner_is_in_every_game_type() {
+    let row = crate::forge::base::new_row(BlockKind::NetgameEquipment, &[], |_| Ok(0)).unwrap();
+    let row = row.as_slice();
+    assert_eq!(row[4..6], map::scenario_layout::game_types::ALL.to_le_bytes());
+    assert_eq!(row[0x58..0x60], [0xff; 8]);
+}
+
 #[test]
 fn a_batch_of_kit_adds_names_rows_past_the_count_in_order() {
     let steps = vec![

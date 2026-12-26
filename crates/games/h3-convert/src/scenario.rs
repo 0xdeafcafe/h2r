@@ -125,6 +125,7 @@ mod flag {
     pub const TYPE: usize = 0x10;
     pub const TEAM: usize = 0x12;
     pub const IDENTIFIER: usize = 0x14;
+    pub use map::scenario_layout::flag_rules::{FLAGS, needed};
 }
 
 /// Netgame equipment fields (`map::scenario_layout`).
@@ -1841,7 +1842,9 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         b.put_f32(flag::FACING, facing)
             .put_u16(flag::TYPE, ty)
             .put_u16(flag::TEAM, team)
-            .put_u16(flag::IDENTIFIER, identifier as u16);
+            .put_u16(flag::IDENTIFIER, identifier as u16)
+            // Without them Halo 2 skips the stand, the bomb and the goal.
+            .put_u16(flag::FLAGS as usize, flag::needed(ty, team));
         b
     };
 

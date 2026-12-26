@@ -9,8 +9,9 @@ use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::Palette;
 use scenario_edit::render::Viewport;
 
+use super::desk::Desk;
+use super::stage::MapFiles;
 use super::{gameplay, mirror, nav, playtest, upload_collision};
-use crate::app::App;
 
 #[derive(Default)]
 pub(crate) struct Placements {
@@ -33,13 +34,15 @@ pub(crate) struct Placements {
     /// whether the session had it open), so it is read once a map and
     /// again once the map has opened.
     hill_for: Option<(Option<String>, bool)>,
+    /// What that read gave: the shader's name, or why there is none.
+    hill: Option<Result<String, String>>,
 }
 
 /// Reads the shown map's hill look, with its shader's name; an error says
 /// what the map lacks.
-pub(crate) fn read_hill_look(app: &App) -> Result<(native_render::markers_hill::HillLook, String), String> {
-    let mut map = app.open_shown_map()?;
-    let mut files = app.shown_raw_files()?;
+pub(crate) fn read_hill_look(from: &dyn MapFiles) -> Result<(native_render::markers_hill::HillLook, String), String> {
+    let mut map = from.open_shown()?;
+    let mut files = from.shown_raw()?;
     let look = native_render::markers_hill::HillLook::read(&mut map, &mut files)?;
     let name = map
         .tags()
@@ -50,63 +53,73 @@ pub(crate) fn read_hill_look(app: &App) -> Result<(native_render::markers_hill::
     Ok((look, name))
 }
 
-/// The shown map's hill look (`native_render::markers_hill`); none when
-/// no map is open, or the map has no hill shader or it does not read,
-/// when the areas' boundaries stand as a plain glow. What the read gave is noted for
-/// `view.stats` (`App::record_hill_look`) and a failure said on stderr
-/// once a map.
-fn hill_look(app: &App) -> Option<std::sync::Arc<native_render::markers_hill::HillLook>> {
-    let map = app.shown_map_name().map(str::to_owned);
-    match read_hill_look(app) {
-        Ok((look, name)) => {
-            app.record_hill_look(map, Ok(name));
-            Some(std::sync::Arc::new(look))
-        }
+/// The shown map's hill look (`native_render::markers_hill`), and its
+/// shader's name; none when no map is open, or the map has no hill shader
+/// or it does not read, when the areas' boundaries stand as a plain glow.
+/// With a level open (`open`) a failure is said on stderr once a map.
+fn hill_look(from: &dyn MapFiles, open: bool) -> (Option<std::sync::Arc<native_render::markers_hill::HillLook>>, Result<String, String>) {
+    match read_hill_look(from) {
+        Ok((look, name)) => (Some(std::sync::Arc::new(look)), Ok(name)),
         Err(e) => {
-            if app.session.is_open() {
+            if open {
                 eprintln!("hill strip: {e}; the areas' boundaries draw as a plain glow");
             }
-            app.record_hill_look(map, Err(e));
-            None
+            (None, Err(e))
         }
     }
 }
 
 impl Placements {
+    /// The camera and the picture's size the marks are packed for.
+    pub(crate) fn view(&self) -> Option<(&Camera, [u32; 2])> {
+        self.view.as_ref().map(|(camera, size, _)| (camera, *size))
+    }
+
+    /// The map the hill look was read for, and what the read gave.
+    pub(crate) fn hill_read(&self) -> Option<(Option<String>, Result<String, String>)> {
+        Some((self.hill_for.as_ref()?.0.clone(), self.hill.clone()?))
+    }
+
     /// Returns true if an unchanged screen pointer needs a fresh hit test.
     pub(crate) fn sync(
         &mut self,
         vp: &mut Viewport,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        app: &App,
+        desk: &Desk<'_>,
+        files: Option<&dyn MapFiles>,
         linked: &BTreeSet<(BlockKind, usize)>,
         camera: &Camera,
         size: [u32; 2],
         hover: Option<Target>,
         models_changed: bool,
     ) -> bool {
-        let desk = app.desk();
-        let session = &app.session;
+        let session = desk.session;
         let size = size.map(|n| n.clamp(1, 8192));
-        let layers = &app.layers;
+        let layers = desk.layers;
         let source_rev = (session.world_rev(), session.placement_rev());
         let source_changed = self.source_rev != Some(source_rev) || models_changed;
         if source_changed {
             self.sources = gameplay::Sources::read(session);
             self.source_rev = Some(source_rev);
         }
-        let palette_changed = self.tags_rev != Some(app.tags.rev());
+        let palette_changed = self.tags_rev != Some(desk.tags.rev());
         if palette_changed {
-            self.palette = gameplay::map_palette(&app.tags);
-            self.tags_rev = Some(app.tags.rev());
+            self.palette = gameplay::map_palette(desk.tags);
+            self.tags_rev = Some(desk.tags.rev());
         }
         // The open map's hill look (its shader and bitmap), for the hills'
         // retail strips; not while the Tags tool browses another map.
-        let hill_for = (app.shown_map_name().map(str::to_owned), session.is_open());
-        if app.browsing().is_none() && self.hill_for.as_ref() != Some(&hill_for) {
-            vp.set_hill_look(device, queue, hill_look(app));
-            self.hill_for = Some(hill_for);
+        if desk.browsing.is_none()
+            && let Some(files) = files
+        {
+            let hill_for = (files.shown_name().map(str::to_owned), session.is_open());
+            if self.hill_for.as_ref() != Some(&hill_for) {
+                let (look, read) = hill_look(files, session.is_open());
+                vp.set_hill_look(device, queue, look);
+                self.hill_for = Some(hill_for);
+                self.hill = Some(read);
+            }
         }
         let layers_changed = self.layers.as_ref() != Some(layers);
         let linked_changed = self.linked != *linked;
@@ -161,20 +174,20 @@ impl Placements {
             || mask_changed(&LayerId::COLLISION)
             || object_collision_changed
         {
-            upload_collision(vp, device, app);
+            upload_collision(vp, device, desk);
         }
         if source_changed || markers_changed || mask_changed(&LayerId::NAVIGATION) {
-            nav::upload(vp, device, &desk);
+            nav::upload(vp, device, desk);
         }
         if source_changed
             || markers_changed
             || mask_changed(&LayerId::PLAYTEST)
-            || self.playtest_rev != Some(app.playtest.rev)
+            || self.playtest_rev != Some(desk.playtest.rev)
         {
-            playtest::upload(vp, device, &desk);
-            self.playtest_rev = Some(app.playtest.rev);
+            playtest::upload(vp, device, desk);
+            self.playtest_rev = Some(desk.playtest.rev);
         }
-        let labels_for = (mirror::edited_game_type(), app.map_text.rev);
+        let labels_for = (mirror::edited_game_type(), desk.map_text.rev);
         let labels_changed = index_changed
             || markers_changed
             || self.labels_for != Some(labels_for)
@@ -183,7 +196,7 @@ impl Placements {
                     old.function != layers.function || old.all_labels != layers.all_labels
                 }));
         if labels_changed {
-            self.labels = mirror::label_sources(&desk, &self.index);
+            self.labels = mirror::label_sources(desk, &self.index);
             self.labels_for = Some(labels_for);
         }
         // Include orientation, lens, orthographic span and actual target size:
@@ -196,15 +209,15 @@ impl Placements {
         // The outliner's filter draws the rows it names filtered in. No paired
         // game reports its live areas yet, so none draws active.
         let mut marks_changed = false;
-        if index_changed || self.filter.as_deref() != Some(app.filter.as_str()) {
+        if index_changed || self.filter.as_deref() != Some(desk.filter) {
             let marks = Marks {
-                filtered: gameplay::filtered(&desk, &self.index),
+                filtered: gameplay::filtered(desk, &self.index),
                 active: BTreeSet::new(),
             };
             let projected = self.projected.get_or_insert_with(Projected::default);
             marks_changed = projected.marks != marks;
             projected.marks = marks;
-            self.filter = Some(app.filter.clone());
+            self.filter = Some(desk.filter.to_owned());
         }
         let projected = self.projected.get_or_insert_with(Projected::default);
         // Without the map's shader the boundaries stand as a plain glow.
@@ -249,25 +262,12 @@ impl Placements {
         }
         pointer_changed
     }
-
-    pub(crate) fn record_frame(&self, app: &App, vp: &Viewport) {
-        if let (Some((camera, size, _)), Some(p)) = (&self.view, &self.projected) {
-            app.record_gameplay_frame(
-                camera,
-                *size,
-                p.counts,
-                p.clusters.len(),
-                vp.gameplay_stats(),
-            );
-        }
-        app.record_hill_vertices(vp.hill_vertices());
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{Action, tag_doc::TAG_READS};
+    use crate::app::{Action, App, tag_doc::TAG_READS};
     use crate::play::testing::Temp;
     use crate::viewport::COLLISION_UPLOADS;
 
@@ -282,7 +282,9 @@ mod tests {
         app.set_data_root(temp.0.join("data"));
         app.dispatch(Action::OpenSource(map));
         assert_eq!(app.hill_look_stats(), serde_json::Value::Null);
-        assert!(hill_look(&app).is_none());
+        let (look, read) = hill_look(&app, true);
+        assert!(look.is_none());
+        app.record_hill_look(app.shown_map_name().map(str::to_owned), read);
         let stats = app.hill_look_stats();
         assert_eq!(stats["loaded"], false, "{stats}");
         assert!(stats["shader"].is_null(), "{stats}");
@@ -321,7 +323,8 @@ mod tests {
             &mut vp,
             &gpu.device,
             &gpu.queue,
-            &app,
+            &app.desk(),
+            Some(&app),
             &linked,
             &camera,
             size,
@@ -337,7 +340,8 @@ mod tests {
             &mut vp,
             &gpu.device,
             &gpu.queue,
-            &app,
+            &app.desk(),
+            Some(&app),
             &linked,
             &camera,
             size,
@@ -351,7 +355,8 @@ mod tests {
             &mut vp,
             &gpu.device,
             &gpu.queue,
-            &app,
+            &app.desk(),
+            Some(&app),
             &linked,
             &camera,
             size,

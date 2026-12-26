@@ -133,8 +133,12 @@ pub fn matter(material: &Material, words: &Words) -> Matter {
         MaterialKind::Light => Matter::Glow,
         MaterialKind::Natural => Matter::Ground,
         MaterialKind::Clear => Matter::Glass,
-        MaterialKind::Built if clear => Matter::Glass,
-        MaterialKind::Built => Matter::Built,
+        MaterialKind::Built | MaterialKind::Metal if clear => Matter::Glass,
+        MaterialKind::Built | MaterialKind::Metal => Matter::Built,
+        MaterialKind::Dressing if name == "invalid" => Matter::Unseen,
+        // A crack comes along with the wall it is on.
+        MaterialKind::Dressing if name.contains("crack") || name.contains("decal") => Matter::Built,
+        MaterialKind::Dressing => Matter::Plant,
     }
 }
 
@@ -166,6 +170,10 @@ mod tests {
             (r"shaders\base\pool_water", Water),
             (r"shaders\skies\dome", Unseen),
             (r"shaders\base\invisible_wall", Unseen),
+            (r"shaders\invalid", Unseen),
+            (r"shaders\base\wall_crack", Built),
+            (r"shaders\base\pipe_rusty", Built),
+            (r"shaders\base\swordfern", Plant),
         ] {
             assert_eq!(read(name), want, "{name}");
         }

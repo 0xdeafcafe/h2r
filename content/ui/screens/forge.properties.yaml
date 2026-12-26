@@ -40,7 +40,7 @@ props:
     on: [starting-point]
     prop: team
     open: picker
-    values: ["None", "Red", "Blue", "Green", "Yellow", "Purple", "Orange", "Brown", "Pink", "Neutral"]
+    values: ["Red", "Blue", "Yellow", "Green", "Purple", "Orange", "Brown", "Pink", "Neutral"]
   prop.19:
     text: "Weight"
     help: "How much more or less often players spawn here."
@@ -54,7 +54,7 @@ props:
     on: [goal]
     prop: team
     open: picker
-    values: ["None", "Red", "Blue", "Green", "Yellow", "Purple", "Orange", "Brown", "Pink", "Neutral"]
+    values: ["Red", "Blue", "Yellow", "Green", "Purple", "Orange", "Brown", "Pink", "Neutral"]
   prop.4:
     text: "Role"
     help: "The netgame flag's type."
@@ -93,7 +93,7 @@ props:
     on: [spawner]
     prop: "spawner team"
     open: picker
-    values: ["None", "Red", "Blue", "Green", "Yellow", "Purple", "Orange", "Brown", "Pink", "Neutral"]
+    values: ["None", "Red", "Blue", "Yellow", "Green", "Purple", "Orange", "Brown", "Pink", "Neutral"]
   prop.18:
     text: "Spare clips"
     help: "Clips the weapon comes with beside the one loaded."

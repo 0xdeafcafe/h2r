@@ -155,6 +155,116 @@ impl Scenario {
         Self::decode_tables(nodes, strings.to_vec(), scripts, globals, references)
     }
 
+    /// The tables from their bytes, as [`Self::table_bytes`] gives them: a
+    /// builder's tag has each in a block of its own. A reference's datum
+    /// may still be unwritten.
+    pub fn from_tables(
+        nodes: &[u8],
+        strings: Vec<u8>,
+        scripts: &[u8],
+        globals: &[u8],
+        references: &[u8],
+    ) -> Result<Self> {
+        Self::decode_tables(nodes, strings, scripts, globals, references)
+    }
+
+    /// The tables with script `caller` calling script `called` once its own
+    /// body is done: the body and the call go in a `begin`. Both return
+    /// nothing, and the caller is one that ends (startup, dormant or
+    /// static).
+    pub fn calling_after(&self, caller: &str, called: &str) -> Result<Self> {
+        const VOID: u16 = 4;
+        const FUNCTION_NAME: u16 = 2;
+        const BEGIN: u16 = 0;
+        let index_of = |name: &str| {
+            let mut found = (self.scripts.iter().enumerate())
+                .filter(|(_, s)| s.name().is_ok_and(|n| n.eq_ignore_ascii_case(name)));
+            match (found.next(), found.next()) {
+                (Some((i, _)), None) => Ok(i),
+                (None, _) => Err(invalid(format!("no script is named {name}"))),
+                (Some(_), Some(_)) => Err(invalid(format!("more than one script is named {name}"))),
+            }
+        };
+        let (caller, called) = (index_of(caller)?, index_of(called)?);
+        let (outer, inner) = (&self.scripts[caller], &self.scripts[called]);
+        if caller == called {
+            return Err(invalid("a script can't call itself after its end"));
+        }
+        if outer.return_type != VOID || inner.return_type != VOID {
+            return Err(invalid(
+                "a script that returns something can't call another after its end",
+            ));
+        }
+        // Startup, dormant and static.
+        if !matches!(outer.kind, 0 | 1 | 3) {
+            return Err(invalid(
+                "only a startup, dormant or static script has an end",
+            ));
+        }
+
+        let mut out = self.clone();
+        let mut token = |text: &str| {
+            let at = out.strings.len() as u32;
+            out.strings.extend_from_slice(text.as_bytes());
+            out.strings.push(0);
+            at
+        };
+        let begin_name = token("begin");
+        let called_name = token(inner.name()?);
+        let mut salt = self.nodes.iter().map(|n| n.salt).max().unwrap_or(0);
+        let mut free = (0..self.nodes.len())
+            .filter(|&i| !self.nodes[i].live())
+            .chain(self.nodes.len()..);
+        let datums = [(); 4].map(|()| {
+            let slot = free.next().unwrap_or(usize::MAX);
+            salt = salt.wrapping_add(1) | 0x8000;
+            (
+                slot,
+                Datum((u32::from(salt) << 16) | (slot as u32 & 0xffff)),
+            )
+        });
+        let slots = datums.iter().map(|(slot, _)| slot + 1).max().unwrap_or(0);
+        if slots > RETAIL_NODES.max(self.nodes.len()) {
+            return Err(invalid(format!(
+                "the scripts need more than {RETAIL_NODES} nodes"
+            )));
+        }
+        if slots > out.nodes.len() {
+            out.nodes.resize(slots, Node::decode(&[0; Node::SIZE])?);
+        }
+        let [begin, begin_head, call, call_head] = datums.map(|(_, d)| d);
+        let body = outer.root;
+        let mut put =
+            |at: Datum, opcode: u16, value_type: u16, flags: u16, next, string_offset, data| {
+                out.nodes[at.slot()] = Node {
+                    salt: at.salt(),
+                    opcode,
+                    value_type,
+                    flags,
+                    next,
+                    string_offset,
+                    data,
+                };
+            };
+        let index = called as u16;
+        put(begin, BEGIN, VOID, 8, Datum::NULL, u32::MAX, begin_head.0);
+        put(begin_head, BEGIN, FUNCTION_NAME, 9, body, begin_name, 0);
+        put(call, index, VOID, 10, Datum::NULL, u32::MAX, call_head.0);
+        put(
+            call_head,
+            index,
+            FUNCTION_NAME,
+            9,
+            Datum::NULL,
+            called_name,
+            0,
+        );
+        out.nodes[body.slot()].next = call;
+        out.scripts[caller].root = begin;
+        out.validate_graph()?;
+        Ok(out)
+    }
+
     fn decode_tables(
         nodes: &[u8],
         strings: Vec<u8>,

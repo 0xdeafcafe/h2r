@@ -241,7 +241,7 @@ of each page; opening one that is open brings it forward.
 | Assets > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
 | Modes > Skulls, Campaigns, Rules script, Playlists (a Live admin's; also Live > Playlists...) | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
 | Modes > Game types | `game-content` | Game content, every row |
-| Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | the table; Cmd+/ again, Escape or Close closes it |
+| Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | every key, found by command, keys or place, with the places in a pane at the left; Cmd+/ again, Escape or Close closes it |
 
 `world`, `scripts` and `cinematics` open the same way, as `home` does as a link page; World,
 Scripts and Cinematics need a level (refused without one). The old open

@@ -291,7 +291,7 @@ fn placement(ui: &Ui, app: &mut App, r: &Row) {
         if actions.action_off(if moving { "Done moving" } else { "Move" }, "lighting-move", r.position.is_none().then_some("It has no position")) {
             app.lighting_tool.moving = !moving;
         }
-        actions.ui().set_item_tooltip("Drag the gizmo in the World; letting go writes the move as a level patch");
+        actions.ui().set_item_tooltip("Drag the gizmo in the World; letting go moves the light, one undo step");
         if actions.ghost("Duplicate", "lighting-duplicate") {
             match lighting::duplicate(app, i) {
                 Ok(id) => app.lighting_tool.selected = Some(id),
@@ -304,5 +304,5 @@ fn placement(ui: &Ui, app: &mut App, r: &Row) {
             app.lighting_tool.said = Some(why);
         }
     });
-    controls::note(ui, "Placement edits are level patches: the game shows them when the level loads again.", Some(theme::FAINT));
+    controls::note(ui, "Saved with the level. The game shows a placement's edits when the level loads again.", Some(theme::FAINT));
 }

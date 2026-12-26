@@ -502,3 +502,48 @@ fn the_worker_pushes_what_the_game_writes_through_the_vfs() {
     drop(v);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[test]
+fn a_save_built_from_the_disc_stays_here_and_the_player_is_told() {
+    let remote = FakeRemote::default();
+    let mut a = Machine::new("a", &remote);
+    a.write(META, &meta("Chief"), 1000);
+    a.write(PROFILE, &live_proto::disc_mark::seal(b"walls"), 1000);
+    a.write(VARIANT, b"slayer variant", 1000);
+    let told = |r: &Report| {
+        let start = "save/0123456789AB is built from your own disc, so it can't be kept in your cloud saves";
+        r.lines.iter().any(|l| l.starts_with(start))
+    };
+    // The whole container stays: half a save is no use elsewhere.
+    let r = a.engine.sync();
+    assert_eq!((r.pushed, r.kept_here, r.failed), (1, 1, 0), "{r:?}");
+    assert!(told(&r), "{r:?}");
+    assert!(r.summary().contains("1 kept on this machine only"));
+    assert_eq!(remote.bytes(PROFILE), None);
+    assert_eq!(remote.bytes(META), None);
+    assert_eq!(remote.bytes(VARIANT).unwrap(), b"slayer variant");
+    // While the game runs, too.
+    a.write(META, &meta("Arbiter"), 2000);
+    let r = a.engine.push(&[Key::save("0123456789AB")]);
+    assert_eq!((r.pushed, r.kept_here), (0, 1), "{r:?}");
+    assert!(told(&r), "{r:?}");
+    assert_eq!(remote.bytes(META), None);
+}
+
+#[test]
+fn a_save_that_becomes_built_from_the_disc_leaves_the_clouds_copy_alone() {
+    let remote = FakeRemote::default();
+    let mut a = Machine::new("a", &remote);
+    a.write(PROFILE, b"profile bytes", 1000);
+    a.engine.sync();
+    let marked = live_proto::disc_mark::seal(b"walls");
+    a.write(PROFILE, &marked, 2000);
+    let r = a.engine.sync();
+    assert_eq!((r.pushed, r.pulled, r.deleted, r.kept_here), (0, 0, 0, 1), "{r:?}");
+    assert_eq!(remote.bytes(PROFILE).unwrap(), b"profile bytes");
+    assert_eq!(a.read(PROFILE).unwrap(), marked);
+    // Its own bytes again: it syncs as any other.
+    a.write(PROFILE, b"new profile", 3000);
+    let r = a.engine.sync();
+    assert_eq!((r.pushed, r.kept_here), (1, 0), "{r:?}");
+}
