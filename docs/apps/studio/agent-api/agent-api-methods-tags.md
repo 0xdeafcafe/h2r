@@ -272,7 +272,11 @@ Notes on some:
   ([Numbers that point at entries](../tag-form-actions.md#numbers-that-point-at-entries));
   `renumbered` counts them when any changed. A paste answers `unchecked`,
   the numbers in the pasted elements left as copied, when they counted
-  another tag's or list's entries.
+  another tag's or list's entries. In a list the game searches by name
+  ([Every name, and what uses it](../string-ids.md#every-name-and-what-uses-it))
+  a new entry goes in where its name does, answered as `sorted` with its
+  `index`, `.move` is refused, and `tag.set` on a name answers the `path`
+  its entry went to.
 
   `tag.table` reads a page of the element table
   ([editor-tags.md](../editor-tags.md), "The form") without drawing
