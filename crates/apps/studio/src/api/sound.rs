@@ -24,9 +24,9 @@ pub struct Sound;
 
 const READ: MethodDef = def(
     m::SOUND_READ,
-    "A snd! tag of the map the Tags tool shows: its header (flags, class and its name, and the playback row's gain, gain spread, pitch bounds and distances when the gestalt has one), every pitch range and permutation (with its gain and skip fraction), and for one permutation (range 0, permutation 0 by default) its decoded format, length and waveform peaks, or why it is not decoded (a codec stream needs the game's executable from the source), and its mouth curve: one aperture value 0 to 1 per 30 Hz tick, null when the permutation is unvoiced (the curve is read even when the audio is not). Also what plays now. Nothing plays",
+    "A snd! tag of the map the Tags tool shows: its header (flags, class and its name, and the playback row's gain, gain spread, pitch bounds and distances when the gestalt has one), every pitch range and permutation (with its import name, gain and skip fraction), and for one permutation (range 0, permutation 0 by default) its decoded format, length and waveform peaks, or why it is not decoded (a codec stream needs the game's executable from the source), and its mouth curve: one aperture value 0 to 1 per 30 Hz tick, null when the permutation is unvoiced (the curve is read even when the audio is not). Also what plays now. Nothing plays",
     r#"{"tag":"string","range?":"integer","permutation?":"integer","bins?":"integer (waveform columns, default 64, at most 4096)"}"#,
-    r#"{"tag":"string","sample_rate":"integer|null","encoding":"string","compression":"string","max_play_time_ms":"integer","flags":"integer","class":"integer","class_name":"string|null","fields":"{gain_db,gain_range_db,pitch_cents:[low,high],distance:[min,max]}|null","ranges":"[{permutations:[{encoded_bytes,chunks,gain_db,skip_fraction}]}]","selected":"{range,permutation,channels,rate,frames,duration_ms,peaks:[[low,high]],mouth:{ticks,curve}|null}|{range,permutation,refusal,mouth}|{range,permutation,error,mouth}","playback":"{playing,tag?,range,permutation,position_ms,output?}"}"#,
+    r#"{"tag":"string","sample_rate":"integer|null","encoding":"string","compression":"string","max_play_time_ms":"integer","flags":"integer","class":"integer","class_name":"string|null","fields":"{gain_db,gain_range_db,pitch_cents:[low,high],distance:[min,max]}|null","ranges":"[{name,permutations:[{name,encoded_bytes,chunks,gain_db,skip_fraction}]}]","selected":"{range,permutation,channels,rate,frames,duration_ms,peaks:[[low,high]],mouth:{ticks,curve}|null}|{range,permutation,refusal,mouth}|{range,permutation,error,mouth}","playback":"{playing,tag?,range,permutation,position_ms,output?}"}"#,
     r#"{"tag":"snd!:objects\\test\\blaster","bins":32}"#,
 );
 const MOUTH: MethodDef = def(
@@ -148,8 +148,10 @@ fn read(app: &mut App, p: &P) -> Reply {
             "pitch_cents": b.pitch_cents,
             "distance": b.distance,
         })),
-        "ranges": info.ranges.iter().map(|r| json!({
+        "ranges": info.ranges.iter().zip(&info.range_names).map(|(r, name)| json!({
+            "name": name,
             "permutations": r.iter().map(|p| json!({
+                "name": p.name,
                 "encoded_bytes": p.encoded_bytes,
                 "chunks": p.chunks,
                 "gain_db": p.gain_db,

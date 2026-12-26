@@ -177,7 +177,7 @@ fn open_checked(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> anyhow::Result<O
         && pick.kit && package.is_some() && package == pick.id
     {
         source.base_name = pick.map;
-        Some(crate::map_variant::installed(&source.base_name)
+        Some(crate::map_variant::read_installed(&source.base_name)
             .context("The installed map the kit was built on is unknown.")?)
     } else {
         None

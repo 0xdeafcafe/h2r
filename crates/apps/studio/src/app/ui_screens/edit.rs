@@ -5,7 +5,8 @@
 //! - [`ours`]: our screens, whose presentation is `ScreenDoc`s
 //!   (`content/ui/screens/<name>.yaml`, `boot::ui_kit::data`), saved into
 //!   the checkout the editor was started from.
-//! - [`retail`]: the disc's screens, `wgit` tags of `mainmenu.map`, edited
+//! - [`retail`]: the disc's screens, `wgit` tags of `mainmenu.map` or of
+//!   the open level ([`super::ingame`]), edited
 //!   through the map's tag document and saved with the map. [`retail_tag`]
 //!   has its edits past a rect: a block hidden, a block copied, a string
 //!   ID set.
@@ -190,6 +191,16 @@ impl TextDraft {
 }
 
 impl UiEdit {
+    /// Lets go of what was read of retail screen `tag`: its map is not
+    /// the one shown any more.
+    pub(super) fn forget_retail(&mut self, tag: &str) {
+        self.retail_base.remove(tag);
+        self.places.remove(tag);
+        self.blocks.remove(tag);
+        self.changes.remove(tag);
+        self.list_rows.remove(tag);
+    }
+
     /// The text field of widget `id` on `pick`, whose text is `shown`: the
     /// draft kept for it, else a fresh one. A draft of another screen or
     /// widget is replaced (they are committed first, as they go), and so
@@ -331,7 +342,7 @@ impl UiScreens {
     /// Retail screen `tag`'s widgets as the disc has them (pane
     /// [`retail::PANE`]).
     pub(super) fn retail_base_view(&mut self, tag: &str) -> Result<View, String> {
-        let d = self.disc().ok_or("retail screens need the disc")?;
+        let d = self.disc_of(tag).ok_or("retail screens need the disc")?;
         d.retail_view(&retail_pick(tag, None), &RetailPlaces::new())
             .map_err(|e| format!("{tag}: {e:#}"))
     }

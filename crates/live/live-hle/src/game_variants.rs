@@ -40,6 +40,10 @@ pub enum FetchError {
     Server(String),
     #[error("{0:?} is not a 64-digit lowercase SHA-256")]
     BadHash(String),
+    /// A private upload the server listed for everyone: deleted again, or
+    /// why it could not be.
+    #[error("the Live server listed it for everyone, and {}", .0.as_ref().map_or_else(|| "it was deleted again".to_owned(), |why| format!("it could not be deleted: {why}")))]
+    Listed(Option<String>),
 }
 
 /// `/game-types?author={xuid}` under the API base.

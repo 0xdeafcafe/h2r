@@ -147,7 +147,9 @@ export class FilmPoses {
   }
 
   private decodeExtra(decoder: FrameDecoder, bytes: Uint8Array, key: boolean) {
-    if (bytes[0] !== 24 && (key || bytes[0] !== 8)) invalid();
+    // Stream 0 of packed version 9, or 8 in older films.
+    const head = bytes[0]! & 15;
+    if ((head !== 8 && head !== 9) || bytes[0]! >> 5 || (key && !(bytes[0]! & 16))) invalid();
     const d = decoder.decode(bytes);
     if (key && (!d.keyframe || d.seq !== 0)) invalid();
     return d.frame;

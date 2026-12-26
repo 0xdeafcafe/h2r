@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use crate::bodies::Body;
 use crate::caps::{self, Entry, Kind, Order, VARIANT_FIELDS};
 use crate::ir::*;
+use crate::limits::{Spent, Write};
 use crate::policy;
 use crate::ty::{
     MAX_LABELLED, MAX_OBJECTIVES, MAX_PLAYERS, MAX_SQUADS, MAX_TEAMS, NONE, Ty, fixed, object_id, object_value,
@@ -33,6 +34,8 @@ pub const MAX_OBJECT_RECORDS: usize = MAX_LABELLED;
 pub const MAX_HELD_ZONES: usize = 32;
 /// Areas `show_area` keeps drawn at once.
 pub const MAX_SHOWN_AREAS: usize = 8;
+/// Markers `show_marker` keeps drawn at once.
+pub const MAX_SHOWN_MARKERS: usize = 16;
 /// Movers (`move_to`) running at once.
 pub const MAX_MOVERS: usize = 16;
 /// Barriers (`set_open`) open at once.
@@ -276,30 +279,47 @@ pub enum ErrorKind {
     /// A picker (`offer_pick`, `pick_row`) numbered past [`MAX_PICKS`], a
     /// row for a picker never offered, or more than [`MAX_PICK_ROWS`] rows.
     Picks,
+    /// More than [`MAX_SHOWN_MARKERS`] markers shown at once
+    /// (`show_marker`).
+    Markers,
+    /// More of a kind of write in a tick or a second than its cap
+    /// ([`Write::cap`]).
+    Writes(Write),
 }
 
 impl ErrorKind {
+    /// The kinds with no more to say, by code; the writes' follow them.
+    const PLAIN: [ErrorKind; 14] = [
+        ErrorKind::Budget,
+        ErrorKind::TableRow,
+        ErrorKind::Objects,
+        ErrorKind::Queue,
+        ErrorKind::Squad,
+        ErrorKind::Zones,
+        ErrorKind::Body,
+        ErrorKind::Areas,
+        ErrorKind::Hud,
+        ErrorKind::Movers,
+        ErrorKind::Sight,
+        ErrorKind::Gates,
+        ErrorKind::Picks,
+        ErrorKind::Markers,
+    ];
+
     fn code(self) -> u8 {
-        self as u8
+        let at = match self {
+            ErrorKind::Writes(write) => Self::PLAIN.len() + write as usize,
+            plain => Self::PLAIN.iter().position(|&k| k == plain).expect("every plain kind is listed"),
+        };
+        at as u8
     }
 
     fn from_code(c: u8) -> Option<ErrorKind> {
-        Some(match c {
-            0 => ErrorKind::Budget,
-            1 => ErrorKind::TableRow,
-            2 => ErrorKind::Objects,
-            3 => ErrorKind::Queue,
-            4 => ErrorKind::Squad,
-            5 => ErrorKind::Zones,
-            6 => ErrorKind::Body,
-            7 => ErrorKind::Areas,
-            8 => ErrorKind::Hud,
-            9 => ErrorKind::Movers,
-            10 => ErrorKind::Sight,
-            11 => ErrorKind::Gates,
-            12 => ErrorKind::Picks,
-            _ => return None,
-        })
+        let c = usize::from(c);
+        Self::PLAIN
+            .get(c)
+            .copied()
+            .or_else(|| Write::ALL.get(c - Self::PLAIN.len()).copied().map(ErrorKind::Writes))
     }
 }
 
@@ -372,6 +392,15 @@ pub struct RulesExt {
     /// the team whose colour its wall takes (`None` for neutral). Every
     /// machine, and a film, draws the same walls from them.
     pub shown: Vec<(u32, Option<u8>)>,
+    /// The markers a script shows in play (`show_marker`), in the order it
+    /// first showed them, at most [`MAX_SHOWN_MARKERS`]: a netgame flag's
+    /// object and the team whose colour its play form takes (`None` for
+    /// neutral). Drawn as [`RulesExt::shown`] is, on the same machines.
+    pub markers: Vec<(u32, Option<u8>)>,
+    /// The music the script plays (`music`, `music_stop`), as an index of
+    /// the tag table; none for silence. The host plays what stands here on
+    /// every machine; it ends at the round's end.
+    pub music: Option<u16>,
     /// The script's HUD widgets and waypoints (`hud_*`, `mark`): the show
     /// state every machine that runs the VM draws from
     /// ([`crate::show::view`]) and a film's keyframe restores.
@@ -403,6 +432,9 @@ pub struct RulesExt {
     /// ([`Vm::choose_loadout`]); `choice` reads the row. The row outlives a
     /// round, the window does not.
     pub loadout: [Window; MAX_PLAYERS],
+    /// The writes the script made this tick and this second, against their
+    /// caps ([`Write::cap`]).
+    pub spent: Spent,
 }
 
 /// One player's loadout window: the picker whose rows the player picks
@@ -624,8 +656,12 @@ const STATE_MAGIC: [u8; 4] = *b"H2RX";
 /// 2 added the `ticks_held` counters; 3 the teams' spawn rules and
 /// bodies; 4 the script role mask and the shown areas; 5 the show state;
 /// 6 the movers; 7 the sight table; 8 the open barriers; 9 the pickers and
-/// what each player picked; 10 the loadout windows.
-const STATE_VERSION: u8 = 10;
+/// what each player picked; 10 the loadout windows; 11 the shown markers; 12
+/// the music; 13 the writes made against their caps.
+const STATE_VERSION: u8 = 13;
+
+/// No music, in the state's bytes.
+const NO_MUSIC: u16 = u16::MAX;
 
 impl RulesExt {
     /// Whether `player` holds `cap` (an index into `requires`) with uses
@@ -664,6 +700,7 @@ impl RulesExt {
         w.extend_from_slice(&self.ops.to_le_bytes());
         w.push(self.zone_events);
         w.extend_from_slice(&self.role_mask.to_le_bytes());
+        self.spent.encode(&mut w);
         match self.stopped {
             None => w.push(0),
             Some(e) => {
@@ -741,11 +778,7 @@ impl RulesExt {
                 w.extend_from_slice(&c.to_le_bytes());
             }
         }
-        w.push(self.shown.len() as u8);
-        for (zone, team) in &self.shown {
-            w.extend_from_slice(&zone.to_le_bytes());
-            w.push(team.unwrap_or(NO_TEAM));
-        }
+        put_shown(&mut w, &self.shown);
         let show = self.show.encode();
         w.push(show.len() as u8);
         w.extend_from_slice(&show);
@@ -812,6 +845,8 @@ impl RulesExt {
                 }
             }
         }
+        put_shown(&mut w, &self.markers);
+        w.extend_from_slice(&self.music.unwrap_or(NO_MUSIC).to_le_bytes());
         w
     }
 
@@ -829,6 +864,9 @@ impl RulesExt {
         let ops = r.u32()?;
         let zone_events = r.u8()?;
         let role_mask = r.u16()?;
+        let at = r.at;
+        let spent = r.take(Spent::BYTES)?.try_into().map_err(|_| StateError::Malformed(at))?;
+        let spent = Spent::decode(spent);
         let stopped = match r.u8()? {
             0 => None,
             1 => {
@@ -950,25 +988,7 @@ impl RulesExt {
             }
             held.insert(zone, counts);
         }
-        let at = r.at;
-        let n = r.u8()? as usize;
-        if n > MAX_SHOWN_AREAS {
-            return Err(StateError::Malformed(at));
-        }
-        let mut shown: Vec<(u32, Option<u8>)> = Vec::with_capacity(n);
-        for _ in 0..n {
-            let at = r.at;
-            let zone = r.u32()?;
-            let team = match r.u8()? {
-                NO_TEAM => None,
-                t if (t as usize) < MAX_TEAMS => Some(t),
-                _ => return Err(StateError::Malformed(at)),
-            };
-            if shown.iter().any(|(z, _)| *z == zone) {
-                return Err(StateError::Malformed(at));
-            }
-            shown.push((zone, team));
-        }
+        let shown = take_shown(&mut r, MAX_SHOWN_AREAS)?;
         let at = r.at;
         let n = r.u8()? as usize;
         let show = crate::show::State::decode(r.take(n)?).map_err(|_| StateError::Malformed(at))?;
@@ -1112,6 +1132,8 @@ impl RulesExt {
                 _ => return Err(StateError::Malformed(at)),
             };
         }
+        let markers = take_shown(&mut r, MAX_SHOWN_MARKERS)?;
+        let music = Some(r.u16()?).filter(|&m| m != NO_MUSIC);
         if r.at != bytes.len() {
             return Err(StateError::Malformed(r.at));
         }
@@ -1133,6 +1155,8 @@ impl RulesExt {
             bodies,
             objectives,
             shown,
+            markers,
+            music,
             show,
             movers,
             sight,
@@ -1140,12 +1164,52 @@ impl RulesExt {
             picks,
             choices,
             loadout,
+            spent,
         })
     }
 }
 
+/// Whether entry `tag` of the tag table is music.
+fn is_music(ir: &Ir, tag: u16) -> bool {
+    ir.tags.get(usize::from(tag)).is_some_and(|t| t.group == crate::ir::TagGroup::Music)
+}
+
 /// A shown area's neutral team, in the state's bytes.
 const NO_TEAM: u8 = 0xff;
+
+/// The shown areas' or markers' bytes: a count, then each object and its
+/// team.
+fn put_shown(w: &mut Vec<u8>, shown: &[(u32, Option<u8>)]) {
+    w.push(shown.len() as u8);
+    for (zone, team) in shown {
+        w.extend_from_slice(&zone.to_le_bytes());
+        w.push(team.unwrap_or(NO_TEAM));
+    }
+}
+
+/// Reads what [`put_shown`] wrote: at most `most`, no object twice.
+fn take_shown(r: &mut StateReader<'_>, most: usize) -> Result<Vec<(u32, Option<u8>)>, StateError> {
+    let at = r.at;
+    let n = r.u8()? as usize;
+    if n > most {
+        return Err(StateError::Malformed(at));
+    }
+    let mut shown: Vec<(u32, Option<u8>)> = Vec::with_capacity(n);
+    for _ in 0..n {
+        let at = r.at;
+        let zone = r.u32()?;
+        let team = match r.u8()? {
+            NO_TEAM => None,
+            t if (t as usize) < MAX_TEAMS => Some(t),
+            _ => return Err(StateError::Malformed(at)),
+        };
+        if shown.iter().any(|(z, _)| *z == zone) {
+            return Err(StateError::Malformed(at));
+        }
+        shown.push((zone, team));
+    }
+    Ok(shown)
+}
 
 struct StateReader<'a> {
     bytes: &'a [u8],
@@ -1299,6 +1363,8 @@ impl Vm {
             bodies: [None; MAX_TEAMS],
             objectives: [Objective::default(); MAX_TEAMS],
             shown: Vec::new(),
+            markers: Vec::new(),
+            music: None,
             show: crate::show::State::default(),
             movers: Vec::new(),
             sight: Vec::new(),
@@ -1306,6 +1372,7 @@ impl Vm {
             picks: Vec::new(),
             choices: Vec::new(),
             loadout: [Window::default(); MAX_PLAYERS],
+            spent: Spent::default(),
         };
         Ok(Vm {
             role_traits: role_traits(&ir, options),
@@ -1333,6 +1400,8 @@ impl Vm {
             && ext.queue.len() <= MAX_QUEUE
             && ext.held.len() <= MAX_HELD_ZONES
             && ext.shown.len() <= MAX_SHOWN_AREAS
+            && ext.markers.len() <= MAX_SHOWN_MARKERS
+            && ext.music.is_none_or(|t| is_music(&ir, t))
             && ext.show.widgets.iter().skip(ir.widgets.len()).all(Option::is_none)
             && ext.show.waypoints.iter().skip(ir.waypoints.len()).all(Option::is_none)
             && ext
@@ -1430,6 +1499,7 @@ impl Vm {
         self.ext.tick = tick;
         self.ext.ops = 0;
         self.ext.zone_events = 0;
+        self.ext.spent.begin(tick);
     }
 
     /// Runs the handler for an event the host reported.
@@ -1732,8 +1802,8 @@ impl Vm {
     }
 
     /// Grants end at the player's quit and at the round's end; the
-    /// `ticks_held` counters, the spawn rules, the bodies and the shown
-    /// areas end at the round's end, and each open barrier closes.
+    /// `ticks_held` counters, the spawn rules, the bodies, the shown areas
+    /// and the music end at the round's end, and each open barrier closes.
     fn after(&mut self, game: &mut dyn Game, input: &Input) {
         match *input {
             Input::Quit(p) => {
@@ -1750,6 +1820,8 @@ impl Vm {
                 self.ext.bodies = [None; MAX_TEAMS];
                 self.ext.objectives = [Objective::default(); MAX_TEAMS];
                 self.ext.shown.clear();
+                self.ext.markers.clear();
+                self.ext.music = None;
                 self.ext.show = crate::show::State::default();
                 self.ext.movers.clear();
                 self.ext.sight.clear();
@@ -1901,6 +1973,18 @@ impl Vm {
     /// whose colour its wall takes, `None` for neutral.
     pub fn shown_areas(&self) -> &[(u32, Option<u8>)] {
         &self.ext.shown
+    }
+
+    /// The markers shown in play (`show_marker`): each netgame flag's
+    /// object and the team whose colour it takes, `None` for neutral.
+    pub fn shown_markers(&self) -> &[(u32, Option<u8>)] {
+        &self.ext.markers
+    }
+
+    /// The music to play now (`music`), as an index of the tag table; none
+    /// for silence, and none once the script stopped.
+    pub fn music(&self) -> Option<u16> {
+        self.ext.music.filter(|_| self.ext.stopped.is_none())
     }
 
     /// The script's HUD widgets and waypoints: what every machine that
@@ -2448,13 +2532,26 @@ impl<'a> Run<'a> {
                 Ok(Some(if ty.valid(v, &sizes) { v } else { ty.zero() }))
             }
             Kind::Action => {
+                self.spend(game, e.id, &raw)?;
                 match e.order {
                     Order::Now => {
+                        let show = caps::is_show(e.id).then(|| self.ext.show.clone());
+                        let (open, music) = (self.ext.gates.len(), self.ext.music);
                         self.mover(game, e.id, &raw)?;
                         self.gate(game, e.id, &raw)?;
                         self.pick(e.id, &raw)?;
                         self.offer(e.id, &raw)?;
                         self.stand(game, e.id, &raw)?;
+                        // A call that leaves these as they were is no write.
+                        if show.is_some_and(|before| before != self.ext.show) {
+                            self.write(Write::Hud, 0)?;
+                        }
+                        if self.ext.gates.len() != open {
+                            self.write(Write::Gate, 0)?;
+                        }
+                        if self.ext.music != music {
+                            self.write(Write::Cue, crate::show::EVERYONE)?;
+                        }
                         let mut call = self.resolve(e, &raw);
                         if caps::is_message(e.id) {
                             // The holes' values follow the entry's own
@@ -2476,6 +2573,61 @@ impl<'a> Run<'a> {
                 Ok(None)
             }
         }
+    }
+
+    /// Counts one write to the players `to`: a script error past a cap.
+    fn write(&mut self, write: Write, to: crate::show::Audience) -> Result<(), ErrorKind> {
+        if self.ext.spent.take(write, to, self.ext.tick) {
+            Ok(())
+        } else {
+            Err(ErrorKind::Writes(write))
+        }
+    }
+
+    /// Counts an action call against the caps of what it writes, before it
+    /// is made or queued. The writes that count only when they change the
+    /// VM's state (the HUD, a barrier, the music) are counted after it.
+    fn spend(&mut self, game: &dyn Game, entry: u16, raw: &[i32]) -> Result<(), ErrorKind> {
+        use crate::show::{EVERYONE, player};
+        let one = |v: i32| u8::try_from(v).map_or(0, player);
+        let team = |v: i32| {
+            u8::try_from(v).map_or(0, |t| game.players_of_team(t).iter().fold(0, |mask, &slot| mask | player(slot)))
+        };
+        let (write, to) = match entry {
+            caps::id::TELEPORT => (Write::Teleport, 0),
+            caps::id::MOVE_TO => (Write::Move, 0),
+            caps::id::PUSH => (Write::Push, 0),
+            caps::id::HUNT => (Write::Squad, 0),
+            caps::id::SEAT | caps::id::EJECT | caps::id::UNLOAD | caps::id::PLACE_SQUAD_IN => (Write::Seat, 0),
+            caps::id::BOT_GO
+            | caps::id::BOT_HOLD
+            | caps::id::BOT_FOLLOW
+            | caps::id::BOT_ATTACK
+            | caps::id::BOT_FREE => (Write::Bot, one(raw[0])),
+            caps::id::MESSAGE => (Write::Cue, one(raw[0])),
+            caps::id::MESSAGE_TEAM => (Write::Cue, team(raw[0])),
+            caps::id::MESSAGE_ALL | caps::id::SAY | caps::id::ANNOUNCE => (Write::Cue, EVERYONE),
+            caps::id::SOUND_TO => (Write::Sound, one(raw[1])),
+            caps::id::SOUND_TO_TEAM => (Write::Sound, team(raw[1])),
+            caps::id::SOUND_TO_ALL | caps::id::SOUND_AT => (Write::Sound, EVERYONE),
+            _ => return Ok(()),
+        };
+        // A move of no object is no write.
+        if matches!(write, Write::Teleport | Write::Move | Write::Push) && object_id(raw[0]).is_none() {
+            return Ok(());
+        }
+        // One teleport an object and one order a squad a tick: the queue
+        // holds this tick's.
+        if matches!(write, Write::Teleport | Write::Squad)
+            && self.ext.queue.iter().any(|q| q.entry == entry && q.args.first() == raw.first())
+        {
+            return Err(ErrorKind::Writes(write));
+        }
+        self.write(write, to)?;
+        if write == Write::Sound {
+            self.write(Write::Cue, to)?;
+        }
+        Ok(())
     }
 
     /// `move_to` and `stop`: the movers in the VM's state. `move_to` starts
@@ -2710,12 +2862,34 @@ impl<'a> Run<'a> {
             }
             _ => {}
         }
+        // The music is a tag of the music group, which the check holds a
+        // script to. `none` leaves the music as it is.
+        match entry {
+            caps::id::MUSIC => {
+                if let Some(t) = u16::try_from(raw[0]).ok().filter(|&t| is_music(&self.ir, t)) {
+                    self.ext.music = Some(t);
+                }
+                return Ok(());
+            }
+            caps::id::MUSIC_STOP => {
+                self.ext.music = None;
+                return Ok(());
+            }
+            _ => {}
+        }
         // The areas shown in play lead with a zone, not a team: `show_area`
         // shows it in a team's colour (neutral for `none`) or recolours it,
         // and `hide_area` takes it off. `none` for the zone does nothing; a
-        // ninth area is a script error.
+        // ninth area is a script error. `show_marker` and `hide_marker` keep
+        // the shown markers the same way, sixteen of them.
+        let (list, most, over) = match entry {
+            caps::id::SHOW_MARKER | caps::id::HIDE_MARKER => {
+                (&mut self.ext.markers, MAX_SHOWN_MARKERS, ErrorKind::Markers)
+            }
+            _ => (&mut self.ext.shown, MAX_SHOWN_AREAS, ErrorKind::Areas),
+        };
         match entry {
-            caps::id::SHOW_AREA => {
+            caps::id::SHOW_AREA | caps::id::SHOW_MARKER => {
                 let Some(zone) = raw.first().and_then(|&z| object_id(z)) else {
                     return Ok(());
                 };
@@ -2723,17 +2897,17 @@ impl<'a> Run<'a> {
                     .get(1)
                     .and_then(|&t| u8::try_from(t).ok())
                     .filter(|&t| (t as usize) < MAX_TEAMS);
-                let full = self.ext.shown.len() >= MAX_SHOWN_AREAS;
-                match self.ext.shown.iter_mut().find(|(z, _)| *z == zone) {
+                let full = list.len() >= most;
+                match list.iter_mut().find(|(z, _)| *z == zone) {
                     Some(row) => row.1 = team,
-                    None if full => return Err(ErrorKind::Areas),
-                    None => self.ext.shown.push((zone, team)),
+                    None if full => return Err(over),
+                    None => list.push((zone, team)),
                 }
                 return Ok(());
             }
-            caps::id::HIDE_AREA => {
+            caps::id::HIDE_AREA | caps::id::HIDE_MARKER => {
                 if let Some(zone) = raw.first().and_then(|&z| object_id(z)) {
-                    self.ext.shown.retain(|(z, _)| *z != zone);
+                    list.retain(|(z, _)| *z != zone);
                 }
                 return Ok(());
             }
@@ -2861,6 +3035,47 @@ fn sorted_small(mut list: Vec<u8>, max: usize) -> Vec<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A script over a write's cap stops at that call, by name. A call that
+    /// changes nothing is no write, and a second later the cap is whole
+    /// again.
+    #[test]
+    fn a_script_over_a_writes_cap_stops_by_name() {
+        let run = |requires: &str, body: &str, ticks: u32| {
+            let src = format!(
+                "rules \"Loud\" 1\ntype slayer\nrequires {requires}\nlabel crate: objects\n\
+                 hud row: text at koth.hill\nglobal var n: int = 0\n\
+                 on tick {{ n = n + 1\n {body} }}\n"
+            );
+            let (ir, _) = crate::build(&src).unwrap();
+            let mut vm = Vm::new(ir, 0, 0).unwrap();
+            let mut g = crate::fake::FakeGame::with_players(2);
+            for i in 0..20 {
+                g.label("crate", 0x4001_0000 + i as u32, i, 1);
+            }
+            for t in 0..ticks {
+                vm.begin_tick(t);
+                vm.flush_queue(&mut g);
+                vm.update(&mut g);
+            }
+            g.script_error.map(|e| (e.tick, e.kind))
+        };
+        let caps = "hud.widgets, objects.move, audio.play";
+        let over = |write, tick| Some((tick, ErrorKind::Writes(write)));
+        assert_eq!(run(caps, "for each crate c { push(c, vec(0.0, 0.0, 1.0)) }", 1), over(Write::Push, 0));
+        assert_eq!(run(caps, "for each crate c { move_to(c, vec(0.0, 0.0, 1.0), 9t) }", 1), over(Write::Move, 0));
+        // Two sounds a tick are within the tick's cap, and the fifth tick is
+        // past a player's second.
+        let two = "sound_to_all(\"sound/a\")\nsound_to_all(\"sound/b\")";
+        assert_eq!(run(caps, two, 4), None);
+        assert_eq!(run(caps, two, 5), over(Write::Sound, 4));
+        assert_eq!(run(caps, &format!("if n % 30 <= 4 and n % 30 > 0 {{ {two} }}"), 90), None);
+        let twice = "if let c = first(crate) { teleport(c, vec(0.0, 0.0, 1.0))\nteleport(c, vec(0.0, 0.0, 2.0)) }";
+        assert_eq!(run(caps, twice, 1), over(Write::Teleport, 0));
+        // The same value again is no write, however often.
+        assert_eq!(run(caps, "for each crate c { hud_value(row, 1)\nhud_value(row, 1) }", 60), None);
+        assert_eq!(run(caps, "for each crate c { hud_value(row, 1)\nhud_value(row, 2) }", 1), over(Write::Hud, 0));
+    }
 
     #[test]
     fn splitmix64_matches_the_reference() {
@@ -3009,6 +3224,8 @@ mod tests {
                 o
             },
             shown: vec![(0x4001_0003, Some(1)), (0x4001_0007, None)],
+            markers: vec![(0x4001_0004, None), (0x4001_0003, Some(7))],
+            music: Some(3),
             show: {
                 let mut show = crate::show::State::default();
                 show.widgets[2] = Some(crate::show::Widget {
@@ -3043,6 +3260,12 @@ mod tests {
                 Choice { player: 0, slot: 1, row: 0 },
             ],
             loadout: std::array::from_fn(|i| Window { picker: (i % MAX_PICKS) as u8, count: 3, row: (i % 3) as u8 }),
+            spent: {
+                let mut spent = Spent::default();
+                spent.begin(9);
+                assert!(spent.take(Write::Sound, 0b101, 9) && spent.take(Write::Bot, 0b10, 9));
+                spent
+            },
         }
     }
 
@@ -3087,7 +3310,8 @@ mod tests {
         // The spawn rules sit before the held counters: team 0's kind byte
         // is the first of them.
         // After the spawn rules and bodies come the held counters, the
-        // shown zones, the show state and the movers (36 bytes each).
+        // shown zones, the show state, the movers (36 bytes each) and the rest
+        // up to the shown markers and the music.
         let e = ext();
         let held = 1 + 2 * (4 + 4 * MAX_TEAMS)
             + (1 + 2 * (4 + 1))
@@ -3105,7 +3329,9 @@ mod tests {
                         + if o.meter.is_some() { 9 } else { 1 }
                         + if o.ends.is_some() { 5 } else { 1 }
                 })
-                .sum::<usize>();
+                .sum::<usize>()
+            + (1 + 5 * e.markers.len())
+            + 2;
         let rules = (1 + 2 + 4) + (MAX_TEAMS - 2) + (1 + 4 + 1);
         let first = bytes.len() - held - MAX_TEAMS - rules;
         assert_eq!(bytes[first], 1, "team 0 has an Areas rule");
@@ -3324,6 +3550,97 @@ mod tests {
         assert!(RulesExt::decode(&e.encode()).is_err());
     }
 
+    /// `show_marker` and `hide_marker` keep their own list beside the shown
+    /// areas: in the order first shown, recoloured by a second call, carried
+    /// by the state and cleared by the round's end.
+    #[test]
+    fn shown_markers_stand_in_the_state_until_the_round_ends() {
+        let src = "rules \"Plates\" 1\ntype slayer\nteams 2\n\
+                   label goal: zones numbered\nglobal var phase: int = 0\n\
+                   on round_start { for each goal z { show_marker(z, team 1) } }\n\
+                   on tick { phase = phase + 1\n\
+                   if phase == 1 { if let first = goal[0] { hide_marker(first) }\n\
+                   if let last = goal[2] { show_marker(last, none) } } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(2);
+        for n in 0..3 {
+            g.label("goal", 0x4001_0000 + n as u32, n, 2);
+        }
+        vm.begin_tick(0);
+        vm.fire(&mut g, Input::RoundStart);
+        assert_eq!(
+            vm.shown_markers(),
+            [(0x4001_0000, Some(1)), (0x4001_0001, Some(1)), (0x4001_0002, Some(1))]
+        );
+        assert!(vm.shown_areas().is_empty(), "a marker is no wall");
+        vm.begin_tick(1);
+        vm.update(&mut g);
+        assert_eq!(vm.shown_markers(), [(0x4001_0001, Some(1)), (0x4001_0002, None)]);
+        assert_eq!(g.markers, vm.shown_markers(), "the fake keeps the same");
+        let back = Vm::resume(vm.ir().clone(), 0, RulesExt::decode(&vm.ext().encode()).unwrap()).unwrap();
+        assert_eq!(back.shown_markers(), vm.shown_markers());
+        vm.fire(&mut g, Input::RoundEnd);
+        g.after(&Input::RoundEnd);
+        assert!(vm.shown_markers().is_empty());
+        assert!(g.markers.is_empty());
+    }
+
+    /// The music stands in the state: other music replaces it, the state
+    /// carries it, `music_stop` and the round's end silence it, and a state
+    /// naming a tag that is no music is refused.
+    #[test]
+    fn music_stands_in_the_state_until_it_is_stopped_or_the_round_ends() {
+        let src = "rules \"Loud\" 1\ntype slayer\nrequires audio.play\n\
+                   global var fight: music = \"sound/fight\"\nglobal var n: int = 0\n\
+                   on round_start { music(\"sound/calm\") }\n\
+                   on tick { n = n + 1\n\
+                   if n == 1 { music(fight) }\n\
+                   if n == 2 { music_stop() }\n\
+                   if n == 3 { music(fight) } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(1);
+        let path = |vm: &Vm| vm.music().map(|t| vm.ir().tags[usize::from(t)].path.clone());
+        vm.begin_tick(0);
+        vm.fire(&mut g, Input::RoundStart);
+        let mut heard = vec![path(&vm)];
+        for tick in 1..=3 {
+            vm.begin_tick(tick);
+            vm.update(&mut g);
+            assert_eq!(g.music, path(&vm), "the fake keeps the same");
+            heard.push(path(&vm));
+        }
+        let (calm, fight) = (Some("sound/calm".to_string()), Some("sound/fight".to_string()));
+        assert_eq!(heard, [calm, fight.clone(), None, fight.clone()]);
+        let ext = RulesExt::decode(&vm.ext().encode()).unwrap();
+        assert_eq!(path(&Vm::resume(vm.ir().clone(), 0, ext.clone()).unwrap()), fight);
+        let bad = RulesExt { music: Some(vm.ir().tags.len() as u16), ..ext };
+        assert!(matches!(Vm::resume(vm.ir().clone(), 0, bad), Err(StateError::Shape)));
+        vm.fire(&mut g, Input::RoundEnd);
+        g.after(&Input::RoundEnd);
+        assert_eq!((path(&vm), g.music), (None, None));
+    }
+
+    #[test]
+    fn a_seventeenth_shown_marker_stops_the_script() {
+        let src = "rules \"Plates\" 1\ntype slayer\nlabel goal: zones numbered\n\
+                   on round_start { for each goal z { show_marker(z, none) } }\n";
+        let (ir, _) = crate::build(src).unwrap();
+        let mut vm = Vm::new(ir, 0, 0).unwrap();
+        let mut g = crate::fake::FakeGame::with_players(1);
+        for n in 0..17 {
+            g.label("goal", 0x4001_0000 + n as u32, n, 2);
+        }
+        vm.begin_tick(0);
+        vm.fire(&mut g, Input::RoundStart);
+        assert_eq!(g.script_error.map(|e| e.kind), Some(ErrorKind::Markers));
+        assert_eq!(vm.shown_markers().len(), MAX_SHOWN_MARKERS);
+        let mut e = ext();
+        e.markers = (0..MAX_SHOWN_MARKERS as u32 + 1).map(|z| (z, None)).collect();
+        assert!(RulesExt::decode(&e.encode()).is_err());
+    }
+
     #[test]
     fn a_mover_walks_a_straight_line_and_ends_exactly_on_its_target() {
         let m = Mover {
@@ -3460,6 +3777,9 @@ mod tests {
                 .flat_map(|slot| (0..MAX_PLAYERS as u8).map(move |player| Choice { player, slot, row: MAX_PICK_ROWS as u8 - 1 }))
                 .collect(),
             loadout: [Window { picker: MAX_PICKS as u8 - 1, count: MAX_PICK_ROWS as u8, row: MAX_PICK_ROWS as u8 - 1 }; MAX_PLAYERS],
+            markers: (0..MAX_SHOWN_MARKERS as u32).map(|z| (z, Some(7))).collect(),
+            music: Some(u16::MAX - 1),
+            spent: Spent::decode(&[u8::MAX; Spent::BYTES]),
         };
         let bytes = e.encode();
         assert!(bytes.len() <= MAX_STATE_BYTES, "{} bytes", bytes.len());
@@ -3483,6 +3803,8 @@ mod tests {
             vm.fire(&mut g, Input::Kill { victim: 0, killer });
             vm.begin_tick(2);
             vm.flush_queue(&mut g);
+            // The order counts against its cap until its second is over.
+            vm.begin_tick(40);
             (vm.ext().encode(), g)
         };
         let (with, g) = run(Some(1));

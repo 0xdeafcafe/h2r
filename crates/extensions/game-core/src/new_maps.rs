@@ -44,6 +44,9 @@ pub struct Report {
     /// Map Pack offer, `halo3/zanzibar` for an import). The level backend
     /// builds each for the sandbox in force when opened.
     pub levels: Vec<(String, String)>,
+    /// The map variants the packages carry
+    /// (`crate::map_variant::map_packages`): no maps of the list.
+    pub variants: crate::map_variant::map_packages::Scan,
     /// The length mainmenu's multiplayer list must grow to for the offers
     /// (`map_list::grown_len`), 0 when retail's 50 hold them.
     pub list_slots: usize,
@@ -65,6 +68,7 @@ impl Report {
             && self.removed.is_empty()
             && self.skipped.is_empty()
             && self.overflow == 0
+            && self.variants.is_empty()
         {
             return None;
         }
@@ -74,6 +78,9 @@ impl Report {
         }
         if !self.removed.is_empty() {
             s += &format!(", {} removed", self.removed.len());
+        }
+        if self.variants.len() != 0 {
+            s += &format!(", {} map variants", self.variants.len());
         }
         for k in &self.skipped {
             s += &format!("\nnew maps: skipped {k}");
@@ -159,7 +166,7 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
 /// [`install_at_boot`] over any [`Disc`]: a host with no disc path (the
 /// browser's, docs/apps/web-runtime/web-content.md, "Halo 1") gives its own.
 pub fn install_on(data_root: &Path, disc: &mut dyn Disc) -> Result<usize> {
-    let r = install(data_root, disc)?;
+    let mut r = install(data_root, disc)?;
     for n in &r.notices {
         logging::info!(target: "new_maps", "{n}");
     }
@@ -172,6 +179,7 @@ pub fn install_on(data_root: &Path, disc: &mut dyn Disc) -> Result<usize> {
     if let Some(names) = r.names() {
         logging::debug!(target: "new_maps", "{names}");
     }
+    crate::map_variant::map_packages::publish(std::mem::take(&mut r.variants));
     mounted_packages().replace(r.mounts);
     Ok(r.overflow)
 }
@@ -316,7 +324,15 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
             report.notices.extend(library.take_notices());
         }
         let stored = store_packages(data_root);
-        let mut packages: Vec<_> = library.packages().iter().map(|p| (p, None)).collect();
+        report.variants = crate::map_variant::map_packages::read(library.packages());
+        // A package of map variants alone holds its base's own map, which
+        // the list has: its variants are listed under that map.
+        let mut packages: Vec<_> = library
+            .packages()
+            .iter()
+            .filter(|p| !p.manifest.only_packs())
+            .map(|p| (p, None))
+            .collect();
         packages.extend(stored.iter().map(|(p, l)| (p, Some(l))));
         if !packages.is_empty() {
             let mut slots = disc.slots().context("reading mainmenu.map's map list")?;

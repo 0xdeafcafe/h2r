@@ -1,6 +1,6 @@
 # Halo 1's shaders, native
 
-Status: slices 1 (foundation), 2 (layouts and store) and 7 (`spla`) are built; every other group draws the placeholder. "Slices" is the build order; "What's left" lists the open gaps.
+Status: slices 1 (foundation), 2 (layouts and store) and 7 (`spla`) are built; every other group is converted to a Halo 2 `shad` (`h1_shaders.rs`, `NATIVE_GROUPS`). "Slices" is the build order; "What's left" lists the open gaps.
 Code: `crates/games/h1-render/src/` (the family), `crates/games/h1-contract/src/shaders/` (tag layouts), `crates/games/h1-convert/src/h1_shaders.rs` (store entry). Tests: `crates/games/h1-render/tests/h1_*.rs`, `crates/games/h1-contract/src/shaders/tests.rs`.
 Switch: none.
 

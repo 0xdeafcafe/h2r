@@ -16,6 +16,7 @@ not start a game session or import maps.
 ```sh
 h2 studio --disc /path/to/halo2.iso --pick zanzibar
 h2 studio launch --no-disc
+h2 studio extract MAP --kind sound   # tags as files, no window (extract.md)
 cargo h2 studio
 cargo h2-all --release
 ```
@@ -363,7 +364,7 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 | Action | What it does | Code |
 |---|---|---|
 | **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
-| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, then the game variants saved in the `game-variants` folder by name and file (`App::variants_files_typed`), marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog: **Forge**, which names the open Forge document when it is a map variant of this map and starts the level in Forge with it; game types, Superbounce, scripts and Firefight; then the game variants saved in the `game-variants` folder by name and file (`App::variants_files_typed`), marked at the last one chosen, else Slayer. Below the list, **Bots** picks how many are seated beside you (None, 1 to 15) and their difficulty | `Request::Launch`, `Request::StartOwnForge`, `Play::start_own_variant`, `Modes::launch_mode`, `ui/play/launch_options.rs` |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
@@ -413,8 +414,10 @@ Firefight's is the first built-in wave set's record
 (`launch::write_variant`) and `Launch::command` adds `--game-variant`; the
 default adds none. `game.start {variant?, script?, mode?}` names a mode
 for one start and the document keeps it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
-`Mode::Forge` and `Mode::Bots` are parsed and refused: the hooks for the
-map-variant and bots starts.
+Bots and Forge are not modes (`play/start.rs`): `game.start {bots,
+bot_difficulty}` seats bots in whatever mode starts, and `game.start
+{forge: true}` starts a Forge session, which takes no mode
+([game-view.md](game-view.md#bots)).
 
 ## Playlists
 
@@ -517,6 +520,24 @@ a script made elsewhere is written as a `.h2variant` with `h2 variants
 from-script` (a preset with `--preset NAME`) and loaded into the picker
 as a file.
 
+**Map variants.** Under an entry's map, a second combo names the Forge map
+variant the entry plays the map as, or **No map variant**: the
+`map-variant` items of the packages that are on, and the variants saved in
+the game or fetched from Live (`app/playlist_variants.rs`), of the entry's
+own map. The combo is there for a map with variants, and for an entry that
+has one. It follows the entry through moves and copies, and giving the entry
+another map drops it. The `.dat` has no room for it, so Save and **Export
+playlist file...** keep the entries' map variants in
+`<file>.map-variants.json` beside it (`live_proto::hopper::map_variants`),
+which names the file by hash: opened beside another version of the file, it
+is left out and the log says so. A save or an export that would replace such
+a file asks first, names it, and saves on **Replace and save**
+(`app/playlist_table.rs`); `doc.save` and `doc.save_as` refuse until they
+are given `replace_map_variants`. Two entries of a playlist with the same map
+and game variant must have the same map variant; the table names the pair and
+Save waits. `playlist.entry {op: "map_variant"}` gives or takes one
+([live-admin-api.md](../../live/live-server/admin/live-admin-api.md#map-variants-on-entries)).
+
 **Start from a preset**: the web builder's historical lineups, resolved
 against the disc's maps and the entries already in the file (each new
 entry copies a whole published entry of the same game type, preferring
@@ -553,5 +574,6 @@ The presets' playlist texts are the preset's own; the disc's
 `matchmaking_hopper_descriptions` strings are not read yet.
 
 To put a saved file on a Live server, run `h2 live hopper import <file>`
-on the server's machine (docs/live/live-server/admin/live-admin.md); the editor does not
-publish by itself.
+on the server's machine (docs/live/live-server/admin/live-admin.md): it publishes the
+file, then the map variants beside it. The editor does not publish by
+itself.

@@ -385,7 +385,8 @@ port + 4.
   bearer's. The browser's transport does this itself
   ([web-network.md](../../../apps/web-runtime/web-network.md#tickets)).
 - The session must be open and created with `flags: "coop"` or
-  `flags: "forge"` (a shared Forge session, [forge-design.md](../../../extensions/forge/forge-design.md)).
+  `flags: "forge"` (a shared Forge session, [forge-design.md](../../../extensions/forge/forge-design.md),
+  or a lobby in FORGE, [party-lobby.md](../../../extensions/game/party-lobby.md) "Other machines").
   The account
   must be its host or a guest who accepted an invitation. The upgrade
   gets HTTP 403 if membership is refused or 404 if the session is missing.
@@ -418,6 +419,10 @@ serves them from the same in-memory `Live` as the native server.
 - **`POST`** takes `{to?, link, signal}` (`rtc::Outgoing`) and answers 200
   `{seq}`. `link` is 1 to 64 of `A-Z a-z 0-9 - _`; a signal's text is at
   most 16 KiB; `to` is not the caller. A breach is 400.
+- **`{"kind": "refused", "map_id", "code"}`** is the one signal that opens
+  no link: a player who cannot have the session's map tells the host so in
+  place of joining. `code` is the refusal's name, 1 to 32 of `a-z _`
+  (`variant_base_missing`); the host's game writes the sentence.
 - **`GET ?after=<seq>`** answers 200 `{signals: [{seq, from, link, signal}]}`:
   the caller's signals in that session with `seq` above `after` (default
   0), oldest first. Reading takes nothing: a signal stays until it runs
@@ -484,19 +489,19 @@ the token's expiry closes only explicitly scoped [sim streams](live-api-theater-
 Without `auth`, a public stream is anonymous and leaves those events out.
 
 Legacy subscribers request `?frames=packed` for v7. The viewer requests
-`?frames=packed&frame_version=8` and recognises the version in each binary
+`?frames=packed&frame_version=9` and recognises the version in each binary
 record, including v7 from older servers. Both homes batch each game's
 length-prefixed records for up to 100 ms.
 
 Readers of the same version
 share its encoder and batches. Events and `caught_up` use JSON text.
 
-A new v8 stream starts with an independent key. A reader joining an
+A new v9 stream starts with an independent key. A reader joining an
 existing stream receives the key and all subsequent records through the
 latest published frame. That suffix restores the adaptive model used by
 the next delta.
 
-A v8 key interval spans at most 150 samples. The server
+A v9 key interval spans at most 150 samples. The server
 also uses this history to catch up a slow reader and suppresses records
 that it has already sent. A hibernated Worker socket retains its requested
 version across wake-up.

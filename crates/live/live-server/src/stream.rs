@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use live_proto::pack::LIVE_VERSION;
 use live_proto::sign::TOKEN_LEEWAY_S;
 use live_proto::{ClientMessage, ErrorCode, StreamMessage, Xuid};
 use serde::{Deserialize, Serialize};
@@ -105,8 +106,10 @@ pub struct StreamFilter {
     /// `?frames=packed`: live frames as packed binary messages
     /// (docs/live/live-telemetry/live-telemetry.md, Packed frames); JSON otherwise.
     pub packed: bool,
+    /// `?frame_version=9`: packed in the live format
+    /// ([`live_proto::pack::LIVE_VERSION`]) and not version 7.
     #[serde(default)]
-    pub v8: bool,
+    pub causal: bool,
     /// `?auth=1`: the first message is a `read` token, on a public server
     /// too, so the reader sees what that account may (a private server
     /// always asks for one).
@@ -165,10 +168,10 @@ impl StreamFilter {
                 Some("packed") => true,
                 Some(_) => return Err(invalid("frames must be json or packed")),
             },
-            v8: match p.get("frame_version").map(String::as_str) {
+            causal: match p.get("frame_version").map(String::as_str) {
                 None | Some("7") => false,
-                Some("8") => true,
-                Some(_) => return Err(invalid("frame_version must be 7 or 8")),
+                Some("9") => true,
+                Some(_) => return Err(invalid("frame_version must be 7 or 9")),
             },
             auth: rtc_only || matches!(p.get("auth").map(String::as_str), Some("1" | "true")),
             rtc_only,
@@ -250,7 +253,7 @@ impl Drop for StreamSession {
         if self.registered {
             self.live
                 .packed()
-                .reader(&self.filter.games, self.filter.v8, false);
+                .reader(&self.filter.games, self.filter.causal, false);
         }
     }
 }
@@ -477,7 +480,7 @@ impl StreamSession {
         if tick
             .games
             .first()
-            .is_none_or(|b| (b.version == 8) != self.filter.v8)
+            .is_none_or(|b| (b.version == LIVE_VERSION) != self.filter.causal)
         {
             return None;
         }
@@ -496,7 +499,7 @@ impl StreamSession {
     pub fn on_game_batch(&mut self, b: &GameBatch) -> Option<Out> {
         if !self.is_open()
             || !self.filter.packed
-            || (b.version == 8) != self.filter.v8
+            || (b.version == LIVE_VERSION) != self.filter.causal
             || !self.filter.shows_game(&b.game_id)
         {
             return None;
@@ -518,13 +521,13 @@ impl StreamSession {
         if !self.registered {
             self.live
                 .packed()
-                .reader(&self.filter.games, self.filter.v8, true);
+                .reader(&self.filter.games, self.filter.causal, true);
             self.registered = true;
         }
         let mut out = Vec::new();
         self.live.join_packed(
             &self.filter.games,
-            self.filter.v8,
+            self.filter.causal,
             self.viewer,
             &mut self.follow,
             &mut out,
@@ -595,13 +598,13 @@ mod tests {
         assert_eq!(f.types, ["a", "b"]);
         assert_eq!(f.exclude, ["c"]);
         assert_eq!(f.games, ["g1"]);
-        assert!(f.packed && f.auth && !f.v8);
-        let v8 = StreamFilter::from_params(&params(&[("frames", "packed"), ("frame_version", "8")])).unwrap();
-        assert!(v8.packed && v8.v8);
+        assert!(f.packed && f.auth && !f.causal);
+        let causal = StreamFilter::from_params(&params(&[("frames", "packed"), ("frame_version", "9")])).unwrap();
+        assert!(causal.packed && causal.causal);
         let mut attachment = serde_json::to_value(&f).unwrap();
-        attachment.as_object_mut().unwrap().remove("v8");
+        attachment.as_object_mut().unwrap().remove("causal");
         assert_eq!(serde_json::from_value::<StreamFilter>(attachment).unwrap(), f);
-        assert!(StreamFilter::from_params(&params(&[("frame_version", "9")])).is_err());
+        assert!(StreamFilter::from_params(&params(&[("frame_version", "8")])).is_err());
         assert_eq!(
             StreamFilter::from_params(&params(&[])).unwrap(),
             StreamFilter::default()

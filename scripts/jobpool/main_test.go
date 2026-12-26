@@ -74,6 +74,9 @@ func TestGameDetection(t *testing.T) {
 	if budget(10, false) != 8 || budget(10, true) != 3 || budget(1, true) != 1 || budget(32, false) != 8 {
 		t.Fatal("headroom")
 	}
+	if share(10, load{outside: 2}) != 6 || share(10, load{outside: 9}) != 4 || share(10, load{playing: true, outside: 9}) != 1 {
+		t.Fatal("share beside other builds")
+	}
 }
 
 func TestExternalLoad(t *testing.T) {
@@ -85,6 +88,13 @@ func TestExternalLoad(t *testing.T) {
  15 1 target/debug/h2 play disc
  16 1 /bin/sh -c ./replay`, map[int]bool{10: true})
 	if !got.playing || got.outside != 2 {
+		t.Fatal(got)
+	}
+	// A boot check inside the queue does not hold the budget down.
+	got = measure(`10 1 /bin/sh scripts/ci/xbe-boot.sh
+ 11 10 target/debug/h2 run disc
+ 12 11 /usr/bin/clang a.c`, map[int]bool{10: true})
+	if got.playing || got.outside != 0 {
 		t.Fatal(got)
 	}
 }
@@ -197,5 +207,37 @@ func TestDeadClientReturnsAllSeats(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("stale FIFO", err)
+	}
+}
+
+func TestAQueuedCommandOutlastsALateHeartbeat(t *testing.T) {
+	t.Setenv("H2_CACHE_DIR", t.TempDir())
+	if err := os.MkdirAll(dir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := snapshot{Queue: t.TempDir()}
+	b, _ := json.Marshal(s)
+	status := filepath.Join(dir(), "adaptive.json")
+	late := time.Now().Add(-time.Minute)
+	if err := writeFile(status, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(status, late, late); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		jobs, _ := filepath.Glob(filepath.Join(s.Queue, "job-*"))
+		for _, j := range jobs {
+			writeFile(filepath.Join(j, "grant"), []byte("1"))
+		}
+	}()
+	if _, err := register(s, 1); err != nil {
+		t.Fatal("dropped on a late heartbeat:", err)
+	}
+	defer func(d time.Duration) { patience = d }(patience)
+	patience = 200 * time.Millisecond
+	if _, err := register(s, 1); err == nil {
+		t.Fatal("waited for a dead service")
 	}
 }

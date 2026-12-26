@@ -426,6 +426,40 @@ fn a_whole_structure_opens_with_no_active_cluster_and_closes_what_was_not_edited
 }
 
 #[test]
+fn a_target_read_off_the_session_opens_as_one_read_by_it_and_never_replaces_an_open_one() {
+    let bytes = fixture::fixture_with_textured_bsp();
+    let read = || {
+        let (map, raw) = (bytes.clone(), bytes.clone());
+        // On a thread of its own, as Studio's worker reads it.
+        std::thread::spawn(move || {
+            let mut map = Map::from_reader(Cursor::new(map)).unwrap();
+            GeometrySession::read_target(&mut map, &mut Local(raw), cluster()).unwrap()
+        })
+        .join()
+        .unwrap()
+    };
+    let (_, inline) = opened();
+    let mut s = GeometrySession::new();
+    let info = s.open_read(read());
+    assert_eq!((info.verts, info.faces, info.local), (4, 2, true));
+    assert_eq!(s.active, Some(cluster()));
+    assert_eq!(s.name(cluster()), inline.name(cluster()));
+    // An edit made since stays: the later read only makes it active.
+    lift(&mut s, [4.0, 4.0, 0.0], 1.0);
+    s.active = None;
+    s.open_read(read());
+    assert_eq!(s.active, Some(cluster()));
+    assert_eq!(s.ops(cluster()).len(), 2);
+    assert_eq!(s.open_targets(), vec![cluster()]);
+
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let mut whole = GeometrySession::new();
+    let reads = GeometrySession::read_structure(&mut map, &mut Local(bytes.clone()), fixture::id(4), false).unwrap();
+    assert_eq!(whole.open_structure_read(reads), vec![cluster()]);
+    assert_eq!(whole.active, None, "a whole BSP has no one active cluster");
+}
+
+#[test]
 fn many_steps_are_all_or_nothing() {
     let (_, mut s) = opened();
     let other = Target::new(TargetKind::Cluster, fixture::id(4), 7);

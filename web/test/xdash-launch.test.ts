@@ -4,10 +4,10 @@
 
 import { expect, test } from "bun:test";
 import { createXdashScene } from "../src/xdash/scene";
+import { fakeDocument } from "./fake-document";
 
 // The replica's words are painted on canvases: a stand-in, as only the levels matter here.
-const ctx = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => {}), set: () => true });
-(globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+fakeDocument();
 
 test("the CD player goes to the launcher, where nothing is drawn and nothing is pressable", () => {
   const x = createXdashScene();

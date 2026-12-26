@@ -161,6 +161,7 @@ fn a_member_reads_its_mode_from_the_lobby() {
         leader: false,
         retail: RetailMode::Custom,
         clanker: None,
+        host_forge: false,
         facts: Facts::default(),
     };
     let s = shown(&reading, Present::ALL, Mode::Multiplayer);
@@ -175,6 +176,73 @@ fn a_member_reads_its_mode_from_the_lobby() {
     );
 }
 
+/// A member on Xbox Live names FORGE when its host's session is marked as a
+/// Forge lobby's, and no other lobby takes the mark.
+#[test]
+fn a_member_reads_forge_from_the_hosts_session() {
+    use super::super::seen;
+    let member = Reading {
+        place: Place::XboxLive,
+        leader: false,
+        retail: RetailMode::Custom,
+        clanker: None,
+        host_forge: true,
+        facts: Facts::default(),
+    };
+    let s = shown(&member, Present::ALL, Mode::Multiplayer);
+    assert_eq!((s.selected, s.leader), (Tab::Forge, false));
+    assert!(!s.prompt_visible(false), "a member changes nothing");
+    assert!(seen::may_be_forge(&member));
+    for other in [
+        Reading { leader: true, ..member },
+        Reading { place: Place::SystemLink, ..member },
+        Reading { retail: RetailMode::CoOp, ..member },
+        Reading { retail: RetailMode::Matchmaking, ..member },
+    ] {
+        assert!(!seen::may_be_forge(&other), "{other:?}");
+    }
+}
+
+/// With no mark (an older host, or a session not read yet) a member derives
+/// its mode from the lobby alone.
+#[test]
+fn without_the_mark_a_member_derives_the_mode() {
+    let member = |retail| Reading {
+        place: Place::XboxLive,
+        leader: false,
+        retail,
+        clanker: None,
+        host_forge: false,
+        facts: Facts::default(),
+    };
+    for (retail, tab) in [
+        (RetailMode::Custom, Tab::CustomGames),
+        (RetailMode::CoOp, Tab::CoOp),
+        (RetailMode::Matchmaking, Tab::Multiplayer),
+    ] {
+        assert_eq!(shown(&member(retail), Present::ALL, Mode::Forge).selected, tab);
+    }
+}
+
+/// Only the leader of an Xbox Live lobby in FORGE marks its session.
+#[test]
+fn the_leader_marks_a_forge_lobby_on_xbox_live_only() {
+    use super::super::seen::advertises;
+    let lobby = Reading {
+        place: Place::XboxLive,
+        leader: true,
+        retail: RetailMode::Custom,
+        clanker: None,
+        host_forge: false,
+        facts: Facts::default(),
+    };
+    let marks = |r: &Reading, mode| advertises(&shown(r, Present::ALL, mode));
+    assert!(marks(&lobby, Mode::Forge));
+    assert!(!marks(&lobby, Mode::Multiplayer), "back in Custom Games");
+    assert!(!marks(&Reading { place: Place::SystemLink, ..lobby }, Mode::Forge));
+    assert!(!marks(&Reading { leader: false, host_forge: true, ..lobby }, Mode::Forge));
+}
+
 /// MULTIPLAYER is one mode for both kinds of playlist: the lobby's playlist
 /// says which, and only MULTIPLAYER reports it.
 #[test]
@@ -184,6 +252,7 @@ fn multiplayer_reports_whether_its_playlist_is_a_clanker_one() {
         leader: true,
         retail: RetailMode::Matchmaking,
         clanker: Some(true),
+        host_forge: false,
         facts: Facts {
             playlists: true,
             ..Facts::default()

@@ -242,7 +242,7 @@ impl Game for GuestGame<'_> {
             id::INSIDE => match (p, call.args.get(1), self.zones) {
                 (Some(p), Some(Arg::Object(Some(zone))), Some(z)) => zones::bodies(m)
                     .iter()
-                    .any(|b| b.slot == p && z.contains(*zone, b.at))
+                    .any(|b| b.slot == p && z.holds(*zone, b))
                     as i32,
                 _ => 0,
             },
@@ -342,6 +342,22 @@ impl Game for GuestGame<'_> {
                 crate::rules::world::audio::outgoing(call)
                     .map(|(to, path)| Call::SoundTo { to, path })
             }
+            id::SOUND_AT => match call.args.as_slice() {
+                [Arg::Tag(Some(path)), Arg::Fixed(x), Arg::Fixed(y), Arg::Fixed(z)] => {
+                    Some(Call::SoundAt { at: [*x, *y, *z], path: path.clone() })
+                }
+                _ => None,
+            },
+            id::SAY => match call.args.as_slice() {
+                [Arg::Object(Some(unit)), Arg::Text(line)] => Some(Call::Say { unit: *unit, line: line.clone() }),
+                _ => None,
+            },
+            // The verifier holds the name to the game's own events.
+            id::ANNOUNCE => match call.args.as_slice() {
+                [Arg::Text(name), Arg::Player(Some(player))] => ::rules::voice::event(name)
+                    .map(|event| Call::Announce { event, player: *player }),
+                _ => None,
+            },
             // The winner is not passed: naming one is not traced.
             id::END_ROUND => Some(Call::End),
             // The engine is not told the winner: the script scores it.
@@ -352,9 +368,12 @@ impl Game for GuestGame<'_> {
             // The VM keeps the body in its state, which the spawn's hooks
             // read (`crate::rules::world::body`).
             id::SET_BODY => None,
-            // The VM keeps the shown areas in its state; the walls are
-            // drawn from it (`crate::rules::world::walls`).
-            id::SHOW_AREA | id::HIDE_AREA => None,
+            // The VM keeps the music in its state; the boundary plays it
+            // (`Runtime::pre_tick`).
+            id::MUSIC | id::MUSIC_STOP => None,
+            // The VM keeps the shown areas and markers in its state; both
+            // are drawn from it (`crate::rules::world::walls`).
+            id::SHOW_AREA | id::HIDE_AREA | id::SHOW_MARKER | id::HIDE_MARKER => None,
             // The VM keeps the show state; the HUDs are drawn from it
             // (`crate::rules::world::hud`).
             id::HUD_VALUE
@@ -378,6 +397,7 @@ impl Game for GuestGame<'_> {
             // (`crate::objective_hud`).
             id::OBJECTIVE | id::OBJECTIVE_MARK | id::METER | id::COUNTDOWN => None,
             id::TELEPORT => crate::rules::world::objects::plan(call).map(Call::Put),
+            id::PUSH => crate::rules::world::objects::plan_push(call).map(Call::Push),
             id::SET_LOADOUT => {
                 let tag = |n: usize| match call.args.get(n) {
                     Some(Arg::Tag(t)) => t.clone(),

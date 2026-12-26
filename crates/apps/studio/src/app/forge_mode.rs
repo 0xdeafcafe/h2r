@@ -144,7 +144,8 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     const PLACEMENTS_M: &[&str] = &[
         "scenario.set", "scenario.add", "scenario.move", "scenario.delete", "scenario.duplicate",
         "scenario.group", "tool.nudge", "tool.drop", "tool.face", "tool.place", "place.scatter",
-        "place.launcher", "place.slide", "clipboard.cut", "clipboard.paste", "clipboard.duplicate",
+        "place.launcher", "place.slide", "path.add", "path.set", "path.remove", "path.bake",
+        "clipboard.cut", "clipboard.paste", "clipboard.duplicate",
     ];
     const BSP_READS: &[&str] = &[".state", ".pick", ".select", ".sealed", ".materials", ".open", ".close"];
     const BLOCKOUT_READS: &[&str] =

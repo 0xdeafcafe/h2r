@@ -42,6 +42,7 @@ numbered.
 | `unit.mix`, `unit.literal` | "Time"; `0.01s is not a whole number of ticks (30 a second).` | Add `s`; Wrap in `seconds(...)` |
 | `tag.group` | "Zones and weapons" | Change the column to `weapon` |
 | `body.unknown` | `objects/characters/elite/elite is not a player body; set_body takes objects/characters/masterchief/masterchief_mp or objects/characters/elite/elite_mp` | none |
+| `event.unknown` | `ctf.flag_stolen is no game event; ctf has game_start, flag_taken, ...` | none |
 | `field.path` | `"Vitals Grade" is not a field name: lower-case letters, digits and underscores, starting with a letter` | none |
 | `zone.delete` (warning) | `goal is a zone. A flag cannot be deleted, so on a map where goal is a flag this does nothing.` | none |
 | `match.missing` | "Enums and match" | Add the missing arms |
@@ -106,9 +107,10 @@ flag labels as whole declarations (`label territory: zones`,
 `label hill_corner: zones numbered`), so a port never types their text.
 
 Inside a string literal, completion offers `palette` names after
-`palette`, and tag paths where the place wants a `tag`, `weapon` or `sound`
-(a call argument, or the default of a `name: T = "..."`): weapons for a
-`weapon`, weapons then objects for a `tag`, sounds for a `sound`, from the
+`palette`, and tag paths where the place wants a `tag`, `weapon`, `sound`
+or `music` (a call argument, or the default of a `name: T = "..."`):
+weapons for a `weapon`, weapons then objects for a `tag`, sounds for a
+`sound`, looping sounds for `music`, from the
 `ide::TagCatalog` passed to `ide::complete_with` (`complete` uses
 `TagCatalog::stock()`: `weapons::LIST` and the retail multiplayer
 vehicles and grenades). An item's text is the whole path and replaces the
@@ -209,7 +211,7 @@ does not verify.
 | Table | Holds, in encoding order |
 |---|---|
 | label (`LabelDef`) | text (a string); kind, a byte (`LabelKind`: 1 object, 2 zone, 3 spawn, 4 path); `min` and `max` members, two `u16`s, `max` at most 256 (`ty::MAX_LABELLED`, which states no limit); flags, a byte (`ir::label_flags`: 1 single, 2 numbered, 4 number range, 8 per team); the number range `lo` and `hi`, two `i32`s, inclusive, both 0 without the range flag |
-| tag (`TagDef`) | path (a string); group, a byte (`TagGroup`: 0 any object, 1 weapon, 2 sound) |
+| tag (`TagDef`) | path (a string); group, a byte (`TagGroup`: 0 any object, 1 weapon, 2 sound, 3 music) |
 
 A single label is `max` 1 with the single flag and no other, and `min` 0
 when it is optional (`object?`). Decoding refuses an unknown kind or
@@ -228,8 +230,8 @@ group.
   the bound holds on any map, checked or not.
 - `lower.rs` writes each label from its declaration (`check::Label`):
   kind, `min`, `max`, the numbered and per-team flags, and its map text.
-  A tag path used as a weapon is `TagGroup::Weapon`; every other is
-  `TagDef::any`. The checker refuses a label outside `label_char` and a
+  A tag path used as a weapon, a sound or music has that `TagGroup`; every
+  other is `TagDef::any`. One path used as two of them is an error. The checker refuses a label outside `label_char` and a
   65th label.
 - A front end that writes IR directly declares its labels the same way:
   Firefight's `ZONE_LABEL` (`crates/formats/firefight/src/script.rs`) is

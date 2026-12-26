@@ -99,7 +99,7 @@ vehicle).
 
 | when | what happens | refused |
 |---|---|---|
-| level start, a first spawn of player 2+ | retail's pick; when it finds every starting location taken, the grid around starting locations 0 and 1, ring by ring, the two starts taking turns. Each spot is asked of retail's free-spot test (`SPAWN_LOCATION_FREE` `0x23bb70`, the starting location's position moved to the spot), first with ground under it (the test blocked `GROUND_PROBE` 0.5 below), then without. The starting location stays at the spot for the spawn and goes back as it returns | no spot on any ring: `0xffff`, the spawn waits and is retried next tick, as retail |
+| level start, a first spawn of player 2+ | retail's pick; when it finds every starting location taken, the grid around starting locations 0 and 1 (the campaign's own start alone, where [it names one](../../apps/studio/game-campaigns.md#what-a-missions-settings-do)), ring by ring, the two starts taking turns. Each spot is asked of retail's free-spot test (`SPAWN_LOCATION_FREE` `0x23bb70`, the starting location's position moved to the spot), first with ground under it (the test blocked `GROUND_PROBE` 0.5 below), then without. The starting location stays at the spot for the spawn and goes back as it returns | no spot on any ring: `0xffff`, the spawn waits and is retried next tick, as retail |
 | gather (below) | each player 2+ due goes to its own grid spot around the scripts' anchor with `PLAYER_PLACE_NEAR` (`0x14e970`); the spots are read again after each placement | the next spot; none left: the player stays where it is |
 | co-op respawn (`0x14cdd0`'s call at `0x14cffd`) | a grid spot around the group anchor with `PLAYER_PLACE_NEAR` | the next spot; none left: retail's own call |
 

@@ -141,6 +141,7 @@ pub const FAMILIES: &[Family] = &[
     Family::new("campaign home", TABLE + 0x1800_0000, 0x90),
     Family::new("campaign rally", TABLE + 0x1900_0000, 0x30),
     Family::new("variant quick", TABLE + 0x1700_0000, 8),
+    Family::new("variant lobby", TABLE + 0x1a00_0000, 3),
 ];
 
 const fn same(a: &str, b: &str) -> bool {

@@ -12,7 +12,7 @@ use dear_imgui_rs::Key;
 
 use super::*;
 use crate::ToolKind;
-use crate::app::pose::{RightTab, Tool};
+use crate::app::pose::{LeftTab, RightTab, Tool};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 
@@ -265,6 +265,12 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     shot(h, app, "pose-key-map");
     h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
 
+    // The Poses tab: the saved poses over the Save as animation card.
+    app.pose.panels.left = LeftTab::Poses;
+    shot(h, app, "pose-poses-tab");
+    left_column_fits(h, "pose-poses-tab");
+    app.pose.panels.left = LeftTab::Bones;
+
     // The renderer's chip, its tooltip shown.
     h.mouse([r[0] + 40.0, r[3] - 20.0], false);
     h.frames(app, 45).unwrap();
@@ -274,6 +280,9 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     // The picker, once every map is read; then a search with no match.
     until(h, app, "the catalogue", |a| !a.pose_catalog().reading());
     app.pose_open_picker();
+    // Its rows' pictures are drawn as the rows are seen.
+    h.frames(app, 2).unwrap();
+    until(h, app, "the picker's pictures", |a| !a.pose.thumbs.waiting());
     shot(h, app, "pose-picker");
     app.pose.characters.query = "zzqx".into();
     shot(h, app, "pose-picker-no-match");
@@ -299,6 +308,21 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
         .expect("a vehicle on the disc");
     app.pose_pick(&warthog.0, warthog.1.object).unwrap();
     shot(h, app, "pose-warthog");
+
+    // A human face: its brows raised from the Face card's sliders.
+    let marine = rows.iter().find(|(_, r)| r.group == "bipd" && r.name.contains("marine")).cloned().expect("a marine on the disc");
+    app.pose_pick(&marine.0, marine.1.object).unwrap();
+    let brows: Vec<(usize, f32)> = app.pose_brows().unwrap().iter().map(|(b, _)| (b.node, 1.0)).collect();
+    assert_eq!(brows.len(), 4, "{} has an inner and an outer brow a side", marine.1.name);
+    let head = app.pose_nodes().map(|n| crate::app::pose_ik::head_and_neck(n).expect("a head").0).unwrap();
+    let at = app.pose_world().unwrap()[head].1;
+    app.pose.view.turn_to(crate::app::pose::Angle::Front);
+    app.pose.view.frame_on(at, 0.12);
+    shot(h, app, "pose-marine-brows-rest");
+    app.pose_brow(&brows, None).unwrap();
+    shot(h, app, "pose-marine-brows-raised");
+    app.pose_undo(false).unwrap();
+    assert!(app.pose_brows().unwrap().iter().all(|(_, w)| *w == 0.0), "one undo lowers all four");
 
     // The longest name: the head's subtitle and the Character card cut it.
     app.pose_pick(&longest.0, longest.1.object).unwrap();

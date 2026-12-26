@@ -32,6 +32,7 @@ const parts = {
   mods: () => import("./stats/Mods"),
   rules: () => import("./stats/Rules"),
   gameType: () => import("./stats/GameType"),
+  mapVariants: () => import("./stats/MapVariants"),
   admin: () => import("./admin/Admin"),
   signin: () => import("./signin/SignIn"),
   liveAdmin: () => import("./deck/AdminPage"),
@@ -58,6 +59,8 @@ const ModPackPage = lazy(() => parts.mods().then((m) => ({ default: m.ModPackPag
 const ModPage = lazy(() => parts.mods().then((m) => ({ default: m.ModPage })));
 const Rules = lazy(parts.rules);
 const GameType = lazy(parts.gameType);
+const MapVariants = lazy(parts.mapVariants);
+const MapVariantPage = lazy(() => parts.mapVariants().then((m) => ({ default: m.MapVariantPage })));
 const Admin = lazy(parts.admin);
 const SignIn = lazy(parts.signin);
 const LiveAdmin = lazy(parts.liveAdmin);
@@ -162,6 +165,8 @@ render(
         <Route path="/mods/:id" component={ModPage} />
         <Route path="/rules" component={Rules} />
         <Route path="/game-types/:hash" component={GameType} />
+        <Route path={["/map-variants", "/maps/:map"]} component={MapVariants} />
+        <Route path="/map-variants/:id" component={MapVariantPage} />
         <Route path="/events" component={Events} />
         <Route path="/admin" component={Admin} />
         <Route path="*404" component={NotFound} />

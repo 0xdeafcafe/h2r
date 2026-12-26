@@ -34,6 +34,8 @@ mod friends;
 mod games;
 #[path = "hopper_gate.rs"]
 mod hopper_gate;
+#[path = "hopper_variants.rs"]
+mod hopper_variants;
 #[path = "hosts_http.rs"]
 mod hosts_http;
 #[path = "http.rs"]

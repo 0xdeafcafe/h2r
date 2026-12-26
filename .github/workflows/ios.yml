@@ -50,6 +50,7 @@ jobs:
         with:
           shared-key: ios
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Build the runtime for iOS
         env:
           RUSTC_BOOTSTRAP: "1"

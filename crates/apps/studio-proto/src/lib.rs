@@ -10,6 +10,7 @@
 //! wgpu or Dear ImGui.
 
 pub mod cli;
+pub mod extract;
 mod short;
 
 pub use short::{parse_call, split};
@@ -827,6 +828,14 @@ pub mod method {
     pub const WATER_REMOVE: &str = "water.remove";
     pub const WATER_LOOKS: &str = "water.looks";
     pub const WATER_APPLY: &str = "water.apply";
+    // The Path tool (api/path.rs; docs/tools/path-array/studio-path-tool.md).
+    pub const PATH_TOOL: &str = "path.tool";
+    pub const PATH_LIST: &str = "path.list";
+    pub const PATH_PREVIEW: &str = "path.preview";
+    pub const PATH_ADD: &str = "path.add";
+    pub const PATH_SET: &str = "path.set";
+    pub const PATH_REMOVE: &str = "path.remove";
+    pub const PATH_BAKE: &str = "path.bake";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";
@@ -1087,6 +1096,7 @@ pub mod method {
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";
+    pub const MENU_SCENE: &str = "menu.scene";
     // Films & Screenshots (docs/apps/studio/films.md).
     pub const FILMS_LIST: &str = "films.list";
     pub const FILM_OPEN: &str = "film.open";
@@ -1161,10 +1171,13 @@ pub mod method {
     pub const POSE_PRESETS: &str = "pose.presets";
     pub const POSE_PRESET_SAVE: &str = "pose.preset.save";
     pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
+    pub const POSE_ANIMATION_SAVE: &str = "pose.animation.save";
     pub const POSE_MOUTH: &str = "pose.mouth";
+    pub const POSE_BROW: &str = "pose.brow";
     pub const POSE_LIPSYNC: &str = "pose.lipsync";
     pub const POSE_RENDER: &str = "pose.render";
     pub const POSE_CHARACTERS: &str = "pose.characters";
+    pub const POSE_THUMBNAIL: &str = "pose.thumbnail";
     pub const POSE_IK: &str = "pose.ik";
     pub const POSE_LOOK: &str = "pose.look";
     pub const POSE_SELECT: &str = "pose.select";

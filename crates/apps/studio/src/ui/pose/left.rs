@@ -52,6 +52,7 @@ pub(super) fn character_card(ui: &Ui, app: &mut App, c: &pose::Character) {
 /// and foldable) and the face, a card each.
 pub(super) fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
     let selected = app.pose.selected;
+    let brows = c.group == "bipd" && app.pose_brows().is_ok_and(|b| !b.is_empty());
     if let Ok(doc) = app.anim_doc(c.doc) {
         // A bone picked on the stage shows in the list once.
         if let Some(n) = selected
@@ -64,7 +65,7 @@ pub(super) fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character
         // The card takes the column's height left but the Face card's
         // (as it was last drawn, and the gap above it), and the tree fills
         // the card, so the column does not scroll.
-        let below = if has_face(c, st) { st.face_h } else { 0.0 };
+        let below = if has_mouth(c, st) || brows { st.face_h } else { 0.0 };
         let mut picked = None;
         let count = doc.nodes().len();
         let head = controls::CardHead::new("Skeleton").count(count);
@@ -78,31 +79,37 @@ pub(super) fn bones(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character
             st.revealed = Some(n);
         }
     }
-    if !has_face(c, st) {
+    if !has_mouth(c, st) && !brows {
         st.face_h = 0.0;
         return;
     }
     let mut open = st.face_open;
-    controls::card(ui, "##pose-face-card", controls::CardHead::new("Face").fold(&mut open), || face(ui, app, st));
+    controls::card(ui, "##pose-face-card", controls::CardHead::new("Face").fold(&mut open), || face(ui, app, st, c));
     st.face_h = ui.item_rect_size()[1] + controls::card::card_gap();
     st.face_open = open;
 }
 
 /// Whether the character has a mouth to move: a biped whose graph has a
-/// talk overlay or whose skeleton has a jaw bone. Others have no Face card.
-fn has_face(c: &pose::Character, st: &PoseUi) -> bool {
+/// talk overlay or whose skeleton has a jaw bone. One with neither and no
+/// brow bones has no Face card.
+fn has_mouth(c: &pose::Character, st: &PoseUi) -> bool {
     let drive = st.picture.as_ref().and_then(|p| p.1.as_ref().ok()).map(|f| &f.drive);
     c.group == "bipd" && matches!(drive, Some(Drive::Talk | Drive::Overlay | Drive::Jaw(_)))
 }
 
-/// The Poses tab: the saved poses, a card with the name to save under.
+/// The Poses tab: the saved poses, a card with the name to save under,
+/// and under it the card that saves the pose as an animation.
 pub(super) fn poses(ui: &Ui, app: &mut App, st: &mut PoseUi) {
     let saved = app.pose_presets().map_or(0, <[_]>::len);
     let mut head = controls::CardHead::new("Saved poses");
     if saved > 0 {
         head = head.count(saved);
     }
-    controls::card_filling(ui, "##pose-presets-card", head, || presets(ui, app, st));
+    controls::card_filling_above(ui, "##pose-presets-card", head, st.clip_h, || presets(ui, app, st));
+    let mut open = st.clip_open;
+    controls::card(ui, "##pose-clip-card", controls::CardHead::new("Save as animation").fold(&mut open), || clip_form(ui, app, &mut st.clip));
+    st.clip_h = ui.item_rect_size()[1] + controls::card::card_gap();
+    st.clip_open = open;
 }
 
 /// A name and **Save**, then a row per pose that applies it.

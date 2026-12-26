@@ -17,6 +17,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use ::rules::limits::{Spent, Write};
 use ::rules::show::{self, Audience, Cue, HoleValue, Message, State, To};
 use ::rules::types::{StartLine, Type};
 use ::rules::vm::Arg;
@@ -127,6 +128,14 @@ pub fn walls(tick: u32, shown: Vec<(u32, Option<u8>)>) {
     push(tick, Cue::Walls(shown));
 }
 
+/// The authority's markers cues at `tick`: the whole list of the markers
+/// the script shows (`::rules::show::marker_cues`).
+pub fn markers(tick: u32, shown: &[(u32, Option<u8>)]) {
+    for cue in show::marker_cues(shown) {
+        push(tick, cue);
+    }
+}
+
 /// The authority's pickers' offer cue at `tick`: one picker's offer,
 /// whole (`::rules::show::Cue::Pick`; an empty one takes the picker's
 /// offer away on the clients, where a player picks and the pick goes
@@ -164,7 +173,9 @@ pub fn take_records() -> Vec<::actor_net::Record> {
 /// match or a snapshot restore starts it empty.
 pub fn clear_cues() {
     *lock(&WALLS_SEEN) = None;
+    *lock(&MARKERS_SEEN) = NO_MARKERS;
     crate::markers_world::publish_walls(Vec::new());
+    crate::markers_world::publish_script(Vec::new());
     *lock(&CHANNEL) = Channel {
         cues: Vec::new(),
         tick: None,
@@ -205,9 +216,19 @@ pub fn held_bytes() -> Option<Vec<u8>> {
     lock(&HELD).clone()
 }
 
-/// Forgets the held state and hides the HUDs it fed: a new match, a
-/// machine that left its session or a lost game starts it empty.
+/// Forgets the held state and hides the HUDs it fed, and forgets the music:
+/// a new match, a machine that left its session or a lost game starts it
+/// empty.
 pub fn clear_held() {
+    *lock(&MUSIC_HELD) = MusicHeld { seen: None, on: None };
+    *lock(&HEARD) = None;
+    retract_held();
+}
+
+/// Forgets the held state alone, which the authority took back, and hides the
+/// HUDs it fed. The music is not the state's: it plays until its own cue stops
+/// it, which has to know what plays.
+fn retract_held() {
     let held = lock(&HELD).take();
     if held.is_some() {
         hud::clear();
@@ -249,7 +270,7 @@ fn script_ir(m: &dyn GuestMemory) -> Option<Arc<Ir>> {
 pub async fn receive(cx: &Cx, shows: &[Vec<u8>]) {
     for bytes in shows {
         if bytes.is_empty() {
-            clear_held();
+            retract_held();
             continue;
         }
         if let Err(why) = receive_one(cx, bytes) {
@@ -555,15 +576,129 @@ pub async fn present(cx: &Cx, cues: &[ReceivedCue]) {
     }
 }
 
+/// The cues a client took, against the caps the host's script is held to
+/// ([`Write::cap`]): a host that sends more is not its script's.
+#[derive(Default)]
+struct Heard {
+    /// The host tick of the newest cue, which a tick's caps count over.
+    tick: Option<u32>,
+    spent: Spent,
+}
+
+static HEARD: Mutex<Option<Heard>> = Mutex::new(None);
+
+impl Heard {
+    /// Counts one cue of the host's `tick` at this machine's own tick `now`,
+    /// which the second counts over: the host does not choose it.
+    fn take(&mut self, now: u32, tick: u32, writes: &[(Write, Audience)]) -> Result<(), String> {
+        if self.tick != Some(tick) {
+            self.tick = Some(tick);
+            self.spent.begin_heard(now);
+        }
+        for &(write, to) in writes {
+            if !self.spent.take(write, to, now) {
+                return Err(format!("the host sent more {} than a client takes", write.cap().what));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a decoded cue counts as.
+fn writes_of(cue: &Cue) -> Vec<(Write, Audience)> {
+    match cue {
+        Cue::Message(message) => vec![(Write::Cue, message.audience)],
+        Cue::StartClip(_) => vec![(Write::Cue, show::EVERYONE)],
+        Cue::Sound(sound) => vec![(Write::Sound, sound.audience), (Write::Cue, sound.audience)],
+        Cue::Placed(_) => vec![(Write::Sound, show::EVERYONE), (Write::Cue, show::EVERYONE)],
+        Cue::Walls(_) | Cue::Markers { .. } | Cue::Pick(_) | Cue::Music(_) => vec![(Write::Standing, 0)],
+    }
+}
+
+/// Counts a decoded cue against the client's caps, or says which it is over.
+fn hear(cx: &Cx, received: &ReceivedCue, cue: &Cue) -> Result<(), String> {
+    let now = cx.read(::bots::guest::game_tick).unwrap_or(0);
+    lock(&HEARD).get_or_insert_default().take(now, received.tick, &writes_of(cue))
+}
+
 /// The newest walls cue a client acted on, as (tick, sequence), and the
 /// list it showed: a repeat of the same list, or an older cue arriving
 /// late, changes nothing.
-static WALLS_SEEN: Mutex<Option<((u32, u8), Vec<(u32, Option<u8>)>)>> = Mutex::new(None);
+static WALLS_SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+
+/// A cue a client acted on, as (tick, sequence), and the list it showed.
+type Seen = ((u32, u8), Vec<(u32, Option<u8>)>);
+
+/// The newest music cue a client acted on, as (tick, sequence), and the
+/// music it plays, by tag path.
+struct MusicHeld {
+    seen: Option<(u32, u8)>,
+    on: Option<String>,
+}
+
+static MUSIC_HELD: Mutex<MusicHeld> = Mutex::new(MusicHeld { seen: None, on: None });
+
+impl MusicHeld {
+    /// Takes the music `to` at `key`: what stops and what starts, or none
+    /// when the cue is late or says nothing new.
+    fn take(&mut self, key: (u32, u8), to: Option<String>) -> Option<(Option<String>, Option<String>)> {
+        if self.seen.is_some_and(|at| key <= at) {
+            return None;
+        }
+        self.seen = Some(key);
+        if self.on == to {
+            return None;
+        }
+        let from = std::mem::replace(&mut self.on, to.clone());
+        Some((from, to))
+    }
+}
+
+/// The newest markers cue of each part a client acted on.
+type MarkersSeen = [Option<Seen>; show::MARKER_PARTS];
+const NO_MARKERS: MarkersSeen = [const { None }; show::MARKER_PARTS];
+static MARKERS_SEEN: Mutex<MarkersSeen> = Mutex::new(NO_MARKERS);
+
+/// Takes `part` of the shown markers at `key`: the whole list as it now
+/// stands, or none when the cue is late or says nothing new.
+fn take_markers(
+    seen: &mut MarkersSeen,
+    key: (u32, u8),
+    part: u8,
+    shown: Vec<(u32, Option<u8>)>,
+) -> Option<Vec<(u32, Option<u8>)>> {
+    let held = seen.get_mut(usize::from(part))?;
+    if let Some((at, last)) = held
+        && (key <= *at || *last == shown)
+    {
+        return None;
+    }
+    *held = Some((key, shown));
+    Some(seen.iter().flatten().flat_map(|(_, rows)| rows.iter().copied()).collect())
+}
+
+/// A markers cue on a client: the host's shown markers, drawn from this
+/// machine's own copy of the map (`super::walls::client_markers`).
+fn present_markers(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let Cue::Markers { part, shown } = decoded else {
+        return Err("not a markers cue".into());
+    };
+    let shown = take_markers(&mut lock(&MARKERS_SEEN), (cue.tick, cue.sequence), part, shown);
+    if let Some(shown) = shown {
+        let markers = cx.read(|m| super::walls::client_markers(m, &shown));
+        crate::markers_world::publish_script(markers);
+    }
+    Ok(())
+}
 
 /// A walls cue on a client: the host's shown areas, drawn from this
 /// machine's own copy of the map (`super::walls::client`).
 fn present_walls(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
-    let Cue::Walls(shown) = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())? else {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &[]).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let Cue::Walls(shown) = decoded else {
         return Err("not a walls cue".into());
     };
     let key = (cue.tick, cue.sequence);
@@ -589,7 +724,9 @@ fn present_pick(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     let (_, strings, _) = cx
         .read(script_context)
         .ok_or_else(|| "the running script's blob is not on this machine".to_string())?;
-    let Cue::Pick(offer) = Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())? else {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let Cue::Pick(offer) = decoded else {
         return Err("not an offer cue".into());
     };
     let text = |i: u16| {
@@ -612,13 +749,18 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
     if cue.kind == show::WALLS {
         return present_walls(cx, cue);
     }
+    if cue.kind == show::MARKERS {
+        return present_markers(cx, cue);
+    }
     if cue.kind == show::PICK {
         return present_pick(cx, cue);
     }
     let (ty, strings, tags) = cx
         .read(script_context)
         .ok_or_else(|| "the running script's blob is not on this machine".to_string())?;
-    let message = match Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())? {
+    let decoded = Cue::decode(cue.kind, &cue.bytes, &strings).map_err(|e| e.to_string())?;
+    hear(cx, cue, &decoded)?;
+    let message = match decoded {
         Cue::StartClip(clip) if clip == ty => {
             crate::medal_announcer::announce_clip(ty.name());
             return Ok(());
@@ -633,8 +775,33 @@ async fn present_one(cx: &Cx, cue: &ReceivedCue) -> Result<(), String> {
                 .await
                 .map_err(|e| e.to_string());
         }
+        Cue::Placed(sound) => {
+            sound.check(&tags).map_err(|e| e.to_string())?;
+            let path = &tags[usize::from(sound.sound)].path;
+            return super::audio::play_placed(cx, sound.at, path)
+                .await
+                .map_err(|e| e.to_string());
+        }
+        // The music of the blob's tag table, or silence, on this machine.
+        Cue::Music(music) => {
+            let to = match music {
+                Some(music) => {
+                    show::check_music(music, &tags).map_err(|e| e.to_string())?;
+                    Some(tags[usize::from(music)].path.clone())
+                }
+                None => None,
+            };
+            let change = lock(&MUSIC_HELD).take((cue.tick, cue.sequence), to);
+            return match change {
+                Some((from, to)) => super::audio::change_music(cx, from.as_deref(), to.as_deref())
+                    .await
+                    .map_err(|e| e.to_string()),
+                None => Ok(()),
+            };
+        }
         Cue::Message(message) => message,
         Cue::Walls(_) => return Err("a walls cue is read before the blob".into()),
+        Cue::Markers { .. } => return Err("a markers cue is read before the blob".into()),
         Cue::Pick(_) => return Err("an offer cue is read before the blob".into()),
     };
     let roster = cx.read(roster);
@@ -670,6 +837,71 @@ mod tests {
             entry: caps::entry(entry, caps::API_VERSION).unwrap(),
             args,
         }
+    }
+
+    /// A client takes as many cues as a script may make and no more, whatever
+    /// ticks the host puts on them, and its own second brings them back.
+    #[test]
+    fn a_client_drops_the_cues_over_its_caps() {
+        let sound = |audience| writes_of(&Cue::Sound(show::SoundCue { audience, sound: 0 }));
+        let mut heard = Heard::default();
+        for _ in 0..4 {
+            assert_eq!(heard.take(100, 7, &sound(1)), Ok(()));
+        }
+        let why = heard.take(100, 7, &sound(1)).unwrap_err();
+        assert_eq!(why, "the host sent more sounds than a client takes");
+        // A new host tick each: the first player's second is what stops them.
+        let taken = (8..40).filter(|&tick| heard.take(100, tick, &sound(1)).is_ok()).count();
+        assert_eq!(taken, 4);
+        assert_eq!(heard.take(100, 40, &sound(2)), Ok(()), "the second player has their own");
+        assert_eq!(heard.take(130, 41, &sound(1)), Ok(()), "a new second");
+        let walls = writes_of(&Cue::Walls(Vec::new()));
+        let taken = (50..900).filter(|&tick| heard.take(131, tick, &walls).is_ok()).count();
+        assert_eq!(taken, usize::from(Write::Standing.cap().second));
+    }
+
+    /// Each part of the markers stands until a newer cue of that part
+    /// changes it: a late cue and a repeat say nothing.
+    #[test]
+    fn a_client_joins_the_two_parts_of_the_shown_markers() {
+        let mut seen = NO_MARKERS;
+        let row = |n: u32| (show::ZONE_BASE | n, None);
+        assert_eq!(take_markers(&mut seen, (9, 0), 0, vec![row(1), row(2)]), Some(vec![row(1), row(2)]));
+        assert_eq!(take_markers(&mut seen, (9, 1), 1, vec![row(3)]), Some(vec![row(1), row(2), row(3)]));
+        assert_eq!(take_markers(&mut seen, (99, 0), 0, vec![row(1), row(2)]), None, "a repeat");
+        assert_eq!(take_markers(&mut seen, (8, 0), 0, vec![]), None, "late");
+        assert_eq!(take_markers(&mut seen, (120, 0), 0, vec![]), Some(vec![row(3)]));
+        assert_eq!(take_markers(&mut seen, (120, 1), 1, vec![]), Some(vec![]));
+    }
+
+    /// A client changes its music on a newer cue that says something new: a
+    /// repeat and a late cue change nothing.
+    #[test]
+    fn a_client_changes_its_music_once_and_ignores_a_late_cue() {
+        let mut held = MusicHeld { seen: None, on: None };
+        let calm = || Some("sound/calm".to_string());
+        assert_eq!(held.take((9, 0), calm()), Some((None, calm())));
+        assert_eq!(held.take((99, 0), calm()), None, "a repeat");
+        assert_eq!(held.take((40, 0), None), None, "late");
+        assert_eq!(held.take((120, 0), None), Some((calm(), None)));
+        assert_eq!(held.take((130, 0), None), None);
+    }
+
+    /// The authority takes its state back when its script goes, in a record
+    /// that can come before the cue that stops the music: the client still
+    /// knows what plays, so that cue stops it. A new match forgets both.
+    #[test]
+    fn a_retracted_state_leaves_the_music_to_its_own_cue() {
+        let calm = || Some("sound/calm".to_string());
+        *lock(&MUSIC_HELD) = MusicHeld { seen: Some((9, 0)), on: calm() };
+        *lock(&HELD) = Some(vec![1]);
+        retract_held();
+        assert_eq!(held_bytes(), None);
+        assert_eq!(lock(&MUSIC_HELD).take((10, 0), None), Some((calm(), None)));
+
+        *lock(&MUSIC_HELD) = MusicHeld { seen: Some((9, 0)), on: calm() };
+        clear_held();
+        assert_eq!(lock(&MUSIC_HELD).on, None);
     }
 
     #[test]

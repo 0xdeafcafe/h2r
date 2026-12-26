@@ -100,6 +100,8 @@ export interface SmoothPlayer {
   vel: Aim | null;
   anim: SampledAnim | null;
   seat: number | null;
+  /** Active camouflage: 0 off, 1 fading, 2 mostly there, 3 full. */
+  camo: number;
 }
 
 /** Eases shown players towards the sampled ones. Sampling blends recorded
@@ -123,8 +125,8 @@ export function smoothPlayers(
     const aim = aimOf(p), species = p.species ?? null, weapon = p.weapon ?? null;
     const vehicle = p.vehicle ?? null, actor = p.actor ?? null;
     const stance = p.stance ?? null, speed = p.speed ?? null;
-    const vel = p.vel ?? null, anim = p.anim ?? null, seat = p.seat ?? null;
-    if (!s) { shown.set(p.index, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.alive, aim, species, weapon, vehicle, actor, stance, speed, vel, anim, seat }); continue; }
+    const vel = p.vel ?? null, anim = p.anim ?? null, seat = p.seat ?? null, camo = p.camo ?? 0;
+    if (!s) { shown.set(p.index, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, alive: p.alive, aim, species, weapon, vehicle, actor, stance, speed, vel, anim, seat, camo }); continue; }
     const far = (p.x - s.x) ** 2 + (p.y - s.y) ** 2 + (p.z - s.z) ** 2 > SNAP_DISTANCE * SNAP_DISTANCE;
     const k = far || !s.alive || !p.alive ? 1 : t;
     const kp = vel ? 1 : k;
@@ -143,6 +145,7 @@ export function smoothPlayers(
     s.vel = vel;
     s.anim = anim;
     s.seat = seat;
+    s.camo = camo;
   }
   for (const index of shown.keys()) if (!seen.has(index)) shown.delete(index);
 }

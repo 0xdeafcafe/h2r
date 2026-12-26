@@ -11,13 +11,16 @@ pub mod announcer;
 pub(crate) mod halo2_disc;
 pub mod anim;
 pub mod pose;
+pub mod pose_brow;
 pub mod pose_catalog;
+pub mod pose_clip;
 pub mod pose_ik;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
@@ -54,6 +57,9 @@ pub mod new_asset;
 pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
+pub mod map_undo;
+pub mod side_reads;
+pub mod saves;
 pub mod field_clip;
 pub mod field_range;
 pub mod interact;
@@ -73,6 +79,7 @@ pub mod draft_journal;
 pub mod string_drafts;
 pub mod pending_edits;
 pub mod changes;
+pub mod changes_disc;
 pub mod changes_rows;
 pub mod blockout;
 pub mod blockout_bench;
@@ -108,12 +115,15 @@ pub mod sky_pick;
 pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
+pub mod path_tool;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
+pub mod playlist_table;
+pub mod playlist_variants;
 pub mod playtest;
 pub mod playtest_sim;
 pub mod playtest_shown;
@@ -396,6 +406,9 @@ pub enum Action {
     /// Environment > World > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
+    /// The Path tool in hand or away, on the open level (`path.tool {on}`;
+    /// docs/tools/path-array/studio-path-tool.md).
+    PathTool(bool),
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -990,6 +1003,11 @@ pub struct App {
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
     pub loads: loading::Loads,
+    /// The reads beside it: another map's tags, a bitmap, a mesh
+    /// ([`side_reads`]).
+    pub reads: side_reads::SideReads,
+    /// The open map's write in flight ([`saves`]).
+    pub saves: saves::Saves,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, Unsaved)>,
@@ -1002,6 +1020,8 @@ pub struct App {
     ground: ground::GroundBuild,
     /// The playlist editor.
     pub hoppers: HopperSession,
+    /// A playlist save waiting for the user's word on what it replaces.
+    pub playlist_table: playlist_table::PlaylistTable,
     /// The playlist shown (0..16).
     pub hopper_selected: usize,
     /// The preset picked for the shown playlist, before it is applied.
@@ -1086,6 +1106,8 @@ pub struct App {
     pub place_tools: place_tools::PlaceTools,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
+    /// The Path tool: pieces repeated along a curve (`app::path_tool`).
+    pub path_tool: path_tool::PathTool,
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
@@ -1326,7 +1348,7 @@ impl App {
         let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
             std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))
         }));
-        Self {
+        let mut app = Self {
             campaign_evolved_scan: None,
             campaign_evolved_scan_request: None,
             codex,
@@ -1370,11 +1392,14 @@ impl App {
             agent_edits: Default::default(),
             session: Session::new(),
             loads: Default::default(),
+            reads: Default::default(),
+            saves: Default::default(),
             pending: None,
             data_root: None,
             bot_nav: Default::default(),
             ground: Default::default(),
             hoppers: HopperSession::new(),
+            playlist_table: Default::default(),
             hopper_selected: 0,
             hopper_preset: None,
             log: Vec::new(),
@@ -1416,6 +1441,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             water: Default::default(),
+            path_tool: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
             highlighted: BTreeSet::new(),
@@ -1501,7 +1527,9 @@ impl App {
             patch_state: Default::default(),
             package_sets: Default::default(),
             edit_target_seen: Default::default(),
-        }
+        };
+        app.session.share_steps(app.tags.step_clock());
+        app
     }
 
     /// Packages are saved to and listed from `<root>/maps`, and variants
@@ -1590,7 +1618,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty(),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -1806,6 +1834,10 @@ impl App {
             self.error(why);
             return;
         }
+        // It asks, or goes on, once the save in flight is in.
+        if self.waits_for_save(&action) {
+            return self.hold_for_save(action);
+        }
         // Every edit an exit or a map change drops, in one list.
         if let Some(list) = self.pending_list_for(&action) {
             self.pending = Some((action, Unsaved::List(list)));
@@ -1852,7 +1884,11 @@ impl App {
                 ToolKind::UiScreens | ToolKind::Tags | ToolKind::Scripts | ToolKind::Package => {}
             },
         }
-        if self.tool_dirty(tool) {
+        if self.saves.busy() {
+            // Written on its worker: the action goes on once it is, or
+            // asks again when the save failed.
+            self.hold_for_save(action);
+        } else if self.tool_dirty(tool) {
             // The save failed (the log says why): ask again.
             self.pending = Some((action, Unsaved::Tool(tool)));
         } else {
@@ -1980,24 +2016,19 @@ impl App {
                         Err(e) => self.error(e),
                     }
                 }
-                if !browsed || self.session.is_dirty() {
+                if !browsed || self.tool_dirty(ToolKind::Scenario) {
                     self.save_map();
                 }
             }
             Action::SaveMapAs(path) => {
                 self.push_bitmap_changes();
-                if let Some(why) = self.save_refusal(&path) {
-                    self.error(why);
-                    return;
-                }
-                let r = self.session.save_as(&path);
-                if self.session_result(r).is_some() {
-                    self.saved_path = Some(path);
-                }
+                self.save_map_as(path);
             }
             Action::ExportMap(path) => self.export_map(&path),
             Action::SaveHopper if self.edits.uses_target() => {
-                self.save_to_target(action);
+                if !self.playlist_save_asks(&action) {
+                    self.save_to_target(action);
+                }
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => self.save_to_target(action),
@@ -2044,6 +2075,15 @@ impl App {
                     Err(why) => self.error(why),
                 }
             }
+            Action::PathTool(on) => match self.path_set_tool(on) {
+                Ok(()) if on => {
+                    if let Some(world) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == "viewport") {
+                        world.open(self);
+                    }
+                }
+                Ok(()) => {}
+                Err(why) => self.error(why),
+            },
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
@@ -2550,18 +2590,7 @@ impl App {
             });
         }
         let done = match tool {
-            ToolKind::Scenario => {
-                let done = if undo {
-                    self.session.undo()
-                } else {
-                    self.session.redo()
-                };
-                if done {
-                    let msg = self.session.status().to_owned();
-                    self.info(msg);
-                }
-                done
-            }
+            ToolKind::Scenario => self.map_step(undo),
             // The receipt names the change and the playlist ("Undid
             // Description change in Rumble Pit"), read from the step
             // itself, and that playlist comes forward.
@@ -2592,16 +2621,11 @@ impl App {
             ToolKind::Textures => self.textures_undo(undo),
             ToolKind::Package => false,
             ToolKind::Hud => self.hud_undo_redo(undo),
+            // A browsed map's steps are its own draft's.
+            ToolKind::Tags if self.tag_browse.is_none() => self.map_step(undo),
             ToolKind::Tags => {
-                self.sync_tags();
-                // The document the Tags tool shows: a browsed map's steps
-                // are its own draft's.
-                let of = self.shown_of();
-                let doc = self.tags_of_mut(of);
+                let doc = self.shown_tags_mut();
                 let r = if undo { doc.undo() } else { doc.redo() };
-                if of == edit_target::TagsOf::Open {
-                    self.push_tag_patches();
-                }
                 if let Some(label) = &r {
                     let msg = format!("{} {label}", if undo { "undid" } else { "redid" });
                     self.info(msg);
@@ -2650,6 +2674,8 @@ impl App {
     pub fn sync_tags(&mut self) {
         let _scope = mem_watch::scope("assets.tag_load");
         self.tags.allow_growth = self.session.allow_growth();
+        // Placements and tags number their steps together (`app::map_undo`).
+        self.session.share_steps(self.tags.step_clock());
         let rev = Some(self.session.world_rev());
         if self.tags.for_rev == rev && self.tags.is_open() == self.session.is_open() {
             return;
@@ -2781,13 +2807,16 @@ impl App {
             _ => None,
         };
         self.ui_screens.set_disc(disc.as_deref());
+        self.sync_ui_level();
     }
 
     /// Read the playlist tool's map list and variant choices for the
-    /// source (each only when the source changed).
+    /// source (each only when the source changed), and the Forge map
+    /// variants there are.
     pub fn refresh_playlist_sources(&mut self) {
         self.hoppers.refresh_catalog(self.source.as_ref());
         self.hoppers.refresh_variants(self.source.as_ref());
+        self.refresh_playlist_map_variants();
     }
 
     fn run_playlist(&mut self, action: Action) {
@@ -2799,14 +2828,20 @@ impl App {
         ) {
             self.set_tab_item(Doc::Playlists, None, None);
         }
+        if matches!(action, Action::SaveHopperAs(_) | Action::ExportPlaylist(_)) && self.playlist_save_asks(&action) {
+            return;
+        }
         match action {
             Action::OpenHopper(path) => match self.hoppers.open_path(&path) {
-                Ok(format) => {
+                Ok((format, left_out)) => {
                     self.hopper_selected = 0;
                     self.hopper_preset = None;
                     self.tool = ToolKind::Playlists;
                     self.refresh_playlist_sources();
                     self.info(format!("opened {} ({})", path.display(), format.describe()));
+                    if let Some(why) = left_out {
+                        self.info(why);
+                    }
                 }
                 Err(e) => self.error(format!("{}: {e}", path.display())),
             },
@@ -2829,8 +2864,8 @@ impl App {
             Action::ExportPlaylist(path) => {
                 let result = self.hoppers.build().and_then(|file| {
                     let bytes = hopper_edit::write_file(&file, self.hoppers.format().expect("built"))?;
-                    std::fs::write(&path, bytes)?;
-                    Ok(())
+                    std::fs::write(&path, &bytes)?;
+                    self.hoppers.save_map_variants(&path, &bytes)
                 });
                 match result {
                     Ok(()) => self.info(format!("exported {}", path.display())),
@@ -2865,6 +2900,7 @@ impl App {
             }
             Action::RefreshPickerVariants => {
                 self.hoppers.refresh_saved_variants();
+                self.refresh_playlist_map_variants();
                 self.info("re-read the saved variants");
             }
             other => unreachable!("not a playlist action: {other:?}"),
@@ -3096,50 +3132,18 @@ impl App {
                 if let Some(why) = Self::map_output_refusal(&dir.join("manifest.toml")) {
                     return self.error(why);
                 }
-                let r = self.session.rewrite_package();
-                if self.session_result(r).is_some() {
-                    self.package_saved();
-                    self.game_maps_stale = true;
-                }
+                self.save_map_package_open();
             }
             SaveTarget::EditTarget(id) => self.save_to_edit_target(&id),
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
-        self.light_bake_saved();
-    }
-
-    /// **Export map...**: the whole map to `path`, a copy; Save keeps its
-    /// destination. A map whose Save goes to an edit target has no other
-    /// home for its placements, so there the copy counts as saved; a map
-    /// with a file or map package of its own stays unsaved until Save
-    /// writes there.
-    fn export_map(&mut self, path: &Path) {
-        self.push_bitmap_changes();
-        if let Some(why) = self.save_refusal(path) {
-            return self.error(why);
-        }
-        let n = match self.session.export_to(path) {
-            Ok(n) => n,
-            Err(e) => return self.error(e.to_string()),
-        };
-        let home = match self.save_target() {
-            SaveTarget::File(file) => Some(file.display().to_string()),
-            SaveTarget::Package(dir) => Some(dir.display().to_string()),
-            SaveTarget::EditTarget(_) | SaveTarget::Nothing => None,
-        };
-        match home {
-            Some(home) => self.info(format!("exported {} ({n} bytes); Save still writes {home}", path.display())),
-            None => {
-                self.session.mark_saved();
-                self.info(format!("exported {} ({n} bytes)", path.display()));
-            }
-        }
+        self.bake_after_save();
     }
 
     /// File > Save for a map with no home of its own: the tags' draft is
     /// filed as patches in package `id` (`App::save_tags`), and the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
-    /// "Saving"). The other edits (`Session::edits_beyond_lines`:
+    /// "Saving"). The other edits ([`App::edits_beyond_lines`]:
     /// placements first) are neither, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -3184,7 +3188,7 @@ impl App {
             }
             self.push_geometry_changes();
         }
-        let beyond = self.session.edits_beyond_lines();
+        let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
@@ -3216,13 +3220,14 @@ impl App {
     #[cfg(test)]
     pub(crate) fn save_map_package(&mut self, form: &scenario_edit::PackageForm) {
         self.push_bitmap_changes();
+        let paths = self.paths_now();
         let r = self.session.save_package(form);
         if self.session_result(r).is_some() {
-            self.package_saved();
+            self.package_saved(&paths);
         }
     }
 
-    fn package_saved(&mut self) {
+    fn package_saved(&mut self, paths: &path_tool::Recipes) {
         self.saved_path = None;
         self.refresh_packages();
         let dir = self
@@ -3234,6 +3239,10 @@ impl App {
             .iter()
             .any(|e| e.key() == dir)
             .then(|| dir.to_owned());
+        let file = self.paths_file_in(&self.session.maps_dir().join(dir));
+        if self.paths_saved(&file, paths) {
+            self.paths_landed(paths);
+        }
     }
 
     fn map_output_refusal(path: &Path) -> Option<String> {

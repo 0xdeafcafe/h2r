@@ -13,6 +13,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use cli_help::Help;
+use live_proto::hopper::map_variants::{Table, VariantsDoc, read_beside};
 use live_proto::hopper::{HALO_2_HOPPER_FILE, HOPPERS, HopperFile, INFLATED_SIZE};
 use live_proto::sign::{KeyPair, issue_token};
 use live_proto::{Gamertag, HALO_2_TITLE_ID, PublishedFile, TitleId, lxm};
@@ -224,7 +225,9 @@ pub fn read_hopper(bytes: &[u8]) -> Result<HopperFile> {
 
 /// `h2 live hopper import <file>`: publishes a base hopper image as the
 /// title file, so the admin API and the web builder have something to edit.
-/// Never puts the bytes anywhere but the server.
+/// Never puts the bytes anywhere but the server. The entries' map variants
+/// the playlist editor saved beside the file
+/// (`live_proto::hopper::map_variants`) are published after it.
 pub fn hopper_import(mut args: Args) -> Result<()> {
     let server = args.take("--server")?;
     let data = args.take("--data")?;
@@ -239,6 +242,8 @@ pub fn hopper_import(mut args: Args) -> Result<()> {
         .with_context(|| format!("{title:?} is not a title id (8 hex digits)"))?;
     let bytes = fs::read(&path).with_context(|| format!("reading {path}"))?;
     let file = read_hopper(&bytes)?;
+    let map_variants =
+        read_beside(Path::new(&path), &bytes).map_err(|e| anyhow::anyhow!("{e}"))?;
     for i in 0..HOPPERS {
         let h = file.hopper(i)?;
         if h.record_count > 0 {
@@ -252,7 +257,7 @@ pub fn hopper_import(mut args: Args) -> Result<()> {
         }
     }
     let built = file.build_checked().map_err(|e| anyhow::anyhow!("{e}"))?;
-    publish_title_file(&built, title, HALO_2_HOPPER_FILE, server, data)
+    publish_hopper(&built, &map_variants, title, server, data)
 }
 
 /// `h2 live hopper defaults --out FILE`: writes the built-in playlists
@@ -312,12 +317,14 @@ fn write_defaults(file: &HopperFile, dest: &Path, raw: bool, force: bool) -> Res
     Ok(bytes.len())
 }
 
-/// The shared tail of the operator file-publishing commands (`motd set`,
-/// `hopper import`): sign with the server key, PUT, report.
-fn publish_title_file(
+/// Publishes the hopper file `bytes`, then `table` as its entries' map
+/// variants (`PUT /v1/titles/{title}/hopper/map-variants`), signed with the
+/// server key. An empty table goes too: the file's entries then have none,
+/// whatever an earlier publish of the same file gave them.
+fn publish_hopper(
     bytes: &[u8],
+    table: &Table,
     title: TitleId,
-    name: &str,
     server: Option<String>,
     data: Option<String>,
 ) -> Result<()> {
@@ -330,22 +337,34 @@ fn publish_title_file(
     }
     let client = Client::connect(server)?;
     let me = live_cmd::operator(data, &client)?;
-    let token = issue_token(
-        &me.key,
-        &me.author(),
-        &me.id,
-        lxm::TITLES_WRITE,
-        live_cmd::now(),
-    );
-    let req = client
-        .agent
-        .put(&client.url(&format!("/titles/{title}/files/{name}")));
-    let req = client.authorized(req.set("content-type", "application/octet-stream"), token)?;
-    let published: PublishedFile = serde_json::from_str(&live_cmd::call(req, Some(bytes))?)?;
+    let put = |path: &str, kind: &str, body: &[u8]| {
+        let token = issue_token(
+            &me.key,
+            &me.author(),
+            &me.id,
+            lxm::TITLES_WRITE,
+            live_cmd::now(),
+        );
+        let req = client.agent.put(&client.url(&format!("/titles/{title}/{path}")));
+        let req = client.authorized(req.set("content-type", kind), token)?;
+        live_cmd::call(req, Some(body))
+    };
+    let answer = put(
+        &format!("files/{HALO_2_HOPPER_FILE}"),
+        "application/octet-stream",
+        bytes,
+    )?;
+    let published: PublishedFile = serde_json::from_str(&answer)?;
     println!(
         "published {} ({} bytes, sha256 {})",
         published.name, published.size, published.sha256
     );
+    let doc = serde_json::to_vec(&VariantsDoc::of(bytes, table))?;
+    put("hopper/map-variants", "application/json", &doc)
+        .context("the playlists are published, but not their entries' map variants")?;
+    if !table.is_empty() {
+        println!("  {} entries play a Forge map variant", table.len());
+    }
     Ok(())
 }
 

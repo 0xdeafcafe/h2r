@@ -295,6 +295,27 @@ fn refreshes_on_a_new_map_id_and_removes_what_is_gone() {
     assert_eq!(dirs(data), ["4d53006400000002", "4d53006400000101"]);
 }
 
+/// A package of map variants alone is its base's own map: no offer, and its
+/// variants go to the map variant store.
+#[test]
+fn a_package_of_map_variants_is_no_map_of_the_list() {
+    let t = Temp::new("variants");
+    let d = t.0.join("maps/castle");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("castle.h2mapvariant"), b"{").unwrap();
+    let mut m = content::Manifest::retail("alpha", Sha256::of(b"alpha"));
+    m.package.name = "Castle".into();
+    m.packs.push(content::manifest::Layer {
+        file: "castle.h2mapvariant".into(),
+        sha256: Sha256::of(b"{"),
+    });
+    std::fs::write(d.join("manifest.toml"), m.to_toml()).unwrap();
+    let r = install(&t.0, &mut disc()).unwrap();
+    assert!(r.installed.is_empty() && r.skipped.is_empty() && r.mounts.is_empty());
+    assert_eq!((r.variants.len(), r.variants.store.refused.len()), (0, 1));
+    assert_eq!(r.variants.store.refused[0].sentence, "castle is not a map variant.");
+}
+
 #[test]
 fn retail_is_unchanged_without_new_maps() {
     let t = Temp::new("retail");

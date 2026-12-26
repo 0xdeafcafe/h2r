@@ -28,6 +28,15 @@ const wire = (over: Record<string, unknown> = {}) => ({
 });
 const ok = (over?: Record<string, unknown>): PackageLookup => lookupFromResponse(200, { map: wire(over), missing: [], position: 7 });
 
+/** What a map_id is when a Forge map variant builds it. */
+const forge: PackageLookup = {
+  state: "variant",
+  variant: {
+    id: "f1".repeat(32), map_id: ID2, name: "Storm Teacup", description: "", author: { xuid: "0009000000000001", gamertag: "Sneaky Pete" },
+    base_map: "teacup", base: "c3".repeat(32), counts: {}, created: "2026-12-20T10:00:00Z", preview_url: null, unlisted: false,
+  },
+};
+
 describe("full-size photos", () => {
   test("only raster bytes get a dashboard blob URL, with the detected type", async () => {
     const mislabeled = new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), {
@@ -106,6 +115,22 @@ describe("the lookup cache", () => {
     expect(changes).toBe(2);
   });
 
+  test("an id no package has is asked of the Forge map variants, and only that one", async () => {
+    const asked: string[] = [];
+    const variantOf = async (id: string): Promise<PackageLookup> => { asked.push(id); return forge; };
+    const c = new PackageCache(async (id) => (id === ID ? { status: 200, body: { map: wire() } } : { status: 404 }), () => {}, undefined, undefined, variantOf);
+    c.get(ID); c.get(ID2);
+    await tick();
+    expect(c.get(ID).state).toBe("ok");
+    expect(c.get(ID2)).toEqual(forge);
+    expect(asked).toEqual([ID2]);
+    // One that cannot be asked is a failure, asked again later.
+    const down = new PackageCache(async () => ({ status: 404 }), () => {}, undefined, undefined, async () => { throw new Error("offline"); });
+    down.get(ID);
+    await tick();
+    expect(down.get(ID)).toEqual({ state: "error" });
+  });
+
   test("something that isn't a map id is unknown without asking", () => {
     const c = new PackageCache(async () => { throw new Error("asked"); });
     expect(c.get("lockout")).toEqual({ state: "unknown" });
@@ -151,6 +176,7 @@ describe("sessions with a custom map", () => {
 describe("games on a custom map", () => {
   test("titles: the package's name, else the base map's", () => {
     expect(packageTitle(ok(), "Teacup")).toBe("Lockdown Remix");
+    expect(packageTitle(forge, "Teacup")).toBe("Storm Teacup");
     expect(packageTitle({ state: "loading" }, "Teacup")).toBe("Teacup");
     expect(packageTitle({ state: "gone" }, "Teacup")).toBe("Teacup");
     expect(packageTitle(null, "Teacup")).toBe("Teacup");
@@ -162,6 +188,7 @@ describe("games on a custom map", () => {
     expect(mapGroupKey({ map: "teacup", map_id: ID })).toBe(ID);
     expect(mapGroupLabel(null, null, "Teacup")).toBe("Teacup");
     expect(mapGroupLabel(ID, ok(), "Teacup")).toBe("Lockdown Remix");
+    expect(mapGroupLabel(ID2, forge, "Teacup")).toBe("Storm Teacup");
     expect(mapGroupLabel(ID, { state: "unknown" }, "Teacup")).toBe("Teacup (modded)");
   });
 

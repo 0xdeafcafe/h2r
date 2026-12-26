@@ -771,8 +771,11 @@ fn skulls_on_line(profile: &str) -> String {
     SKULLS_STORE.get().map_or_else(
         || "its skulls".into(),
         |store| {
+            let profiles = [profile.to_owned()];
+            let engine = skulls::selection(store, &profiles).unwrap_or_default();
+            let ours = skulls::custom_selection(store, &profiles);
             let on: Vec<&str> = (0..skulls::TOTAL)
-                .filter(|i| skulls::state(store, profile, *i) == Some(skulls::State::On))
+                .filter(|i| engine.get(*i).copied().unwrap_or_else(|| ours.contains(i)))
                 .map(|i| skulls::SKULLS[i].label)
                 .collect();
             if on.is_empty() {

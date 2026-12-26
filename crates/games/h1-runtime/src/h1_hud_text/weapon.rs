@@ -782,7 +782,8 @@ mod tests {
     use guest_layout::tags::{TAG_ENTRIES_GLOBAL, TAG_INDEX_GLOBAL, index_layout};
 
     fn fixture(tags: &[([u8; 4], u32)]) -> FlatMemory {
-        let mut mem = FlatMemory::new(0, 0x520000);
+        // The tag index pointer is the highest global the weapon HUD reads.
+        let mut mem = FlatMemory::new(0, TAG_INDEX_GLOBAL as usize + 4);
         let (index, groups, entries) = (0x100, 0x200, 0x300);
         mem.set_u32(TAG_INDEX_GLOBAL, index).unwrap();
         mem.set_u32(TAG_ENTRIES_GLOBAL, entries).unwrap();

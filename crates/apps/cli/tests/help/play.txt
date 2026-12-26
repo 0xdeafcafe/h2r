@@ -13,6 +13,10 @@ OPTIONS
                               which module to run (default: auto, or $H2_TIER)
   --data <PATH>               the data folder, where saves live (default:
                               $H2_DATA, else the app data folder)
+  --prepare-only              with --level incursion --data PATH, prepare and
+                              validate the native map without launching
+  --kit-data <PATH>           with --prepare-only, read the installed kit from
+                              PATH/tags (default: --data)
   --slices <N>                stop after N slices and close the window (default:
                               no limit)
   --transfers <N>             transfers per slice (default 50000000)
@@ -54,15 +58,24 @@ SPEED OPTIONS
   --unpaced    do not pace the game to real time, for benchmarks
 
 LEVEL OPTIONS
-  --level <MAP>          start this level (or $H2_LEVEL), incursion to build
-                         from disc, or - for Studio's held stdin launch
+  --level <MAP>             start this level (or $H2_LEVEL), incursion to build
+                            from disc, or - for Studio's held stdin launch
   --difficulty <easy|normal|heroic|legendary>
-                         a campaign level's difficulty (default: normal, or
-                         $H2_DIFFICULTY)
-  --game-variant <PATH>  play a multiplayer level with this .h2variant
-  --variant <NAME>       play this stock game type (slayer, ctf, ...)
-  --time-limit <SECS>    the game variant's time limit, 0 for none
-  --endless              no time limit or score to win (multiplayer)
+                            a campaign level's difficulty (default: normal, or
+                            $H2_DIFFICULTY)
+  --game-variant <PATH>     play a multiplayer level with this .h2variant
+  --variant <NAME>          play this stock game type (slayer, ctf, ...)
+  --time-limit <SECS>       the game variant's time limit, 0 for none
+  --endless                 no time limit or score to win (multiplayer)
+  --seed <N>                with --level incursion: the Director's seed, 0 to
+                            4294967295 (default: random)
+  --incursion-force <LIST>  with --level incursion, for tests: force seed-gated
+                            features on (pelican, warthog, marine, island,
+                            causeway, carrier)
+  --lab-director            with --level incursion in a lab job: run the in-game
+                            Director anyway (scripts/agent-drive incursion-run)
+  --players <N>             seat N local players (1 to 4) in split screen, the
+                            extra ones on neutral pads
 
 MOVIE AND IMPORT OPTIONS
   --movies <PATH>  play the movies `h2 movies` installed there (default: the
@@ -109,6 +122,8 @@ EDITOR OPTIONS
                           or - to await the preview on stdin
   --editor-walkthrough    keep mission scripts running, with no AI and no
                           cutscenes
+  --mission <PATH>        play the campaign --level with this mission's settings
+                          (a campaign.toml level)
   --bots <N>              seat N Clankers (1 to 15) in an --editor multiplayer
                           level
   --bot-difficulty <easy|normal|heroic|legendary|mixed>

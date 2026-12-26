@@ -41,10 +41,11 @@ impl ShowCue {
     }
 }
 
-/// Whether the authority sends the walls cue now: the list changed since
-/// the last one (an emptied list included), or it is not empty and the
-/// last one is `WALLS_REPEAT` ticks old. Nothing shown and nothing sent is
-/// nothing to say.
+/// Whether the authority sends the walls cue, or the markers cues, now: the
+/// list changed since the last one, or the last one is `WALLS_REPEAT` ticks
+/// old. An emptied list repeats too: the channel can drop a cue, and a client
+/// that missed the only empty one would draw the last list for good. Nothing
+/// shown and nothing sent is nothing to say.
 pub fn walls_due(
     last: Option<&(Vec<(u32, Option<u8>)>, u32)>,
     shown: &[(u32, Option<u8>)],
@@ -53,10 +54,49 @@ pub fn walls_due(
     match last {
         None => !shown.is_empty(),
         Some((sent, at)) => {
-            sent != shown
-                || (!shown.is_empty() && tick.wrapping_sub(*at) >= ::rules::show::WALLS_REPEAT)
+            sent != shown || tick.wrapping_sub(*at) >= ::rules::show::WALLS_REPEAT
         }
     }
+}
+
+/// Whether the authority sends the music cue now, as [`walls_due`] says of a
+/// list: silence is the empty one.
+pub fn music_due(last: Option<(Option<u16>, u32)>, music: Option<u16>, tick: u32) -> bool {
+    match last {
+        None => music.is_some(),
+        Some((sent, at)) => {
+            sent != music || tick.wrapping_sub(at) >= ::rules::show::MUSIC_REPEAT
+        }
+    }
+}
+
+/// The cues that take a script's shows off the clients when it goes, for the
+/// kinds it sent any of, and each of the pickers `picks` it last offered.
+pub fn parting_cues(
+    walls: bool,
+    markers: bool,
+    music: bool,
+    picks: &[::rules::vm::PickOffer],
+) -> Vec<::rules::show::Cue> {
+    use ::rules::show::{Cue, marker_cues};
+    let mut out = Vec::new();
+    if walls {
+        out.push(Cue::Walls(Vec::new()));
+    }
+    if markers {
+        out.extend(marker_cues(&[]));
+    }
+    if music {
+        out.push(Cue::Music(None));
+    }
+    out.extend(picks.iter().map(|old| {
+        Cue::Pick(::rules::vm::PickOffer {
+            slot: old.slot,
+            title: old.title,
+            rows: Vec::new(),
+        })
+    }));
+    out
 }
 
 impl Runtime {
@@ -113,6 +153,47 @@ impl Runtime {
         }
     }
 
+    /// Sends the markers the script shows to the clients
+    /// (`::rules::show::Cue::Markers`), as [`Runtime::send_walls`] sends
+    /// its areas.
+    pub fn send_markers(&mut self, tick: u32) {
+        let shown = match &self.status {
+            Status::Running(r) if r.authority == Some(true) && !self.film => r.vm.shown_markers(),
+            _ => return,
+        };
+        if walls_due(self.marker_cue.as_ref(), shown, tick) {
+            crate::rules::world::show::markers(tick, shown);
+            self.marker_cue = Some((shown.to_vec(), tick));
+        }
+    }
+
+    /// Sends the music the script plays to the clients
+    /// (`::rules::show::Cue::Music`), as [`Runtime::send_walls`] sends its
+    /// areas.
+    pub fn send_music(&mut self, tick: u32) {
+        let music = match &self.status {
+            Status::Running(r) if r.authority == Some(true) && !self.film => r.vm.music(),
+            _ => return,
+        };
+        if music_due(self.music_cue, music, tick) {
+            crate::rules::world::show::push(tick, ::rules::show::Cue::Music(music));
+            self.music_cue = Some((music, tick));
+        }
+    }
+
+    /// Before the running script goes: the clients hear that its walls,
+    /// markers, music and pickers went, which no later tick would send.
+    pub fn clear_viewers(&mut self) {
+        let walls = self.wall_cue.take().is_some();
+        let markers = self.marker_cue.take().is_some();
+        let music = self.music_cue.take().is_some();
+        let picks = self.pick_cue.take().map_or(Vec::new(), |(offers, _)| offers);
+        let Status::Running(r) = &self.status else { return };
+        for cue in parting_cues(walls, markers, music, &picks) {
+            crate::rules::world::show::push(r.vm.ext().tick, cue);
+        }
+    }
+
     /// Sends the pickers' offers to the clients as `Pick` cues
     /// (`::rules::show::Cue::Pick`), one per picker, from the authority
     /// that runs the script: again when the offers change and every
@@ -161,6 +242,27 @@ impl Runtime {
         match self.running() {
             Some(r) => crate::rules::world::walls::of(r.vm.shown_areas(), &r.zones),
             None => Vec::new(),
+        }
+    }
+
+    /// The markers the running script shows in play (`show_marker`), in the
+    /// order it showed them.
+    pub fn markers(&self) -> Vec<crate::markers_world::Entry> {
+        match self.running() {
+            Some(r) => crate::rules::world::walls::markers(r.vm.shown_markers(), &r.zones, &r.table),
+            None => Vec::new(),
+        }
+    }
+
+    /// Hands the shown markers to the window's world-line source, as
+    /// [`Runtime::publish_walls`] hands it the walls.
+    pub fn publish_markers(&mut self) {
+        let shows = self
+            .running()
+            .is_some_and(|r| !r.vm.shown_markers().is_empty());
+        if shows || self.marked {
+            self.marked = shows;
+            crate::markers_world::publish_script(self.markers());
         }
     }
 

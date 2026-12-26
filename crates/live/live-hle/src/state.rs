@@ -870,6 +870,13 @@ impl State {
         self.sessions
             .set_forge(on, self.service.as_ref(), session.as_ref());
     }
+    /// Marks this console's sessions as a lobby's in FORGE
+    /// ([`Sessions::set_forge_lobby`]).
+    pub fn set_forge_lobby(&mut self, on: bool) {
+        let session = self.session();
+        self.sessions
+            .set_forge_lobby(on, self.service.as_ref(), session.as_ref());
+    }
     /// Takes this console's unanswered ask for `session`'s co-op relay, if
     /// it is the session asked ([`State::ask_relay`]). The caller waits on
     /// the returned [`Pending`] with no state lock held.
@@ -1137,6 +1144,14 @@ impl State {
             .unwrap_or_else(|e| e.into_inner());
         seen.get(&id)?.advertisement.skulls.clone()
     }
+    /// Whether the joined session, as last read, is a Forge lobby's.
+    pub fn cached_host_forge(&self, keys: &[[u8; 8]]) -> bool {
+        let (Some(id), Some(service)) = (self.joined_session(keys), &self.service) else {
+            return false;
+        };
+        let seen = service.seen.lock().unwrap_or_else(|e| e.into_inner());
+        seen.get(&id).is_some_and(|s| s.advertisement.is_forge())
+    }
     /// The playlist and session (hex) of the game about to start: the
     /// registered dedicated match, this console's advertisement, or the
     /// joined session as last read, in that order.
@@ -1164,6 +1179,12 @@ impl State {
     }
     pub fn has_map_pack(&self) -> bool {
         self.service.as_ref().is_some_and(|service| service.has_map_pack)
+    }
+    pub fn playlist_variants(&self, hopper: u32) -> crate::playlist_variants::Known {
+        self.service
+            .as_ref()
+            .and_then(|service| service.maps())
+            .map_or(crate::playlist_variants::Known::NoMaps, |gate| gate.playlists().known(hopper))
     }
     pub fn allow_hopper_addons(&self, hopper: u32) -> bool {
         self.has_map_pack() && self.sessions.allow_hopper_addons(hopper)
@@ -1410,6 +1431,25 @@ impl State {
         let session = self.session().ok_or(FetchError::NotSignedIn)?;
         service
             .map_variant_doc(&session, id.to_owned())
+            .map_err(|_| FetchError::Busy)
+    }
+    /// Whether an account is signed in to a Live service.
+    pub fn online(&self) -> bool {
+        self.service.is_some() && self.session().is_some()
+    }
+    /// Publishes a map variant ([`crate::Hle::upload_map_variant`]), or with
+    /// its id in `private` shares it ([`crate::Hle::share_map_variant`]).
+    /// Never waits.
+    pub fn upload_map_variant(
+        &self,
+        body: &str,
+        private: Option<&str>,
+    ) -> std::result::Result<crate::client::Pending, crate::game_variants::FetchError> {
+        use crate::game_variants::FetchError;
+        let service = self.service.as_ref().ok_or(FetchError::Offline)?;
+        let session = self.session().ok_or(FetchError::NotSignedIn)?;
+        service
+            .upload_map_variant(&session, body.to_owned(), private.map(str::to_owned))
             .map_err(|_| FetchError::Busy)
     }
     pub fn read_presence(&self) -> Option<crate::client::Pending> {

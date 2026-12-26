@@ -385,6 +385,8 @@ While the game runs, the editor stays paired with it:
   details;
 - live objects move with their bind-pose models. Player labels show the
   name and team, and a line shows where each player aims;
+- click a live object and the inspector's **In the game** section shows
+  its place, speed, health and shield, and for a player what they hold;
 - **Go to player** brings the camera to you; **Teleport player here**
   moves you to the spot the camera looks at, and **T** over the viewport
   to the spot under the mouse;

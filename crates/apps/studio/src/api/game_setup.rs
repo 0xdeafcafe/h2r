@@ -88,7 +88,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_PLAY,
-        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it (game.start); otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. The mission's difficulty, skulls and seats are answered, not yet sent: the game's start takes none of them from ick",
+        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it with the mission's difficulty, skulls, start and end, as the open campaign has them; otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. `settings_sent` is true when the game was started. Co-op seats count in a lobby, and this game has one player",
         r#"{"mission":"integer"}"#,
         r#"{"mission":"object","opened":"boolean","started":"boolean","settings_sent":"boolean"}"#,
         r#"{"mission":0}"#,
@@ -525,7 +525,7 @@ fn campaign_play(app: &mut App, p: &P) -> Reply {
     }
     let played = app.campaign_play(n).map_err(refused)?;
     let mission = serde_json::to_value(&played.mission).unwrap_or(Value::Null);
-    Ok(json!({"mission": mission, "opened": true, "started": played.started, "settings_sent": false}))
+    Ok(json!({"mission": mission, "opened": true, "started": played.started, "settings_sent": played.started}))
 }
 
 // ---- Firefight ----

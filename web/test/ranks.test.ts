@@ -126,8 +126,8 @@ describe("the playlist menu", () => {
     expect(marks.has(9)).toBe(false);
     const menu = playlistMenu(null, body);
     expect(menu.find((p) => p.id === "1")!.group).toBe("clanker");
-    expect(menu.filter((p) => p.group === "clanker").map((p) => p.id)).toEqual(["1", "8", "9", "10"]);
-    expect(playlistMenu(null, { hoppers: "junk" }).filter((p) => p.group === "clanker")).toHaveLength(3);
+    expect(menu.filter((p) => p.group === "clanker").map((p) => p.id)).toEqual(["1", "8", "9", "10", "11", "12", "13", "14", "15"]);
+    expect(playlistMenu(null, { hoppers: "junk" }).filter((p) => p.group === "clanker")).toHaveLength(8);
   });
 
   test("the type params that don't read leave the size off", () => {

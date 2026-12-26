@@ -843,6 +843,47 @@ fn a_sign_in_hooks_fetch_on_a_thread_of_its_own_finds_the_players_session() {
     assert_eq!(maps, Ok(0), "nor map variants");
 }
 #[test]
+fn a_signed_in_player_uploads_a_map_variant_unlisted_then_shared() {
+    let server = Server::new();
+    let account = server.account("Builder");
+    let mut w = World::new(&server.embedded.url, &[&account]);
+    let wait = Duration::from_secs(5);
+    let document = |title: &str| {
+        serde_json::json!({
+            "author": "Builder", "base": {"map": "fixture", "sha256": "1".repeat(64)},
+            "builder": {"bots": 3, "forge_build": 1, "pathfind": 2}, "description": "",
+            "format": 1, "imports": [], "ops": [], "recipes": [], "sources": [], "title": title,
+        })
+        .to_string()
+    };
+    let castle = document("Castle");
+    let id = "ab".repeat(32);
+    assert!(!w.hle.can_upload(), "signed out");
+    assert_eq!(
+        w.hle.share_map_variant(&id, &castle, wait),
+        Err(live_hle::game_variants::FetchError::NotSignedIn)
+    );
+    w.logon();
+    assert!(w.hle.can_upload());
+    // For the lobby's members: in their own list alone, and its document is
+    // there. Live has no variant of the id asked about, so it is uploaded.
+    let v = w.hle.share_map_variant(&id, &castle, wait).unwrap();
+    assert_eq!((v.name.as_str(), v.base_map.as_str()), ("Castle", "fixture"));
+    assert!(v.unlisted);
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![v.clone()]));
+    assert!(w.hle.fetch_map_variant(&v.id, wait).is_ok());
+    // Shared: in the player's list.
+    let listed = live_hle::map_variants::LiveMapVariant { unlisted: false, ..v.clone() };
+    assert_eq!(w.hle.upload_map_variant(&castle, wait), Ok(listed.clone()));
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![listed.clone()]));
+    // Another lobby on it finds it there, and it stays listed.
+    assert_eq!(w.hle.share_map_variant(&v.id, &castle, wait), Ok(listed.clone()));
+    assert_eq!(w.hle.my_map_variants(wait), Ok(vec![listed]));
+    // A refusal is the server's sentence.
+    let why = w.hle.upload_map_variant(&document(""), wait).unwrap_err();
+    assert!(why.to_string().contains("must have a name"), "{why}");
+}
+#[test]
 fn signout_cleanup_and_user_change_remove_only_the_selected_accounts() {
     let server = Server::new();
     let a = server.account("First");
@@ -2594,6 +2635,64 @@ fn guests_read_the_skulls_their_host_advertises() {
         }
     );
 }
+/// A lobby in FORGE marks its session, new or open, and a member that
+/// joined it reads the mark (docs/extensions/game/party-lobby.md, "Other
+/// machines"); a shared Forge session that ends leaves the lobby's mark.
+#[test]
+fn a_member_reads_a_forge_lobby_from_its_hosts_session() {
+    let s = Server::new();
+    let a = s.account("Host");
+    let b = s.account("Guest");
+    let mut host = World::new(&s.embedded.url, &[&a]);
+    let mut guest = World::raw_network(
+        &s.embedded.url,
+        json!([b.json()]),
+        Duration::from_millis(100),
+        32000,
+    );
+    host.logon();
+    guest.logon();
+    let wait = Duration::from_secs(5);
+    let flags = || {
+        s.get_as_operator::<Page<live_proto::session::Session>>("/v1/sessions").items[0]
+            .advertisement
+            .flags
+            .clone()
+    };
+    // The lobby is in FORGE before the game advertises it.
+    host.hle.set_forge_lobby(true);
+    for (i, id) in [1, 2, 3, 5, 6, 7, 8].into_iter().enumerate() {
+        attr(&host, MATCH_ATTR + i as u32 * 16, id, 100 + u64::from(id));
+    }
+    assert_eq!(
+        host.call(
+            "XOnlineMatchSessionCreate",
+            &[1, 7, 0, 0, 7, MATCH_ATTR, 0, OUT]
+        ),
+        0
+    );
+    let create = host.u32(OUT);
+    assert_eq!(host.wait(create), TASK_SUCCESS);
+    assert_eq!(flags(), "forge");
+
+    assert!(!guest.hle.cached_host_forge(), "nothing joined");
+    let cap = guest.call("XOnlineMatchSearchResultsLen", &[50, 7, MATCH_SPEC]);
+    let (_, table, count) = match_search(&mut guest, 1, 0, cap);
+    assert_eq!(count, 1);
+    let row = guest.u32(table);
+    assert_eq!(guest.call("XNetRegisterKey", &[row + 4, row + 0x30]), 0);
+    assert!(guest.hle.cached_host_forge());
+    assert!(!host.hle.cached_host_forge(), "its own session is not a joined one");
+
+    // A shared session starts and ends: the lobby is still in FORGE.
+    host.hle.set_forge(true);
+    host.hle.set_forge(false);
+    assert_eq!(flags(), "forge");
+    host.hle.set_forge_lobby(false);
+    s.until(|| flags() == "custom");
+    guest.hle.host_skulls(wait); // reads the session again
+    assert!(!guest.hle.cached_host_forge());
+}
 /// A Live host's variant options for its next game ride on its
 /// advertisement (docs/extensions/game/game-options.md section 3): a joined guest reads
 /// them at its own game start, asking the server again, and a host that
@@ -2940,6 +3039,7 @@ fn the_join_gate_refuses_a_coop_session_before_its_key_is_registered() {
         name: None,
         difficulty: 1,
         fingerprint: Some("aa01".into()),
+        skull_strengths: None,
     };
     let other = Campaign { fingerprint: Some("bb02".into()), ..campaign.clone() };
     host.hle.set_coop(Some(other.clone()), None);
@@ -3025,6 +3125,7 @@ fn a_coop_lobby_advertises_its_campaign_and_the_invited_guest_reads_it() {
         name: Some("Outskirts".into()),
         difficulty: 2,
         fingerprint: None,
+        skull_strengths: None,
     };
     host.hle.set_coop(Some(campaign.clone()), Some(vec![0, 4]));
     assert_eq!(host.hle.coop(), Some(campaign.clone()));
@@ -4720,6 +4821,51 @@ fn optimatch_searches_find_sessions_in_the_partys_level_window() {
         0,
         "the custom games browser"
     );
+}
+
+/// A search that ends with this console hosting reads the playlist's map
+/// variants first: a party's, which queues nowhere, and a clanker hopper's,
+/// which finds no one.
+#[test]
+fn a_party_and_a_clanker_search_read_the_playlists_map_variants() {
+    use live_hle::{maps::{Bases, MapGate}, playlist_variants::Known};
+    struct NoDisc;
+    impl Bases for NoDisc {
+        fn disc_hash(&self, _: &str) -> Option<content_hash::Sha256> {
+            None
+        }
+    }
+    let s = Server::new();
+    let a = s.account("Leader");
+    let maps = s.dir.join("console-maps");
+    std::fs::create_dir_all(&maps).unwrap();
+    let mut w = World::with_options(
+        &s.embedded.url,
+        &[&a],
+        ServerOptions {
+            request_timeout: Duration::from_secs(2),
+            heartbeat_interval: Duration::from_millis(100),
+            maps: Some(Arc::new(MapGate::new(&maps, Arc::new(NoDisc)))),
+            ..Default::default()
+        },
+    );
+    w.logon();
+    s.until(|| w.hle.clanker_hoppers().contains(8));
+    let cap = w.call("XOnlineMatchSearchResultsLen", &[50, 7, MATCH_SPEC]);
+    let query = |w: &World, hopper: u64, party: u32| {
+        attr(w, MATCH_ATTR, 0, hopper);
+        attr(w, MATCH_ATTR + 16, 0, 10);
+        for i in 2..12 {
+            let at = MATCH_ATTR + i * 16;
+            if i == 3 + party { attr(w, at, 0, 1) } else { attr(w, at, 0x00f0_0000, 0) }
+        }
+    };
+    for (hopper, party) in [(3, 2), (8, 1)] {
+        assert_eq!(w.hle.playlist_variants(hopper), Known::Unread);
+        query(&w, u64::from(hopper), party);
+        assert_eq!(w.call("XOnlineMatchSearch", &[1, 50, 12, MATCH_ATTR, cap, 0, OUT]), OK);
+        s.until(|| w.hle.playlist_variants(hopper) == Known::Read(Vec::new()));
+    }
 }
 
 /// `XOnlineFeedbackSend` as the title's wrapper 0x0008d3d0 calls it:

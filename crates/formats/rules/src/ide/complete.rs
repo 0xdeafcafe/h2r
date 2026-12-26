@@ -79,7 +79,7 @@ fn candidates(m: &Model, off: usize, cat: &TagCatalog) -> Vec<CompletionItem> {
             Some("palette") => palettes(m, false),
             _ => match string_handle(m, si) {
                 Some(h) => tag_paths(h, cat),
-                None => Vec::new(),
+                None => voice_names(m, si),
             },
         };
     }
@@ -799,11 +799,12 @@ fn string_handle(m: &Model, si: usize) -> Option<Handle> {
                 "tag" => Some(Handle::Tag),
                 "weapon" => Some(Handle::Weapon),
                 "sound" => Some(Handle::Sound),
+                "music" => Some(Handle::Music),
                 _ => None,
             }
         }
     }?;
-    matches!(h, Handle::Tag | Handle::Weapon | Handle::Sound).then_some(h)
+    matches!(h, Handle::Tag | Handle::Weapon | Handle::Sound | Handle::Music).then_some(h)
 }
 
 fn tag_paths(h: Handle, cat: &TagCatalog) -> Vec<CompletionItem> {
@@ -813,6 +814,7 @@ fn tag_paths(h: Handle, cat: &TagCatalog) -> Vec<CompletionItem> {
     let mut out = Vec::new();
     match h {
         Handle::Sound => out.extend(cat.sounds.iter().map(|p| one(p, "sound"))),
+        Handle::Music => out.extend(cat.music.iter().map(|p| one(p, "music"))),
         Handle::Weapon | Handle::Tag => {
             out.extend(cat.weapons.iter().map(|p| {
                 one(p, crate::weapons::of_path(p).map_or("weapon", |w| w.name))
@@ -828,6 +830,21 @@ fn tag_paths(h: Handle, cat: &TagCatalog) -> Vec<CompletionItem> {
         _ => {}
     }
     out
+}
+
+/// The names the string at code index `si` may be, where it is the name
+/// `announce` takes: every game event.
+fn voice_names(m: &Model, si: usize) -> Vec<CompletionItem> {
+    let entry = info::enclosing_call(m, si).and_then(|(ni, commas)| {
+        let e = caps::entry_named(m.text(&m.code[ni]))?;
+        (crate::voice::name_arg(e.id) == Some(commas as usize)).then_some(e.id)
+    });
+    match entry {
+        Some(caps::id::ANNOUNCE) => crate::voice::event_names()
+            .map(|n| plain(&n, kind::VALUE, "game event", ""))
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn wanted(m: &Model, i: usize) -> Option<Type> {

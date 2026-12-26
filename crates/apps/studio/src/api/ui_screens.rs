@@ -205,6 +205,8 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 std::fs::create_dir_all(dir)
                     .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
             }
+            // The 3D scene's parts, when it is on.
+            app.menu_scene_settle();
             if app.ui_screens.shot().is_none() {
                 return Err(err(code::FAILED, app_last(app)));
             }

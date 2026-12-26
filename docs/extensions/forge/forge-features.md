@@ -2,7 +2,9 @@
 
 Status: The monitor body swap, Objects tool and document files have an
 implementation. Its moves, deletes and restores apply to the live objects
-through live-mirror M8's object calls. The other tools are design.
+through live-mirror M8's object calls. The Links, Nav and AI tools are
+built ([forge-editing.md](forge-editing.md)). The Volumes, Emitters, Shape
+and Paint tools are design.
 Code: `crates/extensions/forge` owns the local session and tools.
 `crates/formats/forge-doc` defines the portable edits and
 `crates/tools/forge-build` materialises them.

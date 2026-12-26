@@ -140,8 +140,8 @@ each one holds:
 - **Forbid while live**: host state that is live only between hooks or while
   a screen is up (`cheats` while a cheat is on, the co-op features while
   armed, `h1-health` while a damage update is between its hooks,
-  `live-map-pack-rotation` while a hopper block read is between its
-  hooks, `render-timing` while a render stage is open).
+  `live-map-pack-rotation` and `live-playlist-map-variants` while a hopper
+  block read is between its hooks, `render-timing` while a render stage is open).
 - **Section**: host state a load puts back (`skulls`, `skulls-custom`,
   `skulls-mp`, `hud`, `h1-hud`, `lockstep`'s counters, `agent`'s view of the
   game, `loaded_map`, `aim-assist`, `game-variants`' listing of the store

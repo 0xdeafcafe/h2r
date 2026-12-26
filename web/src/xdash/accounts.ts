@@ -21,6 +21,7 @@
 // in place, with no flight (the account design, "2. FIELD LIST").
 
 import * as THREE from "three";
+import { STATE_FADE } from "./stateFade";
 import { ACCOUNTS_MASKS } from "./accountsParts";
 import { falloff, MATERIALS, type Rgba } from "./falloff";
 import { createFieldsPanel, type FieldsView } from "./fields";
@@ -64,7 +65,7 @@ const INLINE_FADE = 0.5;
 /** The List's state change: the List's contents and the field list's
  * crossfade over 0.25 s, no flight [by-eye] (no retail scene; the overlay
  * fade's length, values.md "Timing and motion"). */
-export const STATE_FADE = 0.25;
+export { STATE_FADE };
 
 /** The List's two states: the rows, or the field list in their place. */
 export type AccountsState = "list" | "fields";

@@ -14,7 +14,9 @@ in films (AN14), and the dedicated host's whole-pack
 admission and bundled kits (FF10), and `h2 sim run` Firefight matches with
 the 30 s game-thread CPU p99 (FF11), and Clankers on player teams holding,
 falling back to and regrouping on their home base and rearming between
-waves (FF16, `crates/live/bots/src/firefight.rs`) are implemented, tests only. "Guest boundary" lists the runs that
+waves (FF16, `crates/live/bots/src/firefight.rs`), and the Live stats (FF6), AI skulls (FF7),
+the session's Firefight record (FF9) and two player teams (FF15, FF17) are implemented, tests only.
+The 16-player playlist (FF13) is not built. "Guest boundary" lists the runs that
 settle what the disassembly leaves open. Retail play and the network probes await verification.
 Code: `crates/formats/firefight` defines and validates wave sets, loads
 their data into `content/modes/rules/firefight.rules` (`src/script.rs`;
@@ -940,9 +942,9 @@ the campaign allegiance table; the coordinator's run R5 settles it). Enemy
 humans are legal in a custom set; allies are a round's `allies`
 ("The definition"), which the director places but the game does not yet
 put on the home team or give a hold order. The kit version
-(`KIT_VERSION`) is 6, the first whose Elite carries every property row
-the engine reads unchecked; 5 was the first whose record carries the
-faction. The version names the kit's output: the built-in kits' stamps,
+(`KIT_VERSION`) is 8. Kits from 6 on have an Elite that carries every
+property row the engine reads unchecked, and kits from 5 on a record that
+carries the faction. The version names the kit's output: the built-in kits' stamps,
 a `map` item's ground and a Forge document's ground all key on it, so a
 change to the bytes a build writes raises it, or kits built before the
 change stay current. `the_kit_version_names_the_built_bytes` fails when

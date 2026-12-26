@@ -70,29 +70,56 @@ fn json_numbers_optional_events_and_random_access() {
     assert!(decode(&b[..b.len() / 2]).is_err());
 }
 
+#[test]
+fn in_between_samples_survive_on_and_off_the_grid() {
+    let mut frames: Vec<_> = samples::multiplayer_30hz(60, 0.02)
+        .iter()
+        .map(|f| pack::quantize(f).unwrap())
+        .collect();
+    let grid = encode(&frames).unwrap();
+    assert_eq!(decode(&grid).unwrap(), frames);
+    // As steps they cost a fraction of their JSON numbers.
+    let bare: Vec<_> = frames
+        .iter()
+        .cloned()
+        .map(|mut f| {
+            f.players.iter_mut().for_each(|p| p.mid = None);
+            f
+        })
+        .collect();
+    let extra = grid.len() - encode(&bare).unwrap().len();
+    println!("a sample costs {:.2} bytes", extra as f64 / (59 * 16) as f64);
+    // Values from another sender keep every bit, and an aim of their own.
+    let m = frames[7].players[2].mid.as_mut().unwrap();
+    m.pos = [1.0 / 3.0, -0.0, 5.0];
+    m.yaw = 0.0223;
+    m.aim = Some([0.6, 0.0, 0.8]);
+    frames[8].players[1].aim = None;
+    frames[9].players[1].mid.as_mut().unwrap().aim = None;
+    let mixed = encode(&frames).unwrap();
+    verify(&frames, &mixed).unwrap();
+    assert_eq!(decode(&mixed).unwrap(), frames);
+}
+
 fn scene(frames: Vec<Frame>, name: &str) -> (usize, usize) {
-    let mut w = chunk::ChunkWriter::default();
-    let mut chunks: Vec<_> = frames.iter().filter_map(|f| w.push(f)).collect();
-    chunks.extend(w.finish());
-    drop(frames);
-    // These fixed scenes have a single authoritative baseline per stored
+    // The recording these ratios are against: v7 records, deflated, a key a
     // chunk. The public index byte measurement uses these exact offsets.
-    for c in &chunks {
-        assert!(c.meta.cuts.is_empty());
-        assert_eq!(c.meta.from_tick % chunk::CHUNK_TICKS, 0);
-        let container = chunk::container(&c.bytes).unwrap();
-        for (i, record) in pack::records(&container).enumerate() {
-            let header = record.unwrap()[0];
-            assert_eq!(header & 15, 7);
-            assert_eq!(
-                header & 16 != 0,
-                i == 0,
-                "{name}, chunk {}, frame {i}",
-                c.meta.from_tick
-            );
-        }
-    }
-    let old: usize = chunks.iter().map(|c| c.bytes.len()).sum();
+    let chunks: Vec<Vec<u8>> = frames
+        .chunk_by(|a, b| a.tick / chunk::CHUNK_TICKS == b.tick / chunk::CHUNK_TICKS)
+        .map(|frames| {
+            let mut e = pack::Encoder::new(0, u64::MAX);
+            let mut container = Vec::new();
+            for f in frames {
+                pack::push_record(&mut container, &e.encode(f).unwrap().0);
+            }
+            let (from, to) = (frames[0].tick, frames[frames.len() - 1].tick);
+            assert_eq!(from % chunk::CHUNK_TICKS, 0);
+            let n = frames.len() as u64;
+            chunk::seal(&container, n, from, to, chunk::Codec::Deflate)
+        })
+        .collect();
+    drop(frames);
+    let old: usize = chunks.iter().map(Vec::len).sum();
     let mut total = 0;
     let mut pending = Vec::new();
     let mut source_bytes = 0;
@@ -123,7 +150,7 @@ fn scene(frames: Vec<Frame>, name: &str) -> (usize, usize) {
     };
     for frame in chunks
         .into_iter()
-        .flat_map(|c| chunk::frames(&c.bytes).unwrap())
+        .flat_map(|c| chunk::frames(&c).unwrap())
     {
         let size = serde_json::to_vec(&frame).unwrap().len();
         if starts_segment(&pending, source_bytes, &frame, size) {
@@ -217,6 +244,24 @@ fn shared_browser_fixture_preserves_every_source_field() {
         .collect::<std::result::Result<Vec<_>, _>>()
         .unwrap();
     verify(&source, bytes).unwrap();
+}
+
+/// `mids.br` and its frames, for the browser's reader (`web/test/archive.test.ts`).
+/// `H2_UPDATE_GOLDEN=1` writes them.
+#[test]
+fn the_browser_reads_the_in_between_samples_of_a_golden_archive() {
+    let source: Vec<_> = samples::multiplayer_30hz(6, 0.02)
+        .iter()
+        .map(|f| pack::quantize(f).unwrap())
+        .collect();
+    let dir = fixtures().join("../archive");
+    if std::env::var_os("H2_UPDATE_GOLDEN").is_some() {
+        fs::write(dir.join("mids.br"), encode(&source).unwrap()).unwrap();
+        let json = serde_json::to_string_pretty(&source).unwrap() + "\n";
+        fs::write(dir.join("mids.json"), json).unwrap();
+    }
+    let stored = fs::read(dir.join("mids.br")).expect("run with H2_UPDATE_GOLDEN=1");
+    verify(&source, &stored).unwrap();
 }
 
 #[test]

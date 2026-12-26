@@ -24,6 +24,7 @@ use timeline::host_clock::Instant;
 use url::Url;
 
 pub(crate) const BASE_MAPS_LOCAL: &str = "Base maps only. Install the Map Pack.";
+const PREPARING_MAPS: &str = "Preparing this playlist's maps\u{2026}";
 pub(crate) const BASE_MAPS_PARTY: &str = "Base maps only. A player needs the Map Pack.";
 
 pub(crate) fn config() -> Option<Connectivity> {
@@ -47,6 +48,8 @@ pub(crate) fn config() -> Option<Connectivity> {
 pub(crate) enum Outcome {
     Host(Assignment),
     Incompatible(IncompatibleVersion),
+    /// This console cannot have a map the playlist may draw: the reason.
+    MapUnavailable(String),
     Join {
         rows: Vec<session::Session>,
         frames_from_host: bool,
@@ -58,6 +61,11 @@ pub(crate) enum Outcome {
 #[derive(Clone)]
 pub(crate) enum Step {
     RefreshQueue,
+    /// The playlist's map variants were never read, with the reason: asked
+    /// for again until the search's time is up, which then ends with it.
+    PlaylistUnread(String),
+    /// The playlist's map variants are being fetched and built.
+    PreparingMaps,
     Retry(Vec<Sample>),
     WaitingForHost(Assignment),
     RequeueDedicated,
@@ -327,6 +335,8 @@ pub(crate) struct Search {
     waiting: Option<Assignment>,
     addon_hopper: bool,
     status: Option<String>,
+    /// [`Step::PlaylistUnread`]'s reason, while it is the last answer.
+    unread: Option<String>,
     // Once a lease has been seen, a missing queue route must not induce
     // the title to host by falling back to a legacy empty search.
     saw_lease: bool,
@@ -365,6 +375,7 @@ impl Search {
             waiting: None,
             addon_hopper,
             status: None,
+            unread: None,
             saw_lease: false,
             after: now,
             deadline: now + Duration::from_secs(100),
@@ -386,13 +397,19 @@ impl Search {
 
     pub fn poll(&mut self) -> Result<Option<Outcome>, u32> {
         if Instant::now() >= self.deadline {
-            return Err(CANNOT_ACCESS_SERVICE);
+            return match self.unread.take() {
+                Some(reason) => Ok(Some(Outcome::MapUnavailable(reason))),
+                None => Err(CANNOT_ACCESS_SERVICE),
+            };
         }
         if let Some(pending) = &self.pending {
             let Some(reply) = pending.take() else {
                 return Ok(None);
             };
             self.pending = None;
+            if self.unread.take().is_some() {
+                self.status = None;
+            }
             let reply = match reply {
                 Err(CANNOT_ACCESS_SERVICE | SERVERS_BUSY) if self.saw_lease => {
                     let status = self.status.take();
@@ -419,6 +436,16 @@ impl Search {
                 Reply::Matchmaking(step) => match *step {
                     Step::RefreshQueue => {
                         self.after = Instant::now() + Duration::from_secs(1);
+                    }
+                    Step::PlaylistUnread(reason) => {
+                        self.unread = Some(reason.clone());
+                        self.retry(Vec::new(), Some(reason));
+                    }
+                    Step::PreparingMaps => {
+                        // Not in the queue yet: the search's time starts once
+                        // it is.
+                        self.deadline = dedicated_deadline(self.deadline, Instant::now());
+                        self.retry(Vec::new(), Some(PREPARING_MAPS.into()));
                     }
                     Step::Retry(samples) => {
                         self.waiting = None;

@@ -68,6 +68,7 @@ pub mod recipe;
 #[cfg(feature = "native-preview")]
 pub mod render;
 pub mod save;
+pub mod save_job;
 pub mod scenario;
 pub mod script;
 pub mod scene;
@@ -86,6 +87,7 @@ pub use edit::{Command, History, SetField};
 pub use layout::{BlockKind, FieldType, Role};
 pub use package::{PackageForm, SavedPackage};
 pub use save::MapSource;
+pub use save_job::{SaveJob, Saved};
 pub use scenario::ground::{FlagLabel, LABEL_FLAG_TYPE, LabelKind, SOLID_BLOCKS};
 pub use scenario::{
     BspPatch, Changes, GeometryChanges, GeometryGrown, Grown, MovedRaw, RawAppend, RawPatch,

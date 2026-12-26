@@ -51,7 +51,7 @@ fn list(app: &App, p: &P) -> Reply {
                 c.rows.iter().any(|r| match r {
                     Row::Field(f) => f.key.eq_ignore_ascii_case(t),
                     Row::Patch(x) => x.key.eq_ignore_ascii_case(t),
-                    Row::File(_) => false,
+                    Row::File(_) | Row::Header(_) | Row::Item(_) => false,
                 })
             })
         })

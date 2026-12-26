@@ -109,10 +109,10 @@ Moved to [Live Worker: build slices and results](../live-worker-slices.md#what-c
 
 ## The stream on the hub
 
-The hub and native server advertise the same v8 ingest support in
+The hub and native server advertise the same v9 ingest support in
 discovery. Packed subscribers opt in separately. The hibernation
 attachment retains each subscriber's version preference.
-[Packed frames](../live-telemetry/live-telemetry-packed.md#version-8-live-wire)
+[Packed frames](../live-telemetry/live-telemetry-packed.md#the-live-wire)
 
 `live_server::stream` holds `/v1/stream` with no socket underneath it:
 - `StreamFilter` is the query string.

@@ -75,6 +75,9 @@ Options:
   --base <rev>       compare against the merge base with <rev> (default origin/master)
   -p, --package <p>  these packages instead of the affected ones (repeatable, or a,b)
   --all              every package in the workspace
+  --exclude <p>      with --all: leave these packages out (repeatable, or a,b)
+  --shard <k/n>      with --all: the k-th of n parts of the packages, evened out by
+                     how much Rust they hold (CI runs the parts side by side)
   --disc             test: also the disc tier (ignored tests, the oracle, the differentials)
   --lib              test: library unit tests only, including ignored ones with --disc
                      (no doctests, package disc steps or ledger)
@@ -97,6 +100,9 @@ struct Opts {
     base: String,
     packages: Vec<String>,
     all: bool,
+    exclude: Vec<String>,
+    /// `--shard K/N`: part K (from 1) of N.
+    shard: Option<(usize, usize)>,
     disc: bool,
     lib: bool,
     web: bool,
@@ -119,6 +125,8 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         base: "origin/master".into(),
         packages: Vec::new(),
         all: false,
+        exclude: Vec::new(),
+        shard: None,
         disc: false,
         lib: false,
         web: false,
@@ -150,6 +158,17 @@ fn parse_args(args: &[String]) -> Result<Opts> {
                 o.packages.extend(value("--package")?.split(',').filter(|s| !s.is_empty()).map(str::to_owned))
             }
             "--all" | "--workspace" => o.all = true,
+            "--exclude" => {
+                o.exclude.extend(value("--exclude")?.split(',').filter(|s| !s.is_empty()).map(str::to_owned))
+            }
+            "--shard" => {
+                let v = value("--shard")?;
+                let part = v.split_once('/').and_then(|(k, n)| Some((k.parse().ok()?, n.parse().ok()?)));
+                match part {
+                    Some((k, n)) if (1..=n).contains(&k) => o.shard = Some((k, n)),
+                    _ => bail!("--shard takes K/N with K from 1 to N, not {v}"),
+                }
+            }
             "--disc" => o.disc = true,
             "--lib" if inline.is_none() => o.lib = true,
             "--web" => o.web = true,
@@ -174,6 +193,9 @@ fn parse_args(args: &[String]) -> Result<Opts> {
     }
     if o.compact && (o.command != "prune" || o.builds) {
         bail!("--compact requires prune on a single target");
+    }
+    if (o.shard.is_some() || !o.exclude.is_empty()) && !o.all {
+        bail!("--shard and --exclude need --all");
     }
     if o.lib && (o.command != "test" || o.failed) {
         bail!("--lib requires test and cannot narrow a --failed rerun");
@@ -309,20 +331,60 @@ fn select(ws: &Workspace, o: &Opts) -> Result<Selection> {
     if o.all {
         // The changed files only decide whether the web checks run.
         let files = git::changed_files(&ws.root, &o.base).unwrap_or_default();
-        return Ok(Selection { packages: ws.packages.keys().cloned().collect(), outside, affected: None, files });
+        let mut packages: BTreeSet<String> = ws.packages.keys().cloned().collect();
+        for p in &o.exclude {
+            if !packages.remove(p) {
+                bail!("--exclude: no such package: {p}");
+            }
+        }
+        if let Some((k, n)) = o.shard {
+            let size = |p: &String| rust_bytes(&ws.root.join(&ws.packages[p].dir));
+            let sizes = packages.iter().map(|p| (p.clone(), size(p))).collect();
+            packages = shards(sizes, n).swap_remove(k - 1);
+        }
+        return Ok(Selection { packages, outside, affected: None, files });
+
     }
     let files = git::changed_files(&ws.root, &o.base)?;
     let affected = ws.affected(&files, &outside);
     Ok(Selection { packages: affected.test.clone(), outside, affected: Some(affected), files })
 }
 
+/// The bytes of Rust under `dir`, a stand-in for how long it takes to build.
+fn rust_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => rust_bytes(&e.path()),
+            Ok(_) if e.path().extension().is_some_and(|x| x == "rs") => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// `sizes` in `n` parts of even total size: largest first, each to the
+/// lightest part. Every package is in exactly one.
+fn shards(mut sizes: Vec<(String, u64)>, n: usize) -> Vec<BTreeSet<String>> {
+    sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut parts = vec![(0u64, BTreeSet::new()); n];
+    for (package, size) in sizes {
+        let part = parts.iter_mut().min_by_key(|p| p.0).expect("n is at least 1");
+        part.0 += size;
+        part.1.insert(package);
+    }
+    parts.into_iter().map(|p| p.1).collect()
+}
+
 fn describe(ws: &Workspace, o: &Opts, sel: &Selection) {
+
     if !o.packages.is_empty() {
         println!("xtask: {} packages named with -p", sel.packages.len());
         return;
     }
     if o.all {
-        println!("xtask: every package ({})", sel.packages.len());
+        let part = o.shard.map_or(String::new(), |(k, n)| format!(", part {k} of {n}"));
+        println!("xtask: every package ({}{part})", sel.packages.len());
         return;
     }
     let a = sel.affected.as_ref().expect("set without -p or --all");
@@ -1119,7 +1181,27 @@ mod tests {
     }
 
     #[test]
+    fn shards_hold_every_package_once_and_even_out() {
+        let sizes: Vec<_> = (0..23u64).map(|i| (format!("p{i}"), i * 10)).collect();
+        let parts = shards(sizes.clone(), 4);
+        let mut all: Vec<_> = parts.iter().flatten().cloned().collect();
+        all.sort();
+        let mut want: Vec<_> = sizes.iter().map(|s| s.0.clone()).collect();
+        want.sort();
+        assert_eq!(all, want);
+        let load = |p: &BTreeSet<String>| sizes.iter().filter(|s| p.contains(&s.0)).map(|s| s.1).sum::<u64>();
+        let loads: Vec<_> = parts.iter().map(load).collect();
+        assert!(loads.iter().max().unwrap() - loads.iter().min().unwrap() <= 60, "{loads:?}");
+        assert_eq!(parse_args(&args("test --all --shard 2/4")).unwrap().shard, Some((2, 4)));
+        assert_eq!(parse_args(&args("test --all --exclude a,b")).unwrap().exclude, ["a", "b"]);
+        for bad in ["test --exclude a", "test --all --shard 0/4", "test --all --shard 5/4", "test --all --shard 2", "test --shard 1/2"] {
+            assert!(parse_args(&args(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn parses_the_command_line() {
+
         let o = parse_args(&args("test --base master -p a,b --package c --disc --dry-run")).unwrap();
         assert_eq!(o.command, "test");
         assert_eq!(o.base, "master");

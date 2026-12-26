@@ -258,12 +258,15 @@ pub struct Reading {
     /// The lobby's playlist is a Clanker one (`None` with no playlist
     /// held).
     pub clanker: Option<bool>,
+    /// The host's Live session is a Forge lobby's ([`super::seen`]); only a
+    /// member's.
+    pub host_forge: bool,
     pub facts: Facts,
 }
 
 /// The modes for `reading`, with `mode` the lobby's mode of ours.
 pub fn shown(reading: &Reading, present: Present, mode: Mode) -> Shown {
-    let mode = seen_mode(reading.leader, mode);
+    let mode = seen_mode(reading.leader, mode, reading.host_forge);
     let selected = Tab::of(reading.retail, mode);
     Shown {
         place: reading.place,
@@ -369,10 +372,14 @@ pub fn held_hopper(m: &dyn GuestMemory) -> Option<u32> {
 
 static LIVE: Mutex<Option<Arc<live_hle::Hle>>> = Mutex::new(None);
 
-/// The Live service whose marks tell a Clanker playlist (boot, with
-/// Clankermatch on).
+/// The Live service whose marks tell a Clanker playlist, and whose session
+/// carries the host's FORGE ([`super::seen`]).
 pub fn set_live(hle: Option<Arc<live_hle::Hle>>) {
     *LIVE.lock().unwrap_or_else(|e| e.into_inner()) = hle;
+}
+
+pub(super) fn live() -> Option<Arc<live_hle::Hle>> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn clanker_playlist(hopper: u32) -> bool {
@@ -394,11 +401,12 @@ pub fn read(m: &dyn GuestMemory) -> Option<Reading> {
         .then(|| held_hopper(m))
         .flatten()
         .map(clanker_playlist);
-    Some(Reading {
+    let mut reading = Reading {
         place,
         leader,
         retail,
         clanker,
+        host_forge: false,
         facts: Facts {
             // The playlists are asked for by a switch to MULTIPLAYER
             // (`switch::listed_hoppers`); until one finds none, a Live
@@ -407,7 +415,9 @@ pub fn read(m: &dyn GuestMemory) -> Option<Reading> {
             live_co_op: crate::coop_live::lobby().is_some(),
             remote_members: crate::lobby_mode::remote_members(m) != Some(0),
         },
-    })
+    };
+    reading.host_forge = super::seen::may_be_forge(&reading) && super::seen::host_is_forge();
+    Some(reading)
 }
 
 // ---- the update ----
@@ -478,6 +488,7 @@ pub async fn update(cx: &Cx, screen: u32, store: Option<Arc<Store>>) -> Result<(
         return Ok(());
     };
     let state = shown(&reading, super::present(), crate::lobby_start::mode());
+    super::seen::tell(&state);
     if state.leader
         && reading.retail == RetailMode::Custom
         && let Some(to) = super::take_request()

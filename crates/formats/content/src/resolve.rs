@@ -35,7 +35,9 @@
 //! whole `.map` layer, the layer's hash), and the header checksum at
 //! +0x2d0 is recomputed over the patched bytes and written as the last
 //! layer, as `map::writer` does. Content packs are checked and listed, not
-//! applied: the feature engine applies them in memory after the load.
+//! laid over the map: each is a map variant of the base, which the lobby
+//! builds (`forge::files::variants`, docs/formats/content/maps.md, "Map
+//! variants in a package").
 use std::{
     collections::HashMap,
     fs::File,
@@ -78,6 +80,27 @@ impl Package {
     pub fn dir_name(&self) -> &str {
         self.dir.file_name().and_then(|n| n.to_str()).unwrap_or("")
     }
+
+    /// The bytes of its content pack `layer`, at most `max` of them, checked
+    /// against the manifest's SHA-256.
+    pub fn pack_bytes(&self, layer: &crate::manifest::Layer, max: usize) -> Result<Vec<u8>, ResolveError> {
+        use std::io::Read as _;
+        let (_, file) = open_in(&self.dir, &layer.file)?;
+        let mut bytes = Vec::new();
+        file.take(max as u64 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > max {
+            return Err(ResolveError::File {
+                file: layer.file.clone(),
+                why: format!("larger than {max} bytes"),
+            });
+        }
+        if Sha256::of(&bytes) != layer.sha256 {
+            return Err(ResolveError::Hash {
+                file: layer.file.clone(),
+            });
+        }
+        Ok(bytes)
+    }
 }
 
 /// What a resolved map's bytes are laid over.
@@ -105,7 +128,7 @@ pub struct Resolved {
     /// The package directory.
     pub package: PathBuf,
     pub data: Data,
-    /// Content packs, in order, for the feature engine.
+    /// Content packs, in order. The map's bytes do not hold them.
     pub packs: Vec<PathBuf>,
 }
 

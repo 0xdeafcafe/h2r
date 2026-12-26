@@ -81,6 +81,26 @@ fn list(dir: &Dir) -> Vec<variants::Listed> {
     variants::list(&dir.0, "fixture", Some(&hash())).unwrap()
 }
 
+/// A session names a variant by its id, wherever this machine keeps it.
+#[test]
+fn a_variant_is_found_by_its_id_saved_fetched_or_packaged() {
+    let dir = Dir::new();
+    let (saved, fetched, packed) = (doc("Saved"), doc("Fetched"), doc("Packed"));
+    variants::save(&dir.0, &saved, false).unwrap();
+    variants::put_live(&dir.0, fetched.canonical_json().unwrap().as_bytes(), None).unwrap();
+    let packaged = [variants::Packaged {
+        package: "pack".into(),
+        file: variants::handle("pack", "packed"),
+        doc: packed.clone(),
+    }];
+    let find = |id: Sha256| variants::by_id_with(&dir.0, "fixture", &id, &packaged).map(|d| d.title);
+    for d in [&saved, &fetched, &packed] {
+        assert_eq!(find(d.id().unwrap()), Some(d.title.clone()));
+    }
+    assert_eq!(find(doc("Elsewhere").id().unwrap()), None);
+    assert!(variants::by_id_with(&dir.0, "other", &saved.id().unwrap(), &packaged).is_none());
+}
+
 #[test]
 fn a_variant_from_live_is_kept_once_and_listed_as_fetched() {
     let dir = Dir::new();
@@ -448,4 +468,26 @@ fn a_packaged_variant_is_not_renamed_or_deleted() {
     }
     // Bytes that are no document are no packaged variant.
     assert_eq!(variants::Packaged::read("mine", "broken", b"{"), None);
+}
+
+/// A map package's handle is no file stem and no package's, whatever its
+/// directory is called, and the store changes neither.
+#[test]
+fn a_map_packages_handle_is_its_own() {
+    assert_eq!(variants::map_package_handle("my v1.2 map", "castle"), "map:my_v1_2_map.castle");
+    let dir = Dir::new();
+    let file = variants::map_package_handle("mine", "castle");
+    let set = [variants::Packaged {
+        package: "mine".into(),
+        file: file.clone(),
+        doc: doc("Castle"),
+    }];
+    assert!(variants::load_with(&dir.0, "fixture", &file, Some(&hash()), &set).is_ok());
+    let e = variants::delete(&dir.0, "fixture", &file).unwrap_err();
+    assert_eq!(e.code(), "variant_packaged");
+    assert!(e.to_string().contains("package mine."), "{e}");
+    assert_eq!(set[0].problem(Some(&hash())), None);
+    let (problem, sentence) = set[0].problem(None).unwrap();
+    assert_eq!(problem, Problem::BaseMissing);
+    assert!(sentence.contains("Castle needs fixture"), "{sentence}");
 }

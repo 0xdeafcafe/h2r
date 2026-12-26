@@ -42,6 +42,9 @@ pub struct ModEntry {
     pub credit: Option<String>,
     /// The disc map it is built on (`lockout`), what the player needs.
     pub base: String,
+    /// It carries map variants of its base and no map of its own: every
+    /// layer is a content pack.
+    pub variant: bool,
     /// Whether the server has a preview image for it.
     pub image: bool,
     /// Bytes a player without it downloads.
@@ -333,6 +336,14 @@ struct RawEntry {
     pack: Option<RawPackRef>,
     #[serde(default)]
     pack_name: Option<String>,
+    #[serde(default)]
+    layers: Vec<RawLayer>,
+}
+
+#[derive(Deserialize)]
+struct RawLayer {
+    #[serde(default)]
+    kind: String,
 }
 
 #[derive(Deserialize)]
@@ -589,6 +600,7 @@ impl RawEntry {
             description: e.description.filter(|d| !d.trim().is_empty()),
             author: e.author.into_name(),
             base: e.base.into_name(),
+            variant: !e.layers.is_empty() && e.layers.iter().all(|l| l.kind == "pack"),
             image: e.image.is_some_and(|v| !v.is_null()),
             size: e.size,
             position: e.position,
@@ -766,6 +778,7 @@ mod tests {
             author: "A".into(),
             credit: None,
             base: "lockout".into(),
+            variant: false,
             image: false,
             size: 0,
             position,
@@ -850,6 +863,22 @@ mod tests {
         assert_eq!(e.image_path(1), format!("/v1/maps/{ID}/images/1"));
         assert_eq!(e.contents, ["model swap: warthog uses the scorpion model"]);
         assert!(entry(None).images.is_empty() && entry(None).contents.is_empty());
+    }
+
+    #[test]
+    fn a_package_of_packs_alone_is_a_map_variant() {
+        let page: ModPage = serde_json::from_value(serde_json::json!({
+            "items": [
+                {"id": ID, "name": "Castle", "author": "M", "base": "lockout",
+                 "layers": [{"sha256": ID, "size": 9, "kind": "pack"}]},
+                {"id": ID, "name": "Snipers", "author": "M", "base": "lockout",
+                 "layers": [{"sha256": ID, "size": 9, "kind": "patch"}, {"sha256": ID, "size": 9, "kind": "pack"}]},
+                {"id": ID, "name": "Old", "author": "M", "base": "lockout"},
+            ]
+        }))
+        .unwrap();
+        let variants: Vec<bool> = page.items.iter().map(|e| e.variant).collect();
+        assert_eq!(variants, [true, false, false]);
     }
 
     #[test]

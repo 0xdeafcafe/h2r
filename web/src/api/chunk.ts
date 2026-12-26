@@ -1,16 +1,17 @@
 // Recorded frame chunks (docs/live/live-server/api/live-api.md, "Frame chunks"; the
 // writer is crates/live/live-proto/src/chunk.rs). A game's frames are stored
 // ten seconds of game time at a time: each chunk a packed stream (a
-// keyframe, then deltas) compressed with raw deflate, behind a small
-// header. The game's index (`GET /v1/games/{id}/chunks`) lists them, so a
-// seek is the index plus one chunk.
+// keyframe, then deltas) behind a small header. The game's index
+// (`GET /v1/games/{id}/chunks`) lists them, so a seek is the index plus one
+// chunk.
 //
-// The chunk carries packed records as they are: a new packed frame version
-// needs no change here, only in the frame decoder (pack.ts).
+// New chunks are runs (codec 2, pack-runs.ts). Codecs 0 and 1 hold packed
+// records as they are, of any version, and stay readable.
 
 import { decodeArchive } from "./archive";
 import type { Frame, MachinePosition } from "./types";
 import { FrameDecoder, PackError, markMachineBaseline } from "./pack";
+import { runFrames } from "./pack-runs";
 
 /** A chunk's content type (`GET /v1/games/{id}/chunks/{tick}`). */
 export const CHUNK_TYPE = "application/x-h2-chunk";
@@ -25,7 +26,7 @@ export interface ChunkMeta {
   frames: number;
   bytes: number;
   sha256: string;
-  codec: "stored" | "deflate";
+  codec: "stored" | "deflate" | "runs";
   repeatedStart?: boolean;
   raw_bytes: number;
   /** The packed frame versions inside. */
@@ -66,13 +67,13 @@ export interface ChunkIndex {
 }
 
 export interface ChunkHeader {
-  /** 0 stored, 1 raw deflate. */
+  /** 0 stored, 1 raw deflate, 2 runs. */
   codec: number;
   rawBytes: number;
   frames: number;
   fromTick: number;
   toTick: number;
-  /** The coded container. */
+  /** The coded container, or the runs. */
   body: Uint8Array;
 }
 
@@ -84,7 +85,7 @@ export function chunkHeader(bytes: Uint8Array): ChunkHeader {
   if (bytes.length < 6 || MAGIC.some((b, i) => bytes[i] !== b)) throw new PackError("not a frame chunk");
   if (bytes[4] !== FORMAT) throw new PackError(`frame chunk format ${bytes[4]} is not supported`);
   const codec = bytes[5]!;
-  if (codec !== 0 && codec !== 1) throw new PackError(`frame chunk codec ${codec} is not supported`);
+  if (codec > 2) throw new PackError(`frame chunk codec ${codec} is not supported`);
   let at = 6;
   const leb = (): number => {
     let n = 0;
@@ -117,9 +118,10 @@ export async function inflateRaw(body: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(ds.readable).arrayBuffer());
 }
 
-/** The chunk's container of packed records. */
+/** The container of packed records of a codec 0 or 1 chunk. */
 export async function chunkContainer(bytes: Uint8Array, inflate: Inflate = inflateRaw): Promise<Uint8Array> {
   const h = chunkHeader(bytes);
+  if (h.codec === 2) throw new PackError("a frame chunk of runs has no records");
   let raw: Uint8Array;
   try {
     raw = h.codec === 0 ? h.body : await inflate(h.body);
@@ -130,8 +132,13 @@ export async function chunkContainer(bytes: Uint8Array, inflate: Inflate = infla
   return raw;
 }
 
-/** Every frame in a chunk, in order. */
+/** Every frame in a chunk, in order, whatever its codec. */
 export async function decodeChunk(bytes: Uint8Array, inflate: Inflate = inflateRaw): Promise<Frame[]> {
+  const h = chunkHeader(bytes);
+  if (h.codec === 2) {
+    if (h.body.length !== h.rawBytes) throw new PackError("frame chunk length does not match");
+    return runFrames(h.body, h.frames);
+  }
   const frames: Frame[] = [];
   new FrameDecoder().forEachRecord(await chunkContainer(bytes, inflate), frame => frames.push(frame));
   return frames;

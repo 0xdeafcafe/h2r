@@ -41,6 +41,8 @@ enum Tool {
     Options,
     Place,
     Volume,
+    /// Draw a curve and repeat pieces along it (`viewport::path_tool`).
+    Path,
     Delete,
     Duplicate,
     View,
@@ -62,7 +64,7 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 22] = [
+    const ALL: [Tool; 23] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
@@ -79,6 +81,7 @@ impl Tool {
         Tool::Options,
         Tool::Place,
         Tool::Volume,
+        Tool::Path,
         Tool::Delete,
         Tool::Duplicate,
         Tool::View,
@@ -93,7 +96,7 @@ impl Tool {
             Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan | Tool::Forge => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes | Tool::Drop => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
-            Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
+            Tool::Place | Tool::Volume | Tool::Path | Tool::Delete | Tool::Duplicate => Group::Place,
             Tool::View
             | Tool::Camera
             | Tool::Ground
@@ -120,6 +123,7 @@ impl Tool {
             Tool::Options => "Tool options",
             Tool::Place => "Place",
             Tool::Volume => "Trigger volume",
+            Tool::Path => "Path: repeat pieces along a curve",
             Tool::Delete => "Delete",
             Tool::Duplicate => "Duplicate",
             Tool::View => "View",
@@ -365,7 +369,7 @@ const MORE_GROUPS: [(&str, &[Tool]); 6] = [
     ("Block-out", &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan]),
     ("Select and transform", &[Tool::Objects, Tool::Geometry, Tool::Move, Tool::Rotate, Tool::Scale, Tool::Axes, Tool::Drop]),
     ("Precision", &[Tool::Snap, Tool::Options]),
-    ("Edit", &[Tool::Volume, Tool::Duplicate, Tool::Delete]),
+    ("Edit", &[Tool::Path, Tool::Volume, Tool::Duplicate, Tool::Delete]),
     ("View", &[Tool::View, Tool::Camera, Tool::Inspect, Tool::Ground]),
 ];
 
@@ -423,7 +427,7 @@ fn forge_off(app: &App, tool: Tool) -> Option<&'static str> {
         Tool::Geometry => Some(fm::GEOMETRY),
         Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Some(fm::NO_BLOCKOUT),
         Tool::Scale => Some("A map variant has no scale"),
-        Tool::Drop | Tool::Place | Tool::Delete | Tool::Duplicate => Some(fm::USE_PANEL),
+        Tool::Drop | Tool::Place | Tool::Path | Tool::Delete | Tool::Duplicate => Some(fm::USE_PANEL),
         Tool::Volume => Some(fm::VOLUMES),
         Tool::Ground => Some(fm::AI),
         _ => None,
@@ -478,6 +482,7 @@ fn tool_id(tool: Tool) -> &'static str {
         Tool::Options => "options",
         Tool::Place => "place",
         Tool::Volume => "volume",
+        Tool::Path => "path",
         Tool::Delete => "delete",
         Tool::Duplicate => "duplicate",
         Tool::View => "view",
@@ -625,6 +630,9 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
         Tool::Volume => item("more-volume", icon::BOX, "Trigger volume", "Drag on the level to draw a trigger box")
             .checked(viewport.drawing_volume)
             .off(app.session.volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger)),
+        Tool::Path => item("more-path", icon::BOXES, "Path", "Draw a curve and repeat pieces along it")
+            .switch(app.path_tool.on)
+            .off(app.path_off()),
         Tool::Delete => item("more-delete", icon::TRASH, "Delete", "Remove the selected placements or volume")
             .shortcut("Del")
             .off((nothing && app.session.selected_volume().is_none()).then_some("Select something first")),
@@ -675,6 +683,10 @@ fn run_tool(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action
             } else {
                 viewport.arm_volume();
             }
+        }
+        Tool::Path => {
+            viewport.disarm();
+            actions.push(Action::PathTool(!app.path_tool.on));
         }
         Tool::Delete => actions.push(Action::Delete),
         Tool::Duplicate => actions.push(Action::Duplicate),
@@ -814,6 +826,14 @@ fn draw_tool_base(
                 } else {
                     viewport.arm_volume();
                 }
+            }
+            drop(off);
+        }
+        Tool::Path => {
+            let off = theme::off(ui, app.path_off());
+            let tip = "Path · Repeat pieces along a curve (Alt+L)";
+            if button(ui, hint, icon::BOXES, "#path-tool", tip, app.path_tool.on) {
+                run_tool(app, viewport, actions, tool);
             }
             drop(off);
         }

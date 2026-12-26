@@ -92,6 +92,11 @@ pub fn campaign(info: &Info) -> Vec<String> {
     columns(lines, CAMPAIGN_LINES)
 }
 
+/// The columns of a campaign that cannot be played.
+pub fn refused() -> Vec<String> {
+    columns(vec![("Status", "Unplayable".into())], CAMPAIGN_LINES)
+}
+
 pub fn caption(info: &Info) -> String {
     if let Some(mission) = &info.furthest_completed {
         format!("Furthest mission completed – {mission}")

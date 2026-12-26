@@ -2100,7 +2100,10 @@ impl Editor {
             } else {
                 ToolKind::Objects
             }),
-            variants: flows::rows(&self.variants),
+            variants: flows::rows(
+                &self.variants,
+                !self.variants.is_empty() && crate::map_variants_live::can_upload(),
+            ),
             filename: self.filename.clone(),
             placed: self.placed(),
             folders: sheet::folder_rows(&self.session.groups()),
@@ -3100,6 +3103,7 @@ impl Editor {
             Choice::DuplicateVariant(file, typed) => {
                 return self.duplicate_variant(file, typed.trim().to_owned());
             }
+            Choice::UploadVariant(file) => return self.upload_variant(file),
             Choice::Games(set) => {
                 let id = self
                     .tool
@@ -3189,6 +3193,23 @@ impl Editor {
             variants::duplicate(&data, &map, &file, &name).map_err(|e| e.to_string())?;
             Ok(FileResult::Variants(
                 flows::duplicated(&name),
+                list_variants(&data, &session)?,
+                None,
+            ))
+        })
+    }
+
+    /// Publishes the saved variant of file stem `file` in the signed-in
+    /// player's Live list, on the file worker: Live is a request away.
+    fn upload_variant(&mut self, file: String) -> Result<(), String> {
+        let (data, session) = (self.data.clone(), self.session.clone());
+        self.file(move || {
+            let base = &session.document().base;
+            let doc = variants::load(&data, &base.map, &file, Some(&base.sha256)).map_err(|e| e.to_string())?;
+            crate::map_variants_live::upload(&doc)
+                .map_err(|why| flows::not_uploaded(&doc.title, &why.to_string()))?;
+            Ok(FileResult::Variants(
+                flows::uploaded(&doc.title),
                 list_variants(&data, &session)?,
                 None,
             ))

@@ -128,6 +128,7 @@ static HELP: Help = Help {
                 ("--editor-hold", "pause as soon as the level is loaded, for the tool to resume"),
                 ("--editor-view <JSON|->", "opening render.view pose for --editor --editor-hold, or - to await the preview on stdin"),
                 ("--editor-walkthrough", "keep mission scripts running, with no AI and no cutscenes"),
+                ("--mission <PATH>", "play the campaign --level with this mission's settings (a campaign.toml level)"),
                 ("--bots <N>", "seat N Clankers (1 to 15) in an --editor multiplayer level"),
                 ("--bot-difficulty <easy|normal|heroic|legendary|mixed>", "the bots' difficulty (default: normal)"),
                 ("--forge", "boot an --editor multiplayer level as a Forge session"),
@@ -692,6 +693,7 @@ pub(crate) fn run_with_theater(
     let mut editor_hold = false;
     let mut editor_view = None;
     let mut editor_walkthrough = false;
+    let mut editor_mission: Option<PathBuf> = None;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
         // AudioOut would open it a second time (its discard renderer only
@@ -797,6 +799,7 @@ pub(crate) fn run_with_theater(
             "--editor-hold" => editor_hold = true,
             "--editor-view" => editor_view = Some(val()?),
             "--editor-walkthrough" => editor_walkthrough = true,
+            "--mission" => editor_mission = Some(PathBuf::from(val()?)),
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
             "--incursion-lobby" => {
@@ -879,6 +882,7 @@ pub(crate) fn run_with_theater(
         map_variant: map_variant.is_some(),
         hold: editor_hold,
         walkthrough: editor_walkthrough,
+        mission: editor_mission.is_some(),
     })?;
     let await_view = editor_view.as_deref() == Some("-");
     let await_level = level_flag.as_deref() == Some("-");
@@ -888,9 +892,9 @@ pub(crate) fn run_with_theater(
             "--level - requires --editor --editor-hold --editor-view -"
         );
         ensure!(
-            !window_flag && !forge_flag && !editor_walkthrough && bots_flag.is_none()
+            !window_flag && !forge_flag && !editor_walkthrough && editor_mission.is_none() && bots_flag.is_none()
                 && !variant_flags.is_set() && game_variant.is_none(),
-            "--level - is for the hidden Studio preview without Forge, walkthrough, bots or a variant"
+            "--level - is for the hidden Studio preview without Forge, walkthrough, a mission, bots or a variant"
         );
     }
     if let Some(view) = editor_view {
@@ -1104,6 +1108,9 @@ pub(crate) fn run_with_theater(
         let req = level.as_ref().context("--editor-walkthrough needs --level")?;
         editor::walkthrough_level(req.kind)?;
         boot::level_boot::set_editor_walkthrough()?;
+    }
+    if let Some(path) = &editor_mission {
+        editor::start_mission(level.as_ref().context("--mission needs --level")?, path)?;
     }
     if variant_flags.is_set() {
         ensure!(game_variant.is_none(), "--game-variant is a whole variant file; --variant, --time-limit and --endless are not given with it");
@@ -2004,14 +2011,18 @@ mod tests {
     #[test]
     fn help_documents_every_flag() {
         // The Live flags are read by `LiveOpts::take` (play_live.rs);
-        // --follow-status is passed by `--follow`, not typed.
+        // --prepare-only and --kit-data by `starter_serve::native`, before
+        // this parser. --follow-status is passed by `--follow` and
+        // --incursion-lobby by a Split Screen Incursion's restart
+        // (`incursion_menu::Replay::args`), not typed.
         cli_help::assert_help_documented!(
             super::HELP,
             &[
                 "--live", "--join", "--live-local", "--offline", "--no-live", "--live-server",
                 "--live-listen", "--live-tunnel", "--tunnel", "--live-tunnel-name", "--tunnel-name",
                 "--live-tunnel-url", "--hostname", "--no-tunnel-setup", "--invite",
-                "--signin-terminal", "--gamertag", "--follow-status",
+                "--signin-terminal", "--gamertag", "--follow-status", "--prepare-only",
+                "--kit-data", "--incursion-lobby",
             ]
         );
     }

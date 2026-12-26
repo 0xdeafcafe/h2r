@@ -1825,7 +1825,8 @@ impl Live {
 
     /// Whether a session may advertise `map_id` (docs/formats/content/maps.md §5): not on
     /// content an admin took down, and with ranked flags only a retail map
-    /// (from [`RETAIL_FILE`]) or one pinned on the hopper.
+    /// (from [`RETAIL_FILE`]), one pinned on the hopper or the map variant
+    /// of one of its entries ([`Live::hopper_plays`]).
     pub(crate) fn check_session_map(
         &self,
         flags: &str,
@@ -1843,7 +1844,10 @@ impl Live {
             let pinned = hopper_id
                 .and_then(|h| s.pins.get(&h))
                 .is_some_and(|p| p.contains(id));
-            if !pinned && !self.retail().ids.contains(id) {
+            if !pinned
+                && !self.retail().ids.contains(id)
+                && !hopper_id.is_some_and(|h| self.hopper_plays(h, id))
+            {
                 return Err(forbidden(
                     "a matchmaking session is on a retail map or one pinned on its hopper",
                 ));
@@ -2329,7 +2333,11 @@ pub(crate) async fn get_pins(State(live): Shared, headers: HeaderMap) -> ApiResu
         .collect();
     Ok(crate::http::json(
         StatusCode::OK,
-        &json!({"pins": pins, "position": live.position()}),
+        &json!({
+            "pins": pins,
+            "variants": live.playable_variants().await,
+            "position": live.position(),
+        }),
     ))
 }
 

@@ -58,7 +58,8 @@ test("collapsed packs show one moderation row with credit, counts, cover and pac
 });
 
 test("expanding a pack reveals both maps and distinguishes the uploader from the makers", () => {
-  const html = render(pack.id);
+  // Without the renderer's markers between text and value.
+  const html = render(pack.id).replace(/<!--.*?-->/g, "");
   expect(html).toContain('aria-expanded="true"');
   expect(html).toContain("High Bridge Remix");
   expect(html).toContain("Estuary Remix");

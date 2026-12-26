@@ -1,6 +1,6 @@
 # BSP surgery: snip a piece of the level, move it or copy it
 
-Status: Partly built. Saving a snipped instance (slice 6) and the World's lasso drawing are not built; the lasso is in the API only.
+Status: Partly built. Saving a snipped instance (slice 6) is not built.
 Code: `crates/tools/mesh-edit/src/seal.rs` (`seal`, `Seal::added_since`), `crates/tools/mesh-edit/src/connected.rs` (`connected_faces`, `lasso_faces`), `crates/tools/mesh-edit/src/ops/snip.rs` (`MeshOp::Snip`, `SnipTo`, `Mesh::piece`, `Mesh::snip_rim`), `crates/tools/geometry-edit/src/surgery.rs` (`GeometrySession::sealed`, `apply_sealed`, `snip`, `place`, `Placement`), `crates/apps/studio/src/app/bsp_surgery.rs` (`SurgeryAction`, `App::seal_status`), `crates/apps/studio/src/ui/bsp_edit.rs` (`surgery_rows`), `crates/apps/studio/src/viewport/mesh_tool.rs` (`mesh_overlay`, `about_pivot`), `crates/apps/studio/src/api/bsp_mesh.rs`. Tests: `mesh_edit::seal::tests`, `mesh_edit::connected::tests`, `mesh_edit::ops::snip::tests`, `geometry_edit::session::surgery::tests`, `app::bsp_surgery::tests`, `api::tests::bsp_mesh_tests`.
 Switch: none.
 
@@ -42,7 +42,7 @@ Save ─► the existing geometry patch; refused while a snipped instance is uns
 |---|---|---|
 | Select connected | from the selected faces over shared edges; stops at a crease whose faces turn more than **stop angle** (default 60 degrees, off: never), by default only a concave one (a valley, where a prop meets the ground; the prop's own convex edges never stop it), and with **Stop at material** where the material changes | `connected::connected_faces` |
 | Box | faces with every corner inside a world box | `bsp_mesh::box_ids` |
-| Lasso | faces whose every corner, seen from the eye, falls inside a polygon drawn in a plane in front of it (API only) | `connected::lasso_faces` |
+| Lasso | with **Lasso** picked in the Surgery rows (`Surgery::drag`), a left-drag in the World draws a polygon and takes the elements of the select mode drawn inside it, an edge or a face by all its corners; Ctrl adds, Escape drops the stroke. The API takes the polygon's points in a plane in front of an eye | `viewport/mesh_tool.rs` (`mesh_input`), `app::mesh_tool::shape_ids`; `connected::lasso_faces` |
 
 Each ends as one `MeshOp::Select`, so the op log replays it.
 
@@ -194,6 +194,7 @@ Each but `sealed` answers `bsp.mesh.state`, which carries `sealed`
 | Sealed / Sealed: N open, M non-manifold edges | Status | `controls::readout` |
 | Show open edges | Toggle | `ShowOpenEdges`: open edges amber, non-manifold violet in the World |
 | Refused: it would open N … (drawn in red) | Status | the last refusal's edges, red in the World |
+| Box, Lasso | Segments | `Drag`: what a left-drag in the World draws |
 | Select connected, Stop at N degrees, Stop at material | Action, checkbox, number | `SelectConnected` |
 | Snip to instance, Snip in structure | Action | `Snip` |
 | Move X Y Z, Rotate | number fields | the matrix Move, Copy and Snip in structure use |
@@ -224,8 +225,28 @@ Snipped instances draw as cyan wires at each placement.
 | 2 | `MeshOp::Snip` (remove, move, copy) with capped rims, the stitch, `Mesh::piece` | built |
 | 3 | The session's sealed surgery: snip to instance, in structure, placements, copies, refusals with edges, undo | built |
 | 4 | Studio: `SurgeryAction`, the four methods, the Surgery rows, numeric move and rotate, Copy, Alt-drag copy, the World's edges and instance wires | built |
-| 5 | A lasso drawn in the World | not built |
-| 6 | Save of new definitions and placements: the definition block grown (`GrownBlock`), its section appended (`RawAppend`), its collision BSP compiled into the definition's `+0x70` blocks, the placement block grown, the cluster's instance index list | not built |
+| 5 | A lasso drawn in the World | built |
+| 6 | Save of new definitions and placements: the definition block grown (`GrownBlock`), its section appended (`RawAppend`), its collision BSP compiled into the definition's `+0x70` blocks, the placement block grown, the cluster's instance index list, and what "What slice 6 needs" lists | not built |
+
+### What slice 6 needs
+
+The game reads a placement through more than its two blocks. A saved
+instance needs each of these, or it is drawn and not solid, or read past
+the end of a table:
+
+| Part | Where | State |
+|---|---|---|
+| A definition whose section pointer lies in a grown block | `RawAppend` places a pointer in the source's metadata only | to write |
+| Blocks nested in a grown definition | `GeometryGrown` has no relocations; `TreeGrown::rebase` has | to write |
+| The definition's collision BSP | definition `+0x70` | the compiler exists |
+| The definition's physics shape | definition `+0xb0` | a writer exists in `h1_convert::bsp_physics` |
+| The level MOPP, keyed for every placement: Havok finds an instance through it alone | `sbsp +0x1e0` | a writer exists in `h1_convert::instances::level_mopp` |
+| The cluster's instance MOPP and index list | cluster `+0xa8` and its index block | to write |
+| The lightmap group's per-placement tables, indexed by placement with no bounds check | `ltmp` group `+0x30`, `+0x48`, `+0x50` | to write |
+
+The two writers are in a game crate, and Studio's geometry crates name no
+game: they move to a shared crate first. The result has to be seen and
+walked into in the game.
 
 ## Not verified
 

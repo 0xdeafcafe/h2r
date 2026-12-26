@@ -412,8 +412,14 @@ campaign picker's own list: the Halo 1 parts first, then what both share.
   it), named by `game_core::sandbox::fingerprint` from the boot's level
   builds, without waiting on a build. Same key and stem is not same
   content, so a guest whose own fingerprint differs, or that cannot name
-  one, refuses the session. A host that sent none is not checked; Halo 2's
-  own levels carry none.
+  one, refuses the session. The fingerprint covers what the campaign sets
+  for the mission too (`Lobby::fingerprint_of`,
+  [game-campaigns.md](../../apps/studio/game-campaigns.md#what-a-missions-settings-do)).
+  A host that sent none is refused when this console's copy sets
+  anything, and not checked otherwise; Halo 2's own campaign carries none.
+- **What a campaign sets.** Its difficulty for the level is the lobby's and
+  the advertised one, whatever the Difficulty row held, and its seats cap
+  the lobby. A level for one player does not start.
 - **Host.** The co-op screen's Level row steps through Halo 2's levels and
   then the imported ones; the lobby's own Change Level list reads the
   globals' lists, which `campaigns::extend` fills with the same ids, and

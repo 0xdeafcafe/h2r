@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chunkContainer } from "../src/api/chunk";
 import { FrameDecoder, records } from "../src/api/pack";
 import type { Frame } from "../src/api/types";
 
@@ -16,8 +15,8 @@ const joins: number[] = [], keys: number[] = [];
 let cursor = 0, at = 0, sinceKey = 0;
 const reader = new FrameDecoder();
 for (let i = 0; i < match.chunks; i++) {
-  const file = join(dir, "replay-" + String(i).padStart(3, "0") + ".bin");
-  const raw = await chunkContainer(readFileSync(file));
+  const file = join(dir, "replay-" + String(i).padStart(3, "0") + ".v7");
+  const raw = new Uint8Array(readFileSync(file));
   v7.push(raw);
   const start = at;
   new FrameDecoder().forEachRecord(raw, (expected: Frame) => {

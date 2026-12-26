@@ -151,6 +151,10 @@ pub enum Fault {
     FieldRead(&'static str),
     #[error("{entry} names no valid field: {why}")]
     FieldPath { entry: &'static str, why: String },
+    #[error("{0} takes its name as a constant of the string table")]
+    VoiceName(&'static str),
+    #[error("{0:?} is no game event")]
+    GameEvent(String),
     #[error("string {0} is no message template")]
     NotTemplate(u32),
     #[error("the message's text has holes {want:?}, given values {got:?}")]
@@ -473,6 +477,11 @@ pub fn verify(ir: &Ir) -> Result<Report, Refusal> {
             pc,
             fault,
         })?;
+        voice_names(ir, hd).map_err(|(pc, fault)| Refusal::Op {
+            handler: hi,
+            pc,
+            fault,
+        })?;
         handler_ops.push(cost(&ir.labels, &hd.code, 0, hd.code.len()));
     }
 
@@ -632,6 +641,24 @@ fn field_reads(ir: &Ir, hd: &Handler) -> Result<(), (usize, Fault)> {
         let path = usize::try_from(field).ok().and_then(|i| ir.strings.get(i));
         if let Err(why) = crate::fields::valid_path(path.map_or("", String::as_str)) {
             return Err((pc, Fault::FieldPath { entry: name, why }));
+        }
+    }
+    Ok(())
+}
+
+/// The name rule of `announce` and `say` ([`crate::voice`]): the name is a
+/// constant of the string table, and an event is one the game has.
+fn voice_names(ir: &Ir, hd: &Handler) -> Result<(), (usize, Fault)> {
+    for (pc, op) in hd.code.iter().enumerate() {
+        let Op::Call { entry, .. } = *op else { continue };
+        if crate::voice::name_arg(entry).is_none() {
+            continue;
+        }
+        let Some(name) = crate::voice::name_of(ir, &hd.code, pc) else {
+            return Err((pc, Fault::VoiceName(caps::ENTRIES[entry as usize].name)));
+        };
+        if entry == caps::id::ANNOUNCE && crate::voice::event(name).is_none() {
+            return Err((pc, Fault::GameEvent(name.to_string())));
         }
     }
     Ok(())

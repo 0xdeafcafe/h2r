@@ -122,6 +122,33 @@ fn a_campaign_mixes_games_reorders_and_saves() {
     assert_eq!(code_of(r), code::REFUSED);
 }
 
+/// With the mission's level open, campaign.play asks for the game with the
+/// settings the page has, not yet saved.
+#[test]
+fn playing_an_open_mission_sends_its_settings() {
+    use crate::play::pair::Request;
+    let t = Temp::new("mission-play");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let map = app.session.map_name().unwrap().to_owned();
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"add": {"game": "halo2", "map": map}}));
+    let set = json!({"difficulty": "legendary", "skulls": ["iron"], "start": 1, "end": "tv_end"});
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"mission": 0, "set": set}));
+    app.pairing.published = Some(json!({"state": "none"}));
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.can_play = true;
+    app.pairing.link = Some(std::sync::Arc::new(view));
+    let r = call(&mut api, &mut app, m::CAMPAIGN_PLAY, json!({"mission": 0}));
+    assert_eq!((&r["started"], &r["settings_sent"]), (&json!(true), &json!(true)));
+    let [Request::StartMission(sent)] = app.pairing.requests.as_slice() else {
+        panic!("{:?}", app.pairing.requests);
+    };
+    assert_eq!(**sent, app.game_setup.campaign.missions[0]);
+    let setup = sent.setup();
+    assert_eq!((setup.difficulty, setup.skulls.len(), setup.start), (Some(3), 1, Some(1)));
+    assert_eq!(setup.end.as_deref(), Some("tv_end"));
+}
+
 /// skulls.save and campaign.save over a different set or campaign: left
 /// out, `replace` refuses naming the one there, which stays; false saves a
 /// copy under a free name; true overwrites it, as the page's Replace.

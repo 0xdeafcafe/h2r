@@ -41,6 +41,7 @@ jobs:
           shared-key: live-web
           cache-on-failure: true
           cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       # wasm-bindgen-cli and the Emscripten SDK for the module steps below,
       # which are advisory too.
       - uses: ./.github/actions/web-tools

@@ -324,6 +324,23 @@ fn main() {
                             name: "combat:rifle:any:move_front".into(),
                             frame: (tick % 30) as f64,
                         }),
+                        // The same circle a tick earlier.
+                        mid: Some({
+                            let a = a - 0.4 / 30.0;
+                            let yaw = a + TAU / 4.0;
+                            live_proto::game::FrameMid {
+                                pos: [r * a.cos(), r * a.sin(), if i == 3 { 8.0 } else { 1.0 }],
+                                yaw,
+                                aim: Some([yaw.cos(), yaw.sin(), 0.0]),
+                            }
+                        }),
+                        // One goes under active camouflage every 12 s.
+                        camo: match tick % 360 {
+                            t if i != 1 || t >= 270 => None,
+                            0..15 | 255.. => Some(1),
+                            15..30 | 240..255 => Some(2),
+                            _ => Some(3),
+                        },
                     }
                 })
                 .collect(),

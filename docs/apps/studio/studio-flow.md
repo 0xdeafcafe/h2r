@@ -177,10 +177,12 @@ of it reads: the tag document numbers every step of the open map's tags as
 it is made (`TagDoc::next_step`), and the editor of a tag's kind that
 works outside its bytes numbers its own on the same counter: a sound's
 mouth curve, a bitmap's pixels and shape, an animation graph's documents
-(`AnimDoc::share_steps`). `App::doc_can` and `undo_redo_doc`
+(`AnimDoc::share_steps`), and the scenario's placement edits
+(`Session::share_steps`). `App::doc_can` and `undo_redo_doc`
 (`app/shell.rs`) compare the numbers: Undo takes the newest step not
 undone, wherever it is, and Redo the oldest undone step that no newer step
-has made wrong. The map's scripts are the map document's while the
+has made wrong. The map's own step is the newest of its placements' and
+its tags' edits, by the same rule (`app/map_undo.rs`). The map's scripts are the map document's while the
 Scripts surface shows them, so a compile is its step; a target in edit
 mode takes the map's undo, as [modeling.md](../../tools/mesh-edit/modeling.md) says. The
 header's **Undo** and **Redo** and the editors' own buttons all run
@@ -194,7 +196,7 @@ without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
 the first with a step of: the document in front (a tag tab; a camera
 track's tab, whose step is its editor's; the bitmap on the Textures
 canvas), Water, the Environment tab, then the active tool's stack (the
-plan draft, block-out document, edit-mode target or scenario session). The
+plan draft, block-out document, edit-mode target or the map's timeline). The
 Cinematics page in front is the cinematic's history alone
 (`EditOwner::Cinematic`, "Undo in intro", [cinematics.md](cinematics.md#undo)),
 never the session behind it. The game type page's Presets lens in front is

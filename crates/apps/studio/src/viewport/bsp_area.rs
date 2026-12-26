@@ -220,7 +220,15 @@ impl ViewportView {
             gizmo(GizmoOp::Scale, "scale", "Scale", crate::theme::icon::MAXIMIZE, "Shift+S", op),
         ];
         let select = |active| Tool { id: "select", label: "Select", icon: crate::theme::icon::POINTER, key: "", active };
-        let mode = if app.water.on {
+        let mode = if app.path_tool.on {
+            let closed = app.path_tool.doc.recipe.closed;
+            let tools = vec![
+                Tool { id: "path-new", label: "New path", icon: crate::theme::icon::PLUS, key: "", active: false },
+                Tool { id: "path-closed", label: "Closed loop", icon: crate::theme::icon::ROTATE, key: "", active: closed },
+                Tool { id: "path-delete", label: "Delete point", icon: crate::theme::icon::TRASH, key: "Del", active: false },
+            ];
+            Mode { name: "Path", tools }
+        } else if app.water.on {
             let tools = vec![
                 Tool { id: "water-look", label: "Look", icon: crate::theme::icon::PALETTE, key: "", active: app.water.picker },
                 Tool { id: "water-delete", label: "Delete", icon: crate::theme::icon::TRASH, key: "Del", active: false },
@@ -250,12 +258,27 @@ impl ViewportView {
             Some("rotate") => self.op = GizmoOp::Rotate,
             Some("scale") => self.op = GizmoOp::Scale,
             Some("cut") => app.blockout.new_cut = !app.blockout.new_cut,
+            Some("path-new") => {
+                if let Err(why) = app.path_select(None) {
+                    app.error(why);
+                }
+            }
+            Some("path-closed") => {
+                app.path_set_closed(!app.path_tool.doc.recipe.closed);
+                app.path_settle();
+            }
+            Some("path-delete") => match app.path_remove_point() {
+                Ok(()) => app.path_settle(),
+                Err(why) => app.info(why),
+            },
             Some("water-look") => app.water.picker = true,
             Some("water-delete") => app.water_remove_selected(),
             _ => {}
         }
         if answer.exit {
-            if app.water.on {
+            if app.path_tool.on {
+                let _ = app.path_set_tool(false);
+            } else if app.water.on {
                 let _ = app.water_set_tool(false);
             } else if bsp_tab(app) {
                 actions.push(Action::LeaveGeometry);

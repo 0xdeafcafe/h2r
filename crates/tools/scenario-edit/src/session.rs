@@ -7,7 +7,8 @@ use crate::geometry::{self, Bounds, Camera, Marker, Ray, Tri, Vec3};
 use crate::layers::{LayerId, Layers};
 use crate::layout::{BlockKind, Role};
 use crate::package::{self, PackageForm, SavedPackage};
-use crate::save::{self, MapSource};
+use crate::save::MapSource;
+use crate::save_job::{SaveJob, SaveTo, Saved};
 use crate::scenario::{Changes, Scenario, Value};
 use crate::scene::Scene;
 use crate::volumes::{VolumeKind, Volumes};
@@ -16,6 +17,7 @@ use map::TagId;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 mod area;
 mod collision;
@@ -321,6 +323,8 @@ pub struct Session {
     /// The merge key of the gizmo gesture in progress, if any.
     gesture: Option<u64>,
     next_key: u64,
+    /// What numbers the undo steps ([`Self::share_steps`]).
+    steps: Arc<AtomicU64>,
     /// Whether adding may grow a block past its source size (appending it
     /// to the map's metadata). Off: the engine's headroom for more tag
     /// memory is not established (docs/tools/scenario-edit/scenario-editor.md §6).
@@ -373,6 +377,7 @@ impl Session {
             drag: None,
             gesture: None,
             next_key: 1,
+            steps: Arc::default(),
             allow_growth: true,
             data_root: content::store::default_data_root(),
             last_package: None,
@@ -434,43 +439,77 @@ impl Session {
             doc.package.as_deref(),
             doc.derived,
         )?;
-        self.record_package_save(&saved, &form.dir, form.activate);
+        let changes = doc.scenario.changes();
+        doc.history.seal();
+        self.record_package_save(&saved, &form.dir, form.activate, changes);
         Ok(saved)
     }
 
     /// Rewrite the open package's map patch and keep its other contents.
     pub fn rewrite_package(&mut self) -> Result<SavedPackage> {
-        let maps = self.maps_dir();
-        let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
-        let dir = doc
-            .package
-            .clone()
-            .ok_or(Error::Save("no package is open"))?;
-        let existing = self
-            .packages()
-            .into_iter()
-            .find(|p| p.dir_name() == dir)
-            .filter(|p| p.manifest.variants.is_empty())
-            .ok_or_else(|| {
-                Error::Package(format!("no writable package {dir} in {}", maps.display()))
-            })?;
-        let saved = package::rewrite_package(
-            &maps,
-            &doc.name,
-            &doc.source,
-            &doc.scenario,
-            &existing,
-            doc.derived,
-        )?;
-        self.record_package_save(&saved, &dir, false);
-        Ok(saved)
+        let job = self.package_save()?;
+        let saved = job.write()?;
+        self.landed(&job, &saved);
+        match saved {
+            Saved::Package(saved) => Ok(saved),
+            Saved::File(_) => unreachable!("a package save writes a package"),
+        }
     }
 
-    fn record_package_save(&mut self, saved: &SavedPackage, dir: &str, activate: bool) {
-        let doc = self.doc.as_mut().expect("a package save needs an open map");
-        doc.saved = doc.scenario.changes();
-        doc.package = Some(dir.to_owned());
+    /// [`Self::rewrite_package`] of the map as it is now, to write on any
+    /// thread.
+    pub fn package_save(&mut self) -> Result<SaveJob> {
+        let maps = self.maps_dir();
+        let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
+        let dir = doc.package.clone().ok_or(Error::Save("no package is open"))?;
+        let to = SaveTo::Package { maps, dir, map: doc.name.clone(), derived: doc.derived };
+        self.save_job(to)
+    }
+
+    /// [`Self::save_as`] of the map as it is now, to write on any thread.
+    pub fn file_save(&mut self, path: impl Into<PathBuf>) -> Result<SaveJob> {
+        self.save_job(SaveTo::File(path.into()))
+    }
+
+    fn save_job(&mut self, to: SaveTo) -> Result<SaveJob> {
+        let rev = self.world_rev;
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        // An edit made while it is written is a step of its own.
         doc.history.seal();
+        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), to })
+    }
+
+    /// Whether `job` is of the map open now.
+    pub fn is_of_open_map(&self, job: &SaveJob) -> bool {
+        self.doc.is_some() && self.world_rev == job.rev
+    }
+
+    /// Count what `job` wrote as saved: the edits since stay unsaved.
+    /// `false`, and nothing counted, when another map is open by now.
+    pub fn landed(&mut self, job: &SaveJob, saved: &Saved) -> bool {
+        if !self.is_of_open_map(job) {
+            return false;
+        }
+        let changes = job.scenario.changes();
+        match (&job.to, saved) {
+            (SaveTo::Package { dir, .. }, Saved::Package(saved)) => {
+                self.record_package_save(saved, dir, false, changes);
+            }
+            (SaveTo::File(path), saved) => {
+                if let Some(doc) = self.doc.as_mut() {
+                    doc.saved = changes;
+                }
+                self.status = format!("saved {} ({} bytes)", path.display(), saved.bytes());
+            }
+            (SaveTo::Package { .. }, Saved::File(_)) => unreachable!("a package save writes a package"),
+        }
+        true
+    }
+
+    fn record_package_save(&mut self, saved: &SavedPackage, dir: &str, activate: bool, changes: Changes) {
+        let doc = self.doc.as_mut().expect("a package save needs an open map");
+        doc.saved = changes;
+        doc.package = Some(dir.to_owned());
         self.last_package = Some((dir.to_owned(), saved.id));
         self.status = format!(
             "saved package {} ({} {} bytes{}), MapId {}",
@@ -1076,22 +1115,14 @@ impl Session {
         }
     }
 
-    /// Write the edited map to `path` as a copy: what [`Self::save_as`]
-    /// writes, not counted as saved (the map's Save goes elsewhere).
-    pub fn export_to(&self, path: impl AsRef<Path>) -> Result<u64> {
-        let doc = self.doc.as_ref().ok_or(Error::Save("no map is open"))?;
-        save::save_as(&doc.source, &doc.scenario, path.as_ref())
-    }
 
     /// Write the edited map to `path`: the source with the changed fields
     /// patched and the checksum repaired. Never overwrites the source.
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<u64> {
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        let n = save::save_as(&doc.source, &doc.scenario, path.as_ref())?;
-        doc.saved = doc.scenario.changes();
-        doc.history.seal();
-        self.status = format!("saved {} ({n} bytes)", path.as_ref().display());
-        Ok(n)
+        let job = self.file_save(path.as_ref())?;
+        let saved = job.write()?;
+        self.landed(&job, &saved);
+        Ok(saved.bytes())
     }
 
     /// Apply an edit as one undo step (or merged into the last, by its
@@ -1099,6 +1130,7 @@ impl Session {
     pub fn apply(&mut self, command: Command) -> Result<()> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
+        doc.history.share_steps(&self.steps);
         doc.history.apply(&mut doc.scenario, command)?;
         // Only an op that adds can need room; a drag's sets never do.
         if can_grow && self.out_of_room() {
@@ -1146,6 +1178,20 @@ impl Session {
     pub fn kind_growth_refusal(&self, kind: BlockKind, len: usize) -> Option<&'static str> {
         let b = self.scenario()?.block(kind);
         self.block_growth_refusal(len, b.capacity(), b.entry(0).map_or(0x100, <[u8]>::len))
+    }
+    /// Number the undo steps on `steps`, which the map's other documents
+    /// number theirs on: whoever holds them can undo in one order
+    /// ([`Self::step_serial`]).
+    pub fn share_steps(&mut self, steps: Arc<AtomicU64>) {
+        self.steps = steps;
+    }
+    /// The number of the step [`Self::undo`] takes.
+    pub fn step_serial(&self) -> Option<u64> {
+        self.doc.as_ref()?.history.step_serial()
+    }
+    /// The number of the step [`Self::redo`] takes.
+    pub fn redo_serial(&self) -> Option<u64> {
+        self.doc.as_ref()?.history.redo_serial()
     }
     pub fn undo(&mut self) -> bool {
         self.step(true)

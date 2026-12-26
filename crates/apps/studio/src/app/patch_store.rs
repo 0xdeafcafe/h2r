@@ -273,7 +273,7 @@ impl App {
             .collect()
     }
 
-    fn guard_for(
+    pub(super) fn guard_for(
         &self,
         tree: bool,
     ) -> Box<dyn FnMut(&TagKey, Option<&str>, &SetLine) -> Result<Option<String>, String>> {
@@ -655,7 +655,7 @@ impl App {
 
 /// A patch's tag in words: its group, and its own name (the path's last
 /// readable part), else its type (`Sky`), else the group's code.
-fn tag_words(tag: &str) -> (Option<map::FourCC>, String) {
+pub(super) fn tag_words(tag: &str) -> (Option<map::FourCC>, String) {
     let (group, path) = tag.split_once(':').unwrap_or(("", tag));
     let fourcc = ::tags::defs::parse_fourcc(group);
     let name = super::tag_api::path_leaf(path).map(str::to_owned).unwrap_or_else(|| {
@@ -669,7 +669,7 @@ fn tag_words(tag: &str) -> (Option<map::FourCC>, String) {
 /// What a patch changes, in words: the field's label path (`Fog ›
 /// Color`), then the value, the old one first when the line names it; the
 /// first line of several with how many more.
-fn what_words(p: &Patch) -> String {
+pub(super) fn what_words(p: &Patch) -> String {
     use super::field_addr::FieldPath;
     use ::workspace::Op;
     let more = |n: usize| if n > 1 { format!(" and {} more", n - 1) } else { String::new() };

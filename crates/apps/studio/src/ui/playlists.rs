@@ -19,13 +19,14 @@ use std::path::PathBuf;
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use editor_core::map_groups::MapGroup;
 use hopper_edit::choices::{Choice, variant_label};
+use hopper_edit::map_variants::{self, MapVariantChoice};
 use hopper_edit::model::{self, EditHopper, EditRecord, MAX_WEIGHT};
 use hopper_edit::presets::{self, PRESETS};
 use hopper_edit::{EditView, Format};
 use live_proto::hopper::{HOPPERS, MAX_DESCRIPTION, MAX_NAME, MAX_RECORDS, MAX_STRING, MAX_TITLE, defaults};
 use variants::GameVariant;
 
-use crate::app::{Action, App, PlaylistEdit};
+use crate::app::{Action, App, PlaylistEdit, playlist_variants};
 use crate::app::panel_state::{Fix, Panel, State};
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
@@ -396,7 +397,8 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
         bounded_field(ui, &description, label_w, &mut h.description, &mut fr, key(("description", sel)));
         ui.spacing();
         entries_table(ui, h, view, sel, &mut fr);
-        let errors = model::errors(view.baseline, hoppers);
+        let mut errors = model::errors(view.baseline, hoppers);
+        errors.extend(map_variants::conflicts(view.base, hoppers));
         if !errors.is_empty() {
             ui.separator();
             for e in &errors {
@@ -523,6 +525,7 @@ fn entries_table(
     let mut weight = None;
     let mut add = false;
     let mut pick: Option<(usize, GameVariant)> = None;
+    let mut map_pick = None;
     let wide = side_by_side(ui, ui.content_region_avail()[0]);
     // Measured widths, not ones a drag kept: no column can be dragged
     // under its minimum (design review #1).
@@ -553,6 +556,9 @@ fn entries_table(
             let before = r.id;
             map_picker(ui, view, r, ui.content_region_avail()[0]);
             fr.changed(ui, r.id != before, key(("map", sel, i)));
+            if let Some(variant) = map_variant_picker(ui, view, r, ui.content_region_avail()[0]) {
+                map_pick = Some((i, variant));
+            }
             if wide {
                 ui.table_next_column();
             }
@@ -599,6 +605,9 @@ fn entries_table(
             entry,
             weight,
         });
+    }
+    if let Some((entry, variant)) = map_pick {
+        edits.push(PlaylistEdit::MapVariant { playlist, entry, variant });
     }
     if add {
         edits.push(PlaylistEdit::Add { playlist });
@@ -693,13 +702,38 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord, width: f32) {
         for m in maps {
             super::map_list::section(ui, &mut last, group);
             if crate::ui::controls::option_row(ui, &m.name, m.id == r.id) {
-                r.id = m.id;
+                map_variants::set_map(r, m.id);
             }
             if !m.description.is_empty() {
                 ui.set_item_tooltip(&m.description);
             }
         }
     }
+}
+
+/// The Forge map variant the entry plays its map as, under the map: shown
+/// for a map with variants to pick, or an entry that has one. Returns the
+/// one picked, `None` within for the map plain.
+fn map_variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord, width: f32) -> Option<Option<MapVariantChoice>> {
+    let of_map: Vec<&MapVariantChoice> = view.map_variants.iter().filter(|v| v.is_of(r.id)).collect();
+    if of_map.is_empty() && r.map_variant.is_none() {
+        return None;
+    }
+    let shown = playlist_variants::label(view.map_variants, r.map_variant);
+    let _combo = theme::combo(ui, "##map-variant", &shown, width)?;
+    let mut picked = None;
+    if controls::option_row(ui, playlist_variants::label(&[], None), r.map_variant.is_none()) {
+        picked = Some(None);
+    }
+    for (k, v) in of_map.into_iter().enumerate() {
+        // Two variants can share a name.
+        let _id = ui.push_id(k);
+        if controls::option_row(ui, &v.name, r.map_variant == Some(v.id)) {
+            picked = Some(Some(v.clone()));
+        }
+        ui.set_item_tooltip(&v.asset);
+    }
+    picked
 }
 
 /// The entry's variant as a combo of the picker's choices; returns the one
@@ -927,7 +961,7 @@ fn variant_files(
     let browse = ToolItem::new(Mark::Font(icon::FOLDER_OPEN), "playlist-variant-browse", "Browse for a .h2variant file");
     let load = ToolItem::new(Mark::Font(icon::PACKAGE_OPEN), "playlist-variant-load", "Load the file named above")
         .off(empty.then_some("Type or browse to a .h2variant file first"));
-    let refresh = ToolItem::new(Mark::Font(icon::ROTATE), "playlist-variant-refresh", "Read the saved variants again");
+    let refresh = ToolItem::new(Mark::Font(icon::ROTATE), "playlist-variant-refresh", "Read the saved game and map variants again");
     match controls::icon_toolbar(ui, &[[browse].as_slice(), [load, refresh].as_slice()]) {
         Some((0, _)) => {
             if let Some(p) = import_dialog(dialogs) {
@@ -1013,7 +1047,7 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
             let mut id = r.id as i32;
             let c = ui.input_int("##id", &mut id);
             if c {
-                r.id = id.max(0) as u32;
+                map_variants::set_map(r, id.max(0) as u32);
             }
             fr.changed(ui, c, key(("raw-id", sel, i)));
             ui.table_next_column();

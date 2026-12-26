@@ -1,6 +1,6 @@
 # Rules world API: a synced world for scripts
 
-Status: Design, with the first slices landing. Messages as cues (W1), the script HUD's declarations and show state (W2), objects in motion (W3), the physics events with their host half, the Superbounce chain as a script, and the host's `airborne`, `crouching`, `primed` and `sees` reads (W4), the `sound_to` audio entries (W5, partly), the bot orders (W7), vehicles (W8, on the fake with host hover and unload), the data reads with `on damage` (W9), modules (W10) and the System Link show carrier (W11, carrier only) are built; the rest extends the rules engine of [rules-engine.md](rules-engine.md) and is built after that page's host runtime runs in a game.
+Status: Design, with the first slices landing. Messages as cues (W1), the script HUD's declarations and show state (W2), objects in motion (W3, with `push`), the physics events with their host half, the Superbounce chain as a script, and the host's `airborne`, `crouching`, `primed` and `sees` reads (W4), the audio entries (W5: `sound_to`, `sound_at`, `music`, `say`, `announce`), the bot orders (W7), vehicles (W8, on the fake with host hover and unload), the data reads with `on damage` (W9), modules (W10) and the System Link show carrier (W11, carrier only) are built; the rest extends the rules engine of [rules-engine.md](rules-engine.md) and is built after that page's host runtime runs in a game.
 Code: slice W1: `crates/formats/rules/src/show.rs` (the cue and its codec), `crates/extensions/game-rules/src/rules/world/show.rs` (the host and client halves), `crates/live/actor-net/src/wire.rs` and `budget.rs` (the `Cue` record and its three-packet repeat), `crates/extensions/game-rules/src/actor_net/host.rs` and `client.rs` (offered to every peer; shown once). Slice W2: `crates/formats/rules/src/show/state.rs` (the show state and `view`), the `hud`, `waypoint` and `section` declarations of `crates/formats/rules/src/lang`, the `hud_*`, `mark`, `unmark`, `side_of` and `slot_of` entries of `caps.rs`, `RulesExt::show` in `vm.rs`, `crates/extensions/game-rules/src/rules/world/hud.rs` (the feed of the HUD kit's objective HUDs, `crates/engine/hud-kit-core/src/views/objective.rs`), and the state's halves of `crates/extensions/game-rules/src/rules/world/show.rs` (the authority's offer and a `Viewer`'s hold and draw). Slice W9: the entries `object_health` to `squad_strength` of `crates/formats/rules/src/caps.rs`, `on damage` (`ir::Event::Damage`), `crates/formats/rules/src/fields.rs` (the tag read's field paths and load check), `crates/extensions/game-rules/src/rules/world/data.rs`. Slice W7: the `bot_*` entries of `crates/formats/rules/src/caps.rs`, the dispatch in `crates/extensions/game-rules/src/rules/runtime/guest_game.rs` (`act`) and `runtime/work.rs` (`make_calls`), `crates/extensions/game-rules/src/rules/world/bots.rs`, `crates/live/bots/src/brain.rs` and `decisions.rs`. The plan names `crates/formats/rules/src/caps.rs` (the entries), `crates/formats/rules/src/world/` and `crates/extensions/game-rules/src/rules/world/` (one module per capability group; `bots` and `show` are built), and `crates/live/actor-net/src/wire.rs` (two records, both built). Tests: named per slice in "Implementation plan".; shown once). Slice W2: `crates/formats/rules/src/show/state.rs` (the show state and `view`), the `hud`, `waypoint` and `section` declarations of `crates/formats/rules/src/lang`, the `hud_*`, `mark`, `unmark`, `side_of` and `slot_of` entries of `caps.rs`, `RulesExt::show` in `vm.rs`, `crates/extensions/game-rules/src/rules/world/hud.rs` (the feed of the HUD kit's objective HUDs, `crates/engine/hud-kit-core/src/views/objective.rs`). Slice W9: the entries `object_health` to `squad_strength` of `crates/formats/rules/src/caps.rs`, `on damage` (`ir::Event::Damage`), `crates/formats/rules/src/fields.rs` (the tag read's field paths and load check), `crates/extensions/game-rules/src/rules/world/data.rs`. Slice W4: `on touchdown`, `on launch` and `on grounded` (`ir::Event`), `crates/extensions/game-core/src/bounce_model.rs` (`Physics`, what the chain sees), `crates/extensions/game-rules/src/rules/world/physics.rs` (the host's inputs), `content/modes/rules/superbounce.rules` (the chain as a script). Slice W7: the `bot_*` entries of `crates/formats/rules/src/caps.rs`, the dispatch in `crates/extensions/game-rules/src/rules/runtime/guest_game.rs` (`act`) and `runtime/work.rs` (`make_calls`), `crates/extensions/game-rules/src/rules/world/bots.rs`, `crates/live/bots/src/brain.rs` and `decisions.rs`. The plan names `crates/formats/rules/src/caps.rs` (the entries), `crates/formats/rules/src/world/` and `crates/extensions/game-rules/src/rules/world/` (one module per capability group; `Cue` is built). Tests: named per slice in "Implementation plan".
 Switch: none of its own; the `rules` feature of `H2_FEATURES` ([switches.md](../../runtime/switches.md)).
 
@@ -120,7 +120,7 @@ engine does not replicate, is one of two things:
 - **Show state**: values that hold until changed. Up to 16 HUD widgets
   (value, fill, style, text index, audience), 8 waypoints (an object's
   entity index or a point, text index, audience), 4 countdowns (the end
-  tick) and one music slot (a tag-table index and its start tick). It is
+  tick). The one music slot (a tag-table index) travels as a cue. It is
   a table in `RulesExt`, so checkpoints, snapshots, films and the sim
   hash carry it on every machine that runs the VM. It encodes to at most
   255 bytes.
@@ -129,20 +129,28 @@ engine does not replicate, is one of two things:
   Firefight or Siege round-start line (the declared type byte), a sound
   (tag-table index, an entity or a point or an audience) and a
   medal line. A cue is not state: a machine that joins later does not
-  get it. Two cues are the exceptions, since they carry state. The walls
+  get it. Three cues are the exceptions, since they carry state. The walls
   cue (`rules::show::Cue::Walls`, kind 2) holds the whole list of areas
   the script shows (`show_area`; at most 8, each a netgame flag's index
   in 12 bits and a team in 4, 17 bytes at most). The authority sends it
-  when the list changes, an emptied list included, and again every 90
-  ticks while the list is not empty, so a machine that joins late has it
+  when the list changes and again every 90 ticks from the first list on, an
+  emptied list included, so a machine that joins late or misses a cue has it
   within a second or two. A client that gets it reads each zone's shape
   from its own copy of the map (`rules/world/walls.rs`, `client`),
   draws the walls through the markers' world-line source and takes an
   older or repeated cue for nothing
   (`crates/extensions/game-rules/src/rules/world/show.rs`, `present_walls`).
+  The markers cue (`rules::show::Cue::Markers`, kind 5) holds the markers
+  the script shows (`show_marker`) in the same rows. Sixteen do not fit one
+  cue, so each cue is one of two parts of 8 (the part in the head byte's
+  high half, the count in its low), both are sent each time, and the client
+  joins the newest of each (`present_markers`).
   The pickers' offer cue (`rules::show::Cue::Pick`, kind 4) holds each
   picker's offer the same way, for the players a client would ask
   ([Pickers](#pickers)).
+  A script that goes, at the game's end or because it stopped in the middle
+  of one, sends each of these cues it had sent once more, empty
+  (`Runtime::clear_viewers`), so no client keeps drawing or playing for it.
 
 An audience is a 16-bit mask of player slots. A text is an index into
 the blob's string table and a sound an index into its tag table, so a
@@ -162,7 +170,8 @@ The `Show` record is built (**Code**, `crates/live/actor-net/src/wire.rs`,
 offers the state it holds after each tick
 (`rules/world/show.rs::offer_state`), the budget coalesces the offers to
 at most 5 a second and one rides every key whole, an empty record
-retracts the last state, and the digest beside the actor set's carries
+retracts the last state and hides the HUDs it fed (the music stays until its
+own cue stops it, `retract_held`), and the digest beside the actor set's carries
 the hash of the state the peer was last offered, whose mismatch asks for
 a `Key` (**Code**, `rules::show::State` is at most 244 bytes; a `Viewer`
 holds the newest record that answers its blob and draws the HUDs from

@@ -1,10 +1,10 @@
 use std::io::Write;
 
-use ::workspace::patches;
+use ::workspace::{journal, patches};
 use ::workspace::project::{self, Roots};
 
 use super::{
-    BTreeSet, Failed, File, Item, Kind, MapScope, Maps, Params, Refused, Res, Value, changes_map,
+    BTreeSet, Failed, File, Item, Kind, MapScope, Maps, Params, Refused, Res, Value, Wrote, changes_map,
     commit, json, known, read_patches,
 };
 
@@ -35,6 +35,7 @@ pub(crate) fn fork_map(
     } else {
         read_patches(&roots.data, package)?
     };
+    let old_patches = patches.clone();
     let mut patches_changed = false;
     let mut seen = BTreeSet::new();
     for &index in items {
@@ -105,6 +106,13 @@ pub(crate) fn fork_map(
         }
         return Err(e);
     }
+    let rows = if patches_changed { journal::diff_patches(&old_patches, &patches) } else { Vec::new() };
+    Wrote {
+        files: vec![(rel.as_str(), None, Some(source.as_bytes()))],
+        ..Wrote::manifest(&loaded.package.manifest, &manifest)
+    }
+    .named(format!("{name} \u{b7} forked from {base}"))
+    .record(package, &dir, rows)?;
     Ok(json!({
         "name": name, "base": base, "package": package, "project": format!("{package}/{name}"),
         "source": rel, "item": index, "scoped": items,

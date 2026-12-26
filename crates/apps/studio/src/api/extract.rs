@@ -15,7 +15,7 @@ pub struct ExtractApi;
 
 macro_rules! pick {
     () => {
-        r#""tags?":"[string|integer] (names as the Tags tool writes them, group:path, or ids)","query?":"string (words of the path: a folder is its words)","kinds?":"[sound|model|bitmap|strings|scenario]","out?":"string (a folder; default <data>/extract/<map>)","options?":"{flac?,sound_json?,obj?,variants?:all|[name],variant_files?:nodes|separate,regions?:all|[name],permutations?:variant|each|[name],lods?:finest|all,materials?,skeleton?,markers?,animations?:false|all|[name],collision?,physics?,up?:y|z,units?:metres|world,cube?:faces|cross,dds?,strings?:json|csv}""#
+        r#""tags?":"[string|integer] (names as the Tags tool writes them, group:path, or ids)","query?":"string (words of the path: a folder is its words)","kinds?":"[sound|model|bitmap|structure|strings|scenario]","out?":"string (a folder; default <data>/extract/<map>)","options?":"{flac?,sound_json?,obj?,variants?:all|[name],variant_files?:nodes|separate,regions?:all|[name],permutations?:variant|each|[name],lods?:finest|all,materials?,skeleton?,markers?,animations?:false|all|[name],collision?,physics?,up?:y|z,units?:metres|world,cube?:faces|cross,dds?,strings?:json|csv}""#
     };
 }
 
@@ -24,14 +24,14 @@ impl Provider for ExtractApi {
         vec![
             def(
                 m::EXTRACT_PLAN,
-                "What Extract would write for tags of the map in front (the open level, or the map the Tags tool browses), writing nothing: per tag its kind and the files it would write under `out`, and notes on what it leaves out. Pick by `tags`, or by `query` and `kinds` over every tag Extract writes (snd!, mode/hlmt and the objects, bitm, unic, scnr). Tags of other groups are listed in `skipped` with why. `options` as docs/apps/studio/extract.md lists them; an unknown key is INVALID_PARAMS naming the keys",
+                "What Extract would write for tags of the map in front (the open level, or the map the Tags tool browses), writing nothing: per tag its kind and the files it would write under `out`, and notes on what it leaves out. Pick by `tags`, or by `query` and `kinds` over every tag Extract writes (snd!, mode/hlmt and the objects, bitm, sbsp, unic, scnr). Tags of other groups are listed in `skipped` with why. `options` as docs/apps/studio/extract.md lists them; an unknown key is INVALID_PARAMS naming the keys",
                 concat!("{", pick!(), "}"),
                 r#"{"out":"string","options":"object","items":"[{tag,kind,files:[string],notes:[string]}]","skipped":"[{tag,why}]","files":"integer"}"#,
                 r#"{"kinds":["sound"],"query":"weapons rifle"}"#,
             ),
             def(
                 m::EXTRACT_RUN,
-                "Write the picked tags (as extract.plan picks them) under `out` and answer each tag's files, or its error; the files are written before the answer. With `wait: false` the window's run starts instead, one tag a frame with its progress in the footer's activity, and the answer is the count queued (REFUSED while a run is under way)",
+                "Write the picked tags (as extract.plan picks them) under `out` and answer each tag's files, or its error; the files are written before the answer. With `wait: false` the window's run starts instead, one tag a frame (a structure on a thread) with its progress in the footer's activity, and the answer is the count queued (REFUSED while a run is under way)",
                 concat!("{", pick!(), r#","wait?":"boolean (default true)"}"#),
                 r#"{"out":"string","written?":"[{tag,kind,files:[string],notes:[string],error:string|null}] (waited)","skipped?":"[{tag,why}] (waited)","files?":"integer (waited)","failed?":"integer (waited)","started?":"integer (wait: false, the count queued)"}"#,
                 r#"{"tags":["snd!:objects\\test\\blaster"],"options":{"flac":true}}"#,

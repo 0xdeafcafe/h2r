@@ -121,6 +121,8 @@ pub struct ObjectState {
     /// the body is depleted, as `object_get_health` reads them; `None` when
     /// not read or not finite.
     pub vitality: Option<(f64, f64)>,
+    /// Active camouflage (`+0x2b0`), 0 off to 1 full; 0 when not read.
+    pub camo: f32,
 }
 
 /// What a unit's stance and one-shot actions are worked out from (each

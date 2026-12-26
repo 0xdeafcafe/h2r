@@ -100,6 +100,7 @@ mod new_map_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
+mod path_tests;
 mod place_tests;
 mod water_tests;
 mod update_tests;
@@ -320,6 +321,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
+        // Room for the pieces, and a path to change (api/tests/path_tests.rs).
+        n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
         m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
@@ -1144,6 +1147,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_CHARACTERS
         | m::POSE_IK
         | m::POSE_LOOK
+        | m::POSE_BROW
+        | m::POSE_ANIMATION_SAVE
         | m::POSE_SELECT
         | m::POSE_CAMERA
         | m::POSE_PANEL
@@ -1154,7 +1159,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::POSE_OPEN {
                 call(api, app, m::POSE_OPEN, json!({"character": r"bipd:invented\stickman"}));
             }
-            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO) {
+            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
             }
             if name == m::POSE_PRESET_APPLY {
@@ -1290,7 +1295,7 @@ fn ui_palette_lists_and_runs_fixture_maps_tags_and_placements() {
     let filtered = call(&mut api, &mut app, m::UI_PALETTE, json!({"query":"WEAP bla"}));
     assert_eq!(
         filtered["totals"],
-        json!({"map":0, "tag":7, "package":0, "item":0, "voice":0, "placement":2, "command":0})
+        json!({"map":0, "tag":8, "package":0, "item":0, "voice":0, "placement":2, "command":0})
     );
     let result = call(
         &mut api, &mut app, m::UI_PALETTE, json!({"query":"blast", "run":1}),
@@ -2471,6 +2476,7 @@ fn every_method_in_methods_has_a_test() {
                         // (api/menu.rs and app/ui_screens/menu.rs test the rest).
                         | m::MENU_READ
                         | m::MENU_SET
+                        | m::MENU_SCENE
                 ) && e.code == code::REFUSED => {}
             // No fonts folder beside the invented map: a font is not open
             // (api/fonts/tests.rs opens invented fonts by path).
@@ -2562,6 +2568,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
                     && e.code == code::INVALID_PARAMS => {}
+            // The invented stickman has no brow bones (`pose_tests`).
+            (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}

@@ -141,6 +141,8 @@ pub(crate) enum Reply {
     MapVariants(Vec<crate::map_variants::LiveMapVariant>),
     /// One map variant's document as the server sent it, or why there is none.
     MapVariantDoc(Result<Vec<u8>, crate::game_variants::FetchError>),
+    /// The map variant an upload published, or why Live refused it.
+    MapVariantUploaded(Result<crate::map_variants::LiveMapVariant, crate::game_variants::FetchError>),
     /// Where content is fetched from (the API base) and the map gate that
     /// installs it, for a download on a thread of its own.
     Content {
@@ -163,7 +165,7 @@ struct Completion {
 #[derive(Clone)]
 pub(crate) struct Pending(Arc<Completion>);
 impl Pending {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(Arc::default())
     }
     pub fn take(&self) -> Option<Result<Reply, u32>> {
@@ -195,7 +197,7 @@ impl Pending {
             }
         }
     }
-    fn finish(&self, value: Result<Reply, u32>) {
+    pub(crate) fn finish(&self, value: Result<Reply, u32>) {
         *self.0.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
         self.0.ready.notify_one();
     }
@@ -352,6 +354,10 @@ pub(crate) enum MatchRequest {
         filters: live_proto::session::BrowserFilters,
     },
     Find(String),
+    /// Reads and builds a playlist's map variants before this console hosts
+    /// it without a search on the server (a clanker hopper): no sessions, or
+    /// `Outcome::MapUnavailable` when they could not be read.
+    PreparePlaylist(u32),
     /// The hosted session's players changed: `PlayerJoined` and
     /// `PlayerLeft` on `session-<id>`, one signed batch each, so a refused
     /// one (a bot of a replaced roster) holds back no other.
@@ -445,6 +451,13 @@ enum Work {
     MapVariants,
     /// `GET /v1/map-variants/{id}/document`, as the first account signed in.
     MapVariantDoc(String),
+    /// `POST /v1/map-variants` with this body, as the first account signed in.
+    UploadMapVariant {
+        body: String,
+        /// The document's id, for one its lobby's members alone get
+        /// (`map_variants::share`).
+        private: Option<String>,
+    },
     /// The co-op relay of a session (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// the WebSocket URL and a `sessions.relay` token for its upgrade,
     /// both made locally; nothing is sent to the server.
@@ -463,6 +476,7 @@ struct Command {
 pub(crate) struct Service {
     pub machine: bool,
     pub has_map_pack: bool,
+    maps: Option<Arc<crate::maps::MapGate>>,
     addon_hoppers: Arc<AtomicU32>,
     sender: SyncSender<Command>,
     metrics: Arc<Metrics>,
@@ -567,6 +581,7 @@ impl Service {
         Ok(Self {
             machine,
             has_map_pack,
+            maps: options.maps,
             addon_hoppers,
             sender,
             metrics,
@@ -640,6 +655,10 @@ impl Service {
         if self.next_ping.due(Instant::now()) {
             let _ = self.submit(&Session::new(0), Work::Wake);
         }
+    }
+    /// The map gate this console joins through.
+    pub fn maps(&self) -> Option<&crate::maps::MapGate> {
+        self.maps.as_deref()
     }
     pub fn addon_hopper(&self, hopper: u32) -> bool {
         hopper < live_proto::hopper::HOPPERS as u32
@@ -777,6 +796,12 @@ impl Service {
     /// One map variant's document, as the first account signed in.
     pub fn map_variant_doc(&self, s: &Session, id: String) -> Result<Pending, u32> {
         self.submit(s, Work::MapVariantDoc(id))
+    }
+    /// Publishes a map variant (`map_variants::upload_body`), as the first
+    /// account signed in: `private`, its document's id, for a lobby's
+    /// members alone.
+    pub fn upload_map_variant(&self, s: &Session, body: String, private: Option<String>) -> Result<Pending, u32> {
+        self.submit(s, Work::UploadMapVariant { body, private })
     }
     /// A page of the mod repository; `then` gets it on the worker.
     pub fn mods(
@@ -1412,6 +1437,9 @@ impl Worker {
     ) -> Result<Reply, Error> {
         use crate::matchmaking::{Outcome, QueueAction, Step, queue_action};
 
+        if let Some(step) = self.playlist_step(ticket.hopper) {
+            return Ok(Reply::Matchmaking(Box::new(step)));
+        }
         let put = |body: &str| {
             self.response(
                 self.request("PUT", "/matchmaking/queue", user, lxm::SESSIONS_WRITE)
@@ -1483,6 +1511,58 @@ impl Worker {
             } => self.matchmaking_join(user, ticket.hopper, &session_id, frames_from_host, waiting)?,
         };
         Ok(Reply::Matchmaking(Box::new(step)))
+    }
+    /// What a search of `hopper` does before it queues: waits while the map
+    /// variants of its entries are fetched and built, on a thread of their
+    /// own, and stops with the reason when this console cannot have one.
+    fn playlist_step(&self, hopper: u32) -> Option<crate::matchmaking::Step> {
+        use crate::matchmaking::{Outcome, Step};
+
+        let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
+            return None;
+        };
+        let fetch = crate::maps::HttpFetch { agent: &self.agent, api: &c.api, reader: self.reader() };
+        match gate.playlists().check(gate, &fetch, hopper) {
+            Ok(true) => None,
+            Ok(false) => {
+                crate::playlist_variants::start(gate, &c.api, hopper);
+                Some(Step::PreparingMaps)
+            }
+            Err(why) if crate::playlist_variants::passing(&why) => {
+                eprintln!("live: playlist {}: {why}", hopper + 1);
+                Some(match gate.playlists().entries(hopper) {
+                    None => Step::PlaylistUnread(crate::playlist_variants::unread(hopper)),
+                    Some(_) => Step::RefreshQueue,
+                })
+            }
+            Err(why) => Some(Step::Complete(Outcome::MapUnavailable(why.to_string()))),
+        }
+    }
+    /// Why a search outside the queue stops before it can end with this
+    /// console hosting `hopper`: its map variants were never read, so the
+    /// draw could not tell which entries have one.
+    fn playlist_unread(&self, hopper: u32) -> Option<String> {
+        let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
+            return None;
+        };
+        let fetch = crate::maps::HttpFetch { agent: &self.agent, api: &c.api, reader: self.reader() };
+        gate.playlists().read(gate, &fetch, hopper).err()
+    }
+    /// Fetches and builds the map variants of `hopper`'s entries; whether
+    /// they are all here now.
+    fn playlist_ready(&self, hopper: u32) -> bool {
+        let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
+            return true;
+        };
+        let agent = crate::maps::download_agent();
+        let fetch = crate::maps::HttpFetch { agent: &agent, api: &c.api, reader: self.reader() };
+        match gate.playlists().ensure(gate, &fetch, hopper) {
+            Ok(()) => true,
+            Err(why) => {
+                eprintln!("live: playlist {}: {why}", hopper + 1);
+                false
+            }
+        }
     }
     fn matchmaking_join(
         &self,
@@ -1652,6 +1732,7 @@ impl Worker {
             }
             MatchRequest::Queue { .. }
             | MatchRequest::JoinDedicated(_)
+            | MatchRequest::PreparePlaylist(_)
             | MatchRequest::Browse { .. } => {
                 return Err(Error::Protocol);
             }
@@ -1682,6 +1763,15 @@ impl Worker {
                 attributes,
                 optimatch,
             } => {
+                // A party searches here, not in the queue. One that cannot
+                // have a map of the playlist joins no one: it hosts, and its
+                // host draws from the entries that are left.
+                if limit != 0
+                    && let Some(hopper) = optimatch.as_ref().and_then(|q| u32::try_from(q.hopper).ok())
+                    && !self.playlist_ready(hopper)
+                {
+                    return Ok(Vec::new());
+                }
                 let attributes = serde_json::to_string(&attributes).map_err(|_| Error::Protocol)?;
                 let search = |optimatch: Option<&str>| {
                     let mut filter = url::form_urlencoded::Serializer::new(String::new());
@@ -1780,7 +1870,9 @@ impl Worker {
     }
     /// Whether a session's map can be had (docs/formats/content/maps.md §5): checked for a
     /// search result, made ready (downloaded) for a join. A refusal is
-    /// printed with its reason and the session is dropped.
+    /// printed with its reason and the session is dropped; a refused join of
+    /// a custom game on a map variant is told to its host
+    /// (`crate::rtc::refusals`).
     fn map_ready(&self, s: &live_proto::session::Session, join: bool) -> bool {
         if s.advertisement.hopper_id.is_some()
             && self.maps.as_ref().is_none_or(|gate| !gate.has_map_pack())
@@ -1799,9 +1891,6 @@ impl Worker {
         let (Some(gate), Some(c)) = (&self.maps, &self.connection) else {
             return true;
         };
-        if s.advertisement.map_id.is_none() {
-            return true;
-        }
         // A join may download a layer of tens of MB: not under the worker's
         // whole-request timeout ([`crate::maps::download_agent`]).
         let downloads = join.then(crate::maps::download_agent);
@@ -1811,6 +1900,18 @@ impl Worker {
             // A join that installs the map counts as its download.
             reader: join.then(|| self.reader()).flatten(),
         };
+        // The host of a playlist's session draws the entry after the players
+        // are in: its map variants are made ready now, whichever is drawn.
+        if join
+            && let Some(hopper) = s.advertisement.hopper_id
+            && let Err(why) = gate.playlists().ensure(gate, &fetch, hopper)
+        {
+            eprintln!("live: not joining {}'s game: {why}", s.host_gamertag);
+            return false;
+        }
+        if s.advertisement.map_id.is_none() {
+            return true;
+        }
         let result = if join {
             gate.prepare(&fetch, &s.advertisement).map(|dir| {
                 if let Some(dir) = dir {
@@ -1828,6 +1929,9 @@ impl Worker {
             Ok(()) => true,
             Err(why) => {
                 eprintln!("live: not joining {}'s game: {why}", s.host_gamertag);
+                if join {
+                    crate::rtc::refusals::say(s, &why);
+                }
                 false
             }
         }
@@ -2428,6 +2532,22 @@ impl Worker {
                         .browse_matches(&user, *limit, query, filters)
                         .map_err(Error::result);
                 }
+                let hosts = match request {
+                    MatchRequest::PreparePlaylist(hopper) => Some(*hopper),
+                    MatchRequest::Search { limit, optimatch: Some(query), .. } if *limit != 0 => {
+                        u32::try_from(query.hopper).ok()
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = hosts.and_then(|hopper| self.playlist_unread(hopper)) {
+                    use crate::matchmaking::{Outcome, Step};
+                    return Ok(Reply::Matchmaking(Box::new(Step::Complete(Outcome::MapUnavailable(reason)))));
+                }
+                if let MatchRequest::PreparePlaylist(hopper) = request {
+                    // One that cannot be had is left out of the draw.
+                    self.playlist_ready(*hopper);
+                    return Ok(Reply::Matches(Vec::new()));
+                }
                 let rows = self
                     .matches_request(&user, request.clone())
                     .map_err(|e| match e {
@@ -2731,6 +2851,42 @@ impl Worker {
                         Err(e) => Err(FetchError::Server(e.describe())),
                     },
                 ))
+            }
+            Work::UploadMapVariant { body, private } => {
+                use crate::game_variants::FetchError;
+                use crate::map_variants::{LiveMapVariant, MAX_LIST, UPLOAD_PATH, share};
+                let active = self
+                    .active
+                    .as_ref()
+                    .filter(|a| a.session.id == c.session.id)
+                    .ok_or(NO_SESSION)?;
+                let user = active.users.values().next().ok_or(NO_USER)?;
+                let ask = |method: &str, path: &str, body: Option<&str>| {
+                    let scope = if method == "GET" { lxm::READ } else { lxm::CONTENT_WRITE };
+                    let send = || {
+                        let request = self.request(method, path, user, scope);
+                        match body {
+                            Some(_) => request.set("content-type", "application/json"),
+                            None => request,
+                        }
+                    };
+                    self.retried(send, body, MAX_LIST).map_err(|e| {
+                        // The server's own sentence, when it gave one.
+                        let said = self.last_message.borrow().clone();
+                        match e {
+                            Error::Status(404) if method != "POST" => FetchError::NotFound,
+                            Error::Status(_) if !said.is_empty() => FetchError::Server(said),
+                            e => FetchError::Server(e.describe()),
+                        }
+                    })
+                };
+                Ok(Reply::MapVariantUploaded(match private {
+                    Some(id) => share(id, body, Xuid(user.xuid), ask),
+                    None => ask("POST", UPLOAD_PATH, Some(body.as_str())).and_then(|bytes| {
+                        serde_json::from_slice::<LiveMapVariant>(&bytes)
+                            .map_err(|_| FetchError::Server(Error::Protocol.describe()))
+                    }),
+                }))
             }
             Work::ContentApi => {
                 self.active

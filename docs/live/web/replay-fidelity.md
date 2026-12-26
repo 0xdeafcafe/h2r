@@ -1,10 +1,10 @@
 # Replay fidelity: the Viewer's track
 
-Status: Partly built. The game clock, the chunked recording, H2AR archives and the Viewer's interpolation are built. The spectator track's denser fields and codec 2 are design.
+Status: Partly built. The game clock, the chunked recording, H2AR archives and the Viewer's interpolation are built. The spectator track carries velocity, fire ticks, body and shield, seats, animation projectiles and powerups, with players at 30 Hz, and chunks are coded as codec 2. The campaign size target and the browser's decode target are open.
 
 The Viewer replays the spectator track in the browser: 3D and the 2D map, a scrubber, kill marks and a killcam. The track records what the game looked like at low fidelity, so it plays anywhere. Current recordings use game ticks and independent chunks of up to 150 samples; after archive publication the Viewer seeks into independently decodable H2AR segments. Older one-frame-per-second recordings still read, and the measurements below preserve the baseline that motivated the track. [Capture and packed formats](../live-telemetry/live-telemetry-packed.md#packed-frames)
 
-Theater, in the game, plays the film's full-fidelity state track instead ([theater.md](../theater-state/theater.md)). The two share a clock, an event model and keyframe-then-forward seeking; see [Viewer and Theater](#viewer-and-theater).
+Theater, in the game, replays the film itself ([theater.md](../theater-state/theater.md)). The two share a clock, an event model and keyframe-then-forward seeking; see [Viewer and Theater](#viewer-and-theater).
 
 ## The game clock (built)
 
@@ -57,17 +57,21 @@ proposal on this page uses it.
 
 ## Current recording and playback
 
-The game samples on even ticks (15 Hz at the retail 30 Hz tick rate).
+The game sends a frame on even ticks (15 Hz at the retail 30 Hz tick rate).
+Each frame also carries where its players on foot were on the odd tick
+before it, so players play back at 30 Hz.
+[Rate](../live-telemetry/live-telemetry-frames.md#rate-frames-at-15-hz-players-at-30-hz)
+
 New captures keep the samples admitted by the game and server throttle
 in chunks. Shots, actions and hits carry timing offsets where available.
 
 Device travel is tracked separately from world poses. A delta omits quiet
 devices and a complete machine-aware key seeds their last known travel.
 
-The live wire uses v8 when negotiated. The recorder currently writes
-v7 in H2CK chunks, and the archive reader also accepts sources with a
-mix of v7 and v8 records. The live codec does not
-change the sampling rate or the captured field grids.
+The live wire uses packed version 9 when negotiated. The recorder writes
+H2CK chunks of [codec 2](../live-telemetry/live-telemetry-packed.md#runs),
+version 9 with one range stream a key. Chunks of codecs 0 and 1 still play,
+and the archive reader accepts sources with a mix of codecs and versions.
 
 The same decoded
 frames go into H2AR for finished games. A segment's index can seed device

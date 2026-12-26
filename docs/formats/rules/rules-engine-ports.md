@@ -258,14 +258,15 @@ game (the JSON files in `tests/scenarios/`). Prop Hunt has no script.
   "race_checkpoint"`), a converted Halo 1 level's race track flags, and
   the map's King of the Hill hills where it has none (the label's
   default), so every map with hills races with no kit. A race checkpoint
-  is a ball round its flag, a hill the polygon of its corners, and `on
+  is Halo 1's touch test round its flag, a hill the polygon of its corners, and `on
   enter` with `player_of` follows each player round them. `order` is Halo
   1's race type: `in_order` (by number from the lowest and back to it),
   `any_order` (every checkpoint, then back to the first one touched) or
   `rally` (one checkpoint in play for everyone, drawn again when reached).
   A lap or a rally checkpoint is a point; `laps` win, and in a team game a
   team's laps are its slowest player's, its fastest's or the sum
-  (`team_scoring`). Each checkpoint's next one and its bit are worked out
+  (`team_scoring`). Laps are timed, and each player's best is said with
+  the lap. Each checkpoint's next one and its bit are worked out
   at the round's start (`object var`s), and team laps and rally draws in
   `on tick`, so an entry costs no loop. Halo 1's race variants are Race
   variants with these options ([race.md](../../games/h1/multiplayer/race.md)).

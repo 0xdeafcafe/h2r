@@ -49,7 +49,8 @@ beforeAll(async () => {
 
 test("the browser row credits the makers and links the maps inside one release", () => {
   const html = render(pack);
-  expect(html.match(/class="s-mod-name"/g)).toHaveLength(1);
+  // The router adds its own class after ours.
+  expect(html.match(/class="s-mod-name[ "]/g)).toHaveLength(1);
   expect(html).toContain("View maps");
   expect(html).toContain("Made by");
   expect(html).toContain("Nell, North Shore");

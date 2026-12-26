@@ -1346,10 +1346,11 @@ mod help_tests {
     fn help_documents_every_flag() {
         use crate::help_index::*;
         // The disc commands share one parser, so the flags are checked as a set.
-        // The store refresh for `h2 import` also reads two flags in this file.
+        // The store refresh for `h2 import` also reads two flags in this file,
+        // and `h2 play --prepare-only` is sent on from here (its help lists it).
         cli_help::assert_help_documented!(
             [INFO, LS, EXTRACT, DISASM, ANALYZE, FPSTATS, SYMBOLS, LIFT, EMIT],
-            &["--data", "--lightmaps-only"]
+            &["--data", "--lightmaps-only", "--prepare-only"]
         );
     }
 }

@@ -634,7 +634,7 @@ impl<'a> AppLines<'a> {
             self.moved = true;
             self.before = self.app.tag_browse.take();
         }
-        self.app.browse_tags(Some(map));
+        self.app.inline(|app| app.browse_tags(Some(map)));
         if self
             .app
             .shown_map_name()

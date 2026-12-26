@@ -908,9 +908,9 @@ fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
         lines(&r),
         [
             "Race: 3 laps. Start at checkpoint 1",
-            "Lap 1 of 3",
-            "Lap 2 of 3",
-            "player 0 won the race",
+            "Lap 1 of 3, best 0:00",
+            "Lap 2 of 3, best 0:00",
+            "player 0 won the race, best lap 0:00",
         ]
     );
     // The third lap ends on hill 1 at tick 21.
@@ -918,6 +918,45 @@ fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
     assert_eq!(calls(&r, "end_round").len(), 1);
     assert_eq!(r.game.players[&0].score, 3);
     assert_eq!(r.game.players[&1].score, 0);
+}
+
+/// Laps of 20, 10 and 15 seconds: each lap says the player's best so far,
+/// timed from the last crossing of the start, and the win says it again. The
+/// wait before the start is no part of a lap.
+#[test]
+fn race_keeps_each_players_best_lap() {
+    let ir = rules::compile(script("race")).unwrap();
+    let mut s: Scenario = serde_json::from_str(RACE_LAPS).unwrap();
+    s.ticks = vec![ScenarioTick::default(); 1420];
+    s.ticks[0].events = vec![ScenarioEvent::Spawn(0), ScenarioEvent::Spawn(1)];
+    let crossings = [
+        (31, 60),
+        (33, 200),
+        (35, 400),
+        (31, 660),
+        (33, 700),
+        (35, 800),
+        (31, 960),
+        (33, 1000),
+        (35, 1200),
+        (31, 1410),
+    ];
+    for (zone, tick) in crossings {
+        s.ticks[tick].events.push(ScenarioEvent::Enter { zone, object: 100 });
+        s.ticks[tick + 1].events.push(ScenarioEvent::Leave { zone, object: 100 });
+    }
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Race: 3 laps. Start at checkpoint 1",
+            "Lap 1 of 3, best 0:20",
+            "Lap 2 of 3, best 0:10",
+            "player 0 won the race, best lap 0:10",
+        ]
+    );
+    assert_eq!(r.ended_at, Some(1410));
 }
 
 /// A map with race checkpoints races them, not its hills: the hills here
@@ -951,7 +990,11 @@ fn race_any_order_runs_every_checkpoint_and_back_to_the_first() {
     assert_eq!(r.script_error, None);
     assert_eq!(
         lines(&r),
-        ["Race: 2 laps, any order", "Lap 1 of 2", "player 0 won the race"]
+        [
+            "Race: 2 laps, any order",
+            "Lap 1 of 2, best 0:00",
+            "player 0 won the race, best lap 0:00",
+        ]
     );
     // Back at checkpoint 1 at tick 13, then at 19 after 2 and 0.
     let scored: Vec<u32> = calls(&r, "score").iter().map(|(t, _)| *t).collect();

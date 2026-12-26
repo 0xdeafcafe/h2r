@@ -55,7 +55,7 @@ fn load_offers_what_this_machine_saved_and_can_use() {
         listed("a", Source::Saved, None),
         listed("b", Source::Saved, Some(Problem::BaseHash)),
         listed("c", Source::Live, None),
-    ]);
+    ], false);
     assert_eq!(rows.len(), 3);
     let offered: Vec<&str> = loadable(&rows).iter().map(|r| r.file.as_str()).collect();
     assert_eq!(offered, ["a"]);
@@ -158,10 +158,39 @@ fn a_dialog_has_the_rows_the_variant_can_act_on() {
     ));
 }
 
+/// Upload is for a signed-in player, on a variant this machine can use and
+/// the player's Live list has not.
+#[test]
+fn upload_is_absent_signed_out_and_on_what_live_has() {
+    let with = |file, source, problem, id: u8| Listed {
+        id: Some(forge_doc::Sha256([id; 32])),
+        ..listed(file, source, problem)
+    };
+    let store = [
+        with("new", Source::Saved, None, 1),
+        with("shared", Source::Saved, None, 2),
+        with("old", Source::Saved, Some(Problem::BaseHash), 3),
+        with("copy", Source::Live, None, 2),
+    ];
+    let offers = |signed_in| -> Vec<bool> { rows(&store, signed_in).iter().map(|r| r.upload).collect() };
+    assert_eq!(offers(false), [false; 4]);
+    assert_eq!(offers(true), [true, false, false, false]);
+    let new = rows(&store, true).remove(0);
+    let sheet = variant_sheet(&new, None);
+    assert_eq!(labels(&sheet), ["Load", "Rename", "Duplicate", UPLOAD, "Delete"]);
+    assert_eq!(sheet.rows[3].act, Act::Choose(Choice::UploadVariant("new".into())));
+    // The open variant can be shared too.
+    assert_eq!(
+        labels(&variant_sheet(&new, Some("NEW"))),
+        ["Load", "Rename", "Duplicate", UPLOAD, "Open now"]
+    );
+}
+
 #[test]
 fn the_notices_and_the_delete_question_say_what_happened() {
     assert_eq!(renamed("Court"), "Renamed to Court.");
     assert_eq!(duplicated("Court"), "Copied as Court.");
+    assert_eq!(uploaded("Court"), "Uploaded Court to Xbox Live.");
     assert_eq!(deleted("Court"), "Deleted Court.");
     let s = sheet::question(Ask::DeleteVariant, "Court");
     assert_eq!(s.body, "Delete Court?");

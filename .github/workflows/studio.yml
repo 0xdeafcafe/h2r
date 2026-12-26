@@ -58,6 +58,7 @@ jobs:
         with:
           shared-key: build
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - &install-nextest
         name: Install nextest
         run: |
@@ -193,6 +194,7 @@ jobs:
         with:
           key: ${{ matrix.name }}
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - *install-nextest
       - name: Run disc-free tests
         id: suite

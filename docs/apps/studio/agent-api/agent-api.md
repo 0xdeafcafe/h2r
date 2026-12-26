@@ -43,8 +43,8 @@ Two ways to have an editor to talk to:
   worker: the call that opens one (`doc.open`, `shell.open`,
   `source.open` of a single map) answers once the level is in, and every
   call after it waits its turn until then, so no call sees a half-open
-  level ([loading.md](../loading.md), "The agent API"). Headless, opens
-  run inline.
+  level ([loading.md](../loading.md), "The agent API"). `tag.browse`
+  waits for its map's tags the same way. Headless, opens run inline.
 - **Headless.** `h2studio --serve [--socket PATH] [--data DIR] [--map
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,
@@ -234,7 +234,7 @@ What goes through actions, from both sides:
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, PlaceMarker, Move, Rotate, SetProperty, Delete, Export, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.rotate`, `forge.variant.delete`, `forge.export`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
 | The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | the bar's Live menu (**Account** signed out, your gamertag signed in; sign-in boxes, **Sign out**, and **Playlists...** for a Live admin), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
 | Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions; what matches nothing goes to the agent | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations, the Agent panel's row | `command.list`, `command.run`, `shell.command` |
-| Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
+| Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, map variant pickers, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
 | Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
@@ -291,6 +291,7 @@ Each tab has its own undo stack:
 - **Order.** Two tag tabs undo and redo their own in any order, and a new edit drops its own tag's redo and keeps the others'. Undo takes the newest step not undone. Redo takes the oldest undone one, unless a newer step of the document was made after it was undone: that step made it wrong.
 - **Refusal.** An undo is `REFUSED` while a later edit of another tag writes the same bytes, or both added strings; that one is undone first.
 - **Which stack.** Undo and Redo in the window, and every editor's Undo and Redo button, take the front tab's stack while the Tags tool shows its tag, or the canvas bitmap's in the Textures tool; else the tool's.
+- **The map.** `{"doc": "map"}` and `{"doc": "tags"}` name one stack: the placement edits and the tag edits of the open map in the order they were made, by the same rule. While a map is browsed, `"tags"` is the browsed draft's own stack.
 - **Closing.** Closing a tag tab keeps its edits: they are the map's, saved or dropped with it.
 
 | Method | Does |
@@ -337,8 +338,8 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 
 | Call | Writes |
 |---|---|
-| `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}` |
-| `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`) and the level geometry goes in as its map patch; returns `{saved: true, edit_target}`. Edits a package cannot hold (placements first, `Session::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
+| `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}`. A playlist whose file has map variants beside it for another version of the file is `REFUSED` with `data: {why: "map_variants_mismatch", path}`, by `doc.save_as` too, until the call has `replace_map_variants: true` |
+| `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`) and the level geometry goes in as its map patch; returns `{saved: true, edit_target}`. Edits a package cannot hold (placements first, `App::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
 | `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map...** writes a copy and leaves it |
 
 A write with no package goes to Unsorted (`scratch`) and answers `package: "scratch"`; nothing asks for one. Field writes through `tag.set` stay in the document until packaged or discarded. The API keeps map outputs outside Git checkouts and uses a destination separate from the base source. Renders (`ui.render`, `view.snapshot`) default to `studio/` in the cache directory and refuse paths in Git checkouts.
@@ -717,12 +718,12 @@ level, or the map the Tags tool browses.
 | Method | Params | Result |
 |---|---|---|
 | `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
-| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, a structure on a thread, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
 
 - **Picking.** `tags` lists names as the Tags tool writes them
   (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without
   `tags`, `query` (words of the path; a folder is its words) and
-  `kinds` (`sound`, `model`, `bitmap`, `strings`, `scenario`) filter
+  `kinds` (`sound`, `model`, `bitmap`, `structure`, `strings`, `scenario`) filter
   every tag Extract writes. A tag of another group is in `skipped`, with
   why.
 - **`out`.** A folder; the default is `<data>/extract/<map>`. Each tag

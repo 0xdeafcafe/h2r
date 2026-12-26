@@ -830,10 +830,9 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 
 ## What's left
 
-Every type control but the boat's is ported (no disc vehicle has type 2) and the biped step
-runs no live biped, so every biped runs the Halo 2 update after a named gap, with
-the definition's default drive. The live faults below come from the
-Blood Gulch play test and sit on that route.
+Every type control but the boat's is ported (no disc vehicle has type 2), and the biped step
+runs through the seam (`crates/games/h1-sim/src/seam.rs`). The live faults below come from the
+Blood Gulch play test, where every biped ran the Halo 2 update.
 
 | Item | State | Where |
 |---|---|---|
@@ -854,7 +853,7 @@ Blood Gulch play test and sit on that route.
 | Oracle level 3 for the tail and the slice 17 `model.render` of a wheeled vehicle at rest and compressed | open | slice 17 |
 | `H1Store` drops no object: a deleted vehicle's state stays until the world resets (object deletion has no native seam to call `H1Store::remove` from) | open | `crates/games/h1-sim/src/store.rs` |
 | Halo 1 gravity on a Havok body (a dropped weapon, a crate) and in the biped's probe and carry | open | "Gravity", `crates/engine/sim-objects/src/gravity.rs` |
-| Slices 14 (in part), 15 and 18 | open | "Slices" |
+| Slice 18 | open | "Slices" |
 | `0x81b90` skips the sweep and places the object at its moved pose when the byte `0x2e360c` is set; the byte is in the image's zeroed data and no instruction names it but the read at `0x81d19` (a debug global, **S**), so the port has no such branch | unverified | `crates/games/h1-sim/src/physics/integrate.rs` |
 | The object flag bits `0x81b90` writes (`+0x04` bits 1 to 5: ground, water twice, submerged, rest) are returned as `Motion::flags` and kept in `H1Object::flags`; the vehicle step reads the rest bit (`0x39a49`, `0x3997d`); `0x84c00`'s rest test of another vehicle is Havok's, and the names are **S** | open: names | `crates/games/h1-sim/src/physics/integrate.rs` |
 | `0x171f10` takes the feature radius and height as its own arguments 4 and 5; `World::gather` has one radius (the ground probe passes the point's radius for both) | open | `crates/games/h1-sim/src/world.rs`, slice 7 (`0x846e0`, `0x172940`) |

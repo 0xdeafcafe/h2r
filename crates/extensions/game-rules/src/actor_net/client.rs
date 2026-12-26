@@ -409,6 +409,9 @@ pub fn install(
 ) -> Arc<Mutex<Client>> {
     b.calls_guest_slice(crate::actor_net::client::guest::GUEST_CALLS);
     b.calls_guest_slice(GUEST_CALLS);
+    // The sounds and music a script's cues play.
+    #[cfg(feature = "rules")]
+    b.calls_guest_slice(crate::rules::world::audio::GUEST_CALLS);
     let state = Arc::new(Mutex::new(Client::default()));
     let new_match = Arc::clone(&state);
     b.game()

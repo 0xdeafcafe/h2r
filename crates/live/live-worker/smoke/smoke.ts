@@ -367,7 +367,7 @@ let archiveGame = "";
   const gameId: string = JSON.parse(started.body).game_id;
   const json = subscribe(`?stream=game-${gameId}&games=${gameId}&exclude=GameFrame`);
   const packed = subscribe(`?games=${gameId}&frames=packed`);
-  const causal = subscribe(`?games=${gameId}&frames=packed&frame_version=8`);
+  const causal = subscribe(`?games=${gameId}&frames=packed&frame_version=9`);
   const game = subscribe("", "/v1/ingest");
   try {
     await Promise.all([json.opened, packed.opened, causal.opened, game.opened]);
@@ -383,8 +383,8 @@ let archiveGame = "";
         if (d.keyframe !== key || d.frame.tick !== tick) throw new Error("wrong subscriber frame");
         return d.frame;
       };
-      const [old, current] = await Promise.all([read(packed, 7, legacyDecoder), read(causal, 8, causalDecoder)]);
-      if (canonicalJson(old) !== canonicalJson(current)) throw new Error("v7/v8 subscriber frames differ");
+      const [old, current] = await Promise.all([read(packed, 7, legacyDecoder), read(causal, 9, causalDecoder)]);
+      if (canonicalJson(old) !== canonicalJson(current)) throw new Error("v7/v9 subscriber frames differ");
     };
     game.ws.send(JSON.stringify({ kind: "auth", token: await writeToken() }));
     const frame = (tick: number) => JSON.stringify({

@@ -1,6 +1,6 @@
 # Camera tracks
 
-Status: Partly built. Not compiled or run in a window yet; the JMA layout and
+Status: Partly built. Not seen in a window yet; the JMA layout and
 the live preview are unconfirmed (see [Not verified](#not-verified)).
 Code: `crates/formats/jma/src/` (`parse`, `camera_track::{check, import}`),
 `crates/apps/studio/src/app/assets/camera_track.rs` (`App::camera_track_*`),
@@ -263,7 +263,7 @@ the editor's state (a thread-local in `app/assets/camera_track.rs`, `with`).
 - No retail JMA was at hand: the per-version layout, the rotation
   convention (conjugated before 16394) and the units are from the format's
   public description, tested only on invented files.
-- Nothing here has been compiled or drawn in a window: the editor, the
+- Nothing here has been seen in a window: the editor, the
   World handles, the inset and the right-click menus.
 - The live preview on a running game, and whether the camera follows
   within the frame (`applies=frame` reads so).

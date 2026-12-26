@@ -657,8 +657,8 @@ impl Feature for Hooks {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
-        b.raw().before(&hooks::points::OPTIONS_QUEUE, "load the Forge kit", |c| {
-            crate::map_variant::queue_kit(&mut *c.ctx.runtime().memory(), c.cpu.eax);
+        b.raw().before(&hooks::points::OPTIONS_QUEUE, "load the lobby's map variant", |c| {
+            crate::map_variant::queue_pick(&mut *c.ctx.runtime().memory(), c.cpu.eax);
             Ok(hooks::Flow::Continue)
         }).after_feature(crate::map_slots::FEATURE);
         controls::camera_hooks(b)?;

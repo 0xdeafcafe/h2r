@@ -961,7 +961,7 @@ fn bench_match_wire() {
     use live_proto::chunk::{Chunk, ChunkWriter};
 
     const SECONDS: usize = 600;
-    let frames = live_proto::samples::multiplayer(15 * SECONDS);
+    let frames = live_proto::samples::multiplayer_30hz(15 * SECONDS, 0.01);
     let mut encoder = pack::Encoder::new(0, crate::server::FRAME_KEYFRAME_EVERY);
     let mut record = Vec::new();
     let mut encode_ns = 0;
@@ -975,7 +975,10 @@ fn bench_match_wire() {
     let mut binary_bytes = 0;
     let mut json_bytes = 0;
     let mut decoded_frames = 0;
-    let mut finish = |chunk: Chunk| {
+    // Each chunk's frames as version 7 records beside it, for
+    // web/bench/packed-read.ts: a chunk is a key's span.
+    let mut v7 = Vec::new();
+    let mut finish = |chunk: Chunk, v7: &mut Vec<u8>| {
         let decoded = live_proto::chunk::frames(&chunk.bytes).unwrap();
         decoded_frames += decoded.len();
         let json = serde_json::to_vec(&decoded).unwrap();
@@ -985,7 +988,9 @@ fn bench_match_wire() {
             let name = format!("replay-{chunks:03}");
             std::fs::write(dir.join(format!("{name}.bin")), &chunk.bytes).unwrap();
             std::fs::write(dir.join(format!("{name}.json")), &json).unwrap();
+            std::fs::write(dir.join(format!("{name}.v7")), &v7).unwrap();
         }
+        v7.clear();
         chunks += 1;
     };
     for frame in &frames {
@@ -995,10 +1000,11 @@ fn bench_match_wire() {
         pack::push_record(&mut record, &bytes);
         wire_bytes += record.len();
         if let Some(chunk) = writer.push(frame) {
-            finish(chunk);
+            finish(chunk, &mut v7);
         }
+        v7.extend_from_slice(&record);
     }
-    finish(writer.finish().unwrap());
+    finish(writer.finish().unwrap(), &mut v7);
     assert_eq!(decoded_frames, frames.len());
     assert_eq!(chunks, SECONDS / 10);
     let stats = serde_json::json!({

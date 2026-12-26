@@ -18,9 +18,12 @@ use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
 use crate::app::pose::{self, Angle};
 use crate::app::pose_stage::Quality;
 
+mod animation;
 mod background;
+mod brow;
 mod controls;
 mod lights;
+mod thumbnail;
 
 const OPEN: MethodDef = def(
     m::POSE_OPEN,
@@ -33,7 +36,7 @@ const GET: MethodDef = def(
     m::POSE_GET,
     "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo (`undo_step` names the step, as Edit > Undo does), the page's panels and tool (as pose.panel answers), the stage's view, and what drew the stage last (`stage.quality` game or preview, null before the page drew it; `gaps` the parts not as in the game; `why` the preview's reason)",
     "{}",
-    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,background,light} (background as pose.background answers)","stage":"{quality,gaps,why}","notes":"[string]"}"#,
+    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,picker,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,background,light} (background as pose.background answers)","stage":"{quality,gaps,why}","notes":"[string]"}"#,
     "{}",
 );
 const SET: MethodDef = def(
@@ -120,6 +123,7 @@ impl Provider for PoseApi {
         vec![
             OPEN,
             controls::CHARACTERS,
+            thumbnail::THUMBNAIL,
             GET,
             SET,
             controls::IK,
@@ -139,7 +143,9 @@ impl Provider for PoseApi {
             PRESETS,
             PRESET_SAVE,
             PRESET_APPLY,
+            animation::SAVE,
             MOUTH,
+            brow::BROW,
             LIPSYNC,
             RENDER,
         ]
@@ -157,10 +163,13 @@ impl Provider for PoseApi {
             m::POSE_PRESETS => presets(app),
             m::POSE_PRESET_SAVE => preset_save(app, &p),
             m::POSE_PRESET_APPLY => preset_apply(app, &p),
+            m::POSE_ANIMATION_SAVE => animation::save(app, &p),
             m::POSE_MOUTH => mouth(app, &p),
+            m::POSE_BROW => brow::brow(app, &p),
             m::POSE_LIPSYNC => lipsync(app, &p),
             m::POSE_RENDER => self.render(app, &p),
             m::POSE_CHARACTERS => controls::characters(app, &p),
+            m::POSE_THUMBNAIL => thumbnail::thumbnail(app, &p),
             m::POSE_IK => controls::ik(app, &p),
             m::POSE_LOOK => controls::look(app, &p),
             m::POSE_SELECT => controls::select(app, &p),

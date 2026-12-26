@@ -16,7 +16,7 @@ use workspace::project_build::{self, Tools};
 use workspace::{BlockLine, Mode, Op, SetLine, TagEdit, edits_text};
 
 use super::{
-    Failed, Item, Kind, Loaded, MANIFEST_FILE, Manifest, Maps, Params, Refused, Res, commit, json,
+    Failed, Item, Kind, Loaded, MANIFEST_FILE, Manifest, Maps, Params, Refused, Res, Wrote, commit, json,
     loaded_local,
 };
 
@@ -517,8 +517,14 @@ fn write_batch(
         for path in created {
             let _ = fs::remove_file(path);
         }
+        return result;
     }
-    result
+    let before = &old.package.manifest;
+    Wrote {
+        files: sources.iter().map(|(entry, bytes)| (source(entry), None, Some(bytes.as_slice()))).collect(),
+        ..Wrote::manifest(before, manifest)
+    }
+    .record(&before.package.id, dir, Vec::new())
 }
 
 #[cfg(test)]

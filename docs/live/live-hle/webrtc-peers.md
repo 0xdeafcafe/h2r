@@ -42,7 +42,7 @@ sequenceDiagram
 |---|---|---|
 | When | The title registers the host's XNADDR (`XNetXnAddrToInAddr`) or looks it up (`XNetQosLookup`) and the peer goes over a link (`Network::rtc_peer`) | Its Live client advertises a session (`client/publication.rs`, `rtc::set_hosted`); an offer for it opens an answering link (`Links::incoming`) |
 | The peer's address | The host's XNADDR endpoint (its XNet base, and `inaOnline`) | `10.78.x.y:3074`, one per link (`live_proto::rtc::PEER_NET`) |
-| Signalling | `Links::step` runs every 50 ms: drains the notice socket (`rtc/notices.rs`), reads an inbox only for a notice or after `caught_up`, and posts the links' own signals | the same |
+| Signalling | `Links::step` runs every 50 ms: drains the notice socket (`rtc/notices.rs`), reads an inbox only for a notice or after `caught_up`, and posts the links' own signals. Each signal of an inbox is read by itself: one of a kind this build does not know is logged, skipped and not read again (`Signer::read`) | the same |
 | QoS (channel 2) | `rtc::qos_lookup` sends the lookup over the link and answers from the newest reply, as the browser's tunnel does | answered from its listeners (`qos::answer_lookup`), as its responder would |
 
 - **Which peers.** A browser (feature `memory-sockets` too) sends every
@@ -91,7 +91,7 @@ sequenceDiagram
 | `POST /v1/sessions/{id}/rtc` | one `rtc::Outgoing` (`to`: none for the host; `link`; `signal`); a `sessions.rtc` token ([WebRTC signalling](../live-server/api/live-api-social.md#webrtc-signalling)) |
 | `GET /v1/sessions/{id}/rtc?after=` | the caller's `rtc::Inbox`; each request mints a fresh token (`rtc::Signer`) |
 | `GET /v1/stream?only=rtc` | the notice socket: `{"kind":"auth"}` with a `read` token, then `caught_up` and `{"kind":"rtc","session","seq"}` per signal held for this account ([Streams](../live-server/api/live-api-social.md#streams-websocket)) |
-| `Signal` | `offer {sdp}`, `answer {sdp}`, `candidate {candidate, mid}`, `bye` |
+| `Signal` | `offer {sdp}`, `answer {sdp}`, `candidate {candidate, mid}`, `bye`, and `refused {map_id, code}`, which opens no link: a player who cannot have the session's map tells its host why it does not join (`rtc::refusals`, [forge-map-variants-files.md](../../extensions/forge/forge-map-variants-files.md#the-lobby)) |
 | Data channel | label `h2`, `ordered: false`, `maxRetransmits: 0`; one datagram per message |
 | `net_rtc_open(id, ptr, len)` | the worker's import: `{"role": "offer"|"answer", "ice": [urls]}`; `net_ws_send` and `net_ws_close` take the link |
 | Worker and page | `{kind:"rtc", msg}` replies and `{op:"rtc", msg}` requests (`rtcProxy.ts`): `open`, `text`, `data` (transferred), `close` / `closed` |

@@ -6,6 +6,7 @@ import { codeBack, codeButton, NEW_CODE_QUESTION, savedAnswer, SAVED_QUESTION } 
 import { createMessage } from "../src/xdash/message";
 import { SignUpError } from "../src/state/account";
 import { RecoverError, recoverMessage } from "../src/state/recovery";
+import { fakeDocument } from "./fake-document";
 
 const both = { gamertag: "MasterChief", code: "123456" };
 
@@ -133,8 +134,7 @@ describe("create account", () => {
 describe("SIGN-IN CODE: the post-code question", () => {
   // The message's words are painted on canvases: a stand-in, as only the
   // highlight and the answers matter here (xdash-message.test.ts's).
-  const ctx: object = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 1 }) : () => ctx), set: () => true });
-  (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, getContext: () => ctx, style: {} }) };
+  fakeDocument();
   // The flow's steps run against the real message overlay (message.ts).
   const ask = () => {
     const step = codeBack(true);

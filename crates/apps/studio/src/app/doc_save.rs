@@ -10,7 +10,7 @@ use super::package_doc::{self, Refusal};
 
 /// The path a playlist file saved as a new item of a package takes (or its
 /// first free `-<n>` sibling).
-const PLAYLIST_SOURCE: &str = "playlists/multiplayer_hopper.dat";
+pub(super) const PLAYLIST_SOURCE: &str = "playlists/multiplayer_hopper.dat";
 
 /// Where the Playlists Save writes ([`App::playlist_save_place`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,13 +125,14 @@ impl App {
             &self.data_root(), target, Kind::Playlist, self.playlist_origin(),
             PLAYLIST_SOURCE, &bytes,
         )?;
+        self.hoppers.save_map_variants(&path, &bytes).map_err(|e| Refusal::Refused(e.to_string()))?;
         self.hoppers.mark_saved(&path, file);
         Ok(path)
     }
 
     /// The playlist file Save updates in place when it is an item of the
     /// target: the open `.dat`.
-    fn playlist_origin(&self) -> Option<&Path> {
+    pub(super) fn playlist_origin(&self) -> Option<&Path> {
         self.hoppers.path().filter(|p| p.extension().is_some_and(|ext| ext == "dat"))
     }
 

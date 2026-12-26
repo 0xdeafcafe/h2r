@@ -383,6 +383,14 @@ fn the_start_takes_the_campaign_of_the_selected_level() {
 }
 
 #[test]
+fn a_booted_missions_settings_are_its_levels_alone() {
+    let given = (301, cl::Setup { difficulty: Some(3), ..Default::default() });
+    assert_eq!(boot_setup_of(Some(&given), 301).and_then(|s| s.difficulty), Some(3));
+    assert_eq!(boot_setup_of(Some(&given), 302), None, "the next level has its own");
+    assert_eq!(boot_setup_of(None, 301), None);
+}
+
+#[test]
 fn progress_rises_per_difficulty_and_profile_and_persists() {
     let dir = std::env::temp_dir().join(format!("h2-campaigns-progress-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -430,7 +438,6 @@ fn progress_rises_per_difficulty_and_profile_and_persists() {
 fn campaign_sources_keep_their_own_start_paths_and_ids() {
     use crate::new_maps::tests::store_level_in;
     let dir = std::env::temp_dir().join(format!("h2-campaign-sources-{}", std::process::id()));
-    // A mixed manifest must not claim the same map as the automatic CE list.
     let _ = std::fs::remove_dir_all(&dir);
     let root = dir.join("campaigns/halo3");
     std::fs::create_dir_all(&root).unwrap();

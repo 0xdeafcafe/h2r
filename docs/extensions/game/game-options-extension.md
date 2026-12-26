@@ -114,8 +114,8 @@ guests"):
     variant with the game's own rules (older build)`. A player with no
     presence (a bot) is not named. The check takes XUIDs, so the Live
     session's roster can feed it once the HLE writes `PlayerJoined`.
-    Not built: the lobby text (log lines only), and telling the older
-    player (its build can't).
+    The host's lobby says how many ("In the lobby" below). The older player
+    is not told: its build can't.
 
   **The desync risk.** Halo 2's host simulates and its guests predict. A
   guest playing retail rules against a host with extras predicts wrong
@@ -132,8 +132,29 @@ guests"):
   applies a block (`variant_ext::decide` checks the session's network
   class at `+0x18`), so nobody disagrees. The warning is a log line at the
   start (`variant options: ... off: System Link plays the game's own
-  rules`); the lobby itself doesn't say it (no lobby text hook of ours
-  there).
+  rules`) and a line in the lobby.
+
+### In the lobby
+
+The custom game lobby's Quick Options panel has lines about the options
+(`variant_lobby`, drawn by `lobby-options` with the Clankers, sandbox and
+skulls lines; `ui-strings` off leaves them out). The panel holds five
+lines, so one or two options read by name and more are counted:
+
+| The variant | Where | Lines |
+|---|---|---|
+| no options | anywhere | none |
+| one or two | offline, Live host or guest | "Gravity: 50%", "Team Size: 2" |
+| more | the same | "More Options: 4 on" |
+| any | System Link with another console | "No extras on System Link" |
+| any | a Live host with older guests | "2 players on older builds", then the options |
+
+The warning comes right after the lobby mode's lines and the options come
+last, so a full panel loses the options first. The wire drops the block,
+so a guest's own record has none: a Live host puts the block on its session
+as soon as the lobby has the variant, and again at the start, and a guest
+reads it from there every five seconds. Both ask off the game's thread and
+the panel shows the last answer.
 
 ### Showing them
 
@@ -152,7 +173,7 @@ guests"):
   with the list hooks the pregame dialog's "Halo 1 Options" row uses
   ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md) "Halo 1 options",
   [ui-screens.md](ui-screens.md)). A opens the shared value picker for
-  gravity, the team count, the damage, shield, health and speed scales and
+  gravity, the team count and size, the damage, shield, health and speed scales and
   the two other-weapon rows (a picker of "Not Used" and the table's
   weapons). Unlimited Grenades is a toggle. The page reads and writes the record
   being edited (`boot::variant_page` under "The variant editor's page list").
@@ -197,7 +218,7 @@ guests"):
   damage/health of the body's, whether or not the shield took part. It
   applies wherever `Decision::vitality` says: alone, the host and a guest
   with its host's block (a guest predicts the hits too), never System
-  Link. Vehicles, AI and objects keep the game's rules. Rows 3 to 5 of
+  Link. Vehicles, AI and objects keep the game's rules. Rows 4 to 6 of
   "More Options" (gravity's steps, 10% to 400%) and Studio sliders. What
   else reads `+0x1c` after the steps (`0xd82e0`, called between them, and
   the damage report) sees the scaled amount; not traced further.
@@ -221,13 +242,37 @@ guests"):
   `Decision::speed` says: alone, the host and a guest with its host's
   block (a guest predicts its own movement), never System Link. Players
   reach the factor over a few seconds from the first tick, as the engine's
-  own ramp does. Row 6 of "More Options", a Studio slider and the
+  own ramp does. Row 7 of "More Options", a Studio slider and the
   settings-table row `speed` (`ExtField::Speed`, so a script's `settings`
   block and `.h2variant` files carry it). The movement code itself
   (`0xe3700`, the biped update) is not read: that the unit uses the
   exported multiplier rests on the Juggernaut working through the same
   path in retail; measure a unit's speed on a running game before
   trusting the last digit.
+- **Team size** (traced statically). Every console asks for a team in
+  its players' requested configuration (session player `+0x18`, the team
+  at `+0x7c` of it). The host's configuration pass `0x65cb0`
+  (`SESSION_PLAYER_CONFIGS`; it returns at once on a guest) makes the
+  effective configuration (`+0xa8`) from each request, in a team game with
+  the requested team held to 0..7 and no other limit, and the session's
+  membership update sends the result to every console. Our feature
+  `variant-teams` (`variant_teams::Teams`) writes the team it places each
+  player on into the requests before the pass and puts the requests back
+  after it, so the game's own code applies and announces the change, no
+  guest decides anything, and no console sees a changed request of its own
+  (it would send it again).
+  Placement (`variant_teams::place`): a player whose request has not
+  changed keeps the team they were given; then each player, in the
+  session's slot order, gets the team they ask for while it has room; the
+  rest go to the smallest team with room, among red, blue and the teams in
+  play before a new one, within the team count. With more players than the
+  teams hold the smallest team goes over and the log says so. A player who
+  joins a game in progress is placed the same way. A new host after a
+  migration has no memory of the placements, so it places afresh.
+  It runs for the host of an offline or Live lobby. Not on System Link, in
+  matchmaking (`[S+0x14]` not 1; the server makes those teams) or in
+  Firefight, whose player teams are its own. Row 3 of "More Options"
+  ("Team Size: Any", then 1 to 16).
 - **Team count**: a retail field (setting 93, `+0xb4`)
   with no retail row. Row 2 of "More Options" ("Team Count: Map
   Default", then 2 to 8; 1 is storable but not offered and shows as 2)
@@ -297,18 +342,19 @@ Gravity (row 0) offers 10, 25,
 steps shows as the nearest. Selecting Normal writes all zeros when the
 other options are at their defaults.
 
-Rows 1 to 6 are Unlimited Grenades,
-Team Count and the damage, shield, health and speed scales
-(`variant_page::GRENADES_ROW`, `TEAMS_ROW`, `Scale`). The "variant page"
+Rows 1 to 7 are Unlimited Grenades, Team Count, Team Size and the
+damage, shield, health and speed scales (`variant_page::GRENADES_ROW`,
+`TEAMS_ROW`, `TEAM_SIZE_ROW`, `Scale`); rows 8 and 9 are the other
+starting and secondary weapon (`Slot`). The "variant page"
 string family supplies the labels and descriptions.
 
 **A script's options.** A record whose block names a rules script (mode 2
-and the hash prefix) gets one row per option of that script after the seven
+and the hash prefix) gets one row per option of that script after the ten
 fixed rows, in the script's declaration order, at most
 `variant_page::MAX_OPTION_ROWS` (32). The page finds the script from the
 prefix as the lobby does: a compiled-in script, else the game-variant
 store's (`variant_page::script_options`). A record that names no script,
-or a script this machine lacks, has the seven rows only.
+or a script this machine lacks, has the ten rows only.
 
 | Option type | Row | A or Left and Right |
 |---|---|---|
@@ -369,9 +415,11 @@ and nothing to change.
   Team count: `variants::record::{TEAM_COUNT, TEAM_COUNTS}`. Damage, shield
   and health: `variant_ext::{Vitality, shield_factor, body_factor,
   scale_amount, is_player_unit}`, `engine::points::{SHIELD_DAMAGE,
-  BODY_DAMAGE}`. Weapon slots 15, 16 and 20 in Studio:
-  `variants::schema::{weapon_slots, weapon_label, add_weapon_slots,
-  UNOFFERED_WEAPONS}`, called from `Schema::from_map`.
+  BODY_DAMAGE}`. Weapon slots 15, 16 and 20:
+  `variants::schema::{named_weapon_slots, weapon_slots, weapon_label,
+  add_weapon_slots, UNOFFERED_WEAPONS}`, called from `Schema::from_map`
+  for Studio and from `variant_weapons` for the game's editor
+  (`variant_options::{set_weapon_slots, weapon_slots, slot_label_id}`).
 
 ### Not built
 
@@ -381,21 +429,7 @@ and nothing to change.
   through the slot (`0x15b28e`, `0x2404ad`, `0x2bc967`) ask trait 1, active
   camo; the reader of traits 2 and 3 is not found, so the scales hook the
   damage steps instead (`0xd9110`, `0xd8cb0`).
-- **Our weapons in the game's own editor** and **slots 15, 16 and 20 in
-  its rows**: the editor's lists take our labels from fixed strings
-  (`boot::variant_options`), and these need names from the disc. The
+- **Our weapons in the game's own editor rows**: the record's byte cannot
+  hold them, so they are rows of "More Options" instead. The
   paths in `variants::ext_weapons::TABLE` are retail's naming and have not
   been checked against each map's tags (see "Not verified").
-- **Team size**: lobby enforcement is not traced. What is: each console
-  builds its own player's requested configuration with the team at `+0x7c`
-  from its profile (`0x18fd94`), and `0x14be90` (player index on the
-  stack, the configuration in EAX; callers `0x8552b`, `0x14c279`,
-  `0x152445`) copies it to player `+0xd4`, checks it through `0x14bc80`
-  (which sets -1 for a team outside the game's mask) and applies it. A
-  limit would clamp `+0x7c` there, counting the players already on each
-  team, but every machine applies configurations in its own order, so a
-  clamp on one machine can differ from another's and desync the teams;
-  the host's choice would have to reach the guests first. No such path is
-  traced, so the block's `+0x11e` is stored, shown and sent and nothing
-  applies it.
-- **Lobby texts** for older guests and for System Link (log lines only).

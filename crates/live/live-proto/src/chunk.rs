@@ -4,24 +4,25 @@
 //! The server records a game's frames as immutable chunks of about
 //! [`CHUNK_TICKS`] game ticks (ten seconds): every frame the live stream
 //! sent in that span, packed as one stream (a keyframe, then deltas;
-//! [`crate::pack`]) and compressed whole. Each chunk is one blob; its
+//! [`crate::pack`]) and coded whole. Each chunk is one blob; its
 //! [`ChunkMeta`] goes in the log as a server-signed `FrameChunk` event, so
 //! the game's chunk list is its index and a seek is one index read plus one
 //! chunk fetch.
 //!
-//! The chunk carries packed records opaquely: it never looks inside a
-//! frame beyond the version nibble every packed record starts with, so a
-//! new packed frame version needs no change here.
+//! New chunks are runs (codec 2): a key and then one range-coded stream of
+//! deltas. Codecs 0 and 1 hold a container of packed records of any
+//! version, and recordings made with them are read for good.
 //!
 //! ```text
 //! magic     "H2CK"
 //! format    u8, 1
-//! codec     u8: 0 stored, 1 raw deflate (RFC 1951)
-//! raw len   LEB128: the container's length before the codec
+//! codec     u8: 0 stored, 1 raw deflate (RFC 1951), 2 runs
+//! raw len   LEB128: the container's length before the codec; the runs'
 //! frames    LEB128
 //! from tick LEB128: the first frame's
 //! to tick   LEB128: the last frame's
-//! body      the codec's bytes of a container (crate::pack::push_record)
+//! body      the codec's bytes of a container (crate::pack::push_record),
+//!           or runs (crate::pack::RunWriter)
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,15 +43,16 @@ pub const FRAME_CHUNK: &str = "FrameChunk";
 /// at most 150 frames.
 pub const CHUNK_TICKS: u64 = 300;
 
-/// The deflate level. Packed frames are bit-packed already, so the gain
-/// past a fast level is small (`chunk_sizes_per_minute` prints each level);
-/// level 6 keeps encoding a ten second chunk around a millisecond on a
-/// Worker. Changing it changes no reader.
-pub const DEFLATE_LEVEL: u32 = 6;
+/// The deflate level codec 1 chunks were written with.
+const DEFLATE_LEVEL: u32 = 6;
 
 /// The most bytes a chunk inflates to: well past any ten seconds of
 /// frames, and a bound on what a hostile blob can make a reader allocate.
 pub const MAX_RAW: usize = 16 << 20;
+
+/// The most frames a chunk of runs says it has: a frame where nothing
+/// changes costs almost nothing, so the bytes do not bound them.
+pub const MAX_FRAMES: u64 = 1 << 16;
 
 const MAGIC: &[u8; 4] = b"H2CK";
 const FORMAT: u8 = 1;
@@ -59,10 +61,13 @@ const FORMAT: u8 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Codec {
-    /// The container itself (when deflate would not be smaller).
+    /// A container of packed records.
     Stored,
-    /// Raw deflate: the browser's `DecompressionStream("deflate-raw")`.
+    /// One in raw deflate: the browser's `DecompressionStream("deflate-raw")`.
     Deflate,
+    /// Runs of version 9 ([`pack::RunWriter`]), which deflate does not
+    /// make smaller.
+    Runs,
 }
 
 impl Codec {
@@ -70,6 +75,7 @@ impl Codec {
         match self {
             Codec::Stored => 0,
             Codec::Deflate => 1,
+            Codec::Runs => 2,
         }
     }
 
@@ -77,6 +83,7 @@ impl Codec {
         match b {
             0 => Some(Codec::Stored),
             1 => Some(Codec::Deflate),
+            2 => Some(Codec::Runs),
             _ => None,
         }
     }
@@ -95,7 +102,7 @@ pub struct ChunkMeta {
     pub bytes: u64,
     pub sha256: String,
     pub codec: Codec,
-    /// The container's length before the codec.
+    /// The container's length before the codec, or the runs' own.
     pub raw_bytes: u64,
     /// The packed frame versions inside, ascending: a reader that knows
     /// none of them need not fetch the chunk.
@@ -142,12 +149,10 @@ type Result<T> = std::result::Result<T, ChunkError>;
 /// The chunk being filled.
 struct Open {
     game_id: String,
-    encoder: pack::Encoder,
-    container: Vec<u8>,
+    runs: pack::RunWriter,
     from_tick: u64,
     to_tick: u64,
     frames: u32,
-    versions: BTreeSet<u8>,
     players: BTreeSet<u32>,
     cuts: Vec<u64>,
     hits: u32,
@@ -201,8 +206,8 @@ impl ChunkWriter {
         self.push_with_machine_baseline(frame, None, false)
     }
 
-    /// Supplies the current travel for any keyframe the encoder writes,
-    /// including an unexpected keyframe when its string table fills up.
+    /// Supplies the current travel for any key the runs need, including an
+    /// unexpected one when a string table fills up. `reset` asks for a key.
     pub fn push_with_machine_baseline(
         &mut self,
         frame: &Frame,
@@ -213,26 +218,17 @@ impl ChunkWriter {
         let done = if closes { self.finish() } else { None };
         let open = self.open.get_or_insert_with(|| Open {
             game_id: frame.game_id.clone(),
-            // One keyframe at the chunk's head; the encoder sends another
-            // only when a delta cannot go (its string table is full).
-            encoder: pack::Encoder::new(0, u64::MAX),
-            container: Vec::new(),
+            runs: pack::RunWriter::default(),
             from_tick: frame.tick,
             to_tick: frame.tick,
             frames: 0,
-            versions: BTreeSet::new(),
             players: BTreeSet::new(),
             cuts: Vec::new(),
             hits: 0,
             shots: 0,
         });
-        if reset {
-            open.encoder.force_keyframe();
-        }
-        match open.encoder.encode_with_machine_baseline(frame, baseline) {
-            Ok((record, _)) => {
-                pack::push_record(&mut open.container, &record);
-                open.versions.insert(record[0] & 0x0f);
+        match open.runs.push(frame, baseline, reset) {
+            Ok(()) => {
                 if open.frames == 0 {
                     open.from_tick = frame.tick;
                 }
@@ -261,32 +257,24 @@ impl ChunkWriter {
         if o.frames == 0 {
             return None;
         }
-        let (codec, body) = match deflate(&o.container, DEFLATE_LEVEL) {
-            Some(z) if z.len() < o.container.len() => (Codec::Deflate, z),
-            _ => (Codec::Stored, o.container.clone()),
-        };
-        let mut bytes = Vec::with_capacity(body.len() + 32);
-        bytes.extend_from_slice(MAGIC);
-        bytes.push(FORMAT);
-        bytes.push(codec.byte());
-        for v in [
-            o.container.len() as u64,
+        let body = o.runs.finish();
+        let bytes = blob(
+            Codec::Runs,
+            body.len(),
             u64::from(o.frames),
             o.from_tick,
             o.to_tick,
-        ] {
-            leb128(&mut bytes, v);
-        }
-        bytes.extend_from_slice(&body);
+            &body,
+        );
         let meta = ChunkMeta {
             from_tick: o.from_tick,
             to_tick: o.to_tick,
             frames: o.frames,
             bytes: bytes.len() as u64,
             sha256: crate::sign::hex(&Sha256::digest(&bytes)),
-            codec,
-            raw_bytes: o.container.len() as u64,
-            versions: o.versions.into_iter().collect(),
+            codec: Codec::Runs,
+            raw_bytes: body.len() as u64,
+            versions: vec![pack::LIVE_VERSION],
             players: o.players.into_iter().collect(),
             cuts: o.cuts,
             hits: o.hits,
@@ -296,12 +284,24 @@ impl ChunkWriter {
     }
 }
 
-/// Raw deflate at `level`; `None` only if the encoder fails (it does not
-/// on a `Vec`).
-pub fn deflate(raw: &[u8], level: u32) -> Option<Vec<u8>> {
+/// A chunk: the header, then the coded body.
+fn blob(codec: Codec, raw: usize, frames: u64, from: u64, to: u64, body: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(body.len() + 32);
+    bytes.extend_from_slice(MAGIC);
+    bytes.push(FORMAT);
+    bytes.push(codec.byte());
+    for v in [raw as u64, frames, from, to] {
+        leb128(&mut bytes, v);
+    }
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+/// Raw deflate; `None` only if the encoder fails (it does not on a `Vec`).
+fn deflate(raw: &[u8]) -> Option<Vec<u8>> {
     let mut z = flate2::write::DeflateEncoder::new(
         Vec::with_capacity(raw.len() / 2),
-        flate2::Compression::new(level),
+        flate2::Compression::new(DEFLATE_LEVEL),
     );
     z.write_all(raw).ok()?;
     z.finish().ok()
@@ -370,10 +370,20 @@ pub fn header(bytes: &[u8]) -> Result<(Header, &[u8])> {
     ))
 }
 
-/// The chunk's container of packed records.
-pub fn container(bytes: &[u8]) -> Result<Vec<u8>> {
+/// Every frame in the chunk, in order, with what its packed form says of
+/// it. A chunk of any codec reads, whatever wrote it.
+pub fn decoded(bytes: &[u8]) -> Result<Vec<pack::Decoded>> {
     let (h, body) = header(bytes)?;
     let raw = match h.codec {
+        Codec::Runs => {
+            if body.len() as u64 != h.raw_bytes {
+                return Err(ChunkError::Bad("length does not match"));
+            }
+            if h.frames > MAX_FRAMES {
+                return Err(ChunkError::Bad("too large"));
+            }
+            return Ok(pack::read_runs(body, h.frames)?);
+        }
         Codec::Stored => body.to_vec(),
         Codec::Deflate => {
             let mut raw = Vec::with_capacity(h.raw_bytes as usize);
@@ -387,38 +397,24 @@ pub fn container(bytes: &[u8]) -> Result<Vec<u8>> {
     if raw.len() as u64 != h.raw_bytes {
         return Err(ChunkError::Bad("length does not match"));
     }
-    Ok(raw)
+    let mut d = pack::Decoder::new();
+    pack::records(&raw).map(|r| Ok(d.decode(r?)?)).collect()
 }
 
 /// Every frame in the chunk, in order.
 pub fn frames(bytes: &[u8]) -> Result<Vec<Frame>> {
-    let raw = container(bytes)?;
-    let mut d = pack::Decoder::new();
-    let mut out = Vec::new();
-    for record in pack::records(&raw) {
-        out.push(d.decode(record?)?.frame);
-    }
-    Ok(out)
+    Ok(decoded(bytes)?.into_iter().map(|d| d.frame).collect())
 }
 
-/// A chunk of an existing container (records already packed as one
-/// stream), for tests and the golden vectors.
+/// A chunk as older servers wrote them, of an existing container (records
+/// packed as one stream), for tests and the golden vectors.
 #[doc(hidden)]
 pub fn seal(container: &[u8], frames: u64, from_tick: u64, to_tick: u64, codec: Codec) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(MAGIC);
-    bytes.push(FORMAT);
-    bytes.push(codec.byte());
-    for v in [container.len() as u64, frames, from_tick, to_tick] {
-        leb128(&mut bytes, v);
-    }
-    match codec {
-        Codec::Stored => bytes.extend_from_slice(container),
-        Codec::Deflate => {
-            bytes.extend_from_slice(&deflate(container, DEFLATE_LEVEL).expect("deflates"))
-        }
-    }
-    bytes
+    let body = match codec {
+        Codec::Deflate => deflate(container).expect("deflates"),
+        _ => container.to_vec(),
+    };
+    blob(codec, container.len(), frames, from_tick, to_tick, &body)
 }
 
 #[cfg(test)]
@@ -451,7 +447,8 @@ mod tests {
         for c in &got {
             assert_eq!(c.meta.bytes, c.bytes.len() as u64);
             assert_eq!(c.meta.sha256, crate::sign::hex(&Sha256::digest(&c.bytes)));
-            assert_eq!(c.meta.versions, vec![pack::VERSION as u8]);
+            assert_eq!(c.meta.versions, vec![pack::LIVE_VERSION]);
+            assert_eq!(c.meta.codec, Codec::Runs);
             assert_eq!(c.meta.players, (0..16).collect::<Vec<u32>>());
             let (h, _) = header(&c.bytes).unwrap();
             assert_eq!((h.from_tick, h.to_tick), (c.meta.from_tick, c.meta.to_tick));
@@ -500,114 +497,145 @@ mod tests {
         leb128(&mut huge, MAX_RAW as u64 + 1);
         huge.extend_from_slice(&[1, 0, 0]);
         assert_eq!(frames(&huge).unwrap_err(), ChunkError::Bad("too large"));
+        // Runs that say they hold more frames than a chunk can.
+        let (_, body) = header(&good).unwrap();
+        let many = blob(Codec::Runs, body.len(), MAX_FRAMES + 1, 1, 2, body);
+        assert_eq!(frames(&many).unwrap_err(), ChunkError::Bad("too large"));
+        let short = blob(Codec::Runs, body.len() + 1, 4, 1, 2, body);
+        assert!(matches!(frames(&short), Err(ChunkError::Bad(_))));
+    }
+
+    /// `src` as one packed stream of `version`.
+    fn container(src: &[Frame], version: u8) -> Vec<u8> {
+        let mut e = pack::Encoder::with_version(0, u64::MAX, version).unwrap();
+        let mut out = Vec::new();
+        for f in src {
+            pack::push_record(&mut out, &e.encode(f).unwrap().0);
+        }
+        out
     }
 
     #[test]
-    fn stored_chunks_read_too() {
-        let mut e = pack::Encoder::new(0, u64::MAX);
+    fn chunks_of_the_older_codecs_read_too() {
         let src = samples::multiplayer(5);
-        let mut container = Vec::new();
-        for f in &src {
-            pack::push_record(&mut container, &e.encode(f).unwrap().0);
+        let (from, to) = (src[0].tick, src[4].tick);
+        for version in 7..=pack::LIVE_VERSION {
+            let raw = container(&src, version);
+            for codec in [Codec::Stored, Codec::Deflate] {
+                let bytes = seal(&raw, 5, from, to, codec);
+                assert_eq!(header(&bytes).unwrap().0.codec, codec);
+                assert_eq!(frames(&bytes).unwrap(), quantized(&src));
+            }
         }
-        let bytes = seal(&container, 5, src[0].tick, src[4].tick, Codec::Stored);
-        assert_eq!(frames(&bytes).unwrap(), quantized(&src));
     }
 
-    /// The golden chunk `web/test/fixtures/pack/v7-chunk.bin`: the TypeScript
-    /// reader must read it into `chunk.json`'s frames.
+    /// The golden chunk `web/test/fixtures/pack/v9-chunk.bin`: the TypeScript
+    /// reader must read it into `v9-chunk.json`'s frames.
     /// `H2_UPDATE_GOLDEN=1` writes them.
     #[test]
     fn golden_chunk_matches_the_writer() {
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/test/fixtures/pack");
-        let got = chunks(&samples::multiplayer(20)).remove(0);
-        assert_eq!(got.meta.codec, Codec::Deflate);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../web/test/fixtures/pack");
+        let mut src = samples::multiplayer_30hz(20, 0.02);
+        // Two runs: the second starts at a cut.
+        src[12].cut = Some(40);
+        let got = chunks(&src).remove(0);
         let json = serde_json::to_string_pretty(&frames(&got.bytes).unwrap()).unwrap() + "\n";
         if std::env::var_os("H2_UPDATE_GOLDEN").is_some() {
             std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("v7-chunk.bin"), &got.bytes).unwrap();
-            std::fs::write(dir.join("v7-chunk.json"), &json).unwrap();
+            std::fs::write(dir.join("v9-chunk.bin"), &got.bytes).unwrap();
+            std::fs::write(dir.join("v9-chunk.json"), &json).unwrap();
         }
         assert_eq!(
-            std::fs::read(dir.join("v7-chunk.bin")).ok().as_deref(),
+            std::fs::read(dir.join("v9-chunk.bin")).ok().as_deref(),
             Some(&got.bytes[..]),
-            "chunk.bin is stale: run with H2_UPDATE_GOLDEN=1"
+            "v9-chunk.bin is stale: run with H2_UPDATE_GOLDEN=1"
         );
         assert_eq!(
-            std::fs::read_to_string(dir.join("v7-chunk.json")).ok(),
+            std::fs::read_to_string(dir.join("v9-chunk.json")).ok(),
             Some(json),
-            "chunk.json is stale"
+            "v9-chunk.json is stale"
         );
     }
 
+    /// Chunks as they were recorded: the TypeScript tests read the same files.
     #[test]
-    fn version_six_chunks_still_decode() {
-        let dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../web/test/fixtures/pack");
-        let bin = std::fs::read(dir.join("v6-chunk.bin")).unwrap();
-        let expected: Vec<Frame> =
-            serde_json::from_slice(&std::fs::read(dir.join("v6-chunk.json")).unwrap()).unwrap();
-        assert_eq!(frames(&bin).unwrap(), expected);
+    fn chunks_of_older_versions_still_decode() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../web/test/fixtures/pack");
+        for name in ["v6-chunk", "v7-chunk"] {
+            let bin = std::fs::read(dir.join(format!("{name}.bin"))).unwrap();
+            let json = std::fs::read(dir.join(format!("{name}.json"))).unwrap();
+            let expected: Vec<Frame> = serde_json::from_slice(&json).unwrap();
+            assert_eq!(frames(&bin).unwrap(), expected, "{name}");
+        }
     }
 
-    /// Bytes a minute of play stored as chunks, per mode, against the
-    /// live stream and today's once-a-second recording; and the time to
-    /// encode and decode one chunk. `cargo test -p live-proto --release
-    /// chunk::tests::chunk_sizes_per_minute -- --nocapture` prints the
-    /// numbers docs/live/web/replay-fidelity.md asks for.
+    /// Bytes a minute of play stored as chunks against the budgets of
+    /// docs/live/web/replay-fidelity-spectator.md ("Compression"), beside
+    /// the same frames in the older codec, and the time to encode and decode
+    /// a chunk. `cargo test -p live-proto --release
+    /// chunk::tests::chunk_sizes_per_minute -- --nocapture` prints them.
     #[test]
     fn chunk_sizes_per_minute() {
         use std::time::Instant;
-        // 15 frames a second: 900 a minute; three minutes.
-        for (name, frames) in [
-            ("16-player multiplayer", samples::multiplayer(2700)),
-            ("campaign, 60 actors", samples::campaign(2700)),
+        // 15 frames a second: 900 a minute; three minutes. The jitter is
+        // what a real player's odd tick strays from the curve, in units.
+        for (name, frames, budget, held) in [
+            ("16 players, 15 Hz", samples::multiplayer(2700), 100.0, true),
+            (
+                "16 players, 30 Hz",
+                samples::multiplayer_30hz(2700, 0.0),
+                100.0,
+                true,
+            ),
+            (
+                "16 players, 30 Hz, 5 mm",
+                samples::multiplayer_30hz(2700, 0.005),
+                100.0,
+                false,
+            ),
+            (
+                "16 players, 30 Hz, 2 cm",
+                samples::multiplayer_30hz(2700, 0.02),
+                100.0,
+                false,
+            ),
+            ("campaign, 60 actors", samples::campaign(2700), 120.0, false),
         ] {
-            let minutes = frames.len() as f64 / 900.0;
-            let got = chunks(&frames);
-            let stored: u64 = got.iter().map(|c| c.meta.bytes).sum();
-            let raw: u64 = got.iter().map(|c| c.meta.raw_bytes).sum();
-            // Today: one keyframe a second, each its own record.
-            let recorded: usize = frames
-                .iter()
-                .step_by(15)
-                .map(|f| pack::encode_keyframe(f).unwrap().len())
-                .sum();
-            let mut levels = String::new();
-            let containers: Vec<Vec<u8>> =
-                got.iter().map(|c| container(&c.bytes).unwrap()).collect();
-            for level in [1, 3, 6, 9] {
-                let start = Instant::now();
-                let z: usize = containers
-                    .iter()
-                    .map(|c| deflate(c, level).unwrap().len())
-                    .sum();
-                let us = start.elapsed().as_secs_f64() * 1e6 / containers.len() as f64;
-                levels += &format!(
-                    " L{level} {:.0} KB/min ({us:.0} us a chunk);",
-                    z as f64 / minutes / 1000.0
-                );
-            }
+            let kb = |bytes: usize| bytes as f64 / 3.0 / 1000.0;
+            let each = |start: Instant, n: usize| start.elapsed().as_secs_f64() * 1e6 / n as f64;
             let start = Instant::now();
-            let mut n = 0;
-            for c in &got {
-                n += super::frames(&c.bytes).unwrap().len();
+            let got = chunks(&frames);
+            let encode_us = each(start, got.len());
+            let stored = kb(got.iter().map(|c| c.bytes.len()).sum());
+            let start = Instant::now();
+            let read: Vec<Frame> = got
+                .iter()
+                .flat_map(|c| super::frames(&c.bytes).unwrap())
+                .collect();
+            let decode_us = each(start, got.len());
+            assert_eq!(read, quantized(&frames), "{name}");
+
+            let mut older = Vec::new();
+            for version in [7, pack::LIVE_VERSION] {
+                let raw = frames
+                    .chunk_by(|a, b| a.tick / CHUNK_TICKS == b.tick / CHUNK_TICKS)
+                    .map(|f| container(f, version));
+                older.push(kb(raw
+                    .map(|c| deflate(&c).unwrap().len().min(c.len()))
+                    .sum()));
             }
-            let decode_us = start.elapsed().as_secs_f64() * 1e6 / got.len() as f64;
             println!(
-                "{name}: {} chunks; stored {:.0} KB/min (raw {:.0} KB/min, deflate {:.2}x); \
-                 recorded keyframes today {:.0} KB/min; decode {decode_us:.0} us a chunk;{levels}",
+                "{name}: {stored:.1} KB/min against {budget:.0} ({:.2}x); older codec {:.1} on v7, \
+                 {:.1} on v9; {} chunks, encode {encode_us:.0} us, decode {decode_us:.0} us each",
+                stored / budget,
+                older[0],
+                older[1],
                 got.len(),
-                stored as f64 / minutes / 1000.0,
-                raw as f64 / minutes / 1000.0,
-                stored as f64 / raw as f64,
-                recorded as f64 / minutes / 1000.0,
             );
-            assert_eq!(n, frames.len());
-            // Never bigger than the container, and every frame at 15 Hz
-            // costs less than a deflated keyframe a second would.
-            assert!(stored <= raw + 32 * got.len() as u64);
+            assert!(stored < older[1], "{name}: {stored} KB/min");
+            assert!(!held || stored <= budget, "{name}: {stored} KB/min");
         }
     }
 }

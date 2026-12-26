@@ -11,7 +11,8 @@
 // hide on a single friend's or message's state.
 
 import * as THREE from "three";
-import { ListSelection, STATE_FADE } from "./accounts";
+import { ListSelection } from "./accounts";
+import { STATE_FADE } from "./stateFade";
 import { falloff, type Falloff, MATERIALS } from "./falloff";
 import { bodyText, measureData } from "./kit";
 import { type Group, isShape } from "./layout";

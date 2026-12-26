@@ -1,6 +1,6 @@
 //! Walk the public pose grammar without retaining the object dictionary. The
-//! shape of an object edit does not depend on the previous transform. The v8
-//! supplemental range coder does depend on its predictor, reset for each TICK.
+//! shape of an object edit does not depend on the previous transform. The
+//! supplemental range coder (v9, v8 in older films) does depend on its predictor, reset for each TICK.
 use super::stream;
 
 pub(super) fn check(raw: &[u8], packer: Option<&mut crate::pack::Decoder>) -> bool {
@@ -13,7 +13,9 @@ pub(super) fn check(raw: &[u8], packer: Option<&mut crate::pack::Decoder>) -> bo
         stream::read_varint(src).ok()
     }
     fn packed(data: &[u8], embedded: bool, decoder: Option<&mut crate::pack::Decoder>) -> bool {
-        if !matches!(data.first(), Some(8 | 24)) || (embedded && data.first() != Some(&24)) {
+        // Stream 0 of version 8 or 9; an embedded one is a key.
+        let key = matches!(data.first(), Some(24 | 25));
+        if !key && (embedded || !matches!(data.first(), Some(8 | 9))) {
             return false;
         }
         decoder.is_none_or(|d| {

@@ -122,7 +122,7 @@ Live records a positive public-range validation decision on the upload receipt.
 A legacy receipt without that decision, or a film carrying an unrecognised
 or identity-bearing public record, remains available only through private
 storage. User-supplied display names, map names and chapter labels are public
-display text. The first supplemental v8 sample in each time chunk which
+display text. The first supplemental sample in each time chunk which
 changes appearance starts a fresh predictor. This lets Live check the
 bounded binary pose grammar and consume each packed sample fully before
 admitting its raw bytes as a public range. Object transforms still use the
@@ -331,9 +331,9 @@ integers use ZigZag then unsigned LEB128. A reader rejects trailing bytes.
 
 | Byte | Remaining payload |
 | ---: | --- |
-| 0 | Complete object list and hill in the edit format below. Then a packed-frame byte length and that many bytes, zero for an absent supplement. A present supplement is a Live v8 key, stream 0, sequence 0. Replace the scene and restart the packed-frame predictor. |
+| 0 | Complete object list and hill in the edit format below. Then a packed-frame byte length and that many bytes, zero for an absent supplement. A present supplement is a packed version 9 key, stream 0, sequence 0. Replace the scene and restart the packed-frame predictor. |
 | 1 | Object edits and hill edit. Apply to the current scene. |
-| 2 | One Live v8 key or delta for stream 0 occupying the rest of the payload. It updates the browser's supplemental player/actor fields. |
+| 2 | One packed version 9 key or delta for stream 0 occupying the rest of the payload. It updates the browser's supplemental player/actor fields. |
 
 The object list begins with the operation count. Within a list, datums
 increase. Each operation begins with `(datum − previous_datum) × 4 + opcode`,

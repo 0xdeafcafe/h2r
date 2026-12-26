@@ -116,6 +116,12 @@ impl Describe for SkullsScreen {
                     Some(PageRow::Sandbox) => RowSpec::action(skulls_menu::SANDBOX)
                         .press(Press::Open(crate::h1_options::CAMPAIGN_SCREEN.into()))
                         .describe(skulls_menu::SANDBOX_DESCRIPTION),
+                    Some(PageRow::Set) => {
+                        let text = |id: Option<u32>| id.and_then(|id| self.text(id)).unwrap_or_default();
+                        RowSpec::action(&text(Some(skulls_menu::SET_ID)))
+                            .press(Press::Open(crate::ui_kit::picker::NAME.into()))
+                            .describe(&text(Some(skulls_menu::SET_DESCRIPTION_ID)))
+                    }
                     Some(PageRow::Skull(i)) => {
                         let state = self.state(i);
                         skull(i, state, skulls_menu::help(i, state))
@@ -673,6 +679,8 @@ pub fn list_page(name: &str) -> Option<ListPage> {
             map: 3,
             name: Some("Outskirts".into()),
             campaign_key: None,
+            setup: Default::default(),
+            settings: None,
         }];
         Arc::new(Lobby::new(levels, None, None, Box::new(|_| Vec::new())))
     };

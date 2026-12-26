@@ -7,6 +7,11 @@ export function ev(type: string, stream: string, data: unknown, at = "2026-11-15
   return { position: pos, stream, version: pos, type, at, data };
 }
 
+/** `f` where a `fetch` is wanted: nothing here calls its `preconnect`. */
+export function asFetch(f: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>): typeof fetch {
+  return f as unknown as typeof fetch;
+}
+
 // `ACCOUNT_VECTOR` in crates/live/live-proto/src/sign.rs: the RFC 8037 key signing
 // {gamertag: "Sneaky Pete", aud: "localhost", iat: 1800000000}.
 export const ACCOUNT_VECTOR =

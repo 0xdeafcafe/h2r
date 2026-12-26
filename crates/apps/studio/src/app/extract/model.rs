@@ -404,7 +404,7 @@ pub(super) fn write(app: &mut App, item: &Item, base: &Path, o: &Options) -> Res
     Ok(out)
 }
 
-fn file_name(p: &Path) -> String {
+pub(super) fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -677,7 +677,7 @@ fn mtl_name(i: usize, m: &Material) -> String {
     format!("{i:02}_{}", file_safe(&m.name))
 }
 
-fn mtl_text(materials: &[Material], base: &Path, o: &Options) -> String {
+pub(super) fn mtl_text(materials: &[Material], base: &Path, o: &Options) -> String {
     use std::fmt::Write as _;
     let dir = file_name(&textures_dir(base));
     let mut s = String::from("# Studio Extract\n");

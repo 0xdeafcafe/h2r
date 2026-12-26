@@ -12,7 +12,7 @@ These totals include each record's length prefix and a complete key
 every 150 samples.
 
 The comparison covers transfer size with the same
-sampling rate and field precision. [Live codec](../live-telemetry-packed.md#version-8-live-wire) ·
+sampling rate and field precision. [Live codec](../live-telemetry-packed.md#the-live-wire) ·
 [Benchmark](../../../../crates/live/live-proto/tests/packed_v8.rs)
 
 ## Match and measurement

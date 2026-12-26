@@ -131,7 +131,7 @@ use serde_json::{Value, json};
 use crate::skulls_custom::{
     BODY_DAMAGE_FLAGS, CANNOT_TAKE_DAMAGE, GAME_GLOBALS, GLOBALS_MODE, LocalUnit, MAGAZINE_STRIDE,
     MAX_MAGAZINES, UNIT_GRENADES, WEAP_MAGAZINE_BLOCK, WEAP_MAGAZINE_COUNT, WEAP_MAGAZINE_STRIDE,
-    WEAPON_MAGAZINES, local_units, refill, topped, weapon_definition, weapons_of,
+    WEAPON_MAGAZINES, local_units, refill, weapon_definition, weapons_of,
 };
 use flight::Pilot;
 use policy::{Reach, Refusals, Session};
@@ -1001,7 +1001,7 @@ impl Cheats {
                     m.u8(b.wrapping_add(UNIT_GRENADES))? as i8,
                     m.u8(b.wrapping_add(UNIT_GRENADES + 1))? as i8,
                 ];
-                let want = topped(now);
+                let want = crate::skulls_custom::Dials::default().topped(now);
                 if want != now {
                     m.set_u8(b.wrapping_add(UNIT_GRENADES), want[0] as u8)?;
                     m.set_u8(b.wrapping_add(UNIT_GRENADES + 1), want[1] as u8)?;

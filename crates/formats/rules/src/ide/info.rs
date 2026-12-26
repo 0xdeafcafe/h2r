@@ -332,7 +332,37 @@ pub(crate) fn entry_doc(e: &Entry) -> String {
         }
         None => "Core: no capability to declare.".to_string(),
     };
-    format!("{what}{order}\n\n{cap}\n\nStatus: {}", status_words(e.status))
+    let note = entry_note(e.id).map_or_else(String::new, |n| format!("{n}\n\n"));
+    format!("{what}{order}\n\n{note}{cap}\n\nStatus: {}", status_words(e.status))
+}
+
+/// What an entry's signature does not say about its arguments.
+fn entry_note(entry: u16) -> Option<&'static str> {
+    Some(match entry {
+        caps::id::SOUND_AT => {
+            "The place is a `vec`, or an object or a zone, whose position it is when the call runs. \
+             Every machine plays it there, and the players near enough hear it."
+        }
+        caps::id::PUSH => {
+            "Adds the `vec` to the object's velocity, in world units a second: at most 50, \
+             and the object leaves at no more than 50. A player, a player's unit, a carried or attached \
+             object and one that never moves are not pushed."
+        }
+        caps::id::ANNOUNCE => {
+            "Posts one of the game's own events with the player as its cause: \
+             every machine shows its line and plays its announcer sound to whom the game says it to. \
+             The event is written in the call, its block first: `\"flavor.double_kill\"`."
+        }
+        caps::id::SAY => {
+            "An AI unit speaks a line of its own voice, on every machine. The line is written in the call, \
+             as the map's dialogue banks name it: `\"seefoe\"`. A map with no such line refuses the script."
+        }
+        caps::id::MUSIC => {
+            "Plays a looping sound of the map to every machine until `music_stop()`, other music or the round's end. \
+             The music already playing plays on. A machine that joins starts it from its beginning."
+        }
+        _ => return None,
+    })
 }
 
 /// What a type word means: the front-end types of
@@ -352,6 +382,8 @@ pub(crate) fn type_word_doc(w: &str) -> Option<&'static str> {
         "Class" | "class" => "A kit class name.",
         "tag" => "A tag path of any object definition, checked against the map at load.",
         "weapon" => "A tag path that must be a weapon's. A weapon is a tag.",
+        "sound" => "A tag path that must be a sound's (`snd!`). A sound is a tag.",
+        "music" => "A tag path that must be a looping sound's (`lsnd`). Music is a tag.",
         "text" => "A message: `text \"...\"`.",
         "objects" => "A set of objects: a label's kind, or a set parameter.",
         "zones" => "A set of zones: a label's kind, or a set parameter. A set of zones is a set of objects.",
@@ -1264,7 +1296,7 @@ fn nest_sections(m: &Model, symbols: Vec<Symbol>) -> Vec<Symbol> {
 pub(crate) fn type_names() -> &'static [&'static str] {
     &[
         "int", "fixed", "time", "bool", "player", "team", "object", "zone", "squad", "timer", "Class", "tag", "weapon",
-        "text", "objects", "zones", "spawns",
+        "sound", "music", "text", "objects", "zones", "spawns",
     ]
 }
 

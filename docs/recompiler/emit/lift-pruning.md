@@ -585,8 +585,7 @@ bytes left out. It separates the boot plan from the standalone report.
 Each kept body counts once, by the first reason the walk reached it. An explicit root can be a guest call from Rust or
 a continuation site. A control transfer can be a direct call, tail transfer, branch or switch.
 
-The no-disc test `the_replacing_features_are_replaced_in_every_profile` checks shared replacements and lists the ones
-specific to a subset of the window, playback and host plans. A fallback that runs the guest body keeps it in the lift.
+The no-disc test `the_replacing_features_are_replaced_in_every_profile` checks the replacements each plan has. A fallback that runs the guest body keeps it in the lift.
 
 ## Not verified
 

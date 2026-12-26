@@ -272,7 +272,7 @@ the links, editor choices and read problems over the socket.
 | **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
 | **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; Go to anything runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
 | **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save goes to Unsorted (`scratch`, `App::save_package`) and nothing asks; the agent API answers `package: "scratch"`. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
-| **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
+| **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits, and the map's placement edits with its tag edits: in the Scenario and Tags tools both undo in the order made. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs`, `app/map_undo.rs` |
 
 **Revert** is disabled. **Copy into package…** writes a tag recipe and
 keeps the source tab in front. To open the copy, load a map containing it.
@@ -362,8 +362,9 @@ UI; `ui/ui_screens.rs` draws it.
   heads others joins them, a lone name stays at the root, and `design.*`
   and `layout.*` are the folders "Design system" and "Layouts", listed
   first. The disc's retail screens
-  (`preview::Disc::retail_screens`, every `wgit` tag of `mainmenu.map`)
-  nest by tag path (`browse::retail`) with the folders every tag shares
+  (`preview::Disc::retail_screens`, every `wgit` tag of `mainmenu.map`,
+  and the in-game screens of the open level or `shared.map`,
+  [main-menu.md](main-menu.md#in-game-screens)) nest by tag path (`browse::retail`) with the folders every tag shares
   stripped. A filter match shows its folders open.
 - **The grid**: clicking a folder, or the root "Our screens" or
   "Retail screens", shows everything under it as tiles
@@ -421,7 +422,8 @@ UI; `ui/ui_screens.rs` draws it.
   over its top left, and its text over its bitmap. Our screens' edits change their
   `content/ui/screens/<name>.yaml` docs (`edit::ours`, saved into the
   checkout and reloaded when the files change on disk); a retail
-  screen's are tag writes on the open `mainmenu` map (`edit::retail`,
+  screen's are tag writes on the open `mainmenu` map, or on the open level
+  for an in-game screen (`edit::retail`,
   `App::tags`), saved with the map. A retail pick is drawn with its
   edits (`Disc::render_retail_edited`: the places moved, and the pane's
   text, button and bitmap blocks as the map's tag document has them)

@@ -1,6 +1,6 @@
 # Forge map variants: editing the map's own placements, and the file that keeps the edits
 
-Status: Partly built: slices M1 to M10, D2 to D4, V1, V2, V7 and G1 are built, and the AI ground ("AI ground") is built, with the reload of the map it builds. V3 to V6, V8 and V9 are design. The document's placement ops, its links and labels, the materialiser and the local session that this page extends are built ([forge-design.md](forge-design.md)), and so are the print, `EntryOp::{Set, Remove, Reset}`, format 3, their validator rules and `Refusal::Print` (M1), `resolve`, which lowers entry ops for `replay` (M2), the materialiser's entry ops and print check (M3), the tier, the play and session forms and the variant name rule (M4), the session's things, `Session::{things, move_thing, hold}`, its kept rows and print check, and the base calls on `World` (M5), `Session::{set_field, remove, reset}` and `forge::props` (M6), `forge_map::rows`, which reads each block's rows, typed fields and prints from the loaded scenario as the session opens (M7), `ForgeWorld`'s base calls over the call queue, `base_move`, `base_field`, `base_inert` and `base_restore` (M8), the Objects tool aiming at every thing, own or added, mark or body, by game type and `forge.show` (M9), and `forge.things`, entry ops in `forge.propose` with named refusals and the variant in `forge.status` (M10); `forge_doc::games` (D2), `forge::props::{games, games_ops}` and `Session::set_games`, the item spawner's game types, one op a changed slot (D3), and `EntryOp::Property` with the spawner's `team`, `forge_doc::teams` and the census's team for it (D4); the variant store, `forge::files::variants` (V1), and the lobby's pick and the build before Start Game, `game::map_variant` (V2); a game variant's suggested map variants, `maps` in the `.h2variant` bundle and the picker's order (V7, `variants::portable::Bundle::with_maps`, `map_variant::suggest`); `Property::Games` on scenery, crates and machines, `forge_doc::{object_games, for_game}`, `forge_build::{build_for, map_id}` and `game` in the format 2 `MapId` (G1); everything else named here as new is not.
+Status: Partly built: slices M1 to M10, D2 to D4, V1 to V9 and G1 are built, and the AI ground ("AI ground") is built, with the reload of the map it builds. The document's placement ops, its links and labels, the materialiser and the local session that this page extends are built ([forge-design.md](forge-design.md)), and so are the print, `EntryOp::{Set, Remove, Reset}`, format 3, their validator rules and `Refusal::Print` (M1), `resolve`, which lowers entry ops for `replay` (M2), the materialiser's entry ops and print check (M3), the tier, the play and session forms and the variant name rule (M4), the session's things, `Session::{things, move_thing, hold}`, its kept rows and print check, and the base calls on `World` (M5), `Session::{set_field, remove, reset}` and `forge::props` (M6), `forge_map::rows`, which reads each block's rows, typed fields and prints from the loaded scenario as the session opens (M7), `ForgeWorld`'s base calls over the call queue, `base_move`, `base_field`, `base_inert` and `base_restore` (M8), the Objects tool aiming at every thing, own or added, mark or body, by game type and `forge.show` (M9), and `forge.things`, entry ops in `forge.propose` with named refusals and the variant in `forge.status` (M10); `forge_doc::games` (D2), `forge::props::{games, games_ops}` and `Session::set_games`, the item spawner's game types, one op a changed slot (D3), and `EntryOp::Property` with the spawner's `team`, `forge_doc::teams` and the census's team for it (D4); the variant store, `forge::files::variants` (V1), and the lobby's pick and the build before Start Game, `game::map_variant` (V2); a game variant's suggested map variants, `maps` in the `.h2variant` bundle and the picker's order (V7, `variants::portable::Bundle::with_maps`, `map_variant::suggest`); a join on a variant (V3, `MapGate`) and a member's refusal at the host (`map_variant::members`), its Live routes in both homes (V4, V5), playlist entries (V6, `live_server::hopper_variants`), the site's pages (V8) and Studio's side (V9); `Property::Games` on scenery, crates and machines, `forge_doc::{object_games, for_game}`, `forge_build::{build_for, map_id}` and `game` in the format 2 `MapId` (G1); everything else named here as new is not.
 Code: `crates/formats/forge-doc` (the document), `crates/tools/forge-build` (the materialiser), `crates/extensions/forge` (`Session`; `things.rs` for things, kept rows and the base reconcile; `tool.rs` for aiming), `crates/extensions/agent/src/forge/{local.rs, base.rs}` (`ForgeWorld`, its base calls and the agent methods), `crates/extensions/game-forge/src/forge_map.rs`, `crates/live/live-hle/src/maps.rs` (`MapGate`). Tests: named per slice below.
 Switch: `forge`, listed in [switches.md](../../runtime/switches.md). No switch of its own.
 
@@ -424,9 +424,14 @@ Moved to [forge-map-variants-files.md](forge-map-variants-files.md).
   read a `.h2forge`, and print each print they compared
   (`print <block> <index> <print>: matches`) and the tier
   (`Tier variant` or `Tier map`).
-- **Live**: the two `map-variants` routes; `map_variant` on a hopper
-  record; `HopperVariantsSet`; in [live-api.md](../../live/live-server/api/live-api.md)
-  when built. `NewSession` is unchanged.
+- **Live**: the `/v1/map-variants` routes
+  ([live-api-rules.md](../../live/live-server/api/live-api-rules.md#map-variants));
+  `map_variant` on a hopper record, `HopperVariantsSet` and
+  `PUT /v1/titles/{title}/hopper/map-variants`
+  ([live-admin-api.md](../../live/live-server/admin/live-admin-api.md#map-variants-on-entries)).
+  `NewSession` names a variant by its `map_id`.
+- **`live-hle`**: `MapGate::{on_build, on_document}`, `Need::Build`,
+  `VariantRefusal` (a row of the table below) and `Refusal::Variant`.
 - **Editor**: the playlist builder's entry gains a map variant picker
   beside its game variant picker
   ([editor.md](../../apps/studio/editor.md)); the scenario tool opens a
@@ -450,7 +455,7 @@ map loads. None is answered by loading the original map.
 | `variant_missing` | the document is on neither this machine nor Live, or is hidden or blocked | "<name> is not available." |
 | `variant_game` | the start gate: a goal or a label the game variant needs is absent | the gate's sentence, naming what is missing |
 | `variant_build` | the build failed for a reason the rows above do not name; the log has the error | "<name> could not be built." |
-| `variant_member` | a member failed any of the above | "<gamertag>: " and that member's sentence |
+| `variant_member` | a member failed any of the above; shown to the host, and Start Game is not held | "<gamertag>: " and the sentence for the host's variant |
 
 - A base map is named by hash. A name match with another hash is
   `variant_base_hash`, never a near enough.

@@ -162,6 +162,7 @@ pub fn register(api: &mut Api) {
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
     api.register(Box::new(super::sky::SkyApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
+    api.register(Box::new(super::path::PathApi));
     api.register(Box::new(super::place::PlaceApi));
     // The Water tool: surfaces placed on any open level (app::water).
     api.register(Box::new(super::water::WaterApi));
@@ -212,8 +213,9 @@ pub fn register(api: &mut Api) {
     // Films & Screenshots: the owner's films and screenshots, and the film
     // player (docs/apps/studio/films.md).
     api.register(Box::new(super::films::Films));
-    // menu.read and menu.set: the main menu's screens as elements, edited
-    // through the UI Screens tool (docs/apps/studio/main-menu.md).
+    // menu.read, menu.set and menu.scene: the main menu's screens as
+    // elements, edited through the UI Screens tool, and their 3D scene
+    // (docs/apps/studio/main-menu.md).
     api.register(Box::new(super::menu::Menu));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
