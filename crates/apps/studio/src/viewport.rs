@@ -33,6 +33,7 @@ pub(crate) mod place_tools;
 pub(crate) mod water_tool;
 mod world_pick;
 pub(crate) mod scatter;
+pub(crate) mod brush;
 pub(crate) mod launch;
 pub(crate) mod placements;
 pub(crate) mod picture_depth;

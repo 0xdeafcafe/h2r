@@ -10,17 +10,21 @@
 //!
 //! No file access here: the caller decodes the maps.
 
+pub mod browse;
 pub mod catalogue;
 pub mod evidence;
 pub mod loose;
 pub mod maker;
 pub mod names;
+pub mod shelf;
 pub mod sort;
 pub mod text;
 
+pub use browse::{Filter, Route, Similar, Within};
 pub use catalogue::{Catalogue, Entry, Source, Spot};
 pub use evidence::{Evidence, Kind, Moves, Need, Team};
 pub use loose::{Loose, Stands, Subject, loose};
 pub use maker::Look;
+pub use shelf::Shelf;
 pub use sort::{Aside, Palette, Place, Sorted, sort};
 pub use text::Show;

@@ -6301,6 +6301,7 @@ version = "0.1.0"
 dependencies = [
  "building-kit",
  "serde",
+ "serde_json",
  "structure-pack",
 ]
 
@@ -11207,6 +11208,7 @@ dependencies = [
  "level-frame",
  "level-light",
  "level-packs",
+ "level-palettes",
  "level-sources",
  "libc",
  "level-view",

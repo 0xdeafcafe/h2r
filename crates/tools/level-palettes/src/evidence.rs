@@ -1,9 +1,9 @@
 //! What a map says of one tag it can place, as the caller read it.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// What a thing is, from its tag's group.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Scenery,
@@ -70,7 +70,7 @@ pub enum Team {
 }
 
 /// Whether and how a thing moves once it is placed.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Moves {
     Still,
@@ -98,7 +98,7 @@ impl Moves {
 }
 
 /// A tag another tag names, which has to come with it into a new map.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Need {
     pub group: String,
     pub path: String,
