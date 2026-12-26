@@ -56,6 +56,8 @@ pub(crate) mod ink {
 pub(crate) mod wire {
     pub(crate) const COLOUR: [f32; 4] = [0.851, 0.604, 0.306, 1.0];
     pub(crate) const NUMBER: [f32; 4] = [0.561, 0.714, 0.851, 1.0];
+    pub(crate) const DIRECTION: [f32; 4] = [0.725, 0.541, 0.878, 1.0];
+    pub(crate) const PLACE: [f32; 4] = [0.486, 0.765, 0.431, 1.0];
 }
 
 /// A shadow on the page, a stripe on a bar, and what is under a label
