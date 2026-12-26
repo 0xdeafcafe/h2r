@@ -734,6 +734,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, then the crash with its log, its crash report and **Restart game** |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count |
 | The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
+| The game's log | everything the game printed, in `<data>/logs/preview/<unix>-<pid>-<n>.log` (`launch::log_file`: when this Studio first started a game, its pid, and the launch's number), beside the `logs/play` of a windowed `h2 play`. It stays after Studio closes. The newest 20 are kept (`launch::LOGS_KEPT`, pruned at each start). The crash screen and `game.status` (`exited.log`, `recovery.log`, `world.run.log`) name the path |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
 
 ### A link lost to a game that ended
@@ -912,8 +913,8 @@ game holds a request, [A slow game is waited for](#a-slow-game-is-waited-for)).
 ### Runs and the first failure
 
 Every launch of the own game is a run (`play/run.rs`): `{id, host, pid,
-build, map, log, attempt}`. `id` numbers the launch and names its log
-(`play-<id>.log`), `host` is this Mac, `build` the `h2` that was started and
+build, map, log, attempt}`. `id` numbers the launch and ends its log's
+name (`logs/preview/<unix>-<pid>-<id>.log`), `host` is this Mac, `build` the `h2` that was started and
 when it was built, `attempt` counts the starts since the game was last
 live or the map changed. `run::Record` (`app.pairing.run`) keeps the
 current run, the first failure `{run, why, tail, log}` and the stop.

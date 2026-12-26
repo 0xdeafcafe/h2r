@@ -336,7 +336,7 @@ impl Play {
         };
         let started = Instant::now();
         let binary = crate::update::Watch::new(launch.h2.clone());
-        let child = launch.spawn_opening(&root.join(format!("play-{n}.log")))?;
+        let child = launch.spawn_opening(&launch::new_log(&launch.data, n)?)?;
         Ok(Some(Opening {
             generation: app.loads.generation(), launch, child, dir, started, selected: None, binary,
         }))

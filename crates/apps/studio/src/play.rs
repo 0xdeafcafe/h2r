@@ -1249,7 +1249,7 @@ impl Play {
         // A mission starts where the campaign or its level starts it.
         let placed = document && !menu && l.mission_file.is_none();
         let spawn = if placed && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
-        std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
+        let log = launch::new_log(&l.data, self.launches).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
         if placed && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
@@ -1257,7 +1257,6 @@ impl Play {
                 self.spawn_choice(app).label().to_lowercase()
             ));
         }
-        let log = launch::scratch().join(format!("play-{}.log", self.launches));
         let line = l.shell_line();
         match warm_copy::launch_or_resume(opening, &l, &log) {
             Ok((child, started)) => {
