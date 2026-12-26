@@ -148,13 +148,8 @@ impl Ground {
 
     /// Each sample within `radius` of `at`, and its distance.
     fn samples_within(&self, at: [f32; 2], radius: f32) -> Vec<([usize; 2], f64)> {
-        let (p, o, radius) = (at.map(f64::from), self.origin(), f64::from(radius));
-        let span = |a: usize, n: usize| steps(p[a] - radius, p[a] + radius, o[a], CELL, n);
-        let (Some((c0, c1)), Some((r0, r1))) = (span(0, self.columns()), span(1, self.rows())) else {
-            return Vec::new();
-        };
-        (r0..=r1)
-            .flat_map(|r| (c0..=c1).map(move |c| [c, r]))
+        let (p, radius) = (at.map(f64::from), f64::from(radius));
+        self.samples_in(p.map(|v| v - radius), p.map(|v| v + radius))
             .map(|s| (s, away(self.place(s[0], s[1]), p)))
             .filter(|s| s.1 <= radius)
             .collect()

@@ -229,7 +229,7 @@ impl Ground {
             .block_ids()
             .map(|[i, j]| {
                 let rows = j * CELLS..(j + 1) * CELLS;
-                let n = rows.map(|r| (0..CELLS).filter(|c| matters[r * cols + i * CELLS + c] == MUST).count()).sum();
+                let n = rows.map(|r| (0..CELLS).filter(|c| matters[r * cols + i * CELLS + c] == MUST).count()).sum::<usize>();
                 (n, [i, j])
             })
             .filter(|b| b.0 > 0)

@@ -6,10 +6,13 @@ use crate::sheet::CELLS;
 use crate::{BlockId, Change, Ground, Op};
 
 mod climbing;
+mod copies;
+mod cuts;
 mod joins;
 mod meshes;
 mod strokes;
 mod undo;
+mod water;
 mod work;
 
 /// Level ground of `n` x `n` blocks from the world's origin.

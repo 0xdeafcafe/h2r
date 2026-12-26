@@ -13,6 +13,9 @@
 //!   them.
 //! - [`brush`]: strokes and ramps. [`drag`]: a stroke while the mouse is
 //!   down, which ends as the same ground the whole stroke would give.
+//! - [`stamp`]: ground copied elsewhere, or onto the other half of the map.
+//!   [`cut`]: slices and raised areas. [`area`]: the shapes they work in, and
+//!   locks. [`water`]: the lakes a water level makes.
 //! - [`patch`]: a block as `world.patch.set` takes it.
 //! - [`triangles`]: the whole ground as few triangles as its shape allows,
 //!   the same for drawing and collision. [`join`]: where it meets a cave or a
@@ -26,7 +29,9 @@
 //! starts a thread or reads a clock.
 #![forbid(unsafe_code)]
 
+pub mod area;
 pub mod brush;
+pub mod cut;
 pub mod drag;
 pub mod edit;
 pub mod join;
@@ -35,10 +40,14 @@ mod outline;
 pub mod patch;
 pub mod query;
 pub mod sheet;
+pub mod stamp;
 mod swath;
 pub mod triangles;
+pub mod water;
 
+pub use area::Area;
 pub use brush::{Brush, Ramp, Side, Stroke};
+pub use cut::{Extrude, Slice};
 pub use drag::Drag;
 pub use edit::{Change, Edit, History, Work};
 pub use join::{Join, Strip};
@@ -47,7 +56,9 @@ pub use op::Op;
 pub use patch::Patch;
 pub use query::{Climb, Climber, Point, Relief};
 pub use sheet::{BlockId, Ground};
+pub use stamp::{Level, Mirror, Stamp, Symmetry};
 pub use triangles::{BlockMesh, Budget, Built, MOST_TRIANGLES};
+pub use water::Lake;
 
 /// Why an op or a ground was refused. Nothing has changed when one is
 /// returned.

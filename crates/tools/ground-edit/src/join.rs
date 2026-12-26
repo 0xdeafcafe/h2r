@@ -14,7 +14,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::outline::{Outline, area, cross, meet, sub};
 use crate::sheet::{Bits, CELL, Draft, Ground, Z_UNITS};
-use crate::swath::steps;
 use crate::{Result, bad, within};
 
 /// The ground's edge at a mesh piece.
@@ -78,22 +77,16 @@ impl Join {
         let mut out = Draft { joins: Some(joins), ..Draft::default() };
         if blend > 0.0 {
             let (lo, hi) = rim.bounds();
-            let (o, size) = (base.origin(), [base.columns(), base.rows()]);
-            let span = |a: usize| steps(lo[a] - blend, hi[a] + blend, o[a], CELL, size[a]);
-            if let (Some((c0, c1)), Some((r0, r1))) = (span(0), span(1)) {
-                for r in r0..=r1 {
-                    for c in c0..=c1 {
-                        out.visited += 1;
-                        let p = base.place(c, r);
-                        let near = rim.nearest(p);
-                        let w = if rim.inside(p) { 1.0 } else { f64::from(Falloff::Smooth.weight((near.distance / blend) as f32)) };
-                        if w > 0.0 {
-                            let end = |k: usize| f64::from(self.outline[k % self.outline.len()][2]);
-                            let (a, b) = (end(near.edge), end(near.edge + 1));
-                            let (h, z) = (f64::from(base.height(c, r)), (a + (b - a) * near.along) * Z_UNITS);
-                            out.heights.push((base.sample_index(c, r) as u32, (h + (z - h) * w).round() as i32));
-                        }
-                    }
+            for [c, r] in base.samples_in(lo.map(|v| v - blend), hi.map(|v| v + blend)) {
+                out.visited += 1;
+                let p = base.place(c, r);
+                let near = rim.nearest(p);
+                let w = if rim.inside(p) { 1.0 } else { f64::from(Falloff::Smooth.weight((near.distance / blend) as f32)) };
+                if w > 0.0 {
+                    let end = |k: usize| f64::from(self.outline[k % self.outline.len()][2]);
+                    let (a, b) = (end(near.edge), end(near.edge + 1));
+                    let (h, z) = (f64::from(base.height(c, r)), (a + (b - a) * near.along) * Z_UNITS);
+                    out.heights.push((base.sample_index(c, r) as u32, (h + (z - h) * w).round() as i32));
                 }
             }
         }

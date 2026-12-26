@@ -27,11 +27,17 @@ pub struct Edit {
     pub(crate) locks: Vec<(u32, bool)>,
     /// Every join before and after.
     pub(crate) joins: Option<(Vec<Join>, Vec<Join>)>,
+    /// The water level before and after, in height units.
+    pub(crate) water: Option<(Option<i32>, Option<i32>)>,
 }
 
 impl Edit {
     pub fn is_empty(&self) -> bool {
-        self.heights.is_empty() && self.holes.is_empty() && self.locks.is_empty() && self.joins.is_none()
+        self.heights.is_empty()
+            && self.holes.is_empty()
+            && self.locks.is_empty()
+            && self.joins.is_none()
+            && self.water.is_none()
     }
 
     /// The edit that takes this one back.
@@ -42,6 +48,7 @@ impl Edit {
             holes: back(&self.holes),
             locks: back(&self.locks),
             joins: self.joins.clone().map(|(before, after)| (after, before)),
+            water: self.water.map(|(before, after)| (after, before)),
         }
     }
 
@@ -59,6 +66,7 @@ impl Edit {
             holes: flips(&self.holes, &next.holes),
             locks: flips(&self.locks, &next.locks),
             joins: chain(&self.joins, &next.joins),
+            water: chain(&self.water, &next.water),
         }
     }
 }

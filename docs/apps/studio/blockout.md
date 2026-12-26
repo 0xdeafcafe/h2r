@@ -265,6 +265,8 @@ adaptively: flat ground merges into large triangles, and a path's edges
 and a brush's footprint are kept exact. The budget is 16,000 terrain
 triangles; a level over it is refused with the cells that cost most.
 Render and collision use the same triangles, so a bullet never hits air.
+The sheet, its brushes and this triangulation are the `ground-edit` crate
+([ground.md](ground.md)); the block-out build does not read one yet.
 
 **Overhangs.** A height grid has none. A cliff with an overhang, a cave
 or a tunnel is brushes and natural pieces on the terrain. **Freeze

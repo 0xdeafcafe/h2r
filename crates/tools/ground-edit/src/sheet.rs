@@ -9,6 +9,7 @@
 
 use crate::edit::{Change, Edit, HeightEdit, Work};
 use crate::join::{self, Join};
+use crate::swath::steps;
 use crate::{Error, Result};
 
 /// A block's side, in world units.
@@ -77,6 +78,8 @@ pub(crate) struct Draft {
     pub locks: Vec<(u32, bool)>,
     /// Every join after the op, when it changes them.
     pub joins: Option<Vec<Join>>,
+    /// The water level after the op, when it changes it.
+    pub water: Option<Option<i32>>,
     /// Samples and cells the op looked at to decide.
     pub visited: usize,
 }
@@ -95,6 +98,8 @@ pub struct Ground {
     joins: Vec<Join>,
     /// A bit a cell: a join takes its ground. Follows `joins`.
     covered: Bits,
+    /// The water level, in height units.
+    water: Option<i32>,
 }
 
 impl Ground {
@@ -126,6 +131,7 @@ impl Ground {
             locked: Bits::new(cols * rows),
             joins: Vec::new(),
             covered: Bits::new((cols - 1) * (rows - 1)),
+            water: None,
         };
         for b in g.block_ids() {
             g.check_rise(b)?;
@@ -193,9 +199,18 @@ impl Ground {
         self.heights[self.sample_index(c, r)]
     }
 
+    pub(crate) fn height_of(&self, sample: u32) -> i32 {
+        self.heights[sample as usize]
+    }
+
     /// The height of sample `(c, r)`, in world units.
     pub fn z(&self, c: usize, r: usize) -> f32 {
         world(self.height(c, r))
+    }
+
+    /// The height everything under is water, in world units.
+    pub fn water(&self) -> Option<f32> {
+        self.water.map(world)
     }
 
     /// The joins to mesh pieces, in the order they were made.
@@ -249,6 +264,21 @@ impl Ground {
             part[a] = v - cell[a] as f64;
         }
         Some((part, cell))
+    }
+
+    /// The samples in a box of the world, row by row.
+    pub(crate) fn samples_in(&self, lo: [f64; 2], hi: [f64; 2]) -> impl Iterator<Item = [usize; 2]> + use<> {
+        grid_in(self.origin(), [self.columns(), self.rows()], lo, hi)
+    }
+
+    /// The cells whose middles are in a box of the world, row by row.
+    pub(crate) fn cells_in(&self, lo: [f64; 2], hi: [f64; 2]) -> impl Iterator<Item = [usize; 2]> + use<> {
+        grid_in(self.origin().map(|v| v + CELL / 2.0), self.cells(), lo, hi)
+    }
+
+    /// The world x and y of the middle of cell `(c, r)`.
+    pub(crate) fn cell_middle(&self, [c, r]: [usize; 2]) -> [f64; 2] {
+        self.place(c, r).map(|v| v + CELL / 2.0)
     }
 
     /// `p`, moved to the nearest point of the sheet.
@@ -311,6 +341,7 @@ impl Ground {
             }
         }
         edit.joins = draft.joins.filter(|after| *after != self.joins).map(|after| (self.joins.clone(), after));
+        edit.water = draft.water.filter(|after| *after != self.water).map(|after| (self.water, after));
         let blocks = self.write(&edit);
         if !edit.heights.is_empty() {
             if let Some(refused) = blocks.iter().find_map(|&b| self.check_rise(b).err()) {
@@ -329,7 +360,8 @@ impl Ground {
         let fits = edit.heights.iter().all(|h| (h.at as usize) < samples && self.heights[h.at as usize] == h.before)
             && edit.holes.iter().all(|&(i, on)| (i as usize) < cells && self.holes.get(i as usize) != on)
             && edit.locks.iter().all(|&(i, on)| (i as usize) < samples && self.locked.get(i as usize) != on)
-            && edit.joins.as_ref().is_none_or(|(before, _)| *before == self.joins);
+            && edit.joins.as_ref().is_none_or(|(before, _)| *before == self.joins)
+            && edit.water.is_none_or(|(before, _)| before == self.water);
         if !fits {
             return Err(Error::Stale);
         }
@@ -372,11 +404,21 @@ impl Ground {
             self.covered = next;
             self.joins = after.clone();
         }
+        if let Some((_, after)) = edit.water {
+            self.water = after;
+        }
         for &(at, on) in &edit.locks {
             self.locked.set(at as usize, on);
         }
         self.block_ids().filter(|[i, j]| touched[j * bw + i]).collect()
     }
+}
+
+/// The points `origin + (c, r) * CELL` of a grid in a box, row by row.
+fn grid_in(origin: [f64; 2], size: [usize; 2], lo: [f64; 2], hi: [f64; 2]) -> impl Iterator<Item = [usize; 2]> {
+    let span = |a: usize| steps(lo[a], hi[a], origin[a], CELL, size[a]).map_or(0..0, |(first, last)| first..last + 1);
+    let (across, up) = (span(0), span(1));
+    up.flat_map(move |r| across.clone().map(move |c| [c, r]))
 }
 
 /// The blocks along one axis, of `n`, that hold sample `k`.
