@@ -75,3 +75,132 @@ fn a_zero_crossing_is_the_nearest_rise_in_reach() {
     assert_eq!(a.zero_crossing(37, 8), 40);
     assert_eq!(a.zero_crossing(30, 3), 30);
 }
+
+/// Noise that is the same every time.
+fn noise(channels: u16, rate: u32, frames: usize) -> Wave {
+    let mut seed = 21u32;
+    let pcm = (0..frames * usize::from(channels))
+        .map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            (seed % 20_001) as i16 - 10_000
+        })
+        .collect();
+    Wave {
+        channels,
+        rate,
+        pcm,
+    }
+}
+
+/// What a source was in one go: its edits, then the project's rate.
+fn in_one_go(wave: &Wave, edits: &[Edit], rate: u32) -> Audio {
+    let edited = crate::render(wave, edits).unwrap();
+    Audio::from_wave(&edited).unwrap().at_rate(rate).unwrap()
+}
+
+/// Ways to cut work up: all of it, a piece at a time, and three.
+fn cuts() -> [Box<dyn FnMut() -> bool>; 3] {
+    let mut n = 0;
+    let three = move || {
+        n += 1;
+        n % 3 != 0
+    };
+    [Box::new(|| true), Box::new(|| false), Box::new(three)]
+}
+
+#[test]
+fn a_source_is_the_same_however_its_work_was_cut_up() {
+    let edits = [
+        Edit::Trim {
+            start_ms: 10.0,
+            end_ms: None,
+        },
+        Edit::FadeIn { ms: 20.0 },
+        Edit::Normalise {
+            lufs: -20.0,
+            ceiling_dbfs: -1.0,
+        },
+    ];
+    for (channels, rate) in [(1, 8_000), (2, 22_050), (2, 16_000), (1, 44_100)] {
+        let wave = noise(channels, rate, 5_000);
+        let want = in_one_go(&wave, &edits, 16_000);
+        let mut whole = (Project::new(16_000), Pool::new());
+        whole
+            .1
+            .add(&mut whole.0, "a", "a.wav", &wave, &edits)
+            .unwrap();
+        for mut more in cuts() {
+            let what = format!("{channels} channels at {rate} Hz");
+            let (mut project, mut pool) = (Project::new(16_000), Pool::new());
+            let mut loading = Loading::add(&project, "a", "a.wav", wave.clone(), &edits).unwrap();
+            while !loading.work(&mut more).unwrap() {}
+            loading.finish(&mut project, &mut pool).unwrap();
+            assert!(pool.get("a").unwrap().samples() == want.samples(), "{what}");
+            assert!(
+                whole.1.get("a").unwrap().samples() == want.samples(),
+                "{what}"
+            );
+            assert_eq!(project, whole.0);
+
+            // And opened again from the saved project.
+            let mut pool = Pool::new();
+            let mut loading = Loading::load(&project, "a", wave.clone()).unwrap();
+            while !loading.work(&mut more).unwrap() {}
+            loading.finish(&mut project, &mut pool).unwrap();
+            assert!(pool.get("a").unwrap().samples() == want.samples(), "{what}");
+            assert_eq!(project, whole.0);
+        }
+    }
+}
+
+#[test]
+fn a_source_is_worked_out_a_little_at_a_time() {
+    let project = Project::new(16_000);
+    let mut loading = Loading::add(&project, "a", "a.wav", noise(1, 8_000, 5_000), &[]).unwrap();
+    let mut pieces = 1;
+    while !loading.work(|| false).unwrap() {
+        pieces += 1;
+    }
+    // 10,000 frames at the new rate.
+    assert!(pieces >= 10_000 / CONVERTED, "{pieces}");
+    assert!(loading.work(|| false).unwrap(), "done stays done");
+}
+
+#[test]
+fn a_source_that_cannot_be_had_changes_nothing() {
+    let (mut project, mut pool) = (Project::new(8_000), Pool::new());
+    let wave = || ramp(1, 100);
+    let add = |project: &Project, wave| Loading::add(project, "a", "a.wav", wave, &[]);
+
+    let early = add(&project, wave()).unwrap();
+    let why = early.finish(&mut project, &mut pool).unwrap_err();
+    assert_eq!(why, "a is not worked out yet");
+    let mut empty = add(&project, ramp(1, 0)).unwrap();
+    assert_eq!(empty.work(|| true).unwrap_err(), "the sound is empty");
+    let trim = [Edit::Trim {
+        start_ms: 50.0,
+        end_ms: None,
+    }];
+    let mut trimmed = Loading::add(&project, "a", "a.wav", wave(), &trim).unwrap();
+    let why = trimmed.work(|| true).unwrap_err();
+    assert!(why.starts_with("edit 0: trim leaves nothing"), "{why}");
+    assert!(project.sources.is_empty() && pool.get("a").is_none());
+
+    // Two of one name at once: the second is refused at the end.
+    let (mut one, mut two) = (
+        add(&project, wave()).unwrap(),
+        add(&project, wave()).unwrap(),
+    );
+    assert!(one.work(|| true).unwrap() && two.work(|| true).unwrap());
+    one.finish(&mut project, &mut pool).unwrap();
+    let why = two.finish(&mut project, &mut pool).unwrap_err();
+    assert_eq!(why, "a is a source already");
+
+    let mut other = Loading::load(&project, "a", ramp(1, 99)).unwrap();
+    assert!(other.work(|| true).unwrap());
+    let why = other.finish(&mut project, &mut pool).unwrap_err();
+    assert_eq!(why, "a.wav: 99 frames, the project was made over 100");
+    assert_eq!(pool.get("a").unwrap().frames(), 100);
+}
