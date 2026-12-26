@@ -137,9 +137,9 @@ fn collision<R: Read + Seek>(
                     .get(usize::from(s.material))
                     .is_some_and(Option::is_some)
                     .then_some(s.material),
-                ring: wound(s),
                 flags: s.flags,
                 placement: s.instance.map(|i| i as u32),
+                ring: wound(s),
             })
             .collect(),
     })
