@@ -299,7 +299,7 @@ manifest to the active map and to each resident retail page, including
 palettes and lower mips. Both arms must decode with matching dimensions,
 digests and retail alpha. `ProgramSet::install_relight` creates material
 bindings for the reconstructed textures. The [native world
-stage](native-world.md) selects them on the display copy of the layer-3
+stage](../world/native-world.md) selects them on the display copy of the layer-3
 pass. An invalid bake or incomplete native opaque coverage leaves the
 BSP on retail and reports the reason.
 

@@ -96,7 +96,7 @@ the record that the host consumes at `0x14d6d4..0x14d7e7`.
 
 The host translates that record to unit controls at `0x1505f0`. This is the
 same Default layout local Clanker profiles use. [Controller layout
-trace](../input/controller-layouts.md)
+trace](../../../platform/input/controller-layouts.md)
 
 | Default pad input | Record field and timing | Local evidence |
 |---|---|---|

@@ -184,7 +184,7 @@ old measured fall height does not choose the floor; an explicit learned
 or measured takeoff still wins.
 
 - **Vs.** A V's arm (`Site::arm`, [superbounce.md,
-  "Vs"](superbounce.md#single-creases)) is on the board twice
+  "Vs"](../../superbounce/superbounce.md#single-creases)) is on the board twice
   (`mind::practice::sites_in`); see [Vs: the mirror and its
   control](#vs-the-mirror-and-its-control).
 - **Shards.** A run owns the sites whose spot id modulo `shards` is its

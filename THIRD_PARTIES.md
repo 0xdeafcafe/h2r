@@ -85,7 +85,7 @@ binaries. A binary that links them is distributed under their licence.
 
 | What | Linked into | Terms |
 |---|---|---|
-| `infinitier_bik_decoder` and its `infinitier_datasource` (Francesco Cina, https://github.com/ufoscout/infinitier): the Bink 1 decoder that plays the disc's movies | `bink-hle` with `playback`: the native game, the apps and the browser's module | GPL-3.0-or-later; those binaries are GPL-3.0-or-later as distributed ([bink-hle.md](docs/audio/bink-hle.md#decoders)) |
+| `infinitier_bik_decoder` and its `infinitier_datasource` (Francesco Cina, https://github.com/ufoscout/infinitier): the Bink 1 decoder that plays the disc's movies | `bink-hle` with `playback`: the native game, the apps and the browser's module | GPL-3.0-or-later; those binaries are GPL-3.0-or-later as distributed ([bink-hle.md](docs/platform/bink-hle/bink-hle.md#decoders)) |
 
 ## Code under another licence
 

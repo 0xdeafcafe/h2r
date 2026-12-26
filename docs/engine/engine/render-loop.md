@@ -99,7 +99,7 @@ then the context pop and the record's flare view and last forward
 
 After a game view's passes `one_frame::alternate::player` draws the
 player's HUD in Rust (`one_frame::hud`; [the HUD draw in
-Rust](native-hud-overlay.md#the-hud-draw-in-rust)), then the fade and the
+Rust](../native-render/ui/native-hud-overlay.md#the-hud-draw-in-rust)), then the fade and the
 controller's UI. The alternate record draws full-screen UI after the
 per-player overlays. The scene seal hands the frame to the render owner.
 

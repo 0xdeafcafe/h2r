@@ -304,7 +304,7 @@ Score changes still come from the retail scoreboard.
 recipient unit and its player slot when present. The host observes the
 successful application before the engine deletes the equipment, including
 for equipment outside a scenario placement. [Retail objective and pickup
-layouts](bots.md#37-objectives-traced)
+layouts](../bots/bots.md#37-objectives-traced)
 
 ## Tag 3 presentation records
 

@@ -185,7 +185,7 @@ usually picks another.
 ### Chains
 
 A chain is the 2nd to 6th bounce with no ground between ([superbounce.md,
-"The rule"](superbounce.md#the-rule)). At the start of a try the bot may
+"The rule"](../../superbounce/superbounce.md#the-rule)). At the start of a try the bot may
 plan one (`bounce_route::chain`): from the site's launch, the sites a flight
 can come down on without touching the ground, the least steering first (the
 site itself among them, straight back down), and with its chain chance a
@@ -214,9 +214,9 @@ then a bot tries chains the game may not file.
 ### Monsters
 
 A Monster Bounce launches over 16 units/s ([superbounce.md, "The
-rule"](superbounce.md#the-rule)); its shape is lines converging on the
+rule"](../../superbounce/superbounce.md#the-rule)); its shape is lines converging on the
 landing (superbounce.md, "Monster bounces", under [Single
-creases](superbounce.md#single-creases)). A site is a Monster site
+creases](../../superbounce/superbounce.md#single-creases)). A site is a Monster site
 (`Site::monster`) when it is a V or a busy point, a slot or crease
 scoring 0.85 or more (two or more creases converging on its line,
 `spots::MONSTER_SCORE`), or its launch is over 16 (a verified best). A
@@ -225,7 +225,7 @@ them often and a cool one now and then. No approach of its own is
 documented: a Monster site is flown as any other of its shape.
 
 **The drill.** A sim match's `[drill]` ([sim.md, "The bounce
-drill"](../runtime/sim.md#the-bounce-drill)) makes the practice try one site
+drill"](../../sim-bench/sim.md#the-bounce-drill)) makes the practice try one site
 only (`bots::drill`, `Mind::set_drill`): the known site within 0.5 of the
 drill's `site`. The bot walks to the drill's start (its `start`, else the
 site's approach: a drop's takeoff or launch floor) as a plain walk, and

@@ -25,7 +25,7 @@ The graph walk is native only too.
 
 Phase 1b of the [simulation rewrite](../sim-rewrite.md). `bd090` turns an
 object's node records (the 32-byte records [animation
-sampling](anim-sampling.md) writes) into its node matrices: per node, the
+sampling](../sim-anim/anim-sampling.md) writes) into its node matrices: per node, the
 pose matrix `1421f0` and then the composition `142a60` with the parent's
 matrix. The walk replaces that loop with one gather, one kernel call over
 Rust arrays and one scatter. Every byte and register the loop leaves is

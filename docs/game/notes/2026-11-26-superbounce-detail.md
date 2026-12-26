@@ -475,7 +475,7 @@ collision edge itself ([the target](../../live/superbounce/superbounce.md#the-ta
 
 The community guide's Ascension spot says "jump onto the line where the
 ramp meets the ground" ([known
-spots](../notes/2026-11-21-known-superbounce-spots.md)), the crease. The
+spots](../../live/superbounce/notes/2026-11-21-known-superbounce-spots.md)), the crease. The
 capsule says otherwise: centred at y 4.02 its lower sphere (radius
 0.175) reaches y 3.845, short of the crease, and however deep it sinks
 its centre stays over 0.22 from the crease line, so neither the crease
@@ -550,7 +550,7 @@ strip, marked at y 3.985, and the crease stays a candidate.
 ### Single creases: Zanzibar window crease
 
 The Zanzibar window landing ([Zanzibar's
-window](../superbounce.md#zanzibars-window-trace-lab-play)) is one concave crease, a flat
+window](../../live/superbounce/superbounce.md#zanzibars-window-trace-lab-play)) is one concave crease, a flat
 floor meeting a 17.6° ramp along y −26.700 (x 1.80 to 6.00, z 2.10),
 with no second joint, so no slot. Every concave joint between two
 
@@ -723,7 +723,7 @@ structure 3.00 over it`.
 That estimate is not the retail rule. Near 5.4 the sweep is a band one
 tick of gravity wide and the useful apex-to-floor drop is 3.35 to 3.60;
 faster falls bounce by another route ([the bounce
-rule](../superbounce.md#the-bounce-rule-code-trace)). The airborne HUD uses
+rule](../../live/superbounce/superbounce.md#the-bounce-rule-code-trace)). The airborne HUD uses
 `rule::predict`, with no 5.4-or-faster check, and the bots' launch-floor
 search aims for a 3.45 drop. The navpoint, landing tracker, assist and
 training score still read the estimate. `speed.rs` does not model the
@@ -752,7 +752,7 @@ reaches into it, the crouched one stays under it.
 ### Crouch: capsule test and region rules
 
 height minus `r`, as the engine builds it ([crouch height
-term](../superbounce.md#the-crouch-height-term-code)); its top is at 0.725 standing, the
+term](../../live/superbounce/superbounce.md#the-crouch-height-term-code)); its top is at 0.725 standing, the
 height `crates/live/bots/src/nav.rs` `standing_clear` checks. A capsule
 hits a polygon it is more than 0.005 into, except a face looking up
 (`nz > 0.3`) whose nearest point is under the lower sphere's centre,
@@ -785,7 +785,7 @@ samples (4 cm) long, between the lip's corner and a wall at x −11.10,
 0.18 from the axis.
 
 The regions that pass become spots, and the [stricter
-rule](../superbounce.md#crouch-spots-the-stricter-rule) cuts them to the ones kept.
+rule](../../live/superbounce/superbounce.md#crouch-spots-the-stricter-rule) cuts them to the ones kept.
 
 ### Crouch: stand, out, lip, edge, score, explain
 
@@ -1362,7 +1362,7 @@ belongs only to the legacy estimate; the airborne phase verdict has none.
 
 **Capped by evidence** (`cap`). On a seam with a measured landing
 (`Spot::landed`: a verified entry's or a learned line's, [The landing
-point](../superbounce-spots.md#the-landing-point)) the percentage is as worked out. On a seam
+point](../../live/superbounce/superbounce-spots.md#the-landing-point)) the percentage is as worked out. On a seam
 that is the scan's alone it is 60% at most (`SCAN_ONLY_CAP`): the cut
 and the window are Ascension's proven seam's and are measured nowhere
 else
@@ -1703,7 +1703,7 @@ and a crouch is for the ground.
   outcome, the touchdown's game tick and the origin.
 - **Through the floor.** A primed fall can go through a seam's floor
   instead of bouncing (Zanzibar's crack, [Zanzibar's
-  window](../superbounce.md#zanzibars-window-trace-lab-play); a seam on Ascension). It
+  window](../../live/superbounce/superbounce.md#zanzibars-window-trace-lab-play); a seam on Ascension). It
   never stops falling, or stops for a tick and sinks on, so no window
   closes on it; it is filed at once as `through`
   (`superbounce_charge::through`, `LandingResult::Through`), on the
@@ -2096,7 +2096,7 @@ read `playing` until `done`; the figure itself needs a windowed run.
   tick before. The chain holds each touchdown that could be one
   (primed, or in a live chain) for that window, so the medal comes 3
   ticks after the contact. Every measured bounce had the word ([the
-  touchdown tick](../superbounce.md#the-touchdown-tick-trace-stepped): 0 of 4 without
+  touchdown tick](../../live/superbounce/superbounce.md#the-touchdown-tick-trace-stepped): 0 of 4 without
   it), and the test keeps an explosion or a lift from counting. It
   counts wherever it happened: off a marked strip or not. A bounce by a
   strip names it, the nearest within 0.5
@@ -2229,7 +2229,7 @@ or a Theater seek a chain in flight starts again at 1.
 A chain needs a bounce with no crouch between it and the last one.
 
 - The word is still −3 after the bounce tick (**Trace**, [the touchdown
-  tick](../superbounce.md#the-touchdown-tick-trace-stepped)).
+  tick](../../live/superbounce/superbounce.md#the-touchdown-tick-trace-stepped)).
 - The word stayed −3 through 175 ticks of walking, a run-up and a jump
   (**Trace**, [the pair word](../../live/superbounce/superbounce.md#the-pair-word-trace-lab-playback)), and
   nothing in the pair pass takes −3 back; only a crouch or a sleep

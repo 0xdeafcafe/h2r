@@ -138,7 +138,7 @@ read-only and answers `GONE` for an unknown or superseded id.
 
 `ask` is `"start"` when left out: the consent prompt above. With
 `"ask": "running"` the request asks about a job already running ([When the
-player opens a game](../lab.md#when-the-player-opens-a-game)), in its own
+player opens a game](../../apps/cli/lab.md#when-the-player-opens-a-game)), in its own
 dialog (`lab.running`, class `lab-running-dialog`). Its rows are **Finish
 this one**, **Keep running** and **Stop and pause**, answering
 `finish_this`, `keep_running` and `stop_and_pause`; Back also answers
@@ -228,7 +228,7 @@ once, before the window has closed; the caller watches the process to
 see it go. It takes no params (`{}` or none), and a repeat is harmless.
 The lab calls it when the player answers **Close and start** to a
 [consent request](../../extensions/agent/agent-api.md#lab-consent) ([Player consent before a
-job](../lab.md#player-consent-before-a-job)).
+job](../../apps/cli/lab.md#player-consent-before-a-job)).
 
 The game has no save step of its own to run first: a campaign keeps what
 its last checkpoint saved, as with the close button. Like `host.pause` it

@@ -1,7 +1,6 @@
 # Live voice: chat, voice messages and the mute list
 
-Status: design, with the user's decisions of 2026-11-18 folded in (section
-6). No voice code is built yet. Player reports and bans (slices 1 and 1b)
+Status: Partly built. The communicator (`crates/platform/voice`, `voice_glue`), off until a microphone is chosen, and the mute list are built. Player reports and bans (slices 1 and 1b)
 are built and are described in [live-api.md](../../live/live-server/api/live-api.md) and
 [live-admin.md](../../live/live-server/admin/live-admin.md).
 

@@ -240,7 +240,7 @@ A link from the rest of the app into the room goes through the TV
 | The page | `web/src/halo2/` (`Page.tsx` is the route: the page's title, description and icon while it is open, and its box), `web/test/halo2/`, `web/scripts/halo2/` |
 | Its public files | `web/public/halo2/`, served at `/halo2/` (`PLAY_ROOT`: the room, the licences, the icon, and the modules the build steps write) |
 | Studio's page | `web/couch/halo2/edit/index.html`, the app's second Vite input, at `/couch/halo2/edit/` |
-| Shared with the Live app | `web/src/shared/`: `theme.css` (the tokens and the Michroma face), `fonts/Michroma-*`, `H2rMark.tsx` |
+| Shared with the Live app | `web/src/shared/`: `theme.css` (the tokens and the Michroma face), `fonts/Michroma-*` |
 | The build | `web/vite.config.ts` into `web/dist/` (the page's public files into `web/dist/halo2/`) |
 
 The page fills the window over the Live app's own layer (the veil and its

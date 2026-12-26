@@ -691,7 +691,7 @@ or `no_bounce`), `log` (each step and phase change, `{tick, step, what,
 at}`, the last 64) and, for a failed route, `error`: `timeout`, `no_map`,
 `no_path`, `goal_off_mesh`, `tail_stuck`, `path_lost_<check>_<leg>`
 (the follower's check and the walk's leg, [bots.md, "Superbounce
-routes"](../game/bots.md#superbounce-routes)), `prime_failed`, `pair_lost`,
+routes"](../../live/bots/bots.md#superbounce-routes)), `prime_failed`, `pair_lost`,
 `no_bounce`, `no_drop`, `stalled`, `state` (an internal fault), `enemy`,
 `no_route`, `practice_off`, `died` or `map_changed`. While a route runs
 the bot fights and picks up nothing. While the superbounce mode is on the

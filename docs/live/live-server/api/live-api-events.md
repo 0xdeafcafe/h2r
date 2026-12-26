@@ -324,7 +324,7 @@ a frame at 1 Hz whose `shots`, `actions` and `hits` cover its whole second.
 The server records a game's frames in chunks of ten seconds of game time
 (`crates/live/live-proto/src/chunk.rs`): every frame sent in an aligned window
 of 300 ticks, packed as one stream (a keyframe, then deltas; [packed
-frames](live-telemetry-packed.md#packed-frames)) and compressed with raw deflate.
+frames](../../live-telemetry/live-telemetry-packed.md#packed-frames)) and compressed with raw deflate.
 A chunk is stored when a frame lands in the next window, and when the game
 ends (its `GameEnded`, or the idle sweep ending it as `lost`); there is no
 timer. A server that stops mid-window loses at most that window.

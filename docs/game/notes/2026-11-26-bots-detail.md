@@ -2277,7 +2277,7 @@ then a bot tries chains the game may not file.
 ### Monsters: drill, training, try's line, Ascension drop, claims, events
 
 **The drill.** A sim match's `[drill]` ([sim.md, "The bounce
-drill"](../../runtime/sim.md#the-bounce-drill)) makes the practice try one
+drill"](../../live/sim-bench/sim.md#the-bounce-drill)) makes the practice try one
 site only (`bots::drill`, `Mind::set_drill`): the known site within 0.5
 of the drill's `site`. The bot walks to the drill's start (its `start`,
 else the site's approach: a drop's takeoff or launch floor) as a plain

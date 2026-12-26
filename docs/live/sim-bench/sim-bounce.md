@@ -88,7 +88,7 @@ chain bounce. The block is absent from a match without the Superbounce script.
 
 `habits` is how the bots practised (`sim_bench::bounce::Habits`, from
 the practice's own events; [bots.md, "How each bot
-practises"](../game/bots.md#how-each-bot-practises)): `repeats`, tries
+practises"](../bots/bots.md#how-each-bot-practises)): `repeats`, tries
 at the same site as the bot's try before; `distinct_sites`, the sites a
 bot tried (in the totals, summed over the bots); `fumbles`, tries set
 up with a fumble, and `fumble_bounces`, those the chain still filed a
@@ -457,7 +457,7 @@ approach = { stick = 0.3, lead = 0.2, from = ["+", "-"] }  # optional
   that bounced beside the fastest that didn't (`BOUNCE_SPEED`). `gain` is
   the launch's slope over the excess speed, fitted with each target's own
   intercept (`speed::launch`'s gain) ([superbounce.md,
-  Speed](../game/superbounce.md#speed)).
+  Speed](../superbounce/superbounce.md#speed)).
 - **The verified file.** Each run plays on its own copy of the map's
   `.verified` (`make_bounce_data`) and writes a line for every target that
   bounced: its stand, the best bounce's offset and height, trials and

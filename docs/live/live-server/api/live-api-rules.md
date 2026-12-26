@@ -177,7 +177,7 @@ POST /v1/game-types/h2variant {source, modules, preset}
   - `diagnostics`: `[{range, severity, message, code, source, fixes?}]`,
     every one the source has. `code` is the checker's (`label.unknown`,
     `null.use`, ...; [rules-language-types.md, "Diagnostics and the
-    editor"](../game/rules-language-types.md#diagnostics-and-the-editor)),
+    editor"](../../../formats/rules/rules-language-types.md#diagnostics-and-the-editor)),
     or `syntax`, `limit`, `verify`, `unused` and `unhostable`. `fixes`
     (omitted when there are none) is `[{title, edits: [{range,
     newText}]}]`, each fix's edits in source order.

@@ -236,7 +236,7 @@ HUD strings.
 In both sandboxes, automatic Halo 1 power-up pickups show
 their source pickup notification. The scenario's `hmt ` ties the
 rebuilt items to the existing HUD lookup. See [the disc and XBE
-evidence](text.md#multiplayer-pickup-text).
+evidence](../campaign/text.md#multiplayer-pickup-text).
 
 ## What's left
 

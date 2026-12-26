@@ -1537,7 +1537,7 @@ labels take ("Forge labels").
     positions (`ide::offset`), publishes diagnostics on open and change
     (each with its code and a `codeDescription` link to
     [rules-language-types.md, "Diagnostics and the
-    editor"](../rules-language-types.md#diagnostics-and-the-editor)), and
+    editor"](../../formats/rules/rules-language-types.md#diagnostics-and-the-editor)), and
     answers completion, hover, signature help, definition, references,
     document highlights, `semanticTokens/full`, document symbols,
     folding ranges, formatting and range formatting, quick fix code
@@ -1565,7 +1565,7 @@ labels take ("Forge labels").
   - `diagnostics`: every syntax error; when the source parses, every
     error and warning of the checker (`lang/check.rs`), each with its
     code and its fixes ([rules-language-types.md, "Diagnostics and the
-    editor"](../rules-language-types.md#diagnostics-and-the-editor)); with
+    editor"](../../formats/rules/rules-language-types.md#diagnostics-and-the-editor)); with
     no error, a verifier refusal, the tick budget and the IR size (on
     the first line); a warning for a `let`, a set member or a `fn` never
     used; and a note at each call of an entry no host can make yet,
@@ -1759,7 +1759,7 @@ labels take ("Forge labels").
   [rules-start-gate.md](../../formats/rules/rules-start-gate.md#the-check) for the texts.
   The page edits a hand match's map under its players and offers **Add
   what the script needs** ([rules-language-types.md, "The
-  workbench"](../rules-language-types.md#the-workbench)).
+  workbench"](../../formats/rules/rules-language-types.md#the-workbench)).
 - **Run.** `workbench::run` steps a scenario (seated players with their
   units, variant fields, the map, options, seed, round time,
   and a list of events by tick) over `fake::FakeGame`, through the same

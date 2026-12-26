@@ -7,7 +7,7 @@ Switch: none. `room.py --cover PICTURE`, `--poster PICTURE` and `--cover-only`.
 | Picture | Drawn by default | The owner's own | Shown on |
 |---|---|---|---|
 | The game case's cover, 540 by 760 | `room_cover.py` | `bun run room:cover PICTURE` | the open case's lid, the disc's face, the wait screen's orb (`public/room/cover.webp`) |
-| The framed poster, 512 by 720 | `room.py` (`poster_image`) | `bun run room:poster PICTURE` | the frame left of the TV (`public/room/poster.webp`, baked only) |
+| The framed poster, 512 by 720 | `room.py` (`poster_image`) | `bun run room:poster PICTURE` | the frame left of the TV (`public/halo2/room/poster.webp`, baked only) |
 
 The rest of the room is [web-room.md](web-room.md).
 
