@@ -4,20 +4,208 @@
 use std::sync::Arc;
 
 use agent_proto_render::{PickRecord, WorldPick};
-use scenario_edit::MapSource;
-use scenario_edit::geometry::{Camera, Ray};
+use dear_imgui_rs::Ui;
+use scenario_edit::{BlockKind, MapSource};
+use scenario_edit::geometry::{Camera, Ray, Vec3};
 use timeline::host_clock::Instant;
 
-use super::App;
+use super::environment::{self as env, CycleKind, EnvState, SkyPick};
+use super::interact::{Payload, Target};
+use super::lighting::{self, Edit};
+use super::sky_pick::{self, Lights};
 use super::tag_browse::AnyMap;
+use super::{App, Refused, clouds};
 use super::world_pick::{Picked, Source};
 use crate::play::presence::CameraMode;
 use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
 use crate::play::select::{self, Hit};
 use crate::viewport::StageAction;
+use crate::ui::{camera_track, cinematics, forge_palette, path_tool};
+use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::mirror::Scene;
-use crate::viewport::stage::{Live, LiveScene, MapFiles};
+use crate::viewport::stage::{Live, LiveScene, MapFiles, Sky, Stage};
+
+impl Stage for App {
+    fn desk(&self) -> Desk<'_> {
+        App::desk(self)
+    }
+
+    fn desk_mut(&mut self) -> DeskMut<'_> {
+        App::desk_mut(self)
+    }
+
+    fn dispatch(&mut self, action: StageAction) {
+        self.stage_dispatch(action);
+    }
+
+    fn perform(&mut self, action: StageAction) -> Result<(), Refused> {
+        self.stage_perform(action)
+    }
+
+    fn drop_check(&self, payload: &Payload, target: &Target) -> Result<String, String> {
+        App::drop_check(self, payload, target)
+    }
+
+    fn fly_speed(&self) -> f32 {
+        App::fly_speed(self)
+    }
+
+    fn set_fly_speed(&mut self, speed: f32) {
+        App::set_fly_speed(self, speed);
+    }
+
+    fn begin_world(&mut self, aspect: f32) {
+        self.sync_map_text();
+        self.frame.picture_aspect = Some(aspect);
+        // The cloud state the game reads is the open map's layer, as the
+        // Clouds panels say (`clouds::drawn`), whichever route changed it.
+        clouds::sync(self);
+    }
+
+    fn world_drag_ended(&mut self) {
+        App::world_drag_ended(self);
+    }
+
+    fn live(&self) -> Option<&dyn Live> {
+        Some(self)
+    }
+
+    fn live_mut(&mut self) -> Option<&mut dyn Live> {
+        Some(self)
+    }
+
+    fn sky(&self) -> Option<&dyn Sky> {
+        Some(self)
+    }
+
+    fn sky_mut(&mut self) -> Option<&mut dyn Sky> {
+        Some(self)
+    }
+
+    fn light_position(&mut self, id: &str) -> Option<Vec3> {
+        lighting::find(self, id)?.position
+    }
+
+    fn move_light(&mut self, id: &str, to: Vec3) -> Result<(), String> {
+        lighting::edit(self, id, &Edit { position: Some(to), ..Edit::default() }, false).map(drop)
+    }
+
+    fn forge_armed(&self) -> bool {
+        forge_palette::armed(self)
+    }
+
+    fn forge_block(&self) -> Option<BlockKind> {
+        forge_palette::armed_block(self)
+    }
+
+    fn forge_place(&mut self, hit: Option<Vec3>, repeat: bool) {
+        forge_palette::place_at_hit(self, hit, repeat);
+    }
+
+    fn forge_disarm(&mut self) {
+        self.forge_variants.armed = None;
+    }
+
+    fn camera_track_opened(&self) -> Option<String> {
+        App::camera_track_opened(self)
+    }
+
+    fn camera_track_gesture(&mut self, index: usize, offset: Vec3) {
+        App::camera_track_gesture(self, index, offset);
+    }
+
+    fn camera_track_end_gesture(&mut self) {
+        App::camera_track_end_gesture(self);
+    }
+
+    fn camera_track_scrub(&mut self, pitch: f32) {
+        crate::api::camera_track::scrub_at(pitch);
+    }
+
+    fn path_panel(&mut self, ui: &Ui, origin: [f32; 2], size: [f32; 2]) {
+        path_tool::panel(ui, self, origin, size);
+        path_tool::pieces_dialog(ui, self);
+    }
+
+    fn camera_track_menu(&mut self, ui: &Ui, asset: &str, id: &str) {
+        camera_track::point_menu(ui, self, asset, id);
+    }
+
+    fn authored_menu(&mut self, ui: &Ui, id: &str) {
+        cinematics::authored::world_menu(ui, self, id);
+    }
+}
+
+impl Sky for App {
+    fn ensure(&mut self) -> bool {
+        env::ensure(self).is_ok()
+    }
+
+    fn state(&self) -> &EnvState {
+        &self.pairing.environment
+    }
+
+    fn lights(&mut self) -> Option<Lights> {
+        sky_pick::lights(self, std::time::Instant::now())
+    }
+
+    fn scripted_by(&mut self) -> Option<String> {
+        env::scripted_by(self)
+    }
+
+    fn speeds(&mut self) -> [(&'static str, f32); 5] {
+        env::speeds(self)
+    }
+
+    fn has_clouds(&self) -> bool {
+        sky_pick::has_clouds(self)
+    }
+
+    fn cover(&mut self) -> Option<(f32, bool)> {
+        clouds::cover(self)
+    }
+
+    fn set_hour(&mut self, hour: f32) -> Result<(), String> {
+        env::set_hour(self, hour).map(drop)
+    }
+
+    fn set_kind(&mut self, kind: CycleKind) -> Result<(), String> {
+        env::set_kind(self, kind).map(drop)
+    }
+
+    fn set_playing(&mut self, on: bool) -> Result<(), String> {
+        env::set_playing(self, on).map(drop)
+    }
+
+    fn set_speed(&mut self, minutes: f32) -> Result<(), String> {
+        env::set_speed(self, minutes).map(drop)
+    }
+
+    fn set_sun(&mut self, yaw: f32, pitch: f32) -> Result<(), String> {
+        env::set_sun(self, yaw, pitch).map(drop)
+    }
+
+    fn reset_sun(&mut self) -> Result<(), String> {
+        env::reset_sun(self).map(drop)
+    }
+
+    fn set_cover(&mut self, cover: Option<f32>, begin: bool) -> Result<(), String> {
+        clouds::set_cover(self, cover, begin).map(drop)
+    }
+
+    fn pick(&mut self, pick: Option<SkyPick>) {
+        self.pairing.environment.picked = pick;
+    }
+
+    fn say(&mut self, why: String) {
+        self.pairing.environment.said = Some(why);
+    }
+
+    fn open_clouds(&mut self) {
+        clouds::open_editor(self);
+    }
+}
 
 impl MapFiles for App {
     fn shown_name(&self) -> Option<&str> {

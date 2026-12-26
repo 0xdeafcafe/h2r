@@ -1,23 +1,141 @@
 //! What each build answers for the viewport its own way
 //! (docs/apps/studio-web/viewport-desk.md, "Shape"): `App` over the files
 //! and the running game, the browser's shell over what the page has.
+//! [`super::ViewportView::draw`] takes a [`Stage`] and nothing else of the
+//! program round it.
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use agent_proto_render::{PickRecord, WorldPick};
 use assets::ResourceFiles;
-use scenario_edit::MapSource;
+use dear_imgui_rs::Ui;
+use scenario_edit::{BlockKind, MapSource};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
 
 use super::StageAction;
+use super::desk::{Desk, DeskMut};
 use super::mirror::ModelBounds;
+use crate::app::Refused;
+use crate::app::environment::{CycleKind, EnvState, SkyPick};
+use crate::app::interact::{Payload, Target};
+use crate::app::sky_pick::Lights;
 use crate::app::tag_browse::AnyMap;
 use crate::app::world_pick::{Picked, Source};
 use crate::play::presence::CameraMode;
 use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
 use crate::play::select::Hit;
+
+/// What holds the level the viewport edits. The calls without a body are
+/// the ones no viewport works without; a build that has none of the rest
+/// takes their answers as they are.
+pub(crate) trait Stage {
+    fn desk(&self) -> Desk<'_>;
+    /// Made for one call or one frame.
+    fn desk_mut(&mut self) -> DeskMut<'_>;
+    /// Runs one command at once, so a drag shows in the frame that made it.
+    fn dispatch(&mut self, action: StageAction);
+    /// [`Self::dispatch`], answering why the command did nothing. It never
+    /// drops unsaved edits.
+    fn perform(&mut self, action: StageAction) -> Result<(), Refused>;
+    /// What dropping `payload` on `target` does, or why it does nothing.
+    fn drop_check(&self, payload: &Payload, target: &Target) -> Result<String, String>;
+    /// The free camera's speed, in world units a second.
+    fn fly_speed(&self) -> f32;
+    fn set_fly_speed(&mut self, speed: f32);
+
+    /// The viewport is about to draw over a picture of this aspect.
+    fn begin_world(&mut self, _aspect: f32) {}
+    /// A drag moved the selection and ended.
+    fn world_drag_ended(&mut self) {}
+
+    /// The running game, while there is one.
+    fn live(&self) -> Option<&dyn Live> {
+        None
+    }
+    fn live_mut(&mut self) -> Option<&mut dyn Live> {
+        None
+    }
+    /// The level's time of day and clouds, where they can be changed.
+    fn sky(&self) -> Option<&dyn Sky> {
+        None
+    }
+    fn sky_mut(&mut self) -> Option<&mut dyn Sky> {
+        None
+    }
+
+    /// Where the light `id` of the Lighting tool's list stands.
+    fn light_position(&mut self, _id: &str) -> Option<Vec3> {
+        None
+    }
+    /// Writes the light `id` at `to`.
+    fn move_light(&mut self, _id: &str, _to: Vec3) -> Result<(), String> {
+        Err("no light can be moved here".into())
+    }
+
+    /// An item of the Forge palette waits for a click on the level.
+    fn forge_armed(&self) -> bool {
+        false
+    }
+    /// The block the armed item is placed in.
+    fn forge_block(&self) -> Option<BlockKind> {
+        None
+    }
+    /// Places the armed item at `hit`, and keeps it armed for `repeat`.
+    fn forge_place(&mut self, _hit: Option<Vec3>, _repeat: bool) {}
+    fn forge_disarm(&mut self) {}
+
+    /// The asset of the camera track open in its editor.
+    fn camera_track_opened(&self) -> Option<String> {
+        None
+    }
+    /// One frame of a drag: the track's point `index` at `offset`.
+    fn camera_track_gesture(&mut self, _index: usize, _offset: Vec3) {}
+    fn camera_track_end_gesture(&mut self) {}
+    /// Looks along the track at `pitch` degrees.
+    fn camera_track_scrub(&mut self, _pitch: f32) {}
+
+    /// The panels that stand over the picture, drawn where the viewport
+    /// calls for them.
+    fn path_panel(&mut self, _ui: &Ui, _origin: [f32; 2], _size: [f32; 2]) {}
+    /// The menu of the camera track `asset`'s points, as the popup `id`.
+    fn camera_track_menu(&mut self, _ui: &Ui, _asset: &str, _id: &str) {}
+    /// The menu of a package cinematic's handles, as the popup `id`.
+    fn authored_menu(&mut self, _ui: &Ui, _id: &str) {}
+}
+
+/// The level's time of day, its sun and its clouds.
+pub(crate) trait Sky {
+    /// Reads the open level's; false with none open.
+    fn ensure(&mut self) -> bool;
+    fn state(&self) -> &EnvState;
+    /// Where the sun and the moon stand now; `None` with no sky sun.
+    fn lights(&mut self) -> Option<Lights>;
+    /// The script that moves the sun, when it can be named.
+    fn scripted_by(&mut self) -> Option<String>;
+    /// The speeds a day can play at: a name and its minutes.
+    fn speeds(&mut self) -> [(&'static str, f32); 5];
+    fn has_clouds(&self) -> bool;
+    /// The cloud cover, and whether it differs from the saved tag's.
+    fn cover(&mut self) -> Option<(f32, bool)>;
+
+    fn set_hour(&mut self, hour: f32) -> Result<(), String>;
+    fn set_kind(&mut self, kind: CycleKind) -> Result<(), String>;
+    fn set_playing(&mut self, on: bool) -> Result<(), String>;
+    fn set_speed(&mut self, minutes: f32) -> Result<(), String>;
+    /// Stands the sun at `yaw` and `pitch`, in degrees.
+    fn set_sun(&mut self, yaw: f32, pitch: f32) -> Result<(), String>;
+    fn reset_sun(&mut self) -> Result<(), String>;
+    /// `None` goes back to the saved tag's; `begin` starts an undo step.
+    fn set_cover(&mut self, cover: Option<f32>, begin: bool) -> Result<(), String>;
+
+    /// What of the sky a click picked.
+    fn pick(&mut self, pick: Option<SkyPick>);
+    /// Shows why a change did nothing.
+    fn say(&mut self, why: String);
+    fn open_clouds(&mut self);
+}
 
 /// The maps of the open source.
 pub(crate) trait MapFiles {
