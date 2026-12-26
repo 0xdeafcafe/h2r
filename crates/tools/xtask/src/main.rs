@@ -75,6 +75,7 @@ Options:
   --base <rev>       compare against the merge base with <rev> (default origin/master)
   -p, --package <p>  these packages instead of the affected ones (repeatable, or a,b)
   --all              every package in the workspace
+  --exclude <p>      with --all: leave these packages out (repeatable, or a,b)
   --shard <k/n>      with --all: the k-th of n parts of the packages, evened out by
                      how much Rust they hold (CI runs the parts side by side)
   --disc             test: also the disc tier (ignored tests, the oracle, the differentials)
@@ -99,6 +100,7 @@ struct Opts {
     base: String,
     packages: Vec<String>,
     all: bool,
+    exclude: Vec<String>,
     /// `--shard K/N`: part K (from 1) of N.
     shard: Option<(usize, usize)>,
     disc: bool,
@@ -123,6 +125,7 @@ fn parse_args(args: &[String]) -> Result<Opts> {
         base: "origin/master".into(),
         packages: Vec::new(),
         all: false,
+        exclude: Vec::new(),
         shard: None,
         disc: false,
         lib: false,
@@ -155,6 +158,9 @@ fn parse_args(args: &[String]) -> Result<Opts> {
                 o.packages.extend(value("--package")?.split(',').filter(|s| !s.is_empty()).map(str::to_owned))
             }
             "--all" | "--workspace" => o.all = true,
+            "--exclude" => {
+                o.exclude.extend(value("--exclude")?.split(',').filter(|s| !s.is_empty()).map(str::to_owned))
+            }
             "--shard" => {
                 let v = value("--shard")?;
                 let part = v.split_once('/').and_then(|(k, n)| Some((k.parse().ok()?, n.parse().ok()?)));
@@ -188,8 +194,8 @@ fn parse_args(args: &[String]) -> Result<Opts> {
     if o.compact && (o.command != "prune" || o.builds) {
         bail!("--compact requires prune on a single target");
     }
-    if o.shard.is_some() && !o.all {
-        bail!("--shard divides --all");
+    if (o.shard.is_some() || !o.exclude.is_empty()) && !o.all {
+        bail!("--shard and --exclude need --all");
     }
     if o.lib && (o.command != "test" || o.failed) {
         bail!("--lib requires test and cannot narrow a --failed rerun");
@@ -326,8 +332,14 @@ fn select(ws: &Workspace, o: &Opts) -> Result<Selection> {
         // The changed files only decide whether the web checks run.
         let files = git::changed_files(&ws.root, &o.base).unwrap_or_default();
         let mut packages: BTreeSet<String> = ws.packages.keys().cloned().collect();
+        for p in &o.exclude {
+            if !packages.remove(p) {
+                bail!("--exclude: no such package: {p}");
+            }
+        }
         if let Some((k, n)) = o.shard {
-            let sizes = ws.packages.iter().map(|(p, d)| (p.clone(), rust_bytes(&ws.root.join(&d.dir)))).collect();
+            let size = |p: &String| rust_bytes(&ws.root.join(&ws.packages[p].dir));
+            let sizes = packages.iter().map(|p| (p.clone(), size(p))).collect();
             packages = shards(sizes, n).swap_remove(k - 1);
         }
         return Ok(Selection { packages, outside, affected: None, files });
@@ -1181,7 +1193,8 @@ mod tests {
         let loads: Vec<_> = parts.iter().map(load).collect();
         assert!(loads.iter().max().unwrap() - loads.iter().min().unwrap() <= 60, "{loads:?}");
         assert_eq!(parse_args(&args("test --all --shard 2/4")).unwrap().shard, Some((2, 4)));
-        for bad in ["test --all --shard 0/4", "test --all --shard 5/4", "test --all --shard 2", "test --shard 1/2"] {
+        assert_eq!(parse_args(&args("test --all --exclude a,b")).unwrap().exclude, ["a", "b"]);
+        for bad in ["test --exclude a", "test --all --shard 0/4", "test --all --shard 5/4", "test --all --shard 2", "test --shard 1/2"] {
             assert!(parse_args(&args(bad)).is_err(), "{bad}");
         }
     }

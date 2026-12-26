@@ -256,9 +256,10 @@ dependencies), and binaries hand them to `tags` at startup
 shared ledger. CI jobs are defined in
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml): the `repo checks`
 job runs `cargo xtask crate-graph layers --check`, `cargo xtask crate-table --check` and
-`cargo xtask docs-check` (xtask builds alone, without the workspace), and the macOS jobs, every six hours and on pull
-requests, run clippy and, in four parts side by side, the workspace's tests
-(`cargo xtask test --all --shard K/4 --no-ledger`, over nextest as agents run them) on the pinned compiler from
+`cargo xtask docs-check` (xtask builds alone, without the workspace), and the test jobs, every six hours and on pull
+requests, run the workspace's tests: most on ten Linux runners side by side
+(`cargo xtask test --all --exclude P --shard K/10 --no-ledger`, over nextest as
+agents run them), and the crates that need a GPU or Apple's tools on a Mac on the pinned compiler from
 `rust-toolchain.toml` (`scripts/ci/install-rust.sh`). The repo checks also
 exercise path selection and the Live gate with `scripts/tests/ci.sh`.
 CI calls [linux.yml](../../.github/workflows/linux.yml) to run clippy over the

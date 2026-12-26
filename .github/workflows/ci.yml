@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: [master]
-  # The long jobs (here `macos`; see their `if`) run every six hours on
+  # The long jobs (here the tests; see their `if`) run every six hours on
   # master's head and on demand, not on every push (docs/apps/cli/building.md, "CI").
   schedule:
     - cron: "40 */6 * * *"
@@ -17,6 +17,10 @@ env:
   CARGO_BUILD_JOBS: 4
   CARGO_INCREMENTAL: "0"
   RUSTC_WRAPPER: ""
+  # Tested on a Mac runner (`macos`), and by Studio's workflow. The Linux
+  # test jobs run every other package.
+  MAC_PACKAGES: "app,app-icon,audio,emit,game-vr,gfx,h1-render,h3-render,hostfault,input,level-frame,level-light,light-bake,perf,reference-kit,render-bridge,runtime,shaders,simd,sse-oracle"
+  STUDIO_PACKAGES: "studio,studio-director,studio-proto,incursion-live,native-render,game-render,tags-material,hud-kit,hud-kit-core,scenario-edit,geometry-edit,background,timeline"
 
 # Each long job queues on its own (its `concurrency`, here or in the workflow
 # it calls): a started one finishes and only the newest push waits behind it.
@@ -65,7 +69,8 @@ jobs:
   studio:
     name: Studio
     needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.studio == 'true'
+    # The test jobs below leave Studio's packages to it.
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.changes.outputs.studio == 'true') }}
     uses: ./.github/workflows/studio.yml
 
   # Repo checks (docs/dev/crate-structure.md, docs/meta/docs-style.md): xtask
@@ -84,6 +89,7 @@ jobs:
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       # Fails on a dependency the domain rules in scripts/crate-domains.toml
       # refuse, a crate outside its domain directory, a crate no domain
       # claims and a stale exception.
@@ -116,11 +122,14 @@ jobs:
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: h2 and h2studio features
         run: cargo run --locked -q -p xtask -- features-match
 
+  # Studio's lints: the Linux job lints the rest of the workspace, and
+  # Studio's own crate needs more memory than a Linux runner has.
   clippy:
-    name: Clippy
+    name: Clippy (Studio)
     if: github.event_name != 'push'
     concurrency:
       group: ci-clippy-${{ github.ref }}
@@ -138,14 +147,14 @@ jobs:
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       # Style lints the workspace doesn't follow: guest-shaped code keeps wide
       # signatures, tuple results and index loops that mirror the original.
-      # --keep-going: every crate's lints in one run, not the first crate's.
       # Lints report without failing: the deny-by-default groups (correctness,
       # suspicious) are lowered to warnings, so only a compile error fails.
       - name: Clippy
         run: >-
-          cargo clippy --locked --workspace --all-targets --keep-going --
+          cargo clippy --locked -p studio -p studio-web --all-targets --keep-going --
           -A clippy::type_complexity -A clippy::too_many_arguments
           -A clippy::needless_range_loop -A clippy::identity_op
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
@@ -153,22 +162,62 @@ jobs:
           -W clippy::correctness -W clippy::suspicious
           -A clippy::needless_borrows_for_generic_args
 
-  # The workspace's tests, in parts side by side: one runner needs 100 minutes
-  # to compile them all and another 45 to run them. macOS only: the `emit`
-  # tests compile Apple targets and invoke Apple's `libtool`; linux.yml covers
-  # Linux.
-  macos:
-    name: macos-latest (${{ matrix.shard }} of 4)
+  # The workspace's tests, over Linux runners side by side: there are many of
+  # them, and one Mac runner takes 100 minutes to compile it all. The tests
+  # run as agents run them: `cargo xtask test` over nextest, a process per
+  # test and named gaps panicking (H2_GAPS=panic). One process per binary, as
+  # plain `cargo test` runs them, lets tests that hold global state (Dear
+  # ImGui's context, the hook tables) trip each other.
+  tests:
+    name: tests (${{ matrix.shard }} of 10)
     if: github.event_name != 'push'
     concurrency:
-      group: ci-macos-${{ matrix.shard }}-${{ github.ref }}
+      group: ci-tests-${{ matrix.shard }}-${{ github.ref }}
       cancel-in-progress: false
-    runs-on: macos-latest
-    timeout-minutes: 120
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      CC: clang
+      CXX: clang++
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/master' && 'READ_WRITE' || 'READ_ONLY' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      - uses: ./.github/actions/linux-toolchain
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: tests
+          cache-targets: false
+          save-if: ${{ github.ref == 'refs/heads/master' && matrix.shard == 1 }}
+      - &nextest
+        name: Install nextest
+        run: |
+          bin="$RUNNER_TEMP/nextest"
+          mkdir -p "$bin"
+          curl -LsSf "https://get.nexte.st/0.9/$([ "$RUNNER_OS" = macOS ] && echo mac || echo linux)" | tar zxf - -C "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Test
+        run: cargo xtask test --all --exclude "$MAC_PACKAGES,$STUDIO_PACKAGES" --shard ${{ matrix.shard }}/10 --no-ledger
+      - name: sccache statistics
+        if: always()
+        run: sccache --show-stats
+
+  # What needs a Mac: a GPU (the Linux runners have none), and the code that
+  # compiles Apple targets, handles Apple's faults or talks to its devices.
+  macos:
+    name: macos-latest
+    if: github.event_name != 'push'
+    concurrency:
+      group: ci-macos-${{ github.ref }}
+      cancel-in-progress: false
+    runs-on: macos-latest
+    timeout-minutes: 90
     env:
       CC: clang
       CXX: clang++
@@ -180,18 +229,10 @@ jobs:
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           cache-on-failure: true
-      # The tests run as agents run them: `cargo xtask test` over nextest, a
-      # process per test and named gaps panicking (H2_GAPS=panic). One
-      # process per binary, as plain `cargo test` runs them, lets tests that
-      # hold global state (Dear ImGui's context, the hook tables) trip each other.
-      - name: Install nextest
-        run: |
-          bin="$RUNNER_TEMP/nextest"
-          mkdir -p "$bin"
-          curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "$bin"
-          echo "$bin" >> "$GITHUB_PATH"
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - *nextest
       - name: Test
-        run: cargo xtask test --all --shard ${{ matrix.shard }}/4 --no-ledger
+        run: cargo xtask test --no-ledger -p "$MAC_PACKAGES"
 
   # The browser builds compile for wasm32 (docs/apps/web-runtime/wasm32-port.md,
   # docs/apps/studio-web/web-editor.md): the game crates the site runs, the site's
@@ -213,6 +254,7 @@ jobs:
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Check for wasm32
         run: >-
           cargo check --locked --target wasm32-unknown-unknown

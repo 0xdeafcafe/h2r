@@ -1,0 +1,39 @@
+name: Linux toolchain
+description: The pinned Rust, sccache, the desktop host's system libraries, LLVM 22 and swap.
+inputs:
+  components:
+    description: Rust components to add (clippy).
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      shell: bash
+      run: scripts/ci/install-rust.sh ${{ inputs.components }}
+    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      with:
+        version: v0.20.1
+    # ALSA (cpal) and udev (gilrs) link through pkg-config; Wayland and
+    # xkbcommon cover winit and rfd. LLVM 22 is the clang, ld.lld and
+    # llvm-ar the generated C is built with, as on Windows.
+    - name: Install system libraries and LLVM 22
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+        curl -fLsS --retry 3 https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+        sudo bash "$RUNNER_TEMP/llvm.sh" 22
+        echo /usr/lib/llvm-22/bin >> "$GITHUB_PATH"
+        /usr/lib/llvm-22/bin/clang --version
+    # The largest crates peak past the runner's 16 GB when four compile at once.
+    - name: Grow swap to 16 GB
+      shell: bash
+      run: |
+        sudo swapoff -a
+        sudo rm -f /mnt/swapfile /swapfile
+        sudo fallocate -l 16G /mnt/swapfile
+        sudo chmod 600 /mnt/swapfile
+        sudo mkswap /mnt/swapfile
+        sudo swapon /mnt/swapfile
+        free -h

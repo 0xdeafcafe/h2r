@@ -53,6 +53,7 @@ jobs:
         with:
           shared-key: xbe
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Fetch the XBE
         if: env.HAVE_KEY == 'true'
         env:

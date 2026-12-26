@@ -406,10 +406,12 @@ The repository, feature and wasm32 checks run alongside the Buck rules
 and Linux checks. CI calls Pages and Studio for matching changes
 (`scripts/ci/paths.sh`).
 
-Pull requests also run the macOS workspace
-suite and Buck build, which run on a six-hour schedule and by dispatch.
+Pull requests also run the workspace's tests
+and the Buck build, which run on a six-hour schedule and by dispatch.
 The [Studio jobs](../../dev/build-speed.md#5-the-gate) share one test
-build on master. On pull requests the workspace suite covers Studio.
+build on master. Pull requests always run them: the workspace's tests leave Studio's crates out.
+Only master writes the build caches; a branch reads them, so branches cannot
+push each other's out of the repository's 10 GB.
 Individual workflows remain available for manual dispatch.
 
 A newer push never cancels a running job. Each long job has one run going and
@@ -424,7 +426,7 @@ The workflows: [buck.yml](../../../.github/workflows/buck.yml)
 ([xbox.md](../uwp-host/xbox.md#building)) and
 [windows.yml](../../../.github/workflows/windows.yml)
 ([windows.md](../app/windows.md#windows-ci)); [ci.yml](../../../.github/workflows/ci.yml)
-covers the repo checks and macOS (clippy and the tests), and
+covers the repo checks and the tests (ten Linux runners; a Mac for `MAC_PACKAGES`, the crates that need a GPU or Apple's tools), and
 [linux.yml](../../../.github/workflows/linux.yml) the Linux desktop host. Every Rust job runs the compiler `rust-toolchain.toml` pins, installed
 by rustup (`scripts/ci/install-rust.sh`, on every runner) and named in
 `RUSTUP_TOOLCHAIN`, and prints `rustc -V`. Linux, Pages and the
