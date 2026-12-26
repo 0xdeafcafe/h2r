@@ -426,3 +426,49 @@ fn a_kind_is_found_and_a_graph_compiles() {
     assert_ne!(alone["wgsl"], whole["wgsl"]);
     assert_eq!(alone["pictures"], json!([]));
 }
+
+#[test]
+fn a_graph_is_drawn_on_a_shape() {
+    let t = Temp::new("render");
+    let (mut app, mut api) = open_floor(&t);
+    let made = call(
+        &mut api,
+        &mut app,
+        m::SHADER_GRAPH_NEW,
+        json!({"template": "metal"}),
+    );
+    let g = made["graph"].clone();
+    let out = t.0.join("ball.png");
+    let ask = json!({"graph": g, "size": [64, 48], "out": out});
+    let r = call(&mut api, &mut app, m::SHADER_GRAPH_RENDER, ask);
+    assert_eq!(
+        (&r["shape"], &r["materials"]),
+        (&json!("sphere"), &json!([]))
+    );
+    // Without a device the answer says so.
+    if r["png"].is_null() {
+        assert!(
+            r["notes"][0].as_str().unwrap().contains("no renderer here"),
+            "{r}"
+        );
+    } else {
+        assert!(out.is_file());
+        assert_eq!((&r["width"], &r["height"]), (&json!(64), &json!(48)));
+        assert!(r["covered"].as_u64().unwrap() > 200, "{r}");
+    }
+
+    let e = refusal(
+        &mut api,
+        &mut app,
+        m::SHADER_GRAPH_RENDER,
+        json!({"graph": g, "material": 9}),
+    );
+    assert!(e.message.contains("no part of this shape"), "{e}");
+    let e = refusal(
+        &mut api,
+        &mut app,
+        m::SHADER_GRAPH_RENDER,
+        json!({"graph": 99}),
+    );
+    assert_eq!(e.code, code::REFUSED);
+}

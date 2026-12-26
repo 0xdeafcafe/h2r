@@ -168,6 +168,7 @@ pub mod font_edit;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
+pub mod graph_picture;
 pub mod shader_edit;
 pub mod shader_override;
 pub mod shell;

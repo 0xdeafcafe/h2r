@@ -12,7 +12,7 @@ Switch: `H2_STUDIO` (the socket path).
 | `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |
 | `fx` | `read {tag}`: an `effe`, `prt3`, `deca`, `sky `, `lens` or `ligh` as its Studio tab shows it, each value with its `tag.set` path (an effect's events with `start` and `end`, parts, systems and emitters; a particle's curves and sprites; a sky's fog and lights with their direction), or a scenario's placed decals ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky)) |
 | `effect` | `timeline {tag}`, `item {tag, item}`, `edit {tag, edits, run?}`, `copy {tag, items}`, `paste {tag, at, template?}`, `start {tag, template}`, `fit {tag, at, shape}`, `kinds`; planned: `fire {tag, loop?, at?}`: an `effe` as items on a line of time with their curves ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
-| `shader` | the slots of a `shad`: `read`, `set`, `preview`, `code`, `override`, `push`, `revert` (below); as nodes and wires: `view {tag, lod?}`, `edit {tag, edits, run?}`; shaders of our own: `graph.new {template?, name?}`, `graph.open {path}`, `graph.list`, `graph.read {graph}`, `graph.edit {graph, edits, run?}`, `graph.undo {graph, redo?}`, `graph.tidy {graph, nodes?}`, `graph.copy {graph, nodes}`, `graph.kinds {words?, gives?, takes?}`, `graph.compile {graph, show?}`, `graph.save {graph, path?}`, `graph.close {graph, discard?}` ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
+| `shader` | the slots of a `shad`: `read`, `set`, `preview`, `code`, `override`, `push`, `revert` (below); as nodes and wires: `view {tag, lod?}`, `edit {tag, edits, run?}`; shaders of our own: `graph.new {template?, name?}`, `graph.open {path}`, `graph.list`, `graph.read {graph}`, `graph.edit {graph, edits, run?}`, `graph.undo {graph, redo?}`, `graph.tidy {graph, nodes?}`, `graph.copy {graph, nodes}`, `graph.kinds {words?, gives?, takes?}`, `graph.compile {graph, show?}`, `graph.render {graph, show?, shape?, object?, material?, size?, time?, yaw?, pitch?, out?}`, `graph.save {graph, path?}`, `graph.close {graph, discard?}` ([Effects and shaders as documents](#effects-and-shaders-as-documents)) |
 | `font` | `list {disc?, path?}`, `read {font?, units?, text?, out?}`, `glyph.set {unit, pixels? \| png?, advance?, x_offset?, y_offset?, kerning?}`, `import {ttf?, size?, range?, italic?}`, `save {out}`: Halo 2's packed fonts (files under `maps/fonts`, not tags), a glyph's pixels and metrics, the kerning table, a TTF or OTF import and the italic slant ([fonts.md](../fonts.md)) |
 | `strings` | `list {tag?, language?, query?, limit?, offset?}`: every `unic` string of the open map by name and language, with the write target's overrides laid over; `set {id, language, text, package?}`, `reset {id, language, package?}`: override a string in a package's `strings` item, or take the override out ([rich-editors.md](../rich-editors.md#strings)) |
 | `hud` | `list {map \| package}`, `read {hud, state}`, `set {hud, widget, field, value, merge}`, `move {hud, widget, x, y, mode, merge}`, `render {hud, state, out}`, `check {hud, state}`, `save_as {path}` |
@@ -317,6 +317,13 @@ code is `api/effect.rs` and `api/shader_graph.rs`, over
   agent see one layout. A wire's `line` is a list of curves of four points,
   one more than it has `bends`. `effect.item`'s `line` is the game's own
   curve.
+- **`shader.graph.render`** draws a graph as it is now on a `sphere`, a `quad`
+  or an `object` of the open map, on Studio's own device
+  (`app/graph_picture.rs`), as the Material screen's Preview has it. The light
+  and the sky are a plain room's, so it shows how the material behaves and not
+  how a level lights it. On an object, `material` is the one it goes on, and
+  the other parts are drawn with their own pictures. `show` is one output of a
+  node alone.
 - `effect.start` makes an effect over from a template. For a new one, copy
   an effect with `tag.new_from` first.
 - `effect.copy` keeps its items until the next copy, for `effect.paste` in

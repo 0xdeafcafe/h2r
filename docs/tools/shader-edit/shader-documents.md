@@ -180,8 +180,8 @@ plain serde types.
 - `parameter_bitmaps`' second index is left as it is when a curve is
   removed. Nothing the game draws reads it.
 - A shader with an animation added here has not been drawn by the game.
-- No graph has been drawn. The tests check the WGSL with naga, not the
-  picture.
+- No graph has been drawn by the game. Studio draws one with `HOST_PREVIEW`
+  (`app/graph_picture.rs`, `shader.graph.render`), lit by a plain room.
 
 ## Related
 
