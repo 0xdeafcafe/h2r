@@ -1,5 +1,5 @@
 //! What scripts call the scenario's things: object names, trigger volume
-//! names, and squad and squad group names
+//! names, squad and squad group names, and device group names
 //! (docs/tools/scenario-edit/scenario-editor.md, "Names").
 //!
 //! Compiled scripts hold a name's index, never its text, so an entry of
@@ -8,6 +8,8 @@
 //! when the same text is given out. Names match ignoring case, as
 //! HaloScript's do.
 use std::borrow::Cow;
+
+use tags::bytes::i16_at;
 
 use super::*;
 
@@ -32,10 +34,23 @@ pub enum NameKind {
     Volume,
     Squad,
     SquadGroup,
+    /// A device group, by the name its row holds.
+    DeviceGroup,
 }
 
+/// The salt of the engine's first device group datum. A script holds a
+/// group's datum, not its index alone (V: every device group atom of
+/// three retail levels; `h1_campaign::scripts::level`).
+const DEVICE_GROUP_SALT: u32 = 0xe564;
+
 impl NameKind {
-    pub const ALL: [Self; 4] = [Self::Object, Self::Volume, Self::Squad, Self::SquadGroup];
+    pub const ALL: [Self; 5] = [
+        Self::Object,
+        Self::Volume,
+        Self::Squad,
+        Self::SquadGroup,
+        Self::DeviceGroup,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -43,6 +58,7 @@ impl NameKind {
             Self::Volume => "volume",
             Self::Squad => "squad",
             Self::SquadGroup => "squad_group",
+            Self::DeviceGroup => "device_group",
         }
     }
     pub fn from_name(name: &str) -> Option<Self> {
@@ -58,6 +74,7 @@ impl NameKind {
             Self::Object => 0xffff_0000 | index,
             Self::Volume | Self::Squad => index,
             Self::SquadGroup => 0x4000_0000 | index,
+            Self::DeviceGroup => ((DEVICE_GROUP_SALT + index) & 0xffff) << 16 | index,
         }
     }
 }
@@ -66,8 +83,8 @@ impl NameKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NameRow {
     pub kind: NameKind,
-    /// Its index in the object names, the trigger volumes, the squads or
-    /// the squad groups: what a script holds.
+    /// Its index in the object names, the trigger volumes, the squads, the
+    /// squad groups or the device groups.
     pub index: usize,
     pub name: String,
     /// The placement an object name names. `None` for the other kinds and
@@ -85,6 +102,8 @@ pub struct ObjectNamed {
     /// The name entries it changed: (index, bytes before), `None` for one
     /// it appended.
     slots: Vec<(usize, Option<Vec<u8>>)>,
+    /// A device group's own name bytes before: its row holds the name.
+    text: Option<Vec<u8>>,
 }
 
 /// Refuses a name a script could not spell: every byte must be one the
@@ -178,6 +197,19 @@ impl Names {
 }
 
 impl Scenario {
+    /// What scripts call entry `index` of `kind`: its object name, or a
+    /// device group's own.
+    pub fn script_name(&self, kind: BlockKind, index: usize) -> Option<&str> {
+        match kind {
+            BlockKind::DeviceGroups => self.device_group_name(index),
+            _ => Some(
+                self.names
+                    .name(self.object_name(kind, index)?)
+                    .unwrap_or_default(),
+            ),
+        }
+    }
+
     /// The object name entry that names placement `index` of `kind`: the
     /// one the placement points back at when several do.
     pub fn object_name(&self, kind: BlockKind, index: usize) -> Option<usize> {
@@ -210,6 +242,9 @@ impl Scenario {
         index: usize,
         name: Option<&str>,
     ) -> Result<ObjectNamed> {
+        if kind == BlockKind::DeviceGroups {
+            return self.name_device_group(index, name);
+        }
         let def = layout::block(kind);
         let (Some(ty), Some(field)) = (def.object_type, def.field("name index")) else {
             return Err(Error::Declined(format!(
@@ -289,11 +324,57 @@ impl Scenario {
             index,
             own,
             slots,
+            text: None,
+        })
+    }
+
+    /// Name device group `index`, or take its name off. Refused when
+    /// another group has the name.
+    fn name_device_group(&mut self, index: usize, name: Option<&str>) -> Result<ObjectNamed> {
+        let kind = BlockKind::DeviceGroups;
+        let count = self.block(kind).len();
+        if index >= count {
+            return Err(Error::NoEntry(kind, index));
+        }
+        let text = name.unwrap_or_default();
+        if name.is_some() {
+            check_spelling(text, TEXT_LIMIT)?;
+            let other = (0..count).find(|&i| {
+                i != index
+                    && self
+                        .device_group_name(i)
+                        .is_some_and(|t| t.eq_ignore_ascii_case(text))
+            });
+            if let Some(i) = other {
+                return Err(Error::Declined(format!(
+                    "{text} already names device group {i}"
+                )));
+            }
+        }
+        let held = &mut self.block_mut(kind).entries[index][..layout::DEVICE_GROUP_NAME];
+        let before = held.to_vec();
+        held.fill(0);
+        held[..text.len()].copy_from_slice(text.as_bytes());
+        Ok(ObjectNamed {
+            kind,
+            index,
+            own: [0; 2],
+            slots: Vec::new(),
+            text: Some(before),
         })
     }
 
     /// Undo [`Self::name_object`], byte for byte.
     pub(crate) fn unname_object(&mut self, named: &ObjectNamed) -> Result<()> {
+        if let Some(text) = &named.text {
+            let entry = self
+                .block_mut(named.kind)
+                .entries
+                .get_mut(named.index)
+                .ok_or(Error::NoEntry(named.kind, named.index))?;
+            entry[..text.len()].copy_from_slice(text);
+            return Ok(());
+        }
         for (n, before) in named.slots.iter().rev() {
             match before {
                 Some(bytes) => self.names.entries[*n].clone_from(bytes),
@@ -455,10 +536,14 @@ impl Scenario {
             .map(|g| crate::encounters::name32(g, 0))
             .enumerate()
             .map(|g| row(NameKind::SquadGroup, g));
+        let devices = (0..self.block(BlockKind::DeviceGroups).len())
+            .filter_map(|i| Some((i, self.device_group_name(i)?.to_owned())))
+            .map(|g| row(NameKind::DeviceGroup, g));
         objects
             .chain(volumes)
             .chain(squads)
             .chain(groups)
+            .chain(devices)
             .filter(|r| !r.name.is_empty())
             .collect()
     }
@@ -497,6 +582,14 @@ impl Scenario {
                     .is_none()
                     .then(|| first.kind.script_value(first.index));
             }
+            "device_group" => {
+                let named = |&i: &usize| {
+                    self.device_group_name(i)
+                        .is_some_and(|t| t.eq_ignore_ascii_case(token))
+                };
+                let i = only((0..self.block(BlockKind::DeviceGroups).len()).filter(named))?;
+                return Some(NameKind::DeviceGroup.script_value(i));
+            }
             "object_name" => &[],
             "unit_name" => &[0, 1],
             "vehicle_name" => &[1],
@@ -512,8 +605,9 @@ impl Scenario {
     }
 
     /// The things the map's compiled scripts name, as the scripts' owner
-    /// last read them: a volume or squad among them is not removed, and
-    /// none is moved to another index by a removal.
+    /// last read them: a volume, a squad or a device group among them is not
+    /// removed, none is moved to another index, and no undo or redo does
+    /// either.
     pub(crate) fn set_script_uses(&mut self, uses: &[(NameKind, usize)]) {
         let of = |kind| {
             uses.iter()
@@ -522,7 +616,31 @@ impl Scenario {
                 .collect::<Vec<_>>()
         };
         self.script_volumes = of(NameKind::Volume);
+        self.script_objects = of(NameKind::Object);
+        self.script_groups = of(NameKind::DeviceGroup);
         self.encounters.script_squads = of(NameKind::Squad);
+    }
+
+    /// Whether undoing what appended the last `added` trigger volumes would
+    /// take one a compiled script names.
+    pub(crate) fn script_holds_last_volumes(&self, added: usize) -> bool {
+        let len = self.volume_block(VolumeKind::Trigger).len();
+        let last = len.saturating_sub(added)..len;
+        self.script_volumes.iter().any(|i| last.contains(i))
+    }
+    /// Whether a compiled script names the volume in slot `index`.
+    pub(crate) fn script_holds_volume(&self, index: usize) -> bool {
+        index < self.volume_block(VolumeKind::Trigger).len() && self.script_volumes.contains(&index)
+    }
+    /// Whether undoing `named` leaves a name a compiled script holds with
+    /// no object.
+    pub(crate) fn script_holds_naming(&self, named: &ObjectNamed) -> bool {
+        named.slots.iter().any(|(n, before)| {
+            let nothing = before
+                .as_ref()
+                .is_none_or(|e| i16_at(e, layout::OBJECT_NAME_PLACEMENT) < 0);
+            nothing && self.script_objects.contains(n)
+        })
     }
 
     /// Why compiled scripts keep trigger volume `index` where it is.

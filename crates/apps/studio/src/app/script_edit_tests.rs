@@ -163,8 +163,24 @@ fn a_script_finds_the_names_the_level_has_now() {
         assert_eq!(e.code, code::REFUSED);
         assert!(e.message.contains("compiled script"), "{}", e.message);
     }
+    // Undo keeps the volume, and its name on it, while the script holds it.
+    let volumes = |app: &App| app.session.scenario().unwrap().volumes.triggers.len();
+    let undo = |api: &mut Api, app: &mut App| api.call(app, m::DOC_UNDO, json!({"doc": "map"}));
+    undo(&mut api, &mut app).unwrap();
+    let e = undo(&mut api, &mut app).unwrap_err();
+    assert!(e.code == code::REFUSED && e.message.contains("compiled script"), "{}", e.message);
+    assert_eq!(volumes(&app), 2);
+    call(&mut api, &mut app, m::DOC_REDO, json!({"doc": "map"}));
+
+    // With the script undone the volume can go, and the script then
+    // cannot come back to an index that names nothing.
     call(&mut api, &mut app, m::SCRIPT_UNDO, json!({}));
     call(&mut api, &mut app, m::VOLUME_REMOVE, json!({"index": 1}));
+    let e = api.call(&mut app, m::SCRIPT_UNDO, json!({"redo": true})).unwrap_err();
+    assert!(e.code == code::REFUSED && e.message.contains("yard"), "{}", e.message);
+    undo(&mut api, &mut app).unwrap();
+    assert_eq!(volumes(&app), 2);
+    assert_eq!(call(&mut api, &mut app, m::SCRIPT_UNDO, json!({"redo": true}))["changed"], true);
 }
 
 #[test]

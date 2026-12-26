@@ -68,6 +68,9 @@ impl<'de> Deserialize<'de> for Print {
 /// entry it selects (`Value::Tag(None)` for none), so the print holds no
 /// salted ID. The digest is over the canonical JSON of
 /// `{"block": <name>, "fields": [...]}`.
+///
+/// Of a machine and a sound scenery it covers the placement head alone
+/// ([`printed_fields`]).
 pub fn print(block: BlockKind, fields: &[Value]) -> Result<Print> {
     #[derive(Serialize)]
     struct Printed<'a> {
@@ -94,7 +97,7 @@ pub fn print(block: BlockKind, fields: &[Value]) -> Result<Print> {
     let json = wire::canonical(
         &Printed {
             block: block.name(),
-            fields,
+            fields: &fields[..printed_fields(def)],
         },
         "print bytes",
         MAX_DOC_BYTES,
@@ -104,6 +107,20 @@ pub fn print(block: BlockKind, fields: &[Value]) -> Result<Print> {
     bytes.copy_from_slice(&digest[..8]);
     Ok(Print(bytes))
 }
+
+/// How many of `def`'s fields a print digests. A machine's device fields
+/// and a sound scenery's reach follow the placement head and are left out:
+/// a document's print of either is over the head, and the base map's hash
+/// proves the rest.
+fn printed_fields(def: &layout::BlockDef) -> usize {
+    match def.kind {
+        BlockKind::Machines | BlockKind::SoundScenery => PRINTED_HEAD,
+        _ => def.fields.len(),
+    }
+}
+
+/// Palette index, name index, placement flags, position, rotation and scale.
+const PRINTED_HEAD: usize = 6;
 
 /// The adapter's check before its first write to the base entry at
 /// `(block, index)`: the entry's fields as it holds them must give the

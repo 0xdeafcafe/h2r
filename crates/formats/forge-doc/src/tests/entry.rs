@@ -194,6 +194,28 @@ fn a_print_covers_every_typed_field_with_its_type() {
     assert!(print(WEAPONS, &name).is_err());
 }
 
+/// A machine's device fields and a sound scenery's reach leave the print
+/// alone; the head they share with every object does not.
+#[test]
+fn a_print_of_a_machine_covers_its_head() {
+    for (block, more) in [
+        (BlockKind::Machines, vec![Value::Int(-1), Value::Int(-1), Value::Int(0), Value::Int(0)]),
+        (
+            BlockKind::SoundScenery,
+            [vec![Value::Int(0)], vec![Value::Float(f(0.0)); 6]].concat(),
+        ),
+    ] {
+        let mut fields = [weapon_fields(None), more].concat();
+        let before = print(block, &fields).unwrap();
+        fields[6] = Value::Int(1);
+        assert_eq!(print(block, &fields).unwrap(), before);
+        fields[2] = Value::Int(1);
+        assert_ne!(print(block, &fields).unwrap(), before);
+        fields.pop();
+        assert!(print(block, &fields).is_err(), "a field is missing");
+    }
+}
+
 #[test]
 fn a_print_is_sixteen_lowercase_hex_digits() {
     let p = parse(FLAG_PRINT);

@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::play::{MOVE_EVERY, Play, link::{ObjectDispatch, Purpose}, tag_sync};
 
 mod outcome;
-mod placements;
+pub(in crate::play) mod placements;
 mod wire;
 use outcome::Failure;
 
