@@ -18,10 +18,7 @@ use vfs::{FileSource, Vfs};
 
 use crate::pad_speaker::SHARED_MAPS;
 
-pub trait MapReader: Read + Seek + Send {}
-impl<R: Read + Seek + Send> MapReader for R {}
-
-pub type NativeMap = Map<Box<dyn MapReader>>;
+pub use map::{MapReader, NativeMap};
 
 /// The editor's replacement map is published but the guest has not loaded
 /// it yet ([`open`]): a native job opens only the activated source. It is

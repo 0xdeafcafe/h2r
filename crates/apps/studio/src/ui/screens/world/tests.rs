@@ -103,6 +103,10 @@ fn a_tool_brings_its_pane_and_the_old_tools_bring_theirs() {
         press(h, app, "strip-world>##move");
         assert!(h.scene.find("win:pane-world-properties").is_ok());
         assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
+        press(h, app, "strip-world>##place");
+        assert!(h.scene.find("pane-world-library>##library-pieces-find").is_ok(), "Place brings the pieces");
+        assert!(!app.world.pieces_asked, "once");
+        press(h, app, "strip-world>##move");
         app.choose_level_tab(LevelTab::Lighting);
         frames(h, app, 3);
         assert_eq!(app.world_tool(), WorldTool::Light);

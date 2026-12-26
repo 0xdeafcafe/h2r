@@ -4,7 +4,9 @@
 //! ```text
 //!  reader   geometry, lightmap ─> coarse textures ─> objects ─> textures ─> the game's world
 //!               │ Sketch              │ Sketch         │ Objects   │ Sketch      │ World
-//!  facts    placements, camera, fog, collision ── Facts
+//!                                                      ├─> the sky model ─> Sky
+//!                                                      └─> the lit objects ─> Lit
+//!  facts    placements, sun and fog ── Facts ─> the camera ── Camera ─> collision ── Collision
 //! ```
 //!
 //! Textures and materials are read on every core but two. Each stage's time
@@ -16,32 +18,39 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::ScopedJoinHandle;
 use std::time::{Instant, SystemTime};
 
-use level_picture::layers::NO_COLLISION_GAP;
-use scenario_edit::collision_view::LevelCollision;
-use scenario_edit::geometry::{Camera, Marker};
+use scenario_edit::MapSource;
+use scenario_edit::collision_view::{LevelCollision, render_triangles};
+use scenario_edit::geometry::{self, Camera, Marker, RawFiles};
 use scenario_edit::native_view::sketch::{self, Decoded, Readers, Shape};
 use scenario_edit::native_view::{
-    self, Lighting as View, NativeLoad, NativeModels, NativeObjects, NativeWorld, ScenePalette,
+    self, LevelLights, Lighting as View, NativeLoad, NativeModels, NativeObjects, NativeWorld,
+    ScenePalette,
 };
 use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, lock};
-use scenario_edit::session::{BakeRoots, read_map};
-use scenario_edit::{MapSource, Session};
+use scenario_edit::session::{BakeRoots, FRAME_ASPECT, opening_camera};
 
+use crate::scene::{Light, Lit, Part, Sky, Tables};
 use crate::state::Shared;
 use crate::wire::OpenParams;
 
-/// What the scenario says of a level.
+/// What the scenario says of a level: nothing of the structure is read for it.
 pub struct Facts {
     /// The map's own placements, drawn until a client gives others.
     pub markers: Arc<Vec<Marker>>,
-    pub camera: Camera,
     pub fog: frame_scene::ViewFog,
     /// Toward the sky tag's sun.
     pub sun: Option<[f32; 3]>,
-    pub collision: LevelCollision,
+    sunlight: Option<Light>,
     pub gaps: Vec<String>,
     /// The object tags a placement can name.
     objects: Vec<map::TagId>,
+}
+
+/// What is worked out from the structure and no picture waits for.
+#[derive(Clone)]
+struct Survey {
+    camera: Camera,
+    collision: Arc<LevelCollision>,
 }
 
 /// The placed objects' models, read and uploaded.
@@ -54,14 +63,22 @@ pub struct Objects {
 /// A part of the level, ready to draw.
 pub enum Step {
     Facts(Arc<Facts>),
+    /// The view the level opens on, for a client that gave none.
+    Camera(Camera),
+    /// What the collision look draws; empty when nothing of it read.
+    Collision(Arc<LevelCollision>),
     Objects(Objects),
     /// The world by its base maps and lightmap, each better than the last.
     Sketch(SharedWorlds),
-    /// The game's own world, the last step of a read.
+    /// The game's own world: nothing better comes after it.
     World {
         worlds: SharedWorlds,
         gaps: Vec<String>,
     },
+    /// The sky model, whenever it is loaded.
+    Sky(Part<Sky>),
+    /// The objects with their lights, whenever they are loaded.
+    Lit(Part<Lit>),
 }
 
 /// A read's steps, or why it stopped.
@@ -196,7 +213,25 @@ impl Job {
         }));
     }
 
-    /// The last steps: our light as it stands on the disk, and the upload.
+    /// `load`, sent as the step `step` makes of it.
+    fn part<T>(
+        &self,
+        what: &str,
+        load: impl FnOnce() -> Result<T, String>,
+        step: impl FnOnce(Part<T>) -> Step,
+    ) -> Part<T> {
+        if !self.is_current() {
+            return Err(SUPERSEDED.into());
+        }
+        background::load_current();
+        let part = self
+            .timed(what, load)
+            .map(|layer| Arc::new(Mutex::new(layer)));
+        self.send(step(part.clone()));
+        part
+    }
+
+    /// The world's steps: our light as it stands on the disk, and the upload.
     fn world(
         &self,
         source: &MapSource,
@@ -231,19 +266,22 @@ impl Job {
 
     fn run(&self) -> Result<(), String> {
         let key = Key::of(&self.open);
-        let source = source(&self.open)?;
+        let source = &source(&self.open)?;
         if let Some(level) = key.as_ref().and_then(|key| self.kept.get(key)) {
-            return self.again(&source, &level);
+            return self.again(source, &level);
         }
         std::thread::scope(|threads| {
-            let facts = threads.spawn(|| {
+            let facts = threads.spawn(move || {
                 background::load_current();
-                self.facts(&source)
+                let facts = self.facts(source)?;
+                let markers = Arc::clone(&facts.markers);
+                let survey = threads.spawn(move || self.survey(source, &markers));
+                Ok::<_, String>((facts, survey))
             });
-            let tables =
+            let executable =
                 threads.spawn(|| self.timed("the executable's tables", || tables(&self.open)));
             let readers = self.stage("the map", || {
-                Readers::open(&source, cores(), background::load_current)
+                Readers::open(source, cores(), background::load_current)
             })??;
             let (shapes, errors) =
                 self.stage("the geometry and its lightmap", || readers.shapes())?;
@@ -282,10 +320,33 @@ impl Job {
                 }
             }
 
-            let facts = joined(facts)?;
+            let (facts, survey) = joined(facts)?;
             let models = self.stage("the objects", || readers.models(facts.objects.clone()))?;
             let models = Arc::new(models);
             self.objects(&models);
+
+            let (palette, tables, missing) = joined(executable);
+            gaps.extend(missing);
+            let sky = {
+                let tables = tables.clone();
+                threads.spawn(move || {
+                    let load = || Sky::load(&self.ctx, source, &tables);
+                    self.part("the sky model", load, Step::Sky)
+                })
+            };
+            let lit = {
+                let (facts, floors) = (Arc::clone(&facts), drawn(&HashMap::new()));
+                threads.spawn(move || {
+                    let load = || {
+                        let lights = LevelLights::of(&floors);
+                        drop(floors);
+                        let (placed, sun) = (&facts.objects, facts.sunlight);
+                        Lit::load(&self.ctx, source, &tables, placed, lights, sun)
+                    };
+                    self.part("the lit objects", load, Step::Lit)
+                })
+            };
+            let layers = || self.stage("the sky and the objects", || (joined(sky), joined(lit)));
 
             let whole = self.stage("the textures", || {
                 readers.images(&[seen.as_slice(), &hidden].concat(), sketch::whole)
@@ -297,8 +358,6 @@ impl Job {
                     self.sketch("the whole textures' upload", &loads);
                 });
             }
-            let (palette, missing) = joined(tables);
-            gaps.extend(missing);
             let stages = self.stage("the materials' textures", || {
                 readers.stages(&shapes, palette.as_ref())
             })?;
@@ -310,7 +369,18 @@ impl Job {
                 readers.worlds(shapes, palette.as_ref(), &decoded)
             })?;
             drop(decoded);
-            self.world(&source, &mut loads, gaps.clone())?;
+            // A level read again is shown once, with all that stands in it.
+            // A new one is not kept waiting for that.
+            let survey = || self.stage("the camera and the collision", || joined(survey))?;
+            let (sky, lit, survey) = if self.open.keep {
+                let ((sky, lit), survey) = (layers()?, survey()?);
+                self.world(source, &mut loads, gaps.clone())?;
+                (sky, lit, survey)
+            } else {
+                self.world(source, &mut loads, gaps.clone())?;
+                let (sky, lit) = layers()?;
+                (sky, lit, survey()?)
+            };
             if let Some(key) = key {
                 self.kept.put(
                     key,
@@ -318,7 +388,10 @@ impl Job {
                         loads: Mutex::new(loads),
                         models,
                         facts,
+                        survey,
                         gaps,
+                        sky,
+                        lit,
                     },
                 );
             }
@@ -329,56 +402,71 @@ impl Job {
     /// A level this process has read: only its uploads are made again.
     fn again(&self, source: &MapSource, level: &KeptLevel) -> Result<(), String> {
         self.send(Step::Facts(Arc::clone(&level.facts)));
+        self.send(Step::Camera(level.survey.camera));
+        self.send(Step::Collision(Arc::clone(&level.survey.collision)));
         let mut loads = lock(&level.loads);
         let sketches: Vec<_> = loads.iter().map(NativeLoad::sketched).collect();
         self.sketch("the kept textures' upload", &sketches);
         drop(sketches);
         self.objects(&level.models);
+        self.send(Step::Sky(level.sky.clone()));
+        self.send(Step::Lit(level.lit.clone()));
         self.world(source, &mut loads, level.gaps.clone())
     }
 
     fn facts(&self, source: &MapSource) -> Result<Arc<Facts>, String> {
-        let started = Instant::now();
-        let mut session = Session::new();
-        // Its scene is the editor's own picture of the level, not the game's.
-        session.build_scenes = false;
-        let map = read_map(
-            source.clone(),
-            &self.open.name,
-            crate::BIN,
-            &session.read_options(),
-            &mut |_| self.is_current(),
-        )
-        .map_err(|e| e.to_string())?;
-        session.install(map);
+        let placed = self.timed("the placements", || sketch::Placed::read(source))?;
         let mut gaps = Vec::new();
-        let atmosphere = sketch::atmosphere(source)
+        let atmosphere = self
+            .timed("the sun and fog", || sketch::atmosphere(source))
             .map_err(|why| gaps.push(format!("the sky's sun and fog: {why}")))
             .ok();
-        let collision = session.collision().cloned().unwrap_or_default();
-        if collision.surfaces.is_empty() {
-            gaps.push(NO_COLLISION_GAP.to_owned());
-        }
         let facts = Arc::new(Facts {
-            markers: Arc::new(session.markers().to_vec()),
-            camera: *session.camera(),
+            markers: Arc::new(placed.markers),
             fog: atmosphere
                 .as_ref()
                 .map_or(AtmosphereUniforms::NONE, AtmosphereUniforms::of)
                 .view_fog,
-            sun: atmosphere.and_then(|a| a.sun).map(|sun| sun.direction),
-            collision,
+            sun: atmosphere
+                .as_ref()
+                .and_then(|a| a.sun)
+                .map(|sun| sun.direction),
+            sunlight: atmosphere.and_then(|a| a.sun).map(|sun| sun.light()),
             gaps,
-            objects: session.placed_object_tags(),
+            objects: placed.objects,
         });
-        log(
-            &self.shared,
-            &self.open.name,
-            "the placements, camera and collision",
-            started,
-        );
         self.send(Step::Facts(Arc::clone(&facts)));
         Ok(facts)
+    }
+
+    /// The opening camera and the collision, each sent when it is worked
+    /// out. With no structure to read the camera frames the placements.
+    fn survey(&self, source: &MapSource, markers: &[Marker]) -> Result<Survey, String> {
+        background::load_current();
+        let current = || {
+            self.is_current()
+                .then_some(())
+                .ok_or_else(|| SUPERSEDED.to_owned())
+        };
+        let mut open = source.open().ok();
+        let parts = self.timed("the structure, for the camera and collision", || {
+            let map = open.as_mut()?;
+            let mut raw = RawFiles::open(source).ok()?;
+            geometry::world_parts(map, &mut raw).ok()
+        });
+        let (parts, _) = parts.unwrap_or_default();
+        current()?;
+        let camera = self.timed("the opening camera", || {
+            opening_camera(&geometry::opaque_triangles(&parts), markers, FRAME_ASPECT)
+        });
+        self.send(Step::Camera(camera));
+        current()?;
+        let collision = self.timed("the collision", || {
+            LevelCollision::read(open.as_mut()?, &render_triangles(&parts)).ok()
+        });
+        let collision = Arc::new(collision.unwrap_or_default());
+        self.send(Step::Collision(Arc::clone(&collision)));
+        Ok(Survey { camera, collision })
     }
 }
 
@@ -422,7 +510,10 @@ struct KeptLevel {
     loads: Mutex<Vec<NativeLoad>>,
     models: Arc<NativeModels>,
     facts: Arc<Facts>,
+    survey: Survey,
     gaps: Vec<String>,
+    sky: Part<Sky>,
+    lit: Part<Lit>,
 }
 
 /// The last levels read, decoded and compiled, so opening one again costs
@@ -452,9 +543,10 @@ impl Kept {
     }
 }
 
-/// The executable's tables the materials are read with, and what is missing
-/// of them. Each is one part of the picture: the rest draws without it.
-fn tables(open: &OpenParams) -> (Option<ScenePalette>, Vec<String>) {
+/// The executable's tables the materials, the sky and the objects are read
+/// with, and what is missing of them. Each is one part of the picture: the
+/// rest draws without it.
+fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
     let read = executable(open);
     let xbe = read
         .as_ref()
@@ -462,7 +554,10 @@ fn tables(open: &OpenParams) -> (Option<ScenePalette>, Vec<String>) {
         .and_then(|bytes| xbe::Xbe::parse(bytes).map_err(|e| e.to_string()));
     let xbe = match xbe {
         Ok(xbe) => xbe,
-        Err(why) => return (None, vec![format!("the executable's tables: {why}")]),
+        Err(why) => {
+            let gap = format!("the executable's tables: {why}");
+            return (None, Tables::missing(&why), vec![gap]);
+        }
     };
     let mut gaps = Vec::new();
     if let Err(why) = native_view::install_wave_tables(&xbe) {
@@ -471,7 +566,8 @@ fn tables(open: &OpenParams) -> (Option<ScenePalette>, Vec<String>) {
     let palette = ScenePalette::read(&xbe)
         .map_err(|why| gaps.push(format!("scene palette: {why}")))
         .ok();
-    (palette, gaps)
+    let tables = Tables::read(&xbe, palette.as_ref());
+    (palette, tables, gaps)
 }
 
 /// Where the level's bytes are read. A store image is taken only when it is
@@ -561,16 +657,20 @@ mod tests {
         .iter()
         .map(|step| match step.unwrap() {
             Step::Facts(_) => "facts",
+            Step::Camera(_) => "camera",
+            Step::Collision(_) => "collision",
             Step::Objects(_) => "objects",
             Step::Sketch(_) => "sketch",
             Step::World { .. } => "world",
+            Step::Sky(_) => "sky",
+            Step::Lit(_) => "lit",
         })
         .collect()
     }
 
     /// A picture comes before anything it can do without, the game's world
-    /// is last, an edited copy shows no sketch, and a level opened again is
-    /// not read again.
+    /// is the last of them, an edited copy shows no sketch and comes whole,
+    /// and a level opened again is not read again.
     #[test]
     fn the_pictures_come_in_order() {
         let ctx = match gfx::GfxContext::headless() {
@@ -592,19 +692,37 @@ mod tests {
         };
         let (shared, kept) = (Arc::new(Shared::default()), Arc::new(Kept::default()));
         let first = steps(&ctx, &shared, &kept, &open);
-        // The facts come from a thread of their own.
-        let pictures: Vec<_> = first.iter().copied().filter(|s| *s != "facts").collect();
+        // The facts come from a thread of their own, and what is worked out
+        // from the structure from another after it.
+        let beside = ["facts", "camera", "collision"];
+        let (beside_it, pictures): (Vec<_>, Vec<_>) =
+            first.iter().copied().partition(|s| beside.contains(s));
+        assert_eq!(beside_it, beside, "{first:?}");
         assert_eq!(pictures[..3], ["sketch", "sketch", "objects"], "{first:?}");
+        for layer in ["sky", "lit"] {
+            assert_eq!(
+                first.iter().filter(|s| **s == layer).count(),
+                1,
+                "{first:?}"
+            );
+        }
         assert_eq!(first.iter().filter(|s| **s == "world").count(), 1);
         assert_eq!(first.iter().filter(|s| **s == "sketch").count(), 3);
-        assert_eq!(first.iter().filter(|s| **s == "facts").count(), 1);
 
         let again = steps(&ctx, &shared, &kept, &open);
-        assert_eq!(again, ["facts", "sketch", "objects", "world"]);
+        let drawn = ["sketch", "objects", "sky", "lit", "world"];
+        assert_eq!(again, [&beside[..], &drawn].concat());
 
         let copy = OpenParams { keep: true, ..open };
-        let edited = steps(&ctx, &shared, &kept, &copy);
-        assert_eq!(edited, ["facts", "objects", "world"]);
+        let mut edited = steps(&ctx, &shared, &kept, &copy);
+        assert_eq!(edited.len(), 7, "{edited:?}");
+        // All of it is there before the world is.
+        assert_eq!((edited[0], edited[6]), ("facts", "world"), "{edited:?}");
+        edited[1..6].sort_unstable();
+        assert_eq!(
+            edited[1..6],
+            ["camera", "collision", "lit", "objects", "sky"]
+        );
         std::fs::remove_file(&map).unwrap();
     }
 

@@ -208,7 +208,8 @@ short shows its whole name.
 | Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
-| Tree and list row | Selects. The triangle only folds | Moves or carries | Arrows, Space, Return, F2 |
+| Tree and list row | Selects. The triangle only folds. A name may have dim words after it for whose it is | Moves or carries | Arrows, Space, Return, F2 |
+| What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
@@ -217,6 +218,7 @@ short shows its whole name.
 | Graph dot | | Joins two nodes; off a joined one, takes the line away; onto nothing, adds a node there | |
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
+| Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |

@@ -9,10 +9,10 @@ One frame of an open level, drawn by the renderer with no game: the level's stag
 ## Layout
 
 - `src/lib.rs`: `LevelPicture::draw`, from a `Level` and a `LevelLook` to a `HostedFrame`.
-- `src/look.rs`: `LevelLook`, the ten values of a look, which are also `level.look`'s params.
+- `src/look.rs`: `LevelLook`, the eleven values of a look, which are also `level.look`'s params.
 - `src/layers.rs`: the stages of the worlds, the objects and the collision.
 
-The sky model and the lit objects need a game crate. A caller that has one adds them as `Level::scene` layers.
+The sky model and the lit objects are in `level-objects`, which does not build for wasm32. A caller that has it adds them as `Level::scene` layers.
 
 ## Tests
 

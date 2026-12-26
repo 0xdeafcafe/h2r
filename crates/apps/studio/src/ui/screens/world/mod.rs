@@ -257,8 +257,9 @@ impl Screen for World {
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
-        // Cmd+L is the search of the tags.
-        if cx.app.frame.library.focus {
+        // Cmd+L is the search of the tags, and Place asks for the pieces. The
+        // pane clears both.
+        if cx.app.frame.library.focus || cx.app.world.pieces_asked {
             cx.show_pane("library");
         }
         if interact::find_requested(interact::Panel::Outliner) {

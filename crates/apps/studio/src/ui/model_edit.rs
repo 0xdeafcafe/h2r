@@ -693,6 +693,7 @@ fn draw(
     } else {
         Vec::new()
     };
+    let lit = app.lit();
     let mut front: BTreeSet<u32> = BTreeSet::new();
     for &(_, f) in &faces {
         let verts = mesh.face_verts(f);
@@ -721,7 +722,9 @@ fn draw(
         match texture {
             Some(id) => {
                 let uvs: Vec<[f32; 2]> = mesh.face_loops(f).into_iter().map(|l| mesh.corner(l).uv).collect();
-                let tint = [light, light, light, 1.0];
+                // Not lit, the texture alone: the headlight is for the shape.
+                let shade = if lit { light } else { 1.0 };
+                let tint = [shade, shade, shade, 1.0];
                 for k in 1..c.len().saturating_sub(1) {
                     list.add_image_quad(id, c[0], c[k], c[k + 1], c[k + 1], uvs[0], uvs[k], uvs[k + 1], uvs[k + 1], tint);
                 }

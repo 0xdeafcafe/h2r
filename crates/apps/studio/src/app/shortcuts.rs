@@ -457,7 +457,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Backspace"), X::TagData, "Delete the element"),
     panel(alt("Up"), X::TagData, "Move the element up"),
     panel(alt("Down"), X::TagData, "Move the element down"),
-    panel(shift("/"), X::TagData, "Tag data shortcuts"),
+    panel(shift("/"), X::TagData, "Every key"),
     // The Browser.
     shell(cmd("C"), X::Browser, C::Copy, "Copy the selected tag's path"),
     // A field being typed in (Dear ImGui's own).

@@ -17,6 +17,7 @@ on:
       - 'content/incursion/**'
       - 'crates/engine/native-render/**'
       - 'crates/extensions/game-render/**'
+      - 'crates/extensions/level-objects/**'
       - 'crates/formats/tags-material/**'
       - 'crates/runtime/background/**'
       - 'crates/runtime/timeline/**'
@@ -184,7 +185,7 @@ jobs:
       matrix:
         include:
           - name: Map loading
-            packages: -p native-render -p game-render -p tags-material
+            packages: -p native-render -p game-render -p level-objects -p tags-material
           - name: Content tools
             packages: -p hud-kit -p hud-kit-core -p scenario-core -p scenario-edit -p geometry-edit -p level-picture
             scheduling: true

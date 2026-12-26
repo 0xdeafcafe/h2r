@@ -209,7 +209,7 @@ the brows.
 
 The stage and `pose.render` draw through the game's renderer
 (`app::pose_stage`). The character is loaded by the game's object loader
-with no game (`game-render` `native_objects_glue::host::HostObjects`,
+with no game (`level_objects::host::HostObjects`,
 [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)),
 off the UI thread, once per map and object. It is placed at the origin in
 the page's pose (`HostPlacement::nodes`).

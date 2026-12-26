@@ -127,7 +127,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::VrGrip => "VR poses",
         ItemKind::VrTuning => "VR tuning",
         ItemKind::SkyLight | ItemKind::SkyPreset => "Sky",
-        ItemKind::MaterialLook => "Materials",
+        ItemKind::Material | ItemKind::MaterialLook => "Materials",
         ItemKind::Lightmap => "Lighting",
         ItemKind::Water => "Water",
         ItemKind::Cinematic => "Cinematics",
@@ -294,19 +294,41 @@ pub(super) fn overlay(set: &GameSet) -> Overlay {
     out
 }
 
-/// Tags added or changed by enabled packages, for the Repository's tree.
+/// The tags the enabled packages add or change, each with its mark: the
+/// author's own packages. What the packages that ship with the game do is
+/// [`shipped_tag_marks`]'.
 pub(crate) fn package_tag_marks(set: &GameSet) -> BTreeMap<String, &'static str> {
+    marked(set, false).into_iter().map(|(tag, (mark, _))| (tag, mark)).collect()
+}
+
+/// The tags a package that ships with the game adds or changes, each with
+/// that package's name.
+pub(crate) fn shipped_tag_marks(set: &GameSet) -> BTreeMap<String, String> {
+    let name = |id: String| {
+        let found = set.on.iter().find(|e| e.loaded.package.name() == id);
+        found.map_or(id, |e| e.loaded.package.manifest.package.name.clone())
+    };
+    marked(set, true).into_iter().map(|(tag, (_, id))| (tag, name(id))).collect()
+}
+
+/// The mark of each tag a package adds or changes, and the last package
+/// that does: of those that ship with the game, or of the others.
+fn marked(set: &GameSet, shipped: bool) -> BTreeMap<String, (&'static str, String)> {
+    let of: Vec<_> = set.on.iter().filter(|e| (e.origin == ::workspace::Origin::Baked) == shipped).collect();
+    let last = |by: &[(String, Maps)]| by.iter().rev().map(|(id, _)| id).find(|id| of.iter().any(|e| e.loaded.package.name() == id.as_str())).cloned();
     let changes = overlay(set);
-    let mut marks: BTreeMap<_, _> = changes.edited.keys().map(|k| (tag_id(k), "Edited")).collect();
-    for key in changes.added.keys() {
-        marks.entry(tag_id(key)).or_insert("Package");
+    let mut marks: BTreeMap<_, _> = changes.edited.iter().filter_map(|(key, by)| Some((tag_id(key), ("Edited", last(by)?)))).collect();
+    for (key, by) in &changes.added {
+        if let Some(id) = last(by) {
+            marks.entry(tag_id(key)).or_insert(("Package", id));
+        }
     }
-    for entry in &set.on {
+    for entry in of {
         for item in &entry.loaded.package.manifest.items {
             if item.kind == ItemKind::TagDelta
                 && let Some(key) = super::mods::delta_key(item)
             {
-                marks.insert(tag_id(&key), "Edited");
+                marks.insert(tag_id(&key), ("Edited", entry.loaded.package.name().to_owned()));
             }
         }
     }
@@ -1127,6 +1149,13 @@ impl App {
             ));
         }
         match item.kind {
+            ItemKind::Material => {
+                let file = listed.dir.as_ref().zip(item.source.as_deref()).map(|(dir, source)| std::path::PathBuf::from(dir).join(source));
+                match file {
+                    Some(file) => self.run_material(super::material::MaterialAction::Open(file)),
+                    None => self.error(format!("{asset}: package {package:?} is built in, so its materials have no file to open")),
+                }
+            }
             ItemKind::VrGrip => self.open_vr_grip(&item_id, package, n, item, &entry.loaded, listed.dir.is_some()),
             ItemKind::Rules | ItemKind::Variant => {
                 let Some(dir) = &listed.dir else {

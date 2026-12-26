@@ -29,6 +29,8 @@ frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx" }
 # The clip planes and axes of a pose's camera.
 level-frame = { path = "../../engine/level-frame" }
+# The sky model and the lit objects, by the stages the game draws them with.
+level-objects = { path = "../../extensions/level-objects" }
 # The level's frame and its look, which Studio and the browser draw too.
 level-picture = { path = "../../tools/level-picture" }
 map.workspace = true

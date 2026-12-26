@@ -691,6 +691,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SHADER_GRAPH_TIDY
         | m::SHADER_GRAPH_COPY
         | m::SHADER_GRAPH_COMPILE
+        | m::SHADER_GRAPH_RENDER
         | m::SHADER_GRAPH_SAVE
         | m::SHADER_GRAPH_CLOSE => {
             std::fs::create_dir_all(t.path("out")).unwrap();
@@ -2619,7 +2620,15 @@ fn every_method_in_methods_has_a_test() {
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))
-                if matches!(d.name, m::STRUCTURE_IMPORT | m::STRUCTURE_GET | m::STRUCTURE_EXPORT)
+                if matches!(
+                    d.name,
+                    m::STRUCTURE_IMPORT
+                        | m::STRUCTURE_GET
+                        | m::STRUCTURE_EXPORT
+                        | m::STRUCTURE_PACK
+                        | m::STRUCTURE_PLACED
+                        | m::STRUCTURE_PLACE
+                )
                     && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).
@@ -3222,10 +3231,17 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
         assert_eq!(set["mode"].as_str(), Some(look));
         assert_eq!(app.lighting, want);
     }
+    // Lit or not is one switch over them all.
+    for (lit, look) in [(false, "flat"), (true, "game")] {
+        let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"lit": lit}));
+        assert_eq!((set["lit"].clone(), set["mode"].clone()), (json!(lit), json!(look)));
+        assert_eq!(app.lit(), lit);
+    }
+    call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "collision"}));
     let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "game"}));
     assert_eq!(code_of(reply), code::INVALID_PARAMS, "no view to choose");
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::Collision);
-    for invalid in [json!({"mode": "bright"}), json!({"mode": 3})] {
+    for invalid in [json!({"mode": "bright"}), json!({"mode": 3}), json!({"lit": "no"}), json!({"lit": true, "mode": "game"})] {
         let reply = api.call(&mut app, m::VIEW_LIGHTING, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }

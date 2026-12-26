@@ -1,14 +1,12 @@
 //! `building.yaml` (docs/apps/studio/building-tool.md, "The plan"): what a
 //! person draws. Rooms are polygons on a grid, a storey at a time, with the
-//! doorways and stairs between them. The pieces placed are kept with it, by
-//! name: nothing of the disc is.
+//! doorways and stairs between them. Nothing of the disc is kept with it.
 
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::geom::{Transform, Vec2, Vec3};
-use crate::modules::ModuleId;
+use crate::geom::{Vec2, Vec3};
 use crate::{Error, Result};
 
 /// The document's version.
@@ -46,10 +44,6 @@ pub struct Plan {
     pub doorways: Vec<Doorway>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stairs: Vec<Stairs>,
-    #[serde(default)]
-    pub weathering: Weathering,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pieces: Vec<Placed>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -112,35 +106,6 @@ pub struct Stairs {
     pub toward: Vec2,
 }
 
-/// Which pieces are liked, both from 0 to 1. Nothing is ever broken or
-/// dirtied: the levels have pieces that are.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Weathering {
-    /// Moss and dirt.
-    #[serde(default)]
-    pub weathered: f32,
-    /// Broken edges.
-    #[serde(default)]
-    pub collapsed: f32,
-}
-
-/// A module standing in a building.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Placed {
-    pub module: ModuleId,
-    pub at: Transform,
-    /// What it was put there to close.
-    pub closes: String,
-    /// Stays when the building is made again.
-    #[serde(default, skip_serializing_if = "is_off")]
-    pub locked: bool,
-    /// Its glowing strips are on. They are built unlit otherwise.
-    #[serde(default, skip_serializing_if = "is_off")]
-    pub lit: bool,
-}
-
 fn half() -> f32 {
     0.5
 }
@@ -153,10 +118,6 @@ fn is_here(at: &Vec3) -> bool {
     *at == [0.0; 3]
 }
 
-fn is_off(on: &bool) -> bool {
-    !on
-}
-
 /// Twice the area of a polygon, above zero when it runs counter-clockwise.
 fn twice_area(ring: &[Vec2]) -> f32 {
     let next = ring.iter().cycle().skip(1);
@@ -167,7 +128,7 @@ fn twice_area(ring: &[Vec2]) -> f32 {
 }
 
 /// Whether a point lies in a polygon.
-pub(crate) fn holds(ring: &[Vec2], p: Vec2) -> bool {
+fn holds(ring: &[Vec2], p: Vec2) -> bool {
     let next = ring.iter().cycle().skip(1);
     let crossed = ring
         .iter()
@@ -197,7 +158,7 @@ fn cross(a: [Vec2; 2], b: [Vec2; 2]) -> bool {
 
 /// One wall of a room: a side of its outline, the room on the left.
 #[derive(Copy, Clone, Debug, PartialEq)]
-pub(crate) struct Side {
+struct Side {
     pub from: Vec2,
     /// Level and one long.
     pub along: Vec2,
@@ -216,22 +177,11 @@ impl Side {
         let [along, off] = self.place(p);
         off.abs() <= ON_LINE && along > 0.0 && along < self.length
     }
-
-    /// The stretch of it that `other`, the wall of a room on the other
-    /// side, runs back along.
-    pub fn shared(&self, other: &Side) -> Option<[f32; 2]> {
-        let back = self.along[0] * other.along[0] + self.along[1] * other.along[1];
-        let to = [0, 1].map(|k| other.from[k] + other.along[k] * other.length);
-        let ([a, off], [b, far]) = (self.place(to), self.place(other.from));
-        let (low, high) = (a.max(0.0), b.min(self.length));
-        let line = back < -0.999 && off.abs() < 0.01 && far.abs() < 0.01;
-        (line && high - low > 0.01).then_some([low, high])
-    }
 }
 
 impl Room {
     /// Its corners counter-clockwise.
-    pub(crate) fn ring(&self) -> Vec<Vec2> {
+    fn ring(&self) -> Vec<Vec2> {
         let mut ring = self.outline.clone();
         if twice_area(&ring) < 0.0 {
             ring.reverse();
@@ -239,7 +189,7 @@ impl Room {
         ring
     }
 
-    pub(crate) fn sides(&self) -> Vec<Side> {
+    fn sides(&self) -> Vec<Side> {
         let ring = self.ring();
         let next = ring.iter().cycle().skip(1);
         ring.iter()
@@ -299,11 +249,6 @@ impl Plan {
         }
         if self.at.iter().any(|x| !x.is_finite()) {
             return wrong("The place it stands at must be three numbers.".into());
-        }
-        let share = 0.0..=1.0;
-        let w = &self.weathering;
-        if !share.contains(&w.weathered) || !share.contains(&w.collapsed) {
-            return wrong("Weathered and collapsed go from 0 to 1.".into());
         }
         if self.floors.iter().all(|f| f.rooms.is_empty()) {
             return wrong("The plan has no room.".into());
@@ -465,7 +410,7 @@ impl Plan {
 
     /// The room and the wall of it a doorway is in. The wall is the other
     /// room's too, or no room's when the doorway leads out.
-    pub(crate) fn wall_of(&self, d: &Doorway) -> Option<(usize, usize)> {
+    fn wall_of(&self, d: &Doorway) -> Option<(usize, usize)> {
         let rooms = &self.floors.get(d.floor)?.rooms;
         let on = |name: &String| {
             let room = rooms.iter().position(|r| r.name == *name)?;

@@ -1,0 +1,95 @@
+//! A tag's right-click menu in the Library (docs/apps/studio/design/tags.md,
+//! "Library"). What needs the tag's own document, such as its file, waits
+//! for a level that has it, and says so.
+
+use dear_imgui_rs::Ui;
+use map::TagId;
+
+use super::LibraryUi;
+use crate::app::disc::DiscAction;
+use crate::app::graph::Address;
+use crate::app::{Action, App};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::touch::Touch;
+use crate::ui::{bring, frame, interact};
+
+/// What a row was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Do {
+    Open,
+    Beside(TagId),
+    Uses,
+    Copy,
+    Take,
+    Export(TagId),
+    Favourite(TagId),
+    Path,
+}
+
+/// Why the open level's own document cannot do it.
+const ELSEWHERE: &str = "Open a level that has it first";
+
+/// The menu of the row just drawn, `at`, of the tag at `address`, `id` in
+/// the open level when that has it. Called straight after the row.
+pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<TagId>) -> Option<Do> {
+    let _menu = menu::context(ui, &format!("library-row-{address}"), at)?;
+    let away = id.is_none().then_some(ELSEWHERE);
+    let mut asked = None;
+    if MenuRow::new("library-row-open", "Open").does("Opens it, and keeps its tab").icon(Icon::Open).show(ui) {
+        asked = Some(Do::Open);
+    }
+    if MenuRow::new("library-row-beside", "Open in a new tab").does("Keeps the tag in front too").icon(Icon::New).off(away).show(ui) {
+        asked = id.map(Do::Beside);
+    }
+    if MenuRow::new("library-row-uses", "What uses it").does("Opens it with the tags and levels that use it").icon(Icon::Link).show(ui) {
+        asked = Some(Do::Uses);
+    }
+    menu::rule(ui);
+    if MenuRow::new("library-row-copy", "Make a copy\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).show(ui) {
+        asked = Some(Do::Copy);
+    }
+    let words = app.loaded_map().map_or_else(|| "Bring into the level\u{2026}".to_owned(), |m| format!("Bring into {m}\u{2026}"));
+    let why = match (app.loaded_map(), id) {
+        (None, _) => Some("Open a level first"),
+        (_, Some(_)) => Some("The open level has it"),
+        _ => None,
+    };
+    if MenuRow::new("library-row-take", &words).does("Copies the tag and what it uses into the open level").icon(Icon::Insert).off(why).show(ui) {
+        asked = Some(Do::Take);
+    }
+    if MenuRow::new("library-row-export", "Take out as a file\u{2026}").does("Writes the tag to a file of its own").icon(Icon::Upload).off(away).show(ui) {
+        asked = id.map(Do::Export);
+    }
+    menu::rule(ui);
+    let marked = id.is_some_and(|id| app.tag_is_favourite(id));
+    if MenuRow::new("library-row-favourite", "Favourite").does("Lists it under Favourites").icon(Icon::Star).mark(marked).off(away).show(ui) {
+        asked = id.map(Do::Favourite);
+    }
+    if MenuRow::new("library-row-path", "Copy path").does("Copies its class and its path").icon(Icon::Copy).show(ui) {
+        asked = Some(Do::Path);
+    }
+    asked
+}
+
+/// Run what was asked of the tag at `address`. Whether it opens as well.
+pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask: Do, actions: &mut Vec<Action>) -> bool {
+    let tag = match Address::parse(address) {
+        Ok(Address::Tag { key, .. }) => ::workspace::edits::key_text(&key),
+        _ => return false,
+    };
+    match ask {
+        Do::Open => return true,
+        Do::Uses => {
+            st.show_uses = true;
+            return true;
+        }
+        Do::Beside(id) => actions.push(Action::OpenTagBeside(id)),
+        Do::Copy => bring::open(app, &tag, true),
+        Do::Take => bring::open(app, &tag, false),
+        Do::Export(id) => frame::ask_export(id),
+        Do::Favourite(id) => actions.push(Action::Disc(DiscAction::Favourite { tag: id, on: !app.tag_is_favourite(id) })),
+        Do::Path => interact::set_system_text(ui, &tag),
+    }
+    false
+}

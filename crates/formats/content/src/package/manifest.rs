@@ -188,6 +188,10 @@ pub enum Kind {
     /// names (docs/engine/native-render/material-look.md). Changes no map;
     /// the game reads the doc.
     MaterialLook,
+    /// A material of our own: a shader graph
+    /// (`materials/<name>.h2shader`, docs/tools/shader-edit/shader-documents.md)
+    /// that Studio's Material screen edits. Changes no map.
+    Material,
     /// A game's sandbox table: a `sandbox` YAML of roles and the full tag
     /// paths that fill them (docs/games/h1/asset-store.md, "The sandbox
     /// table"). Changes no map; the level build reads the set's tables.
@@ -254,7 +258,7 @@ impl Kind {
             | Convert | TagDelta | Sandbox | Cinematic | Level => ItemScope::Sim,
             // Nothing in the simulation reads a plant.
             Plants => ItemScope::Client,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

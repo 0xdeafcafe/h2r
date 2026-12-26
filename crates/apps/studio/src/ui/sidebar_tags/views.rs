@@ -12,7 +12,7 @@ use super::super::kit::button::{Button, Tone};
 use super::super::kit::feedback;
 use super::super::kit::icon::Icon;
 use super::super::kit::menu::{self, MenuRow};
-use super::super::kit::row::{Row, RowHit};
+use super::super::kit::row::{self, Row, RowHit};
 use super::super::kit::tokens::size;
 use super::super::kit::touch::scroll;
 use super::super::tag_explorer;
@@ -279,7 +279,7 @@ impl State {
                 tag_explorer::scroll_to(ui, row);
             }
             if rows.is_empty() {
-                tag_explorer::heading(ui, "No tags match");
+                row::group(ui, "No tags match");
             }
             for i in ListClipper::new(rows.len()).items_height(size::ROW).begin(ui).iter() {
                 let row = rows[i];
@@ -360,7 +360,7 @@ impl State {
         }
         let Some((_, found, incomplete)) = &self.neighbors else { return };
         if *incomplete {
-            tag_explorer::heading(ui, "The reference walk was cut short");
+            row::group(ui, "The reference walk was cut short");
         }
         let at: HashMap<TagId, usize> = doc.tags().iter().enumerate().map(|(i, t)| (t.id, i)).collect();
         let mut lines = Vec::new();
@@ -380,7 +380,7 @@ impl State {
         scroll(ui, "##sidebar-tags-neighbors", [0.0, tag_explorer::list_height(ui, foot)], || {
             for i in ListClipper::new(lines.len()).items_height(size::ROW).begin(ui).iter() {
                 match &lines[i] {
-                    Line::Head(head) => tag_explorer::heading(ui, head),
+                    Line::Head(head) => row::group(ui, head),
                     Line::Tag { index, about } => {
                         let t = &doc.tags()[*index];
                         cx.row(ui, doc, t, &format!("sidebar-tags-row-{i}-{:08x}", t.id.0), 0, "", about, out);

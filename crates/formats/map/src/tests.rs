@@ -757,6 +757,104 @@ fn a_moved_tag_reads_from_its_new_copy_and_nothing_else_changes() {
     }
 }
 
+/// Where the ordinary metadata loads when it follows the index, as the
+/// header of a retail map has it.
+const NEAR: u32 = 0x8000_0200;
+
+/// [`fixture_at_end`] with its metadata at [`NEAR`], where the reader looks
+/// for a table that left the index.
+fn fixture_near() -> Vec<u8> {
+    let mut b = fixture_at_end();
+    for (at, offset) in [(TAGS + 8, 0), (TAGS + 16 + 8, 0x20), (TAGS + 64 + 8, 0x500), (0x1220 + 0x214, 0x400)] {
+        put(&mut b, at, NEAR + offset);
+    }
+    b
+}
+
+/// Two tags added to a map: the second names the first, a string the map
+/// has and one it lacks, and holds a block.
+#[test]
+fn added_tags_take_new_slots_and_move_the_entry_table() {
+    use crate::build::{Block, new_tag_id};
+    let mut map = parse(fixture_near()).unwrap();
+    let mut edit = map.edit();
+    let bitm = FourCC(*b"bitm");
+    let ltmp = FourCC(*b"ltmp");
+    // A moved tag's entry goes with the table.
+    let copy = [7u8; 0x20];
+    let at = edit.append_metadata(&copy, 16).unwrap();
+    edit.move_tag(id(4), at, 0x20).unwrap();
+
+    let first = edit.add_tag(bitm, "new\\first", &Block::new(vec![1; 8])).unwrap();
+    assert_eq!(first, new_tag_id(6).unwrap());
+    let mut child = Block::new(vec![0; 8]);
+    child.string_id(4, "charlie");
+    let mut second = Block::new(vec![0; 0x20]);
+    second.tag_ref(0, first).tag_id(8, id(1)).string_id(0xc, "alpha").block(0x10, 2, child).put_u32(0x18, 9);
+    let second = edit.add_tag(ltmp, "new\\second", &second).unwrap();
+    assert_eq!(second, new_tag_id(7).unwrap());
+    // Its name in its group, a group the map lacks, and a tag it lacks.
+    assert!(edit.add_tag(bitm, "new\\first", &Block::new(vec![1])).is_err());
+    assert!(edit.add_tag(FourCC(*b"matg"), "same", &Block::new(vec![1])).is_err());
+    assert!(edit.add_tag(FourCC(*b"weap"), "new\\third", &Block::new(vec![1])).is_err());
+    let mut astray = Block::new(vec![0; 8]);
+    astray.tag_ref(0, TagId(0x1234_0099));
+    assert!(edit.add_tag(bitm, "new\\third", &astray).is_err());
+
+    let mut out = Cursor::new(Vec::new());
+    edit.write_to(&mut out).unwrap();
+    let mut reread = parse(out.into_inner()).unwrap();
+    reread.validate_checksum().unwrap();
+    assert_eq!(reread.index_slots(), 8);
+    assert_eq!(reread.read_tag_bytes(id(4)).unwrap(), copy);
+    assert_eq!(reread.read_tag_bytes(first).unwrap(), [1; 8]);
+    let t = reread.tag(TagQuery::NameInGroup("new\\second", ltmp)).unwrap().clone();
+    assert_eq!((t.id, t.index_size), (second, 0x28));
+    let got = reread.read_tag_bytes(second).unwrap();
+    let word = |o: usize| u32::from_le_bytes(got[o..o + 4].try_into().unwrap());
+    assert_eq!([word(0), word(4), word(8)], [bitm.as_u32(), first.0, id(1).0]);
+    // "alpha" is the map's string 1; "charlie" is new, after its three.
+    assert_eq!(word(0xc), 5 << 24 | 1);
+    assert_eq!([word(0x10), word(0x14), word(0x18)], [2, t.index_address + 0x20, 9]);
+    assert_eq!(word(0x24), 7 << 24 | 3);
+    assert_eq!(reread.strings().last().unwrap().as_deref(), Some("charlie"));
+    // The map's own tags are where they were, under their names.
+    for (a, b) in reread.tags().iter().zip(map.tags()).filter(|(a, _)| a.id != id(4)) {
+        assert_eq!((a.id, a.group, a.index_address, &a.name), (b.id, b.group, b.index_address, &b.name));
+    }
+    // A map a tag was added to takes another.
+    let mut edit = reread.edit();
+    let third = edit.add_tag(bitm, "new\\third", &Block::new(vec![3; 4])).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    edit.write_to(&mut out).unwrap();
+    let mut again = parse(out.into_inner()).unwrap();
+    assert_eq!(again.read_tag_bytes(third).unwrap(), [3; 4]);
+    assert_eq!(again.read_tag_bytes(first).unwrap(), [1; 8]);
+}
+
+/// A map whose group table an earlier build put in the metadata, its
+/// entries right after the index header.
+#[test]
+fn a_group_table_in_the_metadata_goes_back_when_a_tag_is_added() {
+    use crate::build::Block;
+    let mut b = fixture_near();
+    let groups = b[INDEX + 32..INDEX + 32 + 60].to_vec();
+    let entries = b[TAGS..TAGS + 96].to_vec();
+    b[INDEX + 32..INDEX + 32 + 96].copy_from_slice(&entries);
+    b[0x1700..0x1700 + 60].copy_from_slice(&groups);
+    put(&mut b, INDEX, NEAR + 0x500);
+    put(&mut b, INDEX + 8, 0x8000_0020);
+    let mut map = parse(b).unwrap();
+    let mut edit = map.edit();
+    let new = edit.add_tag(FourCC(*b"bitm"), "new", &Block::new(vec![5; 4])).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    edit.write_to(&mut out).unwrap();
+    let mut reread = parse(out.into_inner()).unwrap();
+    assert_eq!(reread.groups(), map.groups());
+    assert_eq!(reread.read_tag_bytes(new).unwrap(), [5; 4]);
+    assert_eq!(reread.scenario().unwrap().id, id(1));
+}
+
 #[test]
 fn appending_metadata_is_refused_outside_its_bounds() {
     // The metadata does not end the file.

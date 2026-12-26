@@ -133,7 +133,7 @@ pub fn register(api: &mut Api) {
     // edited as documents (agent-api-methods-assets.md, "Effects and
     // shaders as documents").
     api.register(Box::new(super::effect::Effect));
-    api.register(Box::new(super::shader_graph::ShaderGraph));
+    api.register(Box::new(super::shader_graph::ShaderGraph::default()));
     // The Shader tab (rich editors S1): a shad's slots read and written
     // through tag.set, and the material drawn alone (app::shader).
     api.register(Box::new(super::shader::Shader::default()));

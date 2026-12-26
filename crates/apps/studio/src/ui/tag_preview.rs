@@ -20,7 +20,7 @@ use crate::viewport::Gpu;
 
 use super::super::map_list::MapListUi;
 
-type PreviewKey = (Option<std::path::PathBuf>, Option<String>, TagKey, u64, Option<u64>);
+type PreviewKey = (Option<std::path::PathBuf>, Option<String>, TagKey, u64, Option<u64>, bool);
 
 fn pixel_doc<'a>(app: &'a App, key: &TagKey) -> Option<&'a ::workspace::pixels::Doc> {
     if key.group.0 != *b"bitm" || app.browsing().is_some() { return None; }
@@ -34,6 +34,8 @@ fn preview_key(app: &App, key: &TagKey) -> PreviewKey {
         key.clone(),
         app.shown_tags().rev(),
         pixel_doc(app, key).map(|d| d.rev()),
+        // A bitmap has no light to turn off.
+        app.lit() || key.group.0 == *b"bitm",
     )
 }
 
@@ -382,6 +384,7 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
         &camera,
         size,
         preview::WELL_BACKGROUND,
+        app.lit(),
     );
     let view = texture.create_view(&Default::default());
     let id = gpu

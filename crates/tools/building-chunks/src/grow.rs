@@ -1,17 +1,18 @@
 //! Many buildings tried from a style's own structures, and the best kept.
 //!
 //! Each begins as a real one and takes a few steps a seed decides: a bay or
-//! a storey more or less, a wing mirrored, an end, a tower or a top of
-//! another structure that is cut the same. It is then measured as the
+//! a storey more or less, a wing longer or mirrored, an end, a tower or a
+//! top of another structure that is cut the same. It is then measured as the
 //! game's own are, thrown away when anything is wrong with it, and kept
 //! when it holds its own among them.
 
 use std::borrow::Cow;
 
 use building_kit::Material;
-use building_kit::geom::{QUARTERS, Transform, Vec2, length};
+use building_kit::geom::{QUARTERS, Transform, Vec2, Vec3, dot, length, sub};
 use building_kit::plan::{OUTSIDE, Plan};
 use serde::Serialize;
+use structure_pack::{Joint, JointKind};
 
 use crate::Result;
 use crate::chunk::{Chunk, chunks};
@@ -19,9 +20,10 @@ use crate::form::Form;
 use crate::judge::{Band, Judged, judge};
 use crate::luck::Luck;
 use crate::mass::{Axis, Mass, Side};
-use crate::section::{CLOSED, Section, sections};
+use crate::section::{CLOSED, Section};
 use crate::source::Source;
-use crate::step::{Seam, Step, apply, placed};
+use crate::step::{Seam, Step, apply, closed_at, placed};
+use crate::wing::{Cuts, Place};
 
 /// How likely one, two, three or four steps are.
 const STEPS: [f32; 4] = [3.0, 4.0, 2.0, 1.0];
@@ -36,10 +38,14 @@ const CREASED: f32 = 0.08;
 /// The share of a cut whose material may change where structures join.
 const CHANGES: f32 = 0.2;
 /// Cuts looked at for one step, and how many ways on are found among them.
-const LOOKED: usize = 80;
+const LOOKED: usize = 100;
 const FOUND: usize = 12;
 /// The most cuts compared line by line for one step.
 const COMPARED: usize = 200;
+/// How far apart the lengths of two cuts that are the same may be, and the
+/// sizes of two joints.
+const NEAR: f32 = 0.2;
+const JOINT: f32 = 0.03;
 /// The foot of a base may run this far down before it is a poor one, and a
 /// poor one is begun from this often.
 const BURIED: f32 = 1.5;
@@ -106,12 +112,16 @@ pub enum Miss {
     NoStep,
     /// Two cuts that looked the same did not close.
     Open,
+    /// A wing ran into another.
+    Crowded,
     /// Too large or too small.
     Size,
     /// The game has it already.
     Same,
     /// A hole, a foot in the air, or a wall with no body.
     Wrong,
+    /// Stairs that lead nowhere, climb too high or are out of step.
+    Stairs,
 }
 
 impl Miss {
@@ -119,9 +129,11 @@ impl Miss {
         match self {
             Miss::NoStep => "no cut comes back or matches another",
             Miss::Open => "a seam did not close",
+            Miss::Crowded => "a wing ran into another part",
             Miss::Size => "too large or too small",
             Miss::Same => "just like one of the game's",
             Miss::Wrong => "a hole, a foot in the air or a wall with no body",
+            Miss::Stairs => "stairs that lead nowhere, climb too high or are out of step",
         }
     }
 }
@@ -154,24 +166,20 @@ struct Way {
 /// numbers. Each is worked out on its own, so a caller may do many at once.
 #[derive(Clone, Debug)]
 pub struct Study {
-    pub cuts: [Vec<Section>; 3],
+    pub cuts: Cuts,
     pub chunks: Vec<Chunk>,
     pub judged: Judged,
 }
 
 impl Study {
     pub fn new(source: &Source, materials: &[Material]) -> Study {
-        let cuts = cuts(&source.mass);
+        let cuts = Cuts::new(&source.mass);
         Study {
-            chunks: all_chunks(&cuts),
+            chunks: chunks(&cuts),
             judged: judge(&source.mass, materials),
             cuts,
         }
     }
-}
-
-fn all_chunks(cuts: &[Vec<Section>; 3]) -> Vec<Chunk> {
-    cuts.iter().flat_map(|c| chunks(c)).collect()
 }
 
 /// A style's structures, cut and measured.
@@ -182,15 +190,12 @@ pub struct Styled {
     /// By source.
     pub studies: Vec<Study>,
     pub band: Band,
+    /// Every end of every source.
+    ends: Vec<Kept>,
     /// How often each is begun from.
     weights: Vec<f32>,
     areas: Vec<f32>,
     largest: [f32; 2],
-}
-
-/// The cuts of a building across each axis.
-pub fn cuts(mass: &Mass) -> [Vec<Section>; 3] {
-    Axis::ALL.map(|axis| sections(mass, axis))
 }
 
 impl Styled {
@@ -235,6 +240,7 @@ impl Styled {
             areas: sources.iter().map(|s| s.mass.area()).collect(),
             largest: [side(0), side(1)],
             band,
+            ends: Kept::all(&studies),
             studies,
             sources,
             materials,
@@ -254,22 +260,27 @@ impl Styled {
         let mut mass = self.sources[base].mass.clone();
         let (mut steps, mut seams) = (Vec::new(), Vec::new());
         let (mut texture, mut plain) = (0.0, 0);
+        let mut joints = self.sources[base].joints.clone();
         let mut miss = Miss::NoStep;
         for _ in 0..count {
             let (cuts, chunks) = if steps.is_empty() {
                 let study = &self.studies[base];
                 (Cow::Borrowed(&study.cuts), Cow::Borrowed(&study.chunks))
             } else {
-                let cuts = cuts(&mass);
-                let chunks = all_chunks(&cuts);
+                let cuts = Cuts::new(&mass);
+                let chunks = chunks(&cuts);
                 (Cow::Owned(cuts), Cow::Owned(chunks))
             };
-            let Some(way) = self.way(&mut luck, &cuts, &chunks, steps.is_empty().then_some(base))
-            else {
+            let whole = steps.is_empty().then_some(base);
+            let Some(way) = self.way(&mut luck, &cuts, &chunks, &joints, whole) else {
                 continue;
             };
-            let Ok((next, made)) = apply(&mass, &way.step, &self.sources) else {
-                continue;
+            let (next, made) = match apply(&mass, &way.step, &self.sources) {
+                Ok(done) => done,
+                Err(_) => {
+                    miss = Miss::Crowded;
+                    continue;
+                }
             };
             if made.iter().any(|s| s.open > CLOSED) {
                 miss = Miss::Open;
@@ -279,6 +290,7 @@ impl Styled {
                 miss = Miss::Size;
                 continue;
             }
+            joints = self.left_open(&joints, &way.step, &next);
             mass = next;
             seams.extend(made);
             texture += way.texture;
@@ -294,6 +306,9 @@ impl Styled {
         let judged = judge(&mass, &self.materials);
         if judged.wrong(&self.band).is_some() {
             return Err(Miss::Wrong);
+        }
+        if judged.missteps(&self.band).is_some() {
+            return Err(Miss::Stairs);
         }
         let score = self.band.off(&judged)
             + ASKED * wish.off(&judged)
@@ -336,19 +351,19 @@ impl Styled {
         })
     }
 
-    /// One step on from a building with these cuts. `whole` is the source it
-    /// still is.
+    /// One step on from a building with these cuts, open at these joints.
+    /// `whole` is the source it still is.
     fn way(
         &self,
         luck: &mut Luck,
-        cuts: &[Vec<Section>; 3],
+        cuts: &Cuts,
         found: &[Chunk],
+        joints: &[Joint],
         whole: Option<usize>,
     ) -> Option<Way> {
         let repeat = |c: &Chunk, times: u32| Way {
             step: Step::Repeat {
-                axis: c.axis,
-                from: c.from,
+                cut: c.cut,
                 to: c.to,
                 times,
             },
@@ -357,35 +372,49 @@ impl Styled {
         };
         let drop = |c: &Chunk| Way {
             step: Step::Drop {
-                axis: c.axis,
-                from: c.from,
+                cut: c.cut,
                 to: c.to,
             },
             texture: c.texture,
             plain: false,
         };
         let twice = 1 + luck.below(2) as u32;
-        let of = |plain: bool, upright: bool| {
-            let kind = move |c: &&Chunk| c.plain == plain && (c.axis == Axis::Z) == upright;
+        let of = |plain: bool, upright: bool, wing: bool| {
+            let kind = move |c: &&Chunk| {
+                c.plain == plain
+                    && (c.cut.axis == Axis::Z) == upright
+                    && c.cut.wing.is_some() == wing
+            };
             found.iter().filter(kind)
         };
-        let bays: Vec<Way> = of(false, false).map(|c| repeat(c, twice)).collect();
-        let storeys: Vec<Way> = of(false, true).map(|c| repeat(c, 1)).collect();
-        let longer: Vec<Way> = of(true, false)
-            .chain(of(true, true))
+        let bays: Vec<Way> = of(false, false, false).map(|c| repeat(c, twice)).collect();
+        let storeys: Vec<Way> = of(false, true, false).map(|c| repeat(c, 1)).collect();
+        let wings: Vec<Way> = of(false, false, true)
+            .map(|c| repeat(c, twice))
+            .chain(of(false, true, true).map(|c| repeat(c, 1)))
+            .chain(of(true, false, true).map(|c| repeat(c, 1)))
+            .collect();
+        let longer: Vec<Way> = of(true, false, false)
+            .chain(of(true, true, false))
             .map(|c| repeat(c, 1))
             .collect();
-        let shorter: Vec<Way> = of(false, false).chain(of(false, true)).map(drop).collect();
-        let mirrors = mirrors(cuts);
-        let ends = self.joins(luck, &[&cuts[0], &cuts[1]], whole);
-        let tops = self.joins(luck, &[&cuts[2]], whole);
+        let shorter: Vec<Way> = found.iter().filter(|c| !c.plain).map(drop).collect();
+        let mirrors = mirrors(&cuts.across);
+        let own = ends(cuts);
+        let (tops, sides): (Vec<End>, Vec<End>) =
+            own.into_iter().partition(|e| e.place.axis == Axis::Z);
+        let tops = self.joins(luck, tops, whole);
+        let sides = self.joins(luck, sides, whole);
         let mut kinds = [
+            // What is open has to be closed first.
+            (12.0, self.attached(joints)),
             (3.0, bays),
             (3.0, storeys),
+            (3.0, wings),
             (0.5, longer),
             (1.5, shorter),
             (1.5, mirrors),
-            (4.0, ends),
+            (4.0, sides),
             (4.0, tops),
         ];
         let weights = kinds
@@ -395,62 +424,53 @@ impl Styled {
         Some(ways.swap_remove(luck.below(ways.len())))
     }
 
-    /// Ends and tops of the style's structures that are cut the same as one
-    /// of `cuts`.
-    fn joins(&self, luck: &mut Luck, cuts: &[&Vec<Section>], whole: Option<usize>) -> Vec<Way> {
-        let all: Vec<&Section> = cuts.iter().flat_map(|c| c.iter()).collect();
-        let mut pairs: Vec<(&Section, usize, Transform, &Section)> = Vec::new();
-        for here in luck.some(all, LOOKED) {
-            for (s, study) in self.studies.iter().enumerate() {
-                if self.sources[s].backdrop {
+    /// Ends, wings and tops of the style's structures that are cut the same
+    /// as one of `own`.
+    fn joins(&self, luck: &mut Luck, own: Vec<End>, whole: Option<usize>) -> Vec<Way> {
+        let mut pairs: Vec<(End, usize, Transform, End)> = Vec::new();
+        for here in luck.some(own, LOOKED) {
+            let long = here.section.long;
+            let from = self.ends.partition_point(|e| e.long < long - NEAR);
+            for e in &self.ends[from..] {
+                if e.long > long + NEAR {
+                    break;
+                }
+                if self.sources[e.source].backdrop {
                     continue;
                 }
+                let there = e.end(&self.studies[e.source].cuts);
                 for turn in turns() {
-                    // Which of its axes ends up along this one's.
-                    let odd = turn.turn[0] == 0.0;
-                    let from = match (here.axis, odd) {
-                        (Axis::X, false) | (Axis::Y, true) => 0,
-                        (Axis::Y, false) | (Axis::X, true) => 1,
-                        (Axis::Z, _) => 2,
-                    };
-                    for there in &study.cuts[from] {
-                        if like(here, there, odd) {
-                            pairs.push((here, s, turn, there));
-                        }
+                    if like(&here, &there, &turn) {
+                        pairs.push((here, e.source, turn, there));
                     }
                 }
             }
         }
         let mut out = Vec::new();
         for (here, s, turn, there) in luck.some(pairs, COMPARED) {
-            let laid = there.moved(&turn);
-            let mut by: Vec2 = [here.low[0] - laid.low[0], here.low[1] - laid.low[1]];
-            if here.axis != Axis::Z {
+            let axis = here.place.axis;
+            let laid = there.section.moved(&turn);
+            let mut by: Vec2 = [0, 1].map(|k| here.section.low[k] - laid.low[k]);
+            if axis != Axis::Z {
                 // Both stand on the ground.
                 if by[1].abs() > 0.02 {
                     continue;
                 }
                 by[1] = 0.0;
             }
-            let Some(meeting) = here.meets(&laid, by) else {
+            let Some(meeting) = here.section.meets(&laid, by) else {
                 continue;
             };
-            let moved = placed(&turn, here.axis, here.at - laid.at, by);
+            let moved = placed(&turn, axis, here.place.at - laid.at, by);
             let itself = whole == Some(s) && turn == Transform::default();
             if meeting.material > CHANGES || (itself && length(moved.offset) < SIDE) {
                 continue;
             }
-            let keep = if luck.below(2) == 0 || here.axis == Axis::Z {
-                Side::Low
-            } else {
-                Side::High
-            };
             out.push(Way {
                 step: Step::Join {
-                    axis: here.axis,
-                    at: here.at,
-                    keep,
+                    cut: here.place,
                     with: self.sources[s].key.clone(),
+                    theirs: there.place,
                     moved,
                 },
                 texture: meeting.texture + meeting.material,
@@ -461,6 +481,76 @@ impl Styled {
             }
         }
         out
+    }
+
+    /// Structures that are open where this one is, at a joint of its size.
+    fn attached(&self, joints: &[Joint]) -> Vec<Way> {
+        let mut out = Vec::new();
+        for here in joints {
+            let Some(axis) = Axis::ALL
+                .into_iter()
+                .find(|axis| here.out[axis.index()].abs() > 0.999)
+            else {
+                continue;
+            };
+            for s in self.sources.iter().filter(|s| !s.backdrop) {
+                for there in s.joints.iter().filter(|j| fits(here, j)) {
+                    for turn in turns() {
+                        if dot(turn.vector(there.out), here.out) > -0.999 {
+                            continue;
+                        }
+                        let offset = sub(here.at, turn.point(there.at));
+                        // Both stand on the ground.
+                        if axis != Axis::Z && offset[2].abs() > 0.02 {
+                            continue;
+                        }
+                        let moved = Transform { offset, ..turn };
+                        let edges = there.edges.iter();
+                        let laid: Vec<[Vec3; 2]> =
+                            edges.map(|e| e.map(|p| moved.point(p))).collect();
+                        let at = here.at[axis.index()];
+                        let (left, _) = closed_at(&here.edges, &laid, axis, at);
+                        let open: f32 = left.iter().map(|[a, b]| length(sub(*b, *a))).sum();
+                        if open > CLOSED {
+                            continue;
+                        }
+                        out.push(Way {
+                            step: Step::Attach {
+                                axis,
+                                at,
+                                with: s.key.clone(),
+                                moved,
+                            },
+                            texture: 0.0,
+                            plain: false,
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The joints still open after a step that stood another structure
+    /// against a building.
+    fn left_open(&self, joints: &[Joint], step: &Step, mass: &Mass) -> Vec<Joint> {
+        let Step::Attach { with, moved, .. } = step else {
+            // A cut moves or takes what a joint was at.
+            return Vec::new();
+        };
+        let other = self.sources.iter().find(|s| s.key == *with);
+        let theirs = other.iter().flat_map(|s| &s.joints).map(|j| Joint {
+            at: moved.point(j.at),
+            out: moved.vector(j.out),
+            edges: j.edges.iter().map(|e| e.map(|p| moved.point(p))).collect(),
+            ..j.clone()
+        });
+        let is_open = |j: &Joint| {
+            let first = j.edges.first();
+            first.is_some_and(|e| mass.open.iter().any(|o| o == e))
+        };
+        let all = joints.iter().cloned().chain(theirs);
+        all.filter(is_open).collect()
     }
 
     /// The best `count` of what was tried, no two alike, spread over the
@@ -521,15 +611,110 @@ fn turns() -> impl Iterator<Item = Transform> {
     })
 }
 
-/// Whether two cuts may be the same once one is turned.
-fn like(here: &Section, there: &Section, odd: bool) -> bool {
+/// One side of a cut, or one wing there, that can come off or go on.
+#[derive(Copy, Clone, Debug)]
+struct End<'a> {
+    place: Place,
+    section: &'a Section,
+}
+
+/// Every end of a building. Nothing goes under it.
+fn ends(cuts: &Cuts) -> Vec<End<'_>> {
+    let across = cuts.across.iter().flatten().flat_map(|section| {
+        [Side::Low, Side::High]
+            .into_iter()
+            .filter(move |side| section.axis != Axis::Z || *side == Side::High)
+            .map(move |side| End {
+                place: Place::whole(section.axis, section.at, side),
+                section,
+            })
+    });
+    let wings = cuts.wings.iter().map(|w| End {
+        place: w.place,
+        section: &w.section,
+    });
+    across.chain(wings).collect()
+}
+
+/// Where an end of a source is kept, by the length of the line in its cut.
+#[derive(Copy, Clone, Debug)]
+struct Kept {
+    long: f32,
+    source: usize,
+    place: Place,
+    /// Into [`Cuts::wings`], or into the cuts across its axis.
+    index: usize,
+}
+
+impl Kept {
+    fn end(self, cuts: &Cuts) -> End<'_> {
+        let section = if self.place.wing.is_some() {
+            &cuts.wings[self.index].section
+        } else {
+            &cuts.across[self.place.axis.index()][self.index]
+        };
+        End {
+            place: self.place,
+            section,
+        }
+    }
+
+    /// The ends of every source, the shortest line first.
+    fn all(studies: &[Study]) -> Vec<Kept> {
+        let mut out = Vec::new();
+        for (source, study) in studies.iter().enumerate() {
+            for across in &study.cuts.across {
+                for (index, section) in across.iter().enumerate() {
+                    for side in [Side::Low, Side::High] {
+                        if section.axis != Axis::Z || side == Side::High {
+                            out.push(Kept {
+                                long: section.long,
+                                source,
+                                place: Place::whole(section.axis, section.at, side),
+                                index,
+                            });
+                        }
+                    }
+                }
+            }
+            for (index, wing) in study.cuts.wings.iter().enumerate() {
+                out.push(Kept {
+                    long: wing.section.long,
+                    source,
+                    place: wing.place,
+                    index,
+                });
+            }
+        }
+        // Equal ones stay in the order they were found.
+        out.sort_by(|a, b| a.long.total_cmp(&b.long));
+        out
+    }
+}
+
+/// Whether two joints may be the two sides of one.
+fn fits(here: &Joint, there: &Joint) -> bool {
+    let turned = here.kind == JointKind::Storey
+        && here.kind == there.kind
+        && here.out[2] * there.out[2] < 0.0
+        && (0..2).all(|k| (here.size[k] - there.size[1 - k]).abs() <= JOINT);
+    here.fits(there, JOINT) || turned
+}
+
+/// Whether two ends may be cut the same once one is turned, and lie on the
+/// same side of the cut then.
+fn like(here: &End, there: &End, turn: &Transform) -> bool {
+    let along = turn.vector(there.place.axis.unit())[here.place.axis.index()];
+    if along * here.place.way() * there.place.way() < 0.5 {
+        return false;
+    }
+    let (a, b) = (here.section, there.section);
     let side = |s: &Section, k: usize| s.high[k] - s.low[k];
-    let swapped = here.axis == Axis::Z && odd;
-    here.long > 0.0
-        && (here.long - there.long).abs() <= 0.2
+    let swapped = a.axis == Axis::Z && turn.turn[0] == 0.0;
+    a.long > 0.0
         && (0..2).all(|k| {
             let other = if swapped { 1 - k } else { k };
-            (side(here, k) - side(there, other)).abs() <= 0.02
+            (side(a, k) - side(b, other)).abs() <= 0.02
         })
 }
 
@@ -564,7 +749,7 @@ fn mirrors(cuts: &[Vec<Section>; 3]) -> Vec<Way> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{hall, source};
+    use crate::fixtures::{BAY, comb, hall, source};
 
     fn halls() -> Styled {
         let sources = vec![source("hall-1", hall(3)), source("hall-2", hall(5))];
@@ -622,12 +807,72 @@ mod tests {
     fn another_structures_end_is_found_where_the_cuts_match() {
         let styled = halls();
         let mut luck = Luck::new(3);
-        let cuts = &styled.studies[0].cuts;
-        let ways = styled.joins(&mut luck, &[&cuts[0], &cuts[1]], Some(0));
+        let mut sides = ends(&styled.studies[0].cuts);
+        sides.retain(|e| e.place.axis != Axis::Z);
+        let ways = styled.joins(&mut luck, sides, Some(0));
         assert!(!ways.is_empty());
         for way in ways {
             let (_, seams) = apply(&styled.sources[0].mass, &way.step, &styled.sources).unwrap();
             assert!(seams[0].open <= CLOSED, "{:?}", way.step);
+        }
+    }
+
+    #[test]
+    fn one_wing_is_changed_and_the_file_says_which() {
+        let sources = vec![source("comb-1", comb())];
+        let styled = Styled::new(sources, vec![Material::new("stone_wall", false)]);
+        assert!(
+            styled.studies[0]
+                .chunks
+                .iter()
+                .any(|c| c.cut.wing.is_some())
+        );
+        let made = many(&styled, &Wish::default());
+        let of_wing = |m: &&Made| {
+            let is_wing = |s: &Step| match s {
+                Step::Repeat { cut, .. } | Step::Drop { cut, .. } | Step::Join { cut, .. } => {
+                    cut.wing.is_some()
+                }
+                _ => false,
+            };
+            m.steps.iter().any(is_wing)
+        };
+        let one = made.iter().find(of_wing).unwrap();
+        let text = styled.form(one, "invented").to_yaml().unwrap();
+        assert!(text.contains("wing:"), "{text}");
+        let (mass, _) = styled.build(&Form::parse(&text).unwrap()).unwrap();
+        assert_eq!(mass, one.mass);
+    }
+
+    #[test]
+    fn a_structure_open_at_a_joint_is_closed_by_another() {
+        // A hall without its far end, there open at a joint.
+        let end = 2.0 * BAY;
+        let mut mass = hall(2);
+        mass.skins
+            .retain(|s| s.points().iter().any(|p| p[0] < end - 1e-3));
+        let p = [
+            [end, -0.3, 0.0],
+            [end, -0.3, 3.0],
+            [end, 6.0, 3.0],
+            [end, 6.0, 0.0],
+        ];
+        mass.open = vec![[p[0], p[1]], [p[1], p[2]], [p[2], p[3]]];
+        let mut half = source("half-1", mass);
+        let joint = structure_pack::joint::of(&half.mass.open, [1.0, 0.0, 0.0]).unwrap();
+        half.joints = vec![joint];
+        let styled = Styled::new(vec![half], vec![Material::new("stone_wall", false)]);
+        assert!(styled.studies[0].judged.holes > 10.0);
+
+        let joints = &styled.sources[0].joints;
+        let ways = styled.attached(joints);
+        assert!(!ways.is_empty());
+        let (whole, seams) =
+            apply(&styled.sources[0].mass, &ways[0].step, &styled.sources).unwrap();
+        assert!(seams[0].open <= CLOSED && whole.open.is_empty());
+        assert!(styled.left_open(joints, &ways[0].step, &whole).is_empty());
+        for m in many(&styled, &Wish::default()) {
+            assert_eq!(m.judged.holes, 0.0, "{:?}", m.steps);
         }
     }
 }

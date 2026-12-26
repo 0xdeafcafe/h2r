@@ -778,7 +778,7 @@ pub const TABLE: &[Row] = &[
     ),
     // Append only: compiled scripts name these rows by index.
     row("day_night", "Day-night cycle", Kind::Bool, Store::Ext(ExtField::DayNight), ALL),
-    // The light the match plays under. Seen with Lighting set to Dynamic:
+    // The light the match plays under. Seen with Lighting set to Evolve:
     // Retail lighting keeps the light baked into the level.
     row("time_of_day", "Time of Day", choice(LAST_HOUR, HOURS), Store::Ext(ExtField::TimeOfDay), ALL),
     row("day_length", "Day Length", choice(LONGEST_DAY, DAY_LENGTHS), Store::Ext(ExtField::DayLength), ALL),
