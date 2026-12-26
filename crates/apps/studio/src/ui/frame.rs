@@ -588,7 +588,7 @@ impl Studio {
         // Games has two inset panes below its head. They own the page edges.
         let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, fonts, dialogs, pose, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose, &mut self.map_list);
+        let (workspace, fonts, dialogs, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.map_list);
         window.build(|| match page {
             // The Engine pages' head is the page's name alone; what the
             // game reads is their body's.
@@ -606,7 +606,7 @@ impl Studio {
                 let _usual = theme::popup_padding(ui);
                 super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
             }
-            LinkPage::Pose => super::pose::draw(ui, app, gpu, map_list, pose),
+
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}

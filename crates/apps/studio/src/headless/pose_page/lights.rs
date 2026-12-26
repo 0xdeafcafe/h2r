@@ -2,7 +2,7 @@
 //! pose-studio.md, "Lighting"): each fixed preset drawn by the game's
 //! renderer (`chief-<preset>.png`), every two of them visibly apart, Night
 //! dark but Chief's silhouette whole; `pose.light` changing, saving and
-//! listing a rig; and the Look tab's Lighting card at 1440 wide (and on a
+//! listing a rig; and the Light and background pane's Lighting card at 1440 wide (and on a
 //! 2x screen), at 1100 and at 900 (the column a rail there):
 //! `pose-look-lighting-<width>[-2x].png`. Every picture is written before
 //! any check, so a failing run still leaves them all.
@@ -58,7 +58,7 @@ fn disc_pose_light_presets_on_master_chief() {
         let Some(mut h) = super::super::gate::renderer(size, scale) else {
             return;
         };
-        app.pose.panels.right = RightTab::Look;
+        app.pose.asked = Some(RigPane::Setting);
         // The new window's stage loads Chief again.
         app.pose.shown = Default::default();
         until_game(&mut h, app, "the card's shot");

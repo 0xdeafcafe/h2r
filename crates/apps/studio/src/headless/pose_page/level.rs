@@ -5,7 +5,7 @@
 //! (`chief-bg-level-lockout-spot.png`), on the World view's target
 //! (`chief-bg-level-lockout-world.png`) and in Coagulation
 //! (`chief-bg-level-coagulation.png`); `pose.spots`, `pose.background`'s
-//! level, spot and facing, and `pose.spot.save`; the Look tab's Level rows
+//! level, spot and facing, and `pose.spot.save`; the Light and background pane's Level rows
 //! at 1440 and 1100 wide (`pose-look-background-level-<width>.png`) and
 //! its map picker (`pose-look-background-levels-1440.png`). Every picture
 //! is written before any check.
@@ -62,7 +62,7 @@ fn disc_pose_level_behind_master_chief() {
         let Some(mut h) = super::super::gate::renderer(size, 1.0) else {
             return;
         };
-        app.pose.panels.right = RightTab::Look;
+        app.pose.asked = Some(RigPane::Setting);
         app.pose.background.kind = Kind::Level;
         app.pose.shown = Default::default();
         until_game(&mut h, app, "the card's shot");

@@ -318,7 +318,7 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
-    /// The Pose page (`LinkPage::Pose`): its stage and dials.
+    /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
@@ -1134,10 +1134,9 @@ impl Studio {
                         && self.native_menu
                         && app.visible_doc() == Some(crate::app::Doc::Rules);
                     if app.pose_in_front() {
-                        // Pose saves the pose: the Poses tab's name takes the keys.
-                        app.pose.panels.left = crate::app::pose::LeftTab::Poses;
-                        app.pose.panels.drawer = app.pose.panels.drawer.map(|_| crate::app::pose::LeftTab::Poses);
-                        app.pose.panels.save_asked = true;
+                        // The pose is kept: its name takes the keys.
+                        app.pose.asked = Some(crate::app::pose::RigPane::Poses);
+                        app.pose.save_asked = true;
                     } else if !rules_menu {
                         match app.save_action() {
                             Ok(action) => actions.push(action),
@@ -1158,8 +1157,7 @@ impl Studio {
                     }
                 }
                 // The tag page's side panel, the user's setting on every tag.
-                // Pose's right column when Pose is in front.
-                C::ToggleAside if app.pose_in_front() => app.pose.panels.right_folded = !app.pose.panels.right_folded,
+
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {
