@@ -1,6 +1,7 @@
 // Published Forge map variants for the mock (docs/live/live-server/api/
 // live-api-rules.md, "Map variants"), so the map variant pages run with
-// `bun run dev` and no server: the list (`?map=`), one by id, an account's
+// `bun run dev` and no server: the list (`?map=`), one by id or by the map
+// it builds, an account's
 // list, Download (`PUT`/`DELETE …/saved`) and Delete with a `content.write`
 // token. Kept in memory, seeded for Sneaky Pete on invented maps; nothing
 // uploads here, since only the game and Studio do.
@@ -15,6 +16,10 @@ const ok = (body: unknown, status = 200): Reply => ({ status, body });
 const fail = (status: number, error: string, message: string): Reply => ({ status, body: { error, message } });
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
+/** The map_id a seeded variant builds, fixed so games seeded before the
+ *  server starts can name it (mock/content.ts, `customFor`). */
+export const mockVariantMap = (name: string): string => sha(`map ${name}`);
+
 export class MockMapVariants {
   /** Newest first, as the lists answer. */
   private items: MapVariant[] | null = null;
@@ -28,7 +33,7 @@ export class MockMapVariants {
     const pete = this.world.accountByTag("Sneaky Pete");
     if (!pete) return [];
     const make = (name: string, map: string, description: string, counts: Record<string, number>, days: number): MapVariant => ({
-      id: sha(`document ${name}`), map_id: sha(`map ${name}`), name, description, author: { xuid: pete.xuid, gamertag: pete.gamertag },
+      id: sha(`document ${name}`), map_id: mockVariantMap(name), name, description, author: { xuid: pete.xuid, gamertag: pete.gamertag },
       base_map: map, base: sha(map), counts, created: new Date(Date.now() - days * 86_400_000).toISOString(), preview_url: null, unlisted: false,
     });
     this.items = [
@@ -58,6 +63,11 @@ export class MockMapVariants {
     if (u.pathname === "/v1/map-variants" && req.method === "GET") {
       const map = u.searchParams.get("map")?.toLowerCase();
       return ok({ items: this.all().filter((v) => !map || v.base_map === map) });
+    }
+    const built = /^\/v1\/map-variants\/by-map\/([0-9a-f]{64})$/.exec(u.pathname);
+    if (built && req.method === "GET") {
+      const v = this.all().find((x) => x.map_id === built[1]);
+      return v ? ok(v) : fail(404, "not_found", "no map variant builds that map");
     }
     const m = /^\/v1\/map-variants\/([0-9a-f]{64})(\/saved)?$/.exec(u.pathname);
     if (!m) return null;

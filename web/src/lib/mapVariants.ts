@@ -9,6 +9,7 @@ import { requireOk } from "../api/http";
 import type { LocalAccount } from "../state/account";
 import { issueToken } from "../admin/token";
 import { statsPath } from "../routes";
+import type { PackageLookup } from "./maps";
 import { CONTENT_WRITE } from "./rules";
 
 /** One published variant (`live_proto::map_variants::MapVariant`). */
@@ -56,6 +57,15 @@ export function parseMapVariant(body: unknown): MapVariant | null {
 export function parseMapVariants(body: unknown): MapVariant[] {
   const items = obj(body).items;
   return (Array.isArray(items) ? items : []).map(parseMapVariant).filter((v): v is MapVariant => v !== null);
+}
+
+/** What `GET /v1/map-variants/by-map/{map_id}` answered, as the lookup of
+ *  that map_id: 404 when no variant builds it, 410 when it was deleted. */
+export function variantLookup(status: number, body: unknown): PackageLookup {
+  if (status === 404) return { state: "unknown" };
+  if (status === 410) return { state: "gone" };
+  const variant = status >= 200 && status < 300 ? parseMapVariant(body) : null;
+  return variant ? { state: "variant", variant } : { state: "error" };
 }
 
 // ---------- words and links ----------

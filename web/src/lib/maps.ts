@@ -4,6 +4,8 @@
 // unknown, still loading or taken down. Everything here is pure; the
 // per-page cache that asks the server lives in state/maps.ts.
 
+import type { MapVariant } from "./mapVariants";
+
 /** Full-size signed-in photos open in a blob URL owned by this dashboard.
  * Use the catalogue's raster signatures and 512 KiB limit for that document. */
 export async function readModPhoto(response: Response): Promise<Blob> {
@@ -317,12 +319,14 @@ export function formatBytes(n: number): string {
 
 // ---- lookups: what the server said about one map_id ----
 
-/** `ok`: the package. `unknown`: 404, not a package (it may be a retail
- *  map's id). `gone`: 410, hidden, deleted or blocked by an admin.
+/** `ok`: the package. `variant`: no package, but the map a Forge map
+ *  variant builds. `unknown`: neither (it may be a retail map's id).
+ *  `gone`: 410, hidden, deleted or blocked by an admin.
  *  `error`: no answer; asked again later. */
 export type PackageLookup =
   | { state: "loading" }
   | { state: "ok"; map: MapDetail; missing: string[] }
+  | { state: "variant"; variant: MapVariant }
   | { state: "unknown" }
   | { state: "gone" }
   | { state: "error" };
@@ -343,7 +347,9 @@ export type PackageFetch = (id: MapId) => Promise<{ status: number; body?: unkno
 
 /** Package lookups by map_id for one page load: each id is asked once; a
  *  404 or 410 is kept as the answer, a failure is asked again after
- *  `retryMs`. `changed` runs whenever an answer arrives. */
+ *  `retryMs`. An id no package has is asked of `variantOf`, which knows
+ *  the maps Forge map variants build. `changed` runs whenever an answer
+ *  arrives. */
 export class PackageCache {
   private entries = new Map<MapId, { lookup: PackageLookup; at: number }>();
 
@@ -352,6 +358,7 @@ export class PackageCache {
     private changed: () => void = () => {},
     private now: () => number = Date.now,
     private retryMs = 30_000,
+    private variantOf?: (id: MapId) => Promise<PackageLookup>,
   ) {}
 
   /** The lookup so far; starts the fetch the first time an id is seen. An
@@ -363,7 +370,9 @@ export class PackageCache {
     const loading: PackageLookup = { state: "loading" };
     this.entries.set(id, { lookup: loading, at: this.now() });
     void this.fetcher(id)
-      .then((r) => lookupFromResponse(r.status, r.body), (): PackageLookup => ({ state: "error" }))
+      .then((r) => lookupFromResponse(r.status, r.body))
+      .then((lookup) => (lookup.state === "unknown" && this.variantOf ? this.variantOf(id) : lookup))
+      .catch((): PackageLookup => ({ state: "error" }))
       .then((lookup) => { this.entries.set(id, { lookup, at: this.now() }); this.changed(); });
     return loading;
   }
@@ -389,17 +398,24 @@ export function mapGroupKey(g: { map: string; map_id?: string | null }): string 
   return g.map_id || g.map;
 }
 
-/** The map's name where a game is shown: the package's, else the base map's
- *  title (unknown, taken down or still loading). */
-export function packageTitle(lookup: PackageLookup | null | undefined, baseTitle: string): string {
-  return lookup?.state === "ok" ? lookup.map.name : baseTitle;
+/** The name of the package or map variant a map_id is, or null (unknown,
+ *  taken down or still loading). */
+export function lookupName(lookup: PackageLookup | null | undefined): string | null {
+  return lookup?.state === "ok" ? lookup.map.name : lookup?.state === "variant" ? lookup.variant.name : null;
 }
 
-/** A group's label (a filter option, a level row): the package's name, else
- *  "<Base title> (modded)" so it never reads as the retail map. */
+/** The map's name where a game is shown: the package's or the map
+ *  variant's, else the base map's title. */
+export function packageTitle(lookup: PackageLookup | null | undefined, baseTitle: string): string {
+  return lookupName(lookup) ?? baseTitle;
+}
+
+/** A group's label (a filter option, a level row): the package's or the map
+ *  variant's name, else "<Base title> (modded)" so it never reads as the
+ *  retail map. */
 export function mapGroupLabel(mapId: string | null | undefined, lookup: PackageLookup | null | undefined, baseTitle: string): string {
   if (!mapId) return baseTitle;
-  return lookup?.state === "ok" ? lookup.map.name : `${baseTitle} (modded)`;
+  return lookupName(lookup) ?? `${baseTitle} (modded)`;
 }
 
 /** `/v1/maps/{id}/image`, only when the package says it has one. */
