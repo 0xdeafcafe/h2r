@@ -323,7 +323,7 @@ impl PictureMarks {
         });
         // Neither the game's overlay nor ImGui's draw list binds the map's
         // shader: a boundary's strip is its plain glow over the picture.
-        let dress = AreaDress { strips: false, ..AreaDress::default() };
+        let dress = AreaDress { style: app.layers.area_style, strips: false };
         self.projected.dress = dress;
         let base_stale = rebuilt || palette_changed || selection_changed || self.drawn_hover != hover;
         if base_stale {

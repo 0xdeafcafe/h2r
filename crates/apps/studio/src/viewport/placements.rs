@@ -203,7 +203,7 @@ impl Placements {
         }
         let projected = self.projected.get_or_insert_with(Projected::default);
         // Without the map's shader the boundaries stand as a plain glow.
-        let dress = AreaDress { strips: vp.has_hill_look(), ..projected.dress };
+        let dress = AreaDress { style: layers.area_style, strips: vp.has_hill_look() };
         let dress_changed = projected.dress != dress;
         projected.dress = dress;
         let projection_changed = pointer_changed

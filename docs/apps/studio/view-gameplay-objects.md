@@ -70,7 +70,7 @@ Collision-only surfaces (the **Collision only** layer: invisible walls, floors a
 
 A hill, a territory and a siege zone draw in the neutral or siege colour whatever their flag's team field holds: whoever holds one in a match owns it (`Kind::area_owned`, `Placed::drawn_team`). A flag return draws in its team's colour. A bomb goal's ring is white and a hill's grey, as in the game, and the line on the ground is the marker's own colour. The edit form's pips still count the authored team.
 
-`AreaDress` says how a view draws them: `Style::InGame` with the strips or the upright glow in their place, or `Style::Simple`, the outline and band of the shared set's "Area states" (`Placed::area_mesh`) and the full edit form on hover and selection.
+`AreaDress` says how a view draws them: `Style::InGame` with the strips or the upright glow in their place, or `Style::Simple`, the outline and band of the shared set's "Area states" (`Placed::area_mesh`) and the full edit form on hover and selection. The style is `Layers::area_style`, one choice for Studio's own view and the marks it sends a paired game: **Areas as in the game** in **View**, or `view.layers {areas}`. It is on by default, no preset changes it, and it is remembered with what **Show** keeps drawn (`app::world_show`).
 
 Pointed at or selected, an area as in the game draws nothing over its material:
 

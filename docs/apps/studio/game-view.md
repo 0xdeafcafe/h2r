@@ -1425,7 +1425,7 @@ crosses, links, players' names and views) and for each kind of volume
 (`ui::layers::show_menu`). The presets **Gameplay**, **Function** and
 **Everything** switch every kind on, and the others switch them off. The choice
 is kept in `<data root>/studio/world-show.json` (`app::world_show`) and is
-there at the next start; Solo is not part of it.
+there at the next start, with whether the areas draw simple; Solo is not part of it.
 
 
 ### The overlays' marks are the game's
