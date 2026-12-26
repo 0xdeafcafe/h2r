@@ -159,7 +159,6 @@ fn menus(h: &Headless, app: &App) -> Vec<(&'static str, String, Button)> {
         let menu = match id {
             "tag-head-more" => "page",
             "tag-view" => "view",
-            "tag-outline-more" => "outline",
             _ if id.starts_with("section-") => "section",
             _ if id.ends_with("-name") => "row",
             _ if id.starts_with("list-") => match (list.next().map(str::parse::<u32>), list.next()) {
@@ -169,7 +168,7 @@ fn menus(h: &Headless, app: &App) -> Vec<(&'static str, String, Button)> {
             },
             _ => return None,
         };
-        let button = if matches!(menu, "page" | "view" | "outline") { Button::Left } else { Button::Right };
+        let button = if matches!(menu, "page" | "view") { Button::Left } else { Button::Right };
         let [l, t, r, b] = i.rect;
         let (x, y) = ((l + r) * 0.5, (t + b) * 0.5);
         let inside = |[x0, y0, x1, y1]: [f32; 4]| x >= x0 && x < x1 && y >= y0 && y < y1;

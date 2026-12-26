@@ -125,9 +125,8 @@
 1 ui/source_view.rs
 2 ui/states.rs
 10 ui/tag_preview.rs
-5 ui/tags.rs
+4 ui/tags.rs
 3 ui/tags/changes.rs
-2 ui/tags/outline.rs
 6 ui/tags/search.rs
 2 ui/tags/status.rs
 18 ui/text.rs

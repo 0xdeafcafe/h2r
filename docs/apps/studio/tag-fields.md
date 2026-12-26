@@ -460,16 +460,16 @@ The popover (`Cx::math_popover`) holds a working copy of the run
 **Find a field** stands at the right of the line over the form
 ([The path bar](tag-editing.md#the-path-bar)), 180 wide or 30% of the page
 if that is less. The menu beside it says what the form shows
-(`path_bar::view_menu`): **Changed fields only**, **Fields with no name**,
+(`bar::view_menu`): **Changed fields only**, **Fields with no name**,
 what each value is set beside ([Compare](#compare)), and **Open every list**
 or **Fold every list**. Its button stays lit while any of them is on.
 
 While it holds a query (or **Changed** is on) the results stand beside the
-form, in the outline column (`ui/tags/search.rs`); on a narrow page, in the
-form under the search. The form keeps its rows and scrolls to a hit.
+form, at its left (`ui/tags/search.rs`); on a narrow page, in the form's
+place. The form keeps its rows and scrolls to a hit.
 
 ```text
- OUTLINE COLUMN, searching                FORM (unchanged, scrolls to the hit)
+RESULTS, searching                       FORM (unchanged, scrolls to the hit)
  [Names] Values  Changed  Refs
  In: Whole tag v
  FIELDS . 1
@@ -489,7 +489,7 @@ form under the search. The form keeps its rows and scrolls to a hit.
 | **In:** | **Whole tag**, or **This element**: the element the form shows, its lists included. A search begun inside a list element starts there |
 | Frontier | the walk runs 4 ms a frame, shows hits as found and prints `Searched 5,000 of 19,365 . Triangles . 0 hits`. At 5,000 list items it waits for **Continue** (5,000 more) or **Search all**; it never stops on its own short of the last element |
 | A result | two lines: the label and the value on the first, each cut to its own column with an 8 pt gutter between (`search::columns`), so a value never stands over its label; the lists or crumbs on the second, folded in the middle; the whole text on hover |
-| Picking one | a click or Enter takes the form there (a name hit to its first element) and selects it; the list stays. Up and Down step the list, Cmd+G and Shift+Cmd+G step it from anywhere on the page, Escape gives the outline back with the query kept |
+| Picking one | a click or Enter takes the form there (a name hit to its first element) and selects it; the list stays. Up and Down step the list, Cmd+G and Shift+Cmd+G step it from anywhere on the page, Escape puts the results away with the query kept |
 | Nothing found | `No field matches "xyz" in Whole tag` with **Clear** and **Search values instead** |
 | Per tab | the query, chips, scope, results and selection are the tab's (`TagView::find`); another tab starts empty. A new keystroke, scope, chip or tag revision drops the older walk |
 
@@ -522,7 +522,7 @@ Two facts, kept apart everywhere:
   an undo step ([editor-tags.md](editor-tags.md), "The document"); Save
   (Cmd+S) writes the draft to the package chip's package and reads the
   package's build receipt back. The head's **3 unsaved**, the Changes tab's
-  mark, the outline's foot and the drawer's **Changes** button count the tag's changes the draft holds that
+  mark and the Changes pane count the tag's changes the draft holds that
   no package does (`● 3 unsaved`): one number, `Counts::not_clean` of the
   tag's change records (`ui/tags/changes.rs`, `changes::unsaved`).
 - **Sent** is about a running game. It needs a game connected on the same
@@ -553,8 +553,7 @@ tag shows no receipt.
 
 ### Changes
 
-The tag's **Changes** lens (the `changes` tab id), the narrow page's
-**Changes** drawer and, on a page 1700 points wide and up, the second pane
+The tag's **Changes** lens (the `changes` tab id) and the Changes pane
 beside the form are one account (`ui/tags/changes.rs`): the change records
 of `App::tag_records`, never a walk of the form. A row is a field, a list
 element or a data payload.
@@ -576,7 +575,6 @@ element or a data payload.
 | A row | takes the form to the field |
 | **Checkpoint…** | names the tag's draft as it is now (`App::checkpoint_add`); the strip's **Restore** puts it back in one undo step |
 | **Copy to…** | writes the tag's saved changes from one package to another, verified (`App::copy_changes`), then offers **Remove from …** |
-| Beside the form | the pane comes beside the form while the tag has changes; **Hide** gives the room back for the tab, **Show beside the form** in the lens brings it again |
 | Package patches | folded under the lens: the write target's patches ([frame-content.md](frame-content.md#scoped-patches)) |
 
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and

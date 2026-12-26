@@ -27,12 +27,13 @@ use super::kit::menu::{self, MenuRow};
 use super::kit::row::Row;
 use super::kit::tips::Tip;
 use super::kit::tokens::{self as t, size, space};
-use super::kit::touch::scroll;
+use super::kit::drag::{self, Cargo, Carried};
+use super::kit::touch::{Touch, scroll};
 use super::kit::{field, keys, words};
 use super::tag_explorer::{self, Ask};
 use super::tag_tree::{self, Node, Tag, Tree};
 use super::tags::{class, preview};
-use crate::app::frame::{NodeType, TagsHome};
+use crate::app::frame::{LibraryScope, NodeType, TagsHome};
 use crate::app::graph::Address;
 use crate::app::kinds;
 use crate::app::{Action, App};
@@ -91,6 +92,9 @@ pub struct LibraryUi {
     /// tree in folder order, the ones shut.
     folds: tag_tree::Folds,
     selected: Option<String>,
+    /// The rows carry the kit's cargo: the Library pane's, not the old
+    /// sidebar's.
+    kit_drag: bool,
     /// The tag in front of the chain last frame; a change selects it.
     front_seen: Option<String>,
     /// A tag to scroll to once.
@@ -168,7 +172,7 @@ impl LibraryUi {
     /// changed; the changed tags wait while the mouse is down (`held`), so
     /// a drag does not read them every frame. Answers how many there are.
     pub(super) fn read_marks(&mut self, app: &mut App, held: bool) -> usize {
-        let name = |t: &crate::app::tag_doc::TagEntry| format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name);
+        let name = address_of;
         if self.level_rev != Some(app.session.world_rev()) {
             app.sync_tags();
             self.level_tags = app.tags.tags().iter().map(|t| (name(t), t.id)).collect();
@@ -186,7 +190,7 @@ impl LibraryUi {
             let mut found: BTreeSet<String> = self.package_marks.iter().flat_map(|(_, marks)| marks.keys().cloned()).collect();
             found.extend(app.tags.tags().iter().filter(|t| app.tags.is_changed(t.id)).map(name));
             if self.changed.iter().map(|t| &t.address).ne(found.iter()) {
-                self.changed = found.into_iter().filter_map(changed_tag).collect();
+                self.changed = found.into_iter().filter_map(tag_at).collect();
                 self.changed_reads += 1;
             }
         }
@@ -210,26 +214,48 @@ impl LibraryUi {
     }
 
     /// Read the tags again when what is asked for changed: the library's,
-    /// or the `changed` ones, narrowed to the words and the filters.
-    fn answer(&mut self, app: &mut App, home: &TagsHome, tk: &Tokens, changed: bool, index: Option<&crate::app::graph::Index>) {
+    /// or those of `scope`, narrowed to the words and the filters.
+    fn answer(&mut self, app: &mut App, home: &TagsHome, tk: &Tokens, scope: LibraryScope, index: Option<&crate::app::graph::Index>) {
         let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
         let mut query = self.query(home);
         if by_maps {
             query["index"] = json!(index.is_some());
         }
-        if changed {
-            query["changed"] = json!(self.changed_reads);
+        // The tags of a scope that is not the whole library, read here.
+        let changed = matches!(scope, LibraryScope::Changed | LibraryScope::Favourites);
+        let mut own: Option<Vec<Tag>> = None;
+        match scope {
+            LibraryScope::Everything => {}
+            LibraryScope::Changed => query["changed"] = json!(self.changed_reads),
+            LibraryScope::Scenario => query["level"] = json!(self.level_rev),
+            LibraryScope::Favourites => {
+                let doc = app.shown_tags();
+                let found = app.saved_tags(false).into_iter().filter_map(|id| doc.tag(id)).map(address_of);
+                let tags: Vec<Tag> = found.filter_map(tag_at).collect();
+                query["favourites"] = json!(tags.iter().map(|t| &t.address).collect::<Vec<_>>());
+                own = Some(tags);
+            }
         }
         if self.read.as_ref().is_some_and(|(q, r)| *q == query && r.is_ok()) {
             return;
         }
         let tag_type = query["type"].as_str();
-        let tags: Result<Vec<Tag>, String> = if changed {
-            let of_type = |t: &&Tag| tag_type.is_none_or(|ty| ty.starts_with(NodeType::of_group(&t.group).mark));
-            Ok(self.changed.iter().filter(of_type).cloned().collect())
-        } else {
-            crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
-                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: kinds::normalise_group(&r.group), address: r.address }).collect())
+        match scope {
+            LibraryScope::Changed => own = Some(self.changed.clone()),
+            LibraryScope::Scenario => {
+                let mut tags: Vec<Tag> = self.level_tags.keys().cloned().filter_map(tag_at).collect();
+                tags.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.group.cmp(&b.group)));
+                own = Some(tags);
+            }
+            _ => {}
+        }
+        let tags: Result<Vec<Tag>, String> = match own {
+            Some(mut tags) => {
+                tags.retain(|t| tag_type.is_none_or(|ty| ty.starts_with(NodeType::of_group(&t.group).mark)));
+                Ok(tags)
+            }
+            None => crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
+                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: kinds::normalise_group(&r.group), address: r.address }).collect()),
         };
         let kept = |t: &Tag| {
             if tk.group.as_deref().is_some_and(|g| !has_group(&t.group, g)) {
@@ -332,8 +358,13 @@ impl LibraryUi {
     }
 }
 
-/// The changed tag at `address`; nothing for an address of another kind.
-fn changed_tag(address: String) -> Option<Tag> {
+/// The address the library lists `t` by.
+fn address_of(t: &crate::app::tag_doc::TagEntry) -> String {
+    format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name)
+}
+
+/// The tag at `address`; nothing for an address of another kind.
+fn tag_at(address: String) -> Option<Tag> {
     let Address::Tag { key, .. } = Address::parse(&address).ok()? else { return None };
     let group = kinds::normalise_group(&tags::defs::fourcc_text(key.group));
     Some(Tag { path: key.path, group, address })
@@ -512,21 +543,19 @@ fn stepped(at: Option<usize>, delta: isize, len: usize) -> Option<usize> {
     Some(at.map_or(0, |at| at.saturating_add_signed(delta).min(last)))
 }
 
-/// Draw the tags of the library under the pane's title, or the `changed`
-/// ones, and leave `foot` under them. `count` is how many are changed.
+/// Draw the tags of `scope` under the pane's title, and leave `foot` under
+/// them. `count` is how many are changed.
 pub(super) fn draw(
     ui: &Ui,
     app: &mut App,
     st: &mut LibraryUi,
-    changed: bool,
+    scope: LibraryScope,
     count: usize,
     foot: f32,
     actions: &mut Vec<Action>,
 ) {
-    st.follow(app);
-    if std::mem::take(&mut app.frame.tags_show_all) {
-        st.show_all(app);
-    }
+    st.kit_drag = false;
+    let changed = matches!(scope, LibraryScope::Changed | LibraryScope::Favourites);
     let tk = tokens(&st.text);
     let index = app.index_now();
     let levels: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
@@ -553,7 +582,7 @@ pub(super) fn draw(
                 st.text.clear();
                 st.select(&address);
                 app.frame.tags_home.by_type = false;
-                app.set_library_scope(crate::app::frame::LibraryScope::Everything);
+                app.set_library_scope(LibraryScope::Everything);
             }
         }
         Some(Ask::New) => {
@@ -565,6 +594,30 @@ pub(super) fn draw(
     // The search takes the keyboard when Cmd+L or Cmd+F asked.
     let focus = std::mem::take(&mut app.frame.library.focus);
     tag_explorer::search(ui, "library-text-here", &mut st.text, focus);
+    if converted::game(&st.text).is_none() {
+        tag_explorer::scopes(ui, app, count);
+    }
+    list(ui, app, st, scope, foot, actions);
+}
+
+/// The Library pane's search and its tags (`ui::screens::library`): the
+/// words, the folders and the selection are the ones the old sidebar shows.
+pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) {
+    st.kit_drag = true;
+    st.read_marks(app, ui.is_mouse_down(MouseButton::Left));
+    let focus = std::mem::take(&mut app.frame.library.focus);
+    tag_explorer::search(ui, "library-text-here", &mut st.text, focus);
+    let scope = app.library_scope();
+    list(ui, app, st, scope, 0.0, actions);
+}
+
+/// The tags of `scope` that fit the search, `foot` left under them. A click
+/// shows one, a double click or Return keeps its tab.
+fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f32, actions: &mut Vec<Action>) {
+    st.follow(app);
+    if std::mem::take(&mut app.frame.tags_show_all) {
+        st.show_all(app);
+    }
     if let Some(game) = converted::game(&st.text) {
         st.read = None;
         theme::inset_pane(ui, "##tag-converted", [0.0, tag_explorer::list_height(ui, foot)], || {
@@ -573,14 +626,13 @@ pub(super) fn draw(
         return;
     }
     st.converted = Default::default();
-    tag_explorer::scopes(ui, app, count);
-
+    let index = app.index_now();
     let tk = tokens(&st.text);
     let home = app.frame.tags_home.clone();
     // Words list the ranked matches flat; as a tree (In folders) they
     // filter the tree in folder order.
     st.folds.set_filter(if home.by_type || !home.search_tree { "" } else { tk.text.as_str() });
-    st.answer(app, &home, &tk, changed, index.as_deref());
+    st.answer(app, &home, &tk, scope, index.as_deref());
 
     if let Some(told) = st.told(&home) && tag_explorer::narrowed(ui, &told) {
         st.show_all(app);
@@ -779,7 +831,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
             let row = Row::new(&id, &name).list().icon(class::icon(group)).note(&folder).selected(on, inside);
             let hit = row.changed(mark.is_some()).dim(dim).show(ui);
             // A tag drags to a reference field, the viewport or a palette.
-            super::interact::drag_source(ui, &name, || crate::app::interact::Payload::Tag(tag.address.clone()));
+            carried(ui, st.kit_drag, &hit.at, &name, tag.group.as_str(), &tag.address);
             row_peek(ui, app, &tag.address, mark);
             if on && st.keyboard {
                 keyboard_peek(ui, &tag.address);
@@ -865,7 +917,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     let on = st.selected.as_deref() == Some(address.as_str());
                     let shown = Row::new(&id, &words).icon(class::icon(code)).note(&class_code).tree(row.depth, None).selected(on, inside);
                     let hit = shown.changed(mark.is_some()).dim(dim).show(ui);
-                    super::interact::drag_source(ui, &words, || crate::app::interact::Payload::Tag(address.clone()));
+                    carried(ui, st.kit_drag, &hit.at, &words, group, address);
                     row_peek(ui, app, address, mark);
                     if hit.opened {
                         opened = Some(address.clone());
@@ -885,6 +937,26 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
         opened = opened.or_else(|| st.selected.clone());
     }
     (picked, opened)
+}
+
+/// A tag's row drags to a field, the World or a package: as the kit's
+/// cargo from the Library pane, as the old panels' from their sidebar.
+fn carried(ui: &Ui, kit: bool, at: &Touch, name: &str, group: &str, address: &str) {
+    if !kit {
+        super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(address.to_owned()));
+        return;
+    }
+    drag::carry(ui, at, || {
+        let code = group_code(group);
+        let path = address.splitn(3, ':').nth(2).unwrap_or_default().to_owned();
+        Carried {
+            what: Cargo::Tag { path, class: tags::defs::fourcc_text(code) },
+            name: name.to_owned(),
+            icon: class::icon(code),
+            picture: None,
+            count: 1,
+        }
+    });
 }
 
 /// Double clicks arrive on the second press, before the row reports a release.
@@ -1042,7 +1114,7 @@ mod tests {
         assert_eq!(library.read_marks(&mut app, true), 0, "they wait while the mouse is down");
         assert_eq!(library.read_marks(&mut app, false), 1);
         let home = TagsHome::default();
-        library.answer(&mut app, &home, &Tokens::default(), true, None);
+        library.answer(&mut app, &home, &Tokens::default(), LibraryScope::Changed, None);
         assert_eq!(library.shown(), ["tag:weap:objects\\test\\blaster"], "the Changed scope lists it");
         app.tags.undo().unwrap();
         assert_eq!(edit_mark(&app, Some(id), None), (false, None));

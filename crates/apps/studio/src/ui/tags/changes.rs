@@ -86,8 +86,7 @@ pub fn records<'c>(app: &mut App, cache: &'c mut Cache, only: Option<TagId>, sav
 }
 
 /// The changes of `id` its draft holds that no package does: what the
-/// write chip's `● 3 unsaved`, the drawer's **Changes 3** and the
-/// outline's foot say, of the tag of the document the Tags tool shows.
+/// write chip's `● 3 unsaved` and the Changes pane say, of the tag of the document the Tags tool shows.
 pub fn unsaved(app: &mut App, cache: &mut Cache, id: TagId) -> usize {
     if app.shown_tags().tag(id).is_none() {
         return 0;
@@ -454,41 +453,6 @@ fn table(ui: &Ui, app: &App, rows: &[&Record]) -> Option<(TagId, String)> {
     go
 }
 
-/// The Changes body in the second pane beside the form (a page 1700
-/// points wide and up): its own account and choices.
-pub struct Beside {
-    pub tag: TagId,
-    cache: Cache,
-    view: View,
-    pub closed: bool,
-}
-
-impl Beside {
-    pub fn new(tag: TagId) -> Self {
-        Self { tag, cache: Cache::default(), view: View::default(), closed: false }
-    }
-}
-
-impl super::SecondPane for Beside {
-    fn id(&self) -> &'static str {
-        "changes"
-    }
-
-    fn draw(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        ui.text("Changes");
-        ui.same_line();
-        if controls::ghost(ui, "Hide", "changes-beside-hide") {
-            self.closed = true;
-        }
-        ui.set_item_tooltip("Give the room back to the form; the Changes lens keeps the list");
-        body(ui, app, &mut self.cache, &mut self.view, self.tag, actions);
-    }
-
-    fn closed(&self) -> bool {
-        self.closed
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,7 +478,7 @@ mod tests {
         assert!(Only::NeedsExport.keeps(&State::NeedsExport("grown".into())));
     }
 
-    /// The write chip, the drawer button and the outline's foot read one
+    /// The write chip and the Changes pane read one
     /// count, the Changes account's, which the lens's chips add up to.
     #[test]
     fn the_chip_and_the_lens_count_the_same_changes() {
