@@ -356,6 +356,15 @@ file. The export supplies its own signature decisions and source index.
 Output stays private under `~/Library/Caches/h2recomp/rewrite-pairs/tables/`.
 The optional third argument selects another private directory.
 
+For the retail render-submit signature at `00041040`, `tables/render.awk`
+adds the camera vectors, particle interfaces, tag lookup, primitive lists
+and transparent queue. `globals.tsv` maps each fixed image address to an
+owner and field with a byte extent, kind, array stride and count, Rust type
+and evidence. A pointer row covers the pointer slot only. The three list
+headers point to separate item allocations. Their capacities in list order
+are 2,560, 1,024 and 512. Missing payload types and callback targets stay
+unbound. Conflicting field evidence stops generation.
+
 - `modules.tsv` assigns original object-file modules by the ordered rules
   in `scripts/port-plan/tables/modules.tsv`. An empty placement needs
   evidence. Generated crate names do not decide renderer or simulation ownership.

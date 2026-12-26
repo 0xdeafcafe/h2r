@@ -1,0 +1,138 @@
+# Render submission facts. Source offsets describe the original record only.
+# Keep pointer slots four bytes even when their owned targets are collections.
+function fail(s){bad=1; print "render: " s > "/dev/stderr";exit 1}
+function owner(t,original,size,storage,capacity,source,crate,side) {
+    if(original=="") original=t
+    if(t in sizes || (original in known && known[original]!=t)) fail("ambiguous owner " original)
+    sizes[t]=size; stores[t]=storage
+    if(!crate) crate="frame-scene"
+    if(!side) side="renderer"
+    definition[t]=t OFS original OFS size OFS crate OFS side OFS source OFS storage OFS capacity
+}
+function field(name,offset,width,ty,ptr,source,    i) {
+    if(!source) source=proof
+    if(!(o in sizes)||!source||width<=0||(sizes[o]!="" && offset+width>sizes[o]))fail(o "." name)
+    for(i=offset;i<offset+width;i++)if(used[o,i]++)fail("overlap " o "." name)
+    generated[o,name]=offset OFS width OFS ty OFS ptr
+    if(ptr!="") pointers[ptr]=1
+    print o,name,offset,width,ty,ptr,source,"","" > fields
+}
+function global(name,offset,width,ty,kind,stride,count,    addr,i) {
+    addr=base+offset
+    if(stores[o]!="global"||((kind=="array"||kind=="header_array") && (stride*count!=width || stride<=0)))fail(name)
+    for(i=addr;i<addr+width;i++)if(taken[i]++)fail("global overlap " name)
+    if(kind=="pointer") field(name,offset,4,"u32",ty=="u16"?"":ty)
+    else field(name,offset,width,count!=""?"[" ty "; " count "]":ty)
+    printf "%08x\t%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",addr,width,o,name,kind,stride,count,ty,proof > globals
+}
+function hex(s,   n,i,pos) {
+    n=0
+    for(i=1;i<=length(s);i++){pos=index("0123456789abcdef",substr(s,i,1)); if(!pos)fail(s); n=16*n+pos-1}
+    return n
+}
+BEGIN{
+    FS=OFS="\t"
+    owners=out "/owners";fields=out "/fields";globals=out "/globals"
+    print "address","bytes","owner","field","kind","stride","count","rust_type","source" > globals
+}
+FILENAME==ARGV[1] {
+    if(NF!=8)fail("owner schema")
+    if(FNR==1){print > owners;next}
+    known[$2]=$1; rows[++n]=$0; types[n]=$1;oldsize[$1]=$3; oldkey[$1]=$2
+    next
+}
+FILENAME==ARGV[2] {
+    if(NF!=9)fail("field schema")
+    if(FNR==1)print > fields
+    else{data[++m]=$0;fieldtype[m]=$1}
+    next
+}
+END {
+    if(bad)exit 1
+    light="crates/engine/engine/src/render/light_gather/"
+    part=light "first_person_items.rs:"
+    list=light "items.rs:"
+    bridge="crates/engine/render-bridge/src/"
+    node=bridge "native_scene_lists/transparents.rs:"
+    geo=bridge "native_world/scene_build.rs:"
+    particle="crates/engine/engine/src/particle_walk.rs:193-200"
+    proof=part "114-124, first_person.rs:768"
+    o="RenderPartInfo"; owner(o,"render_part_info",44,"embedded","",proof)
+    field("shader",0,4,"u32")
+    field("centre",4,12,"[f32; 3]")
+    field("bias",16,4,"f32")
+    field("size",40,4,"f32")
+    proof=geo "10-13,87-114"
+    o="RenderedGeometry"; owner(o,"s_rendered_geometry",24,"embedded","",proof)
+    field("implementation_index",4,1,"u8")
+    field("geometry_kind",5,1,"u8")
+    field("vertex_class",8,2,"u16")
+    field("sort_id",12,4,"u32")
+    # Implementation and lighting pointers require concrete target owners.
+    proof="crates/engine/scene-extract/src/transparent.rs:7-18, " part "909-920"
+    o="RasterizerTransparentNode";owner(o,"s_rasterizer_transparent_node",112,"pool",1024,proof)
+    field("sort_class",0,4,"i32")
+    field("depth",4,4,"f32")
+    field("has_plane",12,1,"u8")
+    field("plane",16,16,"[f32; 4]")
+    field("shader",36,4,"u32")
+    field("argument",40,4,"u32")
+    field("position",100,12,"[f32; 3]")
+    proof=list "89-92,262-281"
+    o="RenderPrimitive";owner(o,"",24,"heap","",proof)
+    field("shader",8,4,"u32")
+    field("argument",12,4,"u32")
+    field("layers",16,4,"u32")
+    field("lod",21,1,"u8")
+    proof=list "89-92,233-258, 0003b8a0 header capacities 2560/1024/512 via items"
+    o="RenderPrimitiveList";owner(o,"c_render_primitive_list",24,"embedded","",proof)
+    field("capacity",0,4,"i32")
+    field("count",4,4,"i32")
+    field("layers",8,4,"u32")
+    field("first",12,4,"u32")
+    field("items",20,4,"u32","RenderPrimitive")
+    o="RenderPrimitiveLists";owner(o,"",72,"global","",proof)
+    base=hex("004c1a48");global("headers",0,72,"RenderPrimitiveList","header_array",24,3)
+    proof=node "5-14,115-116, " part "54-60"
+    o="TransparentGeometry";owner(o,"","","global","",proof)
+    base=hex("004b6280")
+    global("count",0,4,"i32","scalar")
+    global("mark",4,4,"u32","scalar")
+    global("nodes",8,4,"RasterizerTransparentNode","pointer")
+    global("indices",12,4,"u16","pointer")
+    global("overflow",17,1,"u8","scalar")
+    proof=node "14-15, crates/engine/sim-effects/src/particle/inputs.rs:50-51"
+    o="RenderCamera";owner(o,"","","global","",proof)
+    base=hex("00485618")
+    global("position",0,12,"f32","array",4,3)
+    global("forward",12,12,"f32","array",4,3)
+    global("up",24,12,"f32","array",4,3)
+    proof=particle
+    o="ParticleDefinitionInterface";owner(o,"c_particle_definition_interface",12,"embedded","",proof,"sim-effects","simulation")
+    field("tag",4,4,"u32")
+    o="RenderParticleInterfaces";owner(o,"",24,"global","",proof,"sim-effects","simulation")
+    base=hex("00479868")
+    global("sprite",0,12,"ParticleDefinitionInterface","scalar")
+    global("model",12,12,"ParticleDefinitionInterface","scalar")
+    proof="crates/hooking/guest-layout/src/tag.rs:22-29"
+    o="TagEntry";owner(o,"",16,"heap","",proof,"sim-tags","simulation")
+    field("group",0,4,"u32")
+    field("datum",4,4,"u32")
+    field("data_size",12,4,"u32")
+    proof="crates/hooking/guest-layout/src/global.rs:117, 00137bd0 signed low 16-bit index"
+    o="RenderTagTable";owner(o,"",4,"global","",proof,"sim-tags","simulation")
+    base=hex("004e3b44");global("entries",0,4,"TagEntry","pointer")
+    for(t in pointers)if(!(t in definition))fail("unknown pointee " t)
+    for(i=1;i<=n;i++){
+        t=types[i]
+        if(!(t in definition)){print rows[i] > owners;continue}
+        split(definition[t],r,FS)
+        if(oldkey[t]!=r[2]||(oldsize[t]!="" && oldsize[t]!=sizes[t]))fail("owner conflict " t)
+    }
+    for(i=1;i<=m;i++){
+        if(!(fieldtype[i] in definition)){print data[i] > fields;continue}
+        split(data[i],r,FS)
+        if(generated[r[1],r[2]]!=(r[3] OFS r[4] OFS r[5] OFS r[6])||r[8]!=""||r[9]!="") fail("field conflict " r[1] "." r[2])
+    }
+    for(t in definition)print definition[t] > owners
+}

@@ -184,3 +184,42 @@ func TestPreserveWideGeometry(t *testing.T) {
 		t.Fatalf("%v: %s", err, b)
 	}
 }
+
+func TestRenderOwners(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name+".tsv"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, name+".tsv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	write("owners", "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\nRenderPrimitiveList\tc_render_primitive_list\t\t\t\tsymbol\t\t\n")
+	write("fields", "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\n")
+	run := func() ([]byte, error) { return exec.Command("bash", "tables/render.sh", dir).CombinedOutput() }
+	if log, err := run(); err != nil {
+		t.Fatalf("%v: %s", err, log)
+	}
+	owners, fields, globals := read("owners"), read("fields"), read("globals")
+	if strings.Count(owners, "\nc_render_primitive_list\t") != 0 || strings.Count(owners, "\nRenderPrimitiveList\tc_render_primitive_list\t24\t") != 1 ||
+		!strings.Contains(fields, "RenderPrimitiveList\titems\t20\t4\tu32\tRenderPrimitive\t") ||
+		!strings.Contains(globals, "004c1a48\t72\tRenderPrimitiveLists\theaders\theader_array\t24\t3\tRenderPrimitiveList\t") ||
+		!strings.Contains(globals, "004b6288\t4\tTransparentGeometry\tnodes\tpointer\t\t\tRasterizerTransparentNode\t") {
+		t.Fatal("missing or duplicate render bindings")
+	}
+	if log, err := run(); err != nil || owners != read("owners") || fields != read("fields") || globals != read("globals") {
+		t.Fatalf("unstable generation %v: %s", err, log)
+	}
+	conflict := fields + "RenderPrimitiveList\tother\t20\t4\tu32\t\tconflict\t\t\n"
+	write("fields", conflict)
+	if _, err := run(); err == nil || read("fields") != conflict {
+		t.Fatal("overwriting conflicting evidence")
+	}
+}

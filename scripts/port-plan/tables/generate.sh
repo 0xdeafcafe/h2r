@@ -55,6 +55,11 @@ mv "$stage/owners.tsv" "$stage/all-owners"
 awk -f "$dir/storage.awk" crates/engine/sim-ai/src/limits.rs "$stage/all-owners" > "$stage/owners.tsv"
 rm "$stage/all-owners"
 bash "$dir/widen.sh" "$stage"
+if awk -F '\t' '$1=="00041040" && $2=="render_submit" {found=1} END{exit !found}' "$signatures"; then
+    bash "$dir/render.sh" "$stage"
+else
+    printf "address\tbytes\towner\tfield\tkind\tstride\tcount\trust_type\tsource\n" > "$stage/globals.tsv"
+fi
 cat "$stage/summary"
 mv "$stage/summary" "$stage/summary.tsv"
 mv "$stage"/*.tsv "$stage/export.cksum" "$out/"
