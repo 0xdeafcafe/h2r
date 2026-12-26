@@ -36,7 +36,7 @@ pub(crate) use run::{RunSettings, RETAIL_KEY};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use content::campaign_list::{
@@ -1076,6 +1076,23 @@ pub struct State {
     pub cards: crate::campaign_cards::Table,
 }
 
+/// The map id and settings of the level a tool boots ([`set_boot_setup`]).
+static BOOT_SETUP: OnceLock<(u32, cl::Setup)> = OnceLock::new();
+
+/// Gives the level this process boots, map id `map_id`, a mission's
+/// settings (`level_boot::set_mission`). Called once, before the boot.
+pub(crate) fn set_boot_setup(map_id: u32, setup: cl::Setup) -> Result<(), String> {
+    BOOT_SETUP
+        .set((map_id, setup))
+        .map_err(|_| "the level has a mission's settings already".to_owned())
+}
+
+/// The settings `given` holds for `map_id`: another level the game goes on
+/// to has its own.
+fn boot_setup_of(given: Option<&(u32, cl::Setup)>, map_id: u32) -> Option<&cl::Setup> {
+    given.filter(|(map, _)| *map == map_id).map(|(_, setup)| setup)
+}
+
 impl State {
     /// The key of the campaign a map id belongs to, when it is one of ours.
     pub fn key_of(&self, map_id: u32) -> Option<&str> {
@@ -1083,7 +1100,13 @@ impl State {
     }
     /// What a campaign sets for the level with map id `map_id`, when it
     /// sets anything.
+    ///
+    /// The level a tool started with a mission's settings plays on those
+    /// ([`set_boot_setup`]), whatever an installed campaign gives it.
     pub fn setup_of(&self, map_id: u32) -> Option<&cl::Setup> {
+        if let Some(setup) = boot_setup_of(BOOT_SETUP.get(), map_id) {
+            return Some(setup).filter(|s| !s.is_empty());
+        }
         campaign_of(&self.built, map_id)?
             .levels
             .iter()

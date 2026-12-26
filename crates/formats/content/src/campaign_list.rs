@@ -360,6 +360,21 @@ impl LevelInfo {
         Ok(())
     }
 
+    /// One level on its own, as a tool gives it to the game it starts
+    /// (`h2 play --mission`), once its settings pass
+    /// [`check_setup`](Self::check_setup).
+    pub fn parse(text: &str) -> Result<Self, CampaignError> {
+        let level: Self = toml::from_str(text).map_err(|e| CampaignError(e.to_string()))?;
+        level.check_setup().map_err(CampaignError)?;
+        Ok(level)
+    }
+
+    /// The text [`parse`](Self::parse) reads.
+    pub fn to_text(&self) -> Result<String, CampaignError> {
+        self.check_setup().map_err(CampaignError)?;
+        toml::to_string(self).map_err(|e| CampaignError(e.to_string()))
+    }
+
     /// The settings the game applies, from a level that passed
     /// [`check_setup`](Self::check_setup).
     pub fn setup(&self) -> Setup {

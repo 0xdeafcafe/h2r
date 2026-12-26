@@ -546,8 +546,8 @@ the ground build read a Studio variant the same way as one made in Forge.
 - A saved skull set and campaign have not been played in the game: the
   picker, the settings and the dials are covered by tests on invented
   packages.
-- **Start level with defaults** sends none of the mission's difficulty,
-  skulls or seats to the game. The game's own New Campaign does use them.
+- **Start mission** has not been run against a live game: tests cover the
+  request, the file, the command and the settings the level boot keeps.
 - Crates are placed at the camera's focus. The viewport has no
   click-to-place for them, and no gizmo for them.
 - A Firefight or Siege variant made here has not yet been played through

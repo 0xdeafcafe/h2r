@@ -524,6 +524,9 @@ pub struct Launch {
     pub editor_view: Option<super::camera::Pose>,
     /// A campaign test with AI and cinematic presentation suppressed.
     pub walkthrough: bool,
+    /// `--mission`: the campaign mission whose settings the level plays on
+    /// ([`write_mission`]). Only with `editor`.
+    pub mission_file: Option<PathBuf>,
     /// The game plays its sound: the light engine's `--no-audio` is left
     /// off (the View menu's "Game audio", `Pairing::game_audio`).
     pub audio: bool,
@@ -578,6 +581,9 @@ impl Launch {
             }
             if self.walkthrough {
                 args.push("--editor-walkthrough".to_owned());
+            }
+            if let Some(path) = &self.mission_file {
+                args.extend(["--mission".to_owned(), path.display().to_string()]);
             }
         }
         if let Some(path) = &self.variant_file {
@@ -754,6 +760,16 @@ impl Drop for OwnedChild {
 /// the file `--game-variant` names.
 pub fn write_variant(dir: &Path, text: &str) -> Result<PathBuf, String> {
     let path = dir.join("preview.h2variant");
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Writes the mission a launch plays to `dir/mission.toml`: the file
+/// `--mission` names.
+pub fn write_mission(dir: &Path, mission: &content::campaign_list::LevelInfo) -> Result<PathBuf, String> {
+    let text = mission.to_text().map_err(|e| e.to_string())?;
+    let path = dir.join("mission.toml");
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(path)
@@ -1164,6 +1180,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: true,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1232,6 +1249,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1284,6 +1302,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1307,6 +1326,9 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         assert!(h3.command().1.windows(2).any(|p| p == ["--level", "halo3_zanzibar"]));
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
+        let mission = Launch { mission_file: Some("/scratch/mission.toml".into()), ..l.clone() };
+        assert!(mission.shell_line().ends_with(" --editor --no-audio --mission /scratch/mission.toml"));
+        assert!(!Launch { editor: false, ..mission }.command().1.contains(&"--mission".to_owned()));
         let fps = l.command().1.iter().find(|a| a.starts_with("graphics.fps=")).cloned();
         assert_eq!(editor_fps(Some(60)), 60);
         assert_eq!(editor_fps(Some(120)), 120);
@@ -1322,6 +1344,20 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             "--game-variant".into(),
             "/scratch/invented.h2variant".into(),
         ]));
+    }
+
+    #[test]
+    fn a_missions_settings_are_written_for_the_game_to_read() {
+        use content::campaign_list::LevelInfo;
+        let t = Temp::new("mission-file");
+        let mut mission = LevelInfo::new("01a_tutorial", "The Heretic");
+        mission.difficulty = Some("legendary".into());
+        mission.skulls = vec!["iron".into()];
+        mission.start = Some(2);
+        let path = write_mission(&t.0, &mission).unwrap();
+        assert_eq!(LevelInfo::parse(&std::fs::read_to_string(path).unwrap()), Ok(mission.clone()));
+        mission.coop = Some(9);
+        assert!(write_mission(&t.0, &mission).unwrap_err().contains("co-op seats"));
     }
 
     #[cfg(unix)]
@@ -1358,6 +1394,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1389,6 +1426,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1429,6 +1467,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1478,6 +1517,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: true,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1523,6 +1563,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         };
@@ -1594,6 +1635,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: Some("/d/films/auto-1.h2film".into()),
         };

@@ -286,6 +286,20 @@ name = "Delta Halo"
     assert_eq!(LevelInfo::new("a10", "x").check_setup(), Ok(()));
 }
 
+#[test]
+fn a_level_reads_back_on_its_own() {
+    let mut level = LevelInfo::new("a10", "The \"Pillar\"");
+    level.difficulty = Some("heroic".into());
+    level.skulls = vec!["iron".into()];
+    level.end = Some("tv_escape".into());
+    let text = level.to_text().unwrap();
+    assert_eq!(LevelInfo::parse(&text), Ok(level.clone()));
+    assert_eq!(LevelInfo::parse(&text).unwrap().setup().difficulty, Some(2));
+    level.skulls = vec!["nope".into()];
+    assert!(level.to_text().unwrap_err().0.contains("nope"));
+    assert!(LevelInfo::parse(&text.replace("heroic", "mythic")).unwrap_err().0.contains("mythic"));
+}
+
 /// The ids follow the installed set, so two machines disagree on them; the
 /// identity (key and stem) is what names a level, and each side translates
 /// it to its own ids.
