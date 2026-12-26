@@ -20,14 +20,16 @@ Rebuild game ─> cargo build ─┬─ errors ──> Error List           the 
 ```
 
 1. **The build** (`Rebuild::start`). `cargo build -p cli --bin h2` runs in
-   the checkout, profile and target directory the running game's `h2` came
-   from (`Plan::of`): `H2_BIN`, the one named in the Game panel, or the one
+   the checkout and target directory the running game's `h2` came from
+   (`Plan::of`): `H2_BIN`, the one named in the Game panel, or the one
    found. Links are followed. An `h2` that cargo did not put where it is
-   (`cargo install`, the lab's copy) is built in the checkout's `target` as
-   `release`. `scripts/agent-build` runs cargo where the checkout has it, so
-   the build is admitted beside the others on the machine.
-2. **The old binary** is copied to `h2-before` beside it first: cargo
-   writes over the one the game runs.
+   (`cargo install`, the lab's copy) is built in the checkout's `target`.
+   The profile is [`engine-loop`](#the-builds-profile).
+   `scripts/agent-build` runs cargo where the checkout has it, so the build
+   is admitted beside the others on the machine.
+2. **The old binary** is what starts again if the new one does not. Where
+   cargo is about to write over it, it is copied to `h2-before` beside it
+   first.
 3. **Progress** is the footer's line: the crate cargo is on, units done of
    all, and the time. The units are cargo's own count, from its progress
    line and its JSON messages (`Output`).
@@ -88,20 +90,51 @@ that changed nothing leaves the new game running. A game that goes back to
 the old binary goes on from the same snapshot. The snapshot and the link to
 the old play copy are deleted when the rebuild ends.
 
-**Compare** shows
- the two pictures one over the other: drag to wipe
+**Compare** shows the two pictures one over the other: drag to wipe
 between them. It opens by itself after a rebuild the button started, never
 after an agent's.
+
+## The build's profile
+
+A rebuild uses the `engine-loop` profile (`Cargo.toml`), which nothing else
+builds in. A game from a `dev` build stays `dev`, a checkout without the
+profile uses the game's own, and `profile` names any other.
+
+| Setting | Why |
+|---|---|
+| `incremental = true` | cargo compiles every crate above the edited one again; with state, each redoes only what changed |
+| `codegen-units = 256`, `lto = "off"` | a changed function costs one small unit, and its neighbours are not optimised again |
+| `opt-level = 1` | the units that do change compile quickly |
+| outside crates: `opt-level = 3`, 16 units | they are built once |
+
+`CARGO_INCREMENTAL=0` in the shell would win over the profile, and kache
+keeps no state of a first build unless `KACHE_PRESERVE_INCREMENTAL` is set.
+`scripts/agent-build` and `Plan::command` set both for this profile alone,
+so time it through `scripts/agent-build`.
+
+**The first build in the profile compiles every crate**, and the Console
+says so. The state is in `target/engine-loop/incremental.kache-preserved`
+and is pruned after three idle days
+([build-worktrees.md](../../dev/build-worktrees.md#the-builds-volume)).
+
+The game image (the guest's own code) is compiled by clang and is the same
+in every profile. What runs slower is the Rust: the renderer's CPU side, the
+native simulation and the kernel. **Do not judge frame rate in a rebuilt
+game**: measure it in a release build.
+
+What a rebuild spends its time on, crate by crate:
+[2026-12-26-rebuild-time.md](../../dev/notes/2026-12-26-rebuild-time.md).
 
 ## Interfaces
 
 | Method | Does |
 |---|---|
-| `game.rebuild {profile?, check?}` | starts it and answers its status at once. `profile` is a cargo profile (`dev`, `release`, `play`). `check: true` runs `cargo check` and restarts nothing. Refused while one runs |
+| `game.rebuild {profile?, check?}` | starts it and answers its status at once. `profile` is a cargo profile (`dev`, `release`, `play`), or [`engine-loop`](#the-builds-profile) if left out. `check: true` runs `cargo check` and restarts nothing. Refused while one runs |
 | `game.rebuild.status` | `{id, state, build, progress, errors, warnings, log, result}` |
 | `game.rebuild.cancel` | stops the build. Refused once the new game is starting: `game.stop` ends that |
 
-`state` is `building`, `cancelling`, `restarting` or `going_back` while it
+`build` is `{h2, profile, target, root, check, first}`; `first` is true when
+nothing was built in that profile there before. `state` is `building`, `cancelling`, `restarting` or `going_back` while it
 runs, then `done`, `failed` or `cancelled`. `progress` is
 `{crate, step, done, total, elapsed_s}`. `errors` rows are
 `{file, line, col, message, crate, code}`; an error of no file (the
@@ -143,8 +176,9 @@ it builds.
 ## Not verified
 
 - A real game's snapshot loaded by another build of `h2`.
-- A real cargo build from the window, and the times on a warm target
-  directory.
+- A real cargo build from the window.
+- The `engine-loop` profile: no build in it is timed, and its frame rate is
+  not measured.
 - The wipe on screen.
 
 ## Related

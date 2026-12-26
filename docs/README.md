@@ -578,6 +578,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [game-import.md](dev/game-import.md): importing Halo 1 and Halo 3: census, uniques, convert once, export from stored tags; every injection and its fate ([store census note](dev/notes/2026-12-06-game-import-store-census.md))
 - [build-iteration-plan.md](dev/build-iteration-plan.md) covers warm desktop builds, crate dependencies and live shader and Rust reload.
 - [2026-12-03-build-iteration.md](dev/notes/2026-12-03-build-iteration.md) records the two-day desktop build audit and the plan review.
+- [2026-12-26-rebuild-time.md](dev/notes/2026-12-26-rebuild-time.md) times each crate of a `native-render` rebuild and lists what an edit in each engine crate rebuilds.
 
 ## Tools (`tools/`)
 

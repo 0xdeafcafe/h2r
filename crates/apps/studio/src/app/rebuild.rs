@@ -258,6 +258,19 @@ pub struct Plan {
     /// The binary the build writes.
     pub h2: PathBuf,
     pub check: bool,
+    /// Nothing was built in this profile here before: cargo compiles every
+    /// crate, not just the edited one and those above it.
+    pub first: bool,
+}
+
+/// The profile a rebuild uses unless it is told another: made for the wait
+/// after an edit (`Cargo.toml`).
+const LOOP_PROFILE: &str = "engine-loop";
+
+/// Whether the checkout has [`LOOP_PROFILE`]: an older one does not.
+fn has_loop_profile(root: &Path) -> bool {
+    std::fs::read_to_string(root.join("Cargo.toml"))
+        .is_ok_and(|text| text.lines().any(|l| l.trim() == format!("[profile.{LOOP_PROFILE}]")))
 }
 
 /// A folder that is an h2recomp checkout with an `h2` to build.
@@ -293,10 +306,11 @@ fn profile_name(name: &str) -> Result<String, String> {
 }
 
 impl Plan {
-    /// Build the `h2` a game was started from: its profile and target
-    /// directory, in the checkout it is under. One that cargo did not put
-    /// where it is (`cargo install`, the lab's copy) is built in this
-    /// checkout's `target`, as `release`.
+    /// Build the `h2` a game was started from: in its target directory, in
+    /// the checkout it is under. One that cargo did not put where it is
+    /// (`cargo install`, the lab's copy) is built in this checkout's
+    /// `target`. The profile is [`LOOP_PROFILE`] unless one is named, the
+    /// game is a `dev` build or the checkout has none: then the game's own.
     pub fn of(h2: &Path, profile: Option<&str>, check: bool) -> Result<Plan, String> {
         let dir = profile_dir(h2);
         let real = std::fs::canonicalize(h2).ok();
@@ -309,10 +323,12 @@ impl Plan {
             .map_or_else(crate::device_build::checkout, Ok)?;
         let target = dir.as_deref().and_then(Path::parent).map_or_else(|| root.join("target"), Path::to_path_buf);
         let built = dir.as_deref().and_then(Path::file_name).and_then(|n| n.to_str()).unwrap_or("release");
-        let profile = profile_name(profile.unwrap_or(built))?;
+        let usual = if built != "debug" && has_loop_profile(&root) { LOOP_PROFILE } else { built };
+        let profile = profile_name(profile.unwrap_or(usual))?;
         let folder = if profile == "dev" { "debug" } else { profile.as_str() };
+        let first = !target.join(folder).join(".fingerprint").is_dir();
         let h2 = target.join(folder).join(format!("h2{}", std::env::consts::EXE_SUFFIX));
-        Ok(Plan { root, target, profile, h2, check })
+        Ok(Plan { root, target, profile, h2, check, first })
     }
 
     fn args(&self) -> Vec<String> {
@@ -342,6 +358,11 @@ impl Plan {
             None => Command::new("cargo"),
         };
         cmd.args(self.args()).current_dir(&self.root);
+        if self.profile == LOOP_PROFILE {
+            // What `scripts/agent-build` sets for it too. The first is over
+            // the shell's, the second keeps kache from dropping the state.
+            cmd.env("CARGO_INCREMENTAL", "1").env("KACHE_PRESERVE_INCREMENTAL", "1");
+        }
         crate::device_build::add_tool_paths(&mut cmd);
         // Cargo counts its units only on its progress line, which it draws
         // for a terminal unless it is told to.
@@ -843,7 +864,7 @@ impl Rebuild {
             "id": self.id,
             "state": state,
             "build": self.plan.as_ref().map(|p| json!({
-                "h2": p.h2, "profile": p.profile, "target": p.target, "root": p.root, "check": p.check,
+                "h2": p.h2, "profile": p.profile, "target": p.target, "root": p.root, "check": p.check, "first": p.first,
             })),
             "progress": self.busy().then(|| json!({
                 "crate": self.output.krate, "step": self.step(), "done": done, "total": total,
@@ -893,6 +914,10 @@ impl super::App {
     pub fn start_rebuild(&mut self, profile: Option<&str>, check: bool, from_window: bool) -> Result<(), String> {
         self.rebuild.start(profile, check, from_window)?;
         self.problems.replace_rows(AREA, Vec::new());
+        if let Some(plan) = self.rebuild.plan.as_ref().filter(|p| p.first) {
+            let line = format!("The first build in the {} profile compiles every crate. Later ones are much shorter.", plan.profile);
+            self.info(line);
+        }
         Ok(())
     }
 
