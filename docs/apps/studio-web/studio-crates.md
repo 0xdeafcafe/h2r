@@ -250,7 +250,7 @@ flowchart LR
 |---|---|---|
 | `Loading::start` | `crates/apps/studio/src/viewport/level.rs` | `background::spawn_load` in place of `thread::Builder`: a thread natively, a queued job in the browser |
 | `Win::draw` | `crates/apps/studio/src/web/run.rs` | call `background::run_queued()` first in each frame |
-| `Inputs::of`, `LevelView::draw`, `SkyLayer::new`, `objects_load` | `crates/apps/studio/src/viewport/level.rs` | `timeline::host_clock::Instant` in place of `std::time::Instant` |
+| `LevelView::draw`, `SkyLayer::new`, `objects_load` | `crates/apps/studio/src/viewport/level.rs` | built: `timeline::host_clock::Instant` |
 | the map load's threads | `crates/apps/studio/src/app/loading.rs`, `side_reads.rs` | `background::spawn_load`; the `thread::scope` pair runs in order |
 | `Compiler::with_worker_setup`, `Compiler::submit` | `crates/platform/gfx/src/compile.rs` | with no workers `submit` builds each pipeline at once. Keep background requests queued and add a call that builds them for a time budget each frame |
 | `COMPILER` | `crates/engine/native-render/src/pipelines.rs` | exposes that call to `Win::draw`, so a level's first frames draw with what is ready |

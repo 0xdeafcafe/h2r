@@ -258,12 +258,13 @@ pub(crate) fn collect(
         live.world(&mut marks);
         state.live = Some(marks.geometry());
     }
+    let desk = app.desk();
     let mut marks = Marks::default();
     super::cinematics::world(app, &mut marks);
     super::camera_track::world(app, &mut marks);
-    super::decals::world(app, &mut marks);
-    super::readiness::world(app, &mut marks);
-    super::spots_overlay::world(app, &mut marks);
+    super::decals::world(&desk, &mut marks);
+    super::readiness::world(&desk, &mut marks);
+    super::spots_overlay::world(&desk, &mut marks);
     super::encounters::world(app, &mut marks);
     super::game_setup::world(app, &mut marks);
     super::place_tools::world(app, &mut marks);
