@@ -340,5 +340,5 @@ fn the_chat_cannot_remove_the_requested_squad() {
     let p = json!({"op": "remove", "target": {"kind": "squad", "index": 0}});
     let why = chat(&mut app, m::ENCOUNTERS_EDIT, p, |_| panic!("the squad must never be removed")).unwrap_err();
     assert!(why.contains("would take its number"), "{why}");
-    assert_eq!(app.encounters().unwrap().now.squads[0].name(), "grunts");
+    assert_eq!(app.session.encounters().unwrap().now.squads[0].name(), "grunts");
 }

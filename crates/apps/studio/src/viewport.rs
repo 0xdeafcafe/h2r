@@ -664,7 +664,7 @@ impl ViewportView {
             decals::overlay(ui, &desk, &drawn_by, rect, by_game);
             readiness::overlay(ui, &desk, &drawn_by, rect, by_game);
             spots_overlay::overlay(ui, &desk, &drawn_by, rect, by_game);
-            encounters::overlay(ui, app, &drawn_by, rect, by_game);
+            encounters::overlay(ui, &desk, &drawn_by, rect, by_game);
             game_setup::overlay(ui, app, &drawn_by, rect, by_game);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
@@ -1558,11 +1558,11 @@ impl ViewportView {
     ) -> Option<(bool, bool)> {
         use crate::app::EncounterAction;
         use scenario_edit::encounters::{self as enc, Target, Val};
-        if !app.encounters_open() || app.encounters.hide {
+        if !app.desk().encounters_open() || app.encounters.hide {
             return None;
         }
-        let target = app.encounter_selected()?;
-        let raw = app.encounters()?.now.raw(target)?;
+        let target = app.desk().encounter_selected()?;
+        let raw = app.session.encounters()?.now.raw(target)?;
         let (position, yaw, turns) = match target {
             Target::Start(..) => (enc::start_position(raw), enc::start_facing(raw)[0], true),
             Target::Position(..) => (enc::position_at(raw), 0.0, false),
@@ -1610,7 +1610,7 @@ impl ViewportView {
             };
             app.stage_dispatch(StageAction::Encounter(EncounterAction::Gesture { target, fields }));
         }
-        if !r.1 && app.encounter_in_gesture() {
+        if !r.1 && app.encounters.in_gesture() {
             app.stage_dispatch(StageAction::Encounter(EncounterAction::EndGesture));
         }
         Some(r)

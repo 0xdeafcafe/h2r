@@ -83,7 +83,7 @@ fn refusal(r: Refusal) -> RpcError {
 }
 
 fn state(app: &App) -> Result<&EncounterState, RpcError> {
-    app.encounters().ok_or_else(|| err(code::NO_DOCUMENT, "open a map to see its encounters"))
+    app.session.encounters().ok_or_else(|| err(code::NO_DOCUMENT, "open a map to see its encounters"))
 }
 
 /// A target as the API writes it.
@@ -286,7 +286,7 @@ fn list(app: &mut App, p: &P) -> Reply {
         "weapons".into(),
         json!(weapons.iter().enumerate().map(|(i, r)| json!({"index": i, "tag": tag_name(app, *r)})).collect::<Vec<_>>()),
     );
-    out.insert("selected".into(), app.encounter_selected().map_or(Value::Null, target_json));
+    out.insert("selected".into(), app.desk().encounter_selected().map_or(Value::Null, target_json));
     out.insert(
         "placing".into(),
         match app.encounters.placing {
@@ -494,7 +494,7 @@ fn live(app: &mut App, p: &P) -> Reply {
         None => {}
     }
     let snap = app.encounters.live.snapshot();
-    let names: Vec<String> = app.encounters().map(|s| s.now.squads.iter().map(|q| q.name()).collect()).unwrap_or_default();
+    let names: Vec<String> = app.session.encounters().map(|s| s.now.squads.iter().map(|q| q.name()).collect()).unwrap_or_default();
     let mut alive = std::collections::BTreeMap::<usize, usize>::new();
     let actors: Vec<Value> = snap
         .actors
@@ -536,7 +536,7 @@ fn live(app: &mut App, p: &P) -> Reply {
 /// `position:0/3`, `level`). Skipped with no map or no encounters.
 pub fn content_check(app: &mut App, target: Option<&str>) -> Result<Vec<super::checks::Finding>, String> {
     use super::checks::{Finding, Severity};
-    let state = app.encounters().ok_or("no map is open")?;
+    let state = app.session.encounters().ok_or("no map is open")?;
     if let Some(why) = &state.error {
         return Err(format!("the encounters do not read: {why}"));
     }

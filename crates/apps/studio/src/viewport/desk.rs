@@ -13,6 +13,7 @@ use crate::app::blockout_plan::Plans;
 use crate::app::bsp_areas::BspAreas;
 use crate::app::bsp_edit::BspEdit;
 use crate::app::bsp_surgery::Surgery;
+use crate::app::encounters::EncountersTool;
 use crate::app::level_tab::LevelTab;
 use crate::app::log::Log;
 use crate::app::map_text::MapText;
@@ -61,6 +62,7 @@ pub(crate) struct Desk<'a> {
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
+    pub(crate) encounters: &'a EncountersTool,
     pub(crate) path_tool: &'a PathTool,
 }
 
@@ -116,6 +118,7 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
     pub(crate) surgery: &'a Surgery,
+    pub(crate) encounters: &'a EncountersTool,
     pub(crate) path_tool: &'a mut PathTool,
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -144,6 +147,7 @@ impl DeskMut<'_> {
             bsp: self.bsp,
             modeling: self.modeling,
             surgery: self.surgery,
+            encounters: self.encounters,
             path_tool: self.path_tool,
         }
     }
