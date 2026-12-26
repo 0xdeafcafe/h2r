@@ -1,0 +1,91 @@
+//! The warning for netgame flags the game leaves out, on the invented map.
+//! No game data.
+use std::path::PathBuf;
+
+use scenario_edit::{BlockKind, Value, fixture, layout::flag_rules};
+
+use super::*;
+use crate::app::{Action, Status};
+
+struct Temp(PathBuf);
+impl Temp {
+    /// The invented map with `flags` in its one flag, a bomb spawn.
+    fn new(tag: &str, flags: u16) -> Self {
+        let dir = std::env::temp_dir().join(format!("h2studio-flags-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut map = fixture::fixture_at_end();
+        let at = fixture::sfile(fixture::FLAGS_AT) + flag_rules::FLAGS as usize;
+        map[at..at + 2].copy_from_slice(&flags.to_le_bytes());
+        std::fs::write(dir.join("example.map"), map).unwrap();
+        Temp(dir)
+    }
+
+    fn open(&self) -> App {
+        let mut app = App::new();
+        app.set_data_root(self.0.join("data"));
+        app.dispatch(Action::OpenSource(self.0.join("example.map")));
+        assert!(app.session.scenario().is_some());
+        app
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn flags(app: &App) -> Option<i64> {
+    app.session.scenario().unwrap().get(BlockKind::NetgameFlags, 0, "flags").ok().and_then(Value::as_int)
+}
+
+fn rows(app: &App) -> Vec<&Problem> {
+    app.problems.rows.iter().filter(|p| p.area == AREA).collect()
+}
+
+fn warned(app: &App) -> bool {
+    app.log.iter().any(|l| l.notice && matches!(&l.status, Status::Error(m) if m.contains("left out of every game")))
+}
+
+#[test]
+fn a_map_with_a_left_out_flag_warns_when_it_opens_and_lists_it() {
+    let t = Temp::new("warn", 0);
+    let mut app = t.open();
+    assert!(warned(&app));
+    let listed = rows(&app);
+    assert_eq!(listed.len(), 1);
+    assert_eq!((listed[0].source, listed[0].severity), ("check", Severity::Warning));
+    assert!(listed[0].target.ends_with("Netgame flags #0"), "{}", listed[0].target);
+    // Opening the map changes nothing in it.
+    assert_eq!(flags(&app), Some(0));
+    assert!(!app.session.is_dirty());
+    // Reading the checks again lists it once.
+    app.refresh_problems_over(Some("check"), &[]);
+    assert_eq!(rows(&app).len(), 1);
+    // The row opens the flag.
+    let index = app.problems.rows.iter().position(|p| p.area == AREA).unwrap();
+    app.dispatch(Action::OpenProblem(index));
+    assert_eq!(app.session.selected(), Some((BlockKind::NetgameFlags, 0)));
+}
+
+#[test]
+fn the_fix_is_one_undo_step_and_takes_the_row_away() {
+    let t = Temp::new("fix", 0);
+    let mut app = t.open();
+    app.dispatch(Action::FixLeftOutFlags);
+    assert_eq!(flags(&app), Some(i64::from(flag_rules::EACH_TEAM | flag_rules::ONE)));
+    assert!(rows(&app).is_empty());
+    app.dispatch(Action::Undo);
+    assert_eq!(flags(&app), Some(0));
+    assert!(!app.session.is_dirty(), "one step took it all back");
+}
+
+#[test]
+fn a_map_whose_flags_are_all_in_play_says_nothing() {
+    let t = Temp::new("quiet", 3);
+    let mut app = t.open();
+    assert!(!warned(&app));
+    assert!(rows(&app).is_empty());
+    app.dispatch(Action::FixLeftOutFlags);
+    assert!(!app.session.is_dirty());
+}

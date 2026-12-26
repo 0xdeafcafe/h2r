@@ -1129,8 +1129,9 @@ impl Session {
 
     /// Apply an edit as one undo step (or merged into the last, by its
     /// merge key).
-    pub fn apply(&mut self, command: Command) -> Result<()> {
+    pub fn apply(&mut self, mut command: Command) -> Result<()> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        command.ops = doc.scenario.with_flag_rules(command.ops);
         let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
         doc.history.share_steps(&self.steps);
         doc.history.apply(&mut doc.scenario, command)?;

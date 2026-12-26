@@ -801,6 +801,8 @@ fn property_session() -> Session {
             forge_doc::Value::Int(0),
             forge_doc::Value::Int(0),
             forge_doc::Value::Int(0),
+            // The flags of a team's flag spawn.
+            forge_doc::Value::Int(3),
         ],
     );
     let mut spawner_fields = vec![forge_doc::Value::Int(0)];

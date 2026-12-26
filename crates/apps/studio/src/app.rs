@@ -216,6 +216,7 @@ pub mod voice_batch;
 pub mod new_line;
 pub mod voices;
 pub mod voice_inventory;
+pub mod flag_rules;
 pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
@@ -714,6 +715,9 @@ pub enum Action {
     RefreshProblems(Option<String>),
     /// Open the document of row `.0` of the Problems list (`app::problems`).
     OpenProblem(usize),
+    /// Put every netgame flag the game leaves out in play, in one undo step
+    /// (`app::flag_rules`).
+    FixLeftOutFlags,
     /// Show a file in the Finder (`open -R`): a job's log (`app::jobs`).
     RevealPath(String),
     /// Run `game.preview` for a document (the front one without `doc`),
@@ -2162,6 +2166,7 @@ impl App {
             Action::RevertAsset { asset } => self.revert_asset(&asset),
             Action::RefreshProblems(source) => self.refresh_problems(source.as_deref()),
             Action::OpenProblem(index) => self.open_problem(index),
+            Action::FixLeftOutFlags => self.fix_left_out_flags(),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
             Action::OpenDoc(doc) => self.open_tab(doc),

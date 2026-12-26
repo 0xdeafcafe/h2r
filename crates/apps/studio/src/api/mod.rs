@@ -1006,6 +1006,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"block":"netgame_flags","index":0,"select":true}"#,
     ),
     def(
+        m::SCENARIO_FIX_FLAGS,
+        "Put every netgame flag the game leaves out in play, in one undo step: a flag spawn, bomb spawn or goal gets the flags its type and team need (problems.list lists them, area flags). `fixed` is empty when there was none",
+        "{}",
+        r#"{"fixed":"[integer]"}"#,
+        "{}",
+    ),
+    def(
         m::VOLUME_LIST,
         "The open map's trigger volumes as oriented boxes (corner, forward, up, full size), what each is drawn as, and the kill triggers and BSP switches that name it",
         r#"{"kind?":"trigger|kill|bsp_switch"}"#,

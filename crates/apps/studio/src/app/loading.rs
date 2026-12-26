@@ -811,6 +811,7 @@ impl App {
             }
         }
         self.accept_opening_camera(fitted_aspect);
+        self.warn_left_out_flags();
         Ok(())
     }
 }

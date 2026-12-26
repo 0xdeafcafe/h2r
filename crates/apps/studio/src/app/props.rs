@@ -44,6 +44,24 @@ pub fn team_choices(kind: BlockKind) -> Vec<i64> {
     out
 }
 
+/// The flags values a flag's picker offers: every mix of the three bits.
+pub const FLAG_RULES: std::ops::Range<i64> = 0..8;
+
+/// What a netgame flag's flags say it plays with, in words
+/// (`layout::flag_rules`).
+pub fn flag_rules_label(flags: i64) -> String {
+    use scenario_edit::layout::flag_rules::{EACH_TEAM, NEUTRAL, ONE};
+    if !FLAG_RULES.contains(&flags) {
+        return format!("Flags {flags:#x}");
+    }
+    let named: Vec<&str> = [(EACH_TEAM, "One each"), (ONE, "Single"), (NEUTRAL, "Neutral")]
+        .into_iter()
+        .filter(|(bit, _)| flags & i64::from(*bit) != 0)
+        .map(|(_, name)| name)
+        .collect();
+    if named.is_empty() { "None".to_owned() } else { named.join(", ") }
+}
+
 /// The game mode a netgame flag type serves, for the type picker's
 /// groups.
 pub fn flag_mode(ty: i64) -> &'static str {
@@ -131,6 +149,7 @@ pub fn label(kind: BlockKind, f: &FieldDef, flag_type: Option<i64>) -> String {
         }
         (_, "palette index") => "Object",
         (_, "name index") => "Name",
+        (BlockKind::NetgameFlags, "flags") => "Plays with",
         (BlockKind::NetgameEquipment, "item") => "Item",
         (BlockKind::NetgameEquipment, "type") => "Spawn type",
         (_, name) => name,
@@ -161,6 +180,11 @@ pub fn help(kind: BlockKind, f: &FieldDef, flag_type: Option<i64>) -> String {
             "What the flag is for. The list starts with the types the edited game type reads."
         }
         (BlockKind::NetgameFlags, _, "team") => "The team it belongs to. Neutral belongs to none.",
+        (BlockKind::NetgameFlags, _, "flags") => {
+            "The flag or bomb settings of the game type that use it: one for each team, a single one, \
+             or a neutral one. A flag spawn, bomb spawn or goal with none is left out of every game. \
+             It follows the type and team until you choose it."
+        }
         (BlockKind::StartingLocations, _, "team") => "The team that spawns here in team games.",
         (BlockKind::NetgameFlags, _, "identifier") => match flag_type.unwrap_or(-1) {
             7 | 8 => "The teleporter channel: a sender sends to the receivers of its channel.",
@@ -357,10 +381,19 @@ mod tests {
         assert_eq!(unit(f("team")), "");
         assert_eq!(label(BlockKind::NetgameFlags, f("identifier"), Some(7)), "Channel");
         assert_eq!(label(BlockKind::NetgameFlags, f("team"), None), "Team");
+        assert_eq!(label(BlockKind::NetgameFlags, f("flags"), None), "Plays with");
         assert_eq!(label(BlockKind::Weapons, layout::block(BlockKind::Weapons).field("palette index").unwrap(), None), "Object");
         let h = help(BlockKind::NetgameFlags, f("facing"), None);
         assert!(h.starts_with("Which way it faces"), "{h}");
         assert!(h.ends_with(f("facing").evidence), "{h}");
+    }
+
+    #[test]
+    fn a_flags_settings_are_said_in_words() {
+        assert_eq!(flag_rules_label(3), "One each, Single");
+        assert_eq!(flag_rules_label(4), "Neutral");
+        assert_eq!(flag_rules_label(0), "None");
+        assert_eq!(flag_rules_label(0x10), "Flags 0x10");
     }
 
     #[test]

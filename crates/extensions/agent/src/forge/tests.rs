@@ -1503,6 +1503,7 @@ mod things {
                     Value::Int(kind),
                     Value::Int(8),
                     Value::Int(0),
+                    Value::Int(0),
                 ];
                 BaseRow {
                     block,

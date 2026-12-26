@@ -59,6 +59,13 @@ its words and titles `app/props.rs`.
 
 Rows keep their place: a field's row never moves when its value
 changes, and field issues are listed under the row they belong to.
+A netgame flag's **Plays with** row picks the flag or bomb settings that
+use it (one each, single, neutral). It follows the type and team until you
+choose it. A flag spawn, bomb spawn or goal with none is left out of every
+game: opening a map that holds one says so, Problems lists each (source
+Checks), and **Fix all flags** there puts them in play in one undo step
+(`app/flag_rules.rs`, `scenario.fix_flags`).
+
 The agent API covers the same commands: `tool.drop` (Snap to ground),
 `tool.face` (Face camera), `scenario.group` (Select all, Next free) and
 `scenario.get`'s `shipped` (the map's values the reset square restores).

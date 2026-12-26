@@ -16,6 +16,9 @@ pub mod data;
 pub mod devices;
 #[cfg(test)]
 mod devices_tests;
+pub mod flag_rules;
+#[cfg(test)]
+mod flag_rules_tests;
 pub mod ground;
 pub mod level;
 #[cfg(test)]
@@ -1998,8 +2001,10 @@ impl Scenario {
     /// (when it has one) and whose name index is -1. A fresh object
     /// placement has the header every one on the disc has: an ID of its
     /// own, its object type, the editor as its source and no folder. A
-    /// fresh device is in no device group. The position, when given, is
-    /// written to the position field.
+    /// fresh device is in no device group. A fresh netgame flag is in play
+    /// ([`flag_rules`]), a fresh item spawner and starting equipment are in
+    /// every game type, and their references are null. The position, when
+    /// given, is written to the position field.
     pub fn new_entry(
         &self,
         kind: BlockKind,
@@ -2041,6 +2046,10 @@ impl Scenario {
                         e[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
                     }
                 }
+                if kind == BlockKind::NetgameFlags {
+                    flag_rules::give(&mut e);
+                }
+                layout::game_types::give(kind, &mut e);
                 for f in block.def.fields.iter().filter(|f| devices::is_group_field(f)) {
                     let o = f.offset as usize;
                     e[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());

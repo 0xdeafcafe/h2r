@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use crate::api::checks::Severity;
 use crate::app::problems::{Problem, SOURCES, source_label};
 use crate::ui::controls;
-use crate::app::{Action, App};
+use crate::app::{Action, App, flag_rules};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::app::frame::Drawer;
@@ -166,6 +166,15 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut ProblemsUi, actions: &mut Vec<Actio
             ui.set_item_tooltip("Copy the path of the job's log file");
         });
     }
+    // Netgame flags the game leaves out: one step puts them all in play.
+    if list.of(st.source).any(|p| p.area == flag_rules::AREA) {
+        controls::action_group(ui, |row| {
+            if row.action_off("Fix all flags", "problems-fix-flags", None) {
+                actions.push(Action::FixLeftOutFlags);
+            }
+            ui.set_item_tooltip("Give each netgame flag the game leaves out the settings its type needs, in one undo step");
+        });
+    }
     let groups = grouped(&list.rows, st.source, st.show_notes);
     if groups.is_empty() {
         if !list.checked && list.rows.is_empty() {
@@ -231,6 +240,9 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut ProblemsUi, actions: &mut Vec<Actio
                     let why = (!opens).then_some("This problem names no tag or tool to open");
                     if theme::MenuEntry::new("Open").icon(icon::FILE).why(why).show(ui) {
                         actions.push(Action::OpenProblem(i));
+                    }
+                    if p.area == flag_rules::AREA && theme::MenuEntry::new("Fix all flags").icon(icon::CHECK_CIRCLE).show(ui) {
+                        actions.push(Action::FixLeftOutFlags);
                     }
                     if let Some(path) = job_log(p) {
                         if theme::MenuEntry::new("Open log").icon(icon::LOG).show(ui) {

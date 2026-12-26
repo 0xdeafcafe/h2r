@@ -449,8 +449,8 @@ pub(crate) fn soften(p: &Placed, faces: &mut [Vertex]) {
 /// Halo 2 pairs them (`0x00243c00`): a goal has identifier 0, and the flags
 /// of its type and team with identifier 1 stand on its rim. Identifier 2
 /// sizes a team's second goal, whose own flag is not read, so those are
-/// known only as size flags. The bomb types some size flags are limited to
-/// (`+0x16`) are the variant's and are not applied.
+/// known only as size flags. The flag and bomb counts a goal is in play
+/// under (`layout::flag_rules`) are the variant's and are not applied.
 #[derive(Default)]
 struct Goals {
     /// Each goal's size flags' positions, in block order.

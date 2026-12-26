@@ -132,7 +132,34 @@ kept and not typed.
 facing `+0x0c` (E `0x0019cf65`), type `+0x10` u16, team `+0x12` u16
 (V, C) and identifier `+0x14` i16 (V: the teleporter channel; on every
 retail map with teleporters a source pairs with the destinations of its
-identifier, while the team is 8 or mixed).
+identifier, while the team is 8 or mixed). Flags `+0x16` u16 say which
+flag or bomb setting of the game type uses the entry
+(`map::scenario_layout::flag_rules`):
+
+| Bit | Definition's name | Used when the setting is |
+|---|---|---|
+| 0 (1) | `multi_flag_bomb` | one for each team |
+| 1 (2) | `single_flag_bomb` | a single one |
+| 2 (4) | `neutral_flag_bomb` | a neutral one |
+
+`0x00243b10` tests them for types 0 to 3 alone (flag and bomb spawns and
+goals) and skips an entry that lacks the bit (E). They are not game types:
+the type field says which game uses the entry. All 926 flags of the retail
+multiplayer maps hold the same values (V):
+
+| Type | Team | Flags |
+|---|---|---|
+| 0, 2: flag spawn, bomb spawn | 0 to 3 | 3 |
+| 0, 2 | 8 (neutral) | 4 |
+| 1, 3: flag goal, bomb goal | any | 7 |
+| 4 and up | any | 0 |
+
+A new flag gets the flags of its type and team, and a step that changes
+either changes the flags with it, unless they were chosen by hand
+(`Scenario::with_flag_rules`). Opening a map changes no flag.
+`Scenario::left_out_flags` lists those of types 0 to 3 with no bit their
+kind needs, and `Session::fix_left_out_flags` puts them in play in one
+undo step.
 
 **Netgame equipment** (`0x90`), all read in the spawner `0x0015aad0` and
 its tick `0x0015ae70`:
@@ -268,7 +295,10 @@ in `edit.rs`) follow the placement rules of §6:
   `new_entry(block, like, position)` makes one (a copy of `like`, or
   zeroed with the palette's first entry and name index -1) with its
   position set. A fresh object placement has its header (section 2) with
-  an ID of its own, and a fresh device is in no device group.
+  an ID of its own, and a fresh device is in no device group. A fresh
+  netgame flag has the flags of its kind. Fresh netgame and starting
+  equipment is in every game type (slot 12) with null collection
+  references: the zeros would mean King of the Hill alone and tag 0.
 - `Scenario::palette_slot(tag)` says which palette entry places a tag, or
   which entry placing it adds (`Op::PaletteAdd`, section 6, "Palettes").
 - `Op::ObjectName` and `Op::VolumeName` give a placement or a trigger
