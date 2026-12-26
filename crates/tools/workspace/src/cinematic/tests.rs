@@ -9,6 +9,7 @@ use cine_edit::timeline::{
 use map::build::{Block, FixupKind, TagPayload, TagSet};
 use map::{CacheType, Map, TagId};
 use sound_edit::{Project, Wave};
+use tags::localization::{Language, Localization, StringId};
 
 use super::*;
 use crate::build::Report;
@@ -363,7 +364,7 @@ fn what_is_not_played_is_said() {
     put(&mut doc, 0, 40, walk("run"));
     let title = cine_edit::timeline::TitleCard {
         title: "chapter".into(),
-        text: "One".into(),
+        text: String::new(),
     };
     put(&mut doc, 30, 40, What::Title(title));
     let report = put_in(&mut set, &[&doc]).unwrap();
@@ -543,5 +544,76 @@ fn a_mix_without_its_files_says_which() {
         assert!(why.contains(says), "{why}");
         assert_eq!(*block(&set, set.scenario), before);
         assert!(set.find(cc(b"snd!"), r"cinematics\scene\score").is_none());
+    }
+}
+
+/// A scene with a title and a line, each with its own words.
+fn worded(script: &str) -> Cinematic {
+    let mut doc = scene(script);
+    let title = cine_edit::timeline::TitleCard {
+        title: "chapter".into(),
+        text: format!("{script}, a chapter"),
+    };
+    put(&mut doc, 30, 90, What::Title(title));
+    let line = doc.timeline.as_mut().unwrap();
+    let clip = &mut line.main.tracks.last_mut().unwrap().clips[0];
+    clip.fade_in.ticks = 15;
+    clip.fade_out.ticks = 30;
+    let line = Line {
+        sound: LINE.into(),
+        speaker: None,
+        subtitle: format!("{script} says so."),
+    };
+    put(&mut doc, 10, 45, What::Dialogue(line));
+    doc
+}
+
+#[test]
+fn titles_and_subtitles_are_words_of_the_map() {
+    let mut set = empty_map();
+    let report = put_in(&mut set, &[&worded("one"), &worded("two")]).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+
+    let (count, titles) = rows(&set, 0x1f0);
+    assert_eq!(count, 2);
+    for row in titles.bytes.chunks_exact(0x24) {
+        // Fades in over half a second, starts to go at two, for one more.
+        assert_eq!(floats::<3>(row, 0x18), [0.5f32, 2.0, 1.0]);
+        assert_eq!(row[4..12], [0; 8], "the game's own place");
+        assert_eq!((row[0xc], row[0xe]), (1, 9));
+    }
+    let list = |at: u32| {
+        let root = block(&set, set.scenario);
+        let found = root.fixups.iter().find(|f| f.offset == at).unwrap();
+        match found.kind {
+            FixupKind::TagRef(id) => id,
+            _ => panic!("no list at {at:#x}"),
+        }
+    };
+    let lists = [list(0x200), list(0x358)];
+    let found = scripts(&set);
+    let literals = |t: u16| -> Vec<u32> {
+        let nodes = found.nodes().iter();
+        nodes
+            .filter(|n| n.live() && n.atom() && !n.global() && n.opcode() == t)
+            .map(|n| n.data())
+            .collect()
+    };
+    assert_eq!(literals(16), [0, 1], "each its own title");
+
+    let bytes = set.build().unwrap().0;
+    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let locales = Localization::read(&mut map).unwrap();
+    let [titles, subtitles] = lists.map(|id| locales.unic(&mut map, id).unwrap());
+    for script in ["one", "two"] {
+        let mut text = |list, name: String| {
+            let id = StringId(set.intern(&name).unwrap());
+            (id, locales.text_in(list, id, Language::English).unwrap())
+        };
+        let (_, title) = text(&titles, format!("{script}_chapter"));
+        assert_eq!(title, Some(format!("{script}, a chapter")));
+        let (id, said) = text(&subtitles, format!("{script}_line_1"));
+        assert_eq!(said, Some(format!("{script} says so.")));
+        assert!(literals(11).contains(&id.0), "the script names it");
     }
 }

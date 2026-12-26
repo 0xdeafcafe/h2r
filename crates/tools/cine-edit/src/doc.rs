@@ -153,8 +153,11 @@ pub struct Compiled {
     /// The cutscene flags the source needs: the document's, then those made
     /// for places it calls by name.
     pub flags: Vec<Flag>,
-    /// The cutscene titles the source needs.
+    /// The cutscene titles the source needs. One with no words is the map's
+    /// own.
     pub titles: Vec<Title>,
+    /// The subtitles the source shows, by the names it shows them by.
+    pub subtitles: Vec<Subtitle>,
     /// The calls that change the world, with the tick each runs at: things
     /// made, moved and told what to do, and every script call written by
     /// hand. Without any, it is a camera, fades, titles, sounds, effects and
@@ -168,6 +171,14 @@ pub struct Compiled {
     pub sounds: Vec<Mixed>,
     /// What of the timeline the game doesn't play, or plays another way.
     pub limits: Vec<Limit>,
+}
+
+/// What a line says, for whoever has subtitles on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subtitle {
+    /// The string `cinematic_subtitle` names.
+    pub name: String,
+    pub text: String,
 }
 
 /// A stretch of a sound project, as a clip plays it. The clip's trim, fades
@@ -560,6 +571,7 @@ impl Cinematic {
             shot_of,
             flags: self.flags.clone(),
             titles: self.titles.clone(),
+            subtitles: Vec::new(),
             sounds: Vec::new(),
             limits: Vec::new(),
         }

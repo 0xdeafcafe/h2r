@@ -3,7 +3,7 @@
 //! sounds made of its mixes join the map with it
 //! (docs/apps/studio/cinematics.md, "In a built map").
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use hs::{Catalog, Node, Options, type_names as ty};
 use map::build::{Block, Fixup, FixupKind, TagSet};
@@ -11,8 +11,9 @@ use map::{FourCC, TagId};
 use tags::object::{OBJECT_TYPES, ObjectType};
 use tags::repo::TagKey;
 
-use super::{Cinematic, Compiled, Files, NAME_MAX, Start, mixes};
+use super::{Cinematic, Compiled, Files, NAME_MAX, Start, Title, mixes};
 use crate::build::Cx;
+use crate::strings::extend_list;
 
 const SCNR: FourCC = FourCC(*b"scnr");
 const SND: FourCC = FourCC(*b"snd!");
@@ -38,7 +39,13 @@ const GLOBALS: Place = place(0x1c0, hs::Global::SIZE);
 const REFERENCES: Place = place(0x1c8, hs::Reference::SIZE);
 const FLAGS: Place = place(0x1e0, 0x38);
 const POINTS: Place = place(0x1e8, 0x40);
+const TITLES: Place = place(0x1f0, 0x24);
 const NODES: Place = place(0x238, Node::SIZE);
+
+/// The scenario's string lists: the words of its titles, and its subtitles
+/// (`0x13c882` and `0x13cb62` read them).
+const TITLE_WORDS: u32 = 0x200;
+const SUBTITLE_WORDS: u32 = 0x358;
 
 /// An object palette's element.
 const PALETTE: usize = 0x28;
@@ -226,6 +233,9 @@ struct Names<'a> {
     flags: Vec<String>,
     points: Vec<String>,
     titles: Vec<String>,
+    /// The document's own titles, by name in lower case. They go before the
+    /// map's.
+    own_titles: BTreeMap<String, usize>,
     recordings: Vec<String>,
     /// The sounds this cinematic brings, which join the map once nothing
     /// stands in the way.
@@ -253,7 +263,10 @@ impl Names<'_> {
             ty::STRING_ID => Some(0),
             ty::CUTSCENE_FLAG => index(&self.flags),
             ty::CUTSCENE_CAMERA_POINT => index(&self.points),
-            ty::CUTSCENE_TITLE => index(&self.titles),
+            ty::CUTSCENE_TITLE => match self.own_titles.get(&name.to_ascii_lowercase()) {
+                Some(at) => Some(*at as u32),
+                None => index(&self.titles),
+            },
             ty::CUTSCENE_RECORDING => index(&self.recordings),
             ty::OBJECT_NAME..=ty::SCENERY_NAME => self
                 .objects
@@ -302,20 +315,26 @@ struct Level {
     objects: Table,
     flags: Table,
     points: Table,
-    titles: Vec<String>,
+    titles: Table,
+    /// The titles the map had, by their string IDs.
+    title_names: Vec<String>,
+    own_titles: BTreeMap<String, usize>,
     recordings: Vec<String>,
     /// What stands in the way.
     problems: Vec<String>,
 }
 
 impl Level {
-    fn new(root: Block, titles: Vec<String>) -> Result<Self, String> {
+    fn new(root: Block) -> Result<Self, String> {
+        let titles = Table::read(&root, TITLES)?;
         Ok(Self {
             objects: Table::read(&root, OBJECT_NAMES)?,
             flags: Table::read(&root, FLAGS)?,
             points: Table::read(&root, POINTS)?,
             recordings: Table::read(&root, RECORDINGS)?.names(0),
+            title_names: string_names(&titles),
             titles,
+            own_titles: BTreeMap::new(),
             problems: Vec::new(),
             root,
         })
@@ -348,6 +367,29 @@ impl Level {
                 .problems
                 .push(format!("it has a {what} {name:?} already, somewhere else")),
         }
+    }
+
+    /// Adds a title as the game's own chapter titles are: at the right of the
+    /// place the game keeps for them, in white subtitle letters.
+    fn title(&mut self, id: &str, title: &Title) {
+        const RIGHT: u16 = 1;
+        const SUBTITLE_FONT: u16 = 9;
+        const WHITE: u32 = 0x00ff_ffff;
+        if self.titles.len() >= ROWS_MAX {
+            self.problems.push("no room for another title in it".into());
+            return;
+        }
+        let [come, stay, go] = title.seconds;
+        let mut row = Block::zeroed(TITLES.stride);
+        // Bounds of no size are the game's own place for a title.
+        row.string_id(0, id)
+            .put_u16(0xc, RIGHT)
+            .put_u16(0xe, SUBTITLE_FONT)
+            .put_u32(0x10, WHITE);
+        // The game counts to the fade out from the title's start.
+        put_floats(&mut row, 0x18, &[come, come + stay, go]);
+        let at = self.titles.push(row);
+        self.own_titles.insert(title.name.to_ascii_lowercase(), at);
     }
 
     /// Places an actor's object, made only when a script says so.
@@ -440,7 +482,8 @@ impl Level {
             objects: (0..self.objects.len()).map(object).collect(),
             flags: self.flags.names(4),
             points: self.points.names(4),
-            titles: self.titles.clone(),
+            titles: self.title_names.clone(),
+            own_titles: self.own_titles.clone(),
             recordings: self.recordings.clone(),
             coming: BTreeSet::new(),
             missing: RefCell::default(),
@@ -582,9 +625,8 @@ impl Scripts {
     }
 }
 
-/// The names of the scenario's cutscene titles.
-fn titles_of(root: &Block) -> Result<Vec<String>, String> {
-    let table = Table::read(root, place(0x1f0, 0x24))?;
+/// The string ID at the start of each row.
+fn string_names(table: &Table) -> Vec<String> {
     let mut names = vec![String::new(); table.len()];
     for f in &table.rows.fixups {
         if let FixupKind::StringId(name) = &f.kind
@@ -593,14 +635,44 @@ fn titles_of(root: &Block) -> Result<Vec<String>, String> {
             names[f.offset as usize / table.place.stride] = name.clone();
         }
     }
-    Ok(names)
+    names
 }
 
-/// `source` without the titles the map hasn't got, and their names.
+fn has_words(title: &Title) -> bool {
+    !title.text.trim().is_empty()
+}
+
+/// Adds `rows` to the string list the scenario names at `at`, or to a new one
+/// at `path`.
+fn words(
+    cx: &mut Cx<'_>,
+    root: &mut Block,
+    at: u32,
+    path: &str,
+    rows: &[(String, String)],
+) -> Result<(), String> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let list = root.fixups.iter().find_map(|f| match f.kind {
+        FixupKind::TagRef(id) if f.offset == at && id != TagId::NULL => Some(id),
+        _ => None,
+    });
+    let id = extend_list(cx, list, path, rows)?;
+    if list.is_none() {
+        root.fixups.retain(|f| f.offset != at);
+        root.tag_ref(at, id);
+    }
+    Ok(())
+}
+
+/// `source` without the titles that have no words, here or in the map, and
+/// their names.
 fn without_titles(compiled: &Compiled, titles: &[String]) -> (String, Vec<String>) {
     let lost: Vec<&str> = compiled
         .titles
         .iter()
+        .filter(|t| !has_words(t))
         .map(|t| t.name.as_str())
         .filter(|name| !titles.iter().any(|t| t.eq_ignore_ascii_case(name)))
         .collect();
@@ -698,10 +770,25 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     let root = cx.read_owned_block(id)?;
     let compiled = doc.compiled();
 
-    let titles = titles_of(&root)?;
-    let (mut source, lost_titles) = without_titles(&compiled, &titles);
     let scripts = Scripts::read(&root)?;
-    let mut level = Level::new(root, titles)?;
+    let mut level = Level::new(root)?;
+    let (mut source, lost_titles) = without_titles(&compiled, &level.title_names);
+    // A string's name has the script's in front, so it is the map's only one.
+    let titles: Vec<(String, String)> = compiled
+        .titles
+        .iter()
+        .filter(|t| has_words(t))
+        .map(|t| {
+            let id = format!("{}_{}", doc.script, t.name);
+            level.title(&id, t);
+            (id, t.text.clone())
+        })
+        .collect();
+    let subtitles: Vec<(String, String)> = compiled
+        .subtitles
+        .iter()
+        .map(|s| (s.name.clone(), s.text.clone()))
+        .collect();
     for p in &compiled.points {
         let values = [p.position, p.orientation].concat();
         level.place(false, &p.name, &values);
@@ -781,15 +868,23 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     let mut root = std::mem::replace(&mut level.root, Block::new(Vec::new()));
     scripts.write(&after, &names, &mut root)?;
     drop(names);
-    for table in [level.objects, level.flags, level.points] {
+    for table in [level.objects, level.flags, level.points, level.titles] {
         table.write(&mut root);
     }
+    words(cx, &mut root, TITLE_WORDS, "cinematics\\titles", &titles)?;
+    words(
+        cx,
+        &mut root,
+        SUBTITLE_WORDS,
+        "cinematics\\subtitles",
+        &subtitles,
+    )?;
     cx.touch(id)?;
     cx.write_block(id, &key, root)?;
 
     notes.extend(made.into_iter().filter_map(|sound| sound.note));
     notes.extend(lost_titles.iter().map(|t| {
-        format!("the title {t:?} isn't shown yet: the build doesn't put titles in a map")
+        format!("the title {t:?} isn't shown: it has no words, and the map has none by that name")
     }));
     let lost = compiled.limits.iter().filter(|l| l.lost);
     notes.extend(lost.map(|l| match l.kind {

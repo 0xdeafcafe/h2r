@@ -3,11 +3,11 @@
 //! cinematics" and "In a built map").
 //!
 //! The builder puts the cinematic into the map it is for: its camera
-//! points, flags and actors, the sounds its mixes are, its script, and the
-//! script that puts things back when it is stopped
-//! ([`Cinematic::end_script`]). An event starts it by its script's name, or
-//! the level does ([`Start`]). A map without something it names refuses it,
-//! and every such thing is in the error.
+//! points, flags and actors, the sounds its mixes are, its titles and
+//! subtitles, its script, and the script that puts things back when it is
+//! stopped ([`Cinematic::end_script`]). An event starts it by its script's
+//! name, or the level does ([`Start`]). A map without something it names
+//! refuses it, and every such thing is in the error.
 pub use cine_edit::doc::*;
 
 use std::collections::BTreeMap;

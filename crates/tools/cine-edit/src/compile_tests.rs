@@ -396,13 +396,7 @@ fn what_the_game_cannot_play_is_said() {
         .filter(|l| l.lost)
         .filter_map(|l| l.kind)
         .collect();
-    let want = [
-        Kind::Move,
-        Kind::Face,
-        Kind::Weapon,
-        Kind::Dialogue,
-        Kind::Light,
-    ];
+    let want = [Kind::Move, Kind::Face, Kind::Weapon, Kind::Light];
     assert_eq!(lost, want.into());
     let text = out.limits_text();
     assert!(
@@ -588,4 +582,41 @@ fn clips_that_sound_the_same_share_one_sound() {
         r#"(sound_impulse_start "cinematics\\test\\score" none 1)"#,
     );
     assert_eq!(out.sounds[2].file(), "other/score.mix.yaml");
+}
+
+#[test]
+fn a_line_shows_its_subtitle_for_as_long_as_its_clip() {
+    let say = |subtitle: &str| {
+        What::Dialogue(Line {
+            sound: r"sound\hello".into(),
+            speaker: Some("chief".into()),
+            subtitle: subtitle.into(),
+        })
+    };
+    let doc = with(|l| {
+        add(l, MAIN, 0, 45, say("Hello."));
+        add(l, MAIN, 60, 30, say("  "));
+        add(l, MAIN, 90, 30, say("Goodbye."));
+        add(l, MAIN, 150, 30, say("Hello."));
+    });
+    has(&doc, 0, "(cinematic_subtitle test_line_1 1.5)");
+    has(&doc, 90, "(cinematic_subtitle test_line_2 1)");
+    has(&doc, 150, "(cinematic_subtitle test_line_1 1)");
+    let out = doc.compiled();
+    let said: Vec<_> = out
+        .subtitles
+        .iter()
+        .map(|s| (s.name.as_str(), s.text.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [("test_line_1", "Hello."), ("test_line_2", "Goodbye.")]
+    );
+    assert!(!out.source.contains("test_line_3"), "{}", out.source);
+    assert!(out.limits.is_empty(), "{:?}", out.limits);
+
+    let mut doc = blank();
+    let line = doc.timeline.as_mut().unwrap();
+    add(line, MAIN, 0, 45, say(&"a".repeat(256)));
+    assert!(doc.check().unwrap_err().contains("at most 255"));
 }

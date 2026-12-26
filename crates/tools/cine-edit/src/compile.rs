@@ -6,7 +6,7 @@
 //! | Body | `custom_animation`, `custom_animation_loop`, `unit_custom_animation_at_frame`, `unit_stop_custom_animation`, `recording_play`, `recording_kill` |
 //! | Movement | `object_teleport` to its first place |
 //! | Face | `unit_set_emotional_state` |
-//! | Dialogue | `sound_impulse_start` |
+//! | Dialogue | `sound_impulse_start`, `cinematic_subtitle` |
 //! | Sound | `sound_impulse_start`, `sound_looping_start`, `sound_looping_set_scale`, `sound_looping_stop` |
 //! | Effects | `effect_new`, `effect_new_on_object_marker` |
 //! | Titles | `cinematic_set_title` |
@@ -23,8 +23,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::doc::{
-    Cinematic, Compiled, Flag, Mixed, NAME_MAX, Point, SAMPLE, Title, end_of, script_name,
-    script_of,
+    Cinematic, Compiled, Flag, Mixed, NAME_MAX, Point, SAMPLE, Subtitle, Title, end_of,
+    script_name, script_of,
 };
 use crate::ending::only_shows;
 use crate::play::{Flat, Player, View};
@@ -71,7 +71,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Dialogue,
-        "A line plays whole, at its own volume. Subtitles written here need a place in the map's strings, which the build doesn't fill yet.",
+        "A line plays whole, at its own volume. One subtitle shows at a time, where the game puts it, to players who have subtitles on.",
     ),
     (
         Kind::Sound,
@@ -87,7 +87,7 @@ pub const LIMITS: [(Kind, &str); 15] = [
     ),
     (
         Kind::Title,
-        "Nothing, once the build puts the titles in the map.",
+        "A title goes where the game puts its own, in the game's letters. Four show at once.",
     ),
     (
         Kind::Fade,
@@ -140,6 +140,7 @@ struct Writer<'a> {
     points: Vec<Point>,
     flags: Vec<Flag>,
     titles: Vec<Title>,
+    subtitles: Vec<Subtitle>,
     sounds: Vec<Mixed>,
     shot_of: Vec<usize>,
     limits: Vec<Limit>,
@@ -158,6 +159,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
                 shot_of: Vec::new(),
                 flags: doc.flags.clone(),
                 titles: Vec::new(),
+                subtitles: Vec::new(),
                 sounds: Vec::new(),
                 limits: vec![Limit {
                     clip: None,
@@ -176,6 +178,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         points: doc.points.clone(),
         flags: doc.flags.clone(),
         titles: Vec::new(),
+        subtitles: Vec::new(),
         sounds: Vec::new(),
         shot_of: Vec::new(),
         limits: Vec::new(),
@@ -212,6 +215,7 @@ pub(crate) fn compiled(doc: &Cinematic) -> Compiled {
         shot_of: w.shot_of,
         flags: w.flags,
         titles: w.titles,
+        subtitles: w.subtitles,
         sounds: w.sounds,
         limits: w.limits,
     }
@@ -550,11 +554,13 @@ impl Writer<'_> {
                     format!("(sound_impulse_start {} {object} 1)", quoted(&l.sound)),
                 );
                 self.whole_sound(f, begins, own_speed);
-                if !l.subtitle.is_empty() {
-                    self.limit(
-                        clip,
-                        true,
-                        "the subtitle has no place in the map's strings yet",
+                if !l.subtitle.trim().is_empty() {
+                    let name = self.subtitle(l.subtitle.trim());
+                    let seconds = num(f64::from(to - from) / f64::from(RATE));
+                    self.call(
+                        from,
+                        Turn::Start,
+                        format!("(cinematic_subtitle {name} {seconds})"),
                     );
                 }
             }
@@ -686,6 +692,19 @@ impl Writer<'_> {
         if f.clip.fade_in.ticks > 0 || f.clip.fade_out.ticks > 0 {
             self.limit(&f.clip, false, "it isn't faded, and plays to its own end");
         }
+    }
+
+    /// The name of the string for `text`, one for the same words.
+    fn subtitle(&mut self, text: &str) -> String {
+        if let Some(s) = self.subtitles.iter().find(|s| s.text == text) {
+            return s.name.clone();
+        }
+        let name = format!("{}_line_{}", self.doc.script, self.subtitles.len() + 1);
+        self.subtitles.push(Subtitle {
+            name: name.clone(),
+            text: text.to_owned(),
+        });
+        name
     }
 
     /// A sound the build makes of a project, as loud as `level` at a main

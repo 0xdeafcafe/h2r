@@ -460,6 +460,8 @@ map's own scripts teach it the rest.
 | An actor with a `tag` | a palette entry, a placement that isn't made until the script makes it, and an object name |
 | The script and its end script | nodes, strings and script rows added to the map's own |
 | A mix (`<mix>.mix.yaml`) | the stretch each clip plays, as a `snd!` at `cinematics\<script>\<mix>` (`cinematic/mixes.rs`), 44,100 Hz stereo |
+| A title with words | a row of the scenario's titles, set as the game's own chapter titles are, and a string `<script>_<title>` in its title list |
+| A subtitle | a string `<script>_line_<n>` in the scenario's subtitle list |
 | Sounds, effects and graphs the script names | references from the scenario, so the map loads them |
 
 | `start` | What runs it |
@@ -482,7 +484,7 @@ every one of them at once:
 - a call the game doesn't have, or one with the wrong values
 
 These are in the build's report as notes, and the cinematic goes in without
-them: samples of a mix that were too loud, a title the map hasn't got, an animation its graph hasn't got, and each
+them: samples of a mix that were too loud, a title with no words that the map hasn't got either, an animation its graph hasn't got, and each
 clip the game doesn't play (`Compiled::limits`).
 
 `h2 package check` compiles the script with no map, so it finds bad calls and
@@ -506,7 +508,8 @@ the level starts it. To stop one, end its script and run its end script.
 | A mix's class | how loud the game plays each class in a cinematic has not been listened to |
 | A multiplayer map's scripts | whether the game runs a script added to one is not known |
 | The player can still move | `cinematic_start` alone may not stop input. The game's own cinematics also call `player_enable_input` and `cinematic_show_letterbox`: add them as script clips |
-| Titles written in the document | the build doesn't add them |
+| Titles and subtitles have one language | the words are the same in every language the map has text in |
+| Who sees a subtitle | the game's own rule: each player's subtitle setting decides, and left alone it shows them only to a player whose console isn't in the game's own language |
 
 ## The document
 

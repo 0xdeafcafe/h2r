@@ -1,6 +1,6 @@
 # The cinematic timeline
 
-Status: Partly built. Built: the document, its picture at any time, its edits, its file, the scripts it compiles to (`cine-edit`), and putting them in a built map (`workspace`). Design: Studio's panels over it, its agent API, and its titles in a built map. Not yet played in the game.
+Status: Partly built. Built: the document, its picture at any time, its edits, its file, the scripts it compiles to (`cine-edit`), and putting them in a built map (`workspace`). Design: Studio's panels over it and its agent API. Not yet played in the game.
 Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`, `ending.rs` (the script for a stop). In a map: `crates/tools/workspace/src/cinematic/install.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
 Switch: none.
 
@@ -17,7 +17,8 @@ same `cinematics/<map>/<script>.cine.yaml`
                        Player::at(t) ──> Frame: camera, actors, lines, sounds,
                           │                     lights, effects, titles, fades, hour
                           v
-                       compiled() ──> script, end script, points, flags, titles, sounds, limits
+                       compiled() ──> script, end script, points, flags, titles,
+                          │              subtitles, sounds, limits
                           │
                           v
                        install::install ──> the map's scenario
@@ -130,11 +131,11 @@ placed
 | Movement | puts the actor at the path's start | walk the path. Record the walk, or use an animation that moves |
 | Face | an expression | keys on the mouth. The line's sound brings its own lip sync |
 | Weapon | nothing | put a weapon in somebody's hands: not written yet |
-| Dialogue | the line, from who says it | subtitles written here, a fade, a start part way in |
+| Dialogue | the line, from who says it, with its subtitle for as long as the clip | a fade, a start part way in, two subtitles at once |
 | Sound | a mix with its trim, fades and keyed volume; a sound tag; a looped tag's volume | another speed. A sound tag that doesn't loop plays whole, at the volume it starts with |
 | Lights | nothing | make or move a light |
 | Effects | at a place, a flag or a marker | move by keys, fade, start part way in |
-| Titles | a title the map has, with its fades | a title written here: the build doesn't put one in a map yet |
+| Titles | a title written here, with its fades. One with no words is the map's own by that name | another place, font or colour than the game's own titles have; more than four at once |
 | Fade | to a colour and back | stop part way, or a keyed amount |
 | Time of day | the hour, every 5 ticks | |
 | Script | the call | a call that waits holds up what follows |
