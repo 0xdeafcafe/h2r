@@ -200,6 +200,15 @@ fn lit(name: &str) -> bool {
     })
 }
 
+/// A mark a decorator set paints on the ground or a wall, which is not a thing
+/// to fill a level with: tracks, scorches, blood, stains.
+const MARKS: &[&str] = &["tracks", "blast*", "blood*", "stain*", "decal*"];
+
+fn is_mark(material: &str) -> bool {
+    let name = lower(last(material));
+    MARKS.iter().any(|w| says(&name, w))
+}
+
 /// What the words of a thing's own path say, as a material would.
 fn read_path(path: &str) -> Says {
     let path = lower(path);
@@ -280,7 +289,15 @@ pub fn sort(e: &Evidence) -> Sorted {
             why: why.to_string(),
         };
     }
-    let read: Vec<(&str, Says)> = e.materials.iter().map(|m| (m.as_str(), read(m))).collect();
+    let read: Vec<(&str, Says)> = e
+        .materials
+        .iter()
+        .map(|m| {
+            // A decal of rubble is a picture of rubble.
+            let mark = e.kind == Kind::Decorator && is_mark(m);
+            (m.as_str(), if mark { Says::Nothing } else { read(m) })
+        })
+        .collect();
     let count = Count::of(&read);
     // Who made it: its materials, then its name.
     let look = count.look().or(made);
@@ -392,6 +409,11 @@ fn by_path(e: &Evidence, look: Option<Look>) -> Sorted {
     let why = match place {
         Place::Unsorted if e.materials.is_empty() => {
             "it names no material, and its path says nothing".to_string()
+        }
+        Place::Unsorted if e.kind == Kind::Decorator && e.materials.iter().any(|m| is_mark(m)) => {
+            let marks = e.materials.iter().filter(|m| is_mark(m)).take(3);
+            let names: Vec<&str> = marks.map(|m| last(m)).collect();
+            format!("it paints marks, not things ({})", names.join(", "))
         }
         Place::Unsorted => {
             let names: Vec<&str> = e.materials.iter().take(3).map(|m| last(m)).collect();
@@ -635,6 +657,41 @@ mod tests {
             let e = scenery(path, &[r"base\human\metals\grey"]);
             assert_eq!(place(&e), Place::Aside(want), "{path}");
         }
+    }
+
+    #[test]
+    fn a_decorator_set_of_marks_is_kept_and_sorted_nowhere() {
+        for (path, shaders) in [
+            (
+                r"scenarios\decorators\car_tracks\car_tracks",
+                &["car_tracks"][..],
+            ),
+            (
+                r"scenarios\decorators\dirty_room\dirty_room",
+                &["chunks", "chunks_dark", "stains"][..],
+            ),
+            (
+                r"scenarios\decorators\fight\fight",
+                &["blastmark_big", "bloodsplat", "bits"][..],
+            ),
+            // Without the word for a mark, the second would be rock.
+            (
+                r"scenarios\decorators\debris\debris",
+                &["blast_mask", "rock_rubble_decal"][..],
+            ),
+        ] {
+            let shaders = shaders.iter().map(|s| format!(r"{path}\{s}"));
+            let e = Evidence {
+                materials: shaders.collect(),
+                ..Evidence::new(Kind::Decorator, "DECR", path, "one")
+            };
+            let sorted = sort(&e);
+            assert_eq!(sorted.place, Place::Unsorted, "{path}: {}", sorted.why);
+            assert!(sorted.why.contains("marks"), "{path}: {}", sorted.why);
+        }
+        // A stained wall is still somebody's wall.
+        let wall = scenery(r"a\wall\wall", &[r"base\human\metals\stained"]);
+        assert_eq!(place(&wall), Place::Palette(Palette::Human));
     }
 
     #[test]

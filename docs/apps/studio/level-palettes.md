@@ -48,6 +48,9 @@ reason (`Entry::why`).
 4. **Its path**, for a thing whose materials say nothing.
 
 A thing nothing speaks for is unsorted, and the reason names its materials.
+A decorator set that paints marks (wheel tracks, scorches, blood, stains,
+decals) is unsorted as well: a mark is not a thing to fill a level with,
+whatever it is a picture of.
 
 `maker` reads a path in three steps: a folder that names who made it, then a
 word in a name, then the level the folder is named after.
@@ -86,6 +89,17 @@ The same rock in two structures or two levels is one entry with every spot it
 is at. Two are the same when their triangle count, materials and area for
 their size agree, so a turned or scaled copy matches.
 
+### How one is placed
+
+A loose rock or plant is a structure of one piece. Its entry carries a recipe
+([structure-pack.md](structure-pack.md)) that names the level, the structure
+and the number of the placement it is read from, and the height its lowest
+point is at. The structure pack builds it from the player's own disc like any
+other structure, so there is one way to put a level's geometry in another
+level. The recipe's key goes by the object's number on the disc
+(`lockout-rock-0-12`) and stays the same when the limits above move. Its
+style is that of the level it is from, as a recipe has no style for nature.
+
 ## An entry
 
 | Field | What it is |
@@ -93,6 +107,7 @@ their size agree, so a turned or scaled copy matches.
 | `name` | The Forge items browser's name (`forge::palette::labels`), with abbreviations written out. A level's rock is "Rock 3 (Lockout)", the largest first |
 | `kind` | Scenery, crate, machine, control, vehicle, weapon, equipment, creature, sound, decorator or level geometry |
 | `source` | The tag, or every level, structure and object number |
+| `recipe` | For a level's rock or plant, how the structure pack builds it |
 | `extents`, `radius` | The model's own bounds. With no model, only the radius its tag gives |
 | `maps` | Every map that has it |
 | `moves` | Still, animated, works (a machine), can be pushed, driven or alive |

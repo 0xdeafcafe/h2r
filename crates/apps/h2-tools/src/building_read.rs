@@ -48,6 +48,8 @@ pub(super) struct Level {
 pub(super) struct Object {
     /// How many times it stands there, a placement with no size left out.
     pub times: u32,
+    /// The number of the first placement of those.
+    pub first: Option<u32>,
     /// Whether it has a collision BSP.
     pub collision: bool,
 }
@@ -131,9 +133,13 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
             bounds: c.bounds,
             sky: c.sky_index >= 0,
         };
-        let object = |(i, d): (usize, &InstancedGeometryDefinition)| Object {
-            times: stands(&render.instances, i, Placements::Every).len() as u32,
-            collision: has_collision(&d.raw),
+        let object = |(i, d): (usize, &InstancedGeometryDefinition)| {
+            let stands = stands(&render.instances, i, Placements::Every);
+            Object {
+                times: stands.len() as u32,
+                first: stands.first().map(|(number, _)| *number),
+                collision: has_collision(&d.raw),
+            }
         };
         objects.push(render.instance_definitions.iter().enumerate().map(object).collect());
         rooms.push(Rooms {

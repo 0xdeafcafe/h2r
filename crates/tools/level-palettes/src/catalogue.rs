@@ -4,6 +4,8 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
+use structure_pack::recipe::{Kind as Build, Leave, LevelRow, State};
+use structure_pack::{Recipe, Style};
 
 use crate::evidence::{Evidence, Kind, Moves, Need};
 use crate::loose::{Loose, Subject};
@@ -21,6 +23,8 @@ pub struct Spot {
     pub object: u32,
     /// How many times it stands there.
     pub times: u32,
+    /// The number of the first placement of it there.
+    pub first: Option<u32>,
 }
 
 /// Where a thing is read from, which is what placing it takes.
@@ -61,6 +65,9 @@ pub struct Entry {
     /// The tags its own tag and model name. The whole set a new map takes is
     /// what these reach.
     pub needs: Vec<Need>,
+    /// How a rock or a plant no tag places is built again from the player's
+    /// own disc: a structure of one piece, placed as the structure pack's are.
+    pub recipe: Option<Recipe>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -70,17 +77,18 @@ pub struct Catalogue {
 }
 
 impl Catalogue {
-    /// Sorts every tag and merges what the maps share. `titles` gives a
-    /// level's name for people. `names` gives a list of tag paths their
-    /// names, each different from the rest (`forge::palette::labels`).
+    /// Sorts every tag and merges what the maps share. `levels` are the
+    /// recipe file's: a level's name for people and who built it. `names`
+    /// gives a list of tag paths their names, each different from the rest
+    /// (`forge::palette::labels`).
     pub fn build(
         tags: Vec<Evidence>,
         loose: Vec<Loose>,
-        titles: &dyn Fn(&str) -> String,
+        levels: &[LevelRow],
         names: &dyn Fn(&[String]) -> Vec<String>,
     ) -> Catalogue {
         let mut entries = placed_by_tag(tags, names);
-        entries.extend(in_levels(loose, titles));
+        entries.extend(in_levels(loose, levels));
         entries.sort_by(order);
         Catalogue { entries }
     }
@@ -160,6 +168,7 @@ fn placed_by_tag(tags: Vec<Evidence>, names: &dyn Fn(&[String]) -> Vec<String>) 
             physics: e.physics,
             materials: e.materials,
             needs: e.needs,
+            recipe: None,
             source: Source::Tag {
                 group: e.group,
                 path: e.path,
@@ -185,7 +194,8 @@ fn placed_by_tag(tags: Vec<Evidence>, names: &dyn Fn(&[String]) -> Vec<String>) 
 }
 
 /// The same rock in two levels, or in two structures of one, is one entry.
-fn in_levels(loose: Vec<Loose>, titles: &dyn Fn(&str) -> String) -> Vec<Entry> {
+fn in_levels(loose: Vec<Loose>, levels: &[LevelRow]) -> Vec<Entry> {
+    let row = |level: &str| levels.iter().find(|l| l.name == level);
     let mut known: HashMap<_, usize> = HashMap::new();
     let mut entries: Vec<(Subject, Entry)> = Vec::new();
     for l in loose {
@@ -194,6 +204,7 @@ fn in_levels(loose: Vec<Loose>, titles: &dyn Fn(&str) -> String) -> Vec<Entry> {
             bsp: l.bsp,
             object: l.object,
             times: l.placed,
+            first: l.first,
         };
         // Whether it is loose goes by its extents, which a turn changes.
         let form = (l.not_loose.is_some(), l.form());
@@ -209,6 +220,7 @@ fn in_levels(loose: Vec<Loose>, titles: &dyn Fn(&str) -> String) -> Vec<Entry> {
             continue;
         }
         known.insert(form, entries.len());
+        let recipe = row(&l.level).and_then(|row| one_piece(&l, row.style));
         let what = match l.subject {
             Subject::Rock => (Palette::Rocks, "it is a loose piece of rock"),
             Subject::Plant => (Palette::Plants, "most of it is a plant's materials"),
@@ -234,6 +246,7 @@ fn in_levels(loose: Vec<Loose>, titles: &dyn Fn(&str) -> String) -> Vec<Entry> {
                 physics: false,
                 materials: l.materials,
                 needs: Vec::new(),
+                recipe,
             },
         ));
     }
@@ -249,12 +262,49 @@ fn in_levels(loose: Vec<Loose>, titles: &dyn Fn(&str) -> String) -> Vec<Entry> {
             (Subject::Rock, _) => "Rock",
             (Subject::Plant, _) => "Plant",
         };
-        let title = titles(&level);
+        let title = row(&level).map_or_else(|| level.clone(), |row| row.title.clone());
         let number = numbers.entry((level, word)).or_default();
         *number += 1;
         entry.name = format!("{word} {number} ({title})");
+        if let Some(recipe) = &mut entry.recipe {
+            recipe.name.clone_from(&entry.name);
+        }
     }
     entries.into_iter().map(|(_, e)| e).collect()
+}
+
+/// The structure of one piece that `l` is, where it first stands. The key goes
+/// by the object's number on the disc: it holds when the limits of what is
+/// loose move, which the number in the name does not.
+fn one_piece(l: &Loose, style: Style) -> Option<Recipe> {
+    if l.not_loose.is_some() {
+        return None;
+    }
+    let what = match l.subject {
+        Subject::Rock => "rock",
+        Subject::Plant => "plant",
+    };
+    let level: String = lower(&l.level)
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    Some(Recipe {
+        key: format!("{level}-{what}-{}-{}", l.bsp, l.object),
+        name: String::new(),
+        level: l.level.clone(),
+        bsp: l.bsp,
+        style,
+        kind: Build::Props,
+        // It is built when a person places it, which is the judging.
+        state: State::Named,
+        ground: l.foot,
+        front: 0.0,
+        keep_ground: false,
+        placements: Some(vec![l.first?]),
+        cut: Vec::new(),
+        leave: Leave::default(),
+        note: String::new(),
+    })
 }
 
 #[cfg(test)]
@@ -262,7 +312,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::loose::Stands;
     use crate::loose::tests::{rock, structure};
-    use structure_pack::Words;
+    use structure_pack::{Recipes, Words};
 
     fn last(paths: &[String]) -> Vec<String> {
         paths
@@ -271,8 +321,15 @@ pub(crate) mod tests {
             .collect()
     }
 
-    fn title(level: &str) -> String {
-        level.to_uppercase()
+    fn levels() -> Vec<LevelRow> {
+        let row = |name: &str| LevelRow {
+            name: name.into(),
+            title: name.to_uppercase(),
+            style: Style::Forerunner,
+            ground: Vec::new(),
+            built: Vec::new(),
+        };
+        vec![row("one"), row("two")]
     }
 
     fn tag(kind: Kind, group: &str, path: &str, map: &str, material: &str) -> Evidence {
@@ -308,13 +365,14 @@ pub(crate) mod tests {
             let stands = vec![
                 Stands {
                     times: 3,
+                    first: Some(20),
                     collision: true
                 };
                 10
             ];
             stones.extend(crate::loose(&s, &stands, &Words::default()));
         }
-        Catalogue::build(tags, stones, &title, &last)
+        Catalogue::build(tags, stones, &levels(), &last)
     }
 
     fn names<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<&'a str> {
@@ -365,6 +423,29 @@ pub(crate) mod tests {
         assert_eq!(at, [("one", 0, 3), ("two", 8, 3)]);
         assert!(shared.collision);
         assert_eq!(names(c.aside(Aside::Ground)), ["Ground 1 (TWO)"]);
+    }
+
+    #[test]
+    fn a_level_rock_carries_a_recipe_the_structure_pack_reads() {
+        let c = catalogue();
+        let structures: Vec<Recipe> = c.entries.iter().filter_map(|e| e.recipe.clone()).collect();
+        assert_eq!(structures.len(), 2);
+        let first = &structures[0];
+        assert_eq!(
+            (first.key.as_str(), first.name.as_str()),
+            ("one-rock-0-1", "Rock 1 (ONE)")
+        );
+        // The rocks stand at a height of 6.
+        assert_eq!((first.ground, &first.placements), (6.0, &Some(vec![20])));
+        let file = Recipes {
+            format: structure_pack::recipe::FORMAT,
+            levels: levels(),
+            structures,
+        };
+        assert_eq!(Recipes::parse(&file.to_toml()).as_ref(), Ok(&file));
+        // Not what a tag places, nor a piece of hillside.
+        assert!(c.aside(Aside::Ground).all(|e| e.recipe.is_none()));
+        assert!(c.palette(Palette::Plants).all(|e| e.recipe.is_none()));
     }
 
     #[test]

@@ -71,6 +71,7 @@ pub(super) fn level(source: &MapSource, row: &LevelRow) -> Result<(Vec<Loose>, u
             .iter()
             .map(|o| Stands {
                 times: o.times,
+                first: o.first,
                 collision: o.collision,
             })
             .collect();

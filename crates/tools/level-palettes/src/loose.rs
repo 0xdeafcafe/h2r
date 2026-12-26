@@ -53,6 +53,10 @@ pub struct Loose {
     pub area: f32,
     /// How many times it stands in this structure.
     pub placed: u32,
+    /// The number of the placement its extents are from, and the height of its
+    /// lowest point there.
+    pub first: Option<u32>,
+    pub foot: f32,
     pub collision: bool,
     /// What rules it out as a loose thing.
     pub not_loose: Option<String>,
@@ -79,6 +83,8 @@ impl Loose {
 pub struct Stands {
     /// How many times it stands in the structure.
     pub times: u32,
+    /// The number of the first of those placements.
+    pub first: Option<u32>,
     pub collision: bool,
 }
 
@@ -142,6 +148,8 @@ pub fn loose(structure: &Structure, stands: &[Stands], words: &Words) -> Vec<Loo
                 triangles: sum.faces,
                 area: sum.total,
                 placed: stand.times,
+                first: stand.first,
+                foot: low[2],
                 collision: stand.collision,
                 not_loose: match subject {
                     Subject::Rock => sum.rules_out(extents),
@@ -311,6 +319,7 @@ pub(crate) mod tests {
             &s,
             &[Stands {
                 times: 7,
+                first: Some(40),
                 collision: true,
             }; 4],
             &Words::default(),
@@ -318,6 +327,7 @@ pub(crate) mod tests {
         assert_eq!(found.len(), 1);
         let r = &found[0];
         assert_eq!((r.object, r.placed, r.triangles), (3, 7, 10));
+        assert_eq!((r.first, r.foot), (Some(40), 6.0));
         assert!(r.collision);
         assert_eq!(r.subject, Subject::Rock);
         assert_eq!(r.not_loose, None);

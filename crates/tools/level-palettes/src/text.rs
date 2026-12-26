@@ -111,6 +111,16 @@ fn full(out: &mut String, e: &Entry) {
             }
         }
     }
+    if let Some(r) = &e.recipe {
+        let from: Vec<String> = r.placements.iter().flatten().map(u32::to_string).collect();
+        let _ = writeln!(
+            out,
+            "      built as {} from placement {} of {}",
+            r.key,
+            from.join(", "),
+            r.level
+        );
+    }
     let _ = writeln!(out, "      {}", e.why);
     if !e.materials.is_empty() {
         let _ = writeln!(out, "      materials: {}", e.materials.join(", "));
@@ -159,6 +169,10 @@ mod tests {
         let text = catalogue().text(&show);
         assert!(
             text.contains("two structure 0, object 8, stands 3 times"),
+            "{text}"
+        );
+        assert!(
+            text.contains("built as one-rock-0-0 from placement 20 of one"),
             "{text}"
         );
         assert!(text.contains(r"scen a\trees\oak_sm"), "{text}");

@@ -135,12 +135,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         bail!("nothing could be read: {}", problems.join("; "));
     }
 
-    let title = |level: &str| {
-        recipes
-            .level(level)
-            .map_or_else(|| level.to_string(), |row| row.title.clone())
-    };
-    let catalogue = Catalogue::build(tags, loose, &title, &names);
+    let catalogue = Catalogue::build(tags, loose, &recipes.levels, &names);
     print!("{}", catalogue.text(&o.show));
     if let Some(file) = &o.json {
         std::fs::write(file, serde_json::to_vec_pretty(&catalogue)?)
