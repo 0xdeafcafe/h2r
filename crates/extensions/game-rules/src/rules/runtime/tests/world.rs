@@ -422,7 +422,7 @@ on init {
         number: None,
         class: ::rules::labels::Class::Object,
         designator: None,
-        block: forge_doc::BlockKind::Vehicles,
+        block: Some(forge_doc::BlockKind::Vehicles),
         index: 3,
         area: None,
     }]);
@@ -494,7 +494,7 @@ on tick {
                 number: None,
                 class: ::rules::labels::Class::Object,
                 designator: None,
-                block: forge_doc::BlockKind::Vehicles,
+                block: Some(forge_doc::BlockKind::Vehicles),
                 index: i as u32,
                 area: None,
             }).collect(),

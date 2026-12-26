@@ -1,7 +1,7 @@
 # Rules events: "when this, do that" as a list and as source
 
-Status: Partly built. The document, its source form, its checks and a level's names are built; no editor shows the list, a trigger volume cannot be an event's area, and no list has been played in a running game.
-Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`), `crates/tools/scenario-edit/src/event_names.rs` (`LevelNames`). Tests: `rules::events::tests`, `scenario_edit::event_names::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`.
+Status: Partly built. The document, its source form, its checks and a level's names are built; no editor shows the list and no list has been played in a running game.
+Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`), `crates/tools/scenario-edit/src/event_names.rs` (`LevelNames`). Tests: `rules::events::tests`, `scenario_edit::event_names::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`, `volumes.rs` beside it.
 Switch: none.
 
 An event is a trigger, conditions, a delay, how often it happens and its
@@ -142,15 +142,17 @@ with (`forge_doc::labelled`):
 | a machine on a position group | its object name | `Machine` |
 | any other named object, a machine on no group among them | its object name | `Object` |
 | a netgame flag | its type's label, such as `ctf_flag_spawn` | `Area` |
+| a trigger volume with a name | its name | `Area` |
 | two things or more of one label | the same | `SquadPlace` |
 | a squad `ff_slot_00` to `ff_slot_15` of the Firefight kit | `ff_slot_00` | `Squad(0)` |
-| a trigger volume, another squad, a squad group, a device group, a name with a character no label has | not offered | none: `Resolver::why_not` says why |
+| a trigger volume that moves with an object, switches the level's parts, has no size or has the name of another thing | not offered | none: `Resolver::why_not` says why |
+| another squad, a squad group, a device group, a name with a character no label has | not offered | the same |
 
 A thing with no name is not in the list. A name that is not offered is a
 finding that says what it is:
 
 ```text
-event "In", trigger: "yard" is a trigger volume, and a script finds only netgame flags as areas
+event "In", trigger: "lift_top" is a trigger volume that moves with an object, and an area of an event stands still
 ```
 
 ### Findings
@@ -240,9 +242,13 @@ host alone, so it ends when the host leaves:
   the script. The trip in takes 8 seconds, and those the ship has no seat for
   land on foot as it unloads. The ship is gone 10 seconds later, and a squad
   sent for while it is out waits its turn.
-- An event hears nobody enter a trigger volume of the map: the host's zones
-  are netgame flags
-  (`crates/extensions/game-rules/src/rules/world/zones.rs`).
+- A trigger volume is the map's own box, tilted or not, and a player is in it
+  when the middle of its body is, as in the game's scripts. A squad or a thing
+  sent to one goes to its middle, or 3 world units over its bottom in a taller
+  one.
+- The game holds no names of trigger volumes, so the host reads them from the
+  map's file. A list that names one does not start where the file cannot be
+  read.
 - A spawned squad guards where it stands and fights what it sees. A script
   line `hunt(squad(w))` sends it at the players.
 

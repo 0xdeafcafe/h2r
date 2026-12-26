@@ -231,8 +231,12 @@ impl Game for GuestGame<'_> {
             id::KILLS => on_player(guest::kills),
             id::DEATHS => on_player(guest::deaths),
             id::LIVES => on_player(guest::lives),
-            // A flag is no object: its place is the map's.
-            id::OBJECT_POS if self.thing(thing).is_some_and(|t| t.block == forge_doc::BlockKind::NetgameFlags) => {
+            // A flag or a trigger volume is no object: its place is the map's.
+            id::OBJECT_POS
+                if self
+                    .thing(thing)
+                    .is_some_and(|t| matches!(t.block, None | Some(forge_doc::BlockKind::NetgameFlags))) =>
+            {
                 match (thing.args.first(), thing.args.get(1)) {
                     (Some(Arg::Object(Some(o))), Some(Arg::Int(axis @ 0..=2))) => {
                         crate::rules::world::objects::position(m, self.table, *o)

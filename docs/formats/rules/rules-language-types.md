@@ -57,7 +57,7 @@ the compiler cannot disagree.
 | `time` | a duration or a tick count, in ticks | `Int` |
 | `player`, `team`, `squad` | handles | `Player`, `Team`, `Squad` |
 | `object` | anything placed or made that has a handle | `Object` |
-| `zone` | an `object` with a volume: a Forge trigger volume, or a netgame flag with its capture volume | `Object` |
+| `zone` | an `object` with a volume: a trigger volume of the map, or a netgame flag with its capture volume | `Object` |
 | `tag` | a tag path of any object definition | `Tag` |
 | `weapon` | a `tag` that must be a weapon | `Tag` |
 | `sound` | a `tag` that must be a sound (`snd!`); a string in a `sound` place is interned with the sound group, and the start gate blocks a map whose tag index lacks it, by name | `Tag` |
@@ -179,7 +179,7 @@ decides and the label does not store:
 |---|---|---|
 | object | a placement in an object block (scenery, crates, vehicles, weapons, equipment, machines, netgame equipment), a kit barrier | `object` |
 | flag | a netgame flag, with its own label or the built-in one for its type (`forge_doc::builtin_label`) | `object`, `zone` |
-| volume | a Forge trigger volume | `object`, `zone` |
+| volume | a trigger volume of the map | `object`, `zone` |
 | spawn | a starting location | `spawns` |
 | object, flag or volume, numbered | a point of a flight | `path` |
 

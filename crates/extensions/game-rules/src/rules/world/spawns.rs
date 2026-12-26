@@ -94,7 +94,7 @@ pub fn live(rule: SpawnRule<'_>, starts: &[[f32; 3]], table: &Table, zones: &Zon
             .things()
             .iter()
             .filter(|t| {
-                t.block == BlockKind::StartingLocations
+                t.block == Some(BlockKind::StartingLocations)
                     && t.text == label
                     && t.number == Some(number)
                     && (t.index as usize) < starts.len()
@@ -228,7 +228,7 @@ mod tests {
                 Class::Flag
             },
             designator: None,
-            block,
+            block: Some(block),
             index,
             area: None,
         }

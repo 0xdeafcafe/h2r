@@ -64,7 +64,7 @@ impl SightQuery {
                 return Some(object);
             }
             let thing = table.get(object)?;
-            let kind = u8::try_from(map::scenario_layout::block(thing.block).object_type?).ok()?;
+            let kind = u8::try_from(map::scenario_layout::block(thing.block?).object_type?).ok()?;
             let index = i16::try_from(thing.index).ok()?;
             super::objects::placed_datum(m, kind, index)
         };

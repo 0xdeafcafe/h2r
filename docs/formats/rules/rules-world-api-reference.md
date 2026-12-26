@@ -194,8 +194,9 @@ holds is a refused call, recorded. A run playing a film back makes none
 and `bot_hold`'s zone through the census's labelled things and the
 scenario's netgame flags: the centre is the mean of the zone's members'
 positions, the reach the farthest member's distance from it and at
-least 4 world units (`bots::objective::DEFEND_RADIUS`) while no zone's
-capture volume is read.
+least 4 world units (`bots::objective::DEFEND_RADIUS`) while no flag's
+capture volume is read. A trigger volume's are its place and half its
+diagonal.
 
 | Script | Entry | Backed by | Status |
 |---|---|---|---|
@@ -227,9 +228,13 @@ script adds and removes none.
 ### Zones
 
 No capability: core entries with a host half but no group of their own
-(`world/zones.rs`). A zone is a labelled netgame flag - the host's census
-has no Forge document at a game's start, so no zone is a trigger volume.
-A zone's shape is an area round its flag
+(`world/zones.rs`). A zone is a named trigger volume of the map or a
+labelled netgame flag. A trigger volume is its own box, tilted or not,
+with a player in it by the middle of its unit, as the game's own test has
+it; what is drawn of a tilted one is the upright box round it. Its
+`o.position`, where a squad comes too, is its middle, or 3 world units over
+its bottom in a taller one (`zones::volume_place`).
+A flag's shape is an area round it
 ([gametype-markers.md](../game-markers/gametype-markers.md), "In a script"), from the
 first of three that applies: the flag's own area, stored in the Forge
 document of a map variant and carried by the census (`Thing::area`), a
@@ -242,8 +247,8 @@ it (`zones::default_area`): `Area::plate()` for a flag return, a bomb
 goal and a siege goal, the capture plate their marker draws, and
 `Area::default`, an upright cylinder, for any other. A race checkpoint
 is Halo 1's touch test round its flag
-([race.md](../../games/h1/multiplayer/race.md#the-touch-test)). `rules.zones` reports each zone's source (`area`, `corners`
-or `default`). The default's sizes are ours ("Not verified"). A body is a living
+([race.md](../../games/h1/multiplayer/race.md#the-touch-test)). `rules.zones` reports each zone's source (`area`, `corners`,
+`default` or `volume`). The default's sizes are ours ("Not verified"). A body is a living
 player's unit, at its position, or at its vehicle's while it rides one; the event order and the 64 zone events a tick are the
 host runtime's ([rules-engine.md](rules-engine.md#the-host-runtime)).
 

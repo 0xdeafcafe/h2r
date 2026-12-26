@@ -30,6 +30,8 @@ mod cinematics;
 mod events;
 /// Zones, the roster's events and loadouts.
 mod world;
+/// The map's trigger volumes, as areas.
+mod volumes;
 /// The level's own objects, by the names its scenario gives them.
 mod level;
 /// The level's own doors and lifts, worked by their machines.

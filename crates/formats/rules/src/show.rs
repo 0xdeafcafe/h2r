@@ -290,6 +290,31 @@ pub const WALLS: u8 = 2;
 /// (`game::rules::census::Thing::handle`). The index is what a walls cue
 /// carries.
 pub const ZONE_BASE: u32 = 0x4008_0000;
+/// The same base for a zone that is a trigger volume of the map: a block
+/// number no placement block has.
+pub const VOLUME_BASE: u32 = 0x40ff_0000;
+/// Where a cue's zone numbers turn from flags to volumes. A map has at most
+/// 512 flags and 1,024 volumes read, so both fit twelve bits.
+const VOLUMES_FROM: u32 = 0x800;
+
+/// A zone's number in a cue: a flag's index, or a volume's after
+/// [`VOLUMES_FROM`]. None for a thing that is neither.
+fn zone_number(zone: u32) -> Option<u16> {
+    let index = zone & 0xffff;
+    let from = match zone & !0xffff {
+        ZONE_BASE => 0,
+        VOLUME_BASE => VOLUMES_FROM,
+        _ => return None,
+    };
+    (index < VOLUMES_FROM).then_some((from | index) as u16)
+}
+
+/// The zone of a number of [`zone_number`]'s.
+fn zone_of(number: u16) -> u32 {
+    let number = u32::from(number);
+    if number < VOLUMES_FROM { ZONE_BASE | number } else { VOLUME_BASE | (number - VOLUMES_FROM) }
+}
+
 /// The most walls a cue holds: the VM's shown areas.
 pub const MAX_WALLS: usize = crate::vm::MAX_SHOWN_AREAS;
 /// How often the authority repeats the walls cue, in ticks.
@@ -495,15 +520,12 @@ impl Cue {
 
 /// A walls or markers cue's payload: its head byte (a walls cue's count; a
 /// markers cue's part in the high half and count in the low), then a `u16`
-/// for each, the flag's index in the low 12 bits and the team (`0xf` for
-/// neutral) above.
+/// for each, the zone's number ([`zone_number`]) in the low 12 bits and the
+/// team (`0xf` for neutral) above.
 fn encode_shown(head: u8, walls: &[(u32, Option<u8>)]) -> Result<Vec<u8>, CueError> {
     let mut out = vec![head];
     for (n, &(zone, team)) in walls.iter().enumerate() {
-        let index = zone.wrapping_sub(ZONE_BASE);
-        if zone & !0xffff != ZONE_BASE || index >= 0x1000 {
-            return Err(CueError::BadZone(zone));
-        }
+        let number = zone_number(zone).ok_or(CueError::BadZone(zone))?;
         if walls[..n].iter().any(|(z, _)| *z == zone) {
             return Err(CueError::DuplicateWall(zone));
         }
@@ -512,7 +534,7 @@ fn encode_shown(head: u8, walls: &[(u32, Option<u8>)]) -> Result<Vec<u8>, CueErr
             Some(t) if (t as usize) < MAX_TEAMS => u16::from(t),
             Some(t) => return Err(CueError::BadTeam(t)),
         };
-        out.extend((index as u16 | team << 12).to_le_bytes());
+        out.extend((number | team << 12).to_le_bytes());
     }
     Ok(out)
 }
@@ -522,7 +544,7 @@ fn decode_shown(mut r: Reader<'_>, count: usize) -> Result<Vec<(u32, Option<u8>)
     let mut walls: Vec<(u32, Option<u8>)> = Vec::with_capacity(count);
     for _ in 0..count {
         let word = r.u16()?;
-        let zone = ZONE_BASE | u32::from(word & 0x0fff);
+        let zone = zone_of(word & 0x0fff);
         let team = match word >> 12 {
             NEUTRAL => None,
             t if (t as usize) < MAX_TEAMS => Some(t as u8),
@@ -1023,6 +1045,16 @@ mod tests {
         // None shown is a cue too: it takes every wall off.
         let none = Cue::Walls(Vec::new());
         assert_eq!(Cue::decode(WALLS, &none.encode().unwrap(), &[]), Ok(none));
+    }
+
+    /// A volume's wall and a flag's of one index are two zones.
+    #[test]
+    fn a_wall_of_a_trigger_volume_goes_beside_a_flags() {
+        let walls = vec![(VOLUME_BASE | 5, None), (ZONE_BASE | 5, Some(1)), (VOLUME_BASE | 0x3ff, Some(0))];
+        let cue = Cue::Walls(walls);
+        assert_eq!(Cue::decode(WALLS, &cue.encode().unwrap(), &[]), Ok(cue));
+        let past = VOLUME_BASE | 0x800;
+        assert_eq!(Cue::Walls(vec![(past, None)]).encode(), Err(CueError::BadZone(past)));
     }
 
     #[test]

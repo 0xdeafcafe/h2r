@@ -134,12 +134,18 @@ pub fn placement(object: u32) -> Option<(forge_doc::BlockKind, u32)> {
     Some((def.kind, object & 0xffff))
 }
 
+/// The index of the trigger volume a labelled thing's handle names.
+fn volume_index(object: u32) -> Option<u32> {
+    (object & !0xffff == crate::rules::census::VOLUME_BASE).then_some(object & 0xffff)
+}
+
 /// The live object `object` names: a labelled placement's handle is the
 /// object that was made from the placement, and anything else is itself.
-/// None for a placement that is no object's, or whose object is gone.
+/// None for a placement that is no object's, or whose object is gone, and
+/// for a trigger volume.
 pub fn live(m: &dyn GuestMemory, object: u32) -> Option<u32> {
     let Some((block, index)) = placement(object) else {
-        return Some(object);
+        return volume_index(object).is_none().then_some(object);
     };
     let kind = map::scenario_layout::block(block).object_type?;
     placed_datum(m, u8::try_from(kind).ok()?, i16::try_from(index).ok()?)
@@ -150,7 +156,7 @@ pub fn live(m: &dyn GuestMemory, object: u32) -> Option<u32> {
 pub fn labelled_places(m: &dyn GuestMemory, table: &crate::rules::census::Table) -> Vec<(u32, [f32; 3])> {
     let mut wanted = std::collections::BTreeMap::new();
     for t in table.things().iter().filter(|t| t.label.is_some()) {
-        if let Some(kind) = map::scenario_layout::block(t.block).object_type
+        if let Some(kind) = t.block.and_then(|b| map::scenario_layout::block(b).object_type)
             && let (Ok(kind), Ok(index)) = (u8::try_from(kind), i16::try_from(t.index))
         {
             wanted.insert((kind, index), t.handle());
@@ -190,13 +196,14 @@ pub fn named(m: &dyn GuestMemory, table: &crate::rules::census::Table, object: u
 
 /// Where the object `object` names is: its root ancestor's position, or
 /// for a labelled netgame flag of `table` (a placement's handle), the
-/// flag's. None for `none`, an object that is gone and a place that is
-/// not finite.
+/// flag's, and for a trigger volume its place (`super::zones::volume_place`).
+/// None for `none`, an object that is gone and a place that is not finite.
 pub fn position(m: &dyn GuestMemory, table: Option<&crate::rules::census::Table>, object: u32) -> Option<[f32; 3]> {
     let at = match table.and_then(|t| t.get(object)) {
-        Some(t) if t.block == forge_doc::BlockKind::NetgameFlags => {
+        Some(t) if t.block == Some(forge_doc::BlockKind::NetgameFlags) => {
             engine::objectives::netgame_flags(m).ok()?.get(t.index as usize)?.0
         }
+        Some(t) if t.block.is_none() => super::zones::volume_place(&super::zones::volume(m, t.index)?),
         _ => root(m, DatumHandle::from_raw(live(m, object)?)?)?.1.position(m).ok()?,
     };
     at.iter().all(|v| v.is_finite()).then_some(at)
@@ -238,8 +245,12 @@ pub fn plan(call: &VmCall) -> Option<Place> {
 }
 
 /// The way the thing `object` names faces, in radians from +x towards +y: a
-/// flag's own facing, or the live object's forward.
+/// flag's own facing, a trigger volume's forward or the live object's.
 pub fn yaw(m: &dyn GuestMemory, object: u32) -> Option<f32> {
+    if let Some(index) = volume_index(object) {
+        let [[x, y, _], ..] = super::zones::volume(m, index)?.axes;
+        return Some(y.atan2(x));
+    }
     let yaw = match placement(object) {
         Some((forge_doc::BlockKind::NetgameFlags, index)) => {
             *engine::objectives::netgame_flag_facings(m).ok()?.get(index as usize)?

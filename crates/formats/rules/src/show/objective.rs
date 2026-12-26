@@ -4,10 +4,11 @@
 //!
 //! The payload is a head (the team in the low 4 bits, then a bit each for a
 //! line, a gauge and a clock), the marks' kinds (2 bits each, 0 for none),
-//! then what is there: the line's index (`u16`), each mark's flag index
-//! (`u16`), the gauge's two numbers and the ticks left on the clock.
+//! then what is there: the line's index (`u16`), each mark's zone number
+//! (`u16`, [`zone_number`]), the gauge's two numbers and the ticks left on
+//! the clock.
 
-use super::{CueError, Reader, ZONE_BASE};
+use super::{CueError, Reader, zone_number, zone_of};
 use crate::ty::MAX_TEAMS;
 use crate::vm::{MAX_OBJECTIVE_MARKS, MarkKind, Objective};
 
@@ -27,11 +28,11 @@ pub struct ObjectiveCue {
 }
 
 impl ObjectiveCue {
-    /// `o` as `team`'s cue at `tick`. A mark over anything but a netgame
-    /// flag has no word on the wire and is left out.
+    /// `o` as `team`'s cue at `tick`. A mark over anything but a zone has no
+    /// word on the wire and is left out.
     pub fn of(team: u8, o: &Objective, tick: u32) -> ObjectiveCue {
         let mut marks = [None; MAX_OBJECTIVE_MARKS];
-        for (to, mark) in marks.iter_mut().zip(o.marked().filter(|&(zone, _)| flag_index(zone).is_some())) {
+        for (to, mark) in marks.iter_mut().zip(o.marked().filter(|&(zone, _)| zone_number(zone).is_some())) {
             *to = Some(mark);
         }
         ObjectiveCue { team, shown: Objective { marks, ends: None, ..*o }, left: o.left(tick) }
@@ -52,7 +53,7 @@ impl ObjectiveCue {
         let mut zones = Vec::with_capacity(2 * MAX_OBJECTIVE_MARKS);
         for (i, (zone, kind)) in o.marked().enumerate() {
             kinds |= kind.code() << (2 * i);
-            zones.extend(flag_index(zone).ok_or(CueError::BadZone(zone))?.to_le_bytes());
+            zones.extend(zone_number(zone).ok_or(CueError::BadZone(zone))?.to_le_bytes());
         }
         let head = self.team | bit(o.text.is_some(), TEXT) | bit(o.meter.is_some(), METER);
         let mut out = vec![head | bit(self.left.is_some(), CLOCK), kinds];
@@ -86,7 +87,11 @@ impl ObjectiveCue {
         for i in 0..MAX_OBJECTIVE_MARKS {
             let Some(kind) = MarkKind::from_code(i32::from(kinds & 3)) else { break };
             kinds >>= 2;
-            let zone = ZONE_BASE | u32::from(r.u16()?);
+            let number = r.u16()?;
+            if number >= 0x1000 {
+                return Err(CueError::BadObjective);
+            }
+            let zone = zone_of(number);
             if shown.marked().any(|(z, _)| z == zone) {
                 return Err(CueError::DuplicateWall(zone));
             }
@@ -110,14 +115,9 @@ impl ObjectiveCue {
     }
 }
 
-/// The index of a zone that is a netgame flag's labelled thing.
-fn flag_index(zone: u32) -> Option<u16> {
-    (zone & !0xffff == ZONE_BASE).then_some(zone as u16)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::{Cue, MAX_CUE_BYTES, OBJECTIVE};
+    use super::super::{Cue, MAX_CUE_BYTES, OBJECTIVE, VOLUME_BASE, ZONE_BASE};
     use super::*;
 
     fn full() -> Objective {
@@ -151,12 +151,16 @@ mod tests {
     }
 
     #[test]
-    fn a_mark_that_is_no_flag_is_left_out() {
+    fn a_mark_that_is_no_zone_is_left_out() {
         let mut o = Objective::default();
         o.marks[0] = Some((0x4001_0002, MarkKind::Attack));
         o.marks[1] = Some((ZONE_BASE | 2, MarkKind::Defend));
+        o.marks[2] = Some((VOLUME_BASE | 2, MarkKind::Attack));
         let sent = ObjectiveCue::of(0, &o, 0);
-        assert_eq!(sent.shown.marked().collect::<Vec<_>>(), [(ZONE_BASE | 2, MarkKind::Defend)]);
+        let zones = [(ZONE_BASE | 2, MarkKind::Defend), (VOLUME_BASE | 2, MarkKind::Attack)];
+        assert_eq!(sent.shown.marked().collect::<Vec<_>>(), zones);
+        let cue = Cue::Objective(sent);
+        assert_eq!(Cue::decode(OBJECTIVE, &cue.encode().unwrap(), &[]), Ok(cue));
     }
 
     #[test]
@@ -172,6 +176,7 @@ mod tests {
         assert_eq!(read(&[0, 0b100]), CueError::BadObjective, "a mark after a gap");
         assert_eq!(read(&[TEXT, 0, 2, 0]), CueError::BadText(2));
         assert_eq!(read(&[0, 0b101, 7, 0, 7, 0]), CueError::DuplicateWall(ZONE_BASE | 7));
+        assert_eq!(read(&[0, 1, 0, 0x10]), CueError::BadObjective, "a zone past the last");
         assert_eq!(read(&[METER, 0, 5, 0, 0, 0, 4, 0, 0, 0]), CueError::BadObjective, "over its whole");
     }
 }

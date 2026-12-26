@@ -220,6 +220,66 @@ impl NameRow {
     }
 }
 
+/// A named trigger volume of the scenario (`scnr+0x108`), which a script
+/// finds as an area by its name ([`rules::labels::of_name`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VolumeRow {
+    pub text: String,
+    /// The volume's index in its block.
+    pub index: u32,
+}
+
+/// Why a script cannot find a trigger volume as an area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VolumeFault {
+    NoName,
+    /// No label can spell its name.
+    Spelling,
+    /// It moves with an object, and an area stands still.
+    Moves,
+    /// It is a switch between parts of a structure
+    /// (`map::scenario_layout::cluster_switch`), whose box alone does not
+    /// say who is in it.
+    Switch,
+    /// Its box holds nothing.
+    Size,
+}
+
+impl VolumeRow {
+    /// The row of the trigger volume `entry` (its whole element) at `index`,
+    /// whose name's text is `name`.
+    pub fn of_entry(entry: &[u8], name: Option<&str>, index: u32) -> std::result::Result<Self, VolumeFault> {
+        use map::scenario_layout::{TRIGGER_VOLUME_FORWARD, TRIGGER_VOLUME_OBJECT, TRIGGER_VOLUME_SIZE, cluster_switch};
+        let name = name.filter(|n| !n.is_empty()).ok_or(VolumeFault::NoName)?;
+        let text = rules::labels::of_name(name).ok_or(VolumeFault::Spelling)?;
+        if entry.len() < cluster_switch::SIZE {
+            return Err(VolumeFault::Size);
+        }
+        if u16_at(entry, TRIGGER_VOLUME_OBJECT) as i16 >= 0 {
+            return Err(VolumeFault::Moves);
+        }
+        if cluster_switch::tagged(u16_at(entry, cluster_switch::FIRST)) {
+            return Err(VolumeFault::Switch);
+        }
+        let word = |at: usize| f32::from_le_bytes([entry[at], entry[at + 1], entry[at + 2], entry[at + 3]]);
+        let finite = (TRIGGER_VOLUME_FORWARD..TRIGGER_VOLUME_SIZE + 12).step_by(4).all(|at| word(at).is_finite());
+        let sized = (0..3).all(|i| word(TRIGGER_VOLUME_SIZE + 4 * i) > 0.0);
+        let [x, y, z, a, b, c] = std::array::from_fn(|i| word(TRIGGER_VOLUME_FORWARD + 4 * i));
+        let left = [y * c - z * b, z * a - x * c, x * b - y * a];
+        let turned = left.iter().map(|v| v * v).sum::<f32>() > 1e-6;
+        if finite && sized && turned { Ok(Self { text, index }) } else { Err(VolumeFault::Size) }
+    }
+
+    /// The volumes of `rows` a script finds: a thing of the same label wins
+    /// over a volume, so a name a script reads something else by keeps it.
+    pub fn found<'a>(rows: &'a [Self], things: &'a [LabelledThing]) -> impl Iterator<Item = &'a Self> {
+        rows.iter().filter(move |v| things.iter().all(|t| t.label.text != v.text))
+    }
+}
+
+/// The trigger volumes a census looks at, at most: more than any level has.
+pub const CENSUS_VOLUME_LIMIT: u32 = 1024;
+
 /// The most object names the engine reads (`cmp ax,280h`, `0x000bb765`).
 pub const CENSUS_NAME_LIMIT: u32 = 0x280;
 
@@ -235,6 +295,10 @@ pub struct MapRows {
     pub starts: Vec<i16>,
     /// The names the scenario gives its objects.
     pub names: Vec<NameRow>,
+    /// The trigger volumes a script can find. The running game holds their
+    /// names' string IDs only, so its rows have none and the host reads them
+    /// with the map file's strings (`game_rules::rules::census::volumes`).
+    pub volumes: Vec<VolumeRow>,
     pub tags: BTreeMap<String, ObjectType>,
     /// The path of each sound (`snd!`) the map names; none when the rows do
     /// not read tag paths (the running game's).
@@ -547,6 +611,15 @@ pub fn census(things: &[LabelledThing], tags: &BTreeMap<String, ObjectType>) -> 
     census
 }
 
+/// Adds the trigger volumes `volumes` to the census of `things`
+/// ([`VolumeRow::found`]).
+pub fn add_volumes(census: &mut Census, volumes: &[VolumeRow], things: &[LabelledThing]) {
+    for v in VolumeRow::found(volumes, things) {
+        let member = Member { class: Class::Volume, number: None, team: None };
+        census.labels.entry(v.text.clone()).or_default().push(member);
+    }
+}
+
 /// The two builders of a census, with one result: from a map file and the
 /// lobby's Forge document, and from the running game's scenario and the
 /// session's document (docs/formats/rules/rules-start-gate.md, "The check"). A
@@ -563,13 +636,16 @@ pub trait CensusOf: Sized {
 impl CensusOf for Census {
     fn of_file<R: Read + Seek>(map: &mut map::Map<R>, doc: Option<&ForgeDoc>) -> Result<Self> {
         let rows = rows_of_file(map)?;
-        let mut census = census(&labelled(&rows, doc)?, &rows.tags);
+        let mut census = Self::of_game(&rows, doc)?;
         census.sounds = rows.sounds.clone();
         Ok(census)
     }
 
     fn of_game(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Self> {
-        Ok(census(&labelled(rows, doc)?, &rows.tags))
+        let things = labelled(rows, doc)?;
+        let mut census = census(&things, &rows.tags);
+        add_volumes(&mut census, &rows.volumes, &things);
+        Ok(census)
     }
 }
 
@@ -639,6 +715,12 @@ fn read_rows<R: Read + Seek>(
         .collect())
 }
 
+/// The place in the map's strings of the string ID `entry` starts with: its
+/// low 24 bits, under its length.
+pub fn string_index(entry: &[u8]) -> usize {
+    entry.get(..3).map_or(0, |b| usize::from(b[0]) | usize::from(b[1]) << 8 | usize::from(b[2]) << 16)
+}
+
 fn u16_at(e: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([e[at], e[at + 1]])
 }
@@ -694,6 +776,17 @@ pub fn rows_of_file<R: Read + Seek>(map: &mut map::Map<R>) -> Result<MapRows> {
         .filter_map(|e| {
             let (ty, at) = (map::scenario_layout::OBJECT_NAME_TYPE, map::scenario_layout::OBJECT_NAME_PLACEMENT);
             NameRow::of_entry(&e[..ty], u16_at(e, ty) as i16, u16_at(e, at) as i16)
+        })
+        .collect();
+    let volumes = (map::scenario_layout::TRIGGER_VOLUMES, map::scenario_layout::cluster_switch::SIZE as u32);
+    // A block that does not read leaves the map with no volume to find.
+    let volumes = read_rows(map, &root, loc.space, volumes, CENSUS_VOLUME_LIMIT).unwrap_or_default();
+    rows.volumes = volumes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| {
+            let name = map.strings().get(string_index(e))?.as_deref();
+            VolumeRow::of_entry(e, name, i as u32).ok()
         })
         .collect();
     let mut sounds = std::collections::BTreeSet::new();

@@ -83,7 +83,7 @@ use super::world::squads::{self, Squads};
 use super::world::zones::{self, Change, Seen, Zones};
 use sim_state::SimEvent;
 use crate::firefight::runtime::read_players;
-use forge_doc::LabelledThing;
+use forge_doc::{LabelledThing, VolumeRow};
 
 /// The game the VM reads and changes at one moment.
 mod guest_game;
@@ -354,7 +354,8 @@ pub type LocalScripts = dyn Fn([u8; 8]) -> Option<Vec<u8>> + Send + Sync;
 pub type CensusSource = dyn Fn(&dyn GuestMemory, Option<&str>) -> Result<Vec<LabelledThing>, String> + Send + Sync;
 
 /// The loaded map's tag paths, for the start gate's tag reads and the
-/// script's `tag_int` and `tag_fixed`. In the game it is
+/// script's `tag_int` and `tag_fixed`, and its strings, for the names of its
+/// trigger volumes ([`census::volumes`]). In the game it is
 /// [`map_tags::current`]: the index read from the map file at
 /// `GAME_ACTIVATE`.
 pub type TagSource = dyn Fn() -> Arc<TagIndex> + Send + Sync;
@@ -1067,12 +1068,18 @@ impl Runtime {
     /// tables have with them for `teams`. A census that cannot be read is a
     /// problem for a script with either table: no script runs on a map the
     /// check has not passed. A script with neither has nothing to check.
-    fn gate(&self, m: &dyn GuestMemory, ir: &Ir, teams: &[u8]) -> (Vec<LabelledThing>, Vec<String>) {
+    fn gate(
+        &self,
+        m: &dyn GuestMemory,
+        ir: &Ir,
+        teams: &[u8],
+        volumes: &[VolumeRow],
+    ) -> (Vec<LabelledThing>, Vec<String>) {
         let unchecked = self.film || (ir.labels.is_empty() && ir.tags.is_empty());
         match (self.census)(m, census::layout_script(ir)) {
             Ok(things) if unchecked => (things, Vec::new()),
             Ok(things) => {
-                let census = census::census(&things);
+                let census = census::census(&things, volumes);
                 let problems = ::rules::labels::check(ir, &census, teams)
                     .into_iter()
                     .map(|p| p.text)
@@ -1453,20 +1460,22 @@ impl Runtime {
             Vec::new()
         };
         let tags = (self.tags)();
-        let (things, mut problems) = self.gate(m, &ir, &teams);
+        let volumes = census::volumes(m, &tags);
+        let (things, mut problems) = self.gate(m, &ir, &teams, &volumes);
         let squads = Squads::read(m);
         if !self.film {
             problems.extend(tag_problems(&ir, &tags));
             problems.extend(squads::problems(&ir, squads.kit()));
         }
-        let table = Table::new(&things, &ir);
+        let mut table = Table::of_map(&things, &volumes);
+        table.relabel(&ir);
         if !problems.is_empty() {
             return self.block(hash, problems, table);
         }
         if let Some(why) = runtime_refusal(&ir) {
             return self.refuse(full, for_carried(carried.as_ref(), &ir, why));
         }
-        let census = census::census(&things);
+        let census = census::census(&things, &volumes);
         let zones = Zones::read(m, &table);
         // A new game's script starts with no bot goals.
         ::bots::objective::script::clear(None);

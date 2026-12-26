@@ -4,17 +4,19 @@
 //!
 //! A name answers with what the running game's script finds by it, so the
 //! labels are read by the census the host reads them by
-//! ([`forge_doc::labelled`]): an object by the name the scenario gives it, a
-//! netgame flag by its type's own label. A name the host cannot reach is not
-//! offered, and [`Resolver::why_not`] says why.
+//! ([`forge_doc::labelled`], [`VolumeRow`]): an object or a trigger volume by
+//! the name the scenario gives it, a netgame flag by its type's own label. A
+//! name the host cannot reach is not offered, and [`Resolver::why_not`] says
+//! why.
 
 use std::collections::BTreeMap;
 
-use forge_doc::{CENSUS_FLAG_LIMIT, FlagRow, MapRows, labelled};
+use forge_doc::{CENSUS_FLAG_LIMIT, FlagRow, MapRows, VolumeFault, VolumeRow, labelled};
 use rules::events::{Kind, Resolver, Thing};
 use rules::labels::{Class, of_name};
 use tags::bytes::{i16_at, u16_at};
 
+use crate::volumes::VolumeKind;
 use crate::{BlockKind, NameKind, Scenario, layout};
 
 /// The prefix of the squads a script spawns into, `ff_slot_00` to
@@ -23,7 +25,10 @@ const SLOT_PREFIX: &str = "ff_slot_";
 const SLOTS: u8 = 16;
 
 const SPELLING: &str = "a name no script can spell, which has only letters, digits, _, - and .";
-const VOLUME: &str = "a trigger volume, and a script finds only netgame flags as areas";
+const MOVES: &str = "a trigger volume that moves with an object, and an area of an event stands still";
+const SWITCH: &str = "a trigger volume that switches the level's parts, and no area";
+const NO_SIZE: &str = "a trigger volume with no size, which nobody can be in";
+const TAKEN: &str = "a trigger volume with the name of another thing, which a script finds first: give it its own";
 const SQUAD: &str = "a squad of the map's own, and events have only the Firefight kit's, ff_slot_00 to ff_slot_15";
 const GROUP: &str = "a device group: name the door or the lift itself";
 
@@ -58,6 +63,15 @@ impl LevelNames {
         let mut of_label: BTreeMap<&str, usize> = BTreeMap::new();
         for t in &found {
             *of_label.entry(&t.label.text).or_default() += 1;
+        }
+        let mut areas = BTreeMap::new();
+        for n in names.iter().filter(|n| n.kind == NameKind::Volume) {
+            let entry = s.volume_block(VolumeKind::Trigger).entry(n.index).unwrap_or_default();
+            areas.insert(n.index, area(entry, &n.name, n.index as u32, &of_label));
+        }
+        let mut of_area: BTreeMap<&str, usize> = BTreeMap::new();
+        for label in areas.values().flatten() {
+            *of_area.entry(label).or_default() += 1;
         }
         let mut things = BTreeMap::new();
         let mut refused = BTreeMap::new();
@@ -98,7 +112,14 @@ impl LevelNames {
                     }
                     None => SQUAD,
                 },
-                NameKind::Volume => VOLUME,
+                NameKind::Volume => match &areas[&n.index] {
+                    Ok(label) => {
+                        let kind = if of_area[label.as_str()] > 1 { Kind::SquadPlace } else { Kind::Area };
+                        things.entry(n.name).or_insert_with(|| Thing { kind, label: label.clone() });
+                        continue;
+                    }
+                    Err(why) => *why,
+                },
                 NameKind::SquadGroup => SQUAD,
                 NameKind::DeviceGroup => GROUP,
             };
@@ -126,6 +147,19 @@ impl Resolver for LevelNames {
     }
 }
 
+/// The label a script finds the trigger volume `entry` by, or why it cannot.
+/// `of_label` has the labels of the level's other things, which win.
+fn area(entry: &[u8], name: &str, index: u32, of_label: &BTreeMap<&str, usize>) -> Result<String, &'static str> {
+    match VolumeRow::of_entry(entry, Some(name), index) {
+        Ok(v) if of_label.contains_key(v.text.as_str()) => Err(TAKEN),
+        Ok(v) => Ok(v.text),
+        Err(VolumeFault::NoName | VolumeFault::Spelling) => Err(SPELLING),
+        Err(VolumeFault::Moves) => Err(MOVES),
+        Err(VolumeFault::Switch) => Err(SWITCH),
+        Err(VolumeFault::Size) => Err(NO_SIZE),
+    }
+}
+
 /// Whether a machine has a travel a script can set: it goes to the value of
 /// its position group.
 fn travels(s: &Scenario, machine: usize) -> bool {
@@ -148,7 +182,8 @@ mod tests {
     use super::*;
     use crate::Value;
     use crate::fixture::{
-        encounters_at, fixture, fixture_with_encounters, fixture_with_named_volumes, fixture_with_spare, sfile,
+        VOLUMES_AT, encounters_at, fixture, fixture_with_encounters, fixture_with_named_volumes, fixture_with_spare,
+        sfile,
     };
 
     const BASE: &str = "rules \"Arena\" 1\ntype slayer\n";
@@ -235,15 +270,52 @@ mod tests {
         let found = check(BASE, &door("odd#one"), &names);
         let why = SPELLING.to_string();
         assert_eq!(found[0].problem, Problem::OutOfReach { name: "odd#one".into(), why });
+    }
 
-        let volumes = LevelNames::of(&read(fixture_with_named_volumes()));
-        let enters = Trigger::Enters { area: "yard".into(), who: Who::Players };
-        let list = EventList { events: vec![Event::new("In", enters, vec![Action::StopMusic])] };
-        let found = check(BASE, &list, &volumes);
+    /// Someone enters and someone leaves the area `area`.
+    fn comes_and_goes(area: &str) -> EventList {
+        let (enters, leaves) = (
+            Trigger::Enters { area: area.into(), who: Who::Players },
+            Trigger::Leaves { area: area.into(), who: Who::Players },
+        );
+        let event = |name: &str, when| Event::new(name, when, vec![Action::StopMusic]);
+        EventList { events: vec![event("In", enters), event("Out", leaves)] }
+    }
+
+    #[test]
+    fn a_trigger_volume_is_an_area_by_its_name() {
+        let mut s = read(fixture_with_named_volumes());
+        let names = LevelNames::of(&s);
+        assert_eq!(names.find("yard"), thing(Kind::Area, "yard"));
+        assert!(names.names().contains(&"yard".to_string()));
+        if let Err(found) = build(BASE, &comes_and_goes("yard"), &names) {
+            panic!("{}", found[0]);
+        }
+        // A name given in the editor and not saved yet counts.
+        s.name_volume(1, Some("back#yard")).unwrap();
+        assert_eq!(LevelNames::of(&s).why_not("back#yard").as_deref(), Some(SPELLING));
+        s.name_volume(1, Some("Back_Yard")).unwrap();
+        assert_eq!(LevelNames::of(&s).find("Back_Yard"), thing(Kind::Area, "back_yard"));
+    }
+
+    #[test]
+    fn a_trigger_volume_an_event_cannot_use_says_why() {
+        let mut bytes = fixture_with_named_volumes();
+        bytes[sfile(VOLUMES_AT) + 4..][..2].copy_from_slice(&0i16.to_le_bytes());
+        let names = LevelNames::of(&read(bytes));
+        assert_eq!(names.find("yard"), None);
+        let found = check(BASE, &comes_and_goes("yard"), &names);
         assert_eq!(
             found[0].to_string(),
-            "event \"In\", trigger: \"yard\" is a trigger volume, and a script finds only netgame flags as areas"
+            "event \"In\", trigger: \"yard\" is a trigger volume that moves with an object, \
+             and an area of an event stands still"
         );
+
+        let mut s = read(fixture_with_named_volumes());
+        s.name_object(BlockKind::Weapons, 0, Some("Yard")).unwrap();
+        let names = LevelNames::of(&s);
+        assert_eq!(names.find("Yard"), thing(Kind::Object, "yard"));
+        assert_eq!(names.why_not("yard").as_deref(), Some(TAKEN));
     }
 
     /// A list written with a real scenario's names builds: a squad comes at

@@ -121,8 +121,12 @@ label, each object the scenario names with that name in lowercase
 labels, which wins over a name. At a game's start a
 session has no document (a Forge session loads its draft at its first
 tick), so the host's things are the flags' built-in labels and the
-objects' names, with one
-addition: a script that has a built-in map layout reads it as the
+objects' names, with two
+additions. Each trigger volume the scenario names (`scnr+0x108`) is a
+volume with that name in lowercase, unless another thing has it
+(`census::volumes`); the game holds a string ID for the name, whose text
+the host has from the map's file (`world/map_tags.rs`). And
+a script that has a built-in map layout reads it as the
 document ("Map layouts" below). The script
 holds a labelled thing by a handle of our own, `0x4000_0000` with the
 placement id (the block's number times 65,536 plus the final index): a
@@ -252,9 +256,11 @@ publisher, the Forge play forms) read `census::things`, which applies no
 layout.
 
 **Zones.** `inside`, `ticks_held`, `on enter` and `on leave` test the
-host's zones (`rules/world/zones.rs`), each one a labelled netgame flag:
-the host's census has no Forge document at a game's start, so no zone is
-a trigger volume. The flags that share a label and a number, three or
+host's zones (`rules/world/zones.rs`), each one a labelled netgame flag
+or a named trigger volume. A trigger volume is its own box, and a player
+is in it by the middle of its unit, as in the game's own test
+(`0x0011c470`); one that moves with an object is no zone
+(`forge_doc::VolumeRow`). The flags that share a label and a number, three or
 more of them (a hill's corners, `hill_corner` 0 to 7), are one zone: the
 convex hull of their positions across the floor, from 0.5 world units
 under the lowest corner to 1.5 over the highest. Every other flag is an

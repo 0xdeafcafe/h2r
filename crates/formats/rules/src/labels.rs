@@ -33,7 +33,7 @@ pub enum Class {
     Object,
     /// A netgame flag, with its own label or its type's built-in one.
     Flag,
-    /// A Forge trigger volume.
+    /// A trigger volume of the map.
     Volume,
     /// A starting location.
     Spawn,

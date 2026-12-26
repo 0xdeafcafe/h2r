@@ -12,7 +12,7 @@ pub enum Handle {
     Team,
     /// Anything placed or made that has a handle.
     Object,
-    /// An object with a volume: a Forge trigger volume, or a netgame flag
+    /// An object with a volume: a trigger volume of the map, or a netgame flag
     /// with its capture volume.
     Zone,
     /// A tag path of any object definition.

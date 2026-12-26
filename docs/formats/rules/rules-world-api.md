@@ -131,8 +131,9 @@ engine does not replicate, is one of two things:
   medal line. A cue is not state: a machine that joins later does not
   get it. Five cues are the exceptions, since they carry state. The walls
   cue (`rules::show::Cue::Walls`, kind 2) holds the whole list of areas
-  the script shows (`show_area`; at most 8, each a netgame flag's index
-  in 12 bits and a team in 4, 17 bytes at most). The authority sends it
+  the script shows (`show_area`; at most 8, each a netgame flag's index,
+  or a trigger volume's after 2,048, in 12 bits and a team in 4, 17 bytes
+  at most). The authority sends it
   when the list changes and again every 90 ticks from the first list on, an
   emptied list included, so a machine that joins late or misses a cue has it
   within a second or two. A client that gets it reads each zone's shape

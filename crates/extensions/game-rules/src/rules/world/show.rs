@@ -29,7 +29,7 @@ use guest_layout::GuestMemory;
 use guest_layout::entry::Cx;
 
 use crate::actor_net::client::ReceivedCue;
-use crate::rules::census::{self, Table};
+use crate::rules::census::Table;
 
 use super::hud;
 use super::zones::Zones;
@@ -421,8 +421,7 @@ async fn publish_show(cx: &Cx) {
         return;
     };
     let fed = cx.read(|m| {
-        let things = census::things(m).unwrap_or_default();
-        let zones = Zones::read(m, &Table::of_census(&things));
+        let zones = Zones::read(m, &Table::loaded(m));
         hud::publish(m, &ir, &state, &zones)
     });
     if !fed {
@@ -828,8 +827,7 @@ pub fn draw_objectives(cx: &Cx) {
     let objectives = held.map(|h| h.map_or(Objective::default(), |(_, o)| o));
     let Some(ir) = cx.read(script_ir) else { return };
     let fed = cx.read(|m| {
-        let things = census::things(m).unwrap_or_default();
-        let zones = Zones::read(m, &Table::of_census(&things));
+        let zones = Zones::read(m, &Table::loaded(m));
         let now = ::bots::guest::game_tick(m).unwrap_or(0);
         crate::objective_hud::publish(m, &ir, &objectives, now, &zones)
     });
