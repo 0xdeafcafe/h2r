@@ -30,8 +30,8 @@ pub(super) fn put_names(m: &mut FakeGuest, names: &[(&str, u8, u16)]) {
 }
 
 /// A live object of type `kind` made from placement `placement`, at `at`,
-/// after the two players' units: its datum and its body. `n` counts the
-/// objects the test makes.
+/// after the two players' units, attached to nothing: its datum and its
+/// body. `n` counts the objects the test makes.
 pub(super) fn put_object(m: &mut FakeGuest, n: u32, kind: u8, placement: u16, at: [f32; 3]) -> (u32, Body) {
     let (datum, header) = fake::push(m, &Datums::<Header>::at(OBJECTS));
     let body = BODIES + (2 + n) * 0x400;
@@ -40,6 +40,7 @@ pub(super) fn put_object(m: &mut FakeGuest, n: u32, kind: u8, placement: u16, at
     header.set_kind(m, kind).unwrap();
     m.put_u16(body + Object::PLACEMENT_INDEX.offset, placement);
     let body = Body::at(body);
+    body.set_parent(m, None).unwrap();
     body.set_position(m, at).unwrap();
     (datum.raw(), body)
 }
