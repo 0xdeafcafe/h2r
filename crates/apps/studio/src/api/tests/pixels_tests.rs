@@ -203,7 +203,7 @@ fn a_saved_raw_patch_and_its_png_round_trip_bit_for_bit() {
     // The source is the composite, texel for texel, and its hash is the one answered.
     let png = std::fs::read(t.path("data/packages/mine/sources/pixels.png")).unwrap();
     let doc = ::workspace::pixels::Doc::from_png(&png).unwrap();
-    assert_eq!(doc.layers()[0].rgba, composite);
+    assert_eq!(doc.layers()[0].rgba(), composite);
     assert_eq!(png, app.pixels_doc().unwrap().png().unwrap());
 
     // The patch is in the package's list with the source the PNG is at.
