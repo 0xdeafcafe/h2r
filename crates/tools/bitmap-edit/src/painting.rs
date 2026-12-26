@@ -21,6 +21,7 @@ use crate::gradient::Gradient;
 use crate::heal::{Cell, membrane};
 use crate::mask::Mask;
 use crate::masking::{kept, locked};
+use crate::mesh::{MeshHit, MeshMap};
 use crate::rect::Rect;
 use crate::selection::wand;
 use crate::text::{GlyphSource, Text};
@@ -235,6 +236,30 @@ impl Painting {
         {
             *offset = Some(((s.x - at[0]).round() as i64, (s.y - at[1]).round() as i64));
         }
+        self.write(state, parts)
+    }
+
+    /// Goes on to a place on a model, as `go` does.
+    pub fn go_on(
+        &mut self,
+        state: &mut State,
+        map: &MeshMap,
+        hit: &MeshHit,
+    ) -> Result<Rect, Error> {
+        if matches!(self.put, Put::Copy { .. }) {
+            // The source is a way off in the picture, which is another way
+            // on each island.
+            return Err(Error::Params(
+                "the clone stamp and the healing brush work on the flat picture".to_owned(),
+            ));
+        }
+        let parts = self.stroke.to_model(map, hit)?;
+        self.write(state, parts)
+    }
+
+    /// Writes the pixels of `parts` (each inside one tile) as the stroke has
+    /// them. Returns where that changed the layer.
+    fn write(&mut self, state: &mut State, parts: Vec<Rect>) -> Result<Rect, Error> {
         let mut dirty = Rect::default();
         let n = find_mut(&mut state.nodes, self.layer).ok_or(Error::NoNode(self.layer))?;
         for r in parts {
@@ -414,8 +439,16 @@ impl Document {
     /// Goes on with the stroke to `s`. Returns where the layer changed; a
     /// point that is refused leaves the stroke as it was.
     pub fn stroke_to(&mut self, s: Sample) -> Result<Rect, Error> {
+        self.stroke_by(|a, state| a.go(state, s))
+    }
+
+    /// Goes on with the stroke by `go`, and notes where that changed.
+    pub(crate) fn stroke_by(
+        &mut self,
+        go: impl FnOnce(&mut Painting, &mut State) -> Result<Rect, Error>,
+    ) -> Result<Rect, Error> {
         let mut a = self.active.take().ok_or(Error::NoStroke)?;
-        let done = a.go(&mut self.state, s);
+        let done = go(a.as_mut(), &mut self.state);
         self.active = Some(a);
         let r = done?;
         if !r.is_empty() {
