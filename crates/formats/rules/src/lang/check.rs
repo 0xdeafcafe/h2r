@@ -3674,6 +3674,9 @@ impl<'s> Cx<'s> {
                 ok = false;
                 continue;
             }
+            if matches!(entry.id, id::PLACE_SQUAD | id::DROP_SQUAD) && k == 3 && self.one_place(a) {
+                continue;
+            }
             match self.expect(a, want, Some(name)) {
                 Some(got) => {
                     if entry.id == id::SOUND_AT
@@ -3751,6 +3754,20 @@ impl<'s> Cx<'s> {
             return None;
         }
         ok.then_some(sig.result)
+    }
+
+    /// Whether `a` names the label of one object or one zone: a squad's
+    /// place as good as a set of them, which takes the label itself.
+    fn one_place(&mut self, a: &Expr) -> bool {
+        let ExprKind::Name(n) = &a.kind else { return false };
+        let field = self.implicit.last().copied().flatten().is_some_and(|m| self.field_type(m, n).is_some());
+        if field || self.lookup(n).is_some() {
+            return false;
+        }
+        let Some(l) = self.labels.iter_mut().find(|l| l.name == *n) else { return false };
+        let one = l.single && matches!(l.def.kind, LabelKind::Object | LabelKind::Zone);
+        l.uses += u32::from(one);
+        one
     }
 
     /// The object `teleport`, `move_to` and `push` move (a player is refused by

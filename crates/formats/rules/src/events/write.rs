@@ -211,6 +211,7 @@ enum Wants {
     Area,
     /// An object or an area: somewhere to be.
     Spot,
+    /// Where a squad stands: a spot, or many things of one label.
     SquadPlace,
     Squad,
     /// Something to take off the map.
@@ -227,7 +228,7 @@ impl Wants {
             Wants::Machine => k == Kind::Machine,
             Wants::Area => k == Kind::Area,
             Wants::Spot => matches!(k, Kind::Object | Kind::Machine | Kind::Area),
-            Wants::SquadPlace => k == Kind::SquadPlace,
+            Wants::SquadPlace => !matches!(k, Kind::Squad(_)),
             Wants::Squad => matches!(k, Kind::Squad(_)),
             Wants::Removable => matches!(k, Kind::Object | Kind::Machine | Kind::Squad(_)),
             Wants::Any => true,
@@ -240,7 +241,7 @@ impl Wants {
             Wants::Machine => Kind::Machine.words(),
             Wants::Area => Kind::Area.words(),
             Wants::Spot => "an object or an area",
-            Wants::SquadPlace => Kind::SquadPlace.words(),
+            Wants::SquadPlace => "an object, an area or a squad place",
             Wants::Squad => Kind::Squad(0).words(),
             Wants::Removable => "an object or a squad",
             Wants::Any => "a thing of the level",
@@ -379,6 +380,9 @@ impl Book {
             return fits(t.kind);
         }
         let Some(thing) = level.find(name) else {
+            if let Some(why) = level.why_not(name) {
+                return Err(Problem::OutOfReach { name: name.into(), why });
+            }
             let near = level.names().into_iter().find(|n| n.trim().eq_ignore_ascii_case(name.trim()));
             return Err(Problem::Unknown { name: name.into(), near });
         };

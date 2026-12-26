@@ -1,7 +1,7 @@
 # Rules events: "when this, do that" as a list and as source
 
-Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and no list has been played in a running game.
-Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`). Tests: `rules::events::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`.
+Status: Partly built. The document, its source form, its checks and a level's names are built; no editor shows the list, a trigger volume cannot be an event's area, and no list has been played in a running game.
+Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`), `crates/tools/scenario-edit/src/event_names.rs` (`LevelNames`). Tests: `rules::events::tests`, `scenario_edit::event_names::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`.
 Switch: none.
 
 An event is a trigger, conditions, a delay, how often it happens and its
@@ -109,17 +109,21 @@ on timer(gate_opens_wait) {
 
 ### Names of the level
 
-A list says "Main gate" and never a label. `Resolver::find` answers with a
-`Thing`: its `Kind` and the label the map gives it. `write` asks it for every
-name, so a renamed label needs no change to the list. A
-`BTreeMap<String, Thing>` is a resolver.
+A list holds the level's own name for a thing and never a label.
+`Resolver::find` answers with a `Thing`: its `Kind` and the label the map
+gives it. `write` asks it for every name, so a changed label needs no change
+to the list. A `BTreeMap<String, Thing>` is a resolver, and `LevelNames` is
+the one of an open scenario, below.
 
 | `Kind` | What it is | An event may |
 | --- | --- | --- |
 | `Machine` | a door or a lift of the map | open, close, lock and send it part of the way; and what it may do with an object, but for Move |
 | `Object` | a switch, a crate, a vehicle | move, damage and remove it, and use it as a barrier with a door's actions |
 | `Area` | a trigger volume, or a netgame flag's area | hear who enters and leaves, and move or sound something there |
-| `SquadPlace`, `Squad` | where a squad is placed, and its slot | spawn, count and remove a squad |
+| `Squad` | a squad, by its slot | spawn, count and remove it |
+| `SquadPlace` | many things of one label | place a squad at them, in turn by its slot |
+
+A squad is placed at an object, a machine or an area too.
 
 A person picks "move" and names the thing. `Action::moving` then gives Go to
 for a machine, to the end of its way, and Move for the rest. A Move of a
@@ -127,6 +131,26 @@ machine is refused:
 
 ```text
 event "Gate opens", action 1: "Lift" is a door or a lift, and it goes along its own way: use Go to and not Move
+```
+
+**An open scenario.** `LevelNames::of(&scenario)` reads the names as they are,
+edits not saved yet among them, by the census the game's host reads a map
+with (`forge_doc::labelled`):
+
+| In the scenario | Its name in a list | `Kind` |
+| --- | --- | --- |
+| a machine on a position group | its object name | `Machine` |
+| any other named object, a machine on no group among them | its object name | `Object` |
+| a netgame flag | its type's label, such as `ctf_flag_spawn` | `Area` |
+| two things or more of one label | the same | `SquadPlace` |
+| a squad `ff_slot_00` to `ff_slot_15` of the Firefight kit | `ff_slot_00` | `Squad(0)` |
+| a trigger volume, another squad, a squad group, a device group, a name with a character no label has | not offered | none: `Resolver::why_not` says why |
+
+A thing with no name is not in the list. A name that is not offered is a
+finding that says what it is:
+
+```text
+event "In", trigger: "yard" is a trigger volume, and a script finds only netgame flags as areas
 ```
 
 ### Findings
@@ -216,11 +240,15 @@ host alone, so it ends when the host leaves:
   the script. The trip in takes 8 seconds, and those the ship has no seat for
   land on foot as it unloads. The ship is gone 10 seconds later, and a squad
   sent for while it is out waits its turn.
+- An event hears nobody enter a trigger volume of the map: the host's zones
+  are netgame flags
+  (`crates/extensions/game-rules/src/rules/world/zones.rs`).
 - A spawned squad guards where it stands and fights what it sees. A script
   line `hunt(squad(w))` sends it at the players.
 
 ## Not verified
 
+- `LevelNames` on a retail level: its tests use an invented one.
 - No list has been played in a running game.
 - A list of more than a few dozen events against the tick budget: each poll
   runs every tick.

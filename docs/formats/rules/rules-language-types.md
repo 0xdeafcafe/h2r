@@ -197,6 +197,7 @@ act on one; the kind byte has room.
 | `flag_spawn[t]`, `t` a `team`, on any set of objects or zones | `zone?` | `ForEach` with `object_team(m) == t`, keeping the first |
 | `x is goal`, `x is barrier` | `bool`; in the true branch a `let`, parameter or loop member `x` has the label's member type | `label_of(x)` compared with the label's index |
 | `spawn_areas(team 0, attack, n)`, `place_squad(s, c, n, drops)` | a set argument | the label's index, as a `Label` constant |
+| `place_squad(s, c, n, goal)`, `drop_squad(s, c, n, bonus)` | the place may be a label of one `object` or `zone` too | the same constant |
 | `on enter(goal, o) { }`, `on enter(capture z, o) { }` | a handler for that label's zones only; `z` is the member | below |
 
 **One loop form, one zone test.** A loop is `for each <set> <name>`, for

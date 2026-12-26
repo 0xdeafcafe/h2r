@@ -619,6 +619,72 @@ fn a_wave_of_more_than_a_match_holds_is_refused() {
     assert!(matches!(wave(&[33])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
 }
 
+/// A level names its things one by one, so a squad's place is the label of
+/// one of them, or of a set.
+#[test]
+fn a_squad_comes_to_an_object_an_area_or_a_set_of_places() {
+    let at = |place: &str| Placing { at: place.into(), ..placing(3) };
+    for (place, label) in [("Core", "core"), ("Main gate", "main_gate"), ("Yard", "yard"), ("West door", "west_door")] {
+        for (action, call) in [
+            (Action::Spawn { squads: vec![at(place)] }, "place_squad"),
+            (Action::DropShip { squad: at(place) }, "drop_squad"),
+        ] {
+            let e = Event::new("Wave", Trigger::RoundStart, vec![action]);
+            round_trips(&list(vec![e.clone()]));
+            let (mut vm, mut g) = game(&list(vec![e]));
+            steps(&mut vm, &mut g, 1, 2);
+            vm.flush_queue(&mut g);
+            let args = vec![Arg::Squad(3), Arg::Class(Some("elite".into())), Arg::Int(3), Arg::Label(label.into())];
+            assert_eq!(g.calls_to(call), [&args], "{place}");
+        }
+    }
+    let e = Event::new("Wave", Trigger::RoundStart, vec![Action::DropShip { squad: at("Wardens") }]);
+    let wants = "an object, an area or a squad place";
+    let problem = errors(BASE, &list(vec![e])).remove(0).problem;
+    assert_eq!(problem, Problem::WrongKind { name: "Wardens".into(), is: "a squad", wants });
+}
+
+/// In a loop over things, a name that is a field of the member is the field,
+/// and any other is the label. A label of spawn areas is no place.
+#[test]
+fn a_squads_place_in_a_script_is_a_label_and_no_value() {
+    let with = |body: &str| {
+        crate::build(&format!(
+            "rules \"T\" 1\ntype slayer\nrequires ai.squads\nlabel core: object\nlabel yard: zone\n\
+             label crates: objects\nlabel posts: spawns\non tick {{ {body} }}\n"
+        ))
+        .map(|_| ())
+    };
+    for place in ["core", "yard", "crates"] {
+        with(&format!("place_squad(squad(0), \"elite\", 1, {place})")).unwrap();
+    }
+    with("for each crates c { place_squad(squad(0), \"elite\", 1, core) }").unwrap();
+    assert!(with("place_squad(squad(0), \"elite\", 1, posts)").is_err());
+    assert!(with("for each crates c { place_squad(squad(0), \"elite\", 1, c) }").is_err());
+    assert!(with("let core = 1\nplace_squad(squad(0), \"elite\", 1, core)").is_err());
+}
+
+/// A name the level has and no script can find says what it is; a name it
+/// lacks has the nearest one.
+#[test]
+fn a_name_out_of_a_scripts_reach_says_why() {
+    struct Level;
+    impl Resolver for Level {
+        fn find(&self, _name: &str) -> Option<Thing> {
+            None
+        }
+        fn why_not(&self, name: &str) -> Option<String> {
+            (name == "Cellar").then(|| "a trigger volume".into())
+        }
+    }
+    let found = |area: &str| {
+        let e = Event::new("In", enters(area, Who::Players), vec![message("x")]);
+        check(BASE, &list(vec![e]), &Level).remove(0).problem
+    };
+    assert_eq!(found("Cellar"), Problem::OutOfReach { name: "Cellar".into(), why: "a trigger volume".into() });
+    assert_eq!(found("Attic"), Problem::Unknown { name: "Attic".into(), near: None });
+}
+
 #[test]
 fn two_things_with_one_label_are_refused() {
     let mut level = level();

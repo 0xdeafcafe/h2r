@@ -199,7 +199,8 @@ pub enum Audience {
     TheirTeam,
 }
 
-/// One squad to place: `count` of a kit class at a squad place.
+/// One squad to place: `count` of a kit class at an object, an area or a
+/// squad place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placing {
@@ -303,7 +304,9 @@ pub enum Kind {
     Machine,
     /// One area: a trigger volume or a netgame flag's.
     Area,
-    /// Where a squad is placed: one or more objects of one label.
+    /// Many things of one label, which a script has only as a set: where
+    /// a squad is placed. A squad is placed at an object, a machine or an
+    /// area too.
     SquadPlace,
     /// A squad, by its slot, 0 to 15.
     Squad(u8),
@@ -354,6 +357,12 @@ pub trait Resolver {
     /// Every name, for the nearest one in a message.
     fn names(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// What `name` is, for a name the level has and no script can find:
+    /// "a trigger volume, and ...".
+    fn why_not(&self, _name: &str) -> Option<String> {
+        None
     }
 }
 
@@ -417,6 +426,8 @@ pub enum Problem {
     Text(&'static str),
     #[error("the level has nothing named \"{name}\"{}", .near.as_ref().map(|n| format!(". Did you mean \"{n}\"?")).unwrap_or_default())]
     Unknown { name: String, near: Option<String> },
+    #[error("\"{name}\" is {why}")]
+    OutOfReach { name: String, why: String },
     #[error("\"{name}\" is {is}, and this takes {wants}")]
     WrongKind { name: String, is: &'static str, wants: &'static str },
     #[error("\"{name}\" is a door or a lift, and it goes along its own way: use Go to and not Move")]
