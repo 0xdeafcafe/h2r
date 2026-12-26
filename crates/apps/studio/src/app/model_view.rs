@@ -945,9 +945,8 @@ impl App {
                     set(app, hlmt, &format!("variants[{index}].name"), json!(name))
                 })?;
                 self.model_view.state.variant = Some(index);
-                // The picks are a second step: a variant added past the
-                // block's room is grown, and its regions cannot grow until
-                // the map is saved and opened again (`NESTED_GROWTH`).
+                // The picks are a second step, so a variant whose regions
+                // have no room to go in is still made.
                 let picks = self.write_variant(hlmt, index, &setup, true, format!("save variant {name}"));
                 self.model_view.state.overrides.clear();
                 Ok(match picks {

@@ -155,18 +155,87 @@ impl Grid {
         (out, count)
     }
 
-    /// Marks the holes of at most `area` square units.
-    pub fn fill(&self, marked: &mut [bool], area: f32) {
+    /// Marks each hole that `fills` says to, by its cells.
+    pub fn fill(&self, marked: &mut [bool], fills: impl Fn(&[u32]) -> bool) {
         let clear: Vec<bool> = marked.iter().map(|m| !m).collect();
         let (regions, count) = self.regions(&clear, false);
-        let mut sizes = vec![0usize; count + 1];
-        regions.iter().for_each(|r| sizes[*r as usize] += 1);
         // The rim's region is the outside.
         let outside = regions[0];
-        for (m, r) in marked.iter_mut().zip(&regions) {
-            let small = sizes[*r as usize] as f32 * self.cell * self.cell <= area;
-            *m |= *r != 0 && *r != outside && small;
+        let mut holes: Vec<Vec<u32>> = vec![Vec::new(); count + 1];
+        for (cell, r) in regions.iter().enumerate() {
+            if *r != 0 && *r != outside {
+                holes[*r as usize].push(cell as u32);
+            }
         }
+        for hole in holes.iter().filter(|h| !h.is_empty() && fills(h)) {
+            hole.iter().for_each(|c| marked[*c as usize] = true);
+        }
+    }
+
+    /// Parts the cells of `core` at its narrow places, and numbers the parts
+    /// from 1 in the order of their first cells. `depth` is how far each is
+    /// from the outside. Two wide places are two parts when what joins them
+    /// is less deep than `saddle` of the less deep one, and each has at
+    /// least `least` cells deeper than that.
+    pub fn basins(
+        &self,
+        core: &[bool],
+        depth: &[f32],
+        saddle: f32,
+        least: usize,
+    ) -> (Vec<u32>, usize) {
+        let mut order: Vec<usize> = (0..core.len()).filter(|c| core[*c]).collect();
+        order.sort_by(|a, b| depth[*b].total_cmp(&depth[*a]).then(a.cmp(b)));
+        let mut of = vec![usize::MAX; core.len()];
+        let mut group: Vec<usize> = Vec::new();
+        let mut peak: Vec<f32> = Vec::new();
+        let mut cells: Vec<usize> = Vec::new();
+        // From the deepest cell up, as if water drained away.
+        for cell in order {
+            let mut near: Vec<usize> = Vec::new();
+            for n in self.round(cell) {
+                if of[n] != usize::MAX {
+                    near.push(root(&mut group, of[n]));
+                }
+            }
+            near.sort_by(|a, b| {
+                let deeper = f32::total_cmp(&peak[*b], &peak[*a]);
+                deeper.then(a.cmp(b))
+            });
+            near.dedup();
+            let Some((&first, others)) = near.split_first() else {
+                of[cell] = group.len();
+                group.push(group.len());
+                peak.push(depth[cell]);
+                cells.push(1);
+                continue;
+            };
+            for &other in others {
+                if depth[cell] >= saddle * peak[other] || cells[other].min(cells[first]) < least {
+                    group[other] = first;
+                    cells[first] += cells[other];
+                }
+            }
+            of[cell] = first;
+            cells[first] += 1;
+        }
+        let mut numbers = vec![0u32; group.len()];
+        let mut count = 0;
+        let numbered = of
+            .into_iter()
+            .map(|basin| {
+                if basin == usize::MAX {
+                    return 0;
+                }
+                let number = &mut numbers[root(&mut group, basin)];
+                if *number == 0 {
+                    count += 1;
+                    *number = count;
+                }
+                *number
+            })
+            .collect();
+        (numbered, count as usize)
     }
 
     /// Spreads each region's number over the open cells it reaches first.
@@ -218,6 +287,88 @@ impl Grid {
         }
         outline
     }
+}
+
+/// What `i` has been joined to, where each is joined to one before it or to
+/// itself.
+pub(crate) fn root(group: &mut [usize], mut i: usize) -> usize {
+    while group[i] != i {
+        group[i] = group[group[i]];
+        i = group[i];
+    }
+    i
+}
+
+/// Whether a place is inside a convex outline that goes counter-clockwise.
+pub(crate) fn holds(outline: &[[f32; 2]], p: [f32; 2]) -> bool {
+    (0..outline.len()).all(|i| {
+        let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0.0
+    })
+}
+
+/// The straight line that best keeps `own` places on one side and `other`
+/// ones off it: the way out over it, and how far along that it is. It is
+/// tried every 22.5 degrees from `square`. `None` when it would lose more
+/// than a twentieth of `own`, or keep more than half of `other`.
+pub(crate) fn parted(
+    own: &[[f32; 2]],
+    other: &[[f32; 2]],
+    cell: f32,
+    square: f32,
+) -> Option<([f32; 2], f32)> {
+    let mut best: Option<(usize, [f32; 2], f32)> = None;
+    for k in 0..16 {
+        let (s, c) = (square + k as f32 * std::f32::consts::FRAC_PI_8).sin_cos();
+        let along = |p: &[f32; 2]| c * p[0] + s * p[1];
+        let all = || own.iter().chain(other).map(along);
+        let low = all().fold(f32::INFINITY, f32::min);
+        let high = all().fold(f32::NEG_INFINITY, f32::max);
+        // By half cells along the way: how many of each are there.
+        let step = 0.5 * cell;
+        let bin = |p: &[f32; 2]| ((along(p) - low) / step).round() as usize;
+        let mut there = vec![[0usize; 2]; ((high - low) / step).round() as usize + 1];
+        own.iter().for_each(|p| there[bin(p)][0] += 1);
+        other.iter().for_each(|p| there[bin(p)][1] += 1);
+        let (mut lost, mut kept) = (own.len(), 0);
+        // The bins the least is at, one after the other.
+        let mut least: Option<(usize, usize, usize)> = None;
+        for (i, [mine, theirs]) in there.iter().enumerate() {
+            lost -= mine;
+            kept += theirs;
+            if 20 * lost > own.len() {
+                continue;
+            }
+            match &mut least {
+                Some((cost, _, last)) if *cost == lost + kept && *last + 1 == i => *last = i,
+                Some((cost, ..)) if *cost <= lost + kept => {}
+                _ => least = Some((lost + kept, i, i)),
+            }
+        }
+        if let Some((cost, first, last)) = least
+            && best.is_none_or(|(had, ..)| cost < had)
+        {
+            let middle = 0.5 * (first + last + 1) as f32;
+            best = Some((cost, [c, s], low + step * middle));
+        }
+    }
+    best.filter(|(cost, ..)| 2 * cost < other.len())
+        .map(|(_, out, far)| (out, far))
+}
+
+/// The part of a convex outline no further than `far` along `out`.
+pub(crate) fn clipped(outline: &[[f32; 2]], out: [f32; 2], far: f32) -> Vec<[f32; 2]> {
+    let flat: Vec<Vec3> = outline.iter().map(|p| [p[0], p[1], 0.0]).collect();
+    let mut left = Vec::with_capacity(flat.len() + 1);
+    cut(&flat, &mut left, |p| far - out[0] * p[0] - out[1] * p[1]);
+    let mut points: Vec<[f32; 2]> = left.iter().map(|p| [p[0], p[1]]).collect();
+    // Corners almost at one place are one.
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.05;
+    points.dedup_by(|a, b| near(*a, *b));
+    while points.len() > 1 && near(points[0], points[points.len() - 1]) {
+        points.pop();
+    }
+    points
 }
 
 /// The part of a polygon between two values of an axis. One with no width
@@ -362,7 +513,7 @@ mod tests {
         let (grid, mut marked) =
             drawn(&["......", ".###..", ".#.#..", ".###..", ".....#", "......"]);
         assert_eq!(grid.regions(&marked, true).1, 2);
-        grid.fill(&mut marked, 1.0);
+        grid.fill(&mut marked, |hole| hole.len() <= 1);
         assert!(marked[2 * 6 + 2] && !marked[0]);
         let mut regions = vec![0; 36];
         regions[6 + 1] = 1;
@@ -402,5 +553,52 @@ mod tests {
             grid.outline(&square, 8),
             [[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]
         );
+    }
+
+    #[test]
+    fn a_plan_is_parted_where_it_narrows_and_not_where_it_only_dips() {
+        // Two rooms with a passage half as wide between them, then with one
+        // almost as wide as they are.
+        let parts = |half: usize| {
+            let grid = Grid {
+                low: [0.0; 2],
+                cell: 1.0,
+                size: [60, 24],
+            };
+            let marked: Vec<bool> = (0..grid.len())
+                .map(|c| {
+                    let (x, y) = (c % 60, c / 60);
+                    let room = (2..22).contains(&x) || (38..58).contains(&x);
+                    let passage = (22..38).contains(&x) && y.abs_diff(12) <= half;
+                    (2..22).contains(&y) && (room || passage)
+                })
+                .collect();
+            let depth = grid.depth(&marked);
+            let core: Vec<bool> = depth.iter().map(|d| *d >= 2.0).collect();
+            grid.basins(&core, &depth, 0.7, 4)
+        };
+        let (numbers, count) = parts(4);
+        assert_eq!(count, 2);
+        assert_eq!((numbers[12 * 60 + 10], numbers[12 * 60 + 50]), (1, 2));
+        assert_eq!(parts(8).1, 1);
+    }
+
+    #[test]
+    fn the_line_between_two_lots_of_cells_is_where_they_meet() {
+        let cells = |x: std::ops::Range<usize>| -> Vec<[f32; 2]> {
+            x.flat_map(|x| (0..8).map(move |y| [x as f32 + 0.5, y as f32 + 0.5]))
+                .collect()
+        };
+        let (out, far) = parted(&cells(0..10), &cells(10..14), 1.0, 0.0).unwrap();
+        assert!(out[0] > 0.999 && (far - 10.0).abs() < 0.3, "{out:?} {far}");
+        // One inside the other: no line does.
+        assert_eq!(parted(&cells(0..10), &cells(4..6), 1.0, 0.0), None);
+
+        let square = [[0.0, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0]];
+        assert_eq!(
+            clipped(&square, [1.0, 0.0], 5.0),
+            [[0.0, 0.0], [5.0, 0.0], [5.0, 8.0], [0.0, 8.0]]
+        );
+        assert!(holds(&square, [4.0, 4.0]) && !holds(&square, [9.0, 4.0]));
     }
 }

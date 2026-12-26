@@ -162,7 +162,7 @@ Notes on some:
   a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
   scroll, class, own_first, drawer, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
-  bar's crumbs as drawn (the kind name alone while nothing is selected),
+  bar's crumbs as drawn (the tag's name first, alone while nothing is selected),
   `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`, `outline`,
   `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
   `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
@@ -291,7 +291,7 @@ Notes on some:
   Each row is `{index, title, changed, cells}`. A title falls back to
   the index as text. Fixed strings appear as text in `cells`.
 
-  `opens` is `empty`, `element`, `chips` or `table` by the count.
+  `opens` is `empty`, `element` or `list` by the count.
   `head` gives the count and room (`893 of 2,048`, or `2,049 elements`
   after growth). `destination` is `package` or `export_map`. `full` means
   the list is at capacity with no room to grow.

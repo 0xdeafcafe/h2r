@@ -1843,14 +1843,14 @@ impl App {
     /// area. With nothing to leave, nothing happens.
     pub(super) fn step_out(&mut self) {
         if self.path_tool.on {
-            return self.path_step_out();
+            return self.desk_mut().path_step_out();
         }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
             if self.water.drag.take().is_some() || self.water.picker {
                 self.water.picker = false;
-            } else if !self.water_deselect() {
-                let _ = self.water_set_tool(false);
+            } else if !self.water.deselect() {
+                let _ = self.desk_mut().water_set_tool(false);
             }
             return;
         }

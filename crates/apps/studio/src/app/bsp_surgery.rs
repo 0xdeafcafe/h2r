@@ -16,6 +16,7 @@ use geometry_edit::{Snip, SnipKind, Target, TargetKind};
 
 use super::App;
 use super::bsp_whole::SelectTool;
+use super::modeling::Modeling;
 
 /// The Geometry tool's surgery settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -91,6 +92,17 @@ impl SealStatus {
         } else {
             format!("Sealed: {} open, {} non-manifold edges (as the file has them)", s.open.len(), s.non_manifold.len())
         }
+    }
+}
+
+impl Modeling {
+    /// The open area's structure's seal, when an area is open.
+    pub fn seal_status(&self) -> Option<SealStatus> {
+        let t = self.session.active.filter(|t| matches!(t.kind, TargetKind::Cluster))?;
+        Some(SealStatus {
+            seal: self.session.sealed(t.tag),
+            refused: self.session.surgery_refusal().cloned(),
+        })
     }
 }
 
@@ -182,15 +194,6 @@ impl App {
         }
         let faces = connected::connected_faces(mesh, &seeds, self.surgery.connected);
         self.surgery_select(t, faces.iter().map(|f| f.0).collect(), SelectHow::Add)
-    }
-
-    /// The open area's structure's seal, when an area is open.
-    pub fn seal_status(&self) -> Option<SealStatus> {
-        let t = self.modeling.session.active.filter(|t| matches!(t.kind, TargetKind::Cluster))?;
-        Some(SealStatus {
-            seal: self.modeling.session.sealed(t.tag),
-            refused: self.modeling.session.surgery_refusal().cloned(),
-        })
     }
 }
 

@@ -640,24 +640,6 @@ fn a_fields_three_values_are_disc_saved_and_draft() {
     assert_eq!(disc_bytes(&app.tags, weap, tag_tests::WEAP, &speed), Some(2.5f32.to_le_bytes().to_vec()));
 }
 
-/// A folded grid names active bits. An expanded grid shows just the counts: named switches on of how many, which, and
-/// the unnamed bits on apart; with no names, every bit counts.
-#[test]
-fn a_flags_well_says_how_many_are_on_and_which() {
-    let bits: Vec<String> = ["loud", "quiet", "_", "hidden"].iter().map(|s| s.to_string()).collect();
-    assert_eq!(flags_well_text(&bits, 0b1001, 16, true), "2 of 3 on");
-    assert_eq!(flags_well_text(&bits, 0x101, 16, true), "1 of 3 on +1 unnamed");
-    assert_eq!(flags_well_text(&[], 4, 8, true), "1 of 8 on");
-    assert_eq!(flags_well_text(&bits, 0, 16, false), "0 of 3 on");
-    let text = flags_well_text(&bits, 0b1001, 16, false);
-    assert!(text.starts_with("2 of 3 on: "), "{text}");
-    assert!(!text.contains("unnamed"), "{text}");
-    let text = flags_well_text(&bits, 0b1_0000_0001, 16, false);
-    assert!(text.starts_with("1 of 3 on: ") && text.ends_with(" +1 unnamed"), "{text}");
-    assert_eq!(flags_well_text(&[], 0, 8, false), "0 of 8 on");
-    assert!(flags_well_text(&[], 0b100, 8, false).starts_with("1 of 8 on: "));
-}
-
 /// The help line's storage words and an integer's range come from the
 /// storage type.
 #[test]

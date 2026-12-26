@@ -37,6 +37,9 @@ use crate::studio_app;
 
 /// Studio's binary, installed beside `h2` (crates/apps/studio).
 pub(crate) const EDITOR_BIN: &str = "h2studio";
+/// The renderer Studio shows a level with before the game is up, beside it
+/// (docs/apps/studio/level-view.md). Also its package's name.
+const LEVEL_BIN: &str = "level-view";
 /// The installed game binary's file name.
 const H2_BIN: &str = if cfg!(windows) { "h2.exe" } else { "h2" };
 
@@ -253,7 +256,9 @@ fn update(o: &Opts) -> Result<()> {
                     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
                 }
                 let mut copied = Vec::new();
-                for src in [h2, editor] {
+                let level = editor.with_file_name(format!("{LEVEL_BIN}{}", std::env::consts::EXE_SUFFIX));
+                let level = level.is_file().then_some(level);
+                for src in [h2, editor].into_iter().chain(&level) {
                     let name = src.file_name().context("binary name")?;
                     let dst = dir.join(name);
                     if same_contents(src, &dst) {
@@ -570,7 +575,7 @@ fn cargo_args(manifest: &Path) -> Vec<OsString> {
         .map(OsString::from)
         .collect();
     a.push(manifest.into());
-    a.extend(["-p", "cli", "-p", "studio", "--bin", "h2", "--bin", EDITOR_BIN].map(OsString::from));
+    a.extend(["-p", "cli", "-p", "studio", "-p", LEVEL_BIN, "--bin", "h2", "--bin", EDITOR_BIN, "--bin", LEVEL_BIN].map(OsString::from));
     a
 }
 
@@ -973,7 +978,7 @@ mod tests {
     fn the_build_is_the_joint_play_build() {
         let a: Vec<String> = cargo_args(Path::new("/src/Cargo.toml")).iter().map(|s| s.to_string_lossy().into_owned()).collect();
         assert!(a.starts_with(&paths(&["build", "--profile", "play", "--locked"])));
-        assert!(a.ends_with(&paths(&["/src/Cargo.toml", "-p", "cli", "-p", "studio", "--bin", "h2", "--bin", EDITOR_BIN])));
+        assert!(a.ends_with(&paths(&["/src/Cargo.toml", "-p", "cli", "-p", "studio", "-p", LEVEL_BIN, "--bin", "h2", "--bin", EDITOR_BIN, "--bin", LEVEL_BIN])));
     }
 
     #[test]

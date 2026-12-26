@@ -31,7 +31,7 @@ impl Sketch {
     pub fn new() -> Sketch {
         let names = [
             "plain_stone",
-            "other_stone",
+            "temple_plain",
             "rough_rock",
             "lamp",
             "glass",

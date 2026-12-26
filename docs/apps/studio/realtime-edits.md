@@ -858,7 +858,9 @@ What decides coverage beyond geometry, placements, collision and pixels
   person, lights and decorators glue ("The native refresh"). A shader
   refresh never admits a part the load left on the D3D path.
 - **Studio draws no level of its own.** The World is the paired game's
-  picture, so a geometry edit can show only once the game takes it;
+  picture, or the renderer's own process's, which takes placements and the
+  look alone ([level-view.md](level-view.md#edits)). A geometry edit can
+  show only once the game takes it;
   the Modeling panel says how far each edit has got
   ([modeling.md](../../tools/mesh-edit/modeling.md), "In the World").
 - **Studio has no embedded game view.** Play launches the game as a

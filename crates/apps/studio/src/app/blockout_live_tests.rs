@@ -357,7 +357,7 @@ fn an_edit_in_the_mode_is_noted_for_the_game() {
     let mut moved = doc.clone();
     let i = first_structure(&moved);
     moved.brushes[i].at[0] += 1.0;
-    app.blockout.commit(moved.clone(), "move".to_owned()).expect("committed");
+    app.blockout.commit(&app.tool_store(), moved.clone(), "move".to_owned()).expect("committed");
     let p = app.blockout.live.pending.as_ref().expect("the edit is noted");
     assert_eq!(p.after, moved);
     assert!(p.new.is_some());

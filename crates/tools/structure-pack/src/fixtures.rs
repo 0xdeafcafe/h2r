@@ -83,8 +83,8 @@ impl Sketch {
         self.level.clusters.push(Cluster { bounds, sky });
     }
 
-    pub fn level(self) -> Level {
-        self.level
+    pub fn level(&self) -> Level {
+        self.level.clone()
     }
 }
 
@@ -93,6 +93,7 @@ pub fn recipe(cut: Vec<Volume>) -> Recipe {
     Recipe {
         key: "invented".into(),
         name: "Invented".into(),
+        part_of: None,
         level: "invented".into(),
         bsp: 0,
         style: Style::Human,

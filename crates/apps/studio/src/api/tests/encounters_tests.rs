@@ -75,7 +75,7 @@ fn a_selection_reads_its_fields_and_an_edit_is_one_undo_step() {
     assert_eq!(fields[0]["name"], "position");
     assert_eq!(fields[0]["value"], json!([12.0, 0.0, 0.0]));
     assert!(fields.iter().any(|f| f["name"] == "vehicle" && f["folded"] == true));
-    assert_eq!(app.encounter_selected(), Some(scenario_edit::encounters::Target::Start(0, 1)));
+    assert_eq!(app.desk().encounter_selected(), Some(scenario_edit::encounters::Target::Start(0, 1)));
     let v = call(
         &mut api,
         &mut app,

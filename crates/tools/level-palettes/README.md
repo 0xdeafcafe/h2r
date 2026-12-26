@@ -14,6 +14,8 @@ The palettes a level is filled from (Rocks, Trees and plants, Animals, Human and
 - `src/loose.rs`: `loose`, the rocks and plants that stand loose in a level's own geometry.
 - `src/names.rs`: a tag path with the makers' abbreviations written out.
 - `src/catalogue.rs`: `Catalogue`, every entry once, merged over the maps.
+- `src/browse.rs`: finding an entry: a palette's list narrowed (`Filter`), more like one, and how one is placed (`Route`).
+- `src/shelf.rs`: `Shelf`, one person's favourites and what they placed last.
 - `src/text.rs`: the catalogue as text, a line an entry.
 
 ## Tests

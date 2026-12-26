@@ -16,6 +16,8 @@ tags.workspace = true
 map.workspace = true
 # The snapshot undo stack every tool uses.
 editor-core = { path = "../editor-core" }
+# What a compiled shader is, shared with the renderer.
+shader-program.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

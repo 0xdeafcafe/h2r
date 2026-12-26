@@ -245,7 +245,8 @@ fn add(app: &mut App, p: &P) -> Reply {
     };
     open(app, p)?;
     let id = app
-        .blockout_edit(|d| edit::add(d, spec).map(|(n, id)| (n, format!("add {id}"), id)))
+        .blockout
+        .edit(&app.tool_store(), |d| edit::add(d, spec).map(|(n, id)| (n, format!("add {id}"), id)))
         .map_err(invalid)?;
     answer(app, &id, "id")
 }
@@ -265,7 +266,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     };
     open(app, p)?;
     let name = id.clone();
-    app.blockout_edit(|d| edit::set(d, &name, change).map(|(n, b)| (n, format!("set {name}"), b)))
+    app.blockout.edit(&app.tool_store(), |d| edit::set(d, &name, change).map(|(n, b)| (n, format!("set {name}"), b)))
         .map_err(invalid)?;
     answer(app, &id, "brush")
 }
@@ -295,7 +296,8 @@ fn remove(app: &mut App, p: &P) -> Reply {
     let group = p.opt_str("group")?.map(str::to_owned);
     open(app, p)?;
     let removed = app
-        .blockout_edit(|d| {
+        .blockout
+        .edit(&app.tool_store(), |d| {
             let what = id.clone().or_else(|| group.clone()).unwrap_or_default();
             edit::remove(d, id.as_deref(), group.as_deref()).map(|(n, gone)| (n, format!("remove {what}"), gone))
         })
@@ -332,7 +334,7 @@ fn place(app: &mut App, p: &P) -> Reply {
     let from = point(p, "from")?.ok_or_else(|| invalid("from: [x, y] in world units is required"))?;
     let to = point(p, "to")?.unwrap_or(from);
     open(app, p)?;
-    let (ids, notes) = app.blockout_place(&tool, from, to).map_err(invalid)?;
+    let (ids, notes) = app.blockout.place(&app.tool_store(), &tool, from, to).map_err(invalid)?;
     let doc = app.blockout.doc();
     let brushes: Vec<_> = ids.iter().filter_map(|id| doc.and_then(|d| d.brush(id))).collect();
     Ok(json!({
@@ -357,7 +359,7 @@ fn group(app: &mut App, p: &P) -> Reply {
         Some(g) => g,
         None => app.blockout.doc().map(|d| tools::new_group(d, "group")),
     };
-    app.blockout_group(&ids, name.as_deref()).map_err(invalid)?;
+    app.blockout.group(&app.tool_store(), &ids, name.as_deref()).map_err(invalid)?;
     let doc = app.blockout.doc();
     Ok(json!({
         "group": name,
@@ -386,6 +388,6 @@ fn move_(app: &mut App, p: &P) -> Reply {
     if ids.is_empty() {
         return Err(invalid(format!("{}: names no brush", id.or(group).unwrap_or_default())));
     }
-    app.blockout_move(&ids, by).map_err(invalid)?;
+    app.blockout.move_by(&app.tool_store(), &ids, by).map_err(invalid)?;
     Ok(json!({ "moved": ids, "preview": app.blockout.preview_json(), "waits": waits() }))
 }

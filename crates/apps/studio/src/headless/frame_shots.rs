@@ -385,7 +385,7 @@ fn the_frame_screens_render_with_one_shape() {
             ("bridge", [-8.0, -1.0], [-4.0, -1.0], "block"),
         ];
         for (tool, from, to, shape) in tools {
-            let (ids, _) = app.blockout_place(tool, from, to).unwrap_or_else(|e| panic!("{tool}: {e}"));
+            let (ids, _) = app.blockout.place(&app.tool_store(), tool, from, to).unwrap_or_else(|e| panic!("{tool}: {e}"));
             let made = app.blockout.doc().and_then(|d| d.brush(&ids[0])).expect("the brush is in the document");
             assert_eq!(made.shape.name(), shape, "{tool}");
             assert_eq!(app.blockout.selected.as_deref(), Some(ids[0].as_str()));
@@ -458,15 +458,7 @@ fn the_frame_screens_render_with_one_shape() {
     // edit is seen in the game as it is made. World beside off parks it.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
-    // The type filter and the section fold share a caption but have
-    // distinct names even without the surrounding panels.
-    h.scene.find("Weapon section###card-fold").expect("the named section fold");
-    for (label, name) in [("Weapon###sidebar-tags-type-weapon", "Weapon"), ("Weapon section###card-fold", "Weapon section")] {
-        let toggle = h.controls.iter().find(|c| c.label == label).unwrap_or_else(|| panic!("missing {label}"));
-        assert_eq!(toggle.kind, crate::ui::controls::Kind::Toggle);
-        assert_eq!(toggle.shown, "Weapon");
-        assert_eq!(toggle.field.as_deref().unwrap_or(&toggle.shown), name);
-    }
+    h.scene.find("Weapon section###section-").expect("the kind's own section");
     assert_eq!(app.frame.chain.links.len(), 3);
     assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
     app.frame.world_beside = Some(false);
@@ -948,8 +940,6 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
     assert!(rect(&h, "tag-library").is_some());
     assert!(h.scene.find("##sidebar-tags-filter").is_ok());
-    assert!(h.scene.find("###sidebar-tags-type-weapon").is_ok(), "a chip for a type the map holds");
-    assert!(h.scene.find("###sidebar-tags-type-vehicle").is_err(), "none for a type it lacks");
 
     // The search has the keyboard. Type into its live input buffer so
     // ImGui and the filters see the same words.
@@ -958,22 +948,26 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     h.frames(&mut app, 3).unwrap();
     let mut shown = rows(&h);
     shown.sort();
-    assert_eq!(shown, ["blaster", "fixture", "kit"]);
-    // A chip narrows to its type; All lists every type again.
-    h.step(&mut app, &click("###sidebar-tags-type-weapon")).unwrap();
+    assert_eq!(shown, ["blaster.weapon", "fixture.scenario", "kit.item_collection"]);
+    // The filter's menu narrows to a class; All classes lists every tag again.
+    h.step(&mut app, &click("##tag-explorer-filter")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    assert_eq!(rows(&h), ["blaster"]);
-    h.step(&mut app, &click("###sidebar-tags-type-all")).unwrap();
+    shot(&mut h, &mut app, &dir, "0g-map-tags-filter");
+    assert!(h.scene.find("###menu-sidebar-tags-type-vehicle").is_err(), "no row for a class the map lacks");
+    h.step(&mut app, &click("###menu-sidebar-tags-type-weapon")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert_eq!(rows(&h), ["blaster.weapon"]);
+    h.step(&mut app, &click("###menu-sidebar-tags-type-all")).unwrap();
     assert!(app.frame.map_tags.classes.is_empty());
     h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
 
     // A placement selected in the view opens and marks its tag's group.
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
     shot(&mut h, &mut app, &dir, "0h-map-tags-selected");
-    assert!(rows(&h).iter().any(|r| r == "blaster"), "{:?}", rows(&h));
+    assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
 
     // Find uses from the row's menu lists the referrers and outlines the
-    // placements; Show all tags lists every tag again.
+    // placements; Show all lists every tag again.
     let row = format!("###sidebar-tag-{:08x}", crate::app::tag_tests::weap_id().0);
     h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
     assert!(h.scene.find("Copy path").is_ok() && h.scene.find("Open in Tags").is_ok());
@@ -981,8 +975,8 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert_eq!(app.frame.map_tags.uses_of, Some(crate::app::tag_tests::weap_id()));
     assert!(app.highlighted.contains(&(BlockKind::Weapons, 0)));
     h.frames(&mut app, 2).unwrap();
-    assert!(!rows(&h).iter().any(|r| r == "blaster"), "the tag is not its own use");
-    h.step(&mut app, &click("###sidebar-tags-all")).unwrap();
+    assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "the tag is not its own use");
+    h.step(&mut app, &click("###tag-explorer-every")).unwrap();
     assert_eq!(app.frame.map_tags.uses_of, None);
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();

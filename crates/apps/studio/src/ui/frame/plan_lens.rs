@@ -66,8 +66,8 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str, fonts: &Fonts,
                 app.plan.tool.picked = Some(id);
                 Ok(())
             }
-            Edit::MarkTip(id, tip) => app.plan_gesture(&Op::Tip { id, tip }).map(|_| ()),
-            Edit::Remove(id) => app.plan_gesture(&Op::Remove { id }).map(|_| ()),
+            Edit::MarkTip(id, tip) => app.desk_mut().plan_gesture(&Op::Tip { id, tip }).map(|_| ()),
+            Edit::Remove(id) => app.desk_mut().plan_gesture(&Op::Remove { id }).map(|_| ()),
             Edit::Import(path) => app.plan_import_sketch(&path),
             Edit::ScaleStart => {
                 app.plan_scale_start();

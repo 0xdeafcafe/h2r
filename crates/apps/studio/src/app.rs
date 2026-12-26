@@ -43,6 +43,8 @@ pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
+mod kept;
+pub(crate) mod palettes;
 pub(crate) mod new_map;
 pub mod structure;
 pub mod history;
@@ -120,6 +122,7 @@ pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod path_tool;
+pub mod place_bring;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -509,6 +512,12 @@ pub enum Action {
     /// (clearing the placements, the volume and the surface), or none.
     /// Read only.
     SelectNav(Option<scenario_edit::nav_view::NavPick>),
+    /// Select an object alive in the game that no placement stands for, by
+    /// its handle, with its definition in the tag tree.
+    SelectLive {
+        object: u32,
+        tag: Option<map::TagId>,
+    },
     /// The viewport gizmo's drag on the selected volume: its new box.
     /// Every one until [`Action::EndGesture`] is one undo step.
     VolumeGesture(scenario_edit::volumes::Frame),
@@ -1069,6 +1078,10 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
+    /// Strokes of other maps' things, until the level holds them.
+    pub(crate) place_bring: place_bring::PlaceBring,
+    /// The disc's things by palette, favourites and last placed.
+    pub(crate) palettes: palettes::Palettes,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
     /// The Path tool: pieces repeated along a curve (`app::path_tool`).
@@ -1405,6 +1418,8 @@ impl App {
             layers: Layers::default(),
             tool_options: Default::default(),
             place_tools: Default::default(),
+            place_bring: Default::default(),
+            palettes: Default::default(),
             water: Default::default(),
             path_tool: Default::default(),
             lighting: Default::default(),
@@ -1503,6 +1518,8 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.place_bring = place_bring::PlaceBring::at(&root);
+        self.palettes = palettes::Palettes::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
@@ -2007,7 +2024,7 @@ impl App {
                 }
             }
             Action::PlaceWater => {
-                match self.water_set_tool(true) {
+                match self.desk_mut().water_set_tool(true) {
                     // The water is drawn in the game's picture: bring the
                     // World forward, not only the tool.
                     Ok(()) => {
@@ -2018,7 +2035,7 @@ impl App {
                     Err(why) => self.error(why),
                 }
             }
-            Action::PathTool(on) => match self.path_set_tool(on) {
+            Action::PathTool(on) => match self.desk_mut().path_set_tool(on) {
                 Ok(()) if on => {
                     if let Some(world) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == "viewport") {
                         world.open(self);
@@ -2174,6 +2191,7 @@ impl App {
                 self.session.select_nav(pick);
                 self.record_placement_selection(before);
             }
+            Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
             Action::VolumeGesture(frame) => {
                 if let Err(e) = self.session.volume_gesture(&frame) {
                     self.error(e.to_string());
@@ -2668,7 +2686,7 @@ impl App {
         self.ok_or_log(r);
         let r = self.session.set_bsp_patches(self.tags.bsp_patches());
         self.ok_or_log(r);
-        let r = self.session.set_tag_grown(self.tags.grown());
+        let r = self.session.set_tag_grown(self.tags.grown(), self.tags.grown_trees());
         self.ok_or_log(r);
         let r = self
             .session

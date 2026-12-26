@@ -11,8 +11,9 @@ use dear_imgui_rs::Ui;
 use scenario_edit::geometry::Camera;
 use scenario_edit::{BlockKind, LabelKind};
 
-use crate::app::App;
+use super::desk::Desk;
 use crate::app::game_setup::firefight::{self as ff, SupplyKind};
+use crate::app::game_setup::siege;
 use crate::app::level_tab::LevelTab;
 use crate::theme::{self, icon};
 
@@ -26,16 +27,16 @@ fn faded(c: [f32; 4], on: bool) -> [f32; 4] {
 }
 
 /// Whether the overlay is on, for the tab shown.
-fn on(app: &App) -> bool {
-    let tab = app.level_tab();
-    let current = app.session.map_name();
+fn on(desk: &Desk<'_>) -> bool {
+    let tab = desk.level_tab;
+    let current = desk.session.map_name();
     match tab {
         Some(LevelTab::Firefight) => {
-            let t = &app.game_setup.firefight;
+            let t = &desk.game_setup.firefight;
             t.overlay && t.map.as_deref() == current
         }
         Some(LevelTab::Siege) => {
-            let t = &app.game_setup.siege;
+            let t = &desk.game_setup.siege;
             t.overlay && t.map.as_deref() == current
         }
         _ => false,
@@ -49,13 +50,13 @@ fn on(app: &App) -> bool {
 /// the attacker's or defender's colour and gates as posts. The phase the
 /// timeline shows is drawn full, the rest faint. The captions stay
 /// Studio's.
-pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
-    if !on(app) {
+pub(super) fn world(desk: &Desk<'_>, marks: &mut super::world_marks::Marks) {
+    if !on(desk) {
         return;
     }
-    if app.level_tab() == Some(LevelTab::Firefight) {
-        let t = &app.game_setup.firefight;
-        for (_, kind, at, _, team) in ff::places(app) {
+    if desk.level_tab == Some(LevelTab::Firefight) {
+        let t = &desk.game_setup.firefight;
+        for (_, kind, at, _, team) in ff::places(desk.session) {
             match kind {
                 LabelKind::Drop => marks.ring(at, 0.45, DROP, 2.0),
                 LabelKind::Base => marks.dot(at, 0.2, if team == 0 { RED } else { BLUE }),
@@ -69,10 +70,10 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         }
         return;
     }
-    let t = &app.game_setup.siege;
+    let t = &desk.game_setup.siege;
     let l = &t.layout;
     let last = l.phases();
-    let flag = |i: u32| app.siege_position(BlockKind::NetgameFlags, i);
+    let flag = |i: u32| siege::position(desk.session, BlockKind::NetgameFlags, i);
     for (i, phase) in &l.sites {
         let Some(p) = flag(*i) else { continue };
         marks.ring(p, 0.5, faded(theme::ACCENT, *phase == t.phase), 2.0);
@@ -84,19 +85,19 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
     }
     for (list, colour) in [(&l.attack, RED), (&l.defend, BLUE)] {
         for (i, phase) in list.iter() {
-            let Some(p) = app.siege_position(BlockKind::StartingLocations, *i) else { continue };
+            let Some(p) = siege::position(desk.session, BlockKind::StartingLocations, *i) else { continue };
             marks.dot(p, 0.14, faded(colour, *phase == t.phase));
         }
     }
     for b in &l.barriers {
-        let Some(p) = app.siege_position(b.block, b.index) else { continue };
+        let Some(p) = siege::position(desk.session, b.block, b.index) else { continue };
         marks.line(p, [p[0], p[1], p[2] + 1.0], faded(theme::WARN, b.phase == t.phase), 4.0);
     }
 }
 
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
-    let tab = app.level_tab();
-    if !on(app) {
+pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    let tab = desk.level_tab;
+    if !on(desk) {
         return;
     }
     let aspect = rect[2] / rect[3].max(1.0);
@@ -108,9 +109,9 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         dl.add_text(at, colour, text);
     };
     if tab == Some(LevelTab::Firefight) {
-        let t = &app.game_setup.firefight;
+        let t = &desk.game_setup.firefight;
         let mut drop = 0;
-        for (_, kind, at, _, team) in ff::places(app) {
+        for (_, kind, at, _, team) in ff::places(desk.session) {
             let Some(p) = screen(at) else { continue };
             match kind {
                 LabelKind::Drop => {
@@ -155,10 +156,10 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         }
         return;
     }
-    let t = &app.game_setup.siege;
+    let t = &desk.game_setup.siege;
     let l = &t.layout;
     let last = l.phases();
-    let flag = |i: u32| app.siege_position(BlockKind::NetgameFlags, i).and_then(&screen);
+    let flag = |i: u32| siege::position(desk.session, BlockKind::NetgameFlags, i).and_then(&screen);
     for (i, phase) in &l.sites {
         let Some(p) = flag(*i) else { continue };
         let c = faded(theme::ACCENT, *phase == t.phase);
@@ -177,14 +178,14 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
     }
     for (list, colour) in [(&l.attack, RED), (&l.defend, BLUE)] {
         for (i, phase) in list.iter() {
-            let Some(p) = app.siege_position(BlockKind::StartingLocations, *i).and_then(&screen) else { continue };
+            let Some(p) = siege::position(desk.session, BlockKind::StartingLocations, *i).and_then(&screen) else { continue };
             if !by_game {
                 dl.add_circle(p, 5.0, faded(colour, *phase == t.phase)).filled(true).build();
             }
         }
     }
     for b in &l.barriers {
-        let Some(p) = app.siege_position(b.block, b.index).and_then(&screen) else { continue };
+        let Some(p) = siege::position(desk.session, b.block, b.index).and_then(&screen) else { continue };
         let c = faded(theme::WARN, b.phase == t.phase);
         if !by_game {
             dl.add_rect([p[0] - 10.0, p[1] - 3.0], [p[0] + 10.0, p[1] + 3.0], c).filled(true).build();

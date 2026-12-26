@@ -19,11 +19,12 @@
 //! The pointer is `viewport::water_tool`; `water.*` (`api::water`) calls the
 //! functions here.
 
-use content::package::{Kind, Maps};
 use level_packs::water_authored::{self as wa, Doc, Placed};
+use scenario_edit::Session;
 use scenario_edit::geometry::{Ray, Vec3};
 
 use super::App;
+use crate::viewport::desk::{Desk, DeskMut};
 
 /// A gesture in progress. The shown water is the document with it
 /// applied ([`Water::shown`]); the document changes when it lets go.
@@ -223,6 +224,33 @@ impl Water {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, id)| id)
     }
+
+    /// Picks placed surface `id`, or nothing: the only pick.
+    pub fn select_placed(&mut self, id: Option<String>) {
+        self.selected = id;
+        self.builtin_selected = None;
+        self.pick_serial = self.pick_serial.wrapping_add(1);
+        self.pick_ray = None;
+    }
+
+    /// Picks nothing. Answers whether anything was picked.
+    pub fn deselect(&mut self) -> bool {
+        let placed = self.selected.take().is_some();
+        let built_in = self.builtin_selected.take().is_some();
+        self.pick_serial = self.pick_serial.wrapping_add(1);
+        self.pick_ray = None;
+        placed || built_in
+    }
+
+    /// The style under document key `key`: `original` with no entry.
+    pub fn style_of(&self, key: &str) -> &str {
+        self.doc.styles.get(key).map_or(ORIGINAL, String::as_str)
+    }
+
+    /// The document key of the picked water, placed or built-in.
+    pub fn selected_key(&self) -> Option<String> {
+        self.selected.as_deref().map(placed_key).or_else(|| self.builtin_selected.clone())
+    }
 }
 
 /// `rect` with corner `corner` (0 x0 y0, 1 x1 y0, 2 x1 y1, 3 x0 y1) at
@@ -256,20 +284,26 @@ pub fn snap(v: f32) -> f32 {
     (v / SNAP).round() * SNAP
 }
 
+/// The package edits go to (`package`) and the map the water is for, or why
+/// water cannot be placed now, in the editor's words.
+fn target(session: &Session, loaded: Option<&str>, package: impl FnOnce() -> String) -> Result<(String, String), String> {
+    if !session.is_open() {
+        return Err("Open a level first: water is placed on it".to_owned());
+    }
+    let map = loaded
+        .or_else(|| session.map_name())
+        .map(bare)
+        .filter(|m| !m.is_empty())
+        .ok_or_else(|| "This level has no name to keep its water under: save it first".to_owned())?;
+    Ok((package(), map))
+}
+
+/// What the panels, the socket and the running game's answers call.
 impl App {
     /// The package edits go to and the map the water is for, or why water
-    /// cannot be placed now, in the editor's words.
+    /// cannot be placed now ([`target`]).
     pub fn water_target(&self) -> Result<(String, String), String> {
-        if !self.session.is_open() {
-            return Err("Open a level first: water is placed on it".to_owned());
-        }
-        let map = self
-            .loaded_map()
-            .or_else(|| self.session.map_name())
-            .map(bare)
-            .filter(|m| !m.is_empty())
-            .ok_or_else(|| "This level has no name to keep its water under: save it first".to_owned())?;
-        Ok((self.patch_package(None), map))
+        target(&self.session, self.loaded_map(), || self.patch_package(None))
     }
 
     /// Why the Water row is off, in the editor's words; none when water
@@ -278,66 +312,22 @@ impl App {
         self.water_target().err()
     }
 
-    /// The document of the package and map the tool is for, read from the
-    /// package when it is a different one than was read last.
-    pub fn water_follow(&mut self) -> Result<(), String> {
-        let key = self.water_target()?;
-        if self.water.key.as_ref() == Some(&key) {
-            return Ok(());
-        }
-        // Another level than the one followed: its looks are asked for
-        // again (the first follow keeps what the game already said).
-        if self.water.key.is_some() {
-            self.water.looks_asked = false;
-            self.water.game_looks.clear();
-            self.water.built_in.clear();
-            self.water.builtin_selected = None;
-        }
-        let file = wa::file_for(&key.1);
-        let read = super::package_doc::item_file(&self.data_root(), &key.0, Kind::Water, &file);
-        let doc = match read {
-            Ok(Some(text)) => Doc::parse(&text).map_err(|e| format!("{file} in {} does not read: {e}", key.0))?,
-            Ok(None) => Doc::default(),
-            // The scratch package is made by the first edit.
-            Err(_) if key.0 == super::patch_store::SCRATCH => Doc::default(),
-            Err(e) => return Err(e.to_string()),
-        };
-        self.water.doc = doc;
-        self.water.key = Some(key);
-        self.water.new_style = None;
-        self.water.undo.clear();
-        self.water.redo.clear();
-        self.water.selected = None;
-        self.water.drag = None;
-        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
-        self.water.pick_ray = None;
-        Ok(())
+    /// [`DeskMut::water_take_state`], for `play::water`.
+    pub fn water_take_state(&mut self, state: &serde_json::Value) {
+        self.desk_mut().water_take_state(state);
     }
 
-    /// Puts the Water tool in hand or away. In hand it follows the open
-    /// level's water and asks the game which looks the level has.
-    pub fn water_set_tool(&mut self, on: bool) -> Result<(), String> {
-        if on {
-            self.water_follow()?;
-            // One tool has the pointer.
-            if self.path_tool.on {
-                self.path_set_tool(false)?;
-            }
-            self.water.state_outbox = true;
-        } else {
-            self.water.drag = None;
-            self.water.picker = false;
-        }
-        self.water.on = on;
-        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
-        self.water.pick_ray = None;
-        Ok(())
+    /// [`DeskMut::water_select_builtin`], for `play::water`.
+    pub fn water_select_builtin(&mut self, id: &str) -> Result<(), String> {
+        self.desk_mut().water_select_builtin(id)
     }
+}
 
+impl Desk<'_> {
     /// The looks water can take on the open level: the water shaders of
     /// the level's own materials, the looks the game said it has, then the
     /// plain look every level offers.
-    pub fn water_looks(&self) -> Vec<String> {
+    pub(crate) fn water_looks(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         if let Some(scene) = self.session.scene() {
             for m in &scene.materials {
@@ -358,19 +348,81 @@ impl App {
 
     /// The look new water takes: the one picked, if the level still has
     /// it, else the level's first.
-    pub fn water_look(&self) -> String {
+    pub(crate) fn water_look(&self) -> String {
         let looks = self.water_looks();
         match &self.water.look {
             Some(l) if looks.contains(l) => l.clone(),
             _ => looks.first().cloned().unwrap_or_else(|| wa::PLAIN.to_owned()),
         }
     }
+}
+
+impl DeskMut<'_> {
+    /// The package edits go to and the map the water is for ([`target`]).
+    fn water_target(&self) -> Result<(String, String), String> {
+        target(self.session, self.loaded_map, || self.store.package())
+    }
+
+    /// The document of the package and map the tool is for, read from the
+    /// package when it is a different one than was read last.
+    pub(crate) fn water_follow(&mut self) -> Result<(), String> {
+        let key = self.water_target()?;
+        if self.water.key.as_ref() == Some(&key) {
+            return Ok(());
+        }
+        // Another level than the one followed: its looks are asked for
+        // again (the first follow keeps what the game already said).
+        if self.water.key.is_some() {
+            self.water.looks_asked = false;
+            self.water.game_looks.clear();
+            self.water.built_in.clear();
+            self.water.builtin_selected = None;
+        }
+        let file = wa::file_for(&key.1);
+        let doc = match self.store.read_water(&key.0, &file) {
+            Ok(Some(text)) => Doc::parse(&text).map_err(|e| format!("{file} in {} does not read: {e}", key.0))?,
+            Ok(None) => Doc::default(),
+            // The scratch package is made by the first edit.
+            Err(_) if key.0 == super::patch_store::SCRATCH => Doc::default(),
+            Err(e) => return Err(e),
+        };
+        self.water.doc = doc;
+        self.water.key = Some(key);
+        self.water.new_style = None;
+        self.water.undo.clear();
+        self.water.redo.clear();
+        self.water.selected = None;
+        self.water.drag = None;
+        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
+        self.water.pick_ray = None;
+        Ok(())
+    }
+
+    /// Puts the Water tool in hand or away. In hand it follows the open
+    /// level's water and asks the game which looks the level has.
+    pub(crate) fn water_set_tool(&mut self, on: bool) -> Result<(), String> {
+        if on {
+            self.water_follow()?;
+            // One tool has the pointer.
+            if self.path_tool.on {
+                self.path_set_tool(false)?;
+            }
+            self.water.state_outbox = true;
+        } else {
+            self.water.drag = None;
+            self.water.picker = false;
+        }
+        self.water.on = on;
+        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
+        self.water.pick_ray = None;
+        Ok(())
+    }
 
     /// Takes the looks the game said the level's own water has
     /// (`water.state`'s `looks`), and its own waters (`built_in`). An
     /// answer without one of them leaves it as it was. An answer about
     /// another map than the open one (`map`) is dropped whole.
-    pub fn water_take_state(&mut self, state: &serde_json::Value) {
+    pub(crate) fn water_take_state(&mut self, state: &serde_json::Value) {
         // Follow first, so a level change does not clear what this brings.
         let followed = self.water_follow().is_ok();
         if let Some(map) = state.get("map").and_then(|m| m.as_str())
@@ -391,9 +443,9 @@ impl App {
 
     /// Picks the look new water takes, and the picked surface's too when
     /// one is picked (one undo step).
-    pub fn water_pick_look(&mut self, look: &str) -> Result<(), String> {
-        if !self.water_looks().iter().any(|l| l == look) {
-            return Err(format!("This level has no water look {look:?}: pick one of {}", self.water_looks().join(", ")));
+    pub(crate) fn water_pick_look(&mut self, look: &str) -> Result<(), String> {
+        if !self.read().water_looks().iter().any(|l| l == look) {
+            return Err(format!("This level has no water look {look:?}: pick one of {}", self.read().water_looks().join(", ")));
         }
         self.water.look = Some(look.to_owned());
         if let Some(id) = self.water.selected.clone() {
@@ -402,16 +454,8 @@ impl App {
         Ok(())
     }
 
-    /// Picks placed surface `id`, or nothing: the only pick.
-    pub fn water_select_placed(&mut self, id: Option<String>) {
-        self.water.selected = id;
-        self.water.builtin_selected = None;
-        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
-        self.water.pick_ray = None;
-    }
-
     /// Picks the level's own water `id`: the only pick.
-    pub fn water_select_builtin(&mut self, id: &str) -> Result<(), String> {
+    pub(crate) fn water_select_builtin(&mut self, id: &str) -> Result<(), String> {
         self.water_follow()?;
         if !self.water.built_in.iter().any(|b| b.id == id) {
             return Err(format!("This level lists no built-in water {id:?}: the game has listed {}", self.water.built_in.len()));
@@ -424,34 +468,15 @@ impl App {
         Ok(())
     }
 
-    /// Picks nothing. Answers whether anything was picked.
-    pub fn water_deselect(&mut self) -> bool {
-        let placed = self.water.selected.take().is_some();
-        let built_in = self.water.builtin_selected.take().is_some();
-        self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
-        self.water.pick_ray = None;
-        placed || built_in
-    }
-
-    /// The style under document key `key`: `original` with no entry.
-    pub fn water_style_of(&self, key: &str) -> &str {
-        self.water.doc.styles.get(key).map_or(ORIGINAL, String::as_str)
-    }
-
-    /// The document key of the picked water, placed or built-in.
-    pub fn water_selected_key(&self) -> Option<String> {
-        self.water.selected.as_deref().map(placed_key).or_else(|| self.water.builtin_selected.clone())
-    }
-
     /// Styles the picked water (one undo step); `original` takes its entry
     /// out. The style it already has changes and writes nothing.
-    pub fn water_set_style(&mut self, style: &str) -> Result<(), String> {
+    pub(crate) fn water_set_style(&mut self, style: &str) -> Result<(), String> {
         let style = checked_style(style)?;
         self.water_follow()?;
-        let Some(key) = self.water_selected_key() else {
+        let Some(key) = self.water.selected_key() else {
             return Err("Pick a water first: a style is for one water".to_owned());
         };
-        if self.water_style_of(&key) == style {
+        if self.water.style_of(&key) == style {
             return Ok(());
         }
         let mut next = self.water.doc.clone();
@@ -463,7 +488,7 @@ impl App {
     }
 
     /// Set the style for future drags without changing the selected surface.
-    pub fn water_set_new_style(&mut self, style: &str) -> Result<(), String> {
+    pub(crate) fn water_set_new_style(&mut self, style: &str) -> Result<(), String> {
         self.water_follow()?;
         self.water.new_style = Some(checked_style(style)?);
         Ok(())
@@ -471,7 +496,7 @@ impl App {
 
     /// One lake may span several mesh parts. Style all the built-ins the game
     /// lists for this BSP in one edit, preserving placed water and other BSPs.
-    pub fn water_set_built_in_style(&mut self, style: &str) -> Result<(), String> {
+    pub(crate) fn water_set_built_in_style(&mut self, style: &str) -> Result<(), String> {
         let style = checked_builtin_style(style)?;
         self.water_follow()?;
         if self.water.built_in.is_empty() {
@@ -493,10 +518,7 @@ impl App {
     fn water_commit(&mut self, next: Doc, what: String) -> Result<(), String> {
         let (_, map) = self.water_target()?;
         let text = next.to_yaml()?;
-        let (pkg, _) = self.package_dir_for(None)?;
-        let file = wa::file_for(&map);
-        super::package_doc::put_item_file(&self.data_root(), &pkg, Kind::Water, &file, Maps::Names(vec![map.clone()]), &text)
-            .map_err(|e| e.to_string())?;
+        let pkg = self.store.write_water(&map, &text)?;
         let before = std::mem::replace(&mut self.water.doc, next);
         self.water.undo.push(Step { before, what });
         self.water.redo.clear();
@@ -507,34 +529,34 @@ impl App {
 
     /// Lays a surface: `rect` (x0, y0, x1, y1), `height`, `look` (the one
     /// picked when none). Answers its id.
-    pub fn water_add(&mut self, id: Option<&str>, rect: [f32; 4], height: f32, look: Option<&str>, style: Option<&str>) -> Result<String, String> {
+    pub(crate) fn water_add(&mut self, id: Option<&str>, rect: [f32; 4], height: f32, look: Option<&str>, style: Option<&str>) -> Result<String, String> {
         self.water_follow()?;
-        let look = look.map_or_else(|| self.water_look(), str::to_owned);
-        if !self.water_looks().contains(&look) {
-            return Err(format!("This level has no water look {look:?}: pick one of {}", self.water_looks().join(", ")));
+        let look = look.map_or_else(|| self.read().water_look(), str::to_owned);
+        if !self.read().water_looks().contains(&look) {
+            return Err(format!("This level has no water look {look:?}: pick one of {}", self.read().water_looks().join(", ")));
         }
         let style = checked_style(style.unwrap_or(self.water.new_style()))?;
         let (mut next, id) = self.water.doc.add(id, rect, height, &look)?;
         put_style(&mut next, placed_key(&id), style);
         self.water_commit(next, format!("add {id}"))?;
-        self.water_select_placed(Some(id.clone()));
+        self.water.select_placed(Some(id.clone()));
         Ok(id)
     }
 
     /// Changes surface `id`: its rectangle, height or look.
-    pub fn water_set(&mut self, id: &str, rect: Option<[f32; 4]>, height: Option<f32>, look: Option<&str>) -> Result<(), String> {
+    pub(crate) fn water_set(&mut self, id: &str, rect: Option<[f32; 4]>, height: Option<f32>, look: Option<&str>) -> Result<(), String> {
         self.water_follow()?;
         if let Some(l) = look
-            && !self.water_looks().iter().any(|k| k == l)
+            && !self.read().water_looks().iter().any(|k| k == l)
         {
-            return Err(format!("This level has no water look {l:?}: pick one of {}", self.water_looks().join(", ")));
+            return Err(format!("This level has no water look {l:?}: pick one of {}", self.read().water_looks().join(", ")));
         }
         let next = self.water.doc.set(id, rect, height, look)?;
         self.water_commit(next, format!("change {id}"))
     }
 
     /// Removes surface `id`.
-    pub fn water_remove(&mut self, id: &str) -> Result<(), String> {
+    pub(crate) fn water_remove(&mut self, id: &str) -> Result<(), String> {
         self.water_follow()?;
         let next = self.water.doc.remove(id)?;
         self.water_commit(next, format!("remove {id}"))?;
@@ -545,7 +567,7 @@ impl App {
     }
 
     /// The picked surface is deleted.
-    pub fn water_remove_selected(&mut self) {
+    pub(crate) fn water_remove_selected(&mut self) {
         let Some(id) = self.water.selected.clone() else { return };
         if let Err(e) = self.water_remove(&id) {
             self.error(e);
@@ -553,7 +575,7 @@ impl App {
     }
 
     /// A gesture let go: the document takes what it made, as one step.
-    pub fn water_finish(&mut self, drag: Drag) {
+    pub(crate) fn water_finish(&mut self, drag: Drag) {
         let made = match drag {
             Drag::Rect { from, to } => {
                 let rect = [from[0], from[1], to[0], to[1]];
@@ -577,7 +599,7 @@ impl App {
     }
 
     /// Undo or redo one step of the water. Answers whether there was one.
-    pub fn water_undo_redo(&mut self, undo: bool) -> bool {
+    pub(crate) fn water_undo_redo(&mut self, undo: bool) -> bool {
         let step = if undo { self.water.undo.pop() } else { self.water.redo.pop() };
         let Some(step) = step else {
             self.info(if undo { "nothing to undo" } else { "nothing to redo" });
@@ -591,12 +613,7 @@ impl App {
                 return true;
             }
         };
-        let written = self.package_dir_for(None).and_then(|(pkg, _)| {
-            super::package_doc::put_item_file(&self.data_root(), &pkg, Kind::Water, &wa::file_for(&map), Maps::Names(vec![map.clone()]), &text)
-                .map(drop)
-                .map_err(|e| e.to_string())
-        });
-        if let Err(e) = written {
+        if let Err(e) = self.store.write_water(&map, &text) {
             // The step stays where it was.
             if undo { self.water.undo.push(step) } else { self.water.redo.push(step) }
             self.error(e);

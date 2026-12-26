@@ -272,6 +272,8 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     assert_eq!(app.loaded_map(), Some("alpha"));
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"library": {"scope": "scenario", "open": false}}));
     assert_eq!((v["library"]["open"].clone(), v["library"]["scope"].clone()), (json!(false), json!("scenario")));
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"library": {"scope": "changed"}}));
+    assert_eq!(v["library"]["scope"], "changed");
     for bad in [json!({"home": "tags"}), json!({"library": {"scope": "nope"}})] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }

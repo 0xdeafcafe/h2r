@@ -367,15 +367,19 @@ outside macOS) shows it and puts the keys in its search.
 
 | Pick | To see |
 |---|---|
-| **This scenario** | The open level's tags, by **Type**, **Path**, **Related** or **Similar**. The chips keep some types. Tags you changed stand under **Edited** |
-| **Everything** | The whole library's tags, by **Path** or **Type** |
+| The level's name | The open level's tags. Tags you changed stand under **Edited** |
+| **All tags** | The whole library's tags |
+| **Changed** | The tags you or a package changed |
+
+The filter button's menu arranges the list (**By folder**, **By class**, and for
+the level **Related** and **Similar**) and keeps only some classes.
 
 Type words from a tag's name or its type to narrow the list. Click a tag
 to look at it in a preview tab, which the next click replaces.
 Double-click, or edit the tag, to keep its tab. Alt-click opens it on **Tag
 data**. Cmd+P finds a tag from anywhere: start with `#` to see only tags.
 
-Right-click a tag in **This scenario** for **Find uses**, which keeps the
+Right-click a tag of the level for **Find uses**, which keeps the
 tags that reach it and outlines its placements in the World.
 
 ### The tag's page
