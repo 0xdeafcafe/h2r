@@ -2217,7 +2217,7 @@ impl Studio {
             // prompt offers Export map... for them (`App::save_to_edit_target`).
             let beyond = match (tool, app.save_target()) {
                 (Surface::Scene, SaveTarget::EditTarget(id)) => {
-                    Some((id, app.session.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
+                    Some((id, app.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
                 }
                 _ => None,
             };

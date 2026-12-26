@@ -901,7 +901,7 @@ The World's Path tool on any open level ([studio-path-tool.md](../../../tools/pa
 | `path.add {id?, through?, smooth?, recipe?, pieces}` | places the pieces along the curve, one undo step |
 | `path.set {id, through?, smooth?, recipe?, pieces?}` | changes the fields given and places the pieces again, one undo step |
 | `path.remove {id}` | removes the path and its pieces, one undo step |
-| `path.bake {id}` | forgets the recipe and keeps the pieces. The scenario does not change, so Undo does not bring the recipe back |
+| `path.bake {id}` | forgets the recipe and keeps the pieces. The scenario does not change, so Undo does not bring the recipe back. A recipe already in the map's file leaves the map unsaved until `doc.save` |
 
 `through` is `[[x, y, z]]`, a smooth curve through the points (`smooth: false` for straight lines); `recipe.points` gives the handles, tilt and scale as well, and the two are not given together. A piece is `{block, palette?, length?}` or `{tag, block?, length?}`, an item of the level's palettes; `length` defaults to the model's.
 

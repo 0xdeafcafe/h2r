@@ -231,9 +231,11 @@ impl App {
             Kind::As(path) | Kind::Export(path) => Some(path_tool::paths_file_beside(path)),
             Kind::Package => None,
         };
+        // The write is the open map's own save, not a copy of it.
+        let mut own = false;
         match kind {
             Kind::As(path) if open => {
-                self.session.landed(job, &saved);
+                own = self.session.landed(job, &saved);
                 self.info(self.session.status().to_owned());
                 self.saved_path = Some(path);
             }
@@ -259,14 +261,17 @@ impl App {
                         self.info(format!("exported {} ({n} bytes); Save still writes {home}", path.display()));
                     }
                     None => {
-                        self.session.landed(job, &saved);
+                        own = self.session.landed(job, &saved);
                         self.info(format!("exported {} ({n} bytes)", path.display()));
                     }
                 }
             }
         }
-        if let Some(file) = beside {
-            self.paths_saved(&file, paths);
+        if let Some(file) = beside
+            && self.paths_saved(&file, paths)
+            && own
+        {
+            self.paths_landed(paths);
         }
     }
 }

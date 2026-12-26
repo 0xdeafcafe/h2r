@@ -228,6 +228,34 @@ fn baking_forgets_the_recipe_and_keeps_the_pieces() {
 }
 
 #[test]
+fn a_baked_path_leaves_the_map_unsaved_until_its_file_forgets_it() {
+    let t = Temp::new("path-bake-unsaved");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // Two pieces in the room the two placed weapons leave: nothing grows.
+    app.dispatch(Action::DeleteEntry(BlockKind::Weapons, 0));
+    app.dispatch(Action::DeleteEntry(BlockKind::Weapons, 0));
+    let two = json!({"recipe": {"spacing": {"mode": "count", "count": 2}}, "id": "fence"});
+    call(&mut api, &mut app, m::PATH_ADD, with(line(3), two));
+    let saved = t.path("saved.map");
+    app.dispatch(Action::SaveMapAs(saved.clone()));
+    let file = crate::app::path_tool::paths_file_beside(&saved);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("fence"));
+    assert!(!app.tool_dirty(crate::app::ToolKind::Scenario));
+
+    call(&mut api, &mut app, m::PATH_BAKE, json!({"id": "fence"}));
+    assert!(!app.session.is_dirty(), "the scenario is as it was saved");
+    assert!(app.tool_dirty(crate::app::ToolKind::Scenario), "the file still has the path");
+    app.dispatch(Action::Quit);
+    assert!(app.pending().is_some() && !app.should_quit());
+    app.resolve(crate::app::Answer::Cancel);
+
+    app.dispatch(Action::Save);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("fence"));
+    assert!(!app.tool_dirty(crate::app::ToolKind::Scenario), "{:?}", app.log().last());
+}
+
+#[test]
 fn what_cannot_be_placed_is_refused_and_changes_nothing() {
     let t = Temp::new("path-refusals");
     let mut app = app(&t);
@@ -423,6 +451,16 @@ fn a_saved_map_keeps_its_recipes_beside_it_and_opens_with_them() {
     again.dispatch(Action::SetAllowGrowth(true));
     let set = call(&mut api, &mut again, m::PATH_SET, json!({"id": "fence", "recipe": {"spacing": {"mode": "piece_length"}}}));
     assert_eq!((set["placed"].as_array().unwrap().len(), weapons(&again).len()), (3, 3));
+
+    // Kept as pieces alone, the path is still in the file: a map whose Save
+    // goes to an edit target names it, and a whole copy is its save.
+    let mut kept = open(&t);
+    call(&mut api, &mut kept, m::PATH_BAKE, json!({"id": "fence"}));
+    kept.dispatch(Action::Save);
+    assert!(kept.log().iter().any(|l| l.status.is_error() && l.status.text().contains("paths")), "{:?}", kept.log().last());
+    assert!(kept.tool_dirty(crate::app::ToolKind::Scenario));
+    kept.dispatch(Action::ExportMap(t.path("copy.map")));
+    assert!(t.path("copy.map").is_file() && !kept.tool_dirty(crate::app::ToolKind::Scenario));
 
     // A recipe file that does not read is left alone.
     std::fs::write(&file, "{").unwrap();

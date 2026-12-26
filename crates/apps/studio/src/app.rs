@@ -1611,7 +1611,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty(),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2009,7 +2009,7 @@ impl App {
                         Err(e) => self.error(e),
                     }
                 }
-                if !browsed || self.session.is_dirty() {
+                if !browsed || self.tool_dirty(ToolKind::Scenario) {
                     self.save_map();
                 }
             }
@@ -3130,7 +3130,7 @@ impl App {
     /// File > Save for a map with no home of its own: the tags' draft is
     /// filed as patches in package `id` (`App::save_tags`), and the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
-    /// "Saving"). The other edits (`Session::edits_beyond_lines`:
+    /// "Saving"). The other edits ([`App::edits_beyond_lines`]:
     /// placements first) are neither, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -3175,7 +3175,7 @@ impl App {
             }
             self.push_geometry_changes();
         }
-        let beyond = self.session.edits_beyond_lines();
+        let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
             said.push(format!("saved {} in {id}", held.join(" and ")));
@@ -3227,7 +3227,9 @@ impl App {
             .any(|e| e.key() == dir)
             .then(|| dir.to_owned());
         let file = self.paths_file_in(&self.session.maps_dir().join(dir));
-        self.paths_saved(&file, paths);
+        if self.paths_saved(&file, paths) {
+            self.paths_landed(paths);
+        }
     }
 
     fn map_output_refusal(path: &Path) -> Option<String> {

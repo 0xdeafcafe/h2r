@@ -809,7 +809,7 @@ impl App {
             ToolKind::Scripts | ToolKind::Package => {}
         }
         let beyond = match (tool, self.save_target()) {
-            (ToolKind::Scenario | ToolKind::Textures, SaveTarget::EditTarget(_)) => self.session.edits_beyond_lines(),
+            (ToolKind::Scenario | ToolKind::Textures, SaveTarget::EditTarget(_)) => self.edits_beyond_lines(),
             _ => Vec::new(),
         };
         if !self.tool_dirty(tool) {
