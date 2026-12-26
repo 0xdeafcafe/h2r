@@ -438,6 +438,10 @@ impl Studio {
         }
         self.frame_keys(ui, app);
         app.sync_pages();
+        if app.frame.panes.fresh && app.front_doc().is_some() {
+            app.frame.panes.fresh = false;
+            app.frame.drawer.get_or_insert(crate::app::frame::Drawer::Problems);
+        }
         if app.frame.library.overlay && !app.frame.library.narrow() && self.library_beside(app) {
             // The page changed under it to one the library stands beside.
             app.frame.library.overlay = false;

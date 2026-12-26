@@ -34,9 +34,6 @@ pub(crate) enum WindowItem {
     ExportPlaylist,
     CommandBar,
     QuickOpen,
-    Move,
-    Rotate,
-    Scale,
     Local,
     SnapGrid,
     SnapAngles,
@@ -85,9 +82,6 @@ impl WindowItem {
         Self::ExportPlaylist,
         Self::CommandBar,
         Self::QuickOpen,
-        Self::Move,
-        Self::Rotate,
-        Self::Scale,
         Self::Local,
         Self::SnapGrid,
         Self::SnapAngles,
@@ -349,7 +343,7 @@ mod tests {
         let patches = row("engine-patches");
         assert!(matches!(patches.target, BarTarget::Disabled));
         assert!(patches.detail.ends_with("Open a scenario first: it is tested in one"), "{}", patches.detail);
-        assert_eq!(row("scale-gizmo").shortcut, "Shift+S");
+        assert_eq!(row("scale-gizmo").shortcut, "S");
         // Nothing of the cut menus, and no Cut, Copy or Paste (the menu
         // bar's only). About is ick's own window, so the bar opens it.
         assert!(rows.iter().all(|r| !r.detail.starts_with("Workspace") && !r.detail.starts_with("Rules")));

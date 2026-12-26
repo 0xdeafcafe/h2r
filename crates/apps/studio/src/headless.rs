@@ -409,6 +409,13 @@ impl Headless {
         self.button(dear_imgui_rs::MouseButton::Left, down);
     }
 
+    /// Hold a key, or let it go, for the frames after: a modifier over a
+    /// [`Step::Key`].
+    #[cfg(test)]
+    pub(crate) fn hold(&mut self, key: dear_imgui_rs::Key, down: bool) {
+        self.ctx.io_mut().add_key_event(key, down);
+    }
+
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {
@@ -1191,8 +1198,8 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
-        let tabs = ["page-home", "document-Map", "document-scripts", "document-cinematics"]
-            .map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        let tabs = ["page-home", "document-Map"].map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        assert!(h.scene.find("##document-tabs>###document-scripts").is_err(), "the level's scripts are a tab once opened");
         assert!(tabs.windows(2).all(|pair| pair[0][2] <= pair[1][0]), "{tabs:?}");
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");

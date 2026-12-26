@@ -181,7 +181,7 @@ fn menu_rows(ui: &Ui, app: &App, e: &Entry, actions: &mut Vec<Action>) -> bool {
     match document(e.page) {
         Some(doc) => tab_menu::draw(ui, app, doc, closes, e.preview, actions),
         None => {
-            let why = (!closes).then_some("It stays while the level or Home does");
+            let why = (!closes).then_some("It stays open");
             MenuRow::new("close", "Close").does("Closes the tab").icon(Icon::Close).off(why).show(ui)
         }
     }
@@ -205,6 +205,7 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
             // Its editor asks about unsaved edits first.
             Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
             Some(StripClose::Link(link)) => app.close_link_page(link),
+            Some(StripClose::Level(page)) => app.close_level_page(page),
             None => {}
         },
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
@@ -217,6 +218,8 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
 enum StripClose {
     Doc(Doc),
     Link(LinkPage),
+    /// The level's scripts or its cinematics.
+    Level(Page),
 }
 
 /// The close the strip offers on `page`, if any. Home and the level stay:
@@ -226,7 +229,8 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => link.close_off().is_none().then_some(StripClose::Link(link)),
-        Page::Tag | Page::Scripts | Page::Cinematics => None,
+        Page::Scripts | Page::Cinematics => Some(StripClose::Level(page)),
+        Page::Tag => None,
     }
 }
 
@@ -309,8 +313,9 @@ mod tests {
     fn the_strip_never_closes_the_level() {
         assert_eq!(close_from_strip(Page::World), None);
         assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
-        for fixed in [Page::Tag, Page::Scripts, Page::Cinematics] {
-            assert_eq!(close_from_strip(fixed), None, "{fixed:?}");
+        assert_eq!(close_from_strip(Page::Tag), None);
+        for own in [Page::Scripts, Page::Cinematics] {
+            assert_eq!(close_from_strip(own), Some(StripClose::Level(own)));
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));
         for link in LinkPage::ALL {

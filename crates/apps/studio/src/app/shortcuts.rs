@@ -252,6 +252,9 @@ pub enum Command {
     /// its panes.
     NextPart,
     PreviousPart,
+    /// A menu row with no key of its own kind, by its id
+    /// (`app::commands::catalogue`).
+    Row(&'static str),
     /// The Home tab.
     Home,
     NavBack,
@@ -356,6 +359,11 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt("4"), X::Global, C::Pane(4), "The fourth pane docked"),
     shell(alt("F6"), X::Global, C::NextPart, "The next pane, then the document"),
     shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
+    shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
+    shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
+    shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
+    shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
+    shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
     shell(shift_cmd("T"), X::Global, C::ReopenClosed, "Reopen the tag tab closed last"),

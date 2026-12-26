@@ -105,7 +105,6 @@ pub(crate) const SUBMENUS: &[(Menu, &str)] = &[
     (Menu::File, "Open"),
     (Menu::File, "Import"),
     (Menu::File, "Export"),
-    (Menu::View, "Gizmo"),
     (Menu::View, "Snapping"),
     (Menu::View, "Layout"),
     (Menu::Game, "Game types"),
@@ -148,6 +147,8 @@ pub(crate) enum Run {
     Row(Row),
     /// An action of the app.
     Act(fn(&App) -> Action),
+    /// Takes a tool of the World in hand.
+    Tool(WorldTool),
     /// Cut, Copy and Paste: for the panel that has the keyboard, so only
     /// the menus run them.
     Clip(K),
@@ -271,8 +272,8 @@ fn closable(app: &App) -> Option<String> {
     match app.front_page() {
         Page::Doc(Doc::Map) | Page::World => Some("World is pinned: File > Close scenario closes it".to_owned()),
         Page::Link(link) => link.close_off().map(str::to_owned),
-        Page::Doc(_) => None,
-        page => Some(format!("{} stays open", app.page_title(page))),
+        Page::Doc(_) | Page::Scripts | Page::Cinematics => None,
+        page @ Page::Tag => Some(format!("{} stays open", app.page_title(page))),
     }
 }
 
@@ -342,12 +343,22 @@ fn preview_in_game(app: &App) -> Action {
     Action::PreviewInGame(app.front_doc())
 }
 
-fn place_water(_: &App) -> Action {
-    Action::PlaceWater
+/// A Halo 2 level's own page, by its word.
+fn level_page(app: &App) -> Option<String> {
+    (!app.level_tools()).then(|| "Open a Halo 2 level first".to_owned())
 }
 
-fn path_tool(_: &App) -> Action {
-    Action::PathTool(true)
+fn rebuild(_: &App) -> Action {
+    Action::RebuildGame
+}
+
+/// Why the game cannot be built again: it is no build of a source here, or
+/// one is under way.
+fn rebuilds(app: &App) -> Option<String> {
+    if app.rebuild.busy() {
+        return Some("A build is running: the toolbar stops it".to_owned());
+    }
+    (!app.rebuild.offered()).then(|| "The game is not a build of your own source".to_owned())
 }
 
 /// The page `by` tabs along the strip from the one in front, wrapping.
@@ -426,27 +437,37 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("world", M::View, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
     def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
     def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
-    def("move-gizmo", M::View, "Gizmo", i::MOVE, "Move gizmo", "The gizmo moves the selection", R::Window(W::Move)).key(K::Take(WorldTool::Move)),
-    def("rotate-gizmo", M::View, "Gizmo", i::ROTATE, "Rotate gizmo", "The gizmo turns the selection", R::Window(W::Rotate)).key(K::Take(WorldTool::Rotate)),
-    def("scale-gizmo", M::View, "Gizmo", i::MAXIMIZE, "Scale gizmo", "The gizmo sizes the selection", R::Window(W::Scale)).key(K::Take(WorldTool::Scale)),
-    def("local-axes", M::View, "Gizmo", i::CROSSHAIR, "Gizmo in local axes", "The gizmo follows the selection's own axes", R::Window(W::Local)).key(K::LocalAxes),
     def("snap-grid", M::View, "Snapping", i::CROSSHAIR, "Snap to grid", "Moves land on the grid's steps", R::Window(W::SnapGrid)),
     def("snap-angles", M::View, "Snapping", i::ROTATE, "Snap angles", "Turns land on the angle steps", R::Window(W::SnapAngles)),
     def("slide-ground", M::View, "Snapping", i::MOUNTAIN, "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
     def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
     def("light-lens", M::View, "Show", i::SPARKLES, "Environment", "The level's sky, water, lighting and Bake", R::Window(W::LightLens)).key(K::LightLens),
-    def("review", M::View, "Show", i::CHECK, "Review", "The review queue in the drawer", R::Window(W::Review)),
+    def("review", M::View, "Show", i::CHECK, "Review", "The review queue, in its pane at the foot", R::Window(W::Review)),
     def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
-    def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep the side panel and the drawer as they are", R::Window(W::LockLayout)),
+    def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep every pane where it is, at the size it is", R::Window(W::LockLayout)),
     def("side-panel", M::View, "Layout", i::SLIDERS, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
     def("dock-side", M::View, "Layout", i::MOVE, "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
-    def("reset-layout", M::View, "Layout", i::UNDO, "Reset layout", "Put the side panel and the drawer back as they start", R::Window(W::ResetLayout)),
-    // Level: which one is open, and what is made on it.
-    def("maps", M::Level, "Levels", i::MAP, "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)),
-    def("lightmaps", M::Level, "Light", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).when(scenario),
-    def("place-water", M::Level, "Place", i::MOUNTAIN, "Place water", "The Environment tool's water: draw a lake or sea", R::Act(place_water)).when(water),
-    def("path-tool", M::Level, "Place", i::BOXES, "Draw a path", "Repeat pieces along a curve you draw on the level", R::Act(path_tool)).when(scenario),
-    def("forge", M::Level, "Variant", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
+    def("reset-layout", M::View, "Layout", i::UNDO, "Reset layout", "Put every pane back where it starts", R::Window(W::ResetLayout)),
+    // Level: which one is open and its own pages, then the World's tools
+    // in the strip's order and groups, under the strip's names.
+    def("maps", M::Level, "Level", i::MAP, "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)).key(K::Row("maps")),
+    def("scripts", M::Level, "Level", i::TERMINAL, "Scripts", "The open level's HaloScript, in a tab", R::Page("scripts")).key(K::Row("scripts")).when(level_page),
+    def("cinematics", M::Level, "Level", i::CLAPPERBOARD, "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
+    def("lightmaps", M::Level, "Level", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
+    def("forge", M::Level, "Level", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
+    def("select-tool", M::Level, "Arrange", i::POINTER, "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
+    def("move-gizmo", M::Level, "Arrange", i::MOVE, "Move", "Moves what is selected along an arrow", R::Tool(WorldTool::Move)).key(K::Take(WorldTool::Move)).when(world_open),
+    def("rotate-gizmo", M::Level, "Arrange", i::ROTATE, "Rotate", "Turns what is selected round a ring", R::Tool(WorldTool::Rotate)).key(K::Take(WorldTool::Rotate)).when(world_open),
+    def("scale-gizmo", M::Level, "Arrange", i::MAXIMIZE, "Size", "Makes what is selected larger or smaller", R::Tool(WorldTool::Scale)).key(K::Take(WorldTool::Scale)).when(world_open),
+    def("local-axes", M::Level, "Arrange", i::CROSSHAIR, "Along its own axes", "The arrows follow the selection's axes, not the level's", R::Window(W::Local)).key(K::LocalAxes),
+    def("place-tool", M::Level, "Add", i::BOXES, "Place", "Puts the piece picked in the Library where you click", R::Tool(WorldTool::Place)).key(K::Take(WorldTool::Place)),
+    def("path-tool", M::Level, "Add", i::BOXES, "Path", "Lays things out along a line you draw on the ground", R::Tool(WorldTool::Path)).key(K::Take(WorldTool::Path)),
+    def("volume-tool", M::Level, "Add", i::BOXES, "Volume", "Draws a box that knows when something is inside it", R::Tool(WorldTool::Volume)).key(K::Take(WorldTool::Volume)),
+    def("ground-tool", M::Level, "Land", i::MOUNTAIN, "Ground", "Raises, digs, smooths and cuts the land", R::Tool(WorldTool::Ground)).key(K::Take(WorldTool::Ground)),
+    def("paint-tool", M::Level, "Land", i::PALETTE, "Paint", "Paints the ground, and lays rocks, plants and animals", R::Tool(WorldTool::Paint)).key(K::Take(WorldTool::Paint)),
+    def("place-water", M::Level, "Land", i::MOUNTAIN, "Water", "Draws a sheet of water, and shapes what is there", R::Tool(WorldTool::Water)).key(K::Take(WorldTool::Water)).when(water),
+    def("sky-tool", M::Level, "Land", i::SPARKLES, "Sky", "Sets the time of day, the sky, the clouds and the air", R::Tool(WorldTool::Sky)).key(K::Take(WorldTool::Sky)),
+    def("light-tool", M::Level, "Land", i::SPARKLES, "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
     def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
@@ -461,6 +482,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("pause", M::Game, "Run", i::STOP, "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
     def("resume", M::Game, "Run", i::PLAY, "Resume", "Let the paused game run again", R::Window(W::Resume)),
     def("step", M::Game, "Run", i::SKIP_FORWARD, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("rebuild-game", M::Game, "Run", i::COG, "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
     def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
     def("game-content", M::Game, "Game types", i::SWORDS, "Game types", "Every game type, its presets and its script", R::Act(game_content)),
@@ -578,6 +600,7 @@ pub(crate) fn off(app: &App, d: &Def) -> Option<String> {
             }
         }
         Run::Row(row) => row.needs_scenario().filter(|_| !app.session.is_open()).map(str::to_owned),
+        Run::Tool(tool) => app.world_tool_off(tool),
         Run::Page(_) | Run::Act(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) => None,
     }
 }
@@ -593,17 +616,23 @@ pub(crate) fn action(app: &App, d: &Def) -> Option<Action> {
         Run::Page(key) => Some(Action::OpenPage(key.to_owned())),
         Run::Row(row) => Some(Action::Row(row)),
         Run::Act(f) => Some(f(app)),
+        Run::Tool(tool) => Some(Action::TakeTool(tool)),
         Run::Window(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) => None,
     }
 }
 
-/// Whether `d` opens the page in front: a menu marks it current. Every
+/// Whether `d` opens the page in front, or takes the tool in hand: a menu
+/// marks it current. Every
 /// Rules tab is a page of its own, so its key in front says so
 /// (docs/apps/studio/frame.md, "Pages and focus").
 pub(crate) fn current(app: &App, d: &Def) -> bool {
     use crate::app::game_setup::game_content::KIND;
     let front = app.page_key(app.front_page());
     match (d.run, d.id) {
+        (Run::Tool(tool), _) => app.front_page() == Page::World && app.world_tool() == tool,
+        // The level's own pages are keyed by the level.
+        (_, "scripts") => app.front_page() == Page::Scripts,
+        (_, "cinematics") => app.front_page() == Page::Cinematics,
         (_, "game-content") => front == KIND,
         // The game type page is keyed by its game type while one is open.
         (_, "rules-script") => front == "rules" || front.starts_with("game-type:"),
@@ -700,7 +729,7 @@ mod tests {
         }
         assert!(shortcuts::clashes(&shortcuts::all()).is_empty());
         // The gizmo's hints are the keys that run it.
-        assert_eq!(get("scale-gizmo").shortcut(), "Shift+S");
+        assert_eq!(get("scale-gizmo").shortcut(), "S");
         assert_eq!(get("local-axes").shortcut(), "Alt+X");
         assert_eq!(get("export-map").shortcut(), "Shift+Cmd+S");
         assert_eq!(get("play").shortcut(), "F5");
@@ -718,13 +747,24 @@ mod tests {
     fn each_menu_holds_its_subject() {
         let app = App::new();
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
-        assert_eq!(ids(Menu::Level), ["maps", "lightmaps", "place-water", "path-tool", "forge"]);
+        let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(level, ["Level", "Arrange", "Add", "Land"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
+        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "forge"]);
+        // Every tool of the strip that has a key is a row with that key, and
+        // every row of the menu has one.
+        for tool in WorldTool::ALL.into_iter().filter(|t| t.key().is_some()) {
+            let d = keyed(K::Take(tool)).unwrap_or_else(|| panic!("{tool:?} has no row"));
+            assert_eq!(d.menu, Menu::Level, "{tool:?}");
+        }
+        for d in CATALOGUE.iter().filter(|d| d.menu == Menu::Level) {
+            assert!(!d.shortcut().is_empty(), "{} has no key", d.id);
+        }
         // Playlists are a Live admin's: no row for anyone else.
         assert!(!(get("playlists").shown)(&app));
         assert!(crate::app::commands::menu_bar::entries(&app).iter().all(|r| r.id != "menu:playlists"));
@@ -747,8 +787,8 @@ mod tests {
         assert_eq!(off(&App::new(), get("save-all")).as_deref(), Some("Nothing is unsaved"));
     }
 
-    /// Water is found by its word and opens the Environment tool's Place
-    /// water; without a level it says why.
+    /// Water is found by its word and takes the tool that draws it; without
+    /// a level it says why.
     #[test]
     fn the_command_bar_finds_water() {
         let app = App::new();
@@ -758,7 +798,7 @@ mod tests {
             .expect("a water command");
         assert_eq!(water.id, "place-water");
         assert!(off(&app, water).unwrap().starts_with("Open a scenario first"));
-        assert!(matches!(water.run, Run::Act(f) if f(&app) == Action::PlaceWater));
+        assert!(matches!(water.run, Run::Tool(WorldTool::Water)));
     }
 
     #[test]

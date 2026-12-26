@@ -199,7 +199,7 @@ fn keeps_key_in_window(entry: Entry) -> bool {
                         | MenuCommand::Delete
                         | MenuCommand::SnapToGround
                 )
-        ) || d.id == "preview-in-game",
+        ) || matches!(d.id, "preview-in-game" | "rebuild-game"),
     }
 }
 
@@ -244,17 +244,28 @@ fn picture(id: &str) -> Option<Icon> {
         "forward" => Icon::Forward,
         "home" => Icon::Home,
         "world" | "maps" => Icon::Level,
+        "scripts" => Icon::Script,
+        "cinematics" => Icon::Film,
+        "forge" => Icon::Rules,
+        "select-tool" => Icon::Select,
         "move-gizmo" => Icon::Move,
         "rotate-gizmo" => Icon::Rotate,
         "scale-gizmo" => Icon::Scale,
-        "light-lens" => Icon::Sky,
-        "lightmaps" => Icon::Light,
-        "place-water" => Icon::Water,
+        "local-axes" => Icon::Axes,
+        "place-tool" => Icon::Crate,
         "path-tool" => Icon::Path,
+        "volume-tool" => Icon::Volume,
+        "ground-tool" => Icon::Ground,
+        "paint-tool" => Icon::Paint,
+        "place-water" => Icon::Water,
+        "light-lens" | "sky-tool" => Icon::Sky,
+        "light-tool" => Icon::Light,
+        "lightmaps" => Icon::Sun,
         "text" => Icon::Text,
         "play" => Icon::Play,
         "pause" => Icon::Pause,
         "stop" => Icon::Stop,
+        "rebuild-game" => Icon::Refresh,
         "pose" => Icon::Players,
         "new-cinematic" => Icon::Film,
         "device-builds" => Icon::Device,
@@ -655,7 +666,7 @@ impl Studio {
                 Run::Methods(_) if d.id == ACCOUNT => app.live_account.open_menu = true,
                 // The system runs its own; the rest are not menu items.
                 Run::System(_) | Run::Methods(_) => {}
-                Run::Command(_) | Run::Page(_) | Run::Row(_) | Run::Act(_) => {
+                Run::Command(_) | Run::Page(_) | Run::Row(_) | Run::Act(_) | Run::Tool(_) => {
                     actions.extend(catalogue::action(app, d));
                 }
             },

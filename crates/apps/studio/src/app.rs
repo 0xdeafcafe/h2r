@@ -441,6 +441,12 @@ pub enum Action {
     /// The Path tool in hand or away, on the open level (`path.tool {on}`;
     /// docs/tools/path-array/studio-path-tool.md).
     PathTool(bool),
+    /// Brings the level in front and takes a tool of the World in hand
+    /// (`app::world_tool`): the Level menu's rows.
+    TakeTool(world_tool::WorldTool),
+    /// Builds the game from its source and carries on where it was
+    /// (`app::rebuild`), or stops the build under way.
+    RebuildGame,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -2099,6 +2105,18 @@ impl App {
                 Ok(()) => {}
                 Err(why) => self.error(why),
             },
+            Action::TakeTool(tool) => {
+                let shown = if self.front_page() == shell::Page::World { Ok(()) } else { self.open_page("world") };
+                if let Err(why) = shown.and_then(|()| self.take_world_tool(tool)) {
+                    self.error(why);
+                }
+            }
+            Action::RebuildGame => {
+                let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
+                if let Err(why) = done {
+                    self.error(format!("Rebuild: {why}"));
+                }
+            }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {

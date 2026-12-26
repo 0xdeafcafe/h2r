@@ -137,6 +137,9 @@ pub struct Seen {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Panes {
     kept: BTreeMap<String, Layout>,
+    /// A window nobody has arranged yet: the first document opened docks
+    /// Problems under it.
+    pub fresh: bool,
     /// The key of the page last drawn, and its panes.
     pub screen: &'static str,
     pub seen: Vec<Seen>,
@@ -164,9 +167,14 @@ impl Panes {
     /// Every pane back where it starts.
     pub fn reset(&mut self) {
         self.kept.clear();
+        self.fresh = true;
     }
 
+    /// Null while there is nothing to keep, so the next start is fresh too.
     pub fn snapshot(&self) -> Value {
+        if self.fresh {
+            return Value::Null;
+        }
         let kept = self.kept.iter().filter(|(_, l)| **l != Layout::default());
         Value::Object(kept.map(|(key, l)| (key.clone(), l.snapshot())).collect())
     }

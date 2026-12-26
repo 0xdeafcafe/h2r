@@ -6,7 +6,6 @@
 use super::{Studio, frame, hud, interact, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
-use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc, Surface};
 use crate::play::pair::{GameStart, Request};
 
@@ -57,16 +56,13 @@ impl Studio {
             SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
-            NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
+            NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Local | SnapGrid
             | SnapAngles | SlideGround | PauseEditing | GameAudio | GameInBackground | GameOnPlay | GameNever | Review | Chat | CheatSheet | Back | Forward => None,
         }
     }
 
     pub(super) fn item_checked(&self, item: WindowItem, app: &App) -> bool {
         match item {
-            Move => app.world_tool() == WorldTool::Move,
-            Rotate => app.world_tool() == WorldTool::Rotate,
-            Scale => app.world_tool() == WorldTool::Scale,
             Local => self.viewport.local,
             SnapGrid => self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle,
@@ -115,14 +111,6 @@ impl Studio {
             LightLens => super::bsp_edit::open_light_lens(app),
             CommandBar => self.palette.open(palette::Mode::All),
             QuickOpen => self.palette.open(palette::Mode::Open),
-            Move | Rotate | Scale => {
-                let tool = match item {
-                    Move => WorldTool::Move,
-                    Rotate => WorldTool::Rotate,
-                    _ => WorldTool::Scale,
-                };
-                let _ = app.take_world_tool(tool);
-            }
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,

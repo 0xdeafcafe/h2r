@@ -1180,7 +1180,7 @@ impl Studio {
                 // The strip from the keyboard runs the catalogue's Go >
                 // Tabs commands (Next tab, Previous tab, Close page), so
                 // the key and the menu row are one command.
-                C::NextPage | C::PreviousPage | C::ClosePage | C::CloseOthers | C::ReopenClosed => {
+                C::NextPage | C::PreviousPage | C::ClosePage | C::CloseOthers | C::ReopenClosed | C::Row(_) => {
                     let go = crate::app::commands::catalogue::keyed(command);
                     match go.and_then(|d| crate::app::commands::catalogue::off(app, d)) {
                         Some(why) => app.info(why),

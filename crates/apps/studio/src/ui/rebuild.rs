@@ -1,5 +1,5 @@
 //! The engine edit loop in the window (docs/apps/studio/engine-loop.md):
-//! **Rebuild game**, and the World's picture before and after the build
+//! **Rebuild the game**, and the World's picture before and after the build
 //! with a wipe between them.
 //!
 //! The toolbar shows what [`offers`] lists and runs it with [`press`];
@@ -43,7 +43,7 @@ pub(super) struct Offer {
     pub off: Option<&'static str>,
 }
 
-/// **Rebuild game**, which is **Stop build** while it builds, and
+/// **Rebuild the game**, which is **Stop build** while it builds, and
 /// **Compare** once there is a before and an after: none when the running
 /// game is no checkout's build.
 pub(super) fn offers(app: &App) -> Vec<Offer> {
@@ -67,15 +67,12 @@ pub(super) fn press(app: &mut App, st: &mut RebuildUi, id: &str) {
         st.open = true;
         return;
     }
-    let done = if app.rebuild.busy() { app.rebuild.cancel() } else { app.start_rebuild(Part::Game, None, false, true) };
-    if let Err(why) = done {
-        app.error(format!("Rebuild: {why}"));
-    }
+    app.dispatch(crate::app::Action::RebuildGame);
 }
 
 fn labels(app: &App) -> [Option<&'static str>; 2] {
     let first = match app.rebuild.phase() {
-        Phase::Idle if app.rebuild.offered() => Some("Rebuild game"),
+        Phase::Idle if app.rebuild.offered() => Some("Rebuild the game"),
         Phase::Idle => None,
         Phase::Building => Some("Stop build"),
         Phase::Cancelling => Some("Stopping build"),
