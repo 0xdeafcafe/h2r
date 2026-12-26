@@ -22,9 +22,10 @@ on:
 permissions:
   contents: read
 
+# A started run finishes; only the newest one waits behind it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   # The committed src/parser.c must be what grammar.js generates, and the

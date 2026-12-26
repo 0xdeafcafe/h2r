@@ -18,6 +18,9 @@ env:
   CARGO_INCREMENTAL: "0"
   RUSTC_WRAPPER: ""
 
+# Each long job queues on its own (its `concurrency`, here or in the workflow
+# it calls): a started one finishes and only the newest push waits behind it.
+# A push that is passed over loses nothing: the newer one contains it.
 jobs:
   buck:
     uses: ./.github/workflows/buck.yml
@@ -101,6 +104,9 @@ jobs:
   # are resolved; every push, as it takes a minute.
   features-match:
     name: features match
+    concurrency:
+      group: ci-features-match-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -118,6 +124,9 @@ jobs:
   macos:
     name: macos-latest
     if: github.event_name != 'push'
+    concurrency:
+      group: ci-macos-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: macos-latest
     # A cold cache builds everything, then clippy and some 26,000 tests:
     # past 90 minutes (warm runs take 60 to 80).
@@ -171,6 +180,9 @@ jobs:
   # the site, so this is where a break shows.
   wasm32:
     name: wasm32 check
+    concurrency:
+      group: ci-wasm32-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

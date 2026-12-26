@@ -412,6 +412,11 @@ The [Studio jobs](../../dev/build-speed.md#5-the-gate) share one test
 build on master. On pull requests the workspace suite covers Studio.
 Individual workflows remain available for manual dispatch.
 
+A newer push never cancels a running job. Each long job has one run going and
+one waiting per branch, and a newer push takes the waiting place, so a burst of
+pushes checks the first and the last. GitHub shows the ones passed over as
+cancelled. `repo checks` and the path selection run on every push.
+
 The workflows: [buck.yml](../../../.github/workflows/buck.yml)
 (`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
 [buck.md](../../dev/buck.md#ci)), [ios.yml](../../../.github/workflows/ios.yml)
