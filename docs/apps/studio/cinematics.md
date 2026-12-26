@@ -462,6 +462,7 @@ map's own scripts teach it the rest.
 | A mix (`<mix>.mix.yaml`) | the stretch each clip plays, as a `snd!` at `cinematics\<script>\<mix>` (`cinematic/mixes.rs`), 44,100 Hz stereo |
 | A title with words | a row of the scenario's titles, set as the game's own chapter titles are, and a string `<script>_<title>` in its title list |
 | A subtitle | a string `<script>_line_<n>` in the scenario's subtitle list |
+| An actor's way along a path | an animation of its own, `walk` in a `jmad` at `cinematics\<script>\<actor>_walk` ([below](#an-actor-on-its-way)) |
 | Sounds, effects and graphs the script names | references from the scenario, so the map loads them |
 
 | `start` | What runs it |
@@ -479,6 +480,8 @@ every one of them at once:
   hasn't got
 - a mix the package hasn't got, a sound file the mix plays, or a clip that starts
   after its mix is over
+- an animation an actor's way is made of, which its graph hasn't got, or which
+  only goes over another
 - a script, or an actor's object, by a name the map has already
 - a camera point or flag by a name the map has in another place
 - a call the game doesn't have, or one with the wrong values
@@ -504,12 +507,31 @@ the level starts it. To stop one, end its script and run its end script.
 | Limit | Why |
 |---|---|
 | Not yet played in the game | only the tables have been checked, by tests on made-up maps |
+| An actor's way | the clip has been read back by our own reader, not played in the game. The ground isn't looked at: the actor is at the height of the path |
 | A long mix | how the game plays one sound of more than 65 seconds that doesn't loop is not known: one of the sound's length fields stops there |
 | A mix's class | how loud the game plays each class in a cinematic has not been listened to |
 | A multiplayer map's scripts | whether the game runs a script added to one is not known |
 | The player can still move | `cinematic_start` alone may not stop input. The game's own cinematics also call `player_enable_input` and `cinematic_show_letterbox`: add them as script clips |
 | Titles and subtitles have one language | the words are the same in every language the map has text in |
 | Who sees a subtitle | the game's own rule: each player's subtitle setting decides, and left alone it shows them only to a player whose console isn't in the game's own language |
+
+#### An actor on its way
+
+No script call walks somebody along a path. The game's own scenes move
+everybody by the first bone of their animations, and when one ends its actor
+stands where that bone got to (`0x112dc0`, `0x11b710`). The build does the
+same: `cine_edit::walk` lists, for each tick of the way, the place, the turn
+and the poses the Body track has there, and `cinematic/walks.rs` bakes them
+into one clip (`animation/alone.rs` puts it in a graph with the skeleton of
+the first animation's graph and nothing else).
+
+| Rule | What follows |
+|---|---|
+| The script puts the actor at the start, plays the clip, stops it at the end and puts the actor there | the place is exact at both ends |
+| The clip starts at no distance and faces along x | the same way elsewhere is the same clip |
+| Poses are mixed as the timeline mixes them, a later Body clip over an earlier one by its fade | a stop or a turn can blend in on the way |
+| The feet move as fast as the Body track's animation does | match the way's speed to the animation's, or the feet slide. Use an animation that walks in place: the travel of one that moves adds to the way |
+| With nothing on the Body track | the actor is put at the start and then at the end, and the build's report says so |
 
 ## The document
 

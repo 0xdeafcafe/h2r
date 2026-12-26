@@ -217,7 +217,21 @@ fn an_actor_acts() {
     has(&doc, 50, "(unit_stop_custom_animation chief_object)");
     has(&doc, 60, "(recording_play chief_object chief_run)");
     has(&doc, 90, "(recording_kill chief_object)");
+    // On its way the build's own animation has the body, and then the walk
+    // starts again where the actor has come to.
     has(&doc, 10, "(object_teleport chief_object test_f2)");
+    has(
+        &doc,
+        10,
+        r#"(custom_animation chief_object "cinematics\\test\\chief_walk" "walk" false)"#,
+    );
+    has(&doc, 20, "(unit_stop_custom_animation chief_object)");
+    has(&doc, 20, "(object_teleport chief_object test_f3)");
+    has(
+        &doc,
+        20,
+        r#"(custom_animation_loop chief_object "objects\\chief" "walk" false)"#,
+    );
     has(
         &doc,
         5,
@@ -232,15 +246,19 @@ fn an_actor_acts() {
         .iter()
         .filter(|(_, c)| c.starts_with("(unit_stop"))
         .count();
-    assert_eq!(stops, 1, "the wave takes the walk over");
+    assert_eq!(stops, 2, "after the way, and the wave takes the walk over");
     let out = doc.compiled();
-    assert_eq!(out.flags.len(), 3);
-    assert_eq!(out.flags[2].position, [5.0, 0.0, 0.0]);
-    assert!(
-        out.limits
-            .iter()
-            .any(|l| l.lost && l.kind == Some(Kind::Move))
-    );
+    let along: Vec<f32> = out.flags[2..].iter().map(|f| f.position[0]).collect();
+    assert_eq!(along.len(), 2);
+    for (made, want) in along.iter().zip([5.0, 9.0]) {
+        assert!(
+            (made - want).abs() < 1e-5,
+            "{made}, want {want} within 1e-5"
+        );
+    }
+    assert_eq!(out.walks.len(), 1);
+    let lost: Vec<&Limit> = out.limits.iter().filter(|l| l.lost).collect();
+    assert!(lost.is_empty(), "{lost:?}");
 }
 
 #[test]
@@ -396,11 +414,11 @@ fn what_the_game_cannot_play_is_said() {
         .filter(|l| l.lost)
         .filter_map(|l| l.kind)
         .collect();
-    let want = [Kind::Move, Kind::Face, Kind::Weapon, Kind::Light];
+    let want = [Kind::Face, Kind::Weapon, Kind::Light];
     assert_eq!(lost, want.into());
     let text = out.limits_text();
     assert!(
-        text.starts_with("Movement: not played: ") || text.contains("\nMovement: not played: "),
+        text.starts_with("Light: not played: ") || text.contains("\nLight: not played: "),
         "{text}"
     );
     let mut seen: Vec<&Limit> = Vec::new();

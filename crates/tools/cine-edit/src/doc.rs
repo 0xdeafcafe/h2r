@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Timeline;
 use crate::compile::Limit;
+use crate::walk::Walk;
 
 /// The source's suffix.
 pub const SUFFIX: &str = ".cine.yaml";
@@ -169,6 +170,8 @@ pub struct Compiled {
     pub end_source: String,
     /// The sounds the build makes of the package's sound projects.
     pub sounds: Vec<Mixed>,
+    /// The animations the build makes of actors on their way along a path.
+    pub walks: Vec<Walk>,
     /// What of the timeline the game doesn't play, or plays another way.
     pub limits: Vec<Limit>,
 }
@@ -573,6 +576,7 @@ impl Cinematic {
             titles: self.titles.clone(),
             subtitles: Vec::new(),
             sounds: Vec::new(),
+            walks: Vec::new(),
             limits: Vec::new(),
         }
     }

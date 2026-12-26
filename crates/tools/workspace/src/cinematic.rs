@@ -19,6 +19,7 @@ use crate::builders::Job;
 
 mod install;
 mod mixes;
+mod walks;
 
 #[cfg(test)]
 mod tests;

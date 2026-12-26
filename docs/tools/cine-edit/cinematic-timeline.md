@@ -1,7 +1,7 @@
 # The cinematic timeline
 
 Status: Partly built. Built: the document, its picture at any time, its edits, its file, the scripts it compiles to (`cine-edit`), and putting them in a built map (`workspace`). Design: Studio's panels over it and its agent API. Not yet played in the game.
-Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`, `ending.rs` (the script for a stop). In a map: `crates/tools/workspace/src/cinematic/install.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
+Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`, `ending.rs` (the script for a stop), `walk.rs` (an actor on its way). In a map: `crates/tools/workspace/src/cinematic/install.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
 Switch: none.
 
 A package cinematic holds camera, actors, dialogue, sound, lights, effects,
@@ -117,6 +117,12 @@ plays the project through and writes that stretch as
 `cinematics\<script>\<mix>`, so the script only starts it. Clips that sound
 the same share one.
 
+`Compiled::walks` lists an animation for each way an actor goes: for each tick,
+where it is, how it has turned, and which poses of which animations it has
+(`walk::Walk`). The build bakes each into a clip of its own, `walk` in
+`cinematics\<script>\<actor>_walk`, which the script plays in place of what the
+Body track has there. A way ends early when the actor's next one starts.
+
 `Compiled::end_source` is a second script, `Cinematic::end_script` by name
 (`<script>_end`). Whoever stops the cinematic part way runs it once: it gives
 the camera back, clears the fade, puts the field of view and the focus back,
@@ -128,7 +134,7 @@ placed
 |---|---|---|
 | Camera | shots, moves, field of view, depth of field | it eases each 5-tick step, so a fast path is less even than the editor's |
 | Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
-| Movement | puts the actor at the path's start | walk the path. Record the walk, or use an animation that moves |
+| Movement | along the path, doing what the Body track plays | fit the feet to the speed. With nothing on the Body track the actor is only put at the start and then at the end |
 | Face | an expression | keys on the mouth. The line's sound brings its own lip sync |
 | Weapon | nothing | put a weapon in somebody's hands: not written yet |
 | Dialogue | the line, from who says it, with its subtitle for as long as the clip | a fade, a start part way in, two subtitles at once |

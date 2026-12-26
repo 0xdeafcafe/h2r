@@ -1,7 +1,7 @@
 //! Writes a compiled cinematic into the map's scenario: its camera points,
 //! cutscene flags, the actors the document brings, and its scripts. The
-//! sounds made of its mixes join the map with it
-//! (docs/apps/studio/cinematics.md, "In a built map").
+//! sounds made of its mixes and the animations of its walks join the map with
+//! it (docs/apps/studio/cinematics.md, "In a built map").
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +11,8 @@ use map::{FourCC, TagId};
 use tags::object::{OBJECT_TYPES, ObjectType};
 use tags::repo::TagKey;
 
-use super::{Cinematic, Compiled, Files, NAME_MAX, Start, Title, mixes};
+use super::{Cinematic, Compiled, Files, NAME_MAX, Start, Title, mixes, walks};
+use crate::animation::alone;
 use crate::build::Cx;
 use crate::strings::extend_list;
 
@@ -237,9 +238,9 @@ struct Names<'a> {
     /// map's.
     own_titles: BTreeMap<String, usize>,
     recordings: Vec<String>,
-    /// The sounds this cinematic brings, which join the map once nothing
-    /// stands in the way.
-    coming: BTreeSet<String>,
+    /// The sounds and animation graphs this cinematic brings, which join the
+    /// map once nothing stands in the way.
+    coming: BTreeSet<TagKey>,
     /// What was asked for and isn't there, by script type.
     missing: RefCell<BTreeSet<(u16, String)>>,
 }
@@ -274,13 +275,17 @@ impl Names<'_> {
                 .position(|(n, object)| n.eq_ignore_ascii_case(name) && takes(t, *object))
                 .map(|i| 0xffff_0000 | i as u32),
             // As a string's: its number is written once it has one.
-            ty::SOUND if self.coming.contains(&Cx::key(SND, name).path) => Some(0),
+            _ if self.is_coming(t, name) => Some(0),
             _ => self.tag(t, name).map(|id| id.0),
         };
         if found.is_none() && named {
             self.missing.borrow_mut().insert((t, name.to_owned()));
         }
         found
+    }
+
+    fn is_coming(&self, t: u16, path: &str) -> bool {
+        group_of(t).is_some_and(|group| self.coming.contains(&Cx::key(group, path)))
     }
 
     fn tag(&self, t: u16, path: &str) -> Option<TagId> {
@@ -696,8 +701,11 @@ fn without_titles(compiled: &Compiled, titles: &[String]) -> (String, Vec<String
 fn animations(cx: &Cx<'_>, graph: TagId) -> Option<BTreeSet<String>> {
     const ANIMATIONS: Place = place(0x2c, 0x6c);
     let (mut names, mut seen) = (BTreeSet::new(), BTreeSet::new());
-    let mut next = Some(graph);
-    while let Some(id) = next.filter(|id| seen.insert(*id)) {
+    let mut next = vec![graph];
+    while let Some(id) = next.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
         let root = cx.read_block(id).ok()?;
         let table = Table::read(&root, ANIMATIONS).ok()?;
         for f in &table.rows.fixups {
@@ -707,10 +715,11 @@ fn animations(cx: &Cx<'_>, graph: TagId) -> Option<BTreeSet<String>> {
                 names.insert(name.to_ascii_lowercase());
             }
         }
-        next = root.fixups.iter().find_map(|f| match f.kind {
+        next.extend(root.fixups.iter().filter_map(|f| match f.kind {
             FixupKind::TagRef(id) if f.offset == 0 && id != TagId::NULL => Some(id),
             _ => None,
-        });
+        }));
+        next.extend(alone::inherited(&root).ok()?);
     }
     Some(names)
 }
@@ -801,12 +810,18 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
         level.actor(cx.set, actor)?;
     }
 
-    for sound in &compiled.sounds {
-        let key = Cx::key(SND, &sound.tag);
-        if cx.set.find(key.group, &key.path).is_some() {
+    let sounds = compiled.sounds.iter().map(|s| Cx::key(SND, &s.tag));
+    let graphs = compiled.walks.iter().map(|w| Cx::key(JMAD, &w.graph));
+    let coming: BTreeSet<TagKey> = sounds.chain(graphs).collect();
+    for key in &coming {
+        if cx.find(key).is_some() {
             level.problems.push(format!("it has a {key} already"));
         }
     }
+    let walked = walks::made(cx, &compiled.walks).unwrap_or_else(|why| {
+        level.problems.extend(why);
+        Vec::new()
+    });
     let made = mixes::made(&compiled.sounds, files).unwrap_or_else(|why| {
         level.problems.extend(why);
         Vec::new()
@@ -833,8 +848,7 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     }
 
     let mut names = level.names(cx.set);
-    let coming = compiled.sounds.iter();
-    names.coming = coming.map(|s| Cx::key(SND, &s.tag).path).collect();
+    names.coming = coming;
     let catalog = Catalog::of_map(&scripts.all).map_err(|e| format!("the map's scripts: {e}"))?;
     let find = |t: u16, _: &str, token: &[u8]| names.find(t, token);
     let options = Options {
@@ -845,7 +859,11 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     let after = match hs::compile(&scripts.all, &catalog, &source, &options) {
         Ok(out) => out.scenario,
         Err(messages) => {
-            problems.extend(names.why_not(&source, &messages));
+            for why in names.why_not(&source, &messages) {
+                if !problems.contains(&why) {
+                    problems.push(why);
+                }
+            }
             return Err(in_the_way(&problems));
         }
     };
@@ -863,6 +881,7 @@ pub(super) fn install(cx: &mut Cx<'_>, doc: &Cinematic, files: &Files) -> Result
     for sound in &made {
         crate::import::install(cx, &sound.tag, &sound.clip, sound.class)?;
     }
+    walks::install(cx, &walked)?;
     let names = level.names(cx.set);
     let mut notes = missing_animations(cx, &after, scripts.all.scripts().len(), &names);
     let mut root = std::mem::replace(&mut level.root, Block::new(Vec::new()));
