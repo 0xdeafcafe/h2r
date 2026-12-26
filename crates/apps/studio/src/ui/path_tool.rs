@@ -315,7 +315,7 @@ fn place(ui: &Ui, app: &mut App) {
     ui.set_item_tooltip("Remove the path and its pieces, as one undo step");
     controls::same_line_with_room(ui, controls::button_width(ui, "Keep pieces only"));
     let keep = controls::ghost(ui, "Keep pieces only", "path-bake");
-    ui.set_item_tooltip("Forget the curve and leave its pieces as plain placements. Undo does not bring the curve back");
+    ui.set_item_tooltip("Leave the pieces as plain placements. Undo does not bring the curve back");
     controls::same_line_with_room(ui, controls::button_width(ui, "New path"));
     let new = controls::ghost(ui, "New path", "path-new");
     ui.set_item_tooltip("Start another path with the same pieces");

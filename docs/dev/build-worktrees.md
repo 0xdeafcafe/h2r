@@ -529,9 +529,9 @@ job limits. Cargo, rustc and image workers borrow extras through
 `CARGO_MAKEFLAGS`. Nested builds inherit the FIFO. Test runners and
 standalone helpers use one worker each.
 
-On macOS the launcher requests
-nice 10 and utility QoS for agent work. The shell's own commands keep
-their normal priority.
+On macOS the launcher requests nice 10 and utility QoS for agent work.
+`H2_BUILD_PRIORITY=normal` keeps the queue and skips both, for a build the
+owner is waiting on. The shell's own commands keep their normal priority.
 
 Every 250 ms the service reclaims exited commands and removes excess
 tokens when they return. It checks for gameplay each second during builds.

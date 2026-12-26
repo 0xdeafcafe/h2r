@@ -166,7 +166,7 @@ fn field_table(ui: &Ui, fields: &[FieldDiff]) {
             ui.table_next_column();
             ui.text_wrapped(cell);
             if i == 0 {
-                ui.set_item_tooltip(format!("{}\n{} \u{b7} {}", f.tag, f.path, f.patch));
+                ui.set_item_tooltip(format!("{} \u{b7} {} \u{b7} {}", f.tag, f.path, f.patch));
             }
         }
     }

@@ -19,6 +19,8 @@ fn the_launch_dialog_offers_forge_in_the_open_variant_and_bots() {
         };
         let w = size[0];
         let t = Temp::new(&format!("launch-shots-{w}"));
+        // A combo reports no label of its own: name it to the probe.
+        crate::probe::want(vec!["Difficulty##bots".to_owned()]);
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
         app.dispatch(Action::OpenSource(t.map("example")));

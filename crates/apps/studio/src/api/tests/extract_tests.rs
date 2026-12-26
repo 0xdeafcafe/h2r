@@ -214,7 +214,7 @@ fn a_bitmap_extracts_as_png_and_dds() {
 #[test]
 fn a_structure_extracts_as_a_glb_with_its_collision_and_an_obj() {
     let t = Temp::new("extract-structure");
-    let (mut api, mut app) = open(&t, scenario_edit::fixture::fixture_with_textured_level());
+    let (mut api, mut app) = open(&t, scenario_edit::fixture::fixture_with_textured_level_whole());
     let out = t.path("out").display().to_string();
     let ask = |options: Value| json!({"kinds": ["structure"], "out": out, "options": options});
     let options = json!({"obj": true, "collision": true, "up": "z", "units": "world"});

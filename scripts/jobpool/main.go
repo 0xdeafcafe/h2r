@@ -220,7 +220,9 @@ func launch(args []string, worker bool) error {
 	if worker {
 		os.Setenv("RAYON_NUM_THREADS", "1")
 	}
-	if !inherited {
+	// A build the owner is waiting on keeps its place in the queue and runs at
+	// normal priority: at utility QoS any other build on the Mac starves it.
+	if !inherited && os.Getenv("H2_BUILD_PRIORITY") != "normal" {
 		// Sandboxes may deny setpriority even for our own PID. The macOS QoS
 		// ceiling applies to descendants too, including the compiler behind kache.
 		if err := syscall.Setpriority(syscall.PRIO_PROCESS, 0, 10); err != nil && runtime.GOOS != "darwin" {

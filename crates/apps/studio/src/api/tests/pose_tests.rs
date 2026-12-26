@@ -210,7 +210,7 @@ fn pose_animation_save_refuses_a_name_taken_and_a_clip_edited_since() {
         assert_eq!(e.code, code, "{params}: {e}");
         assert!(e.message.contains(why), "{params}: {e}");
     };
-    refused(&mut app, &mut api, json!({"name": "stand idle", "package": "mine"}), code::REFUSED, "an animation named");
+    refused(&mut app, &mut api, json!({"name": "combat:idle", "action": "idle", "package": "mine"}), code::REFUSED, "an animation named");
     refused(&mut app, &mut api, json!({"name": "!?", "package": "mine"}), code::INVALID_PARAMS, "action");
     refused(&mut app, &mut api, json!({"name": "wave", "frames": 0, "package": "mine"}), code::INVALID_PARAMS, "frames");
     // A save that fails leaves no draft behind.

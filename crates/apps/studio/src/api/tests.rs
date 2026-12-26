@@ -1147,6 +1147,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::POSE_CHARACTERS
         | m::POSE_IK
         | m::POSE_LOOK
+        | m::POSE_BROW
+        | m::POSE_ANIMATION_SAVE
         | m::POSE_SELECT
         | m::POSE_CAMERA
         | m::POSE_PANEL
@@ -1157,7 +1159,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             if name != m::POSE_OPEN {
                 call(api, app, m::POSE_OPEN, json!({"character": r"bipd:invented\stickman"}));
             }
-            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO) {
+            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO | m::POSE_ANIMATION_SAVE) {
                 call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
             }
             if name == m::POSE_PRESET_APPLY {
@@ -1293,7 +1295,7 @@ fn ui_palette_lists_and_runs_fixture_maps_tags_and_placements() {
     let filtered = call(&mut api, &mut app, m::UI_PALETTE, json!({"query":"WEAP bla"}));
     assert_eq!(
         filtered["totals"],
-        json!({"map":0, "tag":7, "package":0, "item":0, "voice":0, "placement":2, "command":0})
+        json!({"map":0, "tag":8, "package":0, "item":0, "voice":0, "placement":2, "command":0})
     );
     let result = call(
         &mut api, &mut app, m::UI_PALETTE, json!({"query":"blast", "run":1}),
@@ -2566,6 +2568,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
                     && e.code == code::INVALID_PARAMS => {}
+            // The invented stickman has no brow bones (`pose_tests`).
+            (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}

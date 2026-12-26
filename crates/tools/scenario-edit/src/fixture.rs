@@ -508,6 +508,22 @@ pub fn fixture_with_textured_level() -> Vec<u8> {
     b
 }
 
+/// [`fixture_with_textured_level`] with the structure's payload declared
+/// to the end of the metadata, so its collision and portal lie inside it as
+/// a real map's do: what reads the structure by its tag finds them.
+pub fn fixture_with_textured_level_whole() -> Vec<u8> {
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let mut b = fixture_with_textured_level();
+    let (index, meta) = (word(&b, 0x10) as usize, (word(&b, 0x10) + word(&b, 0x14)) as usize);
+    let size = word(&b, 0x18) - TEX_SBSP as u32;
+    let entry = (index..meta)
+        .step_by(4)
+        .find(|&at| word(&b, at) == META + TEX_SBSP as u32 && word(&b, at + 4) == TEX_SBSP_SIZE as u32)
+        .expect("the structure's tag entry");
+    put(&mut b, entry + 4, size);
+    b
+}
+
 fn at_end(mut b: Vec<u8>) -> Vec<u8> {
     let end = META_FILE + 0x2000;
     b.truncate(end);
