@@ -93,6 +93,13 @@ pub(crate) trait ToolStore {
     fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
     /// The text of the recipe file `file`; `None` when there is none.
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
+    /// Writes the block-out document `file`, whose folder is there.
+    fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String>;
+    /// The bytes of a package file a block-out step writes; `None` when
+    /// there is none.
+    fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String>;
+    /// Makes it hold `bytes`, or removes it for `None`.
+    fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String>;
 }
 
 /// The same pieces with those the tools change borrowed mutably. The fields

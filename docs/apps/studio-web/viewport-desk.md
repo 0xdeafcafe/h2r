@@ -100,7 +100,7 @@ A function takes the least it needs:
 | `fly_speed` | `viewport.rs` | through its setter's clamp | nothing |
 | `frame` (`picture_aspect`, `gameplay`, the hill's facts) | `viewport.rs`, `placements` | `picture_aspect` | those apart from the native frame's state |
 | `level_tab`, `browsing`, `forge_mode`, `loaded_map` (on `DeskMut`), `nav` (read through `location()`) | `bsp_area`, `daylight`, `decals`, `encounters`, `game_setup`, `lighting`, `placements`, `readiness`, `forge_palette::armed` | no | plain values filled when the desk is made; `NavHistory` is std types |
-| `store` (`Box<dyn ToolStore>`) | the calls of `water` and `path_tool` below | no | the browser's own answers `None`: the document stays in memory |
+| `store` (`Box<dyn ToolStore>`) | the calls of `water`, `path_tool` and `blockout` below | no | the browser's own answers `None`: the document stays in memory |
 | `log` | everything that calls `info` or `error` | through both | nothing: `app::log::Log`, on the host clock; the desk's maker sets its `front` tab |
 
 "Host calls" are `std::fs`, `std::thread`, `std::time` and the like; [studio-crates.md](studio-crates.md) says what replaces each.
@@ -126,14 +126,15 @@ Followed through the `App` methods they call, these reach only the desk's fields
 | `game_setup/siege.rs`, `game_setup/firefight.rs` (built) | none: `siege::position` and `firefight::places` take the `Session` |
 | `frame/gameplay.rs` | `record_gameplay_frame`, `record_hill_look`, `record_hill_vertices` |
 
-Two groups reach past the level to where their document is kept. `ToolStore` answers what the desk cannot hold:
+Three groups reach past the level to where their document is kept. `ToolStore` answers what the desk cannot hold:
 
 | Group | Reads through `App` |
 |---|---|
 | `water` | `loaded_map` (a field); `ToolStore::{package, read_water, write_water}` |
 | `path_tool` | `forge_mode` for its refusal (a field); `ToolStore::read_paths`. The recipe file's place comes from the `Session` |
+| `blockout` | `ToolStore::{write_blockout, read_file, put_file}`: the document, and the files a step writes with it (a plan's receipt, a look). Each call of `Blockout` that makes a step takes the store: `App::tool_store` natively, `desk.store` in the viewport |
 
-No viewport code turns block-out mode on, so `opened_package`, `api::blockout_load` and `api::blockout_default_gauges` stay behind `App::blockout_set_mode`. `Blockout::commit` writes `blockout.yaml` itself: the browser needs that write behind `ToolStore` before the tool is turned on there (step 8).
+No viewport code turns block-out mode on, so `opened_package`, `api::blockout_load` and `api::blockout_default_gauges` stay behind `App::blockout_set_mode`.
 
 Free functions that take the whole `App` change their parameter the same way:
 

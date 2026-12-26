@@ -426,7 +426,7 @@ impl App {
             published_plan = Some(plan);
         }
         self.blockout
-            .commit_with(document, format!("accept plan proposal {id}"), files)
+            .commit_with(&self.tool_store(), document, format!("accept plan proposal {id}"), files)
             .map_err(|e| err(code::FAILED, e))?;
         self.plan.accepted.insert(map, receipt);
         if let Some(plan) = published_plan {
