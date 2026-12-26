@@ -12,6 +12,10 @@
 //! (docs/formats/variants/rules-variants.md, "Quick Options in the lobby"). A record
 //! with no script keeps the formatter's rows.
 //!
+//! A variant's added options have lines too (`crate::variant_lobby`): what
+//! a player must know about them right after the mode's lines, the options
+//! themselves last.
+//!
 //! The lobby's mode (`crate::lobby_mode`) puts its lines first (the Forge
 //! map; Firefight's wave set and teams, difficulty and starting lives). The party
 //! lobby's header (`crate::lobby_tabs::header::panel`) has its own hook on
@@ -256,12 +260,14 @@ pub struct LobbyOptions {
     live: Option<Arc<live_hle::Hle>>,
     bots: bool,
     passing: Arc<AtomicBool>,
+    extras: Arc<crate::variant_lobby::Extras>,
 }
 
 impl LobbyOptions {
     pub fn new(store: Arc<Store>, live: Option<Arc<live_hle::Hle>>, bots: bool) -> Self {
         Self {
             store,
+            extras: Arc::new(crate::variant_lobby::Extras::new(live.clone())),
             live,
             bots,
             passing: Arc::default(),
@@ -333,7 +339,9 @@ impl LobbyOptions {
 
         let quick = cx.write(|m| crate::variant_quick::panel_ids(m, variant))?;
         let mode = cx.write(|m| crate::lobby_mode::panel_ids(m, &self.store))?;
-        let ids = panel(mode, self.extra_options(&cx));
+        let (warning, added) = self.extras.panel_ids(&cx, variant)?;
+        let options = [warning, self.extra_options(&cx), added].concat();
+        let ids = panel(mode, options);
         if ids.is_empty() && quick.is_none() {
             return Ok(Ret::new(retail.eax, 4));
         }
@@ -405,6 +413,7 @@ impl hooks::Feature for LobbyOptions {
         if !b.switches().feature("ui-strings", true) {
             return Ok(());
         }
+        crate::variant_lobby::build(b)?;
         // A script variant's own rows (docs/formats/variants/rules-variants.md,
         // "Quick Options in the lobby"); off, its formatter rows stay.
         if b.switches().feature(crate::variant_quick::FEATURE, true) {

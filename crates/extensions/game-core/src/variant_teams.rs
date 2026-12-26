@@ -31,7 +31,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use bots::phantom::session::at;
 use guest_layout::memory::{GuestMemory, MemFault};
 use hooks::{BuildError, Builder, Flow, Manifest};
-use variants::ext::{self, Ext, Mode};
+use variants::ext::{Ext, Mode};
+use variants::record::{GameVariant, RECORD_SIZE};
 
 use crate::variant_ext::{SESSION_NETWORK_CLASS, SYSTEM_LINK};
 
@@ -133,9 +134,12 @@ pub fn limit(m: &dyn GuestMemory, s: u32, firefight: bool) -> Result<Option<Limi
     {
         return Ok(None);
     }
-    let mut block = [0u8; ext::LEN];
-    m.read(s + at::VARIANT + ext::AT as u32, &mut block)?;
-    let e = Ext::in_effect(&block);
+    let mut raw = [0u8; RECORD_SIZE];
+    m.read(s + at::VARIANT, &mut raw)?;
+    let Ok(record) = GameVariant::from_bytes(&raw) else {
+        return Ok(None);
+    };
+    let e = Ext::in_effect(&crate::variant_quick::block_of(&record));
     if e.team_size == 0 || e.script.mode == Mode::Firefight {
         return Ok(None);
     }
@@ -313,6 +317,7 @@ impl hooks::Feature for Teams {
 mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+    use variants::ext;
 
     const S: u32 = 0x0060_0000;
 

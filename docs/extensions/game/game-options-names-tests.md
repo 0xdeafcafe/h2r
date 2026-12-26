@@ -252,6 +252,12 @@ The page and the game rules (`boot`):
 - `skulls_custom::a_variants_gravity_composes_with_low_gravity_on_physics_memory`,
   `skulls_custom::tests::a_variants_unlimited_grenades_reach_every_players_unit`.
 
+- `variant_lobby::{a_retail_variant_has_no_lines,
+  two_options_are_named_and_more_are_counted,
+  system_link_and_older_guests_are_said_first,
+  the_server_is_asked_once_at_a_time_and_at_a_change,
+  the_lobbys_record_is_read_with_its_block}`.
+
 Live transport:
 
 - `live-proto` `session::variant_options_are_optional_checked_and_updated`,
@@ -290,6 +296,9 @@ Only a game run shows these.
 - Team size 2 with three players on red: the lobby moves the third to
   blue on every console, their own team choice still works, and nobody's
   row flickers between two teams.
+- The lobby's lines: a variant with gravity 50% shows it on the host and,
+  within about five seconds, on a Live guest; System Link with a second
+  console shows "No extras on System Link".
 - Weapons 15, 16 and 20: picking each in Studio or in the game's editor,
   saving and playing spawns with it, and the editor's rows show their names.
 - Our weapons: each path of `ext_weapons::TABLE` exists as a `weap` tag on

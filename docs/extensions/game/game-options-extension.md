@@ -114,8 +114,8 @@ guests"):
     variant with the game's own rules (older build)`. A player with no
     presence (a bot) is not named. The check takes XUIDs, so the Live
     session's roster can feed it once the HLE writes `PlayerJoined`.
-    Not built: the lobby text (log lines only), and telling the older
-    player (its build can't).
+    The host's lobby says how many ("In the lobby" below). The older player
+    is not told: its build can't.
 
   **The desync risk.** Halo 2's host simulates and its guests predict. A
   guest playing retail rules against a host with extras predicts wrong
@@ -132,8 +132,29 @@ guests"):
   applies a block (`variant_ext::decide` checks the session's network
   class at `+0x18`), so nobody disagrees. The warning is a log line at the
   start (`variant options: ... off: System Link plays the game's own
-  rules`); the lobby itself doesn't say it (no lobby text hook of ours
-  there).
+  rules`) and a line in the lobby.
+
+### In the lobby
+
+The custom game lobby's Quick Options panel has lines about the options
+(`variant_lobby`, drawn by `lobby-options` with the Clankers, sandbox and
+skulls lines; `ui-strings` off leaves them out). The panel holds five
+lines, so one or two options read by name and more are counted:
+
+| The variant | Where | Lines |
+|---|---|---|
+| no options | anywhere | none |
+| one or two | offline, Live host or guest | "Gravity: 50%", "Team Size: 2" |
+| more | the same | "More Options: 4 on" |
+| any | System Link with another console | "No extras on System Link" |
+| any | a Live host with older guests | "2 players on older builds", then the options |
+
+The warning comes right after the lobby mode's lines and the options come
+last, so a full panel loses the options first. The wire drops the block,
+so a guest's own record has none: a Live host puts the block on its session
+as soon as the lobby has the variant, and again at the start, and a guest
+reads it from there every five seconds. Both ask off the game's thread and
+the panel shows the last answer.
 
 ### Showing them
 
@@ -412,4 +433,3 @@ and nothing to change.
   hold them, so they are rows of "More Options" instead. The
   paths in `variants::ext_weapons::TABLE` are retail's naming and have not
   been checked against each map's tags (see "Not verified").
-- **Lobby texts** for older guests and for System Link (log lines only).

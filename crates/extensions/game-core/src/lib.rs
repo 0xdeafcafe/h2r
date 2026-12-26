@@ -286,6 +286,7 @@ pub mod ui_stack;
 pub mod ui_transition;
 pub mod ui_watch;
 pub mod variant_ext;
+pub mod variant_lobby;
 pub mod variant_options;
 pub mod variant_page;
 pub mod variant_quick;
