@@ -71,6 +71,19 @@ export interface HopperRecord {
   /** The built-in variant whose bytes this entry's variant is exactly
    *  (`BuiltinVariant.key`), when it is one. */
   builtin?: string | null;
+  /** The Forge map variant the entry plays on its map
+   *  (docs/live/live-server/admin/live-admin-api.md, "Map variants on
+   *  entries"). The file has no room for it: the server keeps it beside. */
+  map_variant?: EntryMapVariant | null;
+}
+
+/** An entry's map variant as the server knows it: `id` is its page's, and
+ *  empty when nothing published here builds that map. */
+export interface EntryMapVariant {
+  map_id: string;
+  id: string;
+  name: string;
+  available: boolean;
 }
 
 /** A game variant the server can write into an entry by key (`variant`
@@ -236,6 +249,9 @@ export interface PatchRecord {
   from_hopper?: number;
   /** A built-in variant key: the server builds the entry afresh. */
   variant?: string;
+  /** The entry's Forge map variant by `map_id`, or null to take off the one
+   *  its source has. Left out when it is the source's own. */
+  map_variant?: string | null;
 }
 
 export interface PatchHopper {
@@ -263,12 +279,22 @@ export interface HoppersPatch {
   hoppers: Array<PatchHopper | ClearHopper>;
 }
 
+function mapVariantId(r: HopperRecord | undefined): string | null {
+  return r?.map_variant?.map_id ?? null;
+}
+
+/** Entry `r` on map `id`. A Forge map variant is one map's arrangement, so
+ *  another map drops it. */
+export function withMap(r: EditRecord, id: number): EditRecord {
+  return r.id === id ? r : { ...r, id, map_variant: null };
+}
+
 function sameRecord(a: EditRecord, b: EditRecord): boolean {
   return (
     a.id === b.id && a.string === b.string && a.flags === b.flags &&
     a.dwords[0] === b.dwords[0] && a.dwords[1] === b.dwords[1] &&
     a.src === b.src && (a.srcHopper ?? null) === (b.srcHopper ?? null) &&
-    (a.pick ?? null) === (b.pick ?? null)
+    (a.pick ?? null) === (b.pick ?? null) && mapVariantId(a) === mapVariantId(b)
   );
 }
 
@@ -323,14 +349,18 @@ export function buildPatch(original: EditHopper[], edited: EditHopper[]): Hopper
           flags: r.flags,
           dwords: [...r.dwords] as [number, number],
         };
+        const mapVariant = mapVariantId(r);
         if (r.pick) {
           p.variant = r.pick;
+          if (mapVariant !== null) p.map_variant = mapVariant;
           return p;
         }
         // The server reads a record without `from` as the one in its own slot.
         const across = r.srcHopper !== undefined && r.srcHopper !== h.index;
         if (r.src !== null && (across || r.src !== slot)) p.from = r.src;
         if (across && r.src !== null) p.from_hopper = r.srcHopper;
+        const from = original.find((o) => o.index === (r.srcHopper ?? h.index))?.records[r.src ?? slot];
+        if (mapVariant !== mapVariantId(from)) p.map_variant = mapVariant;
         return p;
       }),
     });

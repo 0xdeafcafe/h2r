@@ -17,6 +17,7 @@ import {
   isUnused,
   toEditable,
   variantChoices,
+  withMap,
   withVariant,
   type BuiltinVariant,
   type ClearHopper,
@@ -287,4 +288,52 @@ test("a Map Pack rotation keeps a disc-map entry", () => {
   const edit = (records: EditRecord[]) => [ { ...first, records }, ...original.slice(1) ];
   expect(editErrors(original, edit([addon, first.records[0]!]), disc).size).toBe(0);
   expect(editErrors(original, edit([addon]), disc).get(0)).toContain("Keep a Halo 2 disc map for players without the Map Pack.");
+});
+
+describe("an entry's Forge map variant", () => {
+  const CASTLE = { map_id: "c".repeat(64), id: "castle", name: "Castle", available: true };
+  function published() {
+    const hoppers = file();
+    hoppers[0]!.records[0]!.map_variant = CASTLE;
+    return toEditable(hoppers);
+  }
+  const records = (original: ReturnType<typeof published>, next: EditRecord[], at = 0) =>
+    (buildPatch(original, original.map((h) => h.index === at ? { ...h, records: next } : h)).hoppers[0] as PatchHopper).records;
+
+  test("goes with its record when entries are moved or copied, unsaid", () => {
+    const original = published();
+    const [castle, other] = original[0]!.records;
+    const moved = records(original, [other!, castle!, castle!]);
+    expect(moved.map((r) => r.from)).toEqual([1, 0, 0]);
+    expect(moved.every((r) => !("map_variant" in r))).toBe(true);
+    const across = records(original, [{ ...castle!, srcHopper: 0 }], 1);
+    expect(across[0]).toMatchObject({ from: 0, from_hopper: 0 });
+    expect("map_variant" in across[0]!).toBe(false);
+  });
+
+  test("is taken off by name, and when the entry changes map", () => {
+    const original = published();
+    const [castle, other] = original[0]!.records;
+    expect(records(original, [{ ...castle!, map_variant: null }, other!])[0]!.map_variant).toBeNull();
+    expect(records(original, [withMap(castle!, 20), other!])[0]).toMatchObject({ id: 20, map_variant: null });
+    expect(withMap(castle!, castle!.id)).toBe(castle!);
+  });
+
+  test("stays when the entry takes a built-in game variant", () => {
+    const original = published();
+    const [castle, other] = original[0]!.records;
+    const choice = variantChoices(BUILTINS, original, ENGINES).find((c) => c.builtin === "classic_ctf")!;
+    expect(records(original, [withVariant(castle!, choice, 0), other!])[0]).toMatchObject({
+      variant: "classic_ctf", map_variant: CASTLE.map_id,
+    });
+  });
+
+  test("is named in the review", () => {
+    const original = published();
+    const draft = published();
+    draft[0]!.records[0] = { ...draft[0]!.records[0]!, map_variant: null };
+    const line = playlistDiff(original, draft, () => "Lockout")[0]!.lines.find((l) => l.field === "Entry 1");
+    expect(line?.before).toContain("Castle (Lockout)");
+    expect(line?.after).not.toContain("Castle");
+  });
 });
