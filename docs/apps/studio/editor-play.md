@@ -530,7 +530,10 @@ another map drops it. The `.dat` has no room for it, so Save and **Export
 playlist file...** keep the entries' map variants in
 `<file>.map-variants.json` beside it (`live_proto::hopper::map_variants`),
 which names the file by hash: opened beside another version of the file, it
-is left out and the log says so. Two entries of a playlist with the same map
+is left out and the log says so. A save or an export that would replace such
+a file asks first, names it, and saves on **Replace and save**
+(`app/playlist_table.rs`); `doc.save` and `doc.save_as` refuse until they
+are given `replace_map_variants`. Two entries of a playlist with the same map
 and game variant must have the same map variant; the table names the pair and
 Save waits. `playlist.entry {op: "map_variant"}` gives or takes one
 ([live-admin-api.md](../../live/live-server/admin/live-admin-api.md#map-variants-on-entries)).

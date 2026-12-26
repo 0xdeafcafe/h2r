@@ -905,10 +905,15 @@ impl App {
             self.close_tool(tool);
         }
         let before = self.logged;
+        let asked = self.playlist_table.ask.is_some();
         self.run(action);
         // A Save that left edits a package cannot hold says so in its
         // refusal: the caller gets that, and the window opens no dialog.
         self.take_export_offer();
+        // Nor for a playlist save that would replace map variants.
+        if !asked {
+            self.playlist_table.ask = None;
+        }
         let new = (self.logged - before).min(self.log.len() as u64) as usize;
         let lines = &self.log[self.log.len() - new..];
         let errors: Vec<String> = lines

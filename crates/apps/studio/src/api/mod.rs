@@ -810,14 +810,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::DOC_SAVE,
         "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches",
-        r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
+        r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)","replace_map_variants?":"boolean (playlists: save over map variants beside the file that are for another version of it)"}"#,
         r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
         m::DOC_SAVE_AS,
         "Save to a path: a map as a patched .map (never over its source, never into a Git checkout), a playlist file, a variant as a portable .h2variant",
-        r#"{"path":"string","doc?":"map|variant|playlists (default: the tool shown)"}"#,
+        r#"{"path":"string","doc?":"map|variant|playlists (default: the tool shown)","replace_map_variants?":"boolean (as doc.save)"}"#,
         r#"{"saved":"boolean","path":"string","bytes?":"integer","log":"[string]"}"#,
         r#"{"doc":"map","path":"$OUT/edited.map"}"#,
     ),

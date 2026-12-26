@@ -119,6 +119,7 @@ pub mod mesh_tool;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
+pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
 pub mod playtest_sim;
@@ -1016,6 +1017,8 @@ pub struct App {
     ground: ground::GroundBuild,
     /// The playlist editor.
     pub hoppers: HopperSession,
+    /// A playlist save waiting for the user's word on what it replaces.
+    pub playlist_table: playlist_table::PlaylistTable,
     /// The playlist shown (0..16).
     pub hopper_selected: usize,
     /// The preset picked for the shown playlist, before it is applied.
@@ -1393,6 +1396,7 @@ impl App {
             bot_nav: Default::default(),
             ground: Default::default(),
             hoppers: HopperSession::new(),
+            playlist_table: Default::default(),
             hopper_selected: 0,
             hopper_preset: None,
             log: Vec::new(),
@@ -2019,7 +2023,9 @@ impl App {
             }
             Action::ExportMap(path) => self.export_map(&path),
             Action::SaveHopper if self.edits.uses_target() => {
-                self.save_to_target(action);
+                if !self.playlist_save_asks(&action) {
+                    self.save_to_target(action);
+                }
             }
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => self.save_to_target(action),
@@ -2817,6 +2823,9 @@ impl App {
             Action::OpenHopper(_) | Action::NewHopper | Action::NewDefaultHopper
         ) {
             self.set_tab_item(Doc::Playlists, None, None);
+        }
+        if matches!(action, Action::SaveHopperAs(_) | Action::ExportPlaylist(_)) && self.playlist_save_asks(&action) {
+            return;
         }
         match action {
             Action::OpenHopper(path) => match self.hoppers.open_path(&path) {
