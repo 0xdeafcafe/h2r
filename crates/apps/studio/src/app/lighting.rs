@@ -4,31 +4,32 @@
 //!
 //! | Kind | Read from | An edit goes to |
 //! |---|---|---|
-//! | Placed | the scenario's `light_fixtures` and their palette | a `set` patch of the level (`light_fixtures[i].<field>`), its light tag for the look |
+//! | Placed | the open level's `light_fixtures` rows ([`placed`]) | the row, as any placement's edit does; its light tag for the look |
 //! | Light tags | the map's `ligh` tags | the tag (the open map's tag document, live in the game) |
 //! | Emitters | the game's `sim.lights` glow rows (structure and object glow) | nothing: the glow is its shader's |
 //! | Sun and sky | the scenario's skies, each sky's `lights` | the sky tag's light parameters |
 //!
-//! Placements are added, duplicated and deleted as `block` patches of the
-//! level, moved as `set` patches, as `world.move` writes a placement's
-//! move. The patches this tool wrote since the map's tags were read are
-//! laid over the tag document's rows ([`overlay`]), so the list shows them
-//! before the level loads again. Solo and mute switch the game's light
-//! passes (`render.toggle light.skip<N>`), the light's number read off a
-//! `render.pick` at the light once the World is framed on it.
+//! A placement is added, duplicated, moved and deleted in the open level
+//! (`Session::apply`): one undo step each, saved with the level
+//! (`app::level_file`). The tool keeps no rows of its own. Solo and mute
+//! switch the game's light passes (`render.toggle light.skip<N>`), the
+//! light's number read off a `render.pick` at the light once the World is
+//! framed on it.
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use content::package::{MapScope, Maps};
 use map::{FourCC, TagId};
-use serde_json::{Map as JsonMap, Value, json};
+use scenario_edit::edit::{Command, Op, SetField};
+use scenario_edit::{BlockKind, PaletteSlot, Value as Field};
+use serde_json::{Value, json};
 use ::tags::registry::Kind as FieldKind;
 use ::tags::repo::TagKey;
-use ::workspace::patches::{self, Patch};
-use ::workspace::{BlockLine, Op};
 
 use super::light_inspect::{LightInfo, PICK_REACH};
 use super::{Action, App, TagAction, TagDoc, tag_api};
+
+/// The level's list of light placements.
+const LIGHTS: BlockKind = BlockKind::LightFixtures;
 
 /// Where a light comes from: the list's groups, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -113,17 +114,26 @@ impl Bake {
         })
     }
 
-    /// A placement's `lightmap_type`: `use_light_tag_setting` is its tag's.
-    fn of_placement(word: &str, tag: Option<Bake>) -> Option<Bake> {
-        match word {
-            "dynamic_only" => Some(Bake::Dynamic),
-            "dynamic_with_lightmaps" => Some(Bake::Both),
-            "lightmaps_only" => Some(Bake::Baked),
+    /// A placement's lightmap type: 0 is its tag's.
+    fn of_placement(value: i64, tag: Option<Bake>) -> Option<Bake> {
+        match value {
+            1 => Some(Bake::Dynamic),
+            2 => Some(Bake::Both),
+            3 => Some(Bake::Baked),
             _ => tag,
         }
     }
 
-    /// The placement's `lightmap_type` word that sets it.
+    /// The placement's lightmap type that sets it.
+    fn placement_value(self) -> i64 {
+        match self {
+            Bake::Dynamic => 1,
+            Bake::Both => 2,
+            Bake::Baked => 3,
+        }
+    }
+
+    /// The word for it in a light tag and a placement.
     pub fn placement_word(self) -> &'static str {
         match self {
             Bake::Baked => "lightmaps_only",
@@ -170,7 +180,7 @@ pub struct Row {
     pub bsp: Option<u16>,
     /// The placements of a tag, or the tag's placements for a placement.
     pub placed: usize,
-    /// The placement takes its shape from itself (`custom_geometry`), not its tag.
+    /// The placement has a shape of its own (light flags, bit 0), not its tag's.
     pub own_shape: bool,
     /// Why its look is not edited here, when it is not.
     pub read_only: Option<String>,
@@ -179,6 +189,11 @@ pub struct Row {
 impl Row {
     pub fn kind(&self) -> LightKind {
         self.kind.unwrap_or(LightKind::Tag)
+    }
+
+    /// The placement has a reach and a cone of its own.
+    fn own_cone(&self) -> bool {
+        self.own_shape && self.shape.as_deref().is_some_and(|s| s != "sphere")
     }
 
     pub fn json(&self) -> Value {
@@ -257,17 +272,14 @@ pub struct Editor {
     pub moving: bool,
     /// A gizmo drag of placement `.0`, where it is now.
     pub drag: Option<(usize, [f32; 3])>,
-    /// The patch ids this tool wrote since the map's tags were read, and
-    /// that read (`TagDoc::for_rev`).
-    pub made: Vec<String>,
-    pub made_for: Option<Option<u64>>,
     /// The solo light's number, and the numbers muted.
     pub solo: Option<u32>,
     pub muted: BTreeSet<u32>,
     /// `light.skip<N>` switches waiting for the next frame: `(N, on)`.
     pub toggles: Vec<(u32, bool)>,
     pub waiting: Option<Waiting>,
-    /// A placement tag edit being dragged: one undo step to its end.
+    /// The tag or placement whose look is being dragged: one undo step to
+    /// its end.
     pub dragging: Option<String>,
     /// The inspector's light the selection last followed.
     pub followed: Option<usize>,
@@ -393,128 +405,56 @@ impl TagLook {
     }
 }
 
-/// The scenario's light placements and their palette, as plain values:
-/// each placement's fields by name (`position`, `palette_index`, ...).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Fixtures {
-    pub rows: Vec<JsonMap<String, Value>>,
-    pub palette: Vec<Option<String>>,
+/// A light placement as the open level has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    /// The light tag its palette entry names.
+    pub tag: Option<TagId>,
+    pub position: [f32; 3],
+    /// Its lightmap type: 0 as its tag says ([`Bake::of_placement`]).
+    pub lightmap: i64,
+    /// The shape below is the light's, not its tag's.
+    pub own_shape: bool,
+    /// An index of [`SHAPES`].
+    pub shape: i64,
+    pub cutoff: f32,
+    pub falloff: f32,
+    /// Degrees. The row stores radians.
+    pub cone: f32,
+    /// The structure BSP it was placed in, when the row says.
+    pub bsp: Option<u16>,
 }
 
-/// The placement fields the tool reads.
-const FIXTURE_FIELDS: [&str; 11] = [
-    "palette_index",
-    "position",
-    "rotation",
-    "flags",
-    "light_type",
-    "lightmap_type",
-    "lightmap_light_scale",
-    "field_of_view",
-    "falloff_distance",
-    "cutoff_distance",
-    "origin_bsp_index",
-];
+/// The shapes a light has, as a light tag's `kind` names them.
+const SHAPES: [&str; 4] = ["sphere", "orthogonal", "frustum", "pyramid"];
+/// Where a row has its BSP of origin (i16, -1 for none).
+const ORIGIN_BSP: usize = 0x2c;
 
-impl Fixtures {
-    pub fn read(doc: &TagDoc, scenario: TagId) -> Fixtures {
-        let rows = (0..count(doc, scenario, "light_fixtures"))
-            .map(|i| {
-                FIXTURE_FIELDS
-                    .iter()
-                    .map(|f| ((*f).to_owned(), field(doc, scenario, &format!("light_fixtures[{i}].{f}"))))
-                    .collect()
-            })
-            .collect();
-        let palette = (0..count(doc, scenario, "light_fixture_palette"))
-            .map(|i| field(doc, scenario, &format!("light_fixture_palette[{i}].light")).as_str().map(str::to_owned))
-            .collect();
-        Fixtures { rows, palette }
-    }
-
-    /// The palette entry naming `tag`.
-    pub fn palette_of(&self, tag: &str) -> Option<usize> {
-        self.palette.iter().position(|p| p.as_deref() == Some(tag))
-    }
-
-    /// The tag placement `i` places.
-    pub fn tag_of(&self, i: usize) -> Option<&str> {
-        let p = self.rows.get(i)?.get("palette_index")?.as_i64()?;
-        self.palette.get(usize::try_from(p).ok()?)?.as_deref()
-    }
-}
-
-/// Splits `light_fixtures[3].position` into the block, the element and the field.
-fn split_path(path: &str) -> Option<(&str, usize, &str)> {
-    let (block, rest) = path.split_once('[')?;
-    let (i, tail) = rest.split_once(']')?;
-    Some((block, i.parse().ok()?, tail.strip_prefix('.')?))
-}
-
-fn applies(maps: &Maps, map: &str) -> bool {
-    match maps {
-        Maps::Names(names) => names.iter().any(|n| n.eq_ignore_ascii_case(map)),
-        Maps::Scope(MapScope::All) => true,
-        Maps::Scope(_) => false,
-    }
-}
-
-/// `base` with the patches of `scenario` (its `scnr:<path>`) among
-/// `made` laid over it, in the list's order: a block line adds (a copy
-/// of `like`, else a blank row), removes or moves a row of
-/// `light_fixtures` or `light_fixture_palette`, a set line replaces one
-/// field. What the level shows once it loads with them.
-pub fn overlay(mut base: Fixtures, list: &[Patch], made: &[String], scenario: &str, map: &str) -> Fixtures {
-    for p in list.iter().filter(|p| p.on && p.tag == scenario && made.contains(&p.id) && applies(&p.maps, map)) {
-        for b in &p.block {
-            match b.path.as_str() {
-                "light_fixtures" => block_line(&mut base.rows, b, JsonMap::new()),
-                "light_fixture_palette" => block_line(&mut base.palette, b, None),
-                _ => {}
+/// The open level's light placements, in its order.
+pub fn placed(app: &App) -> Vec<Placed> {
+    let Some(s) = app.session.scenario() else { return Vec::new() };
+    let block = s.block(LIGHTS);
+    (0..block.len())
+        .map(|i| {
+            let get = |name: &str| s.get(LIGHTS, i, name).ok();
+            let int = |name: &str| get(name).and_then(Field::as_int).unwrap_or(0);
+            let float = |name: &str| get(name).and_then(Field::as_f32).unwrap_or(0.0);
+            Placed {
+                tag: s.object_tag(LIGHTS, i).filter(|t| !t.is_none()).map(|t| t.id),
+                position: get("position").and_then(Field::as_vec3).unwrap_or_default(),
+                lightmap: int("lightmap type"),
+                own_shape: int("light flags") & 1 != 0,
+                shape: int("light type"),
+                cutoff: float("cutoff distance"),
+                falloff: float("falloff distance"),
+                cone: float("field of view").to_degrees(),
+                bsp: block
+                    .entry(i)
+                    .and_then(|e| e.get(ORIGIN_BSP..ORIGIN_BSP + 2))
+                    .and_then(|b| u16::try_from(i16::from_le_bytes([b[0], b[1]])).ok()),
             }
-        }
-        for s in &p.set {
-            let Some((block, i, name)) = split_path(&s.path) else { continue };
-            let value = serde_json::to_value(&s.value).unwrap_or(Value::Null);
-            match block {
-                "light_fixtures" => {
-                    if let Some(row) = base.rows.get_mut(i) {
-                        row.insert(name.to_owned(), value);
-                    }
-                }
-                "light_fixture_palette" if name == "light" => {
-                    if let Some(slot) = base.palette.get_mut(i) {
-                        *slot = value.as_str().map(str::to_owned);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    base
-}
-
-fn block_line<T: Clone>(rows: &mut Vec<T>, b: &BlockLine, blank: T) {
-    match b.op {
-        Op::Add => {
-            let row = b.like.and_then(|i| rows.get(i).cloned()).unwrap_or(blank);
-            rows.push(row);
-        }
-        Op::Remove => {
-            if let Some(i) = b.index.filter(|&i| i < rows.len()) {
-                rows.remove(i);
-            }
-        }
-        Op::Move => {
-            if let (Some(i), Some(to)) = (b.index, b.to)
-                && i < rows.len()
-                && to < rows.len()
-            {
-                let row = rows.remove(i);
-                rows.insert(to, row);
-            }
-        }
-    }
+        })
+        .collect()
 }
 
 /// Whether `p` is in front of `camera` within its picture, near enough.
@@ -532,69 +472,38 @@ pub fn in_view(camera: &scenario_edit::geometry::Camera, p: [f32; 3]) -> bool {
     len <= VIEW_REACH && along >= half.cos()
 }
 
-/// The open scenario: its tag and its key (`scnr:<path>`).
-fn scenario(app: &App) -> Option<(TagId, String)> {
-    let id = app.session.scenario()?.tag;
-    let t = app.tags.tag(id)?;
-    Some((id, ::workspace::edits::key_text(&TagKey::new(t.group, &t.name))))
-}
-
 fn key_of(doc: &TagDoc, id: TagId) -> Option<String> {
     let t = doc.tag(id)?;
     Some(::workspace::edits::key_text(&TagKey::new(t.group, &t.name)))
-}
-
-/// The patch list of the write target, for the overlay.
-fn made_patches(app: &mut App) -> Vec<Patch> {
-    let rev = Some(app.tags.for_rev);
-    if app.lighting_tool.made_for != rev {
-        // The tags were read again: the patches are in them now.
-        app.lighting_tool.made.clear();
-        app.lighting_tool.made_for = rev;
-    }
-    if app.lighting_tool.made.is_empty() {
-        return Vec::new();
-    }
-    let pkg = app.patch_package(None);
-    app.patches_read(&pkg).unwrap_or_default()
-}
-
-/// The placements as the level will load them.
-pub fn fixtures(app: &mut App) -> Option<Fixtures> {
-    app.sync_tags();
-    let (id, key) = scenario(app)?;
-    let base = Fixtures::read(&app.tags, id);
-    let list = made_patches(app);
-    let map = super::places::here_map(app).unwrap_or_default();
-    Some(overlay(base, &list, &app.lighting_tool.made, &key, &map))
 }
 
 /// Every light of the open level, in the list's order: placed lights,
 /// light tags, emitters, then the sun and sky.
 pub fn rows(app: &mut App) -> Vec<Row> {
     let mut out = Vec::new();
+    app.sync_tags();
     let live: Vec<LightInfo> = app.pairing.light_tools.inspect.lights.clone().unwrap_or_default();
-    let fixtures = fixtures(app).unwrap_or_default();
+    let fixtures = placed(app);
     let doc = &app.tags;
     let camera = *app.session.camera();
     let drag = app.lighting_tool.drag;
-    let looks = |key: &str| tag_id_of(doc, key).map(|id| (id, TagLook::read(doc, id)));
 
     // Placed lights.
-    for (i, f) in fixtures.rows.iter().enumerate() {
-        let key = fixtures.tag_of(i).map(str::to_owned);
-        let (tag_id, look) = key.as_deref().and_then(looks).map_or((None, TagLook::default()), |(id, l)| (Some(id), l));
-        let own_shape = f.get("flags").and_then(Value::as_array).is_some_and(|a| a.iter().any(|b| b == "custom_geometry"));
+    for (i, f) in fixtures.iter().enumerate() {
+        let key = f.tag.and_then(|id| key_of(doc, id));
+        let tag_id = f.tag.filter(|_| key.is_some());
+        let look = tag_id.map_or_else(TagLook::default, |id| TagLook::read(doc, id));
         let position = match drag {
-            Some((d, at)) if d == i => Some(at),
-            _ => f.get("position").and_then(vec3_of),
+            Some((d, at)) if d == i => at,
+            _ => f.position,
         };
-        let lt = f.get("lightmap_type").and_then(Value::as_str).unwrap_or("use_light_tag_setting");
-        let bsp = f.get("origin_bsp_index").and_then(Value::as_i64).and_then(|b| u16::try_from(b).ok());
-        let pick = |name: &str| f.get(name).and_then(f32_of).filter(|v| *v > 0.0);
-        let shape = if own_shape { f.get("light_type").and_then(Value::as_str).map(str::to_owned) } else { look.shape.clone() };
+        let pick = |v: f32| (v > 0.0).then_some(v);
+        let shape = if f.own_shape {
+            usize::try_from(f.shape).ok().and_then(|s| SHAPES.get(s)).map(|s| (*s).to_owned())
+        } else {
+            look.shape.clone()
+        };
         let sphere = shape.as_deref().is_none_or(|s| s == "sphere");
-        let placed = (0..fixtures.rows.len()).filter(|&j| fixtures.tag_of(j) == key.as_deref()).count();
         out.push(Row {
             id: format!("placed:{i}"),
             kind: Some(LightKind::Placed),
@@ -605,25 +514,24 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             placement: Some(i),
             colour: look.colour,
             intensity: look.intensity,
-            radius: if own_shape && !sphere { pick("cutoff_distance") } else { look.radius },
-            falloff: if own_shape { pick("falloff_distance") } else { look.falloff },
-            cone: if own_shape && !sphere { pick("field_of_view") } else { look.cone },
+            radius: if f.own_shape && !sphere { pick(f.cutoff) } else { look.radius },
+            falloff: if f.own_shape { pick(f.falloff) } else { look.falloff },
+            cone: if f.own_shape && !sphere { pick(f.cone) } else { look.cone },
             shape,
-            gel: look.gel.clone(),
+            gel: look.gel,
             flicker: look.flicker,
-            position,
-            bake: Bake::of_placement(lt, look.bake),
+            position: Some(position),
+            bake: Bake::of_placement(f.lightmap, look.bake),
             live: live.iter().filter(|l| l.placement == Some(i as i64)).map(|l| l.index).collect(),
-            in_view: position.is_some_and(|p| in_view(&camera, p)),
-            bsp,
-            placed,
-            own_shape,
+            in_view: in_view(&camera, position),
+            bsp: f.bsp,
+            placed: fixtures.iter().filter(|o| o.tag == f.tag).count(),
+            own_shape: f.own_shape,
             read_only: key.is_none().then(|| "Its palette entry names no light tag".to_owned()),
         });
     }
 
     // Light tags.
-    let placed_keys: Vec<Option<&str>> = (0..fixtures.rows.len()).map(|i| fixtures.tag_of(i)).collect();
     for t in doc.tags().iter().filter(|t| t.group == FourCC(*b"ligh")) {
         let Some(key) = key_of(doc, t.id) else { continue };
         let look = TagLook::read(doc, t.id);
@@ -651,7 +559,7 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             bake: look.bake.or(Some(Bake::Dynamic)),
             live: live_rows.iter().map(|l| l.index).collect(),
             in_view: live_rows.iter().any(|l| in_view(&camera, l.position)),
-            placed: placed_keys.iter().filter(|k| **k == Some(key.as_str())).count(),
+            placed: fixtures.iter().filter(|f| f.tag == Some(t.id)).count(),
             ..Row::default()
         });
     }
@@ -693,7 +601,7 @@ pub fn rows(app: &mut App) -> Vec<Row> {
     }
 
     // The sun and the sky's lights.
-    if let Some((scnr, _)) = scenario(app) {
+    if let Some(scnr) = app.session.scenario().map(|s| s.tag) {
         for s in 0..count(doc, scnr, "skies") {
             let Some(sky_key) = field(doc, scnr, &format!("skies[{s}].sky")).as_str().map(str::to_owned) else { continue };
             let Some(sky) = tag_id_of(doc, &sky_key) else { continue };
@@ -756,7 +664,7 @@ impl Edit {
     }
 }
 
-/// What an edit wrote: each line `{to, path, value}` (`to` is `tag` or `patch`).
+/// What an edit wrote: each line `{to, path, value}` (`to` is `tag` or `level`).
 pub type Wrote = Vec<Value>;
 
 fn merge_key(tag: TagId, path: &str) -> u64 {
@@ -795,6 +703,7 @@ fn tag_set(app: &mut App, tag: TagId, path: &str, v: Value, drag: bool) -> Resul
 /// Ends a drag's undo step.
 pub fn seal(app: &mut App) {
     if app.lighting_tool.dragging.take().is_some() {
+        app.session.seal();
         let _ = app.perform(Action::Tag(TagAction::Seal), false);
     }
 }
@@ -872,73 +781,45 @@ fn tag_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrote) 
     Ok(())
 }
 
-/// The level's write target, the maps a level patch takes, and its scenario key.
-fn level(app: &mut App) -> Result<(String, Maps, String), String> {
-    let (_, key) = scenario(app).ok_or("no level is open")?;
-    let map = super::places::here_map(app).ok_or("no level is open")?;
-    Ok((app.patch_package(None), Maps::Names(vec![map]), key))
+/// Edits the open level as one undo step. The steps of one drag (`merge`)
+/// are one.
+fn level(app: &mut App, label: String, ops: Vec<Op>, merge: Option<u64>) -> Result<(), String> {
+    app.session.apply(Command { label, ops, merge }).map_err(|e| e.to_string())
 }
 
-/// A `set` patch of the level's scenario, one line, replacing the one of
-/// the same path this tool wrote (as `patches.add` does).
-pub fn placement_set(app: &mut App, index: usize, name: &str, value: Value, label: &str) -> Result<String, String> {
-    let (pkg, maps, key) = level(app)?;
-    let path = format!("light_fixtures[{index}].{name}");
-    let line = ::workspace::edits::checked_line(&key, &path, &value)?;
-    let made = app.lighting_tool.made.clone();
-    let mut id = String::new();
-    app.patches_edit(&pkg, |list| {
-        // Only the newest patch is replaced: a block line after an older
-        // one moves the rows it names.
-        let same = list.last_mut().filter(|p| {
-            p.tag == key && p.maps == maps && p.block.is_empty() && p.set.len() == 1 && p.set[0].path == path && made.contains(&p.id)
-        });
-        match same {
-            Some(p) => {
-                p.set[0].value = line.value.clone();
-                id = p.id.clone();
+/// The ops of an edit of placement `i`'s own fields, and what each wrote.
+fn placement_ops(i: usize, row: &Row, e: &Edit) -> (Vec<Op>, Wrote) {
+    let mut ops = Vec::new();
+    let mut wrote = Wrote::new();
+    let mut set = |field: &'static str, value: Field, shown: Value| {
+        ops.push(Op::Set(SetField { block: LIGHTS, index: i, field, value }));
+        wrote.push(json!({"to": "level", "path": format!("light_fixtures[{i}].{}", field.replace(' ', "_")), "value": shown}));
+    };
+    if let Some(p) = e.position {
+        set("position", Field::Vec3(p), json!(p));
+    }
+    if let Some(b) = e.bake {
+        set("lightmap type", Field::Int(b.placement_value()), json!(b.placement_word()));
+    }
+    if row.own_shape {
+        if let Some(f) = e.falloff {
+            set("falloff distance", Field::Float(f.max(0.0)), json!(f.max(0.0)));
+        }
+        if row.own_cone() {
+            if let Some(r) = e.radius {
+                set("cutoff distance", Field::Float(r.max(0.0)), json!(r.max(0.0)));
             }
-            None => {
-                id = patches::next_id(list);
-                let mut p = Patch::set(&id, &key, maps.clone(), line.clone());
-                p.label = Some(label.to_owned());
-                list.push(p);
+            if let Some(c) = e.cone {
+                let c = c.clamp(1.0, 179.0);
+                set("field of view", Field::Float(c.to_radians()), json!(c));
             }
         }
-        Ok(())
-    })?;
-    if !app.lighting_tool.made.contains(&id) {
-        app.lighting_tool.made.push(id.clone());
     }
-    Ok(id)
-}
-
-/// A `block` patch of the level's scenario: one line on `path`.
-fn block_patch(app: &mut App, path: &str, line: BlockLine, label: &str) -> Result<String, String> {
-    let (pkg, maps, key) = level(app)?;
-    let mut id = String::new();
-    app.patches_edit(&pkg, |list| {
-        id = patches::next_id(list);
-        list.push(Patch {
-            id: id.clone(),
-            label: Some(label.to_owned()),
-            tag: key.clone(),
-            maps: maps.clone(),
-            on: true,
-            block: vec![BlockLine { path: path.to_owned(), ..line }],
-            set: Vec::new(),
-            raw: None,
-            new: None,
-            take: None,
-        });
-        Ok(())
-    })?;
-    app.lighting_tool.made.push(id.clone());
-    Ok(id)
+    (ops, wrote)
 }
 
 /// Edits light `id`: a tag light's look on its tag; a placement's move,
-/// bake and own shape as level patches and its look on its tag; the sun's
+/// bake and own shape in the open level and its look on its tag; the sun's
 /// colour and strength on the sky tag. Refused, saying why, for an emitter
 /// and for what a kind does not have.
 pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, String> {
@@ -978,33 +859,39 @@ pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, Stri
         }
         LightKind::Placed => {
             let i = row.placement.ok_or("no placement")?;
-            if let Some(p) = e.position {
+            // A gizmo's drag moves the row the list shows. Letting go moves
+            // the light.
+            let mut own = e.clone();
+            app.lighting_tool.drag = own.position.filter(|_| drag).map(|p| (i, p));
+            if drag {
+                own.position = None;
+            }
+            let (ops, set) = placement_ops(i, &row, &own);
+            if !ops.is_empty() {
+                let label = match (&own, ops.len()) {
+                    (Edit { position: Some(_), .. }, 1) => format!("Move light {i}"),
+                    (Edit { bake: Some(b), .. }, 1) => format!("Light {i} {}", b.label()),
+                    _ => format!("Edit light {i}"),
+                };
+                let merge = drag.then(|| merge_key(row.tag_id.unwrap_or(TagId(0)), &format!("{i} {}", set[0]["path"])));
+                level(app, label, ops, merge)?;
+                wrote.extend(set);
                 if drag {
-                    app.lighting_tool.drag = Some((i, p));
-                } else {
-                    app.lighting_tool.drag = None;
-                    let pid = placement_set(app, i, "position", json!(p), &format!("Move light {i}"))?;
-                    wrote.push(json!({"to": "patch", "id": pid, "path": format!("light_fixtures[{i}].position"), "value": p}));
+                    app.lighting_tool.dragging = Some(row.id.clone());
                 }
             }
-            if let Some(b) = e.bake {
-                let pid = placement_set(app, i, "lightmap_type", json!(b.placement_word()), &format!("Light {i} {}", b.label()))?;
-                wrote.push(json!({"to": "patch", "id": pid, "path": format!("light_fixtures[{i}].lightmap_type"), "value": b.placement_word()}));
-            }
-            // Its own shape when it has one; else the tag's.
-            let mut look = Edit { colour: e.colour, intensity: e.intensity, gel: e.gel.clone(), flicker: e.flicker, ..Edit::default() };
-            if row.own_shape {
-                for (name, v) in [("cutoff_distance", e.radius), ("falloff_distance", e.falloff), ("field_of_view", e.cone)] {
-                    if let Some(v) = v {
-                        let pid = placement_set(app, i, name, json!(v.max(0.0)), &format!("Light {i} {name}"))?;
-                        wrote.push(json!({"to": "patch", "id": pid, "path": format!("light_fixtures[{i}].{name}"), "value": v}));
-                    }
-                }
-            } else {
-                look.radius = e.radius;
-                look.falloff = e.falloff;
-                look.cone = e.cone;
-            }
+            // What the placement does not have of its own is its tag's.
+            let own_cone = row.own_cone();
+            let look = Edit {
+                colour: e.colour,
+                intensity: e.intensity,
+                gel: e.gel.clone(),
+                flicker: e.flicker,
+                radius: e.radius.filter(|_| !own_cone),
+                falloff: e.falloff.filter(|_| !row.own_shape),
+                cone: e.cone.filter(|_| !own_cone),
+                ..Edit::default()
+            };
             if !look.is_empty() {
                 let tag = row.tag_id.ok_or_else(|| row.read_only.clone().unwrap_or_else(|| "its tag is not in this map".into()))?;
                 tag_look(app, tag, &look, drag, &mut wrote)?;
@@ -1014,76 +901,75 @@ pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, Stri
     Ok(wrote)
 }
 
+/// Places the light of palette slot `slot` at `at` as one undo step: a copy
+/// of row `like` when there is one. Answers the new row's id.
+fn place(app: &mut App, like: Option<usize>, slot: &PaletteSlot, at: [f32; 3], label: String) -> Result<String, String> {
+    if let Some(why) = app.session.palette_slot_refusal(slot) {
+        return Err(why.to_owned());
+    }
+    let s = app.session.scenario().ok_or("no level is open")?;
+    let n = s.block(LIGHTS).len();
+    let mut entry = s.new_entry(LIGHTS, like, Some(at)).map_err(|e| e.to_string())?;
+    let def = s.block(LIGHTS).def;
+    // Its own palette entry, and no name: two lights never share one.
+    for (name, value) in [("palette index", slot.index), ("name index", -1)] {
+        let o = def.field(name).ok_or("a light has no such field")?.offset as usize;
+        entry[o..o + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut ops: Vec<Op> = slot.op().into_iter().collect();
+    ops.push(Op::Add { block: LIGHTS, entry });
+    level(app, label, ops, None)?;
+    Ok(format!("placed:{n}"))
+}
+
+/// The palette slot that places light tag `id`.
+fn slot_of(app: &App, id: TagId) -> Result<PaletteSlot, String> {
+    app.palette_slot(id)
+        .filter(|s| s.kind == LIGHTS)
+        .ok_or_else(|| "the level's light palette does not take that tag".to_owned())
+}
+
 /// Adds a placement of `tag` (`ligh:<path>`) at `at`: a copy of one of
 /// its placements when there is one, else a new row, its palette entry
 /// added when the palette lacks the tag. Answers the new row's id.
 pub fn add(app: &mut App, tag: &str, at: [f32; 3]) -> Result<String, String> {
-    if tag_id_of(&app.tags, tag).is_none_or(|id| app.tags.tag(id).is_none_or(|t| t.group != FourCC(*b"ligh"))) {
-        return Err(format!("{tag} is not a light tag of this map (light.list lists them)"));
-    }
-    let f = fixtures(app).ok_or("no level is open")?;
-    let n = f.rows.len();
-    if let Some(like) = (0..n).find(|&i| f.tag_of(i) == Some(tag)) {
-        block_patch(app, "light_fixtures", BlockLine { path: String::new(), op: Op::Add, like: Some(like), index: None, to: None }, &format!("Add light {n}"))?;
-    } else {
-        let palette = match f.palette_of(tag) {
-            Some(p) => p,
-            None => {
-                let p = f.palette.len();
-                block_patch(app, "light_fixture_palette", BlockLine { path: String::new(), op: Op::Add, like: None, index: None, to: None }, "Add light palette entry")?;
-                let (pkg, maps, key) = level(app)?;
-                let path = format!("light_fixture_palette[{p}].light");
-                let line = ::workspace::edits::checked_line(&key, &path, &json!(tag))?;
-                let mut pid = String::new();
-                app.patches_edit(&pkg, |list| {
-                    pid = patches::next_id(list);
-                    let mut x = Patch::set(&pid, &key, maps, line);
-                    x.label = Some("Light palette entry".into());
-                    list.push(x);
-                    Ok(())
-                })?;
-                app.lighting_tool.made.push(pid);
-                p
-            }
-        };
-        block_patch(app, "light_fixtures", BlockLine { path: String::new(), op: Op::Add, like: None, index: None, to: None }, &format!("Add light {n}"))?;
-        for (name, v) in [
-            ("palette_index", json!(palette)),
-            ("name_index", json!(-1)),
-            ("scale", json!(1.0)),
-            ("editor_folder_index", json!(-1)),
-            ("power_group_index", json!(-1)),
-            ("position_group_index", json!(-1)),
-        ] {
-            placement_set(app, n, name, v, &format!("Add light {n}"))?;
-        }
-    }
-    placement_set(app, n, "position", json!(at), &format!("Add light {n}"))?;
-    Ok(format!("placed:{n}"))
+    app.sync_tags();
+    let id = tag_id_of(&app.tags, tag)
+        .filter(|id| app.tags.tag(*id).is_some_and(|t| t.group == FourCC(*b"ligh")))
+        .ok_or_else(|| format!("{tag} is not a light tag of this map (light.list lists them)"))?;
+    let slot = slot_of(app, id)?;
+    let rows = placed(app);
+    let like = rows.iter().position(|r| r.tag == Some(id));
+    place(app, like, &slot, at, format!("Add light {}", rows.len()))
 }
 
 /// A copy of placement `i`, a little beside it. Answers the new row's id.
 pub fn duplicate(app: &mut App, i: usize) -> Result<String, String> {
-    let f = fixtures(app).ok_or("no level is open")?;
-    let row = f.rows.get(i).ok_or_else(|| format!("no placement {i}"))?;
-    let at = row.get("position").and_then(vec3_of);
-    let n = f.rows.len();
-    block_patch(app, "light_fixtures", BlockLine { path: String::new(), op: Op::Add, like: Some(i), index: None, to: None }, &format!("Duplicate light {i}"))?;
-    if let Some(p) = at {
-        placement_set(app, n, "position", json!([p[0] + 0.5, p[1], p[2]]), &format!("Duplicate light {i}"))?;
-    }
-    Ok(format!("placed:{n}"))
+    let row = *placed(app).get(i).ok_or_else(|| format!("no placement {i}"))?;
+    let slot = slot_of(app, row.tag.ok_or("its palette entry names no light tag")?)?;
+    let [x, y, z] = row.position;
+    place(app, Some(i), &slot, [x + 0.5, y, z], format!("Duplicate light {i}"))
 }
 
-/// Deletes placement `i`: the rows after it move up one.
+/// Deletes placement `i`: the last row takes its place in the list, as
+/// with every placement.
 pub fn delete(app: &mut App, i: usize) -> Result<(), String> {
-    let f = fixtures(app).ok_or("no level is open")?;
-    if i >= f.rows.len() {
-        return Err(format!("no placement {i}: the level has {}", f.rows.len()));
+    let n = placed(app).len();
+    if i >= n {
+        return Err(format!("no placement {i}: the level has {n}"));
     }
-    block_patch(app, "light_fixtures", BlockLine { path: String::new(), op: Op::Remove, like: None, index: Some(i), to: None }, &format!("Delete light {i}"))?;
-    if app.lighting_tool.selected.as_deref() == Some(format!("placed:{i}").as_str()) {
-        app.lighting_tool.selected = None;
+    if let Some(why) = app.session.remove_refusal(LIGHTS) {
+        return Err(why.to_owned());
+    }
+    level(app, format!("Delete light {i}"), vec![Op::Remove { block: LIGHTS, index: i }], None)?;
+    if app.session.selected() == Some((LIGHTS, i)) {
+        app.session.select(None);
+    }
+    let tool = &mut app.lighting_tool;
+    if tool.selected.as_deref() == Some(format!("placed:{i}").as_str()) {
+        tool.selected = None;
+    } else if tool.selected.as_deref() == Some(format!("placed:{}", n - 1).as_str()) {
+        tool.selected = Some(format!("placed:{i}"));
     }
     Ok(())
 }

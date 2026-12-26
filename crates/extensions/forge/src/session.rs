@@ -1553,6 +1553,7 @@ fn added_flag(marker: &scene::Marker) -> Thing {
             ("type", Value::Int(marker.kind.into())),
             ("team", Value::Int(marker.team.into())),
             ("identifier", Value::Int(marker.identifier.into())),
+            ("flags", Value::Int(marker.flags.into())),
         ],
         changed: true,
     }

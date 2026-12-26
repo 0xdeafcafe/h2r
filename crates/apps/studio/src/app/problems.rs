@@ -2,7 +2,8 @@
 //! every check and build error, read by the Problems panel
 //! (`ui/problems.rs`) and `problems.list` (`api/problems.rs`).
 //!
-//! A problem has a **source**: `check` (`check.run`'s models and sounds),
+//! A problem has a **source**: `check` (`check.run`'s models and sounds, the
+//! open script, and the netgame flags the game leaves out, `app::flag_rules`),
 //! `ui` (`ui.check`), `hud` (`hud.check` and the HUD kit's), `package`
 //! (the manifest checks `h2 package check` runs over the packages under
 //! `<data>/packages/`, a file that holds bytes of the user's own store, and
@@ -354,6 +355,11 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         out.ran.push(json!({"source": "check", "check": "script.analysis", "findings": rows.len()}));
         out.rows.extend(rows);
     }
+    if wanted("check") && app.session.scenario().is_some() {
+        let rows = app.left_out_flag_rows();
+        out.ran.push(json!({"source": "check", "check": "scenario.flags", "findings": rows.len()}));
+        out.rows.extend(rows);
+    }
     if wanted("ground") {
         let rows = app.ground_problem_rows();
         out.ran.push(json!({"source": "ground", "check": "ground.build", "findings": rows.len()}));
@@ -452,7 +458,9 @@ impl App {
                 self.problems.merge(packages, &["package"]);
             }
             if source.is_none_or(|s| s == "check") {
-                let script = gather(self, Some("check"), &[]);
+                let mut script = gather(self, Some("check"), &[]);
+                script.rows.retain(|p| p.area == "scripts");
+                script.ran.retain(|v| v["check"] == "script.analysis");
                 ran.extend(script.ran.iter().cloned());
                 self.problems.rows.retain(|p| p.area != "scripts");
                 self.problems.ran.retain(|v| v["check"] != "script.analysis");
@@ -544,6 +552,9 @@ impl App {
         {
             self.jobs.reveal = Some((id, seq));
             return;
+        }
+        if p.area == super::flag_rules::AREA {
+            return self.open_left_out_flag(&p.target);
         }
         // An engine compile error: its source file, in the outside editor.
         if p.area == super::rebuild::AREA {

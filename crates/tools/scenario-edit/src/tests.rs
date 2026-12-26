@@ -897,7 +897,7 @@ fn far_glyphs_grow_and_stay_pickable() {
     }
 }
 
-fn disc_iso() -> std::path::PathBuf {
+pub(crate) fn disc_iso() -> std::path::PathBuf {
     std::env::var_os("H2_DISC")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
@@ -1946,9 +1946,31 @@ fn new_entries_and_add_limits() {
     // No palette: -1.
     let e = s.new_entry(BlockKind::Vehicles, None, None).unwrap();
     assert_eq!(&e[..2], &[0xff, 0xff]);
-    // Blocks without a palette or name start zeroed.
-    let e = s.new_entry(BlockKind::NetgameFlags, None, None).unwrap();
-    assert!(e.iter().all(|&b| b == 0));
+    // Blocks without a palette or name start zeroed but for what puts them
+    // in play: a flag's flags, and the game types and null references of
+    // the two blocks the game matches by game type.
+    let set = |kind| -> Vec<(usize, u8)> {
+        let e = s.new_entry(kind, None, None).unwrap();
+        e.into_iter().enumerate().filter(|&(_, b)| b != 0).collect()
+    };
+    assert!(set(BlockKind::StartingLocations).is_empty());
+    assert_eq!(set(BlockKind::NetgameFlags), [(0x16, 3)]);
+    let null = |at: std::ops::Range<usize>| at.map(|i| (i, 0xff));
+    let all_games = std::iter::once((4, 12));
+    assert_eq!(
+        set(BlockKind::NetgameEquipment),
+        all_games.clone().chain(null(0x58..0x60)).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        set(BlockKind::StartingEquipment),
+        all_games.chain(null(0x3c..0x6c)).collect::<Vec<_>>()
+    );
+    for kind in [BlockKind::NetgameEquipment, BlockKind::StartingEquipment] {
+        let slots = layout::game_types::item_slots(&s.new_entry(kind, None, None).unwrap()).unwrap();
+        for engine in layout::game_types::ENGINE_CODES {
+            assert!(layout::game_types::first_match(&slots, Some(engine)).is_some(), "{kind:?} {engine}");
+        }
+    }
     assert!(s.new_entry(BlockKind::Weapons, Some(9), None).is_err());
     assert!(
         s.new_entry(BlockKind::Weapons, None, Some([f32::NAN, 0.0, 0.0]))
@@ -2027,17 +2049,17 @@ fn another_tags_grown_block_is_appended_and_repointed() {
     };
     // Its pair may not also be patched, and the scenario's bytes are its own.
     s.set_tag_patches(vec![(pair + 4, vec![1])]).unwrap();
-    assert!(s.set_tag_grown(vec![g.clone()], Vec::new()).is_err());
+    assert!(s.set_tag_grown(vec![g.clone()]).is_err());
     s.set_tag_patches(vec![(pair + 0x20, vec![9])]).unwrap();
     let scnr = crate::TagGrown {
         root: META + SCNR as u32 + 0x10,
         ..g.clone()
     };
     assert!(matches!(
-        s.set_tag_grown(vec![scnr], Vec::new()),
+        s.set_tag_grown(vec![scnr]),
         Err(Error::Refused(_))
     ));
-    s.set_tag_grown(vec![g], Vec::new()).unwrap();
+    s.set_tag_grown(vec![g]).unwrap();
     assert_eq!(s.changes().tag_grown.len(), 1);
     let out = write(&src, &s);
     assert_eq!(out.len(), src.len() + 0x1000);

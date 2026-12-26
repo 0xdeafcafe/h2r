@@ -1,7 +1,7 @@
 //! The Lighting tool's move gizmo (docs/apps/studio/lighting-editor.md,
 //! "Placements"): with Move on, the selected light placement gets a
 //! translate gizmo in the World. A drag moves the row the list shows;
-//! letting go writes the move as a level patch (`app::lighting::edit`).
+//! letting go moves the light in the open level (`app::lighting::edit`).
 use dear_imgui_rs::Ui;
 use dear_imguizmo::{GuizmoExt, Mode, Operation};
 
@@ -60,9 +60,9 @@ impl ViewportView {
             && let Some((d, p)) = app.lighting_tool.drag
             && d == i
         {
-            // Let go: the move is written once, as a level patch.
+            // Let go: the light moves once, one undo step.
             match lighting::edit(app, &id, &Edit { position: Some(p), ..Edit::default() }, false) {
-                Ok(_) => app.lighting_tool.said = Some(format!("Moved light {i}: a level patch")),
+                Ok(_) => app.lighting_tool.said = Some(format!("Moved light {i}")),
                 Err(why) => {
                     app.lighting_tool.drag = None;
                     app.lighting_tool.said = Some(why);

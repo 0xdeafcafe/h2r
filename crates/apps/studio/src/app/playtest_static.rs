@@ -1113,10 +1113,18 @@ pub fn layout_of<'a>(
     };
     let flags = BlockKind::NetgameFlags;
     let starts = BlockKind::StartingLocations;
+    // A flag no setting of its game type uses is not there for a match
+    // (`app::flag_rules` lists it in Problems). It keeps its place in the
+    // rows, with no type, so the flags after it keep their index.
+    let left_out = scn.left_out_flags();
+    let kind = |i: usize| {
+        let ty = int(flags, i, "type").filter(|_| !left_out.contains(&i));
+        ty.unwrap_or(-1) as u16
+    };
     let rows = MapRows {
         flags: (0..scn.block(flags).len())
             .map(|i| FlagRow {
-                kind: int(flags, i, "type").unwrap_or(-1) as u16,
+                kind: kind(i),
                 team: int(flags, i, "team").unwrap_or(-1) as u16,
                 identifier: int(flags, i, "identifier").unwrap_or(0) as i16,
             })
@@ -1238,8 +1246,19 @@ impl App {
     /// Put `fix` into the map as one undo step: the flag or starting
     /// location, on the ground near the middle of the team's spawns (all
     /// spawns with no team, the camera's target with none), selected and
-    /// framed so it can be moved where it belongs.
+    /// framed so it can be moved where it belongs. When the map has that
+    /// flag and the game leaves it out, it is put in play instead, with
+    /// every other one left out (`app::flag_rules`).
     pub fn readiness_fix(&mut self, fix: Fix) {
+        if let Fix::AddFlag { flag_type, team } = fix
+            && let Some(index) = self.left_out_flag(flag_type, team)
+        {
+            self.fix_left_out_flags();
+            self.run(super::Action::Select(Some((BlockKind::NetgameFlags, index))));
+            self.frame_selection();
+            self.recheck_readiness();
+            return;
+        }
         let (block, team) = match fix {
             Fix::AddFlag { team, .. } => (BlockKind::NetgameFlags, team),
             Fix::AddStart { team } => (BlockKind::StartingLocations, team),
@@ -1261,6 +1280,18 @@ impl App {
             self.frame_selection();
             self.recheck_readiness();
         }
+    }
+
+    /// The first flag of `flag_type` for `team` that the game leaves out.
+    fn left_out_flag(&self, flag_type: u16, team: Option<u8>) -> Option<usize> {
+        let s = self.session.scenario()?;
+        let int = |i: usize, field: &str| {
+            s.get(BlockKind::NetgameFlags, i, field).ok().and_then(Value::as_int)
+        };
+        s.left_out_flags().into_iter().find(|&i| {
+            int(i, "type") == Some(flag_type.into())
+                && int(i, "team").and_then(forge_doc::designator) == team
+        })
     }
 
     /// Where [`Self::readiness_fix`] puts a new placement for `team`.

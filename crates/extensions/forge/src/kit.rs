@@ -79,12 +79,15 @@ pub fn room(block: BlockKind, count: u32, mut read: impl FnMut(u32) -> Option<Ve
         .count() as u32
 }
 
-/// The value a field has in a zeroed row: what the materialiser's new
+/// The value a field has in a new row: what the materialiser's new
 /// entry holds until an add or a set writes it. A new device is in no
-/// device group, which is -1.
+/// device group, which is -1, and a new item spawner in every game type.
 pub(crate) fn zero(field: &FieldDef) -> Value {
     if matches!(field.name, POWER_GROUP_FIELD | POSITION_GROUP_FIELD) {
         return Value::Int(-1);
+    }
+    if field.name == crate::props::GAME_SLOTS[0] {
+        return Value::Int(layout::game_types::ALL.into());
     }
     match field.ty {
         FieldType::U8 | FieldType::I16 | FieldType::U16 | FieldType::U32 => Value::Int(0),
