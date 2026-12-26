@@ -1771,10 +1771,14 @@ pub fn menu_item(ui: &Ui, label: impl AsRef<str>, shortcut: Option<&str>, select
 }
 
 /// A chord as the menus draw it: the Mac's key glyphs (`⌃⌥⇧⌘`, `⌫`, `⎋`,
-/// `⏎`) for `Cmd+Shift+Z` and the like on macOS, the words elsewhere.
+/// `⏎`) for `Cmd+Shift+Z` and the like on macOS, the words elsewhere,
+/// where Ctrl does what the Mac's Cmd does.
 pub fn key_glyphs(chord: &str) -> String {
-    if !cfg!(target_os = "macos") || chord.is_empty() {
-        return chord.to_owned();
+    if !cfg!(target_os = "macos") {
+        return key_words(chord);
+    }
+    if chord.is_empty() {
+        return String::new();
     }
     // `Chord::label` writes the modifiers Ctrl, Alt, Shift, Cmd: the
     // Mac's glyph order, ⌃⌥⇧⌘.
@@ -1793,6 +1797,12 @@ pub fn key_glyphs(chord: &str) -> String {
         k => k,
     });
     keys
+}
+
+/// A chord in words, for a keyboard that is not a Mac's.
+fn key_words(chord: &str) -> String {
+    let words = [("Cmd+", "Ctrl+"), ("\u{2318}", "Ctrl+"), ("\u{2303}", "Ctrl+"), ("\u{21e7}", "Shift+"), ("\u{2325}", "Alt+")];
+    words.iter().fold(chord.to_owned(), |text, (mac, word)| text.replace(mac, word))
 }
 
 /// The reason of the innermost open [`off`] scope, if any.
@@ -7057,6 +7067,13 @@ mod off_tests {
     }
 
     /// The menus write a chord in the Mac's glyphs, modifiers in its order.
+    #[test]
+    fn chords_read_as_words_off_the_mac() {
+        assert_eq!(super::key_words("Cmd+Return"), "Ctrl+Return");
+        assert_eq!(super::key_words("\u{21e7}\u{2318}T"), "Shift+Ctrl+T");
+        assert_eq!(super::key_words("Space"), "Space");
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn chords_read_as_the_macs_glyphs() {

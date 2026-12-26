@@ -120,6 +120,12 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
 
+/// A page shows a card of its own for what is under the pointer: no tip
+/// this frame.
+pub(crate) fn withdraw() {
+    TIPS.with(|s| s.borrow_mut().asked = None);
+}
+
 /// The names missing since the last call: what the kit's test reads.
 #[cfg(test)]
 pub(crate) fn nameless() -> Vec<String> {
