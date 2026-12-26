@@ -277,6 +277,7 @@ dependencies = [
 name = "anim-edit"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -539,6 +540,7 @@ name = "assets"
 version = "0.1.0"
 dependencies = [
  "gfx",
+ "hostfs",
  "map",
  "mem-watch",
  "png 0.18.1",
@@ -2026,6 +2028,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "hostfs",
  "map",
  "png 0.18.1",
  "pogo",
@@ -2038,6 +2041,7 @@ dependencies = [
  "tag-writers",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
  "toml 0.9.12+spec-1.1.0",
  "workspace",
  "xiso",
@@ -6768,6 +6772,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 name = "map"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "thiserror 2.0.21",
 ]
 
@@ -12264,6 +12269,7 @@ version = "0.1.0"
 dependencies = [
  "content",
  "content-hash",
+ "hostfs",
  "iced-x86",
  "map",
  "rules",

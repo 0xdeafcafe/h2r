@@ -10,6 +10,7 @@
 //! player's boot and a tool outside a checkout read) or read from a folder
 //! (a checkout's [`DIR`]); both give the same files by path in the package.
 
+use hostfs::PathExt;
 use anyhow::{Context, bail, ensure};
 use serde::Deserialize;
 
@@ -103,7 +104,7 @@ impl Files {
 }
 
 fn files_under(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> anyhow::Result<()> {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+    let mut entries: Vec<PathBuf> = hostfs::read_dir(dir)
         .with_context(|| dir.display().to_string())?
         .map(|e| e.map(|e| e.path()))
         .collect::<Result<_, _>>()
@@ -117,7 +118,7 @@ fn files_under(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> 
         if hidden {
             continue;
         }
-        if p.is_dir() {
+        if p.fs_is_dir() {
             files_under(root, &p, out)?;
         } else {
             let rel = p
@@ -125,7 +126,7 @@ fn files_under(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) -> 
                 .expect("under the package")
                 .to_string_lossy()
                 .replace('\\', "/");
-            let bytes = std::fs::read(&p).with_context(|| p.display().to_string())?;
+            let bytes = hostfs::read(&p).with_context(|| p.display().to_string())?;
             out.insert(rel, bytes);
         }
     }

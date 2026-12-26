@@ -499,7 +499,7 @@ pub fn preview_large_from_rgba(w: usize, h: usize, rgba: &[u8], retail: Option<&
 /// without one or when it does not read.
 pub fn image_bytes(manifest: &Manifest, dir: &std::path::Path) -> Option<Vec<u8>> {
     let image = manifest.package.image.as_ref()?;
-    std::fs::read(dir.join(crate::manifest::relative(image).ok()?)).ok()
+    hostfs::read(dir.join(crate::manifest::relative(image).ok()?)).ok()
 }
 
 /// [`preview_large_from_rgba`] on an image file's bytes (a PNG or JPEG),
@@ -573,7 +573,7 @@ pub fn preview_for(
 ) -> Result<Vec<u8>, String> {
     if let Some(image) = &manifest.package.image {
         let path = dir.join(crate::manifest::relative(image).map_err(|e| e.to_string())?);
-        let bytes = std::fs::read(&path).map_err(|e| format!("{image}: {e}"))?;
+        let bytes = hostfs::read(&path).map_err(|e| format!("{image}: {e}"))?;
         let (w, h, rgba) = decode_image(&bytes).map_err(|e| format!("{image}: {e}"))?;
         return Ok(preview_from_rgba(w, h, &rgba));
     }

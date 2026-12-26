@@ -9,7 +9,7 @@
 //! `content_kit::inject` checks a kit's [`Costs`](crate::inject::Costs)
 //! against.
 
-use std::fs::File;
+use hostfs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
@@ -115,7 +115,7 @@ pub fn read_room(
 /// disc's `maps/`), by stem. A file that does not read as a map is an
 /// error that names it.
 pub fn rooms_in(dir: &Path) -> Result<Vec<Room>, String> {
-    let read = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let read = hostfs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut rooms = Vec::new();
     for entry in read.flatten() {
         let path = entry.path();
