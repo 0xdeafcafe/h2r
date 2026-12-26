@@ -15,6 +15,8 @@
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
+//! - [`disc_mark`]: the mark on what is built from the player's own disc,
+//!   and the ways off the machine it is refused.
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,
 //!   read from the Map Pack and built for new maps.
 //!
@@ -23,6 +25,7 @@
 mod bytes;
 pub mod campaign_list;
 mod canonical;
+pub mod disc_mark;
 pub mod forge;
 mod id;
 pub mod manifest;
