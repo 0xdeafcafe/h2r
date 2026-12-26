@@ -5,7 +5,7 @@
 //! tag's kind that has no screen yet stays the old panel's; the switch in
 //! the bar goes there and back.
 
-mod bar;
+pub(crate) mod bar;
 mod copy_to;
 pub(in crate::ui) mod find;
 mod form;
