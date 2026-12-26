@@ -316,7 +316,7 @@ impl Play {
             return Ok(None);
         }
         let Some(disc) = app.play_disc() else { return Ok(None) };
-        let Some(h2) = launch::find_h2(Some(Path::new(self.h2_path.trim()))) else { return Ok(None) };
+        let Some(h2) = self.next_h2(app) else { return Ok(None) };
         let n = self.launches + 1;
         let socket = launch::socket_for_launch(n);
         if app.pairing.resolver.check(super::session::Origin::Launched, &super::Endpoint::Unix(socket.clone()), None).is_err() {

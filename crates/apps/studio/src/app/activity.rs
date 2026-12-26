@@ -159,6 +159,17 @@ impl App {
             let amount = Amount::Count { done: done as u64, of: of as u64, unit: "tags" };
             out.push(Task::new("extract", "Extracting", at, amount));
         }
+        let rebuild = &self.rebuild;
+        if rebuild.busy() {
+            let amount = match rebuild.count() {
+                Some((done, of)) if rebuild.phase() == super::rebuild::Phase::Building => {
+                    Amount::Count { done, of, unit: "" }
+                }
+                _ => Amount::Unknown,
+            };
+            let step = format!("{} \u{b7} {:.0} s", rebuild.step(), rebuild.elapsed_s());
+            out.push(Task::new("rebuild", "Rebuilding the game", step.trim_start_matches(" \u{b7} "), amount));
+        }
         let device = &self.device_build;
         if matches!(device.state, crate::device_build::State::Running | crate::device_build::State::Cancelling) {
             let action = device.action.map_or("build", |a| a.name());

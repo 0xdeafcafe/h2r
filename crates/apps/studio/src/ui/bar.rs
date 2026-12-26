@@ -38,6 +38,7 @@ pub(super) struct LevelMenu<'a, 'g> {
     pub open_menu: Option<&'static str>,
     pub picker: &'a mut super::chain_row::LevelPicker,
     pub pictures: &'a mut super::map_list::MapListUi,
+    pub rebuild: &'a mut super::rebuild::RebuildUi,
     pub gpu: &'a mut crate::viewport::Gpu<'g>,
 }
 
@@ -153,6 +154,9 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| controls::button_width(ui, item.label))
                 .sum();
+            // Rebuild game and Compare, at their left.
+            let rebuild_width = super::rebuild::width(ui, app);
+            let update_width = update_width + rebuild_width;
             let search_min = theme::search_button_width(ui);
             let compact_game = controls::status_menu_width(ui, "Game");
             let (badge, tint) = device_status(app.device_build.state);
@@ -212,6 +216,11 @@ pub(super) fn draw(
 
             let mut restart = None;
             let mut x = link_start - update_width;
+            if rebuild_width > 0.0 {
+                ui.set_cursor_pos([x, row]);
+                super::rebuild::button(ui, app, level.rebuild);
+                x += rebuild_width;
+            }
             for item in &update_items {
                 ui.set_cursor_pos([x, row]);
                 x += controls::button_width(ui, item.label);
