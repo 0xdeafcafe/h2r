@@ -8,12 +8,7 @@ use crate::sim_lightmap::hit as field;
 use super::{Collide, NONE, Run};
 use crate::sim_native::Memory;
 use runtime::GuestFault;
-
-/// `[0x0045dc0c]`, `[0x0045dbc0]`, `[0x0045ddd0]`, `[0x0045dbbc]`: a
-/// compressed coordinate's scale and offsets into its bounds.
-const UNPACK: [u32; 4] = [0x0045_dc0c, 0x0045_dbc0, 0x0045_ddd0, 0x0045_dbbc];
-/// `[0x00468788]`: the position of a vertex block of no known kind.
-const DEFAULT_POSITION: u32 = 0x0046_8788;
+use sim_collision_bridge::clusters::model_hit::{collision_bsp, geometry_section_vertex};
 
 /// `0x0014a8e0(record, render, hit)` called at `entry` (its return
 /// address there): the J record's hit on the object `+0x40`, whose render
@@ -101,7 +96,7 @@ pub(super) fn model_hit<M: Memory, J: Collide<M>>(
         return Ok(false);
     }
     let key = r.u32(record.wrapping_add(0x48))?;
-    let bsp = collision_bsp(r, at(0x44), key)?;
+    let bsp = collision_bsp(|address| r.u32(address), at(0x44), key)?;
     let index = r.u32(hit.wrapping_add(field::SECTION))?;
     let lighting = r.u32(mode.wrapping_add(0x80))?.wrapping_add(index.wrapping_mul(8));
     r.set_u32(at(0x10), bsp)?;
@@ -160,7 +155,15 @@ pub(super) fn model_hit<M: Memory, J: Collide<M>>(
             for corner in 0..3u32 {
                 let index = u32::from(r.u16(indices.wrapping_add(2 * corner))?);
                 let compression = r.u32(at(0x28))?;
-                vertex(r, resident, compression, at(0x44 + 12 * corner), at(0x34), index)?;
+                let (position, node) = geometry_section_vertex(
+                    &super::View::new(&*r.g, r.store),
+                    &mut r.sse.mxcsr,
+                    resident,
+                    compression,
+                    index,
+                )?;
+                r.set_vec3(at(0x44 + 12 * corner), position)?;
+                r.set_u32(at(0x34), node)?;
             }
             let q = r.vec3(at(0x38))?;
             let v = [r.vec3(at(0x44))?, r.vec3(at(0x50))?, r.vec3(at(0x5c))?];
@@ -255,95 +258,4 @@ pub(super) fn parts<M: Memory, J: Collide<M>>(r: &mut Run<'_, M, J>, object: u32
     r.set_u32(out.wrapping_add(8), collision)?;
     r.set_u32(out.wrapping_add(0x10), nodes)?;
     Ok(true)
-}
-
-/// `0x001efd80(parts, key)`: the collision model's (`[parts+8]`) BSP the
-/// key names (region `key >> 24`, 12 bytes at `+0x20`; permutation byte
-/// 2, 20 bytes at `+8`; BSP byte 1, 0x44 bytes at `+8`), past its first
-/// word.
-pub(super) fn collision_bsp<M: Memory, J: Collide<M>>(r: &mut Run<'_, M, J>, parts: u32, key: u32) -> Result<u32, GuestFault> {
-    let collision = r.u32(parts.wrapping_add(8))?;
-    let regions = r.u32(collision.wrapping_add(0x20))?;
-    let permutations = r.u32(regions.wrapping_add((key >> 24) * 12).wrapping_add(8))?;
-    let bsps = r.u32(permutations.wrapping_add((key >> 16 & 0xff) * 20).wrapping_add(8))?;
-    Ok(bsps.wrapping_add((key >> 8 & 0xff) * 0x44).wrapping_add(4))
-}
-
-/// `0x0023ac30(edx = section, eax = compression, ecx = out, edi = node;
-/// index)`: the position of vertex `index` from the runtime section's
-/// vertex block (`[+0x3c]`: its kind byte `+0`, the bytes at `[+0xc] +
-/// [+8]`) into `out`, and its node into `node` (unless 0):
-///
-/// | Kind | Vertex | Position | Node |
-/// |---|---|---|---|
-/// | 1 | 12 bytes | three floats | 0 |
-/// | 2 | 6 bytes | three i16s in the bounds | 0 |
-/// | 3 | 16 bytes | three floats | byte `+0xc` |
-/// | 4 | 8 bytes | three i16s in the bounds | byte `+6` |
-/// | other | | `[0x00468788]` | 0 |
-pub(super) fn vertex<M: Memory, J: Collide<M>>(
-    r: &mut Run<'_, M, J>,
-    section: u32,
-    compression: u32,
-    out: u32,
-    node: u32,
-    index: u32,
-) -> Result<(), GuestFault> {
-    let block = r.u32(section.wrapping_add(0x3c))?;
-    let kind = r.u8(block)?;
-    // Every kind but the default reads the bytes' base.
-    let base = if matches!(kind, 1..=4) {
-        let offset = r.u32(block.wrapping_add(0xc))?;
-        offset.wrapping_add(r.u32(block.wrapping_add(8))?)
-    } else {
-        0
-    };
-    let (position, from) = match kind {
-        1 => (r.vec3(base.wrapping_add(index.wrapping_mul(12)))?, None),
-        2 => (unpack(r, compression, base.wrapping_add(index.wrapping_mul(6)))?, None),
-        3 => {
-            let v = base.wrapping_add(index << 4);
-            (r.vec3(v)?, Some(v.wrapping_add(0xc)))
-        }
-        4 => {
-            let v = base.wrapping_add(index.wrapping_mul(8));
-            (unpack(r, compression, v)?, Some(v.wrapping_add(6)))
-        }
-        _ => {
-            let default = r.u32(DEFAULT_POSITION)?;
-            (r.vec3(default)?, None)
-        }
-    };
-    r.set_vec3(out, position)?;
-    if node != 0 {
-        let n = match from {
-            Some(at) => u32::from(r.u8(at)?),
-            None => 0,
-        };
-        r.set_u32(node, n)?;
-    }
-    Ok(())
-}
-
-/// `0x0023ac72` and `0x0023ad80`: three i16s at `v`, each
-/// `(((i * k0 + k1) * k2 + k3) * (max - min)) + min` with the bounds
-/// pairs at `compression`.
-fn unpack<M: Memory, J: Collide<M>>(r: &mut Run<'_, M, J>, compression: u32, v: u32) -> Result<[u32; 3], GuestFault> {
-    let b: [u32; 6] = std::array::from_fn(|i| compression.wrapping_add(4 * i as u32));
-    let range_x = r.sub(r.u32(b[1])?, r.u32(b[0])?)?;
-    let k = [r.u32(UNPACK[0])?, r.u32(UNPACK[1])?, r.u32(UNPACK[2])?, r.u32(UNPACK[3])?];
-    let range_y = r.sub(r.u32(b[3])?, r.u32(b[2])?)?;
-    let range_z = r.sub(r.u32(b[5])?, r.u32(b[4])?)?;
-    let mut out = [0; 3];
-    for (i, (o, range)) in out.iter_mut().zip([range_x, range_y, range_z]).enumerate() {
-        let c = r.i16(v.wrapping_add(2 * i as u32))? as i32;
-        let mut x = super::fp(r.sse.int(c))?;
-        x = r.mul(x, k[0])?;
-        x = r.add(x, k[1])?;
-        x = r.mul(x, k[2])?;
-        x = r.add(x, k[3])?;
-        x = r.mul(x, range)?;
-        *o = r.add(x, r.u32(b[2 * i])?)?;
-    }
-    Ok(out)
 }

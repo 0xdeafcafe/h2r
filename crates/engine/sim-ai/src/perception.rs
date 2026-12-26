@@ -7,6 +7,8 @@ use crate::cx::AiCx;
 use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
 use crate::l2::{self, NONE, Obs, rd8, rd16, rd32, rdf, wr8, wr16, wr32, wrf};
+use crate::prop_search_reset::{self, PropByte, SearchRecords, TrackByte, TrackWord};
+use crate::store::Ai;
 use crate::x;
 
 /// Guest address to Rust path, one row per ported function of this module.
@@ -621,31 +623,61 @@ fn empty_track_block(block: &mut [u8]) {
     wr16(block, 0x8a, 0);
 }
 
+/// A prop reference in the AI store, with the track and the prop opened from it.
+struct StoredSearch<'a> {
+    ai: &'a mut Ai,
+    reference: u32,
+    track: u32,
+    prop: u32,
+}
+
+impl SearchRecords for StoredSearch<'_> {
+    type Error = std::convert::Infallible;
+
+    fn track(&mut self) -> Result<u32, Self::Error> {
+        Ok(l2::prop_ref(self.ai, self.reference).track())
+    }
+
+    fn open_track(&mut self, track: u32) -> Result<bool, Self::Error> {
+        self.track = track;
+        Ok(true)
+    }
+
+    fn open_track_block(&mut self) -> bool {
+        true
+    }
+
+    fn store_track_byte(&mut self, field: TrackByte, value: u8) -> Result<(), Self::Error> {
+        wr8(l2::track_block_mut(l2::track_mut(self.ai, self.track)), field as usize, value);
+        Ok(())
+    }
+
+    fn clear_track_word(&mut self, field: TrackWord) -> Result<(), Self::Error> {
+        wr16(l2::track_block_mut(l2::track_mut(self.ai, self.track)), field as usize, 0);
+        Ok(())
+    }
+
+    fn prop(&mut self) -> Result<u32, Self::Error> {
+        Ok(l2::prop_ref(self.ai, self.reference).prop())
+    }
+
+    fn open_prop(&mut self, prop: u32) -> Result<(), Self::Error> {
+        self.prop = prop;
+        Ok(())
+    }
+
+    fn clear_prop_byte(&mut self, field: PropByte) -> Result<(), Self::Error> {
+        wr8(&mut l2::prop_mut(self.ai, self.prop).bytes, field as usize, 0);
+        Ok(())
+    }
+}
+
 /// `25c4e0` (`eax` a prop reference): the reference's track (if any) has its block's flags and timers
 /// cleared (`+0x68`, `+0x69`, `+0x4c`, `+0x70`, `+0x88`, `+0x8a`, `+0x90`, with `+0x6c` and `+0x6d` set),
 /// and its prop's bytes `+0x32` to `+0x34` are cleared.
 pub fn prop_reset_search(cx: &mut AiCx, reference: u32) {
-    let (track, prop) = {
-        let r = l2::prop_ref(cx.ai, reference);
-        (r.track(), r.prop())
-    };
-    if track != NONE {
-        let t = l2::track_mut(cx.ai, track);
-        let b = &mut t.bytes[0x70..];
-        wr8(b, 0x68, 0);
-        wr8(b, 0x69, 0);
-        wr8(b, 0x4c, 0);
-        wr16(b, 0x70, 0);
-        wr8(b, 0x6c, 1);
-        wr8(b, 0x6d, 1);
-        wr8(b, 0x88, 0);
-        wr16(b, 0x90, 0);
-        wr16(b, 0x8a, 0);
-    }
-    let p = l2::prop_mut(cx.ai, prop);
-    wr8(&mut p.bytes, 0x32, 0);
-    wr8(&mut p.bytes, 0x33, 0);
-    wr8(&mut p.bytes, 0x34, 0);
+    let mut records = StoredSearch { ai: &mut *cx.ai, reference, track: NONE, prop: NONE };
+    let Ok(()) = prop_search_reset::reset_prop_search(&mut records);
 }
 
 /// `25c780` (`eax` an actor, `ebx` a prop reference): the reference's track is deleted and let go of; the

@@ -47,6 +47,10 @@ use runtime::{CpuAbi, GuestFault};
 
 use crate::frame_step::layer;
 
+mod object_render_cache;
+mod shader_externals;
+mod transparent_planes;
+
 pub const ID: &str = "render-front-end";
 
 const DOC: &str = "docs/recompiler/emit/lift-pruning.md";
@@ -187,13 +191,10 @@ pub const GUEST_CALLS: &[u32] = &[
     POOL_CREATE,
     POOL_RESET,
     LISTS_REBUILD,
-    FLARE_LIST_BUILD,
     SECTIONS_RESET,
     BSP_POOL_RESET,
     DEVICE_BUFFERS_CREATE,
     DEVICE_BUFFERS_DISPOSE,
-    OBJECT_CACHE_CREATE,
-    DEVICE_TABLES_RESET,
     DATUM_ARRAY_RESET,
     // Stored, not called: `decal_callbacks` writes them into the decal
     // pool's record and the guest calls them through it. Their only holder
@@ -249,19 +250,14 @@ const OBJECT_NEXT: u32 = 0x000b_aeb0;
 const POOL_CREATE: u32 = 0x0013_d170;
 /// `0x13d230`: the page pool's renumber, also a Rust entry.
 const POOL_RESET: u32 = 0x0013_d230;
-/// `0x15b70`, `0x1e1c0`, `0x36ab0`: the render map's per-BSP rebuilds.
+/// The render map's remaining guest per-BSP rebuilds.
 const LISTS_REBUILD: u32 = 0x0001_5b70;
-const FLARE_LIST_BUILD: u32 = 0x0001_e1c0;
 const SECTIONS_RESET: u32 = 0x0003_6ab0;
 /// `0x13e210`: the flare pool's free list rebuilt (EDX the pool).
 const BSP_POOL_RESET: u32 = 0x0013_e210;
 /// `0x3b8a0`, `0x3b950`: the three batch buffers made and freed.
 const DEVICE_BUFFERS_CREATE: u32 = 0x0003_b8a0;
 const DEVICE_BUFFERS_DISPOSE: u32 = 0x0003_b950;
-/// `0x3d270`: the object render cache made (`[0x509434]`).
-const OBJECT_CACHE_CREATE: u32 = 0x0003_d270;
-/// `0x167a0`: the render-state tables' dirty sets.
-const DEVICE_TABLES_RESET: u32 = 0x0001_67a0;
 /// `0x16b7a0`: a data array made valid and empty (ESI the array).
 const DATUM_ARRAY_RESET: u32 = 0x0016_b7a0;
 
@@ -779,7 +775,7 @@ fn render_map_dispose(cx: Cx) -> EntryFuture {
 fn render_bsp_init(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         plain(&cx, LISTS_REBUILD).await?;
-        plain(&cx, FLARE_LIST_BUILD).await?;
+        cx.write(transparent_planes::rebuild)?;
         plain(&cx, SECTIONS_RESET).await?;
         done(&cx, 0)
     })
@@ -799,8 +795,8 @@ fn object_cache_init(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         cx.write(object_cache_counters_reset)?;
         plain(&cx, DEVICE_BUFFERS_CREATE).await?;
-        plain(&cx, OBJECT_CACHE_CREATE).await?;
-        plain(&cx, DEVICE_TABLES_RESET).await?;
+        cx.write(object_render_cache::initialize)?;
+        cx.write(shader_externals::initialize)?;
         // `0x2b4f2`..: a `0x18`-byte record carved from the game state, its
         // size added to the arena's checksum (`game_state::allocate_record`:
         // the cursor moves, the size word goes to the body's frame, then the
@@ -1052,5 +1048,7 @@ impl Feature for FrontEnd {
     }
 }
 
+#[cfg(test)]
+mod initialization_differential;
 #[cfg(test)]
 mod tests;

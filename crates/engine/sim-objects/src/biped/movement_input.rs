@@ -29,6 +29,7 @@
 
 use guest_layout::entry::GuestCall;
 use guest_layout::{Datum, ObjectHeader, Off};
+use sim_tags::character_shapes::{ShapeBlock, character_shape};
 use sim_tags::generated::layout::Bipd;
 use x87::abi::arith_op;
 
@@ -357,12 +358,13 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
         let b = ((h.field(kind_part(body), UnitPart::FLAGS) >> 23) & 1) as u8;
         h.set_field(sp, Frame::FLAG, b);
         if b != 0 {
-            let gaze = if h.field(def, Bipd::PILL_SHAPES_COUNT) as u32 != 0 {
-                h.field(def, Bipd::PILL_SHAPES).wrapping_add(0x20)
-            } else {
-                h.field(def, Bipd::SPHERE_SHAPES).wrapping_add(0x30)
+            let count = h.field(def, Bipd::PILL_SHAPES_COUNT);
+            let shape = character_shape(count, 0);
+            let base = match shape.block {
+                ShapeBlock::Pills => h.field(def, Bipd::PILL_SHAPES),
+                ShapeBlock::Spheres => h.field(def, Bipd::SPHERE_SHAPES),
             };
-            h.set_field(sp, Frame::GAZE, gaze);
+            h.set_field(sp, Frame::GAZE, shape.in_block(base));
         }
     }
     // The import scale `+98` (flags bit 11).
@@ -433,9 +435,14 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
             x.mul(0, m);
             let crouch = u32::from(h.field(kind_part(body), BipedPart::FLAGS) >> 7);
             let seat = u32::from(h.read_u32(animation.wrapping_add(ANIMATION_MODE)) == 0x0600_0085);
-            let args = [h.read_u32(Frame::SPECIAL_A.at(sp)), (def & !0xff) | seat, crouch, h.read_u32(UnitPart::CROUCH.at(kind_part(body)))];
-            let xmm0 = x.r[0].to_bits();
-            movement_block::state1(h, &mut x, out, state_at, xmm0, args);
+            let input = movement_block::GroundInput {
+                special: h.read_u8(Frame::SPECIAL_A.at(sp)) != 0,
+                seated: seat != 0,
+                crouch: crouch as u8,
+                scale: x.r[0],
+                forward_speed: h.f32_at(UnitPart::CROUCH.at(kind_part(body))),
+            };
+            movement_block::state1(h, out, state_at, input);
         }
         2 => {
             let scale = h.read_u32(BipedPart::STATE2_SCALE.at(kind_part(body)));

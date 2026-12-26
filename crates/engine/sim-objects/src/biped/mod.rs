@@ -35,6 +35,7 @@ pub mod seat;
 pub mod seat_aim;
 pub mod post;
 pub mod queries;
+pub mod ragdoll_transition;
 pub mod state;
 pub mod state1;
 pub mod state3;

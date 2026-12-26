@@ -56,14 +56,14 @@
 //! | `b9dd0` | `eax` object, `esi` `&out` | the out words |
 //! | `1e5a60` | `eax` `&record`, `ecx` `&out`, `ebx` `&body[+3dc]` | the out block |
 //! | `1efb40` | `esi` `&buffer`, `edi` key, stack: object | `al` |
-//! | `1efd80` | stack: `&buffer`, key | `eax` the shape |
+//! | `1efd80` | typed BSP lookup by parts and key | the shape |
 //! | `1cfdf0` | `edx`, `esi` component, `xmm2` speed | `al` |
 //! | `1201a0` | `eax` `&vector`, `ecx` basis | the vector |
-//! | `1e20b0` | `eax` actor | `xmm0` |
+//! | `1e20b0` | typed lookup by actor | damage velocity |
 //! | `1697c0` | stack: flags, `&start`, `&delta`, -1, -1, `&out` | `al`; the record |
 //! | `114b60` | `eax` -1, `edx` e, stack: object, d, 0 | |
 //! | `ba160` | `eax` object, stack: `&out` | the out block |
-//! | `1e68a0` | `eax` `&record`, `ecx` `&body[+3dc]`, `bl`, ten stack words | the record |
+//! | `1e68a0` | typed initializer from the state and move input | the record |
 //! | `1d0870` | `eax` index, `ecx` component record, `edi` `&out` | the out words |
 //! | `e3380`, `e3700` | kernels: `sim_objects::biped::seat`, their callees in `callees` | |
 //! | `b8540` | stack: object (a registered step's removal) | |
@@ -91,6 +91,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped::impact;
+use sim_objects::biped::movement_block::{MoveInput, initialize_move};
 use sim_objects::biped::{queries, seat, turn};
 use sim_objects::biped::state3_step;
 use sim_objects::biped::local_pose::{self, Frame, FrameHost, RootArgs};
@@ -164,13 +165,10 @@ const CLAMP_VELOCITY: u32 = 0x001c_4b00;
 const COMPONENT_UPDATE: u32 = 0x001d_1c10;
 const PHYSICS_STEP: u32 = 0x001e_5a60;
 const SHAPE_FIND: u32 = 0x001e_fb40;
-const SHAPE_OF: u32 = 0x001e_fd80;
 const LANDING_GATE: u32 = 0x001c_fdf0;
 const CONTACT_ORIENT: u32 = 0x0012_01a0;
-const ACTOR_SPEED: u32 = 0x001e_20b0;
 const STUCK_REPORT: u32 = 0x0011_4b60;
 const WORLD_MATRIX: u32 = 0x000b_a160;
-const PHYSICS_PREPARE: u32 = 0x001e_68a0;
 const BODY_VELOCITY: u32 = 0x001d_0870;
 const MOVE_VECTORS: u32 = 0x001e_5af0;
 const ANIMATION_READY: u32 = 0x0010_f340;
@@ -700,8 +698,10 @@ impl BipedHost for BipedCalls {
         if self.go("biped contact shape 1efb40", g).await.eax as u8 == 0 {
             return None;
         }
-        let g = s.below(GuestCall::new(SHAPE_OF).args([s.at(0), key]));
-        Some(self.go("biped contact shape 1efd80", g).await.eax)
+        let bsp = self.cx.read(|mem| {
+            sim_collision_bridge::clusters::model_hit::collision_bsp(|address| mem.u32(address), s.at(0), key)
+        });
+        Some(bsp.expect("biped contact BSP addresses are mapped"))
     }
     async fn landing_gate(&mut self, component: u32, speed: u32) -> bool {
         let g = GuestCall::new(LANDING_GATE).edx(component).esi(component).xmm2(u128::from(speed));
@@ -712,7 +712,9 @@ impl BipedHost for BipedCalls {
         self.go("biped contact orient 1201a0", g).await;
     }
     async fn actor_speed(&mut self, actor: u32) -> u32 {
-        self.go("biped actor speed 1e20b0", GuestCall::new(ACTOR_SPEED).eax(actor)).await.xmm0 as u32
+        self.cx.read(|mem| {
+            sim_ai::actor_helpers::maximum_damage_velocity_at(mem, sim_world::Handle::from_raw(actor))
+        }).expect("biped actor speed addresses are mapped").to_bits()
     }
     async fn collision_query(&mut self, flags: u32, start: u32, delta: u32, out: u32) -> bool {
         let g = GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, start, delta, NONE, NONE, out]);
@@ -726,8 +728,20 @@ impl BipedHost for BipedCalls {
         self.go("biped world matrix ba160", GuestCall::new(WORLD_MATRIX).eax(object).args([out])).await;
     }
     async fn physics_prepare(&mut self, record: u32, state: u32, supported: bool, args: [u32; 10]) {
-        let g = GuestCall::new(PHYSICS_PREPARE).eax(record).ecx(state).ebx(u32::from(supported)).args(args);
-        self.go("biped physics prepare 1e68a0", g).await;
+        let [profile, component, early_mover, landing, both, short, flag, position, direction, throttle] = args;
+        let input = MoveInput {
+            profile,
+            component,
+            early_mover,
+            flags: [supported, landing as u8 != 0, both as u8 != 0, short as u8 != 0, flag as u8 != 0],
+            position,
+            direction,
+            throttle,
+        };
+        self.publish();
+        self.cx.write(|mem| initialize_move(mem, record, state, input))
+            .expect("biped move input addresses are mapped");
+        self.reload();
     }
     async fn body_velocity(&mut self, index: u32, component: u32, out: u32) {
         let g = GuestCall::new(BODY_VELOCITY).eax(index).ecx(component).edi(out);
@@ -1195,15 +1209,12 @@ pub(crate) const CALLS: &[u32] = &[
     points::OBJECT_WORLD_POSITION.base,
     PHYSICS_STEP,
     SHAPE_FIND,
-    SHAPE_OF,
     LANDING_GATE,
     CONTACT_ORIENT,
-    ACTOR_SPEED,
     points::SIM_COLLISION_QUERY.base,
     points::COLLISION_SPHERE_CONTACT.base,
     STUCK_REPORT,
     WORLD_MATRIX,
-    PHYSICS_PREPARE,
     BODY_VELOCITY,
     NORMALIZE,
     sim_objects::biped::facing_update::callee::NORMALIZE_FLAT,
@@ -1239,11 +1250,9 @@ pub(crate) const CALLS: &[u32] = &[
     sim_objects::biped::movement_step::callee::POSE_CHECK,
     sim_objects::biped::movement_step::callee::ROOT_UPDATE,
     sim_objects::biped::movement_step::callee::ROOT_SETTLE,
-    state3_step::callee::UNIT_GATE,
     state3_step::callee::STATE_GATE,
     state3_step::callee::ANIMATION_READY,
     state3_step::callee::SETTLE,
-    state3_step::callee::CLUSTER,
     state3_step::callee::CLUSTER_OBJECT,
     state3_step::callee::RANDOM_RANGE,
     state3_step::callee::RECORD_WEIGHT,

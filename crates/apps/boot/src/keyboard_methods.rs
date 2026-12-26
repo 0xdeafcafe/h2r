@@ -1,9 +1,9 @@
 //! The virtual keyboard screen (loading, layout, drawing, input, text editing
 //! and the finished-name dispatch) as native Rust. Guest memory is read and
 //! written in the retail order, registers and flags are left as the original
-//! leaves them, and every guest callee is still called. The switches read the
-//! guest's own jump tables, so a value without a known arm jumps where retail
-//! jumps. The four contexts that create a player profile stay guest code.
+//! leaves them. The switches read the guest's jump tables, so an unknown arm
+//! jumps where retail jumps. The four contexts that create a player profile
+//! stay guest code.
 //! See docs/recompiler/emit/lift-pruning.md.
 
 use crate::callback_abi::{fnv64, pop, push};
@@ -16,6 +16,7 @@ use runtime::{
     CpuAbi, Dispatch, Guest, GuestFault, TransferAbi,
     guest::{Access, FaultReason},
 };
+use sim_bridge::net_world::{MenuClan, online_menu_get_clan};
 use xbe::Xbe;
 
 pub(crate) const FEATURE: &str = "host:virtual-keyboard";
@@ -132,7 +133,7 @@ static SITES: &[Site] = &[
     site(0x2387a5, 89, 0xf97be2c51d2fbcf6, new_variant_name, &[0x2387d0, 0x2387ef, 0x2387fa], &[COPY_WIDE, PREPARE_LOAD]),
     site(0x2387fe, 49, 0x6450f4818417cb88, edit_variant_name, &[0x238823, 0x238828], &[COPY_WIDE, 0x148a58]),
     site(0x23882f, 114, 0x40c6af96a73ec4b0, invite_friend, &[0x23884b, 0x238861, 0x238873, 0x238894, 0x23889a], &[NARROW, COPY_BYTES, SEND_INVITE, PREPARE_LOAD]),
-    site(0x2388a1, 129, 0x87261a9790045a4c, invite_clanmate, &[0x2388b7, 0x2388cc, 0x2388e2, 0x2388f4, 0x238915, 0x23891b], &[0x1a3269, NARROW, COPY_BYTES, SEND_INVITE, PREPARE_LOAD]),
+    site(0x2388a1, 129, 0x87261a9790045a4c, invite_clanmate, &[0x2388cc, 0x2388e2, 0x2388f4, 0x238915, 0x23891b], &[NARROW, COPY_BYTES, SEND_INVITE, PREPARE_LOAD]),
     site(0x238922, 16, 0xe35a16af56839ab9, name_squad, &[0x23892f], &[0x199bef]),
     site(INSERT, 149, 0xe7e285e516dfa34f, insert, &[0x238942, 0x238952, 0x238982, 0x2389a9, 0x2389b1, 0x2389bf], &[CLEAR_SELECTED, WIDE_LENGTH, MOVE_MEMORY, SHIFT, EDIT_SOUND]),
     site(CLEAR_SELECTED, 62, 0x6df1af6fe650847e, clear_selected, &[0x2389f1], &[COPY_WIDE]),
@@ -2269,9 +2270,11 @@ fn invite_clanmate(pc: u32, c: &mut CpuAbi, m: &mut Guest) -> Step {
         0x2388a1 => {
             enter_invite(c, m, 0x74c)?;
             c.eax = below(c.ebp, 0x6d4);
-            m.call(c, 0x1a3269, 0x2388b7)
-        }
-        0x2388b7 => {
+            // Preserve the call-site word under the local record.
+            push(c, m, 0x2388b7)?;
+            let status = online_menu_get_clan(&mut MenuClan { cpu: c, mem: m })?;
+            set_low(&mut c.eax, status.into());
+            pop(c, m)?;
             test8(c, c.eax);
             if c.eax & 0xff == 0 {
                 return invited(c, m);

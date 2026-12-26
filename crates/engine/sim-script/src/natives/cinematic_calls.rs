@@ -1,7 +1,6 @@
-//! The camera, cinematic and fade builtins whose whole body is one guest call
-//! (same shape as [`super::calls`]): the camera animation and point setters,
-//! the cutscene title and subtitle, `fade_in`, the depth of field and the
-//! bitmap and tint calls. Each body is checked against its evaluator's
+//! Titles, depth of field and the environment bitmap use the cinematic host.
+//! The remaining camera, cinematic and fade builtins each make one guest
+//! call (same shape as [`super::calls`]). Each is checked against its evaluator's
 //! disassembly (`h2 disasm`); `a[i]` are the cells `0x209d50` hands back,
 //! each short is read zero-extended (`mov dx,[eax+n]` after an `xor`), and
 //! each answers void through `0x209ae0`. The callee is a [`SoundCall`]
@@ -17,13 +16,9 @@
 //! | `0x2a8c70` | `camera_set_pan` | `0x16c4f0(; dx a0 short, di a1 short)` |
 //! | `0x2a8cc0` | `camera_pan` (7 args) | `0x16c5f0(a1s, a3s, a4, a5s, a6; ax a2s, dx a0s)` |
 //! | `0x2a9640` | `fade_in` | `0x154220(a1, a2; xmm0 a0, ax a3 short)` |
-//! | `0x2a9870` | `cinematic_set_title` | `0x13c1e0(a0 short, 0)` |
-//! | `0x2a98c0` | `cinematic_set_title_delayed` | `0x13c1e0(a0 short, a1)` |
 //! | `0x2a9960` | `cinematic_subtitle` | `0x13cb50(a1; eax a0)` |
 //! | `0x2a99b0` | `game_won` | `0x1388e0()` |
 //! | `0x2a99d0` | `game_lost` | `0x138960(; al a0)` |
-//! | `0x2ab210` | `cinematic_screen_effect_set_depth_of_field` | `0x1fc30(a1..a6; xmm0 a0)` |
-//! | `0x2ab4e0` | `rasterizer_set_cinematic_environment_map_bitmap` | `0x204b0(; edx a0)` |
 //! | `0x2ab620` | `rasterizer_set_cinematic_layer` | `0x204f0(a2; esi a0, xmm5 a1)` |
 //!
 //! `0x2ab130` and `0x2ab6c0`, the stubs unimplemented slots share, have no
@@ -32,6 +27,7 @@
 //! (`engine::hs_runtime::builtins::HOOKED`). A body here would answer them
 //! before the hook and let the lift prune their entries, which turns the
 //! features that hook them off at install.
+use super::cinematic::{self, BlurTransition};
 use super::sound::{SoundCall, SoundThen};
 use super::{Body, Host, HostResult, Spec, VOID};
 use hs::vm::Cell;
@@ -46,12 +42,9 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0016_c4f0, // camera_set_pan
     0x0016_c5f0, // camera_pan
     0x0015_4220, // fade_in
-    0x0013_c1e0, // cinematic_set_title, _delayed
     0x0013_cb50, // cinematic_subtitle
     0x0013_88e0, // game_won
     0x0013_8960, // game_lost
-    0x0001_fc30, // depth of field
-    0x0002_04b0, // rasterizer_set_cinematic_environment_map_bitmap
     0x0002_04f0, // rasterizer_set_cinematic_layer
 ];
 
@@ -152,16 +145,14 @@ fn fade_in(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 
 /// `0x2a9870`.
 fn set_title(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = void(0x0013_c1e0);
-    c.stack = vec![short(a[0]), 0];
-    run(h, c)
+    cinematic::queue_title(h, a[0].0 as i16, 0.0)?;
+    Ok(VOID)
 }
 
 /// `0x2a98c0`.
 fn set_title_delayed(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = void(0x0013_c1e0);
-    c.stack = vec![short(a[0]), a[1].0];
-    run(h, c)
+    cinematic::queue_title(h, a[0].0 as i16, f32::from_bits(a[1].0))?;
+    Ok(VOID)
 }
 
 /// `0x2a9960`.
@@ -185,17 +176,16 @@ fn game_lost(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
 
 /// `0x2ab210`.
 fn depth_of_field(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = void(0x0001_fc30);
-    c.xmm = vec![(0, a[0].0)];
-    c.stack = a[1..7].iter().map(|x| x.0).collect();
-    run(h, c)
+    let real = |i: usize| f32::from_bits(a[i].0);
+    let blend = |i: usize| BlurTransition { from: real(i), to: real(i + 1), seconds: real(i + 2) };
+    cinematic::set_depth_of_field(h, real(0), blend(1), blend(4))?;
+    Ok(VOID)
 }
 
 /// `0x2ab4e0`.
 fn set_cinematic_environment_map_bitmap(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    let mut c = void(0x0002_04b0);
-    c.edx = a[0].0;
-    run(h, c)
+    cinematic::select_environment_map(h, a[0].0)?;
+    Ok(VOID)
 }
 
 /// `0x2ab620`: `esi` the long, `xmm5` the first real, the stack word the second.

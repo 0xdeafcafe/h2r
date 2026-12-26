@@ -10,6 +10,8 @@
 
 use sim_world::{Reader, Record, RestoreError, Writer, kind};
 
+use crate::allegiance_flags::FlagBit;
+
 /// Timers the retail table holds before its pair tables begin.
 pub const MAX_TIMERS: usize = 8;
 /// 32-bit words in one pair table: 16 x 16 bits.
@@ -69,13 +71,9 @@ fn mark(table: &mut [u32; PAIR_WORDS], bit: i32, on: bool) {
         (0..(PAIR_WORDS as i32 * 32)).contains(&bit),
         "timers: pair bit {bit} lies outside the 16x16 table (retail writes past it)"
     );
-    let mask = 1u32 << (bit & 31);
-    let word = &mut table[(bit >> 5) as usize];
-    if on {
-        *word |= mask;
-    } else {
-        *word &= !mask;
-    }
+    let bit = FlagBit::from_index(bit);
+    let word = &mut table[bit.word_index as usize];
+    *word = bit.update(*word, on.into());
 }
 
 impl State {

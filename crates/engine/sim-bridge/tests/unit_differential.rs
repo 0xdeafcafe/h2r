@@ -245,7 +245,7 @@ fn stub(c: &Callee, cpu: &mut Cpu, mem: &mut FlatMemory, log: &mut Vec<Seen>, an
     cpu.gpr[0] = eax;
     cpu.gpr[1] = 0;
     cpu.gpr[2] = 0;
-    if matches!(c.target, 0x1e20b0 | 0x30bf0) {
+    if c.target == 0x30bf0 {
         cpu.xmm[0] = u128::from(eax);
     }
 }
@@ -271,11 +271,10 @@ fn ours_at(f: &entry::EntryFn, esp: u32, init: Init, callees: &[Callee], answer:
         let s = seen(callee, &raw, &Guest(m));
         let eax = answer(log.len(), &raw, &mut Guest(m));
         log.push(s);
-        // The lifted stub only writes the integer result and, for two
-        // callees, XMM0. Preserve the caller's high lanes on both sides.
+        // The normalizer's stub also writes XMM0. Preserve the caller's high lanes.
         Regs {
             eax,
-            xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { c.xmm0.unwrap_or(0) },
+            xmm0: if c.target == 0x30bf0 { u128::from(eax) } else { c.xmm0.unwrap_or(0) },
             xmm_hi: c.xmm_hi.map(Option::unwrap_or_default),
             ..Default::default()
         }
@@ -1529,6 +1528,12 @@ mod biped {
         const PART_SURFACES: u32 = 0x0062_7000;
         const SURFACE_FLAGS: u32 = 0x0062_8000;
         const STRUCT_FLAGS: u32 = 0x0062_8400;
+        const COLLISION_MODEL: u32 = 0x0062_9000;
+        const REGIONS: u32 = 0x0062_9100;
+        const PERMUTATIONS: u32 = 0x0062_a000;
+        const CHARACTER: u32 = 0x0062_b800;
+        const MOVEMENT: u32 = 0x0062_b900;
+        const ACTOR_SPEEDS: u32 = 0x0062_ba00;
         const BLOCK: u32 = 0x350;
         const DATA: u32 = guest_layout::datum::layout::DATA;
 
@@ -1555,19 +1560,13 @@ mod biped {
                 c(0xb9dd0, 0, &[EAX], &[], &[]),
                 c(0x1e5a60, 0, &[EBX], &[], &[(Src::Reg(EAX), 22)]),
                 c(0x1efb40, 1, &[EDI], &[], &[]),
-                c(0x1efd80, 2, &[], &[(0, 0)], &[]),
                 c(0x1cfdf0, 0, &[EDX, ESI], &[], &[]),
                 // `1201a0` normalises the vector in `eax` (`fld [eax+8]` at its
                 // second instruction).
                 c(0x1201a0, 0, &[EAX, ECX], &[], &[(Src::Reg(EAX), 3)]),
-                c(0x1e20b0, 0, &[EAX], &[], &[]),
                 c(0x1697c0, 6, &[], &[(1, 0), (2, 0), (5, 0)], &[(Src::Arg(1), 3), (Src::Arg(2), 3)]),
                 c(0x114b60, 3, &[EAX, EDX], &[], &[]),
                 c(0xba160, 1, &[EAX], &[(0, 0)], &[]),
-                // dd1fb passes the translation at matrix + 0x28. 1e6937
-                // reads it and the selected direction before the physics step.
-                c(0x1e68a0, 10, &[ECX, BL], &[(3, 0xff), (4, 0xff), (5, 0xff), (7, 0), (8, 0)],
-                    &[(Src::Arg(7), 3), (Src::Arg(8), 3)]),
                 // `1d0870` reads the component record in `ecx` first.
                 c(0x1d0870, 0, &[EAX, ECX], &[], &[]),
                 c(0x25aad0, 1, &[EAX, EDX], &[(0, 0)], &[(Src::Arg(0), 1)]),
@@ -1617,16 +1616,9 @@ mod biped {
                         }
                         r.pick(&[0, 1, 1])
                     }
-                    0x1e20b0 => { let extra = r.float(); r.pick(&[0.0f32.to_bits(), 0.5f32.to_bits(), 6.0f32.to_bits(), extra]) },
                     0xba160 => {
                         for i in 0..13 {
                             ram.put(s.args[0] + 4 * i, r.float());
-                        }
-                        0
-                    }
-                    0x1e68a0 => {
-                        for i in 0..22 {
-                            ram.put(s.regs[EAX] + 4 * i, r.next());
                         }
                         0
                     }
@@ -1662,7 +1654,14 @@ mod biped {
                         }
                         0
                     }
-                    0x1efd80 => SHAPE,
+                    0x1efb40 => {
+                        let [_, bsp, permutation, region] = s.regs[EDI].to_le_bytes();
+                        ram.put(s.regs[ESI] + 8, COLLISION_MODEL);
+                        ram.put(COLLISION_MODEL + 0x20, REGIONS);
+                        ram.put(REGIONS + 12 * u32::from(region) + 8, PERMUTATIONS);
+                        ram.put(PERMUTATIONS + 20 * u32::from(permutation) + 8, SHAPE - 4 - 0x44 * u32::from(bsp));
+                        r.pick(&[0, 0, 1, 1, 0x100])
+                    }
                     0xbadc0 => r.pick(&[0, 1, NONE]),
                     _ => r.pick(&[0, 0, 1, 1, 0x100]),
                 }
@@ -1706,6 +1705,16 @@ mod biped {
             put(mem, ACTOR_ARRAY + DATA, ACTOR_DATA);
             for i in 0..2u32 {
                 put(mem, ACTOR_DATA + 0x888 * i + 0x858, r.pick(&[NONE, 0]));
+                put(mem, ACTOR_DATA + 0x888 * i + 0x54, 6);
+            }
+            put(mem, TAGS + 16 * 6 + 8, CHARACTER);
+            put(mem, CHARACTER + 0x5c, 1);
+            put(mem, CHARACTER + 0x60, MOVEMENT);
+            put8(mem, MOVEMENT + 0x1a, &(r.below(9) as i16 - 1).to_le_bytes());
+            put(mem, MATG + 0xc8, 1);
+            put(mem, MATG + 0xcc, ACTOR_SPEEDS);
+            for slot in 0..6 {
+                f32s(mem, ACTOR_SPEEDS + 0x98 + 4 * slot, (1 + slot) as f32 / 16.0);
             }
 
             // The contact object: PARENT, a definition with a model of parts
@@ -1884,6 +1893,8 @@ mod creature {
     const STEP: u32 = 0x0060_f100;
     const COMPONENTS: u32 = 0x0060_f200;
     const COMPONENT_DATA: u32 = 0x0061_0000;
+    const GROUND_GLOBALS: u32 = 0x0061_0800;
+    const GROUND_SPEEDS: u32 = 0x0061_0980;
 
     /// The game time, the AI step, the physics components, the definitions'
     /// flag words and the two bodies' fields the updates branch on.
@@ -1960,7 +1971,6 @@ mod creature {
                 ),
                 c(0x1e6360, 2, &[EAX, EDI, XMM0], &[], &[]),
                 c(0x1e5af0, 1, &[EAX, ECX, EDX], &[], &[(Src::Arg(0), 3)]),
-                c(0x1e6120, 4, &[EAX, EDX, XMM0], &[], &[]),
                 c(0x1e55d0, 2, &[EAX], &[], &[]),
                 c(0x119bc0, 0, &[EAX], &[], &[]),
                 c(0x1c4b00, 2, &[EAX, EBX], &[], &[(Src::Reg(EBX), 3)]),
@@ -2000,8 +2010,11 @@ mod creature {
                         floats(ram, s.regs[ECX], 3, &mut r);
                         0
                     }
-                    // The frame vector the movement test reads.
+                    // The ground finisher reads the update datum's profile and flags.
                     0x1e5bb0 => {
+                        ram.put(s.regs[EDI] + 8, s.args[1]);
+                        ram.put(s.regs[EDI] + 0x14, r.below(16));
+                        floats(ram, s.regs[EDI] + 0xdc, 3, &mut r);
                         floats(ram, s.regs[EDI] + 0x138, 3, &mut r);
                         0
                     }
@@ -2057,6 +2070,11 @@ mod creature {
                 let mut mem = ram.clone();
                 world(&mut mem, &mut r);
                 dress(&mut mem, &mut r);
+                put(&mut mem, 0x004e_034c, GROUND_GLOBALS);
+                put(&mut mem, GROUND_GLOBALS + 0x134, GROUND_SPEEDS);
+                for slot in 0..19 {
+                    put(&mut mem, GROUND_SPEEDS + 4 * slot, ((slot + 1) as f32 / 16.0).to_bits());
+                }
                 // The two component slots in dress. Exercise the body velocity,
                 // rigid velocity and early mover paths with the same body seeds.
                 for slot in [2, 3] {
@@ -2078,7 +2096,6 @@ mod creature {
                 c(0x1ec500, 0, &[EDI], &[], &[]),
                 c(0xb77d0, 1, &[ESI, EAX], &[], &[(Src::Arg(0), 3)]),
                 c(0x1d1c10, 0, &[ESI], &[], &[]),
-                c(0x1e68a0, 10, &[EAX, ECX, BL], &[], &[(Src::Arg(7), 3), (Src::Arg(8), 3)]),
                 c(0x1e5a60, 0, &[EAX, ECX, EBX], &[], &[]),
             ]
         }

@@ -108,24 +108,71 @@ pub fn property(j: &Journal, object: u32, key: u32) -> Result<u32, Fallback> {
     Ok(find_property(j, object, key)?.unwrap_or(0))
 }
 
+/// A list of `(key, value)` properties, walked from its first.
+pub trait PropertyList {
+    type Error;
+
+    fn count(&mut self) -> Result<i32, Self::Error>;
+    /// Selects the first pair of a list that has any.
+    fn open(&mut self) -> Result<(), Self::Error>;
+    fn key_is(&mut self, index: u32, key: u32) -> Result<bool, Self::Error>;
+    fn value(&mut self, index: u32) -> Result<u32, Self::Error>;
+    /// Moves on to pair `next`, which is the end of the list at `count`.
+    fn advance(&mut self, next: u32, count: i32) -> Result<(), Self::Error>;
+}
+
+/// The value of the first property `key`, `None` for a list without one.
+pub fn search_properties<L: PropertyList>(list: &mut L, key: u32) -> Result<Option<u32>, L::Error> {
+    let count = list.count()?;
+    if count <= 0 {
+        return Ok(None);
+    }
+    list.open()?;
+    for index in 0..count as u32 {
+        if list.key_is(index, key)? {
+            return list.value(index).map(Some);
+        }
+        list.advance(index + 1, count)?;
+    }
+    Ok(None)
+}
+
+struct ObjectProperties<'a, 'j> {
+    j: &'a Journal<'j>,
+    object: u32,
+    pairs: u32,
+}
+
+impl PropertyList for ObjectProperties<'_, '_> {
+    type Error = Fallback;
+
+    fn count(&mut self) -> Result<i32, Fallback> {
+        Ok(word(self.j, self.object.wrapping_add(0x34))? as i32)
+    }
+
+    fn open(&mut self) -> Result<(), Fallback> {
+        self.pairs = word(self.j, self.object.wrapping_add(0x30))?;
+        Ok(())
+    }
+
+    fn key_is(&mut self, index: u32, key: u32) -> Result<bool, Fallback> {
+        Ok(word(self.j, self.pairs.wrapping_add(8 * index))? == key)
+    }
+
+    fn value(&mut self, index: u32) -> Result<u32, Fallback> {
+        word(self.j, self.pairs.wrapping_add(8 * index).wrapping_add(4))
+    }
+
+    fn advance(&mut self, next: u32, _: i32) -> Result<(), Fallback> {
+        // A longer list is not one the game builds.
+        if next > 1 << 16 { Err(Fallback::Memory) } else { Ok(()) }
+    }
+}
+
 /// [`property`], `None` for an object with no such key (so a value of `0`
 /// is told from no property).
 pub fn find_property(j: &Journal, object: u32, key: u32) -> Result<Option<u32>, Fallback> {
-    let count = word(j, object.wrapping_add(0x34))?;
-    if (count as i32) <= 0 {
-        return Ok(None);
-    }
-    let base = word(j, object.wrapping_add(0x30))?;
-    for i in 0..count {
-        let at = base.wrapping_add(8 * i);
-        if word(j, at)? == key {
-            return word(j, at.wrapping_add(4)).map(Some);
-        }
-        if i >= 1 << 16 {
-            return Err(Fallback::Memory);
-        }
-    }
-    Ok(None)
+    search_properties(&mut ObjectProperties { j, object, pairs: 0 }, key)
 }
 
 /// The root of a collidable: `+0x0c` followed to null.

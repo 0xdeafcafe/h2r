@@ -47,6 +47,7 @@ const RANGE_BYTES: u32 = Unic::JAPANESE_START.offset - Unic::ENGLISH_START.offse
 pub use hud_overlay::HudTagQuad;
 pub use ui::UiScope;
 pub(crate) use ui::hud_scope;
+pub(crate) use screen_draw::draw_rectangle;
 pub use screen_draw::{place_part, screen_rect};
 pub use ui_overlay::MenuRefusal;
 pub use walk::{WalkQuad, WalkText, WalkWidget};

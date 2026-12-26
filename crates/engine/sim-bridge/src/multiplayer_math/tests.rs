@@ -414,6 +414,7 @@ fn every_multiplayer_math_port_matches_retail_cpu_memory_and_calls() {
     mem.write_bytes(0, &ram.bytes, 1).unwrap();
     let mut ctx = ExecCtx::new(Runtime::new(Guest::new(), Dispatch::default()), 1);
     let (mut simd, mut pending) = (0, 0);
+    let mut placed_exits = 0;
     let mut unvisited = Vec::new();
     let mut actual = vec![0; (SIZE - WORLD) as usize];
     for port in PORTS {
@@ -473,8 +474,42 @@ fn every_multiplayer_math_port_matches_retail_cpu_memory_and_calls() {
             let mut step = (port.body)(&mut cpu, &mut mem);
             for call in 1.. {
                 assert!(call < 256, "{tag}");
-                let retail = lifted::code::segment(&mut code, &mut oracle, &mut ram, 100_000)
+                let mut retail = lifted::code::segment(&mut code, &mut oracle, &mut ram, 100_000)
                     .map_err(|error| retail_raised(error, oracle.x87.status));
+                if retail
+                    .as_ref()
+                    .is_ok_and(|transfer| transfer.target_pc == 0x11_c800)
+                {
+                    assert_eq!(entry, 0x19_cf20);
+                    assert_eq!(retail, Ok(TransferAbi::call(0x11_c800, 0x19_d0b5)));
+                    // Retail pushes ESI and EDI below its return address. The
+                    // retained announce call overwrites that return slot.
+                    let spill = oracle.gpr[4] - 8;
+                    let range = spill as usize..spill as usize + 8;
+                    let before: [u8; 8] = ram.bytes[range.clone()].try_into().unwrap();
+                    let saved = [oracle.gpr[7].to_le_bytes(), oracle.gpr[6].to_le_bytes()].concat();
+                    assert_eq!(
+                        lifted::code::segment(&mut code, &mut oracle, &mut ram, 32).unwrap(),
+                        TransferAbi::ret(0x19_d0b5),
+                        "{tag} netpoint return"
+                    );
+                    assert_eq!(
+                        &ram.bytes[range.clone()],
+                        saved.as_slice(),
+                        "{tag} netpoint spills"
+                    );
+                    assert_eq!(
+                        mem.read::<8>(spill).unwrap(),
+                        before,
+                        "{tag} native scratch"
+                    );
+                    // Discard the verified dead frame before comparing the
+                    // entire memory and CPU at the next retained call.
+                    ram.bytes[range].copy_from_slice(&before);
+                    placed_exits += 1;
+                    retail = lifted::code::segment(&mut code, &mut oracle, &mut ram, 100_000)
+                        .map_err(|error| retail_raised(error, oracle.x87.status));
+                }
                 let native = delivered(&mut cpu, &mut ctx, step);
                 assert_eq!(native, retail, "{tag} call {call}");
                 let mut expected = lifted::cpu::from_interp(&oracle);
@@ -527,4 +562,77 @@ fn every_multiplayer_math_port_matches_retail_cpu_memory_and_calls() {
     }
     assert!(unvisited.is_empty(), "missed resumes {unvisited:x?}");
     assert!(simd > 0 && pending > 0, "{simd} {pending}");
+    assert!(placed_exits > 0, "missed the clear teleporter exit");
+}
+
+#[test]
+#[ignore = "needs the retail default.xbe in $H2_XBE"]
+fn netpoint_pose_matches_retail_word_for_word() {
+    use engine::objectives::{NETGAME_FLAG_STRIDE, netgame_flag_facings, netgame_flags};
+    use ir::interp::Memory;
+    use sim_tags::{generated::layout::Scnr, netpoint::NetpointPose, read::f32_at};
+
+    let image = crate::lifted_diff::original_image();
+    let mut code = image.original();
+    let mut ram = image.fixture_ram(WORLD..SIZE);
+    assert!(ram.load(0x4e_0350, &SCENARIO_AT.to_le_bytes()));
+    assert!(ram.load(
+        Scnr::NETGAME_FLAGS.at(SCENARIO_AT),
+        &NETPOINTS.to_le_bytes()
+    ));
+    assert!(ram.load(SP, &STOP.to_le_bytes()));
+
+    let mut objectives = Guest::new();
+    objectives.map_zeroed(0, SIZE, Permissions::RW).unwrap();
+    objectives.set_u32(0x4e_0350, SCENARIO_AT).unwrap();
+    objectives
+        .set_u32(Scnr::NETGAME_FLAGS.at(SCENARIO_AT), NETPOINTS)
+        .unwrap();
+
+    let rows = [
+        [0x0000_0000u32, 0x8000_0000, 0x3f80_0000, 0xc049_0fdb],
+        [0x7f80_0000, 0xff80_0000, 0x7fc0_4321, 0x7f80_0001],
+        [0x0000_0001, 0x807f_ffff, 0xc002_1000, 0x0000_0000],
+    ];
+    objectives
+        .set_u32(Scnr::NETGAME_FLAGS_COUNT.at(SCENARIO_AT), rows.len() as u32)
+        .unwrap();
+    for (index, row) in rows.into_iter().enumerate() {
+        let prefix = row.map(u32::to_le_bytes).concat();
+        let address = NETPOINTS + index as u32 * NETGAME_FLAG_STRIDE;
+        assert!(ram.load(address, &prefix));
+        objectives.write_bytes(address, &prefix, 1).unwrap();
+        let pose = NetpointPose::position_and_facing(|offset| {
+            Ok::<_, core::convert::Infallible>(f32_at(&prefix, offset as usize))
+        })
+        .unwrap();
+        let position = netgame_flags(&objectives).unwrap()[index].0;
+        let facing = netgame_flag_facings(&objectives).unwrap()[index];
+        for wrap in [0, 1 << 27] {
+            let initial = CpuAbi {
+                eip: 0x11_c800,
+                eax: index as u32 + wrap,
+                ecx: OUT,
+                edx: OUT + 0x20,
+                esp: SP,
+                ..CpuAbi::default()
+            };
+            let mut cpu = lifted::cpu::to_interp(&initial);
+            assert_eq!(
+                lifted::code::segment(&mut code, &mut cpu, &mut ram, 32).unwrap(),
+                TransferAbi::ret(STOP)
+            );
+            let mut expected = [0; 12];
+            ram.read(OUT, &mut expected).unwrap();
+            assert_eq!(
+                pose.position
+                    .map(|coordinate| coordinate.to_bits().to_le_bytes())
+                    .concat(),
+                expected
+            );
+            assert_eq!(position.map(f32::to_bits), pose.position.map(f32::to_bits));
+            assert_eq!(pose.facing.to_bits(), ram.read_u32(OUT + 0x20).unwrap());
+            assert_eq!(facing.to_bits(), pose.facing.to_bits());
+        }
+    }
 }

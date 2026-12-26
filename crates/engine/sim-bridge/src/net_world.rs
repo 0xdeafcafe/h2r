@@ -70,6 +70,15 @@ pub use receive::{NoReceiveEnv, ReceiveEnv, WorldReceiver};
 pub use units::{MovingScales, NoUnitEnv, TriggerRecord, UnitEnv, WeaponShape, WorldUnits};
 pub use records::Record;
 
+pub use sim_net::online_clan::online_menu_get_clan;
+
+/// The menu buffer shared by the native text and invitation handlers.
+/// Its ordered accesses live with the boundary adapter.
+pub struct MenuClan<'a> {
+    pub cpu: &'a mut runtime::CpuAbi,
+    pub mem: &'a mut runtime::Guest,
+}
+
 /// Entity types (`docs/live/actor-net/notes/ai-networking.md`, "Entity types").
 const TYPE_ITEM: u16 = 10;
 /// A generic object, a turret and a device: no object type is mapped to

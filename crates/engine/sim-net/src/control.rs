@@ -353,6 +353,42 @@ pub struct Gathered {
     pub slot: usize,
 }
 
+/// Fields reset when attaching a telemetry provider. Existing records stay
+/// in place, but no slot is marked for transmission or consumption.
+pub struct ControlViewStart<T> {
+    pub provider: T,
+    pub active: bool,
+    pub pending_control: u32,
+    pub received_control: u32,
+    pub pending_state: u32,
+    pub received_state: u32,
+    pub sent_at: [i32; SLOTS],
+}
+
+pub fn initialize_view<T>(provider: T) -> ControlViewStart<T> {
+    ControlViewStart {
+        provider,
+        active: true,
+        pending_control: 0,
+        received_control: 0,
+        pending_state: 0,
+        received_state: 0,
+        sent_at: [0; SLOTS],
+    }
+}
+
+/// A control record suffices. Consult the state queue only if necessary.
+pub fn first_pending<E>(
+    control: u32,
+    state: impl FnOnce() -> Result<u32, E>,
+) -> Result<Option<std::num::NonZeroU32>, E> {
+    use std::num::NonZeroU32;
+    match NonZeroU32::new(control) {
+        Some(mask) => Ok(Some(mask)),
+        None => Ok(NonZeroU32::new(state()?)),
+    }
+}
+
 /// One machine's slots.
 #[derive(Clone, Debug)]
 pub struct Client {
@@ -366,13 +402,14 @@ pub struct Client {
 
 impl Default for Client {
     fn default() -> Self {
+        let start = initialize_view(());
         Self {
             id: CLIENT_ID,
-            pending_control: 0,
-            pending_state: 0,
+            pending_control: start.pending_control,
+            pending_state: start.pending_state,
             control: [ControlRecord::default(); SLOTS],
             state: [StateRecord::default(); SLOTS],
-            sent_at: [0; SLOTS],
+            sent_at: start.sent_at,
         }
     }
 }
@@ -401,7 +438,10 @@ impl Client {
     }
 
     pub fn any_pending(&self) -> bool {
-        self.pending_control | self.pending_state != 0
+        let Ok(mask) = first_pending(self.pending_control, || {
+            Ok::<_, std::convert::Infallible>(self.pending_state)
+        });
+        mask.is_some()
     }
 
     pub fn control(&self, slot: usize) -> &ControlRecord {

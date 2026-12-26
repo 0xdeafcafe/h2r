@@ -9,6 +9,7 @@
 //! `[0x4e3b44]`, 16 bytes a tag, the definition at `+8`.
 
 use guest_layout::Off;
+use guest_layout::memory::{GuestMemory, MemFault};
 use sim_objects::ObjectCore;
 use sim_world::Handle;
 
@@ -76,8 +77,7 @@ pub const PORTS: &[Port] = &[
     (0x1e4be0, "actor_helpers::character_definition_engage_multi_properties_get"),
 ];
 
-/// Functions of this module called from outside the AI. None yet: the hooks that bind
-/// `1e20b0` (the biped's speed) and `1e3370` come with the lane that installs the hooks.
+/// Guest entries installed by this module.
 pub const ENTRIES: &[crate::entry::Entry] = &[];
 
 // ---------------------------------------------------------------------------------------------
@@ -138,22 +138,37 @@ fn root_object(cx: &AiCx, object: u32) -> u32 {
 /// The pointer at `pointer_at` of the nearest tag in `character`'s parent chain (`+8`) whose count at
 /// `count_at` is above zero, as a guest pointer; zero when the chain has none or `character` is none.
 fn character_block(cx: &mut AiCx, character: u32, count_at: u32, pointer_at: u32) -> u32 {
-    if character == NONE {
-        return 0;
-    }
-    let mut tag = character;
-    for _ in 0..=0x1_0000 {
-        let def = tag_definition(cx, tag);
-        if (cx.mem_u32(def.wrapping_add(count_at)) as i32) > 0 {
-            return cx.mem_u32(def.wrapping_add(pointer_at));
-        }
-        tag = cx.mem_u32(def.wrapping_add(8));
-        if tag == NONE {
-            return 0;
-        }
+    let found = read_character_block(
+        |at| Ok::<_, std::convert::Infallible>(cx.mem_u32(at)),
+        character,
+        count_at,
+        pointer_at,
+    ).unwrap();
+    if let Some(block) = found {
+        return block;
     }
     // Retail walks a looping chain for ever; the walk ends as one with no such block.
     logging::gap!(0, "sim-ai: character_block (0x1e49d0): a character's parent chain loops; the walk ends")
+}
+
+fn read_character_block<E>(
+    mut read: impl FnMut(u32) -> Result<u32, E>,
+    mut tag: u32,
+    count_at: u32,
+    pointer_at: u32,
+) -> Result<Option<u32>, E> {
+    for _ in 0..=0x1_0000 {
+        if tag == NONE {
+            return Ok(Some(0));
+        }
+        let tags = read(TAG_INDEX)?;
+        let definition = read(tags.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))?;
+        if (read(definition.wrapping_add(count_at))? as i32) > 0 {
+            return read(definition.wrapping_add(pointer_at)).map(Some);
+        }
+        tag = read(definition.wrapping_add(8))?;
+    }
+    Ok(None)
 }
 
 /// `1e49d0` (`ecx` a character tag): the block at tag `+0x48` of the nearest tag whose count at `+0x44`
@@ -523,28 +538,41 @@ pub fn actor_get_maximum_damage_velocity(cx: &mut AiCx, actor: Handle) -> f32 {
     let character = cx.actor(actor).character();
     let block = character_definition_movement_properties_get(cx, character);
     let class = mem_u16(cx, block.wrapping_add(0x1a)) as i16;
+    maximum_damage_velocity(class, |at| Ok::<_, std::convert::Infallible>(cx.mem_u32(at))).unwrap()
+}
+
+/// Read an actor's maximum damage velocity from the published actor and tag
+/// tables. Only the actor slot's character tag and its movement block are read.
+pub fn maximum_damage_velocity_at(mem: &dyn GuestMemory, actor: Handle) -> Result<f32, MemFault> {
+    let actors = mem.u32(guest_layout::points::ACTORS.base)?;
+    let records = mem.u32(actors.wrapping_add(guest_layout::datum::layout::DATA))?;
+    let character_at = records.wrapping_add(u32::from(actor.index()) * crate::records::Actor::SIZE as u32 + 0x54);
+    let character = mem.u32(character_at)?;
+    let block = read_character_block(|at| mem.u32(at), character, 0x5c, 0x60)?
+        .ok_or(MemFault { addr: character_at, len: 4, write: false })?;
+    let class = mem.u16(block.wrapping_add(0x1a))? as i16;
+    maximum_damage_velocity(class, |at| mem.u32(at))
+}
+
+fn maximum_damage_velocity<E>(class: i16, mut read: impl FnMut(u32) -> Result<u32, E>) -> Result<f32, E> {
     if class == 7 {
-        return SPEED_UNBOUNDED;
+        return Ok(SPEED_UNBOUNDED);
     }
-    let class = if class < 6 { i32::from(class) } else { 6 };
-    let picked = class.wrapping_sub(1);
-    let mut base = 0.0f32;
-    let globals = cx.mem_u32(GLOBALS_TAG);
-    if (0..6).contains(&(picked as i16))
+    let picked = class.min(6).wrapping_sub(1);
+    let mut base = 0;
+    let globals = read(GLOBALS_TAG)?;
+    if (0..6).contains(&picked)
         && globals != 0
-        && (cx.mem_u32(globals.wrapping_add(0xc8)) as i32) > 0
+        && (read(globals.wrapping_add(0xc8))? as i32) > 0
     {
-        let table = cx.mem_u32(globals.wrapping_add(0xcc));
-        base = mem_f32(
-            cx,
-            table.wrapping_add((picked as u32) << 2).wrapping_add(0x98),
-        );
+        let table = read(globals.wrapping_add(0xcc))?;
+        base = read(table.wrapping_add((picked as u32) << 2).wrapping_add(0x98))?;
     }
     let x = fp::x87();
-    let v = fp::ld(&x, base);
+    let v = x.load32(base);
     let doubled = x.add(v, v);
     let scaled = x.mul(doubled, x.load32(SPEED_SCALE));
-    f32::from_bits(x.store32(x.sqrt(scaled)))
+    Ok(f32::from_bits(x.store32(x.sqrt(scaled))))
 }
 
 /// `1e28b0` (`eax` an actor, `edi` a pointer to a direction, `xmm0` an amount): when the amount is above the
@@ -592,15 +620,44 @@ pub async fn actor_handle_projectile_attach(cx: &mut AiCx<'_>, object: u32, acto
 /// `1e3480` (`ecx` an object): the actor of a unit (kind 0 or 1: the body's `+0x12c`), or of a swarm's object
 /// (kind 12 with `+0x134` zero: the dword at `+4` of the element the word `+0x13a` points at); none otherwise.
 pub fn actor_index_from_object(cx: &mut AiCx, object: u32) -> u32 {
-    let kind = l2::body_u8(cx, object, 0xaa);
-    if (1u32 << (kind & 31)) & 3 != 0 {
-        return l2::body_u32(cx, object, 0x12c);
+    use crate::object_actor::{self, ActorLinkSource, ObjectKind};
+    use std::convert::Infallible;
+
+    struct ObjectBody<'a, 'world> {
+        cx: &'a AiCx<'world>,
+        handle: u32,
     }
-    if kind == 0xc && l2::body_u32(cx, object, 0x134) == 0 {
-        let offset = i32::from(l2::body_u16(cx, object, 0x13a) as i16);
-        return l2::body_u32(cx, object, (offset as u32).wrapping_add(4));
+
+    impl ActorLinkSource for ObjectBody<'_, '_> {
+        type Error = Infallible;
+        type EmbeddedSwarm = i16;
+
+        fn kind(&mut self) -> Result<ObjectKind, Infallible> {
+            Ok(ObjectKind(l2::body_u8(self.cx, self.handle, 0xaa)))
+        }
+
+        fn unit_actor(&mut self) -> Result<u32, Infallible> {
+            Ok(l2::body_u32(self.cx, self.handle, 0x12c))
+        }
+
+        fn has_external_swarm(&mut self) -> Result<bool, Infallible> {
+            Ok(l2::body_u32(self.cx, self.handle, 0x134) != 0)
+        }
+
+        fn embedded_swarm(&mut self) -> Result<Option<i16>, Infallible> {
+            Ok(Some(l2::body_u16(self.cx, self.handle, 0x13a) as i16))
+        }
+
+        fn swarm_actor(&mut self, offset: i16) -> Result<u32, Infallible> {
+            let at = (i32::from(offset) as u32).wrapping_add(4);
+            Ok(l2::body_u32(self.cx, self.handle, at))
+        }
     }
-    NONE
+
+    match object_actor::actor_index_from_object(&mut ObjectBody { cx, handle: object }) {
+        Ok(index) => index,
+        Err(never) => match never {},
+    }
 }
 
 /// `1e3920` (`ecx` an actor): the least distance the actor keeps from its target. A nonzero `+0x4cc` wins.

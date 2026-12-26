@@ -138,25 +138,52 @@ impl ShadowGlobals {
     }
 }
 
+/// A float's bits rounded toward positive infinity, in its two parts.
+pub struct Ceiling {
+    /// The rounded result.
+    pub value: i32,
+    /// The value truncated toward zero.
+    pub truncated: i32,
+    /// Whether truncation dropped a positive fraction.
+    pub up: bool,
+    /// The last word the rounding test looked at.
+    pub tested: u32,
+}
+
+/// A float's biased exponent.
+pub fn exponent(x: u32) -> u32 {
+    (x >> 23) & 0xff
+}
+
 /// `0x00048e70`: `x` truncated, plus one for a positive `x` with a
 /// fraction (so positive values round up); integer arithmetic on the
 /// bits, shifts masked as the CPU masks them.
-pub fn ceiling(x: u32) -> i32 {
-    let e = (x >> 23) & 0xff;
+pub fn ceiling_parts(x: u32) -> Ceiling {
+    let e = exponent(x);
     let below_one = ((e as i32).wrapping_sub(0x7f)) >> 31;
     let cl = 0x96u32.wrapping_sub(e) & 31;
     let mut v = (((x & 0x7f_ffff) | 0x80_0000) as i32) >> cl;
     let sign = (x as i32) >> 31;
     v = (v ^ sign).wrapping_sub(sign) & !below_one;
-    let up = if sign != 0 || x == 0 {
-        0
+    let (up, tested) = if sign != 0 || x == 0 {
+        (false, sign as u32)
     } else if below_one != 0 {
-        1
+        (true, 0)
     } else {
         let mask = (1u32 << cl).wrapping_sub(1) & x;
-        (mask & 0x7f_ffff != 0) as i32
+        (mask & 0x7f_ffff != 0, mask)
     };
-    v.wrapping_add(up)
+    Ceiling {
+        value: v.wrapping_add(up.into()),
+        truncated: v,
+        up,
+        tested,
+    }
+}
+
+/// [`ceiling_parts`] as one number.
+pub fn ceiling(x: u32) -> i32 {
+    ceiling_parts(x).value
 }
 
 /// `0x0001ddd0`'s packed size word: zero unless the target's `+0x94`

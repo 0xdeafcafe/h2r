@@ -252,24 +252,65 @@ pub fn path_input_set_attractor(cx: &mut AiCx<'_>, leg: u32, source: u32, first:
     w8(cx, leg + 0x44, flag);
 }
 
-/// `270600` (`edx` a set, `ebx` a key): whether one of the set's entries (a signed word count at `+2`; entries of eight
-/// bytes from `+4`, a word that is `0xffff` and then the key at `+8`) holds the key and has its bit (the entry's number mod
-/// 32) in the set's signed word at `+0`.
-pub fn path_error_info_contains_link(cx: &mut AiCx<'_>, set: u32, key: u32) -> bool {
-    let count = r16(cx, set + 2) as i16;
-    let mut i: i16 = 0;
-    while i < count {
-        let at = set.wrapping_add((i32::from(i) * 8) as u32);
-        if r16(cx, at + 4) == 0xffff && r32(cx, at + 8) == key {
-            let bit = 1u32 << (i as u8 & 31);
-            let held = i32::from(r16(cx, set) as i16) as u32;
-            if held & bit != 0 {
-                return true;
+/// Fields are requested only as far as the search needs them. In particular a
+/// non-link entry has no link key and an unrelated key needs no active mask.
+pub trait PathErrors {
+    type Error;
+
+    fn kind(&mut self, index: i16) -> Result<i16, Self::Error>;
+    fn link(&mut self, index: i16) -> Result<u32, Self::Error>;
+    fn active(&mut self, bit: u32) -> Result<i16, Self::Error>;
+}
+
+pub enum LinkSearch {
+    Empty,
+    Exhausted,
+    Found(u32),
+}
+
+/// Distinguish an empty set from a search that visited entries. The signed
+/// mask extends through the high half and bit numbers repeat every 32 entries.
+pub fn active_link_bit<T: PathErrors>(errors: &mut T, count: i16, key: u32) -> Result<LinkSearch, T::Error> {
+    if count <= 0 {
+        return Ok(LinkSearch::Empty);
+    }
+    for index in 0..count {
+        if errors.kind(index)? == -1 && errors.link(index)? == key {
+            let bit = 1u32.wrapping_shl(index as u32);
+            if errors.active(bit)? as u32 & bit != 0 {
+                return Ok(LinkSearch::Found(bit));
             }
         }
-        i += 1;
     }
-    false
+    Ok(LinkSearch::Exhausted)
+}
+
+struct ErrorSet<'a, 'b> {
+    cx: &'a mut AiCx<'b>,
+    base: u32,
+}
+
+impl PathErrors for ErrorSet<'_, '_> {
+    type Error = std::convert::Infallible;
+
+    fn kind(&mut self, index: i16) -> Result<i16, Self::Error> {
+        Ok(r16(self.cx, self.base.wrapping_add(4 + index as u32 * 8)) as i16)
+    }
+
+    fn link(&mut self, index: i16) -> Result<u32, Self::Error> {
+        Ok(r32(self.cx, self.base.wrapping_add(8 + index as u32 * 8)))
+    }
+
+    fn active(&mut self, _: u32) -> Result<i16, Self::Error> {
+        Ok(r16(self.cx, self.base) as i16)
+    }
+}
+
+/// Whether an active entry in the path error set holds this link.
+pub fn path_error_info_contains_link(cx: &mut AiCx<'_>, set: u32, key: u32) -> bool {
+    let count = r16(cx, set.wrapping_add(2)) as i16;
+    let Ok(result) = active_link_bit(&mut ErrorSet { cx, base: set }, count, key);
+    matches!(result, LinkSearch::Found(_))
 }
 
 /// `270640` (`eax` the path state; stack: a located point (a vector and its sector word at `+0xc`), a sector word, a byte

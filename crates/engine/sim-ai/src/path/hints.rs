@@ -57,16 +57,6 @@ fn ja(a: f32, b: f32) -> bool {
     det::comiss(a.to_bits(), b.to_bits()) == Some(Ordering::Greater)
 }
 
-/// `comiss a, b; jb` (CF: below, or unordered).
-fn jb(a: f32, b: f32) -> bool {
-    matches!(det::comiss(a.to_bits(), b.to_bits()), None | Some(Ordering::Less))
-}
-
-/// `comiss a, b; jae` (not CF).
-fn jae(a: f32, b: f32) -> bool {
-    matches!(det::comiss(a.to_bits(), b.to_bits()), Some(Ordering::Greater | Ordering::Equal))
-}
-
 /// A kind of ground movement hint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HintFamily {
@@ -166,17 +156,80 @@ pub(crate) fn globals_row(cx: &mut AiCx<'_>) -> Option<u32> {
     Some(r32(cx, globals + 0xcc))
 }
 
-/// Whether `rise` lies in the band (`[least, most]`, ends in) of one of the family's heights that `flags` allows, the
-/// bands eight bytes a height from `base` of the globals' row.
+/// A height is sampled only when its hint is enabled. Some sources compute
+/// the rise from two points and can fail on either point or band endpoint.
+pub trait HeightBands {
+    type Error;
+
+    fn row_count(&mut self, height: HintHeight, enabled: u32) -> Result<i32, Self::Error>;
+    fn sample(&mut self, height: HintHeight) -> Result<RiseSample, Self::Error>;
+
+    fn compare_minimum(&mut self, sample: RiseSample) -> Result<Option<Ordering>, Self::Error> {
+        Ok(det::comiss(sample.rise.to_bits(), sample.minimum.to_bits()))
+    }
+
+    fn compare_maximum(&mut self, sample: RiseSample) -> Result<Option<Ordering>, Self::Error> {
+        Ok(det::comiss(sample.maximum.to_bits(), sample.rise.to_bits()))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct RiseSample {
+    pub minimum: f32,
+    pub maximum: f32,
+    pub rise: f32,
+}
+
+/// First enabled height whose closed band contains the rise. Hoist starts
+/// at crouch, whereas the first vault height is a step.
+pub fn matching_height<T: HeightBands>(
+    family: HintFamily,
+    flags: HintFlags,
+    table: Option<&mut T>,
+) -> Result<Option<HintHeight>, T::Error> {
+    let Some(table) = table else { return Ok(None) };
+    let enabled = family.groups().iter().filter(|g| flags.allows(family, g.height))
+        .fold(0, |mask, g| mask | (1 << g.height.index()));
+    for group in family.groups() {
+        let height = group.height;
+        if enabled & (1 << height.index()) == 0 || table.row_count(height, enabled)? <= 0 {
+            continue;
+        }
+        let sample = table.sample(height)?;
+        let in_order = |order| matches!(order, Some(Ordering::Greater | Ordering::Equal));
+        if in_order(table.compare_minimum(sample)?) && in_order(table.compare_maximum(sample)?) {
+            return Ok(Some(height));
+        }
+    }
+    Ok(None)
+}
+
+struct MovementBands<'a, 'b> {
+    cx: &'a mut AiCx<'b>,
+    globals: u32,
+    base: u32,
+    rise: f32,
+}
+
+impl HeightBands for MovementBands<'_, '_> {
+    type Error = std::convert::Infallible;
+
+    fn row_count(&mut self, _: HintHeight, _: u32) -> Result<i32, Self::Error> {
+        Ok(r32(self.cx, self.globals.wrapping_add(0xc8)) as i32)
+    }
+
+    fn sample(&mut self, height: HintHeight) -> Result<RiseSample, Self::Error> {
+        let row = r32(self.cx, self.globals.wrapping_add(0xcc));
+        let at = row.wrapping_add(self.base + height.index() * 8);
+        Ok(RiseSample { minimum: rf(self.cx, at), maximum: rf(self.cx, at.wrapping_add(4)), rise: self.rise })
+    }
+}
+
 fn range_valid(cx: &mut AiCx<'_>, family: HintFamily, base: u32, flags: HintFlags, rise: f32) -> bool {
-    let Some(row) = globals_row(cx) else {
-        return false;
-    };
-    family.groups().iter().map(|g| g.height).filter(|&h| flags.allows(family, h)).any(|h| {
-        let at = row.wrapping_add(base).wrapping_add(h.index() * 8);
-        let (least, most) = (rf(cx, at), rf(cx, at + 4));
-        !jb(rise, least) && jae(most, rise)
-    })
+    let globals = r32(cx, GLOBALS);
+    let mut table = MovementBands { cx, globals, base, rise };
+    let Ok(height) = matching_height(family, flags, (globals != 0).then_some(&mut table));
+    height.is_some()
 }
 
 /// `26f2d0` (`ai_hint_hoist_range_valid`): whether `rise` is in the band of a hoist height the flags allow.
@@ -187,6 +240,42 @@ pub fn hoist_range_valid(cx: &mut AiCx<'_>, flags: HintFlags, rise: f32) -> bool
 /// `26f360` (`ai_hint_vault_range_valid`): whether `rise` is in the band of a vault height the flags allow.
 pub fn vault_range_valid(cx: &mut AiCx<'_>, flags: HintFlags, rise: f32) -> bool {
     range_valid(cx, HintFamily::Vault, 0xe0, flags, rise)
+}
+
+/// Components of the projection of the surface normal onto the up vector.
+/// Keep the summation order explicit, since a rounded partial sum can
+/// change the decision at the threshold.
+pub trait SurfaceProjection {
+    type Error;
+
+    fn product(&mut self, axis: usize) -> Result<f32, Self::Error>;
+    fn sum(&mut self, axis: usize, total: f32, term: f32) -> Result<f32, Self::Error>;
+    fn compare_threshold(&mut self, dot: f32) -> Result<Option<Ordering>, Self::Error>;
+}
+
+pub fn marker_faces_up<T: SurfaceProjection>(surface: &mut T) -> Result<bool, T::Error> {
+    let mut dot = surface.product(2)?;
+    for axis in [1, 0] {
+        let term = surface.product(axis)?;
+        dot = surface.sum(axis, dot, term)?;
+    }
+    Ok(surface.compare_threshold(dot)? == Some(Ordering::Greater))
+}
+
+impl SurfaceProjection for &HintMarker {
+    type Error = std::convert::Infallible;
+
+    fn product(&mut self, axis: usize) -> Result<f32, Self::Error> {
+        Ok(fp::UP[axis] * self.normal()[axis])
+    }
+
+    fn sum(&mut self, _: usize, total: f32, term: f32) -> Result<f32, Self::Error> {
+        Ok(total + term)
+    }
+
+    fn compare_threshold(&mut self, dot: f32) -> Result<Option<Ordering>, Self::Error> {
+        Ok(det::comiss(dot.to_bits(), UP_DOT.to_bits()))
+    }
 }
 
 /// One marker of a hint group: a surface normal, a facing, and an edge from its origin along its axis.
@@ -229,11 +318,9 @@ impl HintMarker {
 
     /// `26f8f0` (`ai_hint_marker_valid`): whether the surface faces up past `0.95`, summed `(z + y) + x`.
     pub fn faces_up(&self) -> bool {
-        let up = fp::UP;
-        let n = self.normal();
-        let z = up[2] * n[2];
-        let y = up[1] * n[1];
-        ja((z + y) + n[0] * up[0], UP_DOT)
+        let mut marker = self;
+        let Ok(valid) = marker_faces_up(&mut marker);
+        valid
     }
 
     /// [`Self::faces_up`] as the pickers inline it, summed `(x + z) + y`.

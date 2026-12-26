@@ -45,8 +45,6 @@ fn objects_detach_needs_both_and_the_childs_parent() {
 fn damage_section_and_the_register_calls() {
     let c = one(0x002a_1f40, &[1, 2, 3]);
     assert_eq!((c.entry, c.eax, c.ebx, c.stack), (0xd8a40, 2, 1, vec![3]));
-    let c = one(0x002a_2f80, &[0x1ff, 2, 3, 4]);
-    assert_eq!((c.entry, c.ebx, c.esi, c.edi, c.stack), (0x30e30, 0xff, 2, 3, vec![4]));
     let c = one(0x002a_5080, &[7, 8]);
     assert_eq!((c.entry, c.eax, c.ebx), (0x2735c0, 8, 7));
 }
@@ -215,9 +213,20 @@ fn unit_set_emotion_skips_a_none_unit_and_pushes_one_point_oh() {
 }
 
 #[test]
-fn vehicle_riders_answers_the_leafs_list_from_ecx() {
-    let c = one(0x002a_4230, &[0xe000_0009]);
-    assert_eq!((c.entry, c.ecx, c.then), (0x11b040, Some(0xe000_0009), SoundThen::Eax));
+fn vehicle_riders_answers_the_typed_hosts_list() {
+    let mut m = Mock { rider_list: Some(0x8000_0002), ..Mock::default() };
+    assert_eq!(call(&mut m, 0x002a_4230, &[0xe000_0009]), 0x8000_0002);
+    assert_eq!(m.log, ["unit riders 0xe0000009"]);
+    assert!(calls(&m).is_empty());
+}
+
+#[test]
+fn cinematic_shadow_reads_the_enable_byte_and_preserves_scale_bits() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_2f80, &[0x1ff, 2, 3, 0x8000_0000]), 0);
+    assert_eq!(call(&mut m, 0x002a_2f80, &[0x100, 2, 3, 4]), 0);
+    assert_eq!(m.log, ["cinematic shadow true 0x2 0x3 0x80000000", "cinematic shadow false 0x2 0x3 0x4"]);
+    assert!(calls(&m).is_empty());
 }
 
 #[test]

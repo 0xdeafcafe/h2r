@@ -209,8 +209,7 @@ pub async fn flock_update(cx: &mut AiCx<'_>, flock: Handle) {
 }
 
 /// `295970`: the script globals' state is reset: mode, ticks and counts zero, no pick time, nobody picked.
-pub fn gravemind_initialize_for_new_map(cx: &mut AiCx) {
-    let g = &mut cx.ai.script_globals;
+pub fn gravemind_initialize_for_new_map(g: &mut crate::records::ScriptGlobals) {
     g.set_mode(0);
     g.set_ticks(0);
     g.set_waited(0);

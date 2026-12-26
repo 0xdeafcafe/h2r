@@ -6,9 +6,8 @@
 //! It answers the names every object has: constants, the body's `+ec`,
 //! `+f0`, `+f4`, `+f8`, its `+10a` bit 2, the model variant fraction, a
 //! per-object random value, a facing angle (`b8bd0`, then `bff60`), the
-//! world's `+70`..`+7c`, and callouts for the rest (`bca70`, `bcbb0`,
-//! `bcad0`, `bcb10`, `bcb60`, `c18e0`, `1588b0`, and `bc970` for the
-//! component names). A value is clamped to `[0, 1]` unless the path skips
+//! world's `+70`..`+7c`, time, holiday, quiet and emblem values, and
+//! calls for the timed curve and shield scale. A value is clamped to `[0, 1]` unless the path skips
 //! the clamp. The value is stored, then the active byte: 1 when `bc970`
 //! answered, else "value above zero". `al` is the frame's result byte.
 //!
@@ -30,6 +29,10 @@ use guest_layout::{Datum, Off};
 use sim_tags::generated::layout::{Hlmt, Obje};
 
 use crate::callout::Callout;
+use crate::damage::guest::TICK_RECORD;
+use crate::functions::evaluator::Emblem;
+use crate::functions::evaluator::types::{EmblemNames, object_compute_emblem_function_value};
+use sim_core::det::Fp;
 use crate::fields::{Fields, kind_part};
 use crate::object_core::ObjectCore;
 use crate::sse::Sse;
@@ -37,8 +40,9 @@ use crate::unit_part::UnitPart;
 use crate::unit_update::fx::{Fx, jbe};
 
 guest_layout::layout! {
-    /// The world globals: four floats the import names expose.
+    /// Quiet start tick and the four values exposed by world imports.
     pub struct WorldValues: 0x80 {
+        QUIET_TICK quiet_tick @ 0x14: i32,
         /// The four values, one per name from [`names::WORLD_70`].
         VALUES values @ 0x70: [f32; 4],
     }
@@ -55,21 +59,14 @@ pub mod callee {
     /// The angle wrap: `xmm0` angle; `(reference)`; `ret 4`; `xmm0`.
     pub const ANGLE: u32 = 0x000b_ff60;
     /// No arguments; `xmm0`.
-    pub const BCA70: u32 = 0x000b_ca70;
-    pub const BCBB0: u32 = 0x000b_cbb0;
-    pub const BCAD0: u32 = 0x000b_cad0;
-    pub const BCB10: u32 = 0x000b_cb10;
-    pub const BCB60: u32 = 0x000b_cb60;
     pub const C18E0: u32 = 0x000c_18e0;
     /// `ecx` player; `(kind)`; `ret 4`; `xmm0`.
     pub const SHIELD_QUERY: u32 = 0x0015_88b0;
-    /// `eax` name, `ecx` object; `(value out)`; `ret 4`; `al`.
-    pub const COMPONENT: u32 = 0x000b_c970;
 }
 use callee::*;
 
 /// Every guest function it calls.
-pub const GUEST_CALLS: &[u32] = &[MARKER, ANGLE, BCA70, BCBB0, BCAD0, BCB10, BCB60, C18E0, SHIELD_QUERY, COMPONENT];
+pub const GUEST_CALLS: &[u32] = &[MARKER, ANGLE, C18E0, SHIELD_QUERY];
 
 /// The names its dispatch compares against (the immediates of its `cmp`
 /// and `sub` instructions).
@@ -79,12 +76,12 @@ pub mod names {
     pub const FLAG: u32 = 0x0500_055b;
     pub const FACING: u32 = 0x0700_055c;
     pub const VARIANT: u32 = 0x0700_055d;
-    pub const BCBB0: u32 = 0x0700_06ba;
-    pub const BCA70: u32 = 0x0900_06b5;
-    pub const BCAD0: u32 = 0x0a00_06b6;
+    pub const HOLIDAY: u32 = 0x0700_06ba;
+    pub const ALL_QUIET: u32 = 0x0900_06b5;
+    pub const TIME_HOURS: u32 = 0x0a00_06b6;
     pub const ONE_B: u32 = 0x0a00_06b9;
-    pub const BCB10: u32 = 0x0c00_06b7;
-    pub const BCB60: u32 = 0x0c00_06b8;
+    pub const TIME_MINUTES: u32 = 0x0c00_06b7;
+    pub const TIME_SECONDS: u32 = 0x0c00_06b8;
     pub const BODY_EC: u32 = 0x0d00_0558;
     pub const COMPONENT: u32 = 0x0d00_05ff;
     pub const BODY_F0: u32 = 0x0f00_0559;
@@ -114,14 +111,20 @@ pub mod global {
     pub const WORLD: u32 = 0x004d_e2f4;
     /// The game globals pointer; `+8` the mode.
     pub const GAME: u32 = 0x004e_6948;
-    /// The pointer whose `+1c` the facing path passes to `bff60`.
-    pub const FACING_BASE: u32 = 0x004e_0350;
+    pub use crate::functions::evaluator::{FACING_BASE, FACING_LIMIT, FACING_OFFSET, FACING_SCALE};
     /// The tag entries.
     pub const TAGS: u32 = 0x004e_3b44;
-    /// The facing's limit on `|z|`, its scale and its offset.
-    pub const FACING_LIMIT: u32 = 0x0045_dbe8;
-    pub const FACING_SCALE: u32 = 0x0045_e0b4;
-    pub const FACING_OFFSET: u32 = 0x0045_dbbc;
+    pub const HALF: u32 = FACING_OFFSET;
+    pub const QUIET_THRESHOLD: u32 = 0x0045_dc08;
+    pub const QUIET_OFFSET: u32 = 0x0045_dbf8;
+    pub const QUIET_SCALE: u32 = 0x0045_dc5c;
+    pub const HOUR_SCALE: u32 = 0x0045_dcf0;
+    pub const MINUTE_SCALE: u32 = 0x0045_dcec;
+    pub const QUARTER: u32 = 0x0045_dc20;
+    pub const THREE_QUARTERS: u32 = 0x0045_dc2c;
+    pub const EMBLEM_FOREGROUND: u32 = 0x0045_de4c;
+    pub const EMBLEM_BACKGROUND: u32 = 0x0045_de50;
+    pub const EMBLEM_CLEAR: u32 = 0x0045_dbcc;
     /// The random hash's scale.
     pub const RANDOM_SCALE: u32 = 0x0045_dc50;
 }
@@ -138,6 +141,69 @@ const GAME_MODE_WORD: Off<u32> = Off::new(8);
 const SHIELD_MODE: u32 = 2;
 const NONE: u32 = u32::MAX;
 
+const TICK_SECONDS: Off<f32> = Off::new(4);
+const CURRENT_TICK: Off<i32> = Off::new(8);
+const EMBLEM_FLAGS: Off<u8> = Off::new(0x26);
+const SCENARIO_TYPE: Off<u16> = Off::new(0x10);
+
+/// The comparison is signed, but elapsed ticks wrap before conversion.
+/// The caller clamps the ramp, including its negative initial segment.
+fn compute_all_quiet(h: &impl Callout, x: &mut Sse) -> f32 {
+    let start = h.field(h.read_u32(global::WORLD), WorldValues::QUIET_TICK);
+    let one = h.f32_at(global::ONE);
+    if start == 0 {
+        return one;
+    }
+    let time = h.read_u32(TICK_RECORD);
+    let now = h.field(time, CURRENT_TICK);
+    if now <= start {
+        return one;
+    }
+    let elapsed = x.mul(now.wrapping_sub(start) as f32, h.field(time, TICK_SECONDS));
+    if x.above(elapsed, one) {
+        0.0
+    } else if x.above(elapsed, h.f32_at(global::QUIET_THRESHOLD)) {
+        one
+    } else {
+        let shifted = x.sub(elapsed, h.f32_at(global::QUIET_OFFSET));
+        x.mul(shifted, h.f32_at(global::QUIET_SCALE))
+    }
+}
+
+/// Midnight clamps to one before the twelve-hour remainder.
+fn compute_time_hours(hour: u16, scale: f32) -> f32 {
+    f32::from(hour.clamp(1, 24) % 12) * scale
+}
+
+/// Both clock hands use the same saturation and image multiplier.
+fn minute_or_second(value: u16, scale: f32) -> f32 {
+    f32::from(value.min(59)) * scale
+}
+
+/// Calendar event IDs shared by match state and the object function.
+pub fn holiday_id(month: u32, day: u32) -> Option<u32> {
+    match (month, day) {
+        (12, 25) => Some(1),
+        (1, 1) => Some(2),
+        (10, 31) => Some(3),
+        (7, 7) => Some(4),
+        (7, 4) => Some(5),
+        (12, 12) => Some(6),
+        _ => None,
+    }
+}
+
+/// The object function has values only for the first four events.
+fn compute_holiday(h: &impl Callout, month: u16, day: u16) -> f32 {
+    match holiday_id(month.into(), day.into()) {
+        Some(1) => h.f32_at(global::QUARTER),
+        Some(2) => h.f32_at(global::HALF),
+        Some(3) => h.f32_at(global::THREE_QUARTERS),
+        Some(4) => h.f32_at(global::ONE),
+        _ => 0.0,
+    }
+}
+
 /// What a name's path leaves in `xmm0` for the epilogue.
 enum Out {
     /// `bcfc0`: clamped to `[0, 1]`.
@@ -149,7 +215,10 @@ enum Out {
 }
 
 /// `bcc20`. `e` is the entry `ESP`; `value` and `active` the out pointers.
-pub async fn base_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, value: u32, active: u32) -> u8 {
+pub async fn base_import<H: Callout>(
+    h: &mut H, e: u32, object: u32, name: u32, value: u32, active: u32,
+    calendar: impl FnOnce() -> [u16; 6] + Send,
+) -> u8 {
     h.enter(e.wrapping_sub(FRAME_BYTES));
     let mut x = Sse::new();
     let zero = 0.0f32;
@@ -173,11 +242,14 @@ pub async fn base_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, 
         }
         names::FACING => facing(h, &mut x, e, object).await,
         names::VARIANT => variant(h, &mut x, body),
-        names::BCBB0 => Out::Clamp(xmm0(h.call("base import bcbb0", GuestCall::new(BCBB0)).await.xmm0)),
-        names::BCA70 => Out::Clamp(xmm0(h.call("base import bca70", GuestCall::new(BCA70)).await.xmm0)),
-        names::BCAD0 => Out::Clamp(xmm0(h.call("base import bcad0", GuestCall::new(BCAD0)).await.xmm0)),
-        names::BCB10 => Out::Clamp(xmm0(h.call("base import bcb10", GuestCall::new(BCB10)).await.xmm0)),
-        names::BCB60 => Out::Clamp(xmm0(h.call("base import bcb60", GuestCall::new(BCB60)).await.xmm0)),
+        names::HOLIDAY => {
+            let [_, month, day, ..] = calendar();
+            Out::Clamp(compute_holiday(h, month, day))
+        }
+        names::ALL_QUIET => Out::Clamp(compute_all_quiet(h, &mut x)),
+        names::TIME_HOURS => Out::Clamp(compute_time_hours(calendar()[3], h.f32_at(global::HOUR_SCALE))),
+        names::TIME_MINUTES => Out::Clamp(minute_or_second(calendar()[4], h.f32_at(global::MINUTE_SCALE))),
+        names::TIME_SECONDS => Out::Clamp(minute_or_second(calendar()[5], h.f32_at(global::MINUTE_SCALE))),
         names::C18E0 => Out::Clamp(xmm0(h.call("base import c18e0", GuestCall::new(C18E0)).await.xmm0)),
         names::BODY_EC => Out::Clamp(h.field(body, ObjectCore::HEALTH)),
         names::BODY_F0 => Out::Clamp(h.field(body, ObjectCore::SHIELD)),
@@ -205,13 +277,33 @@ pub async fn base_import<H: Callout>(h: &mut H, e: u32, object: u32, name: u32, 
             Out::Clamp(h.element(world, WorldValues::VALUES, name - names::WORLD_70))
         }
         n if n == names::COMPONENT || names::COMPONENT_B.contains(&n) || n == names::COMPONENT_C || names::COMPONENT_D.contains(&n) => {
-            // `bcfa2`: `lea edx, [esp+8]` is the value slot `E-4`.
-            let slot = e.wrapping_sub(4);
-            let r = h
-                .call("base import bc970", GuestCall::new(COMPONENT).eax(name).ecx(object).args([slot]))
-                .await;
-            component = r.eax as u8 != 0;
-            Out::Clamp(h.f32_at(slot))
+            let names = EmblemNames {
+                active: names::COMPONENT,
+                toggle: names::COMPONENT_C,
+                foreground: names::COMPONENT_B[0],
+                first_flag: names::COMPONENT_D[0],
+            };
+            let emblem = Emblem {
+                foreground_scale: h.read_u32(global::EMBLEM_FOREGROUND),
+                background_scale: h.read_u32(global::EMBLEM_BACKGROUND),
+                clear: h.read_u32(global::EMBLEM_CLEAR),
+            };
+            let (raw, answered) = object_compute_emblem_function_value(
+                &mut Fp::guest(0x1f80),
+                name,
+                names,
+                (object != NONE).then(|| h.field(body, EMBLEM_FLAGS)),
+                || {
+                    let scenario = h.read_u32(global::FACING_BASE);
+                    Some(scenario == 0 || h.field(scenario, SCENARIO_TYPE) != 0)
+                },
+                |offset| Some(h.read_u8(body.wrapping_add(offset))),
+                h.read_u32(global::ONE),
+                emblem,
+            ).expect("live object reads return a value or fault");
+            component = answered;
+            h.write_u32(e.wrapping_sub(4), raw);
+            Out::Clamp(f32::from_bits(raw))
         }
         _ => Out::Missing,
     };

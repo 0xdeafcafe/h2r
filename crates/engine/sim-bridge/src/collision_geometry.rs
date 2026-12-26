@@ -1,8 +1,8 @@
 //! Register-level ports of the collision geometry helpers: the plane
 //! fetch (`0x14a300`), the sphere root (`0x11e6f0`), the triangle test
 //! (`0x11e800`), the cone flood (`0x14a6d0`) and the model hit
-//! (`0x14a8e0`). Each body replays retail register for register; its guest
-//! calls run as runner continuations resumed at the retail site after each
+//! (`0x14a8e0`). The bodies model the retail entry and exit. Guest callees
+//! resume at their retail sites, and the model hit reads BSPs and vertices inline
 //! (docs/engine/sim-collision/collision-queries.md).
 use crate::sim_native::COLLISION;
 use guest_layout::points;
@@ -39,8 +39,6 @@ pub(crate) fn install(b: &mut Builder) {
         (model_hit::CHAIN, "model-hit-chain"),
         (model_hit::MATRIX, "model-hit-matrix"),
         (model_hit::MODEL, "model-hit-model"),
-        (model_hit::PARTS, "model-hit-parts"),
-        (model_hit::VERTEX, "model-hit-vertex"),
     ] {
         b.calls_guest_at(addr, name);
     }

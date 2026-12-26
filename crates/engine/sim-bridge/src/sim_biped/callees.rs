@@ -58,7 +58,6 @@
 //! | `e23e0` | `eax` answer, `ecx` `&mask`, `edx` `&record`, `ebx` weight, `esi` record, `edi` object, stack: object, `&position`, weight, `&record`, `&mask`, record, answer; `ret 0x1c` | `eax` |
 //! | `1d1540` | `ecx` unit, `eax`, `ebx`, `esi`, `edi` | |
 //! | `1d1230` | `eax` record, `ecx` unit | `xmm0` |
-//! | `1ec5f0` | `eax` `&record` | `xmm0` |
 //! | `1d35d0` | `eax` channel, `ecx` unit, `ebx` weight, `esi` unit, `edi` channel, stack: weight; `ret 4` | |
 //! | `17ca10` | `eax` 1, `esi` element, `xmm0` | `xmm0` |
 //! | `ba160` | `eax` object, stack: `&matrix`; `ret 4` | the matrix |
@@ -119,7 +118,6 @@ pub(crate) const CALLS: &[u32] = &[
     place::callee::APPLY,
     state1::callee::UNIT_RESET,
     state1::callee::RECORD_WEIGHT,
-    state1::callee::FADE,
     state1::callee::CHANNEL_WEIGHT,
     mc::callee::CURVE,
     mc::callee::WORLD_MATRIX,

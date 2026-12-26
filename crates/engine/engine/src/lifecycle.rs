@@ -8,8 +8,8 @@
 //! [`Slot::Guest`], a guest call the driver makes in retail's place and
 //! order; [`Slot::Native`] is a Rust body over the driver's `Cx` that stands
 //! for retail's callback at its `entry` (the objects row,
-//! [`crate::lifecycle_objects`]); [`Slot::None`] is a null word or the shared
-//! no-op `0x175f40`. The
+//! [`crate::lifecycle_objects`], and the object placements' new-map slot);
+//! [`Slot::None`] is a null word or the shared no-op `0x175f40`. The
 //! walk is [`Walk`], a stage machine in the shape of
 //! [`crate::havok_bracket::Bracket`]: `advance(m, eax)` does what retail does
 //! between two calls and names the next call. [`new_map`], [`dispose_map`],
@@ -37,6 +37,7 @@ use std::pin::Pin;
 
 use guest_layout::entry::{Cx, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_objects::placement_state::PlacementState;
 use sim_world::Access;
 
 use crate::sim_tick::RowFuture;
@@ -62,6 +63,9 @@ pub const NO_OP: u32 = 0x0017_5f40;
 pub const GLOBALS: u32 = 0x004e_6948;
 /// The loaded BSP index (a word).
 pub const LOADED_BSP: u32 = 0x0046_86c4;
+/// The object placement globals' pointer; the block's first word is the
+/// structure the placed objects were last matched to.
+pub const PLACEMENT_GLOBALS: u32 = 0x004e_0324;
 /// The table's first row.
 pub const TABLE_BASE: u32 = 0x0044_0dd8;
 /// A row's size in bytes (nine words).
@@ -186,6 +190,18 @@ const fn native(entry: u32, run: fn(Cx) -> NativeFuture) -> Slot {
     Slot::Native { entry, run }
 }
 
+/// `0xd4e20`: the object placements' new-map callback.
+fn placement_new_map(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        cx.write(reset_placements).unwrap_or_else(|e| panic!("object placements, new map: {e:?}"));
+    })
+}
+
+fn reset_placements(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let globals = m.u32(PLACEMENT_GLOBALS)?;
+    m.set_u16(globals, PlacementState::for_new_map().structure_word())
+}
+
 const fn row(name: &'static str, new_map: Slot, dispose_map: Slot, activate_bsp: Slot, deactivate_bsp: Slot) -> Row {
     Row { name, new_map, dispose_map, activate_bsp, deactivate_bsp }
 }
@@ -258,18 +274,32 @@ pub const TABLE: &[Row] = &[
     row("script nodes", g(0x0020_a750), g(0x0020_a7d0), N, N),
     row("AI row 4", g(0x001f_b330), g(0x001f_b350), N, N),
     row("row 56", N, N, N, N),
-    row("row 57", g(0x000d_4e20), N, g(0x000d_4e30), N),
+    row("object placements", native(0x000d_4e20, placement_new_map), N, g(0x000d_4e30), N),
     row("AI", g(AI_NEW_MAP), g(0x001c_7b20), g(AI_ACTIVATE_BSP), g(AI_DEACTIVATE_BSP)),
     row("physics", g(0x001c_2670), N, g(0x001c_2690), g(0x001c_27a0)),
     row("players' BSP pass", N, N, g(0x0014_b6a0), N),
     row("row 61", N, N, N, N),
     row("row 62", N, N, N, N),
     row("visibility", N, N, g(0x0021_0df0), g(0x0021_0e10)),
-    row("screen effects", g(0x0013_4de0), N, N, N),
+    row("screen effects", native(0x0013_4de0, reset_screen_interpolators), N, N, N),
     row("row 65", N, N, N, N),
     row("save policy", g(0x0022_5fc0), N, N, N),
     row("row 67", N, N, N, N),
 ];
+
+/// The screen effects row's new-map callback: no interpolator keeps a value
+/// from the last map.
+fn reset_screen_interpolators(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        cx.write(|m| {
+            let states = m.u32(crate::screen_effects::FUNCTION_STATE)?;
+            sim_effects::screen_interpolators::reset(states != 0, |word| {
+                m.set_u32(states.wrapping_add(4 * word), 0)
+            })
+        })
+        .unwrap_or_else(|e| panic!("screen interpolators: reset: {e:?}"));
+    })
+}
 
 /// One guest call the walk asks for: the target and its stack arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -602,6 +632,17 @@ mod tests {
         assert_eq!(rows.first(), Some(&0x21_0e10), "visibility first");
         assert_eq!(rows.last(), Some(&0xb_6c50), "objects last");
         assert_eq!(g.u16(BLOCK + G_BSP).unwrap(), 0xffff);
+    }
+
+    #[test]
+    fn a_new_map_forgets_the_placed_structure() {
+        const PLACEMENTS: u32 = 0x0061_0000;
+        let slot = TABLE[57].new_map;
+        assert!(matches!(slot, Slot::Native { entry: 0xd_4e20, .. }));
+        let mut g = guest();
+        g.put_u32(PLACEMENT_GLOBALS, PLACEMENTS).put_u32(PLACEMENTS, 0x1234_0003);
+        reset_placements(&mut g).unwrap();
+        assert_eq!(g.u32(PLACEMENTS).unwrap(), 0x1234_ffff);
     }
 
     #[test]

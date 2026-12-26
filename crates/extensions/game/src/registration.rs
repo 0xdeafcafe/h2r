@@ -20,6 +20,8 @@
 //! Host-only pieces (the Live HLE, the input and the agent's socket) come in through the inputs and are `None` in a
 //! test unless a test supplies a stand-in.
 
+mod retired_xbox;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -295,6 +297,7 @@ pub fn register_core_film(
     non_player: bool,
     editor: Option<vfs::MapRebind>,
 ) -> anyhow::Result<Core> {
+    features.add(&retired_xbox::RetiredXbox).map_err(|e| anyhow::anyhow!("Xbox hardware entries: {e}"))?;
     let sources = editor.zip(i.vfs.as_ref()).map(|(handle, vfs)| {
         Arc::new(crate::loaded_map::EditorSources::new(vfs, handle))
     });

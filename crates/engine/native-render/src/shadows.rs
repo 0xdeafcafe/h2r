@@ -102,18 +102,20 @@ pub fn items(mem: &dyn GuestRead, list: u32, layer: u32) -> Option<Vec<Item>> {
 }
 
 /// 0x00044408 and 0x00044478 select the attachment and its clear.
-pub fn colour_mask(flags: u32) -> bool {
-    flags & (1 << 4 | 1 << 5) == 1 << 4
-}
+pub use sim_core::light_pass_selection::colour_mask;
 
 /// Geometry chooser 0x00030cd0, after the template has a layer-10 pass.
 pub fn generation(flags: u32, object: bool, record_bit_10: bool) -> Option<usize> {
-    match (record_bit_10, object, colour_mask(flags)) {
-        (true, _, _) => None,
-        (false, false, _) => Some(2),
-        (false, true, true) => Some(0),
-        (false, true, false) => Some(1),
-    }
+    use sim_core::light_pass_selection::{self, ShadowGenerationInput};
+
+    light_pass_selection::shadow_generation(record_bit_10, |input| {
+        Ok::<_, std::convert::Infallible>(match input {
+            ShadowGenerationInput::Object => u32::from(object),
+            ShadowGenerationInput::PassFlags => flags,
+        })
+    })
+    .unwrap()
+    .map(|implementation| implementation as usize)
 }
 
 /// 0x00030d10 for the geometry builder's arguments (int input 4, true,
@@ -124,24 +126,20 @@ pub fn application(
     int4: bool,
     record_bit_10: bool,
 ) -> Option<usize> {
-    if flags & 1 != 0 {
-        return None;
-    }
-    if definition_bit_5 {
-        return Some(2);
-    }
-    if flags & 4 == 0 {
-        return (flags & 2 != 0 && int4).then_some(2);
-    }
-    if record_bit_10 {
-        Some(2)
-    } else if flags & (1 << 6) != 0 {
-        Some(6)
-    } else if flags & (1 << 4) != 0 {
-        Some(if colour_mask(flags) { 4 } else { 3 })
-    } else {
-        Some(((flags >> 3) & 1) as usize)
-    }
+    use sim_core::light_pass_selection::{self, ShadowApplicationInput};
+
+    light_pass_selection::shadow_application(flags, |input| {
+        Ok::<_, std::convert::Infallible>(match input {
+            ShadowApplicationInput::DefinitionFlags => {
+                u8::from(definition_bit_5) * light_pass_selection::DEFINITION_BIT_5
+            }
+            ShadowApplicationInput::ShaderInteger => u8::from(int4),
+            ShadowApplicationInput::UseShadow => 1,
+            ShadowApplicationInput::RecordBit10 => u8::from(record_bit_10),
+        })
+    })
+    .unwrap()
+    .implementation()
 }
 
 /// The loop at 0x335e0 passes words +8 and +12 of a 20-byte candidate.
