@@ -73,3 +73,45 @@ jobs:
       - name: Boot the clang module with no DVD
         if: ${{ env.HAVE_KEY == 'true' && !cancelled() }}
         run: scripts/ci/xbe-boot.sh target/play/h2 disc/default.xbe "$RUNNER_TEMP/xbe"
+
+  oxidise:
+    name: 0xidise runtime and image differentials
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: ./.github/actions/lfs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: 0xdeafcafe/0xidise
+          ref: fc7cf3ef21a314dfecb17208be8bbf1a076cec66
+          path: .converter
+          persist-credentials: false
+      - name: Prepare tools
+        run: |
+          scripts/ci/install-rust.sh
+          go -C scripts/port-plan test ./...
+          mkdir "$RUNNER_TEMP/nextest"
+          curl -fLsS https://get.nexte.st/0.9/mac | tar zxf - -C "$RUNNER_TEMP/nextest"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
+          cargo build --locked --profile play -p cli --bin h2
+          mv .converter "$RUNNER_TEMP/oxidise-source"
+          cargo build --release --target-dir "$RUNNER_TEMP/converter" --manifest-path "$RUNNER_TEMP/oxidise-source/Cargo.toml"
+      - name: Fetch the retail image
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/ci/fetch-xbe.sh disc/default.xbe
+      - name: Generate the export and install it in the runner checkout
+        run: |
+          export_dir="$RUNNER_TEMP/oxidised"
+          target/play/h2 graph discover disc/default.xbe "$RUNNER_TEMP/discovery"
+          printf '[analysis]\nbridge_calls = true\n' > "$RUNNER_TEMP/bridge.toml"
+          "$RUNNER_TEMP/converter/release/oxidise" binary disc/default.xbe --profile "$RUNNER_TEMP/bridge.toml" --out "$export_dir"
+          shasum -a 256 disc/default.xbe | cut -d' ' -f1 > "$export_dir/image.sha256"
+          go -C scripts/port-plan run . -discover "$RUNNER_TEMP/discovery" -oxidise "$export_dir" -install "$GITHUB_WORKSPACE" -out "$RUNNER_TEMP/bindings"
+          cargo build --profile play -p cli --bin h2
+      - name: Exercise boot registration and image differentials
+        run: cargo xtask test --disc --no-ledger -p boot -p sim-bridge

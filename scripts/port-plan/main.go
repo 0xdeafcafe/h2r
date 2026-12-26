@@ -1,5 +1,5 @@
 // Command port-plan joins a desktop discovery report to optional 0xidise
-// evidence. It never writes a replacement plan or opens exported source.
+// With -install it also generates a private boot overlay from a trusted export.
 package main
 
 import (
@@ -151,7 +151,15 @@ func main() {
 	e := flag.String("oxidise", "", "optional 0xidise export for the same image (addresses only)")
 	b := flag.String("baseline", "", "optional previous discovery report for the same image")
 	out := flag.String("out", "", "new private report directory")
+	install := flag.String("install", "", "wire a trusted export into a disposable game checkout")
 	flag.Parse()
+	if *install != "" {
+		if err := generate(*d, *e, *install, *out); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*d, *e, *b, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

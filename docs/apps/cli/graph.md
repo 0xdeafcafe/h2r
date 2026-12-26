@@ -289,3 +289,33 @@ An entry is a CALL or JUMP that reaches the function through the runner. A funct
 - The database builds by piping SQL to `sqlite3`; the queries read it with `sqlite3 -json`. No test runs the tool.
 - Regions have no extents except where a source gives one, so a region matches by its start address (`--span` widens it by hand). Store address lists that are arrays rather than constants are not read.
 - Pointer tracking stops at block ends and calls; vtable calls through an object held in a local are `unresolved`.
+
+### Testing a converted workspace
+
+The XBE workflow's manual 0xidise job creates a private export and installs
+it only in its runner checkout. The discovery report includes
+`returns.tsv` with the cleanup byte count and FNV-1a fingerprint for bodies
+with consistent decoded returns. Use the same image for discovery and
+conversion. Record its lowercase SHA-256 in the export's `image.sha256`.
+
+In a disposable checkout, with a trusted bridge-enabled workspace outside
+the game repository, generate the boot module and dependency together.
+
+```sh
+go -C scripts/port-plan run . -discover ../../reports/lift -oxidise ../../local/export -install ../.. -out ../../reports/bindings
+```
+
+`bindings.tsv` separates installed addresses from retained candidates.
+The generated family uses the standard boot callback installation and
+replacement plan. A body with interior entries, an unsupported register
+signature or an unknown return contract stays lifted. An optional
+`native-hosts.tsv` has the tab-separated header `entry` and `targets`.
+Each row lists the complete set of synchronous unhooked native callees
+for that entry as comma-separated `address:cleanup_bytes` pairs. Addresses
+are eight lowercase hex digits and cleanup is decimal. Only listed targets
+can run on the borrowed memory. Unknown calls stop execution. Bridged
+entries without a list stay lifted.
+
+These experimental bindings project integer results and guest memory.
+They do not establish parity for flags, fault PCs, vector state or x87.
+Keep generated bindings separate from the typed port ledger.

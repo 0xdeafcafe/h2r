@@ -9,7 +9,11 @@ use super::batches::{Route, Trials};
 use super::{Desktop, Entries, Inventory, Result, Source, symbols};
 
 pub(super) fn addresses(entries: &Entries) -> String {
-    entries.iter().map(|a| format!("{a:08x}")).collect::<Vec<_>>().join(",")
+    entries
+        .iter()
+        .map(|a| format!("{a:08x}"))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn functions(d: &Desktop<'_>, inv: &Inventory) -> Result<String> {
@@ -38,8 +42,16 @@ fn functions(d: &Desktop<'_>, inv: &Inventory) -> Result<String> {
             addresses(&row.slots),
             addresses(&row.interior),
             addresses(&row.rust),
-            if gap { words.to_string() } else { String::new() },
-            if gap { branches.to_string() } else { String::new() },
+            if gap {
+                words.to_string()
+            } else {
+                String::new()
+            },
+            if gap {
+                branches.to_string()
+            } else {
+                String::new()
+            },
             shape,
             symbol.labels.iter().cloned().collect::<Vec<_>>().join(",")
         )?;
@@ -76,7 +88,12 @@ fn batches(d: &Desktop<'_>, trials: &Trials<'_>) -> Result<String> {
         } else {
             rows.push('\t');
         }
-        write!(rows, "\t{}\t{}\t", addresses(&b.ports), addresses(&b.estimate))?;
+        write!(
+            rows,
+            "\t{}\t{}\t",
+            addresses(&b.ports),
+            addresses(&b.estimate)
+        )?;
         if let Some(cut) = &trial.removed {
             writeln!(
                 rows,
@@ -131,6 +148,7 @@ pub(super) fn write(
 ) -> Result<()> {
     let save = |name: &str, body: &str| out.write(&[name.to_owned()], body.as_bytes());
     save("functions.tsv", &functions(d, inv)?)?;
+    save("returns.tsv", &returns(d, inv)?)?;
     let mut edges = String::from("from\tkind\ttarget\towner\n");
     for &(from, kind, at, to) in &inv.links.edges {
         writeln!(edges, "{from:08x}\t{kind}\t{at:08x}\t{to:08x}")?;
@@ -170,4 +188,76 @@ pub(super) fn write(
         trials.removed.len()
     );
     Ok(())
+}
+
+// A call-site cleanup estimate cannot describe all exits from a callee.
+// Only publish a contract if the complete contiguous body decodes, all
+// branches stay inside it and every return pops the same byte count.
+fn returns(d: &Desktop<'_>, inv: &Inventory) -> Result<String> {
+    let mut rows = String::from("entry\tcleanup_bytes\tfnv64\n");
+    for &entry in inv.links.incoming.keys() {
+        let size = d.graph.functions[&entry].bytes as usize;
+        let Ok(bytes) = d.x.bytes_at(entry, size) else {
+            continue;
+        };
+        if let Some(cleanup) = return_cleanup(entry, bytes) {
+            let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3)
+            });
+            writeln!(rows, "{entry:08x}\t{cleanup}\t{hash:016x}")?;
+        }
+    }
+    Ok(rows)
+}
+
+fn return_cleanup(entry: u32, bytes: &[u8]) -> Option<u16> {
+    use iced_x86::{Code, Decoder, DecoderOptions, Mnemonic, OpKind};
+    let mut cleanup = None;
+    let mut terminal = false;
+    let mut starts = std::collections::BTreeSet::new();
+    let mut targets = Vec::new();
+    for i in Decoder::with_ip(32, bytes, entry.into(), DecoderOptions::NONE) {
+        if i.is_invalid() {
+            return None;
+        }
+        starts.insert(i.ip32());
+        terminal = false;
+        match i.code() {
+            Code::Retnd | Code::Retnd_imm16 => {
+                let pop = if i.code() == Code::Retnd {
+                    0
+                } else {
+                    i.immediate16()
+                };
+                if cleanup.replace(pop).is_some_and(|n| n != pop) {
+                    return None;
+                }
+                terminal = true;
+            }
+            _ if matches!(i.mnemonic(), Mnemonic::Ret | Mnemonic::Retf) => return None,
+            _ if i.mnemonic() == Mnemonic::Call => {}
+            _ if i.op_count() > 0 && i.op0_kind() == OpKind::NearBranch32 => {
+                targets.push(i.near_branch32());
+                terminal = i.mnemonic() == Mnemonic::Jmp;
+            }
+            _ if i.mnemonic() == Mnemonic::Jmp
+                || matches!(
+                    i.op0_kind(),
+                    OpKind::NearBranch16 | OpKind::FarBranch16 | OpKind::FarBranch32
+                ) =>
+            {
+                return None;
+            }
+            _ => {}
+        }
+    }
+    cleanup.filter(|_| terminal && targets.iter().all(|t| starts.contains(t)))
+}
+
+#[test]
+fn return_contract_needs_agreement() {
+    assert_eq!(return_cleanup(0x1000, &[0x74, 1, 0xc3, 0xc3]), Some(0));
+    assert_eq!(return_cleanup(0x1000, &[0x74, 1, 0xc3, 0xc2, 4, 0]), None);
+    assert_eq!(return_cleanup(0x1000, &[0xeb, 1, 0xc3]), None);
+    assert_eq!(return_cleanup(0x1000, &[0xc2, 8, 0]), Some(8));
 }
