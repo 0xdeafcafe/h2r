@@ -585,7 +585,7 @@ impl Studio {
         app.sync_bench();
         self.library.follow(app);
         app.frame.library.window = ui.main_viewport().work_size()[0];
-        if !app.frame.library.narrow() && app.library_beside() {
+        if !app.frame.library.narrow() && self.library_beside(app) {
             // Over a page it does not stand beside, the library stays until
             // it is folded. Elsewhere a wide window has it docked or folded.
             app.frame.library.overlay = false;
@@ -595,7 +595,7 @@ impl Studio {
         }
         self.frame_keys(ui, app);
         app.sync_pages();
-        if app.frame.library.overlay && !app.frame.library.narrow() && app.library_beside() {
+        if app.frame.library.overlay && !app.frame.library.narrow() && self.library_beside(app) {
             // The page changed under it to one the library stands beside.
             app.frame.library.overlay = false;
         }
@@ -605,7 +605,9 @@ impl Studio {
         let page = app.front_page();
         let shown = app.page_body(page);
         let r = regions(ui, app, top);
-        let docked = shown == Body::Dock;
+        // A page with a screen of its own (`ui::screens`) has its own panes
+        // round it: not the dock, nor the tag library.
+        let docked = shown == Body::Dock && !self.shell.has(app, page);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
         // The panes sit PANE_GAP apart over one RULE rectangle, so every
         // gap between two of them is one hairline.
@@ -623,7 +625,7 @@ impl Studio {
         // tools, docked or folded to its strip (`App::library_beside`). Any
         // other page takes the whole width, and Cmd+L opens the library over
         // its left edge.
-        let beside = app.library_beside();
+        let beside = self.library_beside(app);
         let places = sidebar::places(app, r.main, beside);
         // A page with no dock takes the sidebar's width off its left edge.
         let body_main = if docked || !beside { r.main } else { places.page };
@@ -638,8 +640,7 @@ impl Studio {
                 self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
             }
         }
-        // A page with a screen of its own (`ui::screens`); the match is the
-        // pages that have none yet.
+        // The match is the pages that have no screen yet.
         let screen = self.screen(ui, app, gpu, page, body_main, actions);
         match shown {
             _ if screen => {}
@@ -686,6 +687,12 @@ impl Studio {
                 self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
             }
         }
+    }
+
+    /// Whether the tag library stands beside the page in front: a page with
+    /// a screen has panes of its own there.
+    fn library_beside(&self, app: &App) -> bool {
+        app.library_beside() && !self.shell.has(app, app.front_page())
     }
 
     /// Home, the page the window opens on and falls back to
