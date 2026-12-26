@@ -1550,3 +1550,82 @@ mod safe_u64_tests {
         assert_eq!(small, AttributeValue::Integer(15));
     }
 }
+
+/// Peer properties carry two independently supplied, NUL-terminated UTF-16 names.
+/// Keep code units intact, even when truncation splits a surrogate pair.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PeerNames {
+    short_name: [u16; 16],
+    long_name: [u16; 32],
+}
+
+impl PeerNames {
+    pub fn set_local_name(
+        &mut self,
+        short_name: impl IntoIterator<Item = u16>,
+        long_name: impl IntoIterator<Item = u16>,
+    ) {
+        self.short_name = Self::terminated(short_name);
+        self.long_name = Self::terminated(long_name);
+    }
+
+    fn terminated<const N: usize>(source: impl IntoIterator<Item = u16>) -> [u16; N] {
+        let mut name = [0; N];
+        for (slot, unit) in name[..N - 1].iter_mut().zip(source) {
+            if unit == 0 {
+                break;
+            }
+            *slot = unit;
+        }
+        name
+    }
+
+    pub fn short_name(&self) -> &[u16; 16] {
+        &self.short_name
+    }
+
+    pub fn long_name(&self) -> &[u16; 32] {
+        &self.long_name
+    }
+}
+
+#[cfg(test)]
+mod peer_name_tests {
+    use super::PeerNames;
+
+    #[test]
+    fn shorter_names_clear_the_old_suffix_and_stop_at_nul() {
+        let mut names = PeerNames::default();
+        names.set_local_name([1; 16], [2; 32]);
+        assert_eq!(names.short_name()[..15], [1; 15]);
+        assert_eq!(names.short_name()[15], 0);
+        assert_eq!(names.long_name()[..31], [2; 31]);
+        assert_eq!(names.long_name()[31], 0);
+
+        names.set_local_name([], [4, 0, 5]);
+        assert_eq!(*names.short_name(), [0; 16]);
+        assert_eq!(names.long_name()[0], 4);
+        assert_eq!(names.long_name()[1..], [0; 31]);
+    }
+
+    #[test]
+    fn exactly_full_fields_do_not_read_an_extra_unit() {
+        let mut names = PeerNames::default();
+        let past_end = || std::iter::from_fn(|| panic!("read past field limit"));
+        names.set_local_name(
+            [7; 15].into_iter().chain(past_end()),
+            [8; 31].into_iter().chain(past_end()),
+        );
+        assert_eq!(&names.short_name()[14..], &[7, 0]);
+        assert_eq!(&names.long_name()[30..], &[8, 0]);
+    }
+
+    #[test]
+    fn truncation_counts_utf16_units() {
+        let tag = format!("{}\u{1f680}", "a".repeat(14));
+        let mut names = PeerNames::default();
+        names.set_local_name(tag.encode_utf16(), tag.encode_utf16());
+        assert_eq!(&names.short_name()[14..], &[0xd83d, 0]);
+        assert_eq!(&names.long_name()[14..17], &[0xd83d, 0xde80, 0]);
+    }
+}

@@ -2152,3 +2152,16 @@ fn the_co_op_lobby_is_seated_before_the_game_starts() {
 }
 
 mod buttons;
+
+#[test]
+fn replacing_peer_names_keeps_all_host_status_fields() {
+    let host = [0xa5; PROPS_SIZE as usize];
+    let mut identity = PeerIdentity::new("Longer previous name");
+    identity.names.set_local_name("A".encode_utf16(), "東京".encode_utf16());
+    let properties = named_properties(host, &identity);
+    assert_eq!(&properties[..2], &u16::from(b'A').to_le_bytes());
+    assert_eq!(&properties[2..32], &[0; 30]);
+    assert_eq!(&properties[32..36], &[0x71, 0x67, 0xac, 0x4e]);
+    assert_eq!(&properties[36..96], &[0; 60]);
+    assert_eq!(&properties[96..], &host[96..]);
+}
