@@ -250,7 +250,14 @@ impl Job {
                 gaps.push(format!("the baked light: {why}"));
             }
         }
-        let worlds = self.stage("the upload", || self.upload(loads))?;
+        let mut worlds = self.stage("the upload", || self.upload(loads))?;
+        // Here, not in the first frame: the draw loop would wait for them
+        // with the picture and its camera standing still.
+        self.stage("the world's programs", || {
+            for world in worlds.iter_mut().take_while(|_| self.is_current()) {
+                world.compile(&self.ctx.device);
+            }
+        })?;
         gaps.extend(
             worlds
                 .iter()

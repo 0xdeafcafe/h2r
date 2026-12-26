@@ -14,7 +14,7 @@ use assets::ResourceFiles;
 use map::{Map, TagId};
 use native_render::camera::RenderCamera;
 use native_render::cull::CullStats;
-use native_render::frame_graph::targets::{ACCUMULATION, GUEST, Target};
+use native_render::frame_graph::targets::{ACCUMULATION, COLOUR_FORMAT, DEPTH_FORMAT, GUEST, Target};
 use native_render::debug_mode::DebugMode;
 use native_render::gpu::{DepthRule, GpuWorld, Image, PassStencil, PassViewport};
 use native_render::instances::ObjectInput;
@@ -1483,6 +1483,51 @@ impl NativeWorld {
             &mut self.refused.lock().unwrap_or_else(|e| e.into_inner()),
             skipped,
         );
+    }
+
+    /// Compiles every program the Game look draws with on the frame
+    /// graph's targets, and waits for them. A draw waits for each program
+    /// it lacks in turn, so a host that keeps drawing something else calls
+    /// this on another thread first. All are queued before the first wait,
+    /// so the compile workers share them. A program that does not compile
+    /// is named by the draw.
+    pub fn compile(&mut self, device: &wgpu::Device) {
+        if self.lighting != Lighting::Game {
+            return;
+        }
+        let (color, depth) = (COLOUR_FORMAT, DEPTH_FORMAT);
+        let marks = native_render::object_state::structure_stencil(0);
+        let structure = Self::structure_stencil(depth);
+        // The cull and the stencil `GameWorldDraw::encoded` draws with: they
+        // are part of a program's key.
+        self.gpu.set_inherited_cull(native_render::program::InheritedCull {
+            device: None, placements: true, clusters: true, turned: false, replay: false,
+        });
+        self.gpu.set_stencil(structure.clone());
+        let parts = self.game_parts.as_deref().unwrap_or_default();
+        let selection = self.gpu.select_unculled(parts).filter(|_| !parts.is_empty());
+        if let Some(selection) = &selection {
+            self.gpu.prewarm_world(device, color, depth, selection);
+        }
+        let format = |layer: u8| if layer == 1 { ACCUMULATION.format.native() } else { color };
+        for l in &self.layers {
+            let stencil = if matches!(l.layer, 1 | LAYER_3) { marks } else { Default::default() };
+            self.gpu.prewarm_layer(l.layer, device, format(l.layer), depth, &stencil);
+        }
+        if let Some(selection) = &selection {
+            let unready = self.gpu.unready_materials(device, color, depth, selection);
+            let kept = self.gpu.without_materials(parts, &unready);
+            if let Some(kept) = self.gpu.select_unculled(&kept) {
+                // The programs of a level from another game are asked for
+                // only here.
+                self.gpu.prepare_refusal(device, color, depth, &kept);
+            }
+        }
+        let off = PassStencil::default();
+        for l in &self.layers {
+            let stencil = if matches!(l.layer, 1 | LAYER_3) { &structure } else { &off };
+            self.gpu.layer_refused_stencil(l.layer, device, format(l.layer), depth, &l.selected, &l.constants, stencil);
+        }
     }
 
     pub fn lighting(&self) -> Lighting {
