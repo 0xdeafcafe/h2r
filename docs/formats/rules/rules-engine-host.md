@@ -569,7 +569,8 @@ decides, purely (`reload::decide`):
    same carrier, teams, API version and capabilities; the same options
    in the same order with the same kind, range and default; the same
    enums and members; the same variables in each scope with the same
-   names, types and order; the same labels and palettes. Handlers,
+   names, types and order; the same palettes; and every label of the old
+   one. New labels may join, when the map has them. Handlers,
    initial values, option labels and descriptions may change. Otherwise
    it gives each difference as a sentence ("the script has 1 player
    variables, not 0").
@@ -581,7 +582,7 @@ decides, purely (`reload::decide`):
 
 In place, `Runtime::swap` syncs the `RULES` record, then
 `Vm::swap_program` verifies the blob, checks it again, carries the
-state over (`rules::reload::carry`: text and tag values remapped to the
+state over (`rules::reload::carry`: text, tag and label values remapped to the
 new blob's tables, by value) and clears a stopped VM; the record is
 written again, and a Live host puts the new hash on its session
 (`Hle::set_session_rules`). The active record's script prefix still
