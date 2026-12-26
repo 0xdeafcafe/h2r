@@ -176,6 +176,16 @@ impl Decision {
         matches!(self, Decision::Apply { ext, .. } if ext.day_night)
     }
 
+    /// The options when they set the match's time of day or how long a day
+    /// takes ([`crate::match_sun`]): host, guest with its host's block, or
+    /// alone. Each machine works the hour out from the game tick.
+    pub fn light(&self) -> Option<Ext> {
+        match self {
+            Decision::Apply { ext, .. } if ext.time_of_day != 0 || ext.day_length != 0 => Some(*ext),
+            _ => None,
+        }
+    }
+
     /// The gravity factor to apply (1.0 for none).
     pub fn gravity(&self) -> f32 {
         match self {
@@ -881,6 +891,23 @@ mod tests {
         assert!(!decide(e, Some((&guest, 2)), false).day_night());
         assert!(!decide(e, Some((&host, SYSTEM_LINK)), false).day_night());
         assert!(!decide(Ext::default(), None, false).day_night());
+    }
+
+    #[test]
+    fn the_time_of_day_is_the_same_on_the_host_and_every_live_guest() {
+        let e = Ext { time_of_day: 19, day_night: true, day_length: 48, ..Ext::default() };
+        let host = session(3, true);
+        let guest = session(3, false);
+        assert_eq!(decide(e, None, false).light(), Some(e));
+        let on_host = decide(e, Some((&host, 2)), false).light().unwrap();
+        let on_guest = decide(e, Some((&guest, 2)), true).light().unwrap();
+        for tick in [0, 5_000, 90_000] {
+            assert_eq!(on_host.sun().unwrap().at(tick), on_guest.sun().unwrap().at(tick));
+        }
+        assert_eq!(decide(e, Some((&guest, 2)), false).light(), None, "not the host's block");
+        assert_eq!(decide(e, Some((&host, SYSTEM_LINK)), false).light(), None);
+        let still = Ext { day_night: true, ..Ext::default() };
+        assert_eq!(decide(still, None, false).light(), None, "the level light starts the map's clock");
     }
 
     #[test]

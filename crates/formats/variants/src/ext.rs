@@ -9,6 +9,8 @@
 
 use std::ops::RangeInclusive;
 
+pub use rules::sun::Sun;
+
 /// The block's place in the record.
 pub const AT: usize = 0x10c;
 /// The block's size, CRC included.
@@ -22,6 +24,12 @@ const VERSION: u8 = 1;
 const UNLIMITED_GRENADES: u8 = 1 << 1;
 const DAY_NIGHT: u8 = 1 << 3;
 const CRC_AT: usize = LEN - 4;
+/// The time of day's byte, the high byte of the primary weapon id
+/// (`+0x11b`).
+const TIME_OF_DAY_AT: usize = 0x0f;
+/// The day length's byte, the high byte of the secondary weapon id
+/// (`+0x11d`).
+const DAY_LENGTH_AT: usize = 0x11;
 
 /// The percent scales' range. 100 is the game's own value.
 pub const PERCENT: RangeInclusive<u16> = 10..=400;
@@ -29,6 +37,11 @@ pub const PERCENT: RangeInclusive<u16> = 10..=400;
 pub const GRAVITY: RangeInclusive<u16> = 10..=400;
 /// Team size: 0 means any, otherwise at most the engine's 16 players.
 pub const TEAM_SIZE: RangeInclusive<u8> = 0..=16;
+/// The time of day: 0 the map's own, otherwise the clock hour the sun
+/// stands at or starts from, 24 being midnight.
+pub const TIME_OF_DAY: RangeInclusive<u8> = 0..=24;
+/// The minutes a whole day takes while the sun moves; 0 the map's own.
+pub const DAY_LENGTH: RangeInclusive<u8> = 0..=240;
 
 /// What the record's script reference names
 /// (docs/formats/rules/rules-engine.md, "Carrying a script").
@@ -92,6 +105,13 @@ pub struct Ext {
     pub unlimited_grenades: bool,
     /// Run the map clock for this game. False keeps the authored environment.
     pub day_night: bool,
+    /// The clock hour the sun stands at, or starts from with
+    /// [`day_night`](Self::day_night) on: 1 to 24, 24 being midnight, or 0
+    /// for the map's own. Shown with Dynamic lighting only.
+    pub time_of_day: u8,
+    /// Minutes of play a whole day takes with [`day_night`](Self::day_night)
+    /// on, or 0 for the map's own pace.
+    pub day_length: u8,
     /// Our weapon id for the primary (0: the record's starting weapon).
     pub primary: u16,
     /// Our weapon id for the secondary (0: the record's).
@@ -112,6 +132,8 @@ impl Ext {
         speed: 100,
         unlimited_grenades: false,
         day_night: false,
+        time_of_day: 0,
+        day_length: 0,
         primary: 0,
         secondary: 0,
         team_size: 0,
@@ -180,12 +202,24 @@ impl Ext {
         if !crate::ext_weapons::is_known(self.secondary) {
             return Some("secondary weapon");
         }
+        if !TIME_OF_DAY.contains(&self.time_of_day) {
+            return Some("time of day");
+        }
+        if !DAY_LENGTH.contains(&self.day_length) {
+            return Some("day length");
+        }
         (!TEAM_SIZE.contains(&self.team_size)).then_some("team size")
     }
 
     /// Gravity as a factor of the game's (1.0 for 100%).
     pub fn gravity_scale(&self) -> f32 {
         f32::from(self.gravity) / 100.0
+    }
+
+    /// The clock the match's sun runs on ([`time_of_day`](Self::time_of_day)
+    /// from the first tick); none when no hour is set.
+    pub fn sun(&self) -> Option<Sun> {
+        Sun::of_settings(i32::from(self.time_of_day), self.day_night, i32::from(self.day_length))
     }
 
     /// Movement speed as a factor of the game's (1.0 for 100%).
@@ -223,6 +257,10 @@ impl Ext {
         {
             b[4 + 2 * i..6 + 2 * i].copy_from_slice(&v.to_le_bytes());
         }
+        // A weapon id fits its low byte (`ext_weapons` holds the table to
+        // that); the high bytes are the match's light.
+        b[TIME_OF_DAY_AT] = self.time_of_day;
+        b[DAY_LENGTH_AT] = self.day_length;
         b[0x12] = self.team_size;
         b[0x13] = self.script.mode.to_u8();
         b[0x14..0x1c].copy_from_slice(&self.script.prefix);
@@ -258,8 +296,10 @@ impl Ext {
             speed: pct(u16_at(4)),
             unlimited_grenades: b[3] & UNLIMITED_GRENADES != 0,
             day_night: b[3] & DAY_NIGHT != 0,
-            primary: u16_at(5),
-            secondary: u16_at(6),
+            time_of_day: b[TIME_OF_DAY_AT],
+            day_length: b[DAY_LENGTH_AT],
+            primary: u16_at(5) & 0xff,
+            secondary: u16_at(6) & 0xff,
             team_size: b[0x12],
             script: Script {
                 mode: Mode::from_u8(b[0x13]),
@@ -301,6 +341,12 @@ impl Ext {
         }
         if self.day_night {
             parts.push("Day-night cycle".into());
+        }
+        if self.time_of_day != 0 {
+            parts.push(format!("Time of day {}:00", self.time_of_day));
+        }
+        if self.day_length != 0 {
+            parts.push(format!("{} minute day", self.day_length));
         }
         for (id, what) in [(self.primary, "Primary"), (self.secondary, "Secondary")] {
             if id != 0 {
@@ -353,6 +399,8 @@ mod tests {
             speed: 125,
             unlimited_grenades: true,
             day_night: false,
+            time_of_day: 0,
+            day_length: 0,
             primary: 2,
             secondary: 0,
             team_size: 4,
@@ -412,7 +460,7 @@ mod tests {
 
     #[test]
     fn a_weapon_id_the_table_lacks_ignores_the_block() {
-        for (primary, secondary, what) in [(999, 0, "primary weapon"), (0, 999, "secondary weapon")] {
+        for (primary, secondary, what) in [(99, 0, "primary weapon"), (0, 99, "secondary weapon")] {
             let e = Ext {
                 primary,
                 secondary,
@@ -421,6 +469,8 @@ mod tests {
             assert_eq!(e.out_of_range(), Some(what));
             assert_eq!(Ext::decode(&e.encode()), Block::Ignored(Why::Range(what)));
         }
+        // Every id is one byte: the high bytes hold the match's light.
+        assert!(crate::ext_weapons::TABLE.iter().all(|w| w.id <= 0xff));
         let e = Ext {
             primary: crate::ext_weapons::TABLE[0].id,
             secondary: crate::ext_weapons::TABLE[1].id,
@@ -438,6 +488,46 @@ mod tests {
             assert_eq!(bytes[3], base.encode()[3] | DAY_NIGHT);
             assert_eq!(Ext::decode(&bytes), Block::Ext(enabled));
             assert_eq!(Ext { day_night: false, ..enabled }.encode(), base.encode());
+        }
+    }
+
+    #[test]
+    fn the_time_of_day_round_trips_beside_the_weapon_ids_and_the_script() {
+        for base in [Ext::default(), some(), scripted(Mode::Rules)] {
+            let lit = Ext { time_of_day: 19, day_length: 48, day_night: true, secondary: 3, ..base };
+            let bytes = lit.encode();
+            assert_eq!(bytes[0x0f], 19, "the hour at +0x11b");
+            assert_eq!(bytes[0x11], 48, "the day's length at +0x11d");
+            assert_eq!(u16::from(bytes[0x0e]), base.primary, "the primary id keeps its byte");
+            assert_eq!(Ext::decode(&bytes), Block::Ext(lit));
+            let plain = Ext { time_of_day: 0, day_length: 0, day_night: false, secondary: base.secondary, ..lit };
+            assert_eq!(plain.encode(), base.encode());
+        }
+        // An hour alone makes a block.
+        let dusk = Ext { time_of_day: 19, ..Ext::default() };
+        assert!(!dusk.is_default());
+        assert_eq!(Ext::decode(&dusk.encode()), Block::Ext(dusk));
+        assert_eq!(dusk.summary(), "Time of day 19:00");
+        assert_eq!(dusk.sun().map(|s| (s.hour, s.speed)), Some((19 << 16, 0)));
+        assert_eq!(Ext { day_night: true, ..Ext::default() }.sun(), None, "the map's own clock");
+        let moving = Ext { day_night: true, day_length: 10, ..dusk };
+        assert_eq!(moving.summary(), "Day-night cycle, Time of day 19:00, 10 minute day");
+    }
+
+    #[test]
+    fn a_time_of_day_past_midnight_is_ignored() {
+        for (e, what) in [
+            (Ext { time_of_day: 25, ..Ext::default() }, "time of day"),
+            (Ext { day_length: 241, ..Ext::default() }, "day length"),
+        ] {
+            assert_eq!(e.out_of_range(), Some(what));
+            assert_eq!(Ext::decode(&e.encode()), Block::Ignored(Why::Range(what)));
+        }
+        for e in [
+            Ext { time_of_day: *TIME_OF_DAY.end(), ..Ext::default() },
+            Ext { day_length: *DAY_LENGTH.end(), ..Ext::default() },
+        ] {
+            assert_eq!(Ext::decode(&e.encode()), Block::Ext(e));
         }
     }
 

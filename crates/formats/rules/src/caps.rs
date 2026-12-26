@@ -72,6 +72,7 @@ pub const CAPABILITIES: &[Capability] = &[
         false,
     ),
     cap("game.rounds", "plays the game in rounds", false),
+    cap("sky.time", "changes the time of day", false),
     cap("firefight.director", "runs Firefight rounds, waves, lives and scores", false),
     cap("forge.move", "lets players move objects during the match", true),
     cap("forge.delete", "lets players remove objects during the match", true),
@@ -382,6 +383,9 @@ pub mod id {
     pub const SHOW_MARKER: u16 = 154;
     pub const HIDE_MARKER: u16 = 155;
     pub const PUSH: u16 = 156;
+    pub const TIME_OF_DAY: u16 = 157;
+    pub const SET_TIME_OF_DAY: u16 = 158;
+    pub const RESET_TIME_OF_DAY: u16 = 159;
 }
 
 /// Every entry of [`API_VERSION`], indexed by number.
@@ -788,6 +792,14 @@ pub const ENTRIES: &[Entry] = &[
     // (`0xb77d0`) gives the object and its physics body the velocity and
     // wakes it. A push past [`PUSH_SPEED`] is a refused call ([`pushed`]).
     act(id::PUSH, "push", &[Object, Fixed, Fixed, Fixed], Some("objects.move"), Queued, Named),
+    // The match's clock (`crate::sun`): the script's, else the game type's
+    // settings'. The VM keeps a script's in its state (`vm::RulesExt::sun`)
+    // and answers the read from it; the host puts the sun there on every
+    // machine (`game_core::match_sun`). Seen with Dynamic lighting; Retail
+    // lighting keeps the light baked into the level.
+    vm(id::TIME_OF_DAY, "time_of_day", &[], Fixed),
+    act(id::SET_TIME_OF_DAY, "set_time_of_day", &[Fixed, Fixed], Some("sky.time"), Now, Named),
+    act(id::RESET_TIME_OF_DAY, "reset_time_of_day", &[], Some("sky.time"), Now, Named),
 ];
 
 /// The fastest a `push` is and leaves an object, in world units a second.
@@ -1082,6 +1094,12 @@ pub const VARIANT_FIELDS: &[(&str, Ty)] = &[
     // Territories: setting 98, i16 `+0xf2`, seconds (inferred: the
     // contest time).
     ("territories_contest_time", Ty::Int),
+    // The match's light, from the `hx` block (`settings::ExtField`): the
+    // hour set (0 the map's own), whether the sun moves, and the minutes a
+    // day takes (0 the usual pace).
+    ("time_of_day", Ty::Int),
+    ("day_night", Ty::Bool),
+    ("day_length", Ty::Int),
 ];
 
 /// The retail engines by name and index (`variants::record::GameType`):
@@ -1320,6 +1338,26 @@ mod tests {
             crate::policy::eligible(&[c.name.to_string()], API_VERSION),
             ["custom", "hopper", "ranked"]
         );
+    }
+
+    #[test]
+    fn the_time_of_day_is_gated_by_sky_time_and_reading_it_is_not() {
+        let read = entry(id::TIME_OF_DAY, API_VERSION).unwrap();
+        assert_eq!((read.name, read.kind, read.result, read.cap), ("time_of_day", Kind::VmOnly, Some(Fixed), None));
+        for (name, args) in [("set_time_of_day", &[Fixed, Fixed][..]), ("reset_time_of_day", &[])] {
+            let e = entry_named(name).unwrap();
+            assert_eq!((e.order, e.args, e.cap), (Order::Now, args, Some("sky.time")), "{name}");
+            assert!(e.status.hostable() && e.hosts.is_none(), "{name}");
+        }
+        let c = capability("sky.time", API_VERSION).unwrap();
+        assert!(!c.grantable);
+        assert_eq!(
+            crate::policy::eligible(&[c.name.to_string()], API_VERSION),
+            ["custom", "hopper", "ranked"]
+        );
+        for field in ["time_of_day", "day_night", "day_length"] {
+            assert!(VARIANT_FIELDS.iter().any(|(n, _)| *n == field), "{field}");
+        }
     }
 
     #[test]

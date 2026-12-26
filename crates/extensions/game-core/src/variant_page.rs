@@ -29,8 +29,9 @@
 //!
 //! **Which options.** Only those the game applies: gravity (slice 3),
 //! unlimited grenades and the team count (slice 5), the damage, shield,
-//! health and speed scales, the two other weapons and the team size
-//! (`crate::variant_teams`). The team count is a retail field with no
+//! health and speed scales, the two other weapons, the team size
+//! (`crate::variant_teams`), and the time of day with its moving sun
+//! (`crate::match_sun`). The team count is a retail field with no
 //! retail row (setting 93, [`variants::record::TEAM_COUNT`]), so its row
 //! writes the record's `+0xb4` rather than the block.
 
@@ -186,7 +187,10 @@ pub const GRAVITY_ROW: i16 = 0;
 pub const GRENADES_ROW: i16 = 1;
 pub const TEAMS_ROW: i16 = 2;
 pub const TEAM_SIZE_ROW: i16 = 3;
-pub const ROWS: usize = 10;
+/// The match's light, after the other weapons.
+pub const TIME_ROW: i16 = 10;
+pub const SUN_ROW: i16 = 11;
+pub const ROWS: usize = 12;
 
 /// The other-weapon rows, after the scales: the weapon the block names
 /// for the starting and the secondary weapon ([`variants::ext_weapons`],
@@ -294,7 +298,96 @@ pub const TEAM_SIZE_DESCRIPTION_ID: u32 = IDS.id(TEAM_SIZE_IDS);
 /// The team sizes offered: any (0), then 1 to 16.
 pub const TEAM_SIZES: usize = *ext::TEAM_SIZE.end() as usize + 1;
 
-const _: () = assert!(TEAM_SIZE_IDS + 1 + TEAM_SIZES as u32 <= IDS.len);
+/// The time of day row's ids: its description, then a label per hour.
+const TIME_IDS: u32 = TEAM_SIZE_IDS + 1 + TEAM_SIZES as u32;
+pub const TIME_DESCRIPTION_ID: u32 = IDS.id(TIME_IDS);
+/// The hours offered: the map's own light (0), then 1:00 to midnight.
+pub const HOURS: usize = *ext::TIME_OF_DAY.end() as usize + 1;
+pub const TIME_DESCRIPTION: &str = "The hour the match is lit for. Seen with Dynamic lighting: Retail keeps the \
+     map's baked light. Not on System Link.";
+
+/// The moving sun row's ids: its description, then a label per step.
+const SUN_IDS: u32 = TIME_IDS + 1 + HOURS as u32;
+pub const SUN_DESCRIPTION_ID: u32 = IDS.id(SUN_IDS);
+pub const SUN_DESCRIPTION: &str = "Default stands still at a chosen hour, else as the map. Or a day's length. \
+     Dynamic lighting only. Not on System Link.";
+
+/// The moving sun's steps: the block's `day_night` and the minutes of its
+/// `day_length`. Studio and a script set any length in [`ext::DAY_LENGTH`];
+/// the page shows the nearest step.
+pub const SUN_STEPS: [(bool, u8); 8] = [
+    (false, 0),
+    (true, 0),
+    (true, 2),
+    (true, 5),
+    (true, 10),
+    (true, 24),
+    (true, 60),
+    (true, 120),
+];
+
+const _: () = assert!(SUN_IDS + 1 + SUN_STEPS.len() as u32 <= IDS.len);
+
+/// The label id of hour `h`.
+pub fn time_label_id(h: u8) -> u32 {
+    IDS.id(TIME_IDS + 1 + u32::from(h))
+}
+
+/// An hour as a row shows it, with the names a script has for them
+/// (`rules::settings`).
+pub fn time_choice(h: u8) -> String {
+    match h {
+        0 => "As the Map".into(),
+        6 => "Dawn".into(),
+        12 => "Noon".into(),
+        19 => "Dusk".into(),
+        22 => "Night".into(),
+        24 => "Midnight".into(),
+        h => format!("{h}:00"),
+    }
+}
+
+/// Hour `h`'s label, such as "Time of Day: Dusk".
+pub fn time_label(h: u8) -> String {
+    format!("Time of Day: {}", time_choice(h))
+}
+
+fn time_choices() -> Vec<String> {
+    ext::TIME_OF_DAY.map(time_choice).collect()
+}
+
+/// The moving sun step of the block's options: the nearest day length.
+pub fn sun_step(e: &Ext) -> usize {
+    match (e.day_night, e.day_length) {
+        (false, _) => 0,
+        (true, 0) => 1,
+        (true, m) => (2..SUN_STEPS.len())
+            .min_by_key(|&i| SUN_STEPS[i].1.abs_diff(m))
+            .unwrap_or(1),
+    }
+}
+
+/// The label id of moving sun step `i`.
+pub fn sun_label_id(i: usize) -> u32 {
+    IDS.id(SUN_IDS + 1 + i as u32)
+}
+
+fn sun_choice(i: usize) -> String {
+    match SUN_STEPS[i] {
+        (false, _) => "Default".into(),
+        (true, 0) => "On".into(),
+        (true, m) => format!("{m} min Day"),
+    }
+}
+
+/// Moving sun step `i`'s label, such as "Moving Sun: 10 min Day".
+pub fn sun_label(i: usize) -> String {
+    format!("Moving Sun: {}", sun_choice(i))
+}
+
+fn sun_choices() -> Vec<String> {
+    (0..SUN_STEPS.len()).map(sun_choice).collect()
+}
 
 /// The label id of team size `n`.
 pub fn team_size_label_id(n: u8) -> u32 {
@@ -579,6 +672,14 @@ pub fn strings() -> Vec<(u32, String)> {
     v.push((TEAM_SIZE_DESCRIPTION_ID, TEAM_SIZE_DESCRIPTION.to_string()));
     for n in ext::TEAM_SIZE {
         v.push((team_size_label_id(n), team_size_label(n)));
+    }
+    v.push((TIME_DESCRIPTION_ID, TIME_DESCRIPTION.to_string()));
+    for h in ext::TIME_OF_DAY {
+        v.push((time_label_id(h), time_label(h)));
+    }
+    v.push((SUN_DESCRIPTION_ID, SUN_DESCRIPTION.to_string()));
+    for i in 0..SUN_STEPS.len() {
+        v.push((sun_label_id(i), sun_label(i)));
     }
     for sc in Scale::ALL {
         v.push((sc.description_id(), sc.description().to_string()));
@@ -1041,6 +1142,52 @@ impl Page {
         )
     }
 
+    /// Sets the hour to the one `pick` makes of the current one. What to
+    /// log.
+    fn choose_time(&self, pick: impl FnOnce(usize) -> usize) -> String {
+        let mut b = self.edit.block.lock().unwrap_or_else(|e| e.into_inner());
+        let mut e = Ext::in_effect(&b);
+        let was = e.time_of_day;
+        let i = pick(usize::from(was));
+        let Some(value) = u8::try_from(i).ok().filter(|h| ext::TIME_OF_DAY.contains(h)) else {
+            return format!("variant options: no time of day choice at {i}");
+        };
+        if value == was {
+            return format!("variant options: time of day stays {}", time_choice(was));
+        }
+        e.time_of_day = value;
+        *b = e.encode();
+        self.edit.dirty.store(true, Ordering::SeqCst);
+        format!(
+            "variant options: time of day {} -> {}",
+            time_choice(was),
+            time_choice(value)
+        )
+    }
+
+    /// Sets the sun still or moving, and the length of its day, to the step
+    /// `pick` makes of the current one. What to log.
+    fn choose_sun(&self, pick: impl FnOnce(usize) -> usize) -> String {
+        let mut b = self.edit.block.lock().unwrap_or_else(|e| e.into_inner());
+        let mut e = Ext::in_effect(&b);
+        let was = sun_step(&e);
+        let i = pick(was);
+        let Some(&(moves, minutes)) = SUN_STEPS.get(i) else {
+            return format!("variant options: no moving sun choice at {i}");
+        };
+        if i == was {
+            return format!("variant options: moving sun stays {}", sun_choice(was));
+        }
+        (e.day_night, e.day_length) = (moves, minutes);
+        *b = e.encode();
+        self.edit.dirty.store(true, Ordering::SeqCst);
+        format!(
+            "variant options: moving sun {} -> {}",
+            sun_choice(was),
+            sun_choice(i)
+        )
+    }
+
     /// Turns unlimited grenades on or off. What to log.
     pub fn toggle_grenades(&self) -> String {
         let mut b = self.edit.block.lock().unwrap_or_else(|e| e.into_inner());
@@ -1093,6 +1240,28 @@ impl Page {
                         .press(picker())
                         .describe(TEAM_SIZE_DESCRIPTION)
                         .ids(&[team_size_label_id(n), TEAM_SIZE_DESCRIPTION_ID]),
+                )
+            }
+            TIME_ROW => {
+                let choices = time_choices();
+                let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+                let h = self.ext().time_of_day;
+                Some(
+                    RowSpec::value("Time of Day", &choices, usize::from(h))
+                        .press(picker())
+                        .describe(TIME_DESCRIPTION)
+                        .ids(&[time_label_id(h), TIME_DESCRIPTION_ID]),
+                )
+            }
+            SUN_ROW => {
+                let choices = sun_choices();
+                let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
+                let i = sun_step(&self.ext());
+                Some(
+                    RowSpec::value("Moving Sun", &choices, i)
+                        .press(picker())
+                        .describe(SUN_DESCRIPTION)
+                        .ids(&[sun_label_id(i), SUN_DESCRIPTION_ID]),
                 )
             }
             r if r >= ROWS as i16 => {
@@ -1154,6 +1323,8 @@ impl Page {
             GRAVITY_ROW => page.choose_gravity(|_| index),
             TEAMS_ROW => page.choose_teams(|_| index),
             TEAM_SIZE_ROW => page.choose_team_size(|_| index),
+            TIME_ROW => page.choose_time(|_| index),
+            SUN_ROW => page.choose_sun(|_| index),
             r if Slot::of_row(r).is_some() => {
                 page.choose_weapon(Slot::of_row(r).expect("weapon picker row"), |_| index)
             }
@@ -1212,6 +1383,8 @@ impl Rows for Page {
             GRENADES_ROW => vec![(LABEL_SLOT, grenades_label_id(self.ext().unlimited_grenades))],
             TEAMS_ROW => vec![(LABEL_SLOT, teams_label_id(teams_step(self.teams())))],
             TEAM_SIZE_ROW => vec![(LABEL_SLOT, team_size_label_id(self.ext().team_size))],
+            TIME_ROW => vec![(LABEL_SLOT, time_label_id(self.ext().time_of_day))],
+            SUN_ROW => vec![(LABEL_SLOT, sun_label_id(sun_step(&self.ext())))],
             r => match (Scale::of_row(r), Slot::of_row(r)) {
                 (Some(sc), _) => {
                     vec![(LABEL_SLOT, sc.label_id(nearest_step(sc.get(&self.ext()))))]
@@ -1249,6 +1422,8 @@ impl Rows for Page {
             GRENADES_ROW => Some(self.toggle_grenades()),
             TEAMS_ROW => Some(self.choose_teams(|i| next_step(i, TEAM_COUNTS.len(), right))),
             TEAM_SIZE_ROW => Some(self.choose_team_size(|i| next_step(i, TEAM_SIZES, right))),
+            TIME_ROW => Some(self.choose_time(|i| next_step(i, HOURS, right))),
+            SUN_ROW => Some(self.choose_sun(|i| next_step(i, SUN_STEPS.len(), right))),
             r => match (Scale::of_row(r), Slot::of_row(r)) {
                 (Some(s), _) => Some(self.choose_scale(s, percent)),
                 (_, Some(sl)) => Some(self.choose_weapon(sl, |i| {
@@ -1267,6 +1442,8 @@ impl Rows for Page {
             GRENADES_ROW => Some(GRENADES_DESCRIPTION_ID),
             TEAMS_ROW => Some(TEAMS_DESCRIPTION_ID),
             TEAM_SIZE_ROW => Some(TEAM_SIZE_DESCRIPTION_ID),
+            TIME_ROW => Some(TIME_DESCRIPTION_ID),
+            SUN_ROW => Some(SUN_DESCRIPTION_ID),
             r => Scale::of_row(r)
                 .map(Scale::description_id)
                 .or_else(|| Slot::of_row(r).map(Slot::description_id)),
@@ -1339,6 +1516,11 @@ impl Rows for Page {
                 sl.label(ext_weapons::step(sl.get(&e)))
             ));
         }
+        d.push_str(&format!(
+            ", [{TIME_ROW}] \"{}\", [{SUN_ROW}] \"{}\"",
+            time_label(e.time_of_day),
+            sun_label(sun_step(&e))
+        ));
         for (i, o) in self.option_rows().iter().enumerate() {
             d.push_str(&format!(
                 ", [{}] \"{}\"",
@@ -1361,10 +1543,10 @@ impl Describe for Page {
         s.description = Some(crate::skulls_menu::DESCRIPTION_TEXT.into());
         s.content.row_help = true;
         s.footer = true;
-        // Ten fixed rows (gravity, grenades, the team count and size, the
-        // four scales and the two other weapons)
-        // and a row per script option: the list scrolls where its room is
-        // shorter.
+        // Twelve fixed rows (gravity, grenades, the team count and size,
+        // the four scales, the two other weapons, the time of day and its
+        // moving sun) and a row per script option: the list scrolls where
+        // its room is shorter.
         s.scrolls = true;
         s.prompts = vec![
             Prompt::new(&[Glyph::DpadLeft, Glyph::DpadRight], "Change"),
@@ -1621,7 +1803,7 @@ mod tests {
         assert_eq!(Slot::of_row(8), Some(Slot::Primary));
         assert_eq!(Slot::of_row(9), Some(Slot::Secondary));
         assert_eq!(Slot::of_row(10), None);
-        assert_eq!(Slot::Secondary.row() as usize, ROWS - 1);
+        assert_eq!(Slot::Secondary.row() + 1, TIME_ROW);
         for sl in Slot::ALL {
             assert_eq!(p.texts(sl.row()), [(LABEL_SLOT, sl.label_id(0))]);
             assert_eq!(p.description(sl.row()), Some(sl.description_id()));
@@ -1666,6 +1848,63 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), n);
+    }
+
+    /// The hour and the moving sun are fields of the block, stepped and
+    /// picked like the team size, and named as the page's strings name
+    /// them.
+    #[test]
+    fn the_time_of_day_and_moving_sun_rows_edit_the_block() {
+        let p = Page::default();
+        p.read([0; ext::LEN]);
+        assert_eq!(SUN_ROW as usize, ROWS - 1);
+        assert_eq!(p.texts(TIME_ROW), [(LABEL_SLOT, time_label_id(0))]);
+        assert_eq!(p.texts(SUN_ROW), [(LABEL_SLOT, sun_label_id(0))]);
+        for (row, id) in [(TIME_ROW, TIME_DESCRIPTION_ID), (SUN_ROW, SUN_DESCRIPTION_ID)] {
+            assert_eq!(p.description(row), Some(id));
+            assert_eq!(p.press(row), Chosen::Open(picker::NAME));
+        }
+        assert_eq!(
+            p.sideways(TIME_ROW, false).as_deref(),
+            Some("variant options: time of day stays As the Map")
+        );
+        assert!(p.pending().is_none());
+        assert_eq!(
+            p.sideways(TIME_ROW, true).as_deref(),
+            Some("variant options: time of day As the Map -> 1:00")
+        );
+        assert!(p.choose_time(|_| 19).ends_with("1:00 -> Dusk"));
+        assert!(p.choose_time(|_| HOURS).contains("no time of day choice at 25"));
+        let e = Ext::in_effect(&p.pending().unwrap());
+        assert_eq!((e.time_of_day, e.day_night, e.day_length), (19, false, 0));
+
+        assert!(p.sideways(SUN_ROW, true).unwrap().ends_with("Default -> On"));
+        assert!(p.choose_sun(|_| 4).ends_with("On -> 10 min Day"));
+        assert!(p.choose_sun(|_| 99).contains("no moving sun choice at 99"));
+        let e = Ext::in_effect(&p.pending().unwrap());
+        assert_eq!((e.time_of_day, e.day_night, e.day_length), (19, true, 10));
+        let d = p.describe(ROWS).unwrap();
+        assert!(d.contains("[10] \"Time of Day: Dusk\", [11] \"Moving Sun: 10 min Day\""), "{d}");
+        p.choose_sun(|_| 0);
+        assert_eq!((p.ext().day_night, p.ext().day_length), (false, 0));
+
+        // A length set elsewhere shows as the nearest step.
+        let odd = Ext { day_night: true, day_length: 30, ..Ext::default() };
+        assert_eq!(SUN_STEPS[sun_step(&odd)], (true, 24));
+        assert_eq!(sun_step(&Ext { day_night: false, ..odd }), 0);
+        // Every step is a value the block holds.
+        assert!(SUN_STEPS.iter().all(|(_, m)| ext::DAY_LENGTH.contains(m)));
+        assert_eq!(time_label(24), "Time of Day: Midnight");
+    }
+
+    /// The names the page shows are the settings table's.
+    #[cfg(feature = "rules")]
+    #[test]
+    fn the_hours_are_named_as_the_settings_table_names_them() {
+        let (at, _) = ::rules::settings::named("time_of_day").unwrap();
+        for h in ext::TIME_OF_DAY {
+            assert_eq!(time_choice(h), ::rules::settings::value_label(at, h.into()));
+        }
     }
 
     /// The damage, shield and health rows step their percents in the
@@ -1736,6 +1975,8 @@ mod tests {
         assert!(GRENADES_DESCRIPTION.encode_utf16().count() <= 120);
         assert!(TEAMS_DESCRIPTION.encode_utf16().count() <= 120);
         assert!(TEAM_SIZE_DESCRIPTION.encode_utf16().count() <= 120);
+        assert!(TIME_DESCRIPTION.encode_utf16().count() <= 120);
+        assert!(SUN_DESCRIPTION.encode_utf16().count() <= 120);
         for sc in Scale::ALL {
             assert!(sc.description().encode_utf16().count() <= 120, "{sc:?}");
         }
