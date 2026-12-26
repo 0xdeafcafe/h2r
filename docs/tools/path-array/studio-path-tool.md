@@ -21,7 +21,7 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
 
 ## The tool
 
-**Path** is in the World toolbar's More menu, under Edit (Alt+L), and in the command bar as **Draw a path**. It needs an open level. Forge mode refuses it.
+**Path** is in the World toolbar's More menu, under Edit (Alt+L), and in the command pane as **Draw a path**. It needs an open level. Forge mode refuses it.
 
 | Input in the World | Does |
 |---|---|

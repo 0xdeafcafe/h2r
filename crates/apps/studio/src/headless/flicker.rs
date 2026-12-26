@@ -71,7 +71,7 @@ fn weapon_on(h: &mut Headless, app: &mut App, lens: &str) {
 }
 
 /// Still pages draw the same pixels frame after frame: a tag open on each
-/// of its tabs, Imports, Devices, the command bar (a dialog) and the bar's
+/// of its tabs, Imports, Devices, the command pane (a dialog) and the bar's
 /// content menu (a popup). A difference is a flicker source: a layout
 /// measured a frame late, a list re-keyed, a picture dropped and uploaded
 /// again, a state toggling.
@@ -92,11 +92,11 @@ fn still_pages_draw_the_same_frame_again() {
         app.dispatch(Action::OpenPage(page.key().into()));
         still(&mut h, &mut app, page.key(), &mut found);
     }
-    // The command bar: a dialog over the page.
+    // The command pane: a dialog over the page.
     h.ctx.io_mut().add_key_event(dear_imgui_rs::Key::ModCtrl, true);
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::K, 1)).unwrap();
     h.ctx.io_mut().add_key_event(dear_imgui_rs::Key::ModCtrl, false);
-    still(&mut h, &mut app, "command bar", &mut found);
+    still(&mut h, &mut app, "command pane", &mut found);
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     // The Level menu: a popup.
     h.step(&mut app, &Step::Click("##menu-row>###menus-head-3".into(), Button::Left)).unwrap();

@@ -13,7 +13,7 @@ use crate::ui::kit::bar::{self, Top};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{icon, touch};
-use crate::ui::{Studio, about, palette};
+use crate::ui::{Studio, about};
 use crate::viewport::Gpu;
 
 /// The room the system's lights take at the title's left. The row is as
@@ -85,7 +85,7 @@ impl Studio {
     /// The find box was pressed since this was last asked.
     pub(in crate::ui) fn open_find(&mut self) {
         if std::mem::take(&mut self.chrome.find) {
-            self.palette.open(palette::Mode::Open);
+            self.palette.open();
         }
     }
 

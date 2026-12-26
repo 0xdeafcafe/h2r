@@ -1548,7 +1548,11 @@ mod tests {
             "##map-grid",
             "##variant-list",
             "##playlist-list",
-            "##palette-results",
+            // The command pane's list, and the picked one's side of it.
+            "##command-pane-list",
+            "##command-pane-well",
+            "##command-pane-facts",
+            "##command-pane-fields",
             "##empty-card",
             "##bsp-bytes",
             "##browser-rows",
@@ -1974,10 +1978,8 @@ mod tests {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         let (panel, _) = h.scene.find("win:###palette").unwrap();
-        let (field, _) = h.scene.find("##palette-query").unwrap();
-        let (close, _) = h.scene.find("##palette-close").unwrap();
-        assert!(field[0] > panel[0] && field[1] > panel[1]);
-        assert!(close[0] > field[2] && close[2] < panel[2]);
+        let (field, _) = h.scene.find("##command-pane-search").unwrap();
+        assert!(field[0] > panel[0] && field[1] >= panel[1] && field[2] < panel[2]);
         h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1986,7 +1988,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_open_accepts_a_command_prefix_and_tabs_into_arguments() {
+    fn cmd_p_opens_the_same_pane_and_a_method_asks_for_its_arguments() {
         use dear_imgui_rs::Key;
 
         let Some((_turn, mut h)) = headless() else { return };
@@ -1999,22 +2001,29 @@ mod tests {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type(">shell.front".into())).unwrap();
-        // Enter on a command with arguments opens their form (Tab moves
-        // between the sections).
-        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        // Return on a method with arguments opens their form.
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
         let (form, _) = h.scene.find("win:###palette").unwrap();
-        let (run, _) = h.scene.find("###palette-run").unwrap();
-        let (back, _) = h.scene.find("###palette-back").unwrap();
+        let (run, _) = h.scene.find("###command-pane-run").unwrap();
+        let (back, _) = h.scene.find("###command-pane-back").unwrap();
         assert!(run[2] < back[0] && back[3] < form[3]);
-        h.step(&mut app, &Step::Click("###palette-back".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("##open-query").is_ok());
-        assert!(h.scene.find("###palette-run").is_err());
-        // Returning keeps the query and selection. Enter reopens the same form.
+        h.step(&mut app, &Step::Click("###command-pane-back".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##command-pane-search").is_ok());
+        assert!(h.scene.find("###command-pane-run").is_err());
+        // Escape steps back too, with the words and the pick kept: Return
+        // opens the same form again.
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        h.scene.find("###palette-run").unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("###command-pane-run").unwrap();
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##command-pane-search").is_ok());
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("###command-pane-run").unwrap();
         h.step(&mut app, &Step::Type("home".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();

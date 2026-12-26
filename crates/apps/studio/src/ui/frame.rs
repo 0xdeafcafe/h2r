@@ -80,7 +80,7 @@ enum EmptyBench {
 
 /// A Tag data or Bytes tab whose tag the open map does not hold: one state
 /// in place of the form (`tags_side::lost_tag`), **Close tab** first and
-/// **Find by name**, which opens the command bar on the tag's name.
+/// **Find by name**, which opens the command pane on the tag's name.
 /// Whether it drew. A browsed map, a Halo 1 level and no level at all
 /// keep their own views.
 fn lost_tag(ui: &Ui, app: &mut App) -> bool {
@@ -106,7 +106,7 @@ fn lost_tag(ui: &Ui, app: &mut App) -> bool {
             }
         }
         Some(_) => {
-            let query = serde_json::json!({ "query": lost_query(&key.path), "mode": "open" });
+            let query = serde_json::json!({ "query": format!("#{}", lost_query(&key.path)) });
             if let Err(crate::app::dialogs::DialogError::Unknown(e) | crate::app::dialogs::DialogError::Refused(e) | crate::app::dialogs::DialogError::Invalid(e)) =
                 app.dialog_set("command-bar", true, &query, true)
             {
@@ -947,7 +947,7 @@ impl Studio {
                 match pressed {
                     Some(EmptyBench::OpenScenario) => {
                         use crate::app::commands::menu_bar::WindowItem;
-                        self.run_window_item(WindowItem::QuickOpen, app, actions);
+                        self.run_window_item(WindowItem::CommandBar, app, actions);
                     }
                     Some(EmptyBench::SetUpTags) => {
                         self.workspace.set_up_tags();

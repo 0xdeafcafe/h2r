@@ -447,7 +447,7 @@ pub fn new_session_id() -> String {
 }
 
 /// Where the Chat stands, as its pane last saw it (`ui/console/chat.rs`
-/// writes it each frame it draws): what the command bar's Ask row and its
+/// writes it each frame it draws): what the command pane's Ask row and its
 /// sending card say about where a message goes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ChatLink {
@@ -513,7 +513,7 @@ impl App {
         self.command_panel = Some("chat".to_owned());
     }
 
-    /// The command bar's send (`shell.command`, its Ask row): `text` to
+    /// The command pane's send (`shell.command`, its Ask row): `text` to
     /// the Chat's session, as [`Self::ask_chat`] queues it, the session
     /// named first when there is none yet, so the answer can say where it
     /// goes. The Chat starts a session it does not know under that id.
@@ -527,7 +527,7 @@ impl App {
     }
 
     /// The Chat's `pump` on `message`: how its send went, kept for the
-    /// command bar when it is the last message sent.
+    /// command pane when it is the last message sent.
     pub fn chat_send_state(&mut self, message: &str, state: SendState) {
         if let Some(sent) = self.chat_sent.as_mut().filter(|s| s.text == message) {
             sent.state = state;

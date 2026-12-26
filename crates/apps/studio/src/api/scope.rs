@@ -197,7 +197,7 @@ pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
     if method == m::SHELL_COMMAND {
         let mut e = err(
             code::REFUSED,
-            "shell.command is the owner's command bar: call command.run or the method itself",
+            "shell.command is the owner's command pane: call command.run or the method itself",
         );
         e.data = Some(json!({"scope": "chat", "why": "owner_bar", "method": method}));
         return Some(e);

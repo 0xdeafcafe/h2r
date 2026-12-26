@@ -94,7 +94,7 @@ impl Stack {
 
 /// What the window draws under the bar: the editor of the front document.
 /// The window has no tool tabs; this is read from the front tab and the
-/// panels it brings ([`App::surface`]), and Go to anything's editor
+/// panels it brings ([`App::surface`]), and the command pane's editor
 /// commands ask for one ([`Action::Show`]).
 ///
 /// [`Action::Show`]: super::Action::Show

@@ -2,7 +2,7 @@
 //! (docs/apps/studio/tag-editing.md, "Finding a field"): which fields a
 //! query's words name, over every element of every list from the element
 //! shown, and the budget that stops the walk. `tag.view`'s `search` and
-//! `changed`, the command bar and `tag.colours` serve [`find`].
+//! `changed`, the command pane and `tag.colours` serve [`find`].
 //!
 //! The tag page's search (`ui/screens/tag/find.rs`) asks three things apart:
 //! [`Schema`], the names of every field of every layout once, with where
@@ -48,7 +48,7 @@ pub struct Hit {
 }
 
 /// Which of a field's texts held the query's words, best first: the
-/// command bar ranks hits by it ([`rank`]).
+/// command pane ranks hits by it ([`rank`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum On {
     /// The label alone, word for word.

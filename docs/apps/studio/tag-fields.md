@@ -474,7 +474,7 @@ with no such entry, or with those values, is left as it is.
 its `pattern`, first `path`, `lists` and `elements`), `values` or `refs`
 from a cursor (`from`, `budget`; answers `searched`, `total` and `next`,
 null past the last element) and `changed`. Without `mode` it answers the
-panel walk `tag.view` and the command bar use: every element of every list
+panel walk `tag.view` and the command pane use: every element of every list
 from the element shown, to depth 12 and 5,000 elements, cut with `Search
 stopped after 5,000 list items. Open a list and search there.`
 

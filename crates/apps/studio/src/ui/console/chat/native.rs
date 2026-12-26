@@ -10,13 +10,13 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 /// The Agent panel's way to the one place to type: a button with the
-/// bar's key beside it, not a second text box. It opens the command bar
+/// bar's key beside it, not a second text box. It opens the command pane
 /// on this conversation, its Ask row first (docs/apps/studio/studio-chat.md,
 /// "One bar").
 fn bar_button(ui: &Ui) -> bool {
     let key = crate::app::shortcuts::text(crate::app::shortcuts::Command::CommandBar);
-    let clicked = controls::action(ui, "Ask in the command bar", "agent-bar");
-    ui.set_item_tooltip(&format!("The command bar ({key}): a command, page or tag runs; anything else comes here"));
+    let clicked = controls::action(ui, "Ask in the command pane", "agent-bar");
+    ui.set_item_tooltip(&format!("The command pane ({key}): a command, page or tag runs; anything else comes here"));
     if !key.is_empty() {
         ui.same_line();
         theme::key_hint(ui, &key, "");
@@ -234,7 +234,7 @@ impl Conversation {
                     picked = Some(Switch::New(h));
                 }
             }
-            ui.text_disabled("Or ask in the command bar: a message starts one on your signed-in agent.");
+            ui.text_disabled("Or ask in the command pane: a message starts one on your signed-in agent.");
             bar = bar_button(ui);
             if let Some(e) = &self.error {
                 ui.text_wrapped(e);
@@ -347,7 +347,7 @@ impl Conversation {
                 ui.text_disabled(if self.pending.is_some() {
                     "Reading conversation…"
                 } else {
-                    "Ask about the current selection or request an edit with Ask in the command bar, below."
+                    "Ask about the current selection or request an edit with Ask in the command pane, below."
                 });
             }
             for line in &self.snapshot.messages {

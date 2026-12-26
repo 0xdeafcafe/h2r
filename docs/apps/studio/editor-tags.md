@@ -287,7 +287,7 @@ The naming rules live in `app/tag_api/names.rs`.
 | Browse a collection | Choose **Folders**, **Kind**, **Level / map** or **Used by**. Folders follow the tag paths. |
 | Narrow the list | Type part of a name, path or group. `blstr group:weap in:example` matches the blaster in the example map. **AND** requires every word. **OR** accepts any word. Both apply the filters. |
 | Return to a tag | **Tag > Add favourite** on the tag sheet saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
-| Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens the command bar in **Quick open** mode. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. |
+| Jump from another tool | Cmd+K or Cmd+P (Ctrl on other platforms) opens the command pane. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. Tab on a tag searches its fields. |
 | Find a field value | Enter a value in the same box and choose **Find values**. Studio searches decoded fields and nested list elements in the background, including unsaved tag edits. A result opens its map, tag and field. A reference hit also opens its target. Narrow searches that reach the 200-hit limit. |
 | Follow a reference | The tag sheet's **Links** lists **Uses** and **Used by**, each row with the field it goes through. Open a target or its referring tag. A typed incoming link also focuses the source field. |
 | Check for unused tags | Expand **Unreferenced tags**. The scan looks for incoming references from other tags in the same map and identifies maps with an incomplete walk. |
@@ -428,7 +428,7 @@ Over and in place of a tag's form:
 |---|---|---|---|
 | Read only | a blue band over the form | the whole reason, never cut (`ui/tags.rs` `access_band`) | **Editable tags beside it** when the layout is the reason |
 | No layout for the group | the form | **Studio has no field names for this tag** · Bytes shows it raw. A structure BSP keeps its own dump | **Open Bytes** |
-| Lost tag | a Tag data or Bytes tab whose tag the open map does not hold | **This tag is not in ascension** · Its map was closed, or it was never in this one. (`ui/frame.rs` `lost_tag`) | **Close tab** · **Find by name**, the command bar on its name |
+| Lost tag | a Tag data or Bytes tab whose tag the open map does not hold | **This tag is not in ascension** · Its map was closed, or it was never in this one. (`ui/frame.rs` `lost_tag`) | **Close tab** · **Find by name**, the command pane on its name |
 
 #### Previews
 
