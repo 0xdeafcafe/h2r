@@ -2404,6 +2404,7 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/lighting_tests.rs).
                         | m::LIGHT_EDIT
                         | m::LIGHT_PLACE
+                        | m::LIGHT_NEW
                         // Its BSP is no level the light bake reads.
                         | m::LIGHTING_AT
                         // The invented stickman's map has no sound to lip-sync

@@ -321,6 +321,10 @@ pub mod method {
     pub const LIGHT_LIST: &str = "light.list";
     pub const LIGHT_EDIT: &str = "light.edit";
     pub const LIGHT_PLACE: &str = "light.place";
+    // A new light of any kind the game has, and settings for one by place
+    // (docs/apps/studio/level-lights.md, "New lights").
+    pub const LIGHT_NEW: &str = "light.new";
+    pub const LIGHT_PRESETS: &str = "light.presets";
     // What lights one spot (docs/apps/studio/level-lights.md).
     pub const LIGHTING_AT: &str = "lighting.at";
     // The Environment tool's time of day (api/environment.rs;

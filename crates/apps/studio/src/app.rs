@@ -104,6 +104,7 @@ mod level_patches;
 pub mod light_inspect;
 pub mod lighting;
 pub mod light_probe;
+pub mod new_light;
 pub mod physics_lab;
 pub mod light_sets;
 pub mod clouds;

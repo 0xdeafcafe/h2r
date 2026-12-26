@@ -57,7 +57,7 @@ World stays beside it; nothing switches page.
 
 | Kind | Read from | An edit goes to |
 |---|---|---|
-| Placed lights | the scenario's `light_fixtures` and `light_fixture_palette`, as the open level has them (`lighting::placed`) | its look: its `ligh` tag. Its move, its bake and its own shape (light flags bit 0: cutoff, falloff and cone): its row in the open level |
+| Placed lights | the scenario's `light_fixtures` and `light_fixture_palette`, as the open level has them (`lighting::placed`) | its look: its `ligh` tag. Its move, its bake and its own shape (light flags bit 0: cutoff, which is a sphere's radius, falloff and cone): its row in the open level |
 | Light tags | every `ligh` tag of the map; `placed` counts its placements, `live` the game's lights of it (`sim.lights` `definition`) | the tag |
 | Emitters | the paired game's `sim.lights` `glow` rows: `structure` (a BSP surface's glow, such as the Regret temple's light) and `glow` (an object's model) | nothing: the glow is its shader's, and the row says so |
 | Sun and sky | each of the scenario's `skies`, each sky's `lights` | the sky tag's `lights[i].parameters[0].color` and `power`. The direction and the time of day are the Environment tool's ([light-lens.md](light-lens.md#sun)) |
@@ -123,6 +123,8 @@ that goes away takes them with it.
 | `light.list {kind?, in_view?}` | the rows, the group counts and the tool's state |
 | `light.edit {id, colour?, intensity?, radius?, falloff?, cone?, gel?, flicker?, bake?, position?, select?, frame?, switch?, rebake?}` | one light's edit and actions |
 | `light.place {action, id?, tag?, at?, to?}` | add, duplicate, delete, move |
+| `light.new {at, toward?, preset?, …}` | a new light with a tag of its own, aimed ([level-lights.md](level-lights.md#new-lights)) |
+| `light.presets` | the settings it starts from, by place |
 | `lighting.at {at? \| uv?, normal?, bsp?, wait?}` | what lights one spot ([level-lights.md](level-lights.md)) |
 
 The rows and refusals are in
@@ -134,8 +136,11 @@ The rows and refusals are in
   game makes a placed light once, at load, from the scenario, so a moved
   placement does not move its light in the running game.
 - An emitter is read-only here. A structure glow comes from its shader.
-- Flicker is taken off here, never made. A tag's brightness animation is
-  a function, edited in the tag editor.
+- Flicker is taken off here. A new light is made with one
+  ([level-lights.md](level-lights.md#new-lights)). A tag's brightness
+  animation is a function, edited in the tag editor.
+- A new light's tag is in its package and not in the open map (`to_come`).
+  An edit of its look changes the file there and is no undo step.
 - Solo leaves lights numbered 512 or higher lit. The game numbers a light
   when it is first drawn, so moving lights (shots, muzzle flashes) push
   the numbers up over a long run.

@@ -9,7 +9,6 @@
 //! sun is the sky tag's: this reads it and keeps none of its own.
 use std::sync::mpsc;
 
-use ::map::TagId;
 use ::tags::effects::light::LightKind as Kind;
 use cmd_live::lighting::probe::{Answer, Definition, Scene, Spot, State, TOUCH};
 use level_packs::lightmap_bundle::{Bundle, Texel};
@@ -120,17 +119,17 @@ pub fn at(app: &mut App, ask: &Ask, wait: bool) -> Result<Value, String> {
     Err("the level's geometry did not settle on the point's BSP".into())
 }
 
-/// A light tag as the open document has it, for the bake's shapes.
-fn definition(doc: &TagDoc, tag: TagId) -> Result<Definition, String> {
-    let float = |path: &str| f32_of(&field(doc, tag, path)).ok_or_else(|| format!("its {path} does not read"));
-    let kind = match field(doc, tag, "kind").as_str() {
+/// The light tag whose fields `read` gives, for the bake's shapes.
+fn definition(read: &dyn Fn(&str) -> Value) -> Result<Definition, String> {
+    let float = |path: &str| f32_of(&read(path)).ok_or_else(|| format!("its {path} does not read"));
+    let kind = match read("kind").as_str() {
         Some("sphere") => Kind::Sphere,
         Some("orthogonal") => Kind::Orthogonal,
         Some("frustum") => Kind::Frustum,
         Some("pyramid") => Kind::Pyramid,
         _ => return Err("its kind does not read".into()),
     };
-    let lightmap = match field(doc, tag, "default_lightmap_setting").as_str() {
+    let lightmap = match read("default_lightmap_setting").as_str() {
         Some("dynamic_only") => 0,
         Some("dynamic_with_lightmaps") => 1,
         Some("lightmaps_only") => 2,
@@ -204,16 +203,24 @@ fn answer_in(app: &App, scene: &Scene, ask: &Ask, wait: bool) -> Result<Value, S
     let (mut baked, mut live) = ([0.0f32; 3], [0.0f32; 3]);
     let block = app.session.scenario().ok_or("no level is open")?.block(BlockKind::LightFixtures);
     for (i, light) in placed(app).iter().enumerate() {
-        let key = light.tag.and_then(|id| key_of(doc, id));
+        let held = light.tag.filter(|id| key_of(doc, *id).is_some());
+        // A tag a package adds is read from its source there.
+        let coming = light.tag.filter(|_| held.is_none()).and_then(|id| app.lighting_tool.coming.get(&id));
+        let read = |path: &str| match (held, coming) {
+            (Some(id), _) => field(doc, id, path),
+            (None, Some(c)) => c.field(path),
+            (None, None) => Value::Null,
+        };
+        let key = held.and_then(|id| key_of(doc, id)).or_else(|| coming.map(|c| c.key.clone()));
         let name = key.as_deref().map_or_else(|| format!("Light {i}"), short_name);
-        let look = light.tag.filter(|_| key.is_some()).map(|id| TagLook::read(doc, id)).unwrap_or_default();
+        let look = held.map(|id| TagLook::read(doc, id)).or_else(|| coming.map(|c| c.look())).unwrap_or_default();
         let (mut mode, mut note) = (None, None);
-        let answer = match (light.tag.filter(|_| key.is_some()), block.entry(i)) {
+        let answer = match (&key, block.entry(i)) {
             (None, _) => unread("its palette entry names no light tag of this map"),
             (_, None) => unread("its row does not read"),
-            (Some(tag), Some(row)) => {
+            (Some(_), Some(row)) => {
                 let gel = look.gel.as_deref().and_then(|g| tag_id_of(doc, g));
-                match definition(doc, tag).and_then(|d| scene.fixture(row, &d, gel).map_err(|e| format!("{e:#}"))) {
+                match definition(&read).and_then(|d| scene.fixture(row, &d, gel).map_err(|e| format!("{e:#}"))) {
                     Err(why) => unread(why),
                     Ok(None) => {
                         elsewhere += 1;
@@ -240,7 +247,7 @@ fn answer_in(app: &App, scene: &Scene, ask: &Ask, wait: bool) -> Result<Value, S
         v["bake"] = json!(bake.map(Bake::name));
         // The bake takes the colour alone; the game's live light times both.
         v["intensity"] = json!(look.intensity);
-        v["brightness"] = json!(light.tag.and_then(|t| field(doc, t, "brightness").as_array()?.get(1)?.as_f64()));
+        v["brightness"] = json!(read("brightness").as_array().and_then(|b| b.get(1)?.as_f64()));
         if let Some(note) = note {
             v["note"] = json!(note);
         }

@@ -131,3 +131,31 @@ fn solo_reads_the_lights_number_off_a_pick_and_switches_the_others_off() {
     assert!(v["tool"]["solo"].is_null());
     assert!(app.lighting_tool.toggles.iter().all(|(_, on)| *on));
 }
+
+/// `light.presets` lists what `light.new` starts from, in metres; a call that
+/// asks for what a light does not have says which param.
+#[test]
+fn a_new_light_starts_from_a_preset_and_refuses_what_its_kind_lacks() {
+    let t = Temp::new("lighting-new");
+    let (mut app, mut api) = ready(&t);
+    let v = call(&mut api, &mut app, m::LIGHT_PRESETS, json!({}));
+    let lamp = v["presets"].as_array().unwrap().iter().find(|p| p["name"] == "street_lamp").unwrap();
+    assert_eq!((lamp["kind"].as_str(), lamp["cone"].as_f64()), (Some("frustum"), Some(60.0)));
+    assert!(lamp["reach"].as_f64().is_some_and(|m| (m - 6.0 * 3.048).abs() < 1e-3), "{lamp}");
+    assert_eq!(v["kinds"], json!(["sphere", "orthogonal", "frustum", "pyramid"]));
+
+    for bad in [
+        json!({}),
+        json!({"at": [0, 0, 0], "preset": "no such place"}),
+        json!({"at": [0, 0, 0], "kind": "lamp"}),
+        json!({"at": [0, 0, 0], "kind": "sphere", "cone": 30}),
+        json!({"at": [0, 0, 0], "colour": [2, 0, 0]}),
+        json!({"at": [0, 0, 0], "flicker": "disco"}),
+        json!({"at": [0, 0, 0], "beam": 3}),
+        json!({"at": [0, 0, 0], "tag": r"ligh:a\b", "colour": [1, 0, 0]}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::LIGHT_NEW, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let r = api.call(&mut app, m::LIGHT_NEW, json!({"at": [0, 0, 0], "preset": "street_lamp"}));
+    assert_eq!(code_of(r), code::REFUSED, "a cone is aimed");
+}
