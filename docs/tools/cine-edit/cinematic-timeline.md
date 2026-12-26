@@ -18,7 +18,7 @@ same `cinematics/<map>/<script>.cine.yaml`
                           │                     lights, effects, titles, fades, hour
                           v
                        compiled() ──> script, end script, points, flags, titles,
-                          │              subtitles, sounds, limits
+                          │              subtitles, sounds, walks, weapons, limits
                           │
                           v
                        install::install ──> the map's scenario
@@ -137,7 +137,7 @@ weapons the build placed (`ending::undoing`).
 | Camera | shots, moves, field of view, depth of field | it eases each 5-tick step, so a fast path is less even than the editor's |
 | Body | animations, loops, a start part way in, recordings | another speed, a set blend time, a recording from part way in |
 | Movement | along the path, doing what the Body track plays | fit the feet to the speed. With nothing on the Body track the actor is only put at the start and then at the end |
-| Face | an expression | keys on the mouth. The line's sound brings its own lip sync |
+| Face | an expression | keys on the mouth. The line's sound brings its own lip sync. [Mouth keys](mouth-keys.md) is the design for both |
 | Weapon | a weapon of the map in the right hand, for as long as the clip | fire or reload it. Empty hands: whoever has a weapon of its own in the map keeps it |
 | Dialogue | the line, from who says it, with its subtitle for as long as the clip | a fade, a start part way in, two subtitles at once |
 | Sound | a mix with its trim, fades and keyed volume; a sound tag; a looped tag's volume | another speed. A sound tag that doesn't loop plays whole, at the volume it starts with |
