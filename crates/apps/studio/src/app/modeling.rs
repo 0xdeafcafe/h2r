@@ -4,6 +4,7 @@
 //! ([`InGame`]; docs/tools/mesh-edit/modeling.md, "In the World").
 
 use super::App;
+use super::side_reads::{Kind, Then, Want};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
@@ -263,6 +264,15 @@ impl App {
 
     pub(super) fn run_model(&mut self, action: ModelAction) {
         self.sync_modeling();
+        if matches!(action, ModelAction::Open(_) | ModelAction::Close(_)) {
+            // The mesh picked last is the one opened.
+            self.reads.forget(Kind::Model);
+        }
+        if let ModelAction::Open(t) = &action
+            && self.target_waits(*t, super::Action::Model(action.clone()))
+        {
+            return;
+        }
         let r = match action {
             ModelAction::Open(t) => self.open_model_target(t),
             ModelAction::Close(t) => {
@@ -431,15 +441,27 @@ impl App {
         Ok(())
     }
 
+    /// Whether target `t` is still to be read before it opens: `again` runs
+    /// once a worker has read it (`App::read_waits`).
+    pub(super) fn target_waits(&mut self, t: Target, again: super::Action) -> bool {
+        self.sync_modeling();
+        !self.modeling.session.is_open(t)
+            && self.read_waits(&Want::Model { rev: self.session.world_rev(), target: t }, Some(Then::Run(again)))
+    }
+
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-        let info = self
-            .modeling
-            .session
-            .open(&mut map, &mut raw, t)
-            .map_err(|e| e.to_string())?;
+        let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });
+        let info = if let Some(read) = read {
+            self.modeling.session.open_read(read?)
+        } else {
+            let mut map = source.open().map_err(|e| e.to_string())?;
+            let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+            self.modeling
+                .session
+                .open(&mut map, &mut raw, t)
+                .map_err(|e| e.to_string())?
+        };
         self.info(format!(
             "opened {}: {} vertices, {} faces{}",
             t.id(),

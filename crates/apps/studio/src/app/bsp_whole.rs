@@ -29,6 +29,7 @@ use scenario_edit::geometry::{Camera, Ray, RawFiles};
 use super::App;
 use super::bsp_areas::AreaMode;
 use super::mesh_tool::{self, ToolKey};
+use super::side_reads::{Kind, Then, Want};
 use super::textures::BitmapAction;
 
 /// The merge key of a live drag's steps (G, R, S, the gizmo): one undo
@@ -292,6 +293,7 @@ impl App {
         match a {
             WholeAction::Open { tag, instances } => self.whole_open(tag, instances),
             WholeAction::Close => {
+                self.reads.forget(Kind::Model);
                 self.whole_paint_end();
                 self.bsp.whole = None;
                 self.info("left the whole BSP: edited clusters stay open and still save");
@@ -338,16 +340,27 @@ impl App {
         if group.clusters.iter().chain(&group.instances).all(|r| !r.local) {
             return Err("this BSP belongs to a shared cache and cannot be saved here".into());
         }
+        let want = Want::Structure { rev: self.session.world_rev(), tag, instances };
+        let again = super::bsp_edit::BspAction::Whole(WholeAction::Open { tag: Some(tag), instances });
+        if self.read_waits(&want, Some(Then::Run(super::Action::Bsp(again)))) {
+            return Ok(());
+        }
         let source = self.session.source().cloned().ok_or("no map is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+        let read = self.take_structure(&want).transpose()?;
         // One area at a time was the tab's edit mode: leave it, keeping its edits.
         if let Some(open) = self.modeling.session.active {
             self.modeling.session.close(open);
         }
         let keep = self.bsp.keep_collision;
         self.modeling.session.keep_collision(tag, keep);
-        let opened = self.modeling.session.open_structure(&mut map, &mut raw, tag, instances).map_err(|e| e.to_string())?;
+        let opened = match read {
+            Some(read) => self.modeling.session.open_structure_read(read),
+            None => {
+                let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+                self.modeling.session.open_structure(&mut map, &mut raw, tag, instances).map_err(|e| e.to_string())?
+            }
+        };
         self.areas.mode = AreaMode::Geometry;
         self.areas.hover = None;
         let materials = read_materials(&mut map, tag);

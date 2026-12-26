@@ -122,7 +122,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
 | [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener or issues a grant, the Agent panel | M | owner |
 | [Extract](apps/studio/extract.md) | `h2 studio extract` and the page: sounds, models, bitmaps, strings, placements | BSP geometry, sound permutation names | M | |
-| [Loading](apps/studio/loading.md) | levels on a worker | a browsed map's tags, bitmaps, models and saves still block the UI | M | |
+| [Loading](apps/studio/loading.md) | levels, another map's tags, bitmaps, meshes and the open map's saves on a worker | opening a source, the preview of a hovered tag, a check run and a save of several documents at once still block the UI | M | |
 | [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
 | [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |
 

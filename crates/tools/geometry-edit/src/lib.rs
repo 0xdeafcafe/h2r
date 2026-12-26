@@ -57,7 +57,7 @@ pub use mesh_edit;
 pub use collision_build;
 pub use session::{
     AutoLod, Check, DEFAULT_LOD_RATIOS, Error, GeometrySession, OpenInfo, Patches,
-    RAW_ALIGN, RawAppend, RawWrite, RegionWrite, WriteClass, lod_ratio,
+    RAW_ALIGN, RawAppend, RawWrite, RegionWrite, TargetRead, WriteClass, lod_ratio,
 };
 pub use target::{Target, TargetInfo, TargetKind, list, list_model};
 /// Level geometry with its collision in step (docs/apps/studio/bsp-editing.md).

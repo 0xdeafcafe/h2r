@@ -43,8 +43,8 @@ Two ways to have an editor to talk to:
   worker: the call that opens one (`doc.open`, `shell.open`,
   `source.open` of a single map) answers once the level is in, and every
   call after it waits its turn until then, so no call sees a half-open
-  level ([loading.md](../loading.md), "The agent API"). Headless, opens
-  run inline.
+  level ([loading.md](../loading.md), "The agent API"). `tag.browse`
+  waits for its map's tags the same way. Headless, opens run inline.
 - **Headless.** `h2studio --serve [--socket PATH] [--data DIR] [--map
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,

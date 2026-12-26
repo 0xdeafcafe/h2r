@@ -582,6 +582,20 @@ impl App {
                     self.dispatch(action);
                 }
             }
+            // The map alone, to a home of its own: written on the worker,
+            // and the action goes on once it is.
+            Answer::Save
+                if self.aside()
+                    && matches!(list.edits.as_slice(), [PendingEdit::Tool(ToolKind::Scenario | ToolKind::Textures)])
+                    && matches!(self.save_target(), SaveTarget::File(_) | SaveTarget::Package(_)) =>
+            {
+                self.run(Action::Save);
+                if self.saves.busy() {
+                    self.hold_for_save(action);
+                } else {
+                    self.dispatch(action);
+                }
+            }
             Answer::Save => {
                 let (failed, saved) = self.save_pending_receipts(&list.edits);
                 let saved: Vec<String> = list.saved.into_iter().chain(saved).collect();
@@ -777,7 +791,7 @@ impl App {
         match tool {
             ToolKind::Scenario | ToolKind::Textures => match self.save_target() {
                 SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_) => {
-                    self.run(Action::Save)
+                    self.inline(|app| app.run(Action::Save))
                 }
                 _ => return Err("it needs Export map: Review opens it".into()),
             },

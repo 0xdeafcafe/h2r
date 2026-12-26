@@ -54,10 +54,9 @@ pub(super) fn catalog_list(ui: &Ui, app: &mut App, query: &str, height: f32, id:
     picked
 }
 
-/// Put a picked character on the page. The head and the Character card
-/// name it, so the stat line keeps only a failure.
+/// Put a picked character on the page.
 pub(super) fn pick_character(app: &mut App, map: &str, object: TagId) {
-    app.pose.said = app.pose_pick(map, object).err().map(|e| Err(e.to_string()));
+    app.pose_show(map, object);
 }
 
 /// The picker: a search, then every map's posable objects by map

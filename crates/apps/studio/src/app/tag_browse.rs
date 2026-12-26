@@ -38,6 +38,7 @@ use serde_json::{Value, json};
 
 use super::map_pack::Picture;
 use super::edit_target::TagsOf;
+use super::side_reads::{Kind, Then, Want};
 use super::tag_doc::{Access, TagDoc};
 use super::{App, ToolKind};
 
@@ -77,12 +78,12 @@ impl<T: Read + Seek> ReadSeek for T {}
 /// A map opened through [`ReadSeek`].
 pub type AnyMap = Map<Box<dyn ReadSeek>>;
 
-fn file_reader(path: &std::path::Path) -> Result<Box<dyn ReadSeek>, String> {
+pub(super) fn file_reader(path: &std::path::Path) -> Result<Box<dyn ReadSeek>, String> {
     let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(Box::new(BufReader::new(f)))
 }
 
-fn open_reader(
+pub(super) fn open_reader(
     r: Box<dyn ReadSeek>,
     region: Option<(u64, u64)>,
     name: &str,
@@ -216,6 +217,7 @@ impl App {
     /// [`super::Action::BrowseTags`]: show map `name` of the source in the
     /// Tags tool, or (`None`, or the open map's name) the open map again.
     pub(crate) fn browse_tags(&mut self, name: Option<&str>) {
+        self.reads.forget(Kind::Tags);
         let name = name.filter(|n| {
             !(self.session.is_open()
                 && self.loaded.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(n)))
@@ -229,6 +231,9 @@ impl App {
             return;
         };
         if self.browsing().is_some_and(|b| b.eq_ignore_ascii_case(name)) {
+            return;
+        }
+        if self.browse_waits(name, Some(Then::Run(super::Action::BrowseTags(Some(name.to_owned()))))) {
             return;
         }
         match self.open_browse(name) {
@@ -248,6 +253,9 @@ impl App {
         let Some(cache) = t.elsewhere.as_deref() else {
             return;
         };
+        if self.browse_waits(cache, Some(Then::Run(super::Action::BrowseSharedTag(id)))) {
+            return;
+        }
         let mut browse = match self.open_browse(cache) {
             Ok(b) => b,
             Err(e) => return self.error(format!("tags: {e}")),
@@ -265,6 +273,23 @@ impl App {
         self.tool = super::ToolKind::Tags;
     }
 
+    /// Whether map `name`'s tags are still to be read before
+    /// [`Self::open_browse`] has them without touching the disc: a worker
+    /// reads them and `then` follows (`App::read_waits`). A browse shown or
+    /// kept aside needs no read.
+    pub(super) fn browse_waits(&mut self, name: &str, then: Option<Then>) -> bool {
+        let in_hand = self.tag_browse.iter().chain(&self.browse_kept).any(|b| b.map.eq_ignore_ascii_case(name));
+        if in_hand {
+            return false;
+        }
+        self.tags_want(name).is_some_and(|want| self.read_waits(&want, then))
+    }
+
+    fn tags_want(&self, name: &str) -> Option<Want> {
+        let library = self.source.as_ref()?.path().to_path_buf();
+        Some(Want::Tags { library, map: name.to_owned() })
+    }
+
     /// Map `name` of the source as the Tags tool browses it: the browse shown
     /// or set aside with its unsaved edits when there is one ([`Self::set_browse`]),
     /// else the map read again with what the enabled local packages give
@@ -277,14 +302,19 @@ impl App {
         if let Some(i) = self.browse_kept.iter().position(|b| b.map.eq_ignore_ascii_case(name)) {
             return Ok(self.browse_kept.remove(i));
         }
-        let source = self
-            .source
-            .as_ref()
-            .ok_or("open a disc, map or folder first")?;
-        let mut m = source.open_map(name).map_err(|e| format!("{e:#}"))?;
         let mut doc = TagDoc::new(self.tags.registry());
-        doc.load(&mut m).map_err(|e| e.to_string())?;
-        resolve_elsewhere(source, &mut doc, name);
+        let read = self.tags_want(name).and_then(|want| self.take_tags(&want));
+        if let Some(read) = read {
+            doc.adopt(read?);
+        } else {
+            let source = self
+                .source
+                .as_ref()
+                .ok_or("open a disc, map or folder first")?;
+            let mut m = source.open_map(name).map_err(|e| format!("{e:#}"))?;
+            doc.load(&mut m).map_err(|e| e.to_string())?;
+            resolve_elsewhere(source, &mut doc, name);
+        }
         for why in self.fold_saved(&mut doc, name) {
             self.notice(format!("not in Saved: {why}"));
         }
@@ -381,13 +411,39 @@ impl App {
         let Some(b) = self.tag_browse.take_if(|b| b.doc.has_edits()) else {
             return;
         };
-        let selected = b.doc.selected;
-        match self.open_browse(&b.map) {
+        self.show_fresh(&b.map, b.doc.selected);
+    }
+
+    /// Show map `map` again as its files and its Saved layer have it, with
+    /// tag `selected`.
+    pub(super) fn show_fresh(&mut self, map: &str, selected: Option<TagId>) {
+        if self.browse_waits(map, Some(Then::Fresh { map: map.to_owned(), selected })) {
+            return;
+        }
+        match self.open_browse(map) {
             Ok(mut fresh) => {
                 fresh.doc.selected = selected;
-                self.tag_browse = Some(fresh);
+                self.set_browse(Some(fresh));
             }
-            Err(e) => self.error(format!("tags: {}: {e}", b.map)),
+            Err(e) => self.error(format!("tags: {map}: {e}")),
+        }
+    }
+
+    /// Show map `name` in the Tags tool and turn to it: a level that did
+    /// not open, or (`shared`) a shared cache, which is none.
+    pub(super) fn show_browse(&mut self, name: &str, shared: bool) {
+        if self.browse_waits(name, Some(Then::Browse { map: name.to_owned(), shared })) {
+            return;
+        }
+        self.browse_tags(Some(name));
+        if self.browsing().is_none() {
+            return;
+        }
+        self.tool = ToolKind::Tags;
+        if shared {
+            self.info(format!(
+                "{name} is a shared cache, not a level: its tags are in the Tags tool"
+            ));
         }
     }
 
@@ -406,13 +462,7 @@ impl App {
         if !opens_as_tags(name) || self.is_mappack_map(name) || self.source.is_none() {
             return false;
         }
-        self.browse_tags(Some(name));
-        if self.browsing().is_some() {
-            self.tool = ToolKind::Tags;
-            self.info(format!(
-                "{name} is a shared cache, not a level: its tags are in the Tags tool"
-            ));
-        }
+        self.show_browse(name, true);
         true
     }
 
@@ -677,7 +727,20 @@ impl App {
     /// [`super::Action::TagPreview`]: decode bitmap tag `id` of the shown
     /// map for the Tags tool (kept until another is asked for).
     pub(super) fn preview_tag(&mut self, id: TagId) {
-        let r = self.bitmap_picture(id, 0).map(Arc::new);
+        self.reads.forget(Kind::Picture);
+        let want = Want::Picture {
+            rev: self.session.world_rev(),
+            map: self.browsing().map(str::to_owned),
+            tag: id,
+        };
+        if self.read_waits(&want, Some(Then::Run(super::Action::TagPreview(id)))) {
+            return;
+        }
+        let r = match self.take_picture(&want) {
+            Some(read) => read,
+            None => self.bitmap_picture(id, 0),
+        }
+        .map(Arc::new);
         if let Err(e) = &r {
             self.error(format!("preview: {e}"));
         }

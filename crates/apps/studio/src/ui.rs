@@ -554,6 +554,12 @@ impl Studio {
         if app.loads.busy() {
             return Some("loading");
         }
+        if app.reads.busy() {
+            return Some("reading");
+        }
+        if app.saves.busy() {
+            return Some("saving");
+        }
         None
     }
 
