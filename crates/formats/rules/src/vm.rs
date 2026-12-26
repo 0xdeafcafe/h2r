@@ -3538,7 +3538,7 @@ mod tests {
     fn a_checkpoint_is_where_each_living_player_stood() {
         let src = "rules \"Trek\" 1\ntype slayer\nteams 2\nrequires player.spawn\n\
                    label goal: zone\nglobal var phase: int = 0\n\
-                   on tick { phase = phase + 1\n if phase == 1 or phase == 3 { set_checkpoint() }\n\
+                   on tick { phase = phase + 1\n if phase == 1 or phase >= 3 { set_checkpoint() }\n\
                    if phase == 2 { spawn_near(team 0, goal, 3) } }\n";
         let (ir, _) = crate::build(src).unwrap();
         let mut vm = Vm::new(ir, 0, 0).unwrap();
@@ -3573,8 +3573,9 @@ mod tests {
             p.alive = false;
         }
         let kept = vm.ext().checkpoint;
-        vm.checkpoint(&mut g, caps::id::SET_CHECKPOINT);
-        assert_eq!(vm.ext().checkpoint, kept);
+        vm.begin_tick(4);
+        vm.update(&mut g);
+        assert_eq!((vm.global("phase"), vm.ext().checkpoint), (Some(4), kept));
         vm.fire(&mut g, Input::Quit(1));
         assert_eq!(vm.spawn_rule_for(1, 1, &[3]), None);
         vm.fire(&mut g, Input::RoundEnd);
