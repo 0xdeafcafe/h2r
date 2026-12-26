@@ -422,6 +422,5 @@ exits 1.
 | `the options take N bits; a variant carries 32` | too many or too wide options |
 | `a grant needs a budget: budget n` | `grant` with no `budget` |
 | `on kill takes 2 arguments` | wrong argument count |
-| `a second handler for on kill` | two handlers for one event |
 | `expected the end of the line` | two statements on a line without `;` |
 | `the handler has more than 32768 ops` / `256 registers` | one handler too large; split work across events or tables |

@@ -11,6 +11,7 @@
 pub mod bodies;
 pub mod builtin;
 pub mod caps;
+pub mod events;
 pub mod fake;
 pub mod fields;
 pub mod ide;

@@ -397,6 +397,16 @@ h2 agent rules.state     # last_reload: mode, hash, tick, reasons
 
 Design: [rules-engine.md, "Reloading a running script"](../../../docs/formats/rules/rules-engine.md#reloading-a-running-script).
 
+## Events as a list
+
+A block between `// ---- events ----` and `// ---- end of events ----` is an
+events list (`rules::events`): triggers, conditions, delays and actions an
+editor shows as rows. Edit its numbers, texts and action lines freely; leave
+the `_done`, `_wait`, `_who`, `_up` and `_clock` lines and the name comments
+as they are, or the list refuses to read it. What a list can say, and what
+a game plays of it:
+[rules-events.md](../../../docs/formats/rules/rules-events.md).
+
 ## Pitfalls
 
 - **The verifier rejects the unbounded.** No `while`, no recursion, no
