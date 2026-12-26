@@ -1,10 +1,10 @@
 # Replay fidelity: the Viewer's track
 
-Status: Partly built. The game clock, the chunked recording, H2AR archives and the Viewer's interpolation are built. The spectator track's denser fields and codec 2 are design.
+Status: Partly built. The game clock, the chunked recording, H2AR archives and the Viewer's interpolation are built. The spectator track carries velocity, fire ticks, body and shield, seats, animation and projectiles. Players at 30 Hz, powerups and codec 2 are design.
 
 The Viewer replays the spectator track in the browser: 3D and the 2D map, a scrubber, kill marks and a killcam. The track records what the game looked like at low fidelity, so it plays anywhere. Current recordings use game ticks and independent chunks of up to 150 samples; after archive publication the Viewer seeks into independently decodable H2AR segments. Older one-frame-per-second recordings still read, and the measurements below preserve the baseline that motivated the track. [Capture and packed formats](../live-telemetry/live-telemetry-packed.md#packed-frames)
 
-Theater, in the game, plays the film's full-fidelity state track instead ([theater.md](../theater-state/theater.md)). The two share a clock, an event model and keyframe-then-forward seeking; see [Viewer and Theater](#viewer-and-theater).
+Theater, in the game, replays the film itself ([theater.md](../theater-state/theater.md)). The two share a clock, an event model and keyframe-then-forward seeking; see [Viewer and Theater](#viewer-and-theater).
 
 ## The game clock (built)
 

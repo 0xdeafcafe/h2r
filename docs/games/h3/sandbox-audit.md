@@ -1,6 +1,6 @@
 # Halo 3 multiplayer sandbox: what converts and what is lost
 
-Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; the deployable equipment converts and has its rules in `h3-sim` ([equipment.md](equipment.md)), not yet called by the host. No converted item has been fired, driven or played in a game.
+Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; the deployable equipment converts and has its rules in `h3-sim` ([equipment.md](equipment.md)), called by the host (`crates/engine/sim-bridge/src/sim_item.rs`). No converted item has been fired, driven or played in a game.
 Code: `content/halo3/sandboxes/halo3.sandbox.yaml`, `crates/games/h3-convert/src/arsenal.rs`, `vehicles.rs`, `characters.rs`, `effects.rs`, `crates/games/h3-import/src/h3_store_level.rs` (`item_step`, `character_step`). Tests: as [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md). Inventory: `cargo xtask probe h3-sandbox-inventory`.
 Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
 

@@ -1,6 +1,6 @@
 # Apple TV (tvOS)
 
-Status: Partly built. A spike: the app boots to the menu and plays the bundled levels slowly ("Known gaps").
+Status: Partly built. A spike: the app boots to the menu on an Apple TV 4K. Levels and their frame rate are not measured there ("Known gaps").
 Code: `ship/platform/tvos/`, `crates/apps/h2host`, `crates/platform/input/src/backend/game_controller/remote.rs`. Tests: in `remote.rs`.
 Switch: `H2_EMIT_TARGET=tvos` and the build variables, see [switches.md](../../runtime/switches.md).
 

@@ -1,6 +1,6 @@
 # Replay fidelity: the spectator track
 
-Status: Partly built. The chunk container, recording, the index and the reads are built (codec 1); the denser fields and codec 2 are design.
+Status: Partly built. The chunk container, recording, the index and the reads are built (codec 1); so are the denser fields; players at 30 Hz, powerups and codec 2 are design.
 
 The spectator track is the Viewer's record of a game: sampled state by game tick, in keyframe-and-delta chunks, small enough for a browser. It is the low-fidelity form of the film's state track that Theater plays ([theater-design.md](../theater-state/theater-design.md#the-state-track)); both use the game clock and seek by keyframe, then forward ([replay-fidelity.md](replay-fidelity.md#viewer-and-theater)).
 

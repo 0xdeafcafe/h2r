@@ -1,7 +1,7 @@
 # Machine snapshots
 
-Status: Built. Tested over synthetic machines and fakes; not yet run against
-the game ("Not verified").
+Status: Built. Tested over synthetic machines and fakes. The quiescence probe
+has run on the game; no save and load there is recorded ("Not verified").
 Code: `crates/runtime/snapshot` (container, RAM page codec, store, guest sections),
 `crates/runtime/runtime` (`Guest::layout`, `restore_with`, continuations),
 `crates/runtime/kernel/src/snapshot.rs`, `quiesce.rs`, `crates/hooking/hooks/src/snapshot.rs`,

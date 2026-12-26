@@ -3,8 +3,9 @@
 Status: Partly built. Structure render geometry and render models are
 read and written in place and grown (`crates/tools/geometry-edit`,
 `crates/formats/tags/src/geometry_write.rs`, `MapEditor::patch_raw` and
-`append_raw`); collision, portals, lightmap rebakes and physics models
-are designs.
+`append_raw`). Collision models, a level's collision and a physics
+model's shapes are edited and saved (`crates/tools/collision-build`).
+Lightmap rebakes are a design, and portals are shown and not edited.
 Code: `crates/tools/mesh-edit`, `crates/tools/geometry-edit`,
 `crates/formats/tags/src/geometry_write.rs`,
 `crates/formats/map/src/writer.rs`.

@@ -1,6 +1,6 @@
 # Adaptive exposure
 
-Status: Built. Tests written, not yet run on a GPU; the target and bands are first guesses (**S**: a lab run of a day and a night map settles them).
+Status: Built. It runs in lab captures; the target and bands are first guesses (**S**: a lab run of a day and a night map settles them).
 Code: `crates/engine/native-render/src/exposure.rs` (`Law`, `measure`, `Reducer`, `Live`, `apply`, `band`), `exposure_reduce.wgsl`, `frame_graph/exposure.rs` (the measure stage), `crates/platform/sky-light/src/exposure.rs` (`ExposureDoc`), `gpu.rs` (`sun_frame`). Tests: `exposure.rs` and `exposure.rs` (sky-light) `mod tests`, `crates/games/h3-render/tests/h3_exposure.rs`.
 Switch: none (the Lighting row's `dynamic`; [switches](../../../runtime/switches.md)).
 

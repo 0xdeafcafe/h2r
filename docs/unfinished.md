@@ -1,6 +1,6 @@
 # Unfinished features
 
-Status: Reference. Collected from the status line of each feature's own page; where they differ, the linked page wins.
+Status: Reference. Collected from each feature's own page and checked against the code; where they differ, the linked page wins. The "Engine, renderer and recompiler" table is not checked here.
 Code: the pages linked from each row.
 Switch: none.
 
@@ -11,127 +11,134 @@ Switch: none.
 | [Built, never tried for real](#built-never-tried-for-real) | written, but not seen in a game, window, browser or device |
 | [Designed only](#designed-only) | a page and no feature |
 
-A status line can lag behind the code. Check the linked page and its code
-before picking a row up. Finished features are in [features.md](features.md).
+A row can lag behind the code. Check the linked page and its code before
+picking one up. Finished features are in [features.md](features.md).
+
+| Column | Meaning |
+|---|---|
+| Size | S: under a day of focused change in one crate. M: several crates. L: needs research, a device or a decision |
+| Needs | what closing the row takes besides code: **owner** (a decision or taste), **hardware**, **game** (a running game), **browser** or **window** (Studio on screen). Empty: code and tests are enough |
 
 ## Built, not connected
 
-| Feature | What exists | What it needs |
-|---|---|---|
-| [Show channel on System Link](formats/rules/rules-world-api-limits.md) | `crates/live/show-lan`, the LAN carrier and its tests | wiring into System Link, which waits on research item R10 |
-| [Studio curve tool](tools/path-array/studio-path-tool.md) | `crates/tools/path-array`, the path maths | the `[path]` tool, the `path.*` API, the Level and Forge targets |
-| [Incursion regions](apps/studio-director/incursion-regions.md) | regions built, measured and fitted to retail archetypes offline | something that places them in a run |
-| [Incursion retail interiors](apps/studio-director/retail-interiors.md) | chunks and joins cut offline | the Director laying them |
-| [Studio campaigns, skull sets](apps/studio/game-setup.md) | Studio edits and saves them | the game reading skull sets and per-mission settings, and listing packaged campaigns |
-| [Halo 1 shared map](games/h1-runtime/shared-map.md) | the sandbox layer, as the asset store | the appendix that removes repeated raw bytes from each image |
+| Feature | What exists | What it needs | Size | Needs |
+|---|---|---|---|---|
+| [Show channel on System Link](formats/rules/rules-world-api-limits.md) | `crates/live/show-lan`, the LAN carrier and its tests | wiring into System Link, which waits on research item R10 | L | game |
+| [Studio curve tool](tools/path-array/studio-path-tool.md) | `crates/tools/path-array`, the path maths | the `[path]` tool, the `path.*` API, the Level and Forge targets | M | |
+| [Incursion regions](apps/studio-director/incursion-regions.md) | regions built, measured and fitted to retail archetypes offline; runs place retail ground instead (`director/live/place/ground.rs`) | something that places them in a run | M | owner |
+| [Incursion retail interiors](apps/studio-director/retail-interiors.md) | chunks and joins cut offline (`h2 playspace interiors`) | the Director laying them, AI walking through the joins | L | game |
+| [Studio campaigns, skull sets](apps/studio/game-setup.md) | Studio edits and saves them | the game reading skull sets and per-mission settings, and listing packaged campaigns | M | game |
+| [Halo 1 shared map](games/h1-runtime/shared-map.md) | the sandbox layer, as the asset store | the appendix that removes repeated raw bytes from each image | L | |
 
 ## Half built
 
 ### Playing the game
 
-| Feature | Works | Missing |
-|---|---|---|
-| [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights | particles and effect geometry, 120 measured in game, variable refresh |
-| [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size, slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character |
-| [Party lobby](extensions/game/party-lobby.md) | the GAME MODE picker | the prompt line's tag edit, the host's mode on Xbox Live |
-| [UI in maps](extensions/game/ui-in-maps.md) | our screens as tags in each map | the levels' maps, text and picture blocks, dialog classes |
-| [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | `map-variant` packs, Serenity deltas |
-| [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed, running the title update |
-| [Pogo Stick](live/superbounce/pogo-stick.md) | the weapon and its tricks | the Elite's own pose set |
-| [Scripted HUDs](tools/hud-kit/hud-kit.md) | the kit, prompts, banners, navpoints, the Superbounce and Firefight HUDs | the slices its page lists as open |
-| [DSP effects](platform/audio/dsp-effects.md) | the core effects | function-driven parameters, chorus, headset effects |
-| [DualSense audio](platform/audio/playstation-audio.md) | speaker routing, the mute button | the microphone |
+| Feature | Works | Missing | Size | Needs |
+|---|---|---|---|---|
+| [60 and 120 fps](extensions/game/high-framerate.md) | blended cameras, objects, first-person models and lights; 120 can be picked and falls back to 60 | particles and effect geometry, 120 measured in game, variable refresh | L | game, hardware |
+| [Game options](extensions/game/game-options.md) | added choices, the More Options page, movement speed, extra weapons | team size (stored, not enforced), slots 15, 16 and 20 in the game's editor rows, lobby texts, names with any character | L | game |
+| [Party lobby](extensions/game/party-lobby.md) | the GAME MODE picker, the prompt line and its tag edit | the host's mode on Xbox Live (T6: the session record has no mode field) | S | game |
+| [UI in maps](extensions/game/ui-in-maps.md) | our list screens as tags in the three shared maps | the levels' maps, text and picture blocks, dialog classes | L | game |
+| [Map packages](formats/content/maps.md) | loading, slots, Live sharing, the Mods screens | applying `map-variant` packs (M), Serenity deltas (refused by name, L) | L | |
+| [Multiplayer Map Pack](formats/content/map-pack.md) | import and automatic install | playing the maps on 1.0 confirmed (S); running the title update is [its own design](formats/map/title-updates.md) | S | game |
+| [Pogo Stick](live/superbounce/pogo-stick.md) | the weapon and its tricks | the Elite's own pose set | M | owner, game |
+| [Scripted HUDs](tools/hud-kit/hud-kit.md) | the kit, prompts, banners, navpoints, the Superbounce and Firefight HUDs, the scripts' objective HUDs | the colour hook and flash, the pointer's turn, the game's `hud.kit` method | M | game |
+| [DSP effects](platform/audio/dsp-effects.md) | the core effects | function-driven parameters, chorus, headset effects | L | hardware |
+| [DualSense audio](platform/audio/playstation-audio.md) | speaker routing, the mute button, the microphone over USB as a voice input | the microphone over Bluetooth, the DualShock 4's speaker | L | hardware |
 
 ### Forge, Firefight and game types
 
-| Feature | Works | Missing |
-|---|---|---|
-| [Forge editing](extensions/forge/forge-editing.md) | moving, snapping, undo, the object menu, Properties, Links and Nav tools | the other tools in [Forge features](extensions/forge/forge-features.md) |
-| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground | V3 to V6, V8 and V9: joiners' checks, Live upload and listing, playlist entries, web pages, the Studio side |
-| [Map variant screens](extensions/forge/forge-map-variants-ui.md) | most of the Forge screens | Upload to Xbox Live, goal game types in the map picker |
-| [Forge block-out pieces](extensions/forge/forge-blockout.md) | shapes, natural pieces, dev textures | the later slices |
-| [Forge Firefight](extensions/forge/forge-firefight.md) | AI ground, wave sets in the document, the HUD | the rest of the design |
-| [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime | the open stages on its page |
-| [Rules engine](formats/rules/rules-engine.md) | the language, the VM, the workbench, the host runtime | its page records the host runtime as run on invented memory only |
-| [Rules world API](formats/rules/rules-world-api.md) | messages, script HUD, moving objects, events, bot orders, modules | `say`, `sound_at`, `music` and `announce`, generic AI orders, skull writes, advanced data |
-| [Rules without carriers](formats/rules/game-types-without-carriers.md) | Slayer scripts, zones, the flag, bomb and ball as objects | the slices left on its page |
-| [Game type markers](formats/game-markers/gametype-markers.md) | drawing in Studio, Forge and play | the remaining marker slices |
+| Feature | Works | Missing | Size | Needs |
+|---|---|---|---|---|
+| [Forge editing](extensions/forge/forge-editing.md) | moving, snapping, undo, the object menu, Properties, the Objects, Links, Nav and AI tools | the Volumes, Emitters, Shape and Paint tools ([Forge features](extensions/forge/forge-features.md)) | L | owner, game |
+| [Map variants](extensions/forge/forge-map-variants.md) | the document, save and load, the lobby pick, objects by game type, AI ground, upload from Studio, the list and the game's fetch (V4, V5) | a joiner's build from Live (V3: the server answers no variant's map id), playlist entries (V6, V9), web pages (V8) | M | game |
+| [Map variant screens](extensions/forge/forge-map-variants-ui.md) | most of the Forge screens | goal game types in the map picker (S), Upload to Xbox Live in the game (M) | M | |
+| [Forge block-out pieces](extensions/forge/forge-blockout.md) | shapes, natural pieces, dev textures, barrier rows | tag slots and live writes (BO10), the barrier's enable input, collision group options | L | game |
+| [Firefight](formats/firefight/firefight.md) | waves, director, home bases, host runtime, stats, skulls, two player teams | the 16-player playlist (FF13, waits on a CPU probe) | S | hardware, game |
+| [Rules engine](formats/rules/rules-engine.md) | the language, the VM, the workbench, the host runtime | its page records the host runtime as run on invented memory only | S | game |
+| [Rules world API](formats/rules/rules-world-api.md) | messages, script HUD, moving objects, events, bot orders, modules | `say`, `sound_at`, `music` and `announce`, generic AI orders, skull writes, `push` and `attach`, held weapon and tag values | L | game |
+| [Rules without carriers](formats/rules/game-types-without-carriers.md) | Slayer scripts, zones, the flag, bomb and ball as objects, AI ground with the reload in Forge | the `points` label on the game's own scoreboard (GT6) | M | game |
+| [Game type markers](formats/game-markers/gametype-markers.md) | drawing in Studio, Forge and play, areas in a saved map, walls on every client | a script showing a marker (MK15), a spawn's use (MK16) | S | owner |
 
 ### Live, theater and bots
 
-| Feature | Works | Missing |
-|---|---|---|
-| [Theater](live/theater-state/theater.md) | recording, library, film page, cameras, playback by exact replay | the full-fidelity state track and playback from it |
-| [Film side stream](live/film/input-film.md) | capture, codec, start points | the tunnel frame that carries it |
-| [Replay fidelity](live/web/replay-fidelity.md) | the game clock, chunked recording, archives, interpolation | denser spectator fields, codec 2 |
-| [Viewer effects](live/web/viewer-effects.md) | damage bars, ticks, kill confirms | the shared combat effects pool |
-| [AI over the network](live/actor-net/ai-networking.md) | actor channel, client puppets, digests, films | item P7 and the later steps |
-| [Native replication](live/netcode-options.md) | the datagram path, objects and players, acknowledgements, events | the rest of option (c)'s steps |
-| [Voice chat](platform/voice/live-voice.md) | the headset and microphone, once a microphone is chosen in settings, and the mute list | the rest of the page, and its checks in a Live match |
-| [Browser peers](live/live-hle/webrtc-peers.md) | two native consoles over WebRTC | parties of three or more with a browser, host migration, TURN |
-| [Dedicated hosts](live/live-server/dedicated-host/dedicated-host.md) | hosts for Live matches | the open items on its page |
-| [Live federation](live/live-security.md) | nothing | §5 |
-| [Clanker bounce search](live/bots/training/bounce-search-fork.md) | the search, the fork, the command | measured costs and trial outcomes |
-| [3D dashboard](live/web/xdash.md) | main menu, Games, sign in, sounds | create account in the scene, the [game picker](live/web/xdash/games.md), [Settings](live/web/xdash/settings.md) icons, the [message](live/web/xdash/overlays.md) progress bar |
+| Feature | Works | Missing | Size | Needs |
+|---|---|---|---|---|
+| [Theater](live/theater-state/theater.md) | recording with the full-fidelity state track, library, film page, cameras, playback by exact replay | playback from the state track (`StateWatch` has no caller) | M | game |
+| [Film side stream](live/film/input-film.md) | capture, codec, start points, frames | the tunnel frame that carries it live, its pacing, the host and client that call it | M | game |
+| [Replay fidelity](live/web/replay-fidelity.md) | the game clock, chunked recording, archives, interpolation, the denser fields | players at 30 Hz, a powerup field, codec 2 | M | |
+| [Viewer effects](live/web/viewer-effects.md) | damage bars, ticks, kill confirms | the shared combat effects pool and the effects drawn from it | M | owner |
+| [AI over the network](live/actor-net/ai-networking.md) | actor channel, client puppets, digests, films | the P7 run, joining in progress (AN9, AN10), the full creature entity (AN13) | L | game |
+| [Native replication](live/netcode-options.md) | the datagram path, objects and players, acknowledgements, events | receiving creations, the correction appliers, the budget's driver, session messages, co-op's scripts, any mode moved onto it | L | game |
+| [Voice chat](platform/voice/live-voice.md) | the headset and microphone, once a microphone is chosen in settings, and the mute list | voice messages, checks in a Live match | M | game, hardware |
+| [Browser peers](live/live-hle/webrtc-peers.md) | two native consoles over WebRTC | parties of three or more with a browser, host migration, TURN | M | browser, owner |
+| [Dedicated hosts](live/live-server/dedicated-host/dedicated-host.md) | hosts for Live matches | a remote player's join run, the [template fork](live/live-server/dedicated-host/host-halving.md) that halves memory, several slots a machine | L | game |
+| [Live federation](live/live-security.md) | nothing | following other servers' logs, sign-in on a remote server, local ids for remote accounts | L | owner |
+| [Clanker bounce search](live/bots/training/bounce-search-fork.md) | the search, the fork, the command | measured costs and trial outcomes | S | game |
+| [Bot training](live/bots/training/bot-training.md) | `h2 sim sweep` tunes the bots' parameters | the table file, the search service, the admin views | L | game |
+| [3D dashboard](live/web/xdash.md) | main menu, Games, sign in, an account by code, the Settings list, sounds | the [game picker](live/web/xdash/games.md) and per-list screens, [Settings](live/web/xdash/settings.md) icons, the [message](live/web/xdash/overlays.md) progress bar | M | owner |
 
 ### Halo 1, Halo 3 and other imports
 
-| Feature | Works | Missing |
-|---|---|---|
-| [Halo 1 campaign](games/h1/campaign/campaign.md) | all ten levels convert | behaviour checks past a30 ([parity](games/h1-runtime/parity.md)) |
-| [Halo 1 physics](games/h1/physics.md) | slices 1 to 17 and 19 | slice 17's render check and slice 18 |
-| [Halo 1 Race](games/h1/multiplayer/race.md) | checkpoints and the three race types | vehicle reach, the height test, best-lap times |
-| [Halo 1 sounds](games/h1/assets/global-sounds.md) | water, grenades, falling, announcer, alarms | flashlight, melee material and co-op teleport sounds |
-| [Halo 1 shaders](engine/native-render/h1-shaders.md) | the base, layouts and `spla` | every other shader group draws a placeholder |
-| [Halo 1 live reflections](engine/native-render/h1-live-reflections.md) | slices 1 to 4 | slices 5 to 10 |
-| [Halo 3 maps](games/h3/import.md) | 11 multiplayer maps and nine missions import | many materials are placeholders, ambience is unheard |
-| [Halo 3 campaign](games/h3/campaign.md) | encounters and automatic changes | every mission has gaps in progression or presentation |
-| [Halo 3 players](games/h3/bipeds.md) | slices 1 to 9: movement, jumping, shields and damage | the later slices |
-| [Halo 3 weapons](games/h3/weapons.md) | weapons, grenades, powerups | effect parts beyond sounds, damage, decals, particles and lights |
-| [Halo 3 lighting](games/h3/dynamic-lighting.md) | diffuse, Dynamic shadows, the live sun | the gel, local specular, PRT, the other probe rays |
-| [Campaign Evolved](games/campaign-evolved/import.md) | E10 as a grey box, player weapons staged | portals, lighting, textures on the level; [loading blocks](games/campaign-evolved/geometry.md) the gameplay proof |
-| [Vista maps](formats/map/vista-import.md) | two maps import, load and draw | shaders no rule fits are approximated |
-| [MCC and Vista export](formats/map/cache-targets.md) | a tag set exports | MCC raw resources; no exported map has been loaded |
-| [Capabilities](dev/game-capabilities.md), [cross-game data](dev/cross-game-data.md) | the first slices of each | cross-game slices 2 to 7 |
+| Feature | Works | Missing | Size | Needs |
+|---|---|---|---|---|
+| [Halo 1 campaign](games/h1/campaign/campaign.md) | all ten levels convert | behaviour checks past a30 ([parity](games/h1-runtime/parity.md)) | L | game |
+| [Halo 1 physics](games/h1/physics.md) | slices 1 to 17 and 19 | slice 17's render check, slice 18, gravity on Havok bodies, dropping a deleted object's state (`H1Store::remove` has no caller) | M | game |
+| [Halo 1 Race](games/h1/multiplayer/race.md) | checkpoints and the three race types | vehicle reach, the height test, best-lap times | S | |
+| [Halo 1 sounds](games/h1/assets/global-sounds.md) | water, grenades, falling, announcer, alarms | flashlight, melee material and co-op teleport sounds | M | owner |
+| [Halo 1 shaders](engine/native-render/h1-shaders.md) | the base, layouts and `spla`; the other groups convert to Halo 2 shaders | the other groups drawn natively | L | game |
+| [Halo 1 live reflections](engine/native-render/h1-live-reflections.md) | slices 1 to 4 | first person, the world and glass, the Halo 1 family, mirrors, budgets (slices 5 to 10) | L | game |
+| [Halo 3 maps](games/h3/import.md) | 11 multiplayer maps and nine missions import | many materials are placeholders, ambience is unheard | L | game |
+| [Halo 3 campaign](games/h3/campaign.md) | encounters and automatic changes | dialogue, music, cinematics, objective text, tactical orders, many vehicle flights, later insertion points | L | game |
+| [Halo 3 players](games/h3/bipeds.md) | slices 1 to 11: movement, jumping, shields, damage, stun, the lunge | the Guardian runs (slice 12), the rules' movement override (only tests call it), Halo 3's lunge steering | M | game |
+| [Halo 3 weapons](games/h3/weapons.md) | weapons, grenades, powerups, their effects' sounds, damage, decals, particles and lights | the other effect parts, pickup and swap glyph rows | M | game |
+| [Halo 3 particles](engine/native-render/h3-particles.md) | each system converted to a Halo 2 one | Halo 3's own particle system | L | owner |
+| [Halo 3 lighting](games/h3/dynamic-lighting.md) | diffuse, Dynamic shadows, the live sun, the first probe ray | the gel, local specular, PRT, the other probe rays | L | game |
+| [Campaign Evolved](games/campaign-evolved/import.md) | E10 as a grey box, player weapons staged | portals, lighting, textures on the level; [loading blocks](games/campaign-evolved/geometry.md) the gameplay proof | L | game |
+| [Vista maps](formats/map/vista-import.md) | two maps import, load and draw | shaders no rule fits are approximated | M | game |
+| [MCC and Vista export](formats/map/cache-targets.md) | a tag set exports | MCC raw resources; no exported map has been loaded | L | hardware |
+| [Capabilities](dev/game-capabilities.md), [cross-game data](dev/cross-game-data.md) | the first slices of each, the motion sensor's | the HUD parts and alarms, globals, unit feel, fill area, the mix matrix | L | |
 
 ### Studio
 
-| Feature | Works | Missing |
-|---|---|---|
-| [Geometry editing](apps/studio/bsp-editing.md) | selection, shaping, painting, retexturing | the viewport gizmo; no game has loaded a saved patch |
-| [Instance snipping](apps/studio/bsp-surgery.md) | cutting | saving a snipped instance, drawing the lasso in the World |
-| [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry and render models | collision, portals, lightmap rebakes, physics models |
-| [Model editor](apps/studio/model-editor.md) | one render section at a time | full materials; no game has loaded a saved patch |
-| [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings | the slices not named in its status |
-| [Tag editing](apps/studio/tag-editing.md) | names, units, choices, the reference picker | the later slices |
-| [Live editors](apps/studio/live-editors.md), [realtime edits](apps/studio/realtime-edits.md) | the first slices of each | the later slices, among them raw sync's caller (`play/raw_sync.rs`) |
-| [Cinematics](apps/studio/cinematics.md) | playing, camera edits, recording, package cinematics | a map's own title and flag edits, seeking in game |
-| [Pose studio](apps/studio/pose-studio.md) | posing under the game's renderer | brow sliders, picker thumbnails, saving a pose as an animation |
-| [Main menu editing](apps/studio/main-menu.md) | `mainmenu.map` elements | model scenes and the 3D backdrop, `shared.map` screens |
-| [Playtest](apps/studio/playtest.md) | static checks, the runner | the rest of the design; `playtest.run` is tested on fakes |
-| [Play modes](apps/studio/game-view.md) | the paired Game panel, `game.start`, F5 | starting in a Forge variant or with bots (`play/mode.rs` refuses both) |
-| [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, the concept board | direct-manipulation gestures |
-| [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Targets lens |
-| [Click to edit](apps/studio/click-to-edit.md) | C1 to C3 | the later slices |
-| [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | links, motion and flight previews |
-| [Changes page](apps/studio/changes-page.md) | Now, History, Stack | Against disc |
-| [Package journal](tools/workspace/package-journal.md) | writes, renames, reverts over the API | the History tab, `change.move`, the other writers |
-| [Rules editor](apps/studio/rules-editor.md) | the single-script editor | the multi-document editor, scoped agent edits |
-| [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener |
-| [Extract](apps/studio/extract.md) | sounds, models, bitmaps, strings, placements | BSP geometry, sound permutation names, an `h2` command |
-| [Loading](apps/studio/loading.md) | levels on a worker | a browsed map's tags, bitmaps, models and saves still block the UI |
-| [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset |
-| [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds |
+| Feature | Works | Missing | Size | Needs |
+|---|---|---|---|---|
+| [Geometry editing](apps/studio/bsp-editing.md) | selection, the gizmo, shaping, painting, retexturing | re-clustering, the T-junction repair, a shader the BSP lacks; no game has loaded a saved patch | M | game |
+| [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying | saving a snipped instance (slice 6), its lasso in the World (slice 5) | M | |
+| [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
+| [Model editor](apps/studio/model-editor.md) | one render section at a time | full materials; no game has loaded a saved patch | M | game |
+| [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings, curves, shaders, effects | shader template parameter names (S3), re-recording from input (K4), writing Xbox shader programs (S6) | L | game |
+| [Tag editing](apps/studio/tag-editing.md) | names, units, choices, lists, search, the reference picker, bytes | names and effects for the remaining groups (T10, T11), the guide's section (T12) | S | |
+| [Live editors](apps/studio/live-editors.md) | the registry, the subject, bitmaps, UV, the effect tabs, the sky | swatch objects, looping effects at the pad, the object editor (LE5), colour tables (LE6) | L | game |
+| [Realtime edits](apps/studio/realtime-edits.md) | geometry, pixels, placements, collision, blocks and sounds sent live | painted shaders and models in Studio's own view (R15), `applies=` for the remaining groups (R13), the live checks | M | game |
+| [Cinematics](apps/studio/cinematics.md) | playing, camera edits, recording, package cinematics, seek and step in game | a map's own title and flag edits (slice 4), a successful seek seen in game | M | game |
+| [Pose studio](apps/studio/pose-studio.md) | posing under the game's renderer | brow sliders, picker thumbnails, saving a pose as an animation | M | |
+| [Main menu editing](apps/studio/main-menu.md) | `mainmenu.map` elements | model scenes and the 3D backdrop, `shared.map` screens | M | |
+| [Playtest](apps/studio/playtest.md) | static checks, the runner over `h2 sim batch`, overlays, before and after | the run on save (PT4), the pool of kept games (PT7), fresh maps (PT8) | M | game |
+| [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, bots from the panel, Forge from the variant window | `game.start`'s `bots` and `forge` modes (`play/mode.rs` refuses both), the picture of a game over `tcp://` | S | window |
+| [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, drawing its marks, the concept board, the look and lighting | depth and normal passes, a scoped agent session, a picked sky, props | L | owner |
+| [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Why, Layers, Values, Mind, Targets and Sim lenses, the ring (I2 to I7, I9) | L | game |
+| [Click to edit](apps/studio/click-to-edit.md) | C1 to C3 | one undo timeline (C4), clicking a live object (C5), a unique copy of a tag chain (C6) | M | |
+| [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | start and item previews, links, motion and flight previews (GO4 to GO11) | L | |
+| [Changes page](apps/studio/changes-page.md) | Now, History, Stack | Against disc | S | window |
+| [Package journal](tools/workspace/package-journal.md) | Saves, item saves, moves and reverts, the History tab, `change.*` over the API | the writers that record nothing: `package.set`, `package.item.*`, map grounds, mesh patches | S | |
+| [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
+| [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener or issues a grant, the Agent panel | M | owner |
+| [Extract](apps/studio/extract.md) | sounds, models, bitmaps, strings, placements | BSP geometry, sound permutation names, an `h2` command | M | |
+| [Loading](apps/studio/loading.md) | levels on a worker | a browsed map's tags, bitmaps, models and saves still block the UI | M | |
+| [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
+| [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |
 
 ### Platforms
 
-| Platform | Works | Missing |
-|---|---|---|
-| [Apple TV](apps/h2host/tvos.md) | boots and plays bundled levels | speed: it is a slow spike |
-| [Xbox Series X, Developer Mode](apps/uwp-host/xbox.md) | presents frames while booting | pads and levels verified |
-| [Windows](apps/app/windows.md) | the x64 desktop host | playing from a disc to the menu on real hardware |
-| [Quest](apps/h2host/quest.md) | the app, marked experimental | boot, gameplay and speed tested on a headset |
-| [Browser](apps/h2-web/web-play.md) | reads a disc, browses tags, the 3D room | a match played in the browser |
+| Platform | Works | Missing | Size | Needs |
+|---|---|---|---|---|
+| [Apple TV](apps/h2host/tvos.md) | boots to the menu | levels and their speed measured on the device | L | hardware |
+| [Xbox Series X, Developer Mode](apps/uwp-host/xbox.md) | presents frames while booting | pads and levels verified | L | hardware |
+| [Windows](apps/app/windows.md) | the x64 desktop host | playing from a disc to the menu on real hardware | L | hardware |
+| [Quest](apps/h2host/quest.md) | the app installs and launches on a Quest 3, marked experimental | boot, gameplay and speed confirmed on the headset | L | hardware |
+| [Browser](apps/h2-web/web-play.md) | reads a disc, browses tags, the 3D room, loads levels in the lifted game | a match played in the browser | M | browser |
 
 ### Engine, renderer and recompiler
 
@@ -153,27 +160,31 @@ tables; this page does not copy them.
 
 ## Built, never tried for real
 
-| Feature | Still to do |
-|---|---|
-| [Halo 3 equipment](games/h3/equipment.md), [vehicles](games/h3/vehicles.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, drive, hear and see them in a game |
-| [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window |
-| [Background light bake](apps/studio/light-bake-background.md) | bake a real level |
-| [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc |
-| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md), [web content](apps/web-runtime/web-content.md) | run them in a browser |
-| [VR menu panel](extensions/game/vr-menu-panel.md), [VR Grunt carry](extensions/game/vr-grunt-carry.md) | check them on a headset or in a live game |
-| [Player appearance](extensions/game/player-appearance.md) | change a living player in a run |
-| [Generated nav for Forge](tools/forge-nav/forge-nav.md) | check a retail map in a running match |
-| [Snapshots](runtime/snapshot/snapshots.md) | run against the game |
-| [Day and night](engine/native-render/lighting/day-night.md), [adaptive exposure](engine/native-render/lighting/adaptive-exposure.md), [soft sun shadows](engine/native-render/lighting/sun-soft-shadows.md) | run the tests and look at them on screen |
+| Feature | Still to do | Size | Needs |
+|---|---|---|---|
+| [Halo 3 equipment](games/h3/equipment.md), [sound](games/h3/sound.md), [decals](games/h3/decals.md) | use, hear and see them in a game | S | game |
+| [Halo 3 vehicles](games/h3/vehicles.md) | drive them in a game | M | game |
+| [Forge Firefight](extensions/forge/forge-firefight.md) | every slice is built; play a variant with its own waves | S | game |
+| [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
+| [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |
+| [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc | M | |
+| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser | M | browser |
+| [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
+| [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
+| [VR Grunt carry](extensions/game/vr-grunt-carry.md) | check the carry and its writes in a live game | M | game, hardware |
+| [Player appearance](extensions/game/player-appearance.md) | change a living player in a run | S | game |
+| [Generated nav for Forge](tools/forge-nav/forge-nav.md) | check a retail map in a running match | S | game |
+| [Snapshots](runtime/snapshot/snapshots.md) | a save and load on the game; only its probe has run there | M | game |
+| [Day and night](engine/native-render/lighting/day-night.md) | the sweep of hours on the listed maps; one day on Coagulation has been captured | S | game, owner |
+| [Adaptive exposure](engine/native-render/lighting/adaptive-exposure.md) | settle the target and bands against day, night and interior pictures | S | game, owner |
+| [Soft sun shadows](engine/native-render/lighting/sun-soft-shadows.md) | run the tests and look at them on screen | S | game |
 
 ## Designed only
 
-| Feature | Page |
-|---|---|
-| More characters on the on-screen keyboard | [keyboard-charset.md](platform/input/keyboard-charset.md) |
-| Running title updates | [title-updates.md](formats/map/title-updates.md) |
-| Bot training | [bot-training.md](live/bots/training/bot-training.md) |
-| Incursion space generator | [space-generator.md](apps/studio-director/space-generator.md) |
-| Halo 3 particles | [h3-particles.md](engine/native-render/h3-particles.md) |
-| One import path for every game | [game-import.md](dev/game-import.md) |
-| Ten times faster sim | [sim-10x.md](live/sim-bench/sim-10x.md), [sim-10x-tier.md](recompiler/emit/sim-10x-tier.md) |
+| Feature | Page | Size | Needs |
+|---|---|---|---|
+| More keys on the on-screen keyboard (typing on a real one is built) | [keyboard-charset.md](platform/input/keyboard-charset.md) | L | owner |
+| Running title updates | [title-updates.md](formats/map/title-updates.md) | L | |
+| Incursion space generator | [space-generator.md](apps/studio-director/space-generator.md) | L | owner |
+| One import path for every game | [game-import.md](dev/game-import.md) | L | |
+| Ten times faster sim: its first lanes are built, the sim tier is not | [sim-10x.md](live/sim-bench/sim-10x.md), [sim-10x-tier.md](recompiler/emit/sim-10x-tier.md) | L | hardware |

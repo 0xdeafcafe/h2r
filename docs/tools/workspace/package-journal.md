@@ -1,6 +1,6 @@
 # A package's journal: its history of changes
 
-Status: Partly built. The journal is written by every Save of tag edits, by item saves through `put_source` and `put_item_file`, by a move and by a revert, and read, renamed and reverted over the agent API; the History tab, the Save receipt's name and `change.move` over the API are not built, and the other `package_doc` writers (`package.set`, `package.item.*`, map grounds, mesh patches) write no change.
+Status: Partly built. The journal is written by every Save of tag edits, by item saves through `put_source` and `put_item_file`, by a move and by a revert, shown on the Changes page's History tab, and read, renamed, moved and reverted over the agent API; the other `package_doc` writers (`package.set`, `package.item.*`, map grounds, mesh patches) write no change.
 Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc.rs` (`journal_file`, `restore_file`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
 Switch: none.
 

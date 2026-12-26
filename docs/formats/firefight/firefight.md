@@ -14,7 +14,9 @@ in films (AN14), and the dedicated host's whole-pack
 admission and bundled kits (FF10), and `h2 sim run` Firefight matches with
 the 30 s game-thread CPU p99 (FF11), and Clankers on player teams holding,
 falling back to and regrouping on their home base and rearming between
-waves (FF16, `crates/live/bots/src/firefight.rs`) are implemented, tests only. "Guest boundary" lists the runs that
+waves (FF16, `crates/live/bots/src/firefight.rs`), and the Live stats (FF6), AI skulls (FF7),
+the session's Firefight record (FF9) and two player teams (FF15, FF17) are implemented, tests only.
+The 16-player playlist (FF13) is not built. "Guest boundary" lists the runs that
 settle what the disassembly leaves open. Retail play and the network probes await verification.
 Code: `crates/formats/firefight` defines and validates wave sets, loads
 their data into `content/modes/rules/firefight.rules` (`src/script.rs`;
