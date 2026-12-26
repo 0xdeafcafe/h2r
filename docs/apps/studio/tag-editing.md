@@ -137,76 +137,52 @@ v parts  · Reload  [2]
 
 ### The tag sheet
 
-The tag page is the whole tab: five docked bands, the head, the tabs, the
-path bar, the body and the status bar (`ui/tags.rs` `fields`,
-`ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`, `ui/tags/status.rs`;
-[design-standards.md](design-standards.md#the-tag-document-grid)). Back,
-Forward, the history menu and the tag library (Cmd+L) find the next tag.
+A tag's form is the Tag screen's (`ui/screens/tag/`,
+[design/tags.md](design/tags.md)): the bar, the form over the whole
+document, the Library at its left and its panes at its right. The bar's
+switch goes to Bytes, and to the editor of the tag's kind where it has one.
 
-With no notice under the tabs, the form starts 116 pt down the page. Add
-34 pt when the head commands wrap below 560 pt of page width
-(`headless.rs`, `headless/tag_page.rs`).
-
-| Zone | Height | Holds |
+| Part | Holds | Code |
 |---|---|---|
-| Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
-| Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
-| Path bar | 28, pinned | Where the form is, where edits apply, **Find a field** and what the form shows (`ui/tags/path_bar.rs`) |
-| Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
-| Status bar | 24 | What the cursor's row holds, its range and its Disc and Saved values, else the selection; the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
+| Bar | [The path bar](#the-path-bar) | `screens/tag/bar.rs` |
+| Form | The rows, editable as soon as the tag opens, up to 792 wide. Over them, only when due: why it is read only, a draft of a run that did not end, what the last Save did, a tag that is not in the open level (**Bring it in**), an edit that was not made | `screens/tag/form.rs`, `tags::form` |
+| Search results | At the form's left while a search or **Changed fields only** is on, 200 to 480 wide; under 560 in the form's place | `tags::search::results` |
+| Library | The tags of every level, of this level, those changed or the favourites; a row drags to a reference | `screens/library.rs`, `ui/library.rs` |
+| Preview | The picture or the sound's player; none for a tag with nothing to preview | `screens/tag/side.rs`, `tags::aside::preview` |
+| Curve | The curve that is open | `fields::curve::panel` |
+| Changes | [Changes](tag-fields.md#changes) | `tags::changes::body` |
+| Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **In maps**. One row per destination, its fields under it (`tags::by_destination`), with a count (`name ×3`). A kind shows 8 rows, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row goes through `App::go` (`Dest::Hop`), the one resolver of deep links | `tags::links` |
+| History | The journal changes that touched the tag across local packages, newest first, each opening [the History tab](changes-page.md#the-history-tab); then its raw resources | `tags::more` |
+| Status bar | What the cursor's row holds; the problems' count, how the game takes the edits (a click opens Live) | `screens/tag/mod.rs` |
 
-The body follows the space left for the page after the library, rail,
-page insets and any World beside it (`ui/tags/layout.rs`).
+Alt+Cmd+0 and `tag.view {aside_folded}` fold the panes at the right away and
+bring them back, for every tag, kept in the layout's file
+(`frame::aside_ini`).
 
-| Page width | Outline | Form | Second pane | Aside |
-|---|---|---|---|---|
-| under 960 | **Jump to** in the path bar | up to 800 | none | a drawer, 320 wide, over the form's right edge |
-| 960 to below 1700 | 200, dragged 160 to 320 | up to 800 | none | 320, dragged 240 to 400, plus spare room |
-| 1700 and up | 240 | up to 800 | at least 320 when shown | 400 plus spare room |
+A kind's own editor, Live and Changes are the older page: a head, the tabs,
+the body and a status bar (`ui/tags.rs` `fields`, `ui/frame/tag_header.rs`,
+`ui/frame/tag_tabs.rs`, `ui/tags/status.rs`, `ui/tags/layout.rs`;
+[design-standards.md](design-standards.md#the-tag-document-grid)).
 
-A tag with fewer than two places to go among its sections and lists (a
-sound: one section, no list) has no outline: the form takes its column
-(`outline::navigable`). The outline and preview have 56 pt heads with their
-titles 12 pt in on the document grid ([design-standards.md](design-standards.md#the-tag-document-grid)).
-
-```text
-Narrow Weapon  Tag data  Bytes  Live  Changes                 Preview  Links 67   >
-       [Jump to] blaster > Object > Flags   Edits apply to [Every level v] [Find] [v]
-       +---------------------------------------------------+.........drawer......+
-       | form, up to 800                                   :  Links (320)        :
-Medium +--outline--+------------------form----------------+------aside---------+
-       | v Weapon 61|                                     | preview            |
-       |   > Parts 2|                                     | USES 60            |
-       | v Item  22 |                                     | USED BY 7          |
-```
-
-Tag data stays against the left edge of its space. Its sections take the
-room up to 800 pt (`grid::fit_form`). The open aside gets any surplus
-after the second pane.
+| Page width | Editor | Beside it |
+|---|---|---|
+| under 960 | the whole width | a drawer, 320 wide, over its right edge |
+| 960 to below 1700 | the rest | 320, dragged 240 to 400 |
+| 1700 and up | the rest | 400 |
 
 The folded aside leaves a rail at the right edge, 40 pt wide like every
-rail of the app (`layout::RAIL`, `theme::RAIL_W`; `tags::aside_rail`).
-The fold `⟩` is on the aside's head, on the body's top edge; the rail's
-`⟨` and its tabs (the preview or a sound's player, Links, History) open
-it again, as Alt+Cmd+0 and `tag.view {aside_folded}` do. The fold is
-the user's for every tag, kept in the layout's file (`frame::aside_ini`).
+rail of the app (`layout::RAIL`, `theme::RAIL_W`; `tags::aside_rail`): the
+fold `⟩` is on the aside's head; the rail's `⟨` and its tabs open it again.
 
 | Part | What it holds |
 |---|---|
 | Identity | From the grid's edge, on the title's centre line: the kind tile (the group's glyph on its colour), the title, the kind chip (the group code; `· Halo 1` for another game's tag), then the package chip and **3 unsaved**. Under them the path, cut in its middle (whole on hover), and **Copy**, which takes `group:path` |
 | Package chip | Where saves go and which maps they affect, for example `● Package: Unsorted · Lockout only ▾` ([Saves to](frame.md#saves-to)). The chip shortens the package name first to keep the scope visible. The dot is amber while the draft holds unsaved changes and green once a package holds the tag's changes. Click to choose a package, or hover over **Read only** to see why **Save** is off |
 | Commands | At the right: Back and Forward (a right-click lists the chain's links, newest first, `tag_header::history_menu`), a divider, [Ask Agent](studio-chat.md), **Tag actions** and **Save** (`Action::Save`; the primary button while something is unsaved, off saying **Nothing to save** otherwise). Under 900 wide Ask and Tag actions are icons; under 560 the commands take a second row |
-| Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`): **Open** (in a new tab, reveal in the tag tree, the tag in the World, [World beside](frame.md#docking)), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Export…**, **Import over this tag…**, off with the reason on a read-only tag), **Draft** (**New checkpoint…**, off with **No changes to keep**, and each checkpoint's **Restore**), then the tag's facts: its size, BSP and a shared map's note. A row that needs more opens a dialog |
-| Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no band |
-| Path bar | See [The path bar](#the-path-bar) |
-| Outline | See [The outline](#the-outline). While a search or **Changed** is on, the column holds the search's results (`outline::results`, [Finding a field](tag-fields.md#finding-a-field)); a page with no outline column shows them in the form's place |
-| Form | The rows, editable as soon as the tag opens. It scrolls on its own |
-| Second pane | A host for Compare, the Changes table or a pinned tag (`tags::SecondPane`, `tags::second_pane`); the Changes stand there while the tag has changes ([Changes](tag-fields.md#changes)); empty, its room is the form's |
-| Preview | The picture sits below **Preview** or **Sound** and its fold control. The aside reserves 216 pt for Links and History where space permits. The picture can shrink to 96 pt to keep the first change in view. If the preview fails, the well shows the reason |
-| Links | One section: chips (**All links**, then each kind with its count, the one place the total shows) over the kinds that have rows, each under a caption naming its kind: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **In maps**. One row per destination, its fields under it (`predicted_resources[1, 5, 9]`, `tags::by_destination`), with a count (`name ×3`); a name that repeats in a kind is shortened before its field, so the field that tells the rows apart stays. A kind shows 8 rows in the aside, 4 in the drawer, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row of a tag or another node goes through `App::go` (`Dest::Hop`), the one resolver of deep links |
-| History, Resources | Folded lists under Links. **History** lists journal changes that touched this tag across local packages, newest first. Each row opens that package and change in [the History tab](changes-page.md#the-history-tab). Empty lists are hidden |
-| Drawer | On a narrow page, **Preview** and **Links 67** open drawers on the form's right edge (`ui/tags/drawer.rs`). They use icons when the words would reach the tabs. **Preview** also holds History and Resources. The same button or Escape closes the drawer |
-| Status bar | `ui/tags/status.rs`: the form's help line on Tag data, cut at its end and whole on hover, else the selected field's place, offset and size; the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+| Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`), on the Tag screen's bar too: **Open** (in a new tab, reveal in the tag tree, the tag in the World, [World beside](frame.md#docking) from a kind's editor), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Export…**, **Import over this tag…**, off with the reason on a read-only tag), **Draft** (**New checkpoint…**, off with **No changes to keep**, and each checkpoint's **Restore**), then the tag's facts: its size, BSP and a shared map's note. A row that needs more opens a dialog |
+| Read only | Only when the tag cannot be edited here (`tags::access_band`): a line with the reason and, when the reason is the layout (`tag_doc::TOO_SHORT`), up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no line |
+| Drawer | On a narrow page, **Preview** and **Links 67** open drawers on the editor's right edge (`ui/tags/drawer.rs`). **Preview** also holds History and Resources. The same button or Escape closes the drawer |
+| Status bar | `ui/tags/status.rs`: the selected field's place, offset and size; the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 
 #### Tabs
 
@@ -251,8 +227,7 @@ shown; `tag.view` lists them with their marks.
 Each tag tab keeps its own view (`app/tag_view.rs` `TagView`): the
 search, **Changed only**, **Compare**, the tab and the open bars (`fields::ViewSettings`),
 the open elements, the selection and the lists' folds
-(`fields::PanelView`), each pane's scroll, the outline's open nodes and
-order, the drawer and the dragged widths. Bringing another tag to the
+(`fields::PanelView`), each pane's scroll, the order of its sections, the drawer and the dragged widths. Bringing another tag to the
 front parks the view with its tag and puts back the new tag's, or a fresh
 one (`TagsUi::show_view`, `TagViews::switch`); a view brought back puts
 its panes back at their scroll. Back after following a reference so
@@ -262,30 +237,25 @@ the path bar, the top row, the scroll, the width class and the panes.
 
 ### The outline
 
-A tree of the tag's schema, not of its bytes (`ui/tags/outline.rs`):
-the sections (Weapon, Item, Object) with their field counts, then each
-block with its element count, then the element the form shows and its
-own blocks, one level per open node. `tag.outline` answers it a level at
-a time.
+A tree of the tag's schema, not of its bytes (`ui/tags/outline.rs`
+`nodes`): the sections (Weapon, Item, Object) with their field counts, then
+each block with its element count, then the element the form shows and its
+own blocks, one level per open node. `tag.outline` answers it a level at a
+time, and **Jump to** lists its sections with every field. The form draws no
+column of it: its own folds are the tree.
 
 | Rule | Detail |
 |---|---|
-| Order | The type's own section first (Weapon before Item before Object), **Own fields first** in the outline's menu, per tab and on by default; off lists them as the tag stores them |
+| Order | The type's own section first (Weapon before Item before Object), **Its own fields first** in the bar's menu, per tab and on by default; off lists them as the tag stores them |
 | Counts | Fields on a section, elements on a block |
-| Marks | An amber dot: unsaved changes inside |
-| Click | Opens or folds the node and takes the form there (`NavAction::Go`); a list's node opens or folds the form's list with it; an element shows that element |
-| Head | **Outline** as a section head, `⋯` at its right opening the outline's menu |
-| Place | Only while the author has selected a field: the node holding it is selected, the deepest list or element shown that holds it, else its section (`outline::holding`). With nothing selected no node is |
-| Shown | Only where the tag has two places to go among its sections and lists (`outline::navigable`); folding a node never folds the form |
-| Unnamed | One **Unnamed (n)** node per section; a click opens every Unnamed fields group |
+| Marks | Unsaved changes inside |
+| Unnamed | One **Unnamed (n)** node per section |
 | Empty lists | Three or more empty blocks fold to **Empty lists (n)** |
-| Foot | `n unsaved changes` and **Show**, which filters the form to the changed rows |
 
 ### The path bar
 
-One line pinned over the form, from the grid's edge (`path_bar::draw`). At
-its left the class's icon and the way down to where the form is
-(`path_bar::trail`):
+The bar over the form (`screens::tag::bar::draw`). At its left the class's
+icon and the way down to where the form is (`bar::trail`):
 
 | State | Shows |
 |---|---|
@@ -294,8 +264,8 @@ its left the class's icon and the way down to where the form is
 
 Each level has the colour of its rail in the form. A press goes there: the
 tag's name to the top of the form, a list's to the list, an element's opens
-that list's element picker. Too long, the middle crumbs fold to `…`, whose
-menu lists them; the first and the last two always show.
+that list's element picker. Too long, the middle crumbs fold to `…`, which
+names them in its tooltip and goes to the last of them.
 
 At its right:
 
@@ -303,10 +273,12 @@ At its right:
 |---|---|
 | **Edits apply to** | **Every level**, or **Only** the open one, which turns the combo gold. It is the last choice made for the level, on every tag of it (`App::set_reach`), and is for the edits that follow (`TagsUi::set_scope` keeps the link in step); the receipt's **Applies to** moves what is saved already. Its words go when the crumbs have under 260 pt |
 | **Find a field** | [Finding a field](tag-fields.md#finding-a-field) |
-| What the form shows | Its menu: changed fields only, fields with no name, what values are set beside, open or fold every list, copy the field's path (`tag.set`'s), jump to a section or field, every key |
+| What the form shows | Its menu: changed fields only, fields with no name, what values are set beside, the tag's own fields first, open or fold every list, copy the field's path (`tag.set`'s), jump to a section or field, every key |
+| The view | The kind's own editor where it has one, **Form** and **Bytes** (Shift+Cmd+B goes between the two) |
+| `…` | **Tag actions** ([The tag sheet](#the-tag-sheet)) |
 
-On a narrow page **Jump to** leads the line when the outline has at least
-two destinations.
+Under 520 the view is one list, and the search and the level choice shrink to
+leave the crumbs their room.
 
 ### The designed panel
 
@@ -360,6 +332,7 @@ row.
 | ⌥Enter | Open the row menu | |
 | ⌘⌫, ⌥⌘⌫ | Reset to Saved or Disc | |
 | ⌥⌘↑, ⌥⌘↓ | Previous or next section | |
+| ⇧⌘B | Show the form or the bytes | |
 | ⌘J | Filter sections, lists and fields in **Jump to** | |
 | ⌘F, ⌘G, ⇧⌘G | Find a field, next hit, previous hit | |
 | +, ⌫, ⌘D | Add, delete or duplicate on a list or element | |
@@ -402,7 +375,8 @@ fails on any outside `theme.rs`):
 | UI Screens outliner, `ui_screens::tree` | one filter at the top, both lists under folding headers, no child | 2, 3 |
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
-| Tags fields, `tags::fields` | a read-only band only when one is due and the pinned path bar, then the outline, the form, the second pane and the aside as panes side by side, each its own scroll (`##tag-outline`, `##tag-form`, `##tag-second`, `##tag-aside`); narrow, the form alone and the drawer (`##tag-drawer`) over its right edge | 1, 3 |
+| The Tag screen, `ui/screens/tag/` | the notices, then the form (`##tag-form`) and, while searching, the results at its left (`##tag-found`), each its own scroll; its panes are the shell's | 1, 3 |
+| A kind's editor, `tags::fields` | a read-only line only when one is due, then the editor and the aside side by side, each its own scroll (`##tag-form`, `##tag-aside`); narrow, the editor alone and the drawer (`##tag-drawer`) over its right edge | 1, 3 |
 | The Bytes lens, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
 | Pending, `PlayUi::pending_window` | Send, Reload map and Respawn now come before the pending rows | 3 |
 | Variant pages, `variants::settings` | the header and the pages are one scroll | 1, 2 |
@@ -410,7 +384,7 @@ fails on any outside `theme.rs`):
 | Command palette, `palette.rs` | `##palette-results` is `theme::bounded_list` | 4 |
 
 `##log-lines`, `##map-grid` and `##bsp-bytes` are whole-surface bodies
-and pass. The field panel's pickers use `theme::bounded_list`; the search's results scroll in the outline column's pane.
+and pass. The field panel's pickers use `theme::bounded_list`; the search's results scroll in a pane at the form's left.
 
 ## Interfaces
 

@@ -592,7 +592,7 @@ click or a jump to a field opens them.
 | Row menu | A right-click anywhere on the row, ⌥Enter or the menu key: copy, paste, reset, View as and Show in Bytes. What a changed value was stands after its field, and a press on it puts it back | `Cx::row_menu`, `Cx::tail` |
 | Selection | a grey fill marks the selected row and every picked row, blue while the form has the keys. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
 | Section header | A strip with the fold triangle, the name in its rail's colour, the count of fields and of changed ones, and a menu with **Copy section**, **Paste into section**, **Reset section to saved**, **Fold all others** and **Show unnamed here**. It stays at the top of the form while its rows scroll under it, with the way down to them | `Cx::section`, `ui/kit/form.rs` |
-| Rail | A bar down the left of each level, one colour a depth, the same as the level's crumb over the form | `form::rail`, `path_bar::draw` |
+| Rail | A bar down the left of each level, one colour a depth, the same as the level's crumb over the form | `form::top_rail`, `form::rail_in`, `bar::inks` |
 | Section body | Rows 20 pt apart. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `Cx::unnamed` |
 | List | One bordered block: a header with the count and the tools, a row for each entry (index, title, two facts), the first six until **Show all**, and the fields of the entry shown under them | `fields/block_bar.rs`, `ui/kit/list.rs` |
 | Empty lists | An empty list is its header, which still adds and pastes. Three or more empty lists fold behind **Show empty (n)**. A focused empty list stays visible | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
@@ -616,7 +616,7 @@ click or a jump to a field opens them.
 | **Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
 | **Show in Bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
-| **Open every list**, **Fold every list** | in the path bar's menu: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `path_bar::view_menu` |
+| **Open every list**, **Fold every list** | in the path bar's menu: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `bar::view_menu` |
 
 See [Tag form actions and tests](tag-form-actions.md) for navigation,
 the agent API and the tests for the tag editor.
