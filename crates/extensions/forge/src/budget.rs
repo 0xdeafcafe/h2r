@@ -47,6 +47,7 @@ pub fn noun(block: BlockKind) -> (&'static str, &'static str) {
         BlockKind::Controls => ("control", "controls"),
         BlockKind::LightFixtures => ("light", "lights"),
         BlockKind::Decals => ("decal", "decals"),
+        BlockKind::Creatures => ("creature", "creatures"),
     }
 }
 

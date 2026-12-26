@@ -128,6 +128,14 @@ pub enum ModelAction {
         ops: Vec<MeshOp>,
         merge: Option<u64>,
     },
+    /// Edit how much of an open model section follows each bone, as one
+    /// undo step or a merged one
+    /// (docs/tools/anim-edit/animation-documents.md, "The rig").
+    Rig {
+        target: Target,
+        edit: geometry_edit::RigEdit,
+        merge: Option<u64>,
+    },
     /// Replace a collision BSP with the current mesh of a render section.
     CollisionFromRender {
         render: Target,
@@ -296,6 +304,12 @@ impl App {
                 }
                 done
             }
+            ModelAction::Rig { target, edit, merge } => self
+                .modeling
+                .session
+                .rig(target, &edit, merge)
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
             ModelAction::RedoLast { ops } => self.redo_last_op(ops),
             ModelAction::CollisionFromRender { render, target, materials } => self
                 .modeling
@@ -508,9 +522,20 @@ impl App {
     /// writes and each level collision edit's (patches in place, grown
     /// blocks in the metadata).
     pub(crate) fn geometry_changes(&self) -> GeometryChanges {
+        let mut c = self.geometry_writes();
+        let g = &self.modeling.session;
+        let edited = g.has_changes() || !g.collision_boxes().is_empty();
+        if edited && c.refusal.is_none() && !self.modeling.allow_unverified {
+            c.refusal = Some(UNVERIFIED_REFUSAL.to_owned());
+        }
+        c
+    }
+
+    /// [`Self::geometry_changes`] whatever the switch says: a copy that is
+    /// only drawn and never saved.
+    pub(crate) fn geometry_writes(&self) -> GeometryChanges {
         let g = &self.modeling.session;
         let mut c = GeometryChanges::default();
-        let edited = g.has_changes() || !self.modeling.session.collision_boxes().is_empty();
         if g.has_changes() {
             match g.changes() {
                 Ok(p) => {
@@ -584,9 +609,6 @@ impl App {
                 bytes: g.bytes,
                 align: g.align,
             }));
-        }
-        if edited && c.refusal.is_none() && !self.modeling.allow_unverified {
-            c.refusal = Some(UNVERIFIED_REFUSAL.to_owned());
         }
         c
     }

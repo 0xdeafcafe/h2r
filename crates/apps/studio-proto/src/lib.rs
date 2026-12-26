@@ -321,6 +321,12 @@ pub mod method {
     pub const LIGHT_LIST: &str = "light.list";
     pub const LIGHT_EDIT: &str = "light.edit";
     pub const LIGHT_PLACE: &str = "light.place";
+    // A new light of any kind the game has, and settings for one by place
+    // (docs/apps/studio/level-lights.md, "New lights").
+    pub const LIGHT_NEW: &str = "light.new";
+    pub const LIGHT_PRESETS: &str = "light.presets";
+    // What lights one spot (docs/apps/studio/level-lights.md).
+    pub const LIGHTING_AT: &str = "lighting.at";
     // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
@@ -844,6 +850,7 @@ pub mod method {
     // Scatter and launchers (api/place.rs; docs/apps/studio/editor-scenario.md,
     // "Scatter" and "Launchers").
     pub const PLACE_SCATTER: &str = "place.scatter";
+    pub const PLACE_BRUSH: &str = "place.brush";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
     // Strokes of another map's things (app/place_bring.rs).
@@ -855,6 +862,7 @@ pub mod method {
     pub const PALETTES_SIMILAR: &str = "palettes.similar";
     pub const PALETTES_FAVOURITE: &str = "palettes.favourite";
     pub const PALETTES_SAVED: &str = "palettes.saved";
+    pub const PALETTES_READ: &str = "palettes.read";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";
@@ -1203,6 +1211,12 @@ pub mod method {
     // Time, loop, mirror, foot lock and layers of an open document.
     pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
     pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
+    // A render model's bones, markers and weights (the same page).
+    pub const RIG_READ: &str = "rig.read";
+    pub const RIG_BIND: &str = "rig.bind";
+    pub const RIG_PAINT: &str = "rig.paint";
+    pub const RIG_WEIGHTS: &str = "rig.weights";
+    pub const RIG_MARKERS: &str = "rig.markers";
     // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
     // character of the map posed bone by bone, its mouth by hand or by a
     // sound, presets, mirror, and the stage drawn.

@@ -334,6 +334,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.set_loaded_map("example");
             app.place_bring.wait_for_test("stroke-1", "example");
         }
+        // A folder with every map in it, as far as its names go.
+        m::PALETTES_READ => palettes_tests::disc(t),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
         n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -1222,6 +1224,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     json!({"tag": r"jmad:invented\stickman", "name": "wave", "frames": 30}),
                 );
                 assert_eq!(opened["doc"], 1, "the example's document");
+            }
+        }
+        // The same model, one section open in edit mode.
+        m::RIG_READ | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => {
+            let map = t.path("rig.map");
+            std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            app.dispatch(Action::SetAllowGrowth(true));
+            if name != m::RIG_MARKERS {
+                call(api, app, m::MESH_OPEN, json!({"tag": "stickman"}));
             }
         }
         // The invented two-bone graph for the animation editor.
@@ -2421,6 +2433,9 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/lighting_tests.rs).
                         | m::LIGHT_EDIT
                         | m::LIGHT_PLACE
+                        | m::LIGHT_NEW
+                        // Its BSP is no level the light bake reads.
+                        | m::LIGHTING_AT
                         // The invented stickman's map has no sound to lip-sync
                         // (api/tests/pose_tests.rs drives the mouth by weight).
                         | m::POSE_LIPSYNC

@@ -1243,6 +1243,7 @@ impl Play {
             json!({"file": file, "confirm_peers": self.edits.confirmed}),
             Purpose::Reload(id),
         );
+        app.say_left_out_of_play();
         Ok(())
     }
 

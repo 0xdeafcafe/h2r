@@ -860,7 +860,7 @@ pub fn copy(
     Ok(reply)
 }
 
-fn write_tag_item(
+pub(super) fn write_tag_item(
     dir: &Path,
     package: &str,
     key: &TagKey,

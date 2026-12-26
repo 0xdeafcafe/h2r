@@ -19,6 +19,7 @@ use crate::app::anim::{
     AnimError, AnimInfo, AnimRead, DraftPlacement, GraphKey, HZ, PoseAnswer, PoseModel, PoseNode, RetargetOptions,
     Transport,
 };
+use crate::app::anim::view::{Clip, Shown};
 use crate::app::{App, Doc, ToolKind};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
@@ -28,11 +29,6 @@ mod edit;
 mod pose;
 pub(crate) mod skeleton;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Clip {
-    Retail(usize),
-    Draft(u64),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PictureKey {
@@ -197,17 +193,26 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
     if st.info.as_ref().map(|i| &i.0) != Some(&key) {
         st.clear_picture(gpu);
         let info = app.anim_info(id);
-        if let Ok(info) = &info {
-            let overlay = info.animations.first().is_some_and(|a| a.kind == "overlay");
-            st.pick(Clip::Retail(0), overlay, info);
+        let shown = Shown { clip: st.clip, model: st.model, base: st.base };
+        let kept = match (&st.info, &info) {
+            (Some((was, Ok(before))), Ok(after)) => app.anim_still_shown((was, before), (&key, after), shown),
+            _ => None,
+        };
+        st.read = None;
+        if let Some(kept) = kept {
+            (st.clip, st.model, st.base) = (kept.clip, kept.model, kept.base);
+        } else {
+            if let Ok(info) = &info {
+                let overlay = info.animations.first().is_some_and(|a| a.kind == "overlay");
+                st.pick(Clip::Retail(0), overlay, info);
+            }
+            st.model = 0;
+            st.clip_query.clear();
+            st.nav_clip = None;
+            // The clip a graph opens on is not a pick: it names no element.
+            st.sent_clip = Some(0);
         }
         st.info = Some((key, info));
-        st.model = 0;
-        st.clip_query.clear();
-        st.read = None;
-        st.nav_clip = None;
-        // The clip a graph opens on is not a pick: it names no element.
-        st.sent_clip = Some(0);
     }
     let info = match st.info.as_ref().map(|i| &i.1) {
         Some(Ok(info)) => info.clone(),
@@ -362,7 +367,8 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
             };
             app.anim.save_selection = Some((id, doc, placement));
         }
-        transport(ui, st, animation.frames, animation.aim_grid);
+        let frames = app.anim_timeline(doc, &animation, &mut st.transport);
+        transport(ui, st, frames, animation.aim_grid);
         let Some(doc) = doc else {
             // An aim grid has no document: its picture alone.
             picture(ui, app, gpu, st, id, &info, None);

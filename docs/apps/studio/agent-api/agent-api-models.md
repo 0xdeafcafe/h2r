@@ -366,7 +366,8 @@ and with the tag's unsaved edits.
   ([animation-editor.md](../animation-editor.md#preview-or-saved)).
 - `anim.nodes {doc, query?, filter?}` lists the skeleton depth first:
   `{doc, total, nodes}`, each `{index, name, label, parent, depth,
-  children, keys: {rotation, translation, scale}, matched}`. `query`
+  children, keys: {rotation, translation, scale}, limit, matched}`;
+  `limit` is how far the joint turns, or null. `query`
   words match the name in any case, or `#index`; `filter` is `all`,
   `keyed` (a key on any channel) or `moving` (a channel with two keys or
   more). A node that passes lists its ancestors with `matched: false`.
@@ -394,7 +395,8 @@ and with the tag's unsaved edits.
   ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-graph)).
 - `anim.clip.edit {doc, edits, model?}` changes a whole document as one
   undo step, all or none: `insert`, `cut`, `trim`, `retime`, `warp`,
-  `reverse`, `loop`, `mirror` and `foot_lock`. Answers `{doc, revision,
+  `reverse`, `loop`, `mirror`, `foot_lock`, `reach`, `follow`, `limit`
+  and `keep_limits`. Answers `{doc, revision,
   changed, frames, done, contacts, graph_edits, notes}`; `graph_edits`
   is for `anim.graph.edit`, and brings the clip's events along. An edit
   that is not one is `INVALID_PARAMS`, one that can't be done `REFUSED`
@@ -405,6 +407,17 @@ and with the tag's unsaved edits.
   `move` and `flatten`. A weight is a number or a curve. `anim.pose`, a
   build and `anim.save` play them. Answers `{doc, revision, changed,
   layers}`.
+- `rig.read {tag?, target?}` gives a render model's bones at rest, its
+  markers with their unsaved edits, and how much of the section in edit
+  mode (`mesh.open`) follows each bone. `rig.bind {bones?, sharpness?,
+  influences?, on?}`, `rig.paint {bone, brush, centre | points, radius,
+  strength?, falloff?, rest?, through?, on?, merge?}` and `rig.weights
+  {on?, set?}` edit that section's weights, each one undo step of the
+  map; `rig.weights` without `set` lists them by vertex. `rig.markers
+  {tag, edits}` edits the model's markers as one undo step of the tag.
+  Bones are names or numbers. A name that is not one is
+  `INVALID_PARAMS`, an edit the model cannot hold `REFUSED`
+  ([animation-documents.md](../../../tools/anim-edit/animation-documents.md#the-rig)).
 - `anim.new {tag, name, frames}` creates an empty base clip on the
   graph's skeleton. The name must contain a non-space character.
   `frames` is an integer from 1 to 32767.
@@ -636,6 +649,9 @@ on the invented graph and an invented glTF file.
 `api/anim/graph_tests.rs` covers `anim.graph.*` on the same graph: the
 sets, a lookup that falls back to `any`, a batch as one undo step, a bad
 batch refused whole, and a state added with and without room.
+`api/geometry/rig_tests.rs` covers `rig.*` on the biped map: the read, a
+bind and a stroke undone a step at a time, a section saved with a bone it
+lacked, and markers edited by name.
 `api/anim/rig_tests.rs` covers `anim.nodes` (the tree, a search keeping
 the parent, the moving filter), `anim.key_pose` on the biped map (the
 interpolated turn pinned, the unkeyed translation at the model's rest,

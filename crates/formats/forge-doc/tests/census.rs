@@ -9,7 +9,7 @@ use forge_doc::{
     Label, MapRef, MapRows, NameRow, Op, OpId, Placement, Sha256, Value, VolumeFault, VolumeRow,
 };
 use rules::labels::{Census, Class, Member, ObjectType};
-use scenario_edit::fixture::fixture;
+use scenario_edit::fixture::{FLAGS_AT, fixture, sfile};
 
 fn doc(ops: Vec<Edit>) -> ForgeDoc {
     let mut doc = ForgeDoc {
@@ -204,6 +204,25 @@ fn a_map_with_no_document_has_its_flags_labels_and_its_objects_names() {
         }]
     );
     assert_eq!(census.tags["objects/test/blaster"], ObjectType::Weapon);
+}
+
+#[test]
+fn a_flag_no_setting_uses_has_no_built_in_label_in_either_reader() {
+    use map::scenario_layout::flag_rules;
+    let mut bytes = fixture();
+    let at = sfile(FLAGS_AT) + flag_rules::FLAGS as usize;
+    bytes[at..at + 2].fill(0);
+    let mut map = map::Map::from_reader(Cursor::new(bytes)).unwrap();
+    let rows = forge_doc::rows_of_file(&mut map).unwrap();
+    // It keeps its place, as the game's reader leaves it.
+    assert_eq!(rows.flags, [FlagRow::of(2, 1, 0, 0)]);
+    assert_eq!(rows.flags[0].kind, FlagRow::LEFT_OUT);
+    assert!(Census::of_file(&mut map, None).unwrap().labels.is_empty());
+    // Its own label still names it.
+    let doc = doc(vec![label(base(BlockKind::NetgameFlags, 0), "hill", Some(2))]);
+    assert_eq!(Census::of_file(&mut map, Some(&doc)).unwrap().labels["hill"].len(), 1);
+    // A type the game reads no flags of is never left out.
+    assert_eq!(FlagRow::of(10, 0, 4, 0), FlagRow { kind: 10, team: 0, identifier: 4 });
 }
 
 #[test]

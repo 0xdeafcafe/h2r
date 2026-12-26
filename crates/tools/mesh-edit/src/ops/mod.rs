@@ -22,9 +22,12 @@ mod transform;
 mod trimesh;
 mod unwrap;
 mod uv;
+mod weights;
 pub use uv::Projection;
+pub use weights::{Bind, BoneLine, WeightBrush, WeightStroke, WeightsOn};
 
 pub use remesh::MAX_REMESH_FACES;
 pub use sculpt::{Brush, Falloff, MAX_PASSES, MAX_VERTS, RayHit, Stroke};
 pub use transform::Affine;
 pub use snip::SnipTo;
+pub use trimesh::closest_on_triangle;

@@ -334,10 +334,14 @@ fn a_set_is_copied_with_everything_it_plays() {
     let (_, sprint) = g.set(&Set::new("sprint", "rifle", ANY)).unwrap();
     let (_, rifle) = g.set(&rifle()).unwrap();
     assert_eq!(sprint, rifle);
-    let away = doc.edit(&edits(
-        json!([{"do": "copy_set", "set": "combat:any:any", "to": "crouch:any:br"}]),
-    ));
-    assert!(away.unwrap_err().contains("damage clips"));
+    doc.edit(&edits(
+        json!([{"do": "copy_set", "set": "combat:any:br", "to": "crouch:any:br"}]),
+    ))
+    .unwrap();
+    let g = doc.graph().unwrap();
+    let (_, crouch) = g.set(&Set::new("crouch", ANY, "br")).unwrap();
+    let (_, combat) = g.set(&Set::new("combat", ANY, "br")).unwrap();
+    assert_eq!(crouch, combat, "damage and all");
 }
 
 #[test]

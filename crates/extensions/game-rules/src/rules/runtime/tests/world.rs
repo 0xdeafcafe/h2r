@@ -6,6 +6,8 @@
 use guest_layout::view::Datums;
 use guest_layout::view::objects::{Body, Header};
 
+use map::scenario_layout::flag_rules;
+
 use super::*;
 use crate::rules::world::loadout;
 
@@ -44,6 +46,7 @@ pub(super) fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) 
             .put_f32(f + 8, p[2])
             .put_u16(f + engine::objectives::FLAG_TYPE, *kind)
             .put_u16(f + engine::objectives::FLAG_TEAM, *team)
+            .put_u16(f + flag_rules::FLAGS, flag_rules::needed(*kind, *team))
             // Each flag its own identifier: territories count per identifier.
             .put_u16(f + engine::objectives::FLAG_IDENTIFIER, i as u16);
     }

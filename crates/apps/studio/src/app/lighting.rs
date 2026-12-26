@@ -15,7 +15,7 @@
 //! switch the game's light passes (`render.toggle light.skip<N>`), the
 //! light's number read off a `render.pick` at the light once the World is
 //! framed on it.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use map::{FourCC, TagId};
@@ -26,6 +26,7 @@ use ::tags::registry::Kind as FieldKind;
 use ::tags::repo::TagKey;
 
 use super::light_inspect::{LightInfo, PICK_REACH};
+use super::new_light::Coming;
 use super::{Action, App, TagAction, TagDoc, tag_api};
 
 /// The level's list of light placements.
@@ -125,7 +126,7 @@ impl Bake {
     }
 
     /// The placement's lightmap type that sets it.
-    fn placement_value(self) -> i64 {
+    pub(super) fn placement_value(self) -> i64 {
         match self {
             Bake::Dynamic => 1,
             Bake::Both => 2,
@@ -182,6 +183,9 @@ pub struct Row {
     pub placed: usize,
     /// The placement has a shape of its own (light flags, bit 0), not its tag's.
     pub own_shape: bool,
+    /// Its light tag is a package's, and the open map does not hold it
+    /// ([`super::new_light`]).
+    pub to_come: bool,
     /// Why its look is not edited here, when it is not.
     pub read_only: Option<String>,
 }
@@ -191,7 +195,7 @@ impl Row {
         self.kind.unwrap_or(LightKind::Tag)
     }
 
-    /// The placement has a reach and a cone of its own.
+    /// The placement has a cone of its own.
     fn own_cone(&self) -> bool {
         self.own_shape && self.shape.as_deref().is_some_and(|s| s != "sphere")
     }
@@ -219,6 +223,7 @@ impl Row {
             "bsp": self.bsp,
             "placed": self.placed,
             "own_shape": self.own_shape,
+            "to_come": self.to_come,
             "read_only": self.read_only,
         })
     }
@@ -285,6 +290,9 @@ pub struct Editor {
     pub followed: Option<usize>,
     /// What the last action said.
     pub said: Option<String>,
+    /// The light tags the enabled packages add and the open map does not
+    /// hold, by the id the open level places them by.
+    pub(super) coming: BTreeMap<TagId, Coming>,
 }
 
 impl Editor {
@@ -337,17 +345,17 @@ impl Editor {
 
 // ---- reading -------------------------------------------------------------
 
-fn f32_of(v: &Value) -> Option<f32> {
+pub(super) fn f32_of(v: &Value) -> Option<f32> {
     v.as_f64().map(|x| x as f32)
 }
 
-fn vec3_of(v: &Value) -> Option<[f32; 3]> {
+pub(super) fn vec3_of(v: &Value) -> Option<[f32; 3]> {
     let a = v.as_array()?;
     Some([f32_of(a.first()?)?, f32_of(a.get(1)?)?, f32_of(a.get(2)?)?])
 }
 
 /// A field's JSON (`tag_api::value`), null when the path does not resolve.
-fn field(doc: &TagDoc, tag: TagId, path: &str) -> Value {
+pub(super) fn field(doc: &TagDoc, tag: TagId, path: &str) -> Value {
     match tag_api::resolve(doc, tag, path) {
         Ok((at, _, f)) => tag_api::value(doc, tag, at, &f),
         Err(_) => Value::Null,
@@ -355,13 +363,13 @@ fn field(doc: &TagDoc, tag: TagId, path: &str) -> Value {
 }
 
 /// The elements of the block at `path`.
-fn count(doc: &TagDoc, tag: TagId, path: &str) -> usize {
+pub(super) fn count(doc: &TagDoc, tag: TagId, path: &str) -> usize {
     let Ok((at, _, f)) = tag_api::resolve(doc, tag, path) else { return 0 };
     let FieldKind::Block(child) = &f.kind else { return 0 };
     doc.block(tag, at + f.offset, child).map_or(0, |(n, _)| n as usize)
 }
 
-fn tag_id_of(doc: &TagDoc, key: &str) -> Option<TagId> {
+pub(super) fn tag_id_of(doc: &TagDoc, key: &str) -> Option<TagId> {
     tag_api::find_tag(doc, key)
 }
 
@@ -387,20 +395,25 @@ pub struct TagLook {
 
 impl TagLook {
     pub fn read(doc: &TagDoc, tag: TagId) -> TagLook {
-        let shape = field(doc, tag, "kind").as_str().map(str::to_owned);
-        let sphere = shape.as_deref().is_none_or(|s| s == "sphere");
-        let bounds = field(doc, tag, "intensity_bounds");
         let animated = count(doc, tag, "brightness_animation") + count(doc, tag, "colour_animation") > 0;
+        TagLook::of(&|path| field(doc, tag, path), animated)
+    }
+
+    /// The look of the light tag whose fields `read` gives.
+    pub(super) fn of(read: &dyn Fn(&str) -> Value, animated: bool) -> TagLook {
+        let shape = read("kind").as_str().map(str::to_owned);
+        let sphere = shape.as_deref().is_none_or(|s| s == "sphere");
+        let bounds = read("intensity_bounds");
         TagLook {
-            colour: vec3_of(&field(doc, tag, "diffuse_colour_upper")),
+            colour: vec3_of(&read("diffuse_colour_upper")),
             intensity: bounds.as_array().and_then(|a| a.get(1)).and_then(f32_of).or_else(|| f32_of(&bounds)),
-            radius: if sphere { f32_of(&field(doc, tag, "radius")) } else { f32_of(&field(doc, tag, "cutoff_distance")) },
-            falloff: f32_of(&field(doc, tag, "falloff_distance")),
-            cone: (!sphere).then(|| f32_of(&field(doc, tag, "field_of_view")).map(f32::to_degrees)).flatten(),
+            radius: if sphere { f32_of(&read("radius")) } else { f32_of(&read("cutoff_distance")) },
+            falloff: f32_of(&read("falloff_distance")),
+            cone: (!sphere).then(|| f32_of(&read("field_of_view")).map(f32::to_degrees)).flatten(),
             shape,
-            gel: field(doc, tag, "bitmap").as_str().map(str::to_owned),
+            gel: read("bitmap").as_str().map(str::to_owned),
             flicker: Some(animated),
-            bake: field(doc, tag, "default_lightmap_setting").as_str().and_then(Bake::of_tag),
+            bake: read("default_lightmap_setting").as_str().and_then(Bake::of_tag),
         }
     }
 }
@@ -426,7 +439,7 @@ pub struct Placed {
 }
 
 /// The shapes a light has, as a light tag's `kind` names them.
-const SHAPES: [&str; 4] = ["sphere", "orthogonal", "frustum", "pyramid"];
+pub const SHAPES: [&str; 4] = ["sphere", "orthogonal", "frustum", "pyramid"];
 /// Where a row has its BSP of origin (i16, -1 for none).
 const ORIGIN_BSP: usize = 0x2c;
 
@@ -472,7 +485,7 @@ pub fn in_view(camera: &scenario_edit::geometry::Camera, p: [f32; 3]) -> bool {
     len <= VIEW_REACH && along >= half.cos()
 }
 
-fn key_of(doc: &TagDoc, id: TagId) -> Option<String> {
+pub(super) fn key_of(doc: &TagDoc, id: TagId) -> Option<String> {
     let t = doc.tag(id)?;
     Some(::workspace::edits::key_text(&TagKey::new(t.group, &t.name)))
 }
@@ -485,14 +498,21 @@ pub fn rows(app: &mut App) -> Vec<Row> {
     let live: Vec<LightInfo> = app.pairing.light_tools.inspect.lights.clone().unwrap_or_default();
     let fixtures = placed(app);
     let doc = &app.tags;
+    let coming = &app.lighting_tool.coming;
     let camera = *app.session.camera();
     let drag = app.lighting_tool.drag;
 
     // Placed lights.
     for (i, f) in fixtures.iter().enumerate() {
-        let key = f.tag.and_then(|id| key_of(doc, id));
-        let tag_id = f.tag.filter(|_| key.is_some());
-        let look = tag_id.map_or_else(TagLook::default, |id| TagLook::read(doc, id));
+        let held = f.tag.and_then(|id| key_of(doc, id));
+        let tag_id = f.tag.filter(|_| held.is_some());
+        let to_come = f.tag.filter(|_| held.is_none()).and_then(|id| coming.get(&id));
+        let look = match (tag_id, to_come) {
+            (Some(id), _) => TagLook::read(doc, id),
+            (None, Some(c)) => c.look(),
+            (None, None) => TagLook::default(),
+        };
+        let key = held.or_else(|| to_come.map(|c| c.key.clone()));
         let position = match drag {
             Some((d, at)) if d == i => at,
             _ => f.position,
@@ -514,7 +534,8 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             placement: Some(i),
             colour: look.colour,
             intensity: look.intensity,
-            radius: if f.own_shape && !sphere { pick(f.cutoff) } else { look.radius },
+            // The row's cutoff is a sphere's radius too.
+            radius: if f.own_shape { pick(f.cutoff) } else { look.radius },
             falloff: if f.own_shape { pick(f.falloff) } else { look.falloff },
             cone: if f.own_shape && !sphere { pick(f.cone) } else { look.cone },
             shape,
@@ -527,6 +548,7 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             bsp: f.bsp,
             placed: fixtures.iter().filter(|o| o.tag == f.tag).count(),
             own_shape: f.own_shape,
+            to_come: to_come.is_some(),
             read_only: key.is_none().then(|| "Its palette entry names no light tag".to_owned()),
         });
     }
@@ -560,6 +582,30 @@ pub fn rows(app: &mut App) -> Vec<Row> {
             live: live_rows.iter().map(|l| l.index).collect(),
             in_view: live_rows.iter().any(|l| in_view(&camera, l.position)),
             placed: fixtures.iter().filter(|f| f.tag == Some(t.id)).count(),
+            ..Row::default()
+        });
+    }
+
+    // The light tags to come: a package's, in no map until it builds.
+    for (id, c) in coming {
+        let look = c.look();
+        out.push(Row {
+            id: format!("tag:{}", c.key.split_once(':').map_or(c.key.as_str(), |(_, p)| p)),
+            kind: Some(LightKind::Tag),
+            name: short_name(&c.key),
+            source: format!("{} · {}", c.key, c.package),
+            tag: Some(c.key.clone()),
+            colour: look.colour,
+            intensity: look.intensity,
+            radius: look.radius,
+            falloff: look.falloff,
+            cone: look.cone,
+            shape: look.shape,
+            gel: look.gel,
+            flicker: look.flicker,
+            bake: look.bake.or(Some(Bake::Dynamic)),
+            placed: fixtures.iter().filter(|f| f.tag == Some(*id)).count(),
+            to_come: true,
             ..Row::default()
         });
     }
@@ -700,11 +746,14 @@ fn tag_set(app: &mut App, tag: TagId, path: &str, v: Value, drag: bool) -> Resul
     Ok(())
 }
 
-/// Ends a drag's undo step.
+/// Ends a drag's undo step, and writes the light tag to come it changed.
 pub fn seal(app: &mut App) {
     if app.lighting_tool.dragging.take().is_some() {
         app.session.seal();
         let _ = app.perform(Action::Tag(TagAction::Seal), false);
+        if let Err(why) = super::new_light::keep(app) {
+            app.lighting_tool.said = Some(why);
+        }
     }
 }
 
@@ -724,20 +773,19 @@ fn scale_colour(lower: Option<[f32; 3]>, upper: Option<[f32; 3]>, to: [f32; 3]) 
     }
 }
 
-/// The look of `ligh` tag `tag`: colour, intensity, radius, falloff, cone,
-/// gel and flicker, each a field of the tag.
-fn tag_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrote) -> Result<(), String> {
-    let doc = &app.tags;
-    let sphere = field(doc, tag, "kind").as_str().is_none_or(|s| s == "sphere");
+/// The fields a look edit sets on the light tag whose fields `read` gives:
+/// colour, intensity, radius, falloff, cone, gel and lightmap setting.
+fn look_sets(read: &dyn Fn(&str) -> Value, e: &Edit) -> Result<Vec<(String, Value)>, String> {
+    let sphere = read("kind").as_str().is_none_or(|s| s == "sphere");
     let mut sets: Vec<(String, Value)> = Vec::new();
     if let Some(c) = e.colour {
-        let lower = vec3_of(&field(doc, tag, "diffuse_colour_lower"));
-        let upper = vec3_of(&field(doc, tag, "diffuse_colour_upper"));
+        let lower = vec3_of(&read("diffuse_colour_lower"));
+        let upper = vec3_of(&read("diffuse_colour_upper"));
         sets.push(("diffuse_colour_lower".into(), json!(scale_colour(lower, upper, c))));
         sets.push(("diffuse_colour_upper".into(), json!(c)));
     }
     if let Some(i) = e.intensity {
-        sets.push(("intensity_bounds".into(), scale_pair(&field(doc, tag, "intensity_bounds"), i.max(0.0))));
+        sets.push(("intensity_bounds".into(), scale_pair(&read("intensity_bounds"), i.max(0.0))));
     }
     if let Some(r) = e.radius {
         sets.push((if sphere { "radius" } else { "cutoff_distance" }.into(), json!(r.max(0.0))));
@@ -757,12 +805,21 @@ fn tag_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrote) 
     if let Some(b) = e.bake {
         sets.push(("default_lightmap_setting".into(), json!(b.placement_word())));
     }
+    Ok(sets)
+}
+
+const MAKE_FLICKER: &str = "a flicker is made with a new light (light.new) or in the tag's brightness animation (the tag editor's function editor)";
+
+/// The look of `ligh` tag `tag`: its fields, and its flicker taken off.
+fn tag_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrote) -> Result<(), String> {
+    let doc = &app.tags;
+    let sets = look_sets(&|path| field(doc, tag, path), e)?;
     for (path, v) in sets {
         tag_set(app, tag, &path, v.clone(), drag)?;
         wrote.push(json!({"to": "tag", "path": path, "value": v}));
     }
     if e.flicker == Some(true) {
-        return Err("a flicker is made in the tag's brightness animation (the tag editor's function editor)".into());
+        return Err(MAKE_FLICKER.into());
     }
     if e.flicker == Some(false) {
         for path in ["brightness_animation", "colour_animation"] {
@@ -781,9 +838,40 @@ fn tag_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrote) 
     Ok(())
 }
 
+/// [`tag_look`] of a light tag to come: its source in its package, written
+/// when a drag ends.
+fn coming_look(app: &mut App, tag: TagId, e: &Edit, drag: bool, wrote: &mut Wrote) -> Result<(), String> {
+    let c = app.lighting_tool.coming.get_mut(&tag).ok_or("the tag is not in this map")?;
+    if e.flicker == Some(true) {
+        return Err(MAKE_FLICKER.into());
+    }
+    for (path, v) in look_sets(&|path| c.field(path), e)? {
+        c.set(&path, &v)?;
+        wrote.push(json!({"to": "tag", "path": path, "value": v}));
+    }
+    if e.flicker == Some(false) {
+        for path in c.take_animation_off() {
+            wrote.push(json!({"to": "tag", "path": path, "value": []}));
+        }
+    }
+    if drag {
+        app.lighting_tool.dragging = Some(format!("{:#x}", tag.0));
+        return Ok(());
+    }
+    super::new_light::keep(app)
+}
+
+/// The tag to come that row `row` edits: a placement's, or its own.
+fn coming_of(app: &App, row: &Row) -> Option<TagId> {
+    if !row.to_come {
+        return None;
+    }
+    super::new_light::coming_id(app, row.tag.as_deref()?)
+}
+
 /// Edits the open level as one undo step. The steps of one drag (`merge`)
 /// are one.
-fn level(app: &mut App, label: String, ops: Vec<Op>, merge: Option<u64>) -> Result<(), String> {
+pub(super) fn level(app: &mut App, label: String, ops: Vec<Op>, merge: Option<u64>) -> Result<(), String> {
     app.session.apply(Command { label, ops, merge }).map_err(|e| e.to_string())
 }
 
@@ -805,14 +893,12 @@ fn placement_ops(i: usize, row: &Row, e: &Edit) -> (Vec<Op>, Wrote) {
         if let Some(f) = e.falloff {
             set("falloff distance", Field::Float(f.max(0.0)), json!(f.max(0.0)));
         }
-        if row.own_cone() {
-            if let Some(r) = e.radius {
-                set("cutoff distance", Field::Float(r.max(0.0)), json!(r.max(0.0)));
-            }
-            if let Some(c) = e.cone {
-                let c = c.clamp(1.0, 179.0);
-                set("field of view", Field::Float(c.to_radians()), json!(c));
-            }
+        if let Some(r) = e.radius {
+            set("cutoff distance", Field::Float(r.max(0.0)), json!(r.max(0.0)));
+        }
+        if let Some(c) = e.cone.filter(|_| row.own_cone()) {
+            let c = c.clamp(1.0, 179.0);
+            set("field of view", Field::Float(c.to_radians()), json!(c));
         }
     }
     (ops, wrote)
@@ -854,6 +940,10 @@ pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, Stri
             if e.position.is_some() {
                 return Err("a light tag has no place of its own: move one of its placements".into());
             }
+            if let Some(tag) = coming_of(app, &row) {
+                coming_look(app, tag, e, drag, &mut wrote)?;
+                return Ok(wrote);
+            }
             let tag = row.tag_id.ok_or("the tag is not in this map")?;
             tag_look(app, tag, e, drag, &mut wrote)?;
         }
@@ -887,12 +977,17 @@ pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, Stri
                 intensity: e.intensity,
                 gel: e.gel.clone(),
                 flicker: e.flicker,
-                radius: e.radius.filter(|_| !own_cone),
+                radius: e.radius.filter(|_| !row.own_shape),
                 falloff: e.falloff.filter(|_| !row.own_shape),
                 cone: e.cone.filter(|_| !own_cone),
                 ..Edit::default()
             };
-            if !look.is_empty() {
+            if look.is_empty() {
+                return Ok(wrote);
+            }
+            if let Some(tag) = coming_of(app, &row) {
+                coming_look(app, tag, &look, drag, &mut wrote)?;
+            } else {
                 let tag = row.tag_id.ok_or_else(|| row.read_only.clone().unwrap_or_else(|| "its tag is not in this map".into()))?;
                 tag_look(app, tag, &look, drag, &mut wrote)?;
             }
@@ -923,20 +1018,26 @@ fn place(app: &mut App, like: Option<usize>, slot: &PaletteSlot, at: [f32; 3], l
 }
 
 /// The palette slot that places light tag `id`.
-fn slot_of(app: &App, id: TagId) -> Result<PaletteSlot, String> {
+pub(super) fn slot_of(app: &App, id: TagId) -> Result<PaletteSlot, String> {
     app.palette_slot(id)
         .filter(|s| s.kind == LIGHTS)
         .ok_or_else(|| "the level's light palette does not take that tag".to_owned())
+}
+
+/// Light tag `tag` (`ligh:<path>`) of the open map, or one a package adds.
+pub(super) fn light_tag(app: &mut App, tag: &str) -> Result<TagId, String> {
+    app.sync_tags();
+    tag_id_of(&app.tags, tag)
+        .filter(|id| app.tags.tag(*id).is_some_and(|t| t.group == FourCC(*b"ligh")))
+        .or_else(|| super::new_light::coming_id(app, tag))
+        .ok_or_else(|| format!("{tag} is not a light tag of this map (light.list lists them)"))
 }
 
 /// Adds a placement of `tag` (`ligh:<path>`) at `at`: a copy of one of
 /// its placements when there is one, else a new row, its palette entry
 /// added when the palette lacks the tag. Answers the new row's id.
 pub fn add(app: &mut App, tag: &str, at: [f32; 3]) -> Result<String, String> {
-    app.sync_tags();
-    let id = tag_id_of(&app.tags, tag)
-        .filter(|id| app.tags.tag(*id).is_some_and(|t| t.group == FourCC(*b"ligh")))
-        .ok_or_else(|| format!("{tag} is not a light tag of this map (light.list lists them)"))?;
+    let id = light_tag(app, tag)?;
     let slot = slot_of(app, id)?;
     let rows = placed(app);
     let like = rows.iter().position(|r| r.tag == Some(id));

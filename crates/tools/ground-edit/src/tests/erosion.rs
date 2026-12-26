@@ -190,7 +190,11 @@ fn locked_ground_joins_and_hand_paint_stay() {
     for op in both(Area::All) {
         let mut g = start.clone();
         let change: Change = checked(&mut g, &op);
-        assert!(change.work.samples > 5_000, "{:?}", change.work);
+        // New ground moves nearly every sample. Rain leaves gentle ground alone,
+        // so on these hills eight steps move about a quarter, in every block.
+        let least = if matches!(op, Op::Erode(_)) { 2_000 } else { 5_000 };
+        assert!(change.work.samples > least, "{:?}", change.work);
+        assert_eq!(change.blocks.len(), 4, "it reaches all of the ground: {op:?}");
         assert_eq!(g.strips(), start.strips(), "the join meets the ground as before: {op:?}");
         for r in 0..g.rows() {
             for c in 0..g.columns() {

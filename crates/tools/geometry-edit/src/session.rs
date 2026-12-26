@@ -25,10 +25,11 @@ use crate::coll_target::CollSource;
 use level_geo::store::StructureSections;
 use crate::grow::{self, Grown};
 use crate::import::section_source;
-use crate::level_collision::{GrownBlock, LevelEdit};
+use crate::level_collision::{GROWN_ALIGN, GrownBlock, LevelEdit};
 use crate::level_rebuild::{self, LevelChange, StructureLevel};
 use crate::live::LiveCollision;
 use collision_build::rebuild::{SectionEdit, Tri};
+use crate::skin::{self, Reskin};
 use crate::target::{Target, TargetKind};
 use crate::write::{SectionSource, block_runs, rewrite};
 
@@ -171,6 +172,9 @@ pub struct RawAppend {
     /// Block info sizes and resource entries, section counts, part and
     /// cluster bounds: the runs that change.
     pub writes: Vec<RegionWrite>,
+    /// It holds only with a grown tag block too (a longer resource table),
+    /// so a running game takes it on a reload.
+    pub reload: bool,
 }
 
 /// What a save writes for the session's edits.
@@ -284,6 +288,10 @@ struct ModelSource {
     /// Each section's node map (section-local node -> model node; empty
     /// is the identity), for copying skins between sections.
     node_maps: Vec<Vec<u8>>,
+    /// The model bone each section without vertex bones follows.
+    rigid: Vec<Option<u8>>,
+    /// The model's bones at rest, or why they cannot be read.
+    skeleton: Result<Vec<rig::Bone>, String>,
 }
 
 enum Source {
@@ -361,6 +369,9 @@ struct State {
     boxes: BTreeMap<TagId, Arc<LevelEdit>>,
     /// Pieces snipped to instances, with their placements ([`surgery`]).
     snipped: Vec<surgery::Snipped>,
+    /// The bones a section's weights name once an edit added some
+    /// ([`rig`]): its own node map and then the new ones.
+    bones: Vec<(Target, Arc<Vec<u8>>)>,
 }
 
 impl State {
@@ -1062,6 +1073,10 @@ impl GeometrySession {
             }
         }
         let mut mesh = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
+        let weighs = ops.iter().any(MeshOp::writes_weights);
+        if weighs {
+            self.section_bones(t)?;
+        }
         let mut last = OpResult::default();
         for (i, op) in ops.iter().enumerate() {
             last = mesh.apply(op).map_err(|e| {
@@ -1071,6 +1086,9 @@ impl GeometrySession {
                     Error::Op(i, e)
                 }
             })?;
+        }
+        if weighs {
+            self.check_bones(t, &mesh)?;
         }
         if ops.is_empty() {
             let (verts, edges, faces) = mesh.counts();
@@ -1449,7 +1467,12 @@ impl GeometrySession {
                     Source::Model { .. } | Source::Coll { .. } => None,
                 }
             };
+            let refused = refused.or_else(|| self.reskin(o.target, &export).err());
             return (WriteClass::Grown, refused, export);
+        }
+        let reskin = self.reskin(o.target, &export);
+        if !matches!(reskin, Ok(None)) {
+            return (WriteClass::Grown, reskin.err(), export);
         }
         let changed = export.corners.iter().any(|c| c.dirty != 0);
         let class = if changed {
@@ -1549,6 +1572,7 @@ impl GeometrySession {
                             requantise: false,
                             sky: false,
                             visibility: true,
+                            skin: None,
                         },
                     )?;
                     grown_writes(
@@ -1557,7 +1581,7 @@ impl GeometrySession {
                         section,
                         record,
                         &g,
-                        true,
+                        &Owner::Structure,
                         &mut p,
                     )?;
                 } else {
@@ -1683,6 +1707,7 @@ impl GeometrySession {
                     let record = model.records[s]
                         .as_ref()
                         .ok_or_else(|| refuse(s, "its section record was not read".into()))?;
+                    let skin = self.reskin(target(s), e).map_err(|r| refuse(s, r))?;
                     let g = grow::grow(
                         src,
                         e,
@@ -1691,15 +1716,18 @@ impl GeometrySession {
                             requantise: regrown,
                             sky: model.sky,
                             visibility: false,
+                            skin: skin.as_ref(),
                         },
                     )
                     .map_err(|r| refuse(s, r))?;
-                    grown_writes(target(s), no_append.as_deref(), src, record, &g, false, out)
+                    let owner = Owner::Model(skin.as_ref());
+                    grown_writes(target(s), no_append.as_deref(), src, record, &g, &owner, out)
                         .map_err(|r| refuse(s, r))?;
                 }
                 Some((_, e, _)) => {
-                    let data = rewrite(src, &e.positions, Some(&e.corners), compression, regrown)
+                    let mut data = rewrite(src, &e.positions, Some(&e.corners), compression, regrown)
                         .map_err(|r| refuse(s, r))?;
+                    skin::rewrite(src, &mut data, e).map_err(|r| refuse(s, r))?;
                     raw_writes(
                         target(s),
                         src,
@@ -1884,29 +1912,44 @@ impl GeometrySession {
     }
 }
 
+/// Whose section a grown write is, and what its record holds of it.
+enum Owner<'a> {
+    Structure,
+    /// With the bones its vertices name, when they changed.
+    Model(Option<&'a Reskin>),
+}
+
 /// A grown section's writes: over its old block when the encoding still
 /// fits it (fixed patches), else a [`RawAppend`] with the owner record's
 /// counts and block info sizes and the resource entries. Structure records
 /// take the section info counts ([`Grown::structure_info`]); model section
-/// records their vertex, triangle and part counts (`+4`, `+6`, `+8`).
+/// records their vertex, triangle and part counts (`+4`, `+6`, `+8`) and,
+/// when their bones changed, those ([`Reskin::record`]). A resource table
+/// that got longer is a grown block of the owner's tag.
 fn grown_writes(
     target: Target,
     no_append: Option<&str>,
     src: &SectionSource,
     record: &RecordAt,
     g: &Grown,
-    structure: bool,
+    owner: &Owner<'_>,
     p: &mut Patches,
 ) -> Result<(), String> {
     let mut rec = record.bytes.clone();
-    if structure {
-        for (at, v) in g.structure_info() {
-            put16(&mut rec, at, v);
+    match owner {
+        Owner::Structure => {
+            for (at, v) in g.structure_info() {
+                put16(&mut rec, at, v);
+            }
         }
-    } else {
-        put16(&mut rec, 4, g.vertices as u16);
-        put16(&mut rec, 6, (g.indices / 3) as u16);
-        put16(&mut rec, 8, g.parts.len() as u16);
+        Owner::Model(skin) => {
+            put16(&mut rec, 4, g.vertices as u16);
+            put16(&mut rec, 6, (g.indices / 3) as u16);
+            put16(&mut rec, 8, g.parts.len() as u16);
+            if let Some(skin) = skin {
+                skin.record(&mut rec);
+            }
+        }
     }
     if g.fits(src) {
         let runs = changed_runs(&src.bytes, &g.encoded.block);
@@ -1926,12 +1969,24 @@ fn grown_writes(
     put32(&mut rec, info + 8, g.encoded.section_size);
     put32(&mut rec, info + 0xc, g.encoded.resource_size);
     let entries: Vec<u8> = g.encoded.resources.iter().flat_map(|r| r.encode()).collect();
-    if entries.len() != record.resources.len() {
-        return Err("the section's resource table changed length".into());
-    }
     let mut writes = Vec::new();
     diff_writes(record.at, &record.bytes, &rec, &mut writes);
-    diff_writes(record.resources_at, &record.resources, &entries, &mut writes);
+    let reload = entries.len() != record.resources.len();
+    if !reload {
+        diff_writes(record.resources_at, &record.resources, &entries, &mut writes);
+    } else if record.at.space.is_none() {
+        let table = GrownBlock {
+            name: "resources",
+            pair_space: None,
+            pair: record.at.address + info as u32 + 0x10,
+            count: g.encoded.resources.len() as u32,
+            bytes: entries,
+            align: GROWN_ALIGN,
+        };
+        p.push_grown(target.tag, vec![table]);
+    } else {
+        return Err("the section's resource table changed length".into());
+    }
     p.appended.push(RawAppend {
         target,
         bytes: g.encoded.block.clone(),
@@ -1941,6 +1996,7 @@ fn grown_writes(
         old: src.block,
         old_size: src.block_size,
         writes,
+        reload,
     });
     Ok(())
 }
@@ -2019,6 +2075,8 @@ fn model_source<R: Read + Seek>(
         sky: drawn_by_a_sky(map, m.id),
         lods,
         node_maps: m.sections.iter().map(|s| s.node_map.clone()).collect(),
+        rigid: m.sections.iter().map(|s| u8::try_from(s.wire.rigid_node).ok()).collect(),
+        skeleton: rig::skeleton(m),
     })
 }
 
@@ -2028,6 +2086,8 @@ mod lod_auto;
 pub mod bsp_step;
 #[path = "surgery.rs"]
 pub mod surgery;
+#[path = "rig.rs"]
+pub mod rig;
 pub use lod_auto::{AutoLod, DEFAULT_LOD_RATIOS, lod_ratio};
 
 #[cfg(test)]

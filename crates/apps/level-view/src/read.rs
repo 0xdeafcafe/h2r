@@ -1,0 +1,626 @@
+//! Reads a level in the order its pictures need it, on a thread of its own
+//! (docs/apps/studio/level-view.md, "The order of the pictures").
+//!
+//! ```text
+//!  reader   geometry, lightmap ─> coarse textures ─> objects ─> textures ─> the game's world
+//!               │ Sketch              │ Sketch         │ Objects   │ Sketch      │ World
+//!  facts    placements, camera, fog, collision ── Facts
+//! ```
+//!
+//! Textures and materials are read on every core but two. Each stage's time
+//! goes to the log.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::ScopedJoinHandle;
+use std::time::{Instant, SystemTime};
+
+use level_picture::layers::NO_COLLISION_GAP;
+use scenario_edit::collision_view::LevelCollision;
+use scenario_edit::geometry::{Camera, Marker};
+use scenario_edit::native_view::sketch::{self, Decoded, Readers, Shape};
+use scenario_edit::native_view::{
+    self, Lighting as View, NativeLoad, NativeModels, NativeObjects, NativeWorld, ScenePalette,
+};
+use scenario_edit::render::{AtmosphereUniforms, SharedObjects, SharedWorlds, lock};
+use scenario_edit::session::{BakeRoots, read_map};
+use scenario_edit::{MapSource, Session};
+
+use crate::state::Shared;
+use crate::wire::OpenParams;
+
+/// What the scenario says of a level.
+pub struct Facts {
+    /// The map's own placements, drawn until a client gives others.
+    pub markers: Arc<Vec<Marker>>,
+    pub camera: Camera,
+    pub fog: frame_scene::ViewFog,
+    /// Toward the sky tag's sun.
+    pub sun: Option<[f32; 3]>,
+    pub collision: LevelCollision,
+    pub gaps: Vec<String>,
+    /// The object tags a placement can name.
+    objects: Vec<map::TagId>,
+}
+
+/// The placed objects' models, read and uploaded.
+#[derive(Clone)]
+pub struct Objects {
+    pub uploaded: SharedObjects,
+    pub models: Arc<NativeModels>,
+}
+
+/// A part of the level, ready to draw.
+pub enum Step {
+    Facts(Arc<Facts>),
+    Objects(Objects),
+    /// The world by its base maps and lightmap, each better than the last.
+    Sketch(SharedWorlds),
+    /// The game's own world, the last step of a read.
+    World {
+        worlds: SharedWorlds,
+        gaps: Vec<String>,
+    },
+}
+
+/// A read's steps, or why it stopped.
+pub type Steps = mpsc::Receiver<Result<Step, String>>;
+
+/// Why a read stops when a newer open takes its place; nobody is told.
+const SUPERSEDED: &str = "a newer open took its place";
+
+/// One line of the log: what took how long, and when it was done.
+pub fn log(shared: &Shared, name: &str, what: &str, since: Instant) {
+    eprintln!(
+        "level-view: {name}: {what}: {} ms, {} ms after the open",
+        since.elapsed().as_millis(),
+        shared.opening_for().as_millis()
+    );
+}
+
+/// Reads open `serial`. A newer open stops it at its next stage.
+pub fn start(
+    ctx: gfx::GfxContext,
+    shared: Arc<Shared>,
+    kept: Arc<Kept>,
+    serial: u64,
+    open: OpenParams,
+) -> Steps {
+    /// Wakes the draw loop when the reader has gone, however it went.
+    struct Wake(Arc<Shared>);
+    impl Drop for Wake {
+        fn drop(&mut self) {
+            self.0.poke();
+        }
+    }
+    let (steps, answer) = mpsc::channel();
+    let failed = steps.clone();
+    let started = std::thread::Builder::new()
+        .name("level-view read".into())
+        .spawn(move || {
+            let _wake = Wake(Arc::clone(&shared));
+            background::load_current();
+            let job = Job {
+                ctx,
+                shared,
+                kept,
+                serial,
+                open,
+                steps,
+            };
+            if let Err(why) = job.run()
+                && job.is_current()
+            {
+                let _ = job.steps.send(Err(format!("{}: {why}", job.open.name)));
+            }
+        });
+    if let Err(e) = started {
+        let _ = failed.send(Err(format!("starting the reader: {e}")));
+    }
+    answer
+}
+
+/// How many threads read the level: two cores stay free for the draw loop
+/// and the rest of the machine.
+fn cores() -> usize {
+    std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .saturating_sub(2)
+        .clamp(1, 8)
+}
+
+fn joined<T>(thread: ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+struct Job {
+    ctx: gfx::GfxContext,
+    shared: Arc<Shared>,
+    kept: Arc<Kept>,
+    serial: u64,
+    open: OpenParams,
+    steps: mpsc::Sender<Result<Step, String>>,
+}
+
+impl Job {
+    fn is_current(&self) -> bool {
+        self.shared.is_current(self.serial)
+    }
+
+    fn timed<T>(&self, what: &str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let out = work();
+        log(&self.shared, &self.open.name, what, started);
+        out
+    }
+
+    /// `work`, named in the status while it runs, unless a newer open has
+    /// taken this one's place.
+    fn stage<T>(&self, what: &str, work: impl FnOnce() -> T) -> Result<T, String> {
+        if !self.is_current() {
+            return Err(SUPERSEDED.into());
+        }
+        self.shared
+            .say(self.serial, |s| s.stage = Some(what.to_owned()));
+        Ok(self.timed(what, work))
+    }
+
+    fn send(&self, step: Step) {
+        // The loop may have moved on to a newer level.
+        let _ = self.steps.send(Ok(step));
+        self.shared.poke();
+    }
+
+    fn upload(&self, loads: &[NativeLoad]) -> Vec<NativeWorld> {
+        loads
+            .iter()
+            .map(|load| NativeWorld::new(&self.ctx.device, &self.ctx.queue, load, View::Game))
+            .collect()
+    }
+
+    fn sketch(&self, what: &str, loads: &[NativeLoad]) {
+        let worlds = self.timed(what, || self.upload(loads));
+        self.send(Step::Sketch(Arc::new(Mutex::new(worlds))));
+    }
+
+    fn objects(&self, models: &Arc<NativeModels>) {
+        let uploaded = self.timed("the objects' upload", || {
+            NativeObjects::new(&self.ctx.device, &self.ctx.queue, models)
+        });
+        self.send(Step::Objects(Objects {
+            uploaded: Arc::new(Mutex::new(Some(uploaded))),
+            models: Arc::clone(models),
+        }));
+    }
+
+    /// The last steps: our light as it stands on the disk, and the upload.
+    fn world(
+        &self,
+        source: &MapSource,
+        loads: &mut [NativeLoad],
+        mut gaps: Vec<String>,
+    ) -> Result<(), String> {
+        if let Some(bakes) = &self.open.bakes {
+            let roots = BakeRoots {
+                checkout: bakes.checkout.clone(),
+                data: bakes.data.clone(),
+            };
+            let taken = self.stage("the baked light", || {
+                sketch::take_bakes(source, loads, self.open.custom, &roots)
+            })?;
+            if let Err(why) = taken {
+                gaps.push(format!("the baked light: {why}"));
+            }
+        }
+        let worlds = self.stage("the upload", || self.upload(loads))?;
+        gaps.extend(
+            worlds
+                .iter()
+                .filter_map(NativeWorld::gap)
+                .map(|gap| format!("world: {gap}")),
+        );
+        self.send(Step::World {
+            worlds: Arc::new(Mutex::new(worlds)),
+            gaps,
+        });
+        Ok(())
+    }
+
+    fn run(&self) -> Result<(), String> {
+        let key = Key::of(&self.open);
+        let source = source(&self.open)?;
+        if let Some(level) = key.as_ref().and_then(|key| self.kept.get(key)) {
+            return self.again(&source, &level);
+        }
+        std::thread::scope(|threads| {
+            let facts = threads.spawn(|| {
+                background::load_current();
+                self.facts(&source)
+            });
+            let tables =
+                threads.spawn(|| self.timed("the executable's tables", || tables(&self.open)));
+            let readers = self.stage("the map", || {
+                Readers::open(&source, cores(), background::load_current)
+            })??;
+            let (shapes, errors) =
+                self.stage("the geometry and its lightmap", || readers.shapes())?;
+            let mut gaps: Vec<String> = errors
+                .iter()
+                .map(|(bsp, why)| format!("BSP {bsp}: {why}"))
+                .collect();
+            if shapes.is_empty() {
+                return Err(if gaps.is_empty() {
+                    "the map has no structure to draw".into()
+                } else {
+                    gaps.join("; ")
+                });
+            }
+
+            // A level read again keeps its picture until the whole new one.
+            let sketches = !self.open.keep;
+            let drawn = |images: &HashMap<map::TagId, native_render::gpu::Image>| {
+                shapes
+                    .iter()
+                    .map(|shape: &Shape| shape.sketch(images))
+                    .collect::<Vec<_>>()
+            };
+            let (seen, hidden) = sketch::base_maps(&shapes, self.shared.view_from());
+            if sketches {
+                let mut images = HashMap::new();
+                self.sketch("the grey picture's upload", &drawn(&images));
+                for (what, part) in [
+                    ("the coarse textures in view", &seen),
+                    ("the other coarse textures", &hidden),
+                ] {
+                    if !part.is_empty() {
+                        images.extend(self.stage(what, || readers.images(part, sketch::coarse))?);
+                        self.sketch("the coarse picture's upload", &drawn(&images));
+                    }
+                }
+            }
+
+            let facts = joined(facts)?;
+            let models = self.stage("the objects", || readers.models(facts.objects.clone()))?;
+            let models = Arc::new(models);
+            self.objects(&models);
+
+            let whole = self.stage("the textures", || {
+                readers.images(&[seen.as_slice(), &hidden].concat(), sketch::whole)
+            })?;
+            if sketches {
+                let loads = drawn(&whole);
+                threads.spawn(move || {
+                    background::load_current();
+                    self.sketch("the whole textures' upload", &loads);
+                });
+            }
+            let (palette, missing) = joined(tables);
+            gaps.extend(missing);
+            let stages = self.stage("the materials' textures", || {
+                readers.stages(&shapes, palette.as_ref())
+            })?;
+            let decoded = Decoded {
+                base: whole,
+                stages: Some(stages),
+            };
+            let mut loads = self.stage("the materials", || {
+                readers.worlds(shapes, palette.as_ref(), &decoded)
+            })?;
+            drop(decoded);
+            self.world(&source, &mut loads, gaps.clone())?;
+            if let Some(key) = key {
+                self.kept.put(
+                    key,
+                    KeptLevel {
+                        loads: Mutex::new(loads),
+                        models,
+                        facts,
+                        gaps,
+                    },
+                );
+            }
+            Ok(())
+        })
+    }
+
+    /// A level this process has read: only its uploads are made again.
+    fn again(&self, source: &MapSource, level: &KeptLevel) -> Result<(), String> {
+        self.send(Step::Facts(Arc::clone(&level.facts)));
+        let mut loads = lock(&level.loads);
+        let sketches: Vec<_> = loads.iter().map(NativeLoad::sketched).collect();
+        self.sketch("the kept textures' upload", &sketches);
+        drop(sketches);
+        self.objects(&level.models);
+        self.world(source, &mut loads, level.gaps.clone())
+    }
+
+    fn facts(&self, source: &MapSource) -> Result<Arc<Facts>, String> {
+        let started = Instant::now();
+        let mut session = Session::new();
+        // Its scene is the editor's own picture of the level, not the game's.
+        session.build_scenes = false;
+        let map = read_map(
+            source.clone(),
+            &self.open.name,
+            crate::BIN,
+            &session.read_options(),
+            &mut |_| self.is_current(),
+        )
+        .map_err(|e| e.to_string())?;
+        session.install(map);
+        let mut gaps = Vec::new();
+        let atmosphere = sketch::atmosphere(source)
+            .map_err(|why| gaps.push(format!("the sky's sun and fog: {why}")))
+            .ok();
+        let collision = session.collision().cloned().unwrap_or_default();
+        if collision.surfaces.is_empty() {
+            gaps.push(NO_COLLISION_GAP.to_owned());
+        }
+        let facts = Arc::new(Facts {
+            markers: Arc::new(session.markers().to_vec()),
+            camera: *session.camera(),
+            fog: atmosphere
+                .as_ref()
+                .map_or(AtmosphereUniforms::NONE, AtmosphereUniforms::of)
+                .view_fog,
+            sun: atmosphere.and_then(|a| a.sun).map(|sun| sun.direction),
+            collision,
+            gaps,
+            objects: session.placed_object_tags(),
+        });
+        log(
+            &self.shared,
+            &self.open.name,
+            "the placements, camera and collision",
+            started,
+        );
+        self.send(Step::Facts(Arc::clone(&facts)));
+        Ok(facts)
+    }
+}
+
+/// Which bytes a level was read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Key {
+    map: PathBuf,
+    region: Option<(u64, u64)>,
+    shared: Option<PathBuf>,
+    /// The store image's hash.
+    store: Option<String>,
+    /// The size and time of a map that is a file.
+    file: Option<(u64, SystemTime)>,
+}
+
+impl Key {
+    /// None for an edited copy, which is read once.
+    fn of(open: &OpenParams) -> Option<Self> {
+        if open.keep {
+            return None;
+        }
+        let store = open.store.as_ref().map(|store| store.hash.clone());
+        let file = match store {
+            Some(_) => None,
+            None => {
+                let file = std::fs::metadata(&open.map).ok()?;
+                Some((file.len(), file.modified().ok()?))
+            }
+        };
+        Some(Self {
+            map: open.map.clone(),
+            region: open.region,
+            shared: open.shared.clone(),
+            store,
+            file,
+        })
+    }
+}
+
+struct KeptLevel {
+    loads: Mutex<Vec<NativeLoad>>,
+    models: Arc<NativeModels>,
+    facts: Arc<Facts>,
+    gaps: Vec<String>,
+}
+
+/// The last levels read, decoded and compiled, so opening one again costs
+/// its upload.
+#[derive(Default)]
+pub struct Kept(Mutex<Vec<(Key, Arc<KeptLevel>)>>);
+
+/// The open level and the one before it.
+const KEPT: usize = 2;
+
+impl Kept {
+    fn get(&self, key: &Key) -> Option<Arc<KeptLevel>> {
+        let mut levels = lock(&self.0);
+        let at = levels.iter().position(|(k, _)| k == key)?;
+        let level = levels.remove(at);
+        levels.push(level);
+        levels.last().map(|(_, level)| Arc::clone(level))
+    }
+
+    fn put(&self, key: Key, level: KeptLevel) {
+        let mut levels = lock(&self.0);
+        levels.retain(|(k, _)| *k != key);
+        levels.push((key, Arc::new(level)));
+        if levels.len() > KEPT {
+            levels.remove(0);
+        }
+    }
+}
+
+/// The executable's tables the materials are read with, and what is missing
+/// of them. Each is one part of the picture: the rest draws without it.
+fn tables(open: &OpenParams) -> (Option<ScenePalette>, Vec<String>) {
+    let read = executable(open);
+    let xbe = read
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|bytes| xbe::Xbe::parse(bytes).map_err(|e| e.to_string()));
+    let xbe = match xbe {
+        Ok(xbe) => xbe,
+        Err(why) => return (None, vec![format!("the executable's tables: {why}")]),
+    };
+    let mut gaps = Vec::new();
+    if let Err(why) = native_view::install_wave_tables(&xbe) {
+        gaps.push(format!("wave tables: {why}"));
+    }
+    let palette = ScenePalette::read(&xbe)
+        .map_err(|why| gaps.push(format!("scene palette: {why}")))
+        .ok();
+    (palette, gaps)
+}
+
+/// Where the level's bytes are read. A store image is taken only when it is
+/// the one the client named.
+fn source(open: &OpenParams) -> Result<MapSource, String> {
+    let source = MapSource::region(&open.map, open.region).with_shared(open.shared.clone());
+    let Some(store) = &open.store else {
+        return Ok(source);
+    };
+    let file = tags::repo::StoreFile::open(&store.root, &store.map).map_err(|e| e.to_string())?;
+    if file.file_hash() != store.hash {
+        return Err(format!(
+            "the store's {} is not the image that is open in Studio",
+            store.map
+        ));
+    }
+    Ok(source.with_store(file))
+}
+
+/// The `default.xbe` of the first disc that has one.
+fn executable(open: &OpenParams) -> Result<Vec<u8>, String> {
+    let mut whys = Vec::new();
+    for disc in &open.discs {
+        match executable_of(disc) {
+            Ok(bytes) => return Ok(bytes),
+            Err(why) => whys.push(why),
+        }
+    }
+    Err(if whys.is_empty() {
+        "no disc was given".into()
+    } else {
+        whys.join("; ")
+    })
+}
+
+/// The `default.xbe` of `disc`: the file itself, an extracted disc's folder
+/// or its `maps`, or a disc image.
+fn executable_of(disc: &Path) -> Result<Vec<u8>, String> {
+    let is_xbe = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("xbe"));
+    let within = |dir: &Path| {
+        std::fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.is_file()
+                    && p.file_name()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("default.xbe"))
+            })
+    };
+    let found = if disc.is_file() && is_xbe(disc) {
+        Some(disc.to_owned())
+    } else if disc.is_dir() {
+        within(disc).or_else(|| disc.parent().and_then(within))
+    } else {
+        None
+    };
+    match found {
+        Some(p) => std::fs::read(&p).map_err(|e| format!("reading {}: {e}", p.display())),
+        None if disc.is_dir() => Err(format!("no default.xbe in {}", disc.display())),
+        None => editor_core::MapSource::open(disc)
+            .and_then(|s| s.executable())
+            .map(|(_, bytes)| bytes)
+            .map_err(|e| format!("{e:#}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A read's steps in order, by name.
+    fn steps(
+        ctx: &gfx::GfxContext,
+        shared: &Arc<Shared>,
+        kept: &Arc<Kept>,
+        open: &OpenParams,
+    ) -> Vec<&'static str> {
+        let serial = shared.open(open.clone()).unwrap();
+        start(
+            ctx.clone(),
+            Arc::clone(shared),
+            Arc::clone(kept),
+            serial,
+            open.clone(),
+        )
+        .iter()
+        .map(|step| match step.unwrap() {
+            Step::Facts(_) => "facts",
+            Step::Objects(_) => "objects",
+            Step::Sketch(_) => "sketch",
+            Step::World { .. } => "world",
+        })
+        .collect()
+    }
+
+    /// A picture comes before anything it can do without, the game's world
+    /// is last, an edited copy shows no sketch, and a level opened again is
+    /// not read again.
+    #[test]
+    fn the_pictures_come_in_order() {
+        let ctx = match gfx::GfxContext::headless() {
+            Ok(ctx) => ctx,
+            Err(why) => return eprintln!("SKIPPED (no GPU adapter, not a pass): {why:?}"),
+        };
+        let map = std::env::temp_dir().join(format!("level-view-order-{}", std::process::id()));
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_textured_bsp()).unwrap();
+        let open = OpenParams {
+            name: "fixture".into(),
+            map: map.clone(),
+            region: None,
+            store: None,
+            shared: None,
+            discs: Vec::new(),
+            bakes: None,
+            custom: false,
+            keep: false,
+        };
+        let (shared, kept) = (Arc::new(Shared::default()), Arc::new(Kept::default()));
+        let first = steps(&ctx, &shared, &kept, &open);
+        // The facts come from a thread of their own.
+        let pictures: Vec<_> = first.iter().copied().filter(|s| *s != "facts").collect();
+        assert_eq!(pictures[..3], ["sketch", "sketch", "objects"], "{first:?}");
+        assert_eq!(first.iter().filter(|s| **s == "world").count(), 1);
+        assert_eq!(first.iter().filter(|s| **s == "sketch").count(), 3);
+        assert_eq!(first.iter().filter(|s| **s == "facts").count(), 1);
+
+        let again = steps(&ctx, &shared, &kept, &open);
+        assert_eq!(again, ["facts", "sketch", "objects", "world"]);
+
+        let copy = OpenParams { keep: true, ..open };
+        let edited = steps(&ctx, &shared, &kept, &copy);
+        assert_eq!(edited, ["facts", "objects", "world"]);
+        std::fs::remove_file(&map).unwrap();
+    }
+
+    #[test]
+    fn a_folder_with_no_executable_says_so() {
+        let dir = std::env::temp_dir().join(format!("level-view-no-xbe-{}", std::process::id()));
+        let maps = dir.join("disc").join("maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        assert!(executable_of(&maps).unwrap_err().contains("no default.xbe"));
+        std::fs::write(dir.join("disc").join("Default.xbe"), b"xbe").unwrap();
+        assert_eq!(
+            executable_of(&maps).unwrap(),
+            b"xbe",
+            "a maps folder reads the disc's above it"
+        );
+        assert_eq!(executable_of(&dir.join("disc")).unwrap(), b"xbe");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

@@ -283,8 +283,8 @@ pub(crate) fn view_word(label: &str) -> String {
 }
 
 /// The groups a placement can be made of (the peek's **P place**).
-pub const PLACEABLE: [&str; 10] = [
-    "weap", "vehi", "bipd", "bloc", "eqip", "scen", "mach", "ctrl", "ssce", "lifi",
+pub const PLACEABLE: [&str; 11] = [
+    "weap", "vehi", "bipd", "bloc", "eqip", "scen", "mach", "ctrl", "ssce", "lifi", "crea",
 ];
 
 /// The name a chip shows: a tag's last path segment, a map's stem.

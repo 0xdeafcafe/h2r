@@ -23,6 +23,7 @@ footer, right end:
 | A level opening, after 750 ms (`Loads::progress`) | `open`, `Opening <level>`, step the stage | the stages read: the bar fills, no number (design-standards.md, "Editor words") |
 | The disc read (`Workspace::extraction`) | `disc`, `Reading the disc`, step the last map | `n of m maps`; none before the plan counts them |
 | The tag library's build (`App::index_status`) | `index`, `Building the tag library` | `n of m maps read` |
+| The palettes' catalogue (`App::palettes_read`, [level-palettes.md](level-palettes.md)) | `palettes`, `Reading the disc for the palettes`, step the last map | `n of m`; none before the maps are counted |
 | A running job (`Jobs::running`) | `job:<id>`, its label, step its last output line | none |
 | … a lightmap bake (`App::light_bake_status`) | `<label>: <map>`, step `Baking BSP 2 (1 done) · 12 s`, with `map 2 of 5` in a Generate lightmaps queue | the BSPs done of all, as a share |
 | … a content install, an import (`App::content_progress`) | `<label>: <source>`, step the installer's line | the installer's gauge |

@@ -6358,9 +6358,11 @@ dependencies = [
  "building-kit",
  "editor-core",
  "level-geo",
+ "level-palettes",
  "map",
  "pathfind",
  "scenario-core",
+ "structure-pack",
  "tags",
 ]
 
@@ -6394,6 +6396,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "agent-proto-render",
+ "background",
  "canvas-fit",
  "editor-core",
  "frame-scene",
@@ -11280,6 +11283,7 @@ dependencies = [
  "level-packs",
  "level-palettes",
  "level-picture",
+ "level-read",
  "level-sources",
  "level-view",
  "libc",
@@ -12831,6 +12835,16 @@ checksum = "0188c3e530af2407cb868818701df371ddd7061e2d73182d6d0cdc5b7e1a7a5f"
 dependencies = [
  "hashbrown 0.17.1",
  "libm",
+]
+
+[[package]]
+name = "water-edit"
+version = "0.1.0"
+dependencies = [
+ "ground-edit",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

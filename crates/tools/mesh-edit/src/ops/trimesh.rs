@@ -435,7 +435,7 @@ impl Grid {
 
 /// The point of triangle `t` closest to `p`, and its barycentric weights
 /// (Ericson, Real-Time Collision Detection, 5.1.5).
-pub(crate) fn closest_on_triangle(p: Vec3, t: [Vec3; 3]) -> (Vec3, [f32; 3]) {
+pub fn closest_on_triangle(p: Vec3, t: [Vec3; 3]) -> (Vec3, [f32; 3]) {
     let [a, b, c] = t;
     let ab = math::sub(b, a);
     let ac = math::sub(c, a);

@@ -86,6 +86,7 @@ after them were located for this page:
 | `+0x120` | netgame equipment | `0x90` | E (below), V |
 | `+0x128` | starting equipment | at most `0x9c` | V (one entry per MP map); reader `0x0019ef40` (E) |
 | `+0x328` / `+0x330` | crates (`bloc`) / palette | `0x4c` | E (type table) |
+| `+0x368` / `+0x370` | creatures (`crea`) / palette | `0x34` | E (type table); empty on every disc map |
 
 "At most" strides are the gap to the next block divided by the count (V),
 not yet confirmed by an engine loop. The names for `+0x100`, `+0x118` and

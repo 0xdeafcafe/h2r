@@ -1142,6 +1142,7 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
         real_ball_count(&mut m, b.engine);
         // A map with a hill, a ball spawn and each team's flag stand, for
         // the built-ins that read them.
+        use map::scenario_layout::flag_rules;
         let (scnr, flags_at) = (0x1006_0000, 0x1006_0400);
         m.put_u32(points::SCENARIO.base, scnr);
         m.map(scnr, 0x1000);
@@ -1151,7 +1152,8 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
         for (i, (ty, team)) in flags.into_iter().enumerate() {
             let f = flags_at + i as u32 * engine::objectives::NETGAME_FLAG_STRIDE;
             m.put_u16(f + engine::objectives::FLAG_TYPE, ty)
-                .put_u16(f + engine::objectives::FLAG_TEAM, team);
+                .put_u16(f + engine::objectives::FLAG_TEAM, team)
+                .put_u16(f + flag_rules::FLAGS, flag_rules::needed(ty, team));
         }
         let line = s.lock().start(&m, false);
         let state = s.lock().state();
