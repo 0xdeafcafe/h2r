@@ -7,6 +7,7 @@ use tags::effects::function::Function;
 use tags::repo::{Body, LooseTag, Region, TagKey};
 
 use crate::clip;
+use crate::curve::{self, Line};
 use crate::drive::CurveId;
 use crate::edit::{self, Edit};
 use crate::fields::{self, Field};
@@ -214,6 +215,13 @@ impl EffectTag {
     /// One curve as the game stores it.
     pub fn function(&self, id: CurveId) -> Result<Function> {
         view::function(self.owner(id)?, id.curve)
+    }
+
+    /// The game's own values along a curve, at `count` places from 2 to
+    /// 1024: for a line behind its keys, a small picture of it, or a strip
+    /// of its colours.
+    pub fn line(&self, id: CurveId, count: usize) -> Result<Line> {
+        Ok(curve::line(&self.function(id)?, id.curve.carries(), count))
     }
 
     fn owner(&self, id: CurveId) -> Result<&Record> {

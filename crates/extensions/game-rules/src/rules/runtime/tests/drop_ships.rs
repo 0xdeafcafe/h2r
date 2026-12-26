@@ -10,12 +10,12 @@ use super::level::{MACHINE, put_names, put_object};
 use super::squads::{AI_BODIES, Engine, NOBODY, made, pair, put_actors, put_at, put_kit, tick_over};
 use super::world::{SCNR, global, world};
 use super::*;
+use crate::firefight::guest::FAKE_TAGS;
 use crate::firefight::ship::{FLY_TICKS, UNLOAD_TICKS};
 
 const VEHICLE: u8 = 1;
 const VEHICLES: u32 = 0x100a_5000;
 const BOUNDS: u32 = 0x100a_6000;
-const TAGS: u32 = 0x100a_7000;
 const SHIP_TAG: u32 = 0x100a_8000;
 const DOOR: [f32; 3] = [12.0, 0.0, 0.0];
 const HOME: [f32; 3] = [30.0, 40.0, 60.0];
@@ -65,8 +65,9 @@ fn map_of(src: &str, ship: bool) -> Drop {
     let body = Object::at(body.addr);
     body.set(&mut m, Object::UP, [0.0, 0.0, 1.0]).unwrap();
     body.set(&mut m, Object::DEFINITION, Datum(0xe174_0003)).unwrap();
-    m.map(TAGS, 0x100).map(SHIP_TAG, 0x200).map(VEHICLES, 0x54).map(BOUNDS, 0x210);
-    m.put_u32(0x004e_3b44, TAGS).put_u32(TAGS + 3 * 16 + 8, SHIP_TAG).put_u32(SHIP_TAG + 0x1c8, 1);
+    m.map(SHIP_TAG, 0x200).map(VEHICLES, 0x54).map(BOUNDS, 0x210);
+    // Tag 3 of the table that holds the kit's character (`put_kit`).
+    m.put_u32(FAKE_TAGS + 3 * 16 + 8, SHIP_TAG).put_u32(SHIP_TAG + 0x1c8, 1);
     pair(&mut m, SCNR + 0x70, 1, VEHICLES);
     m.put_u32(0x004e_0348, BOUNDS);
     let bounds = [-100.0, -100.0, -10.0, 200.0, 100.0, 90.0];

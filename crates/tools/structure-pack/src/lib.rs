@@ -16,6 +16,8 @@
 //! - [`along`]: the doors, lights, scenery and the like that come with it.
 //! - [`settle`]: all of that done to a chosen structure.
 //! - [`pieces`]: a structure split into walls, floors and roofs.
+//! - [`pack`]: a structure on its own, as the pack holds it.
+//! - [`placed`]: which structures stand in a level, and where.
 //!
 //! No face is ever made up: a structure is faces of the level, some of them
 //! split where the volume ends.
@@ -29,7 +31,9 @@ pub mod foot;
 pub mod level;
 pub mod matter;
 mod near;
+pub mod pack;
 pub mod pieces;
+pub mod placed;
 mod plan;
 pub mod recipe;
 pub mod rim;
@@ -49,6 +53,8 @@ pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number};
 pub use foot::{Foot, Loose, Rim, foot};
 pub use level::{Cluster, Level, Light};
 pub use matter::{Matter, Words, matter};
+pub use pack::{Index, Packed, Stand};
+pub use placed::{Placed, Placements};
 pub use recipe::{Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
 pub use settle::Settled;

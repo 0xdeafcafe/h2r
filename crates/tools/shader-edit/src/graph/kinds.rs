@@ -77,7 +77,8 @@ impl Value {
 }
 
 /// What an input reads when nothing is wired to it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Unwired {
     /// The node's own value, starting at this.
     Value(Value),
@@ -88,7 +89,7 @@ pub enum Unwired {
 }
 
 /// An input.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Port {
     pub id: &'static str,
     pub label: &'static str,
@@ -97,7 +98,7 @@ pub struct Port {
 }
 
 /// An output.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Out {
     pub id: &'static str,
     pub label: &'static str,

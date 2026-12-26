@@ -1,0 +1,126 @@
+//! Text drawn over a picture: cut to fit, and recorded for the interface
+//! gate ([`check_overlay`]). It names nothing of the program round it, so
+//! the viewport of either build draws with it.
+use std::cell::RefCell;
+
+use dear_imgui_rs::Ui;
+
+use crate::theme;
+
+thread_local! {
+    static OVERLAY: RefCell<Option<Vec<OverlayText>>> = const { RefCell::new(None) };
+    /// The labels [`fit_text`] cut this frame, while recording.
+    static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// Starts recording this frame's text.
+pub(super) fn begin() {
+    OVERLAY.with(|d| *d.borrow_mut() = Some(Vec::new()));
+    CUTS.with(|d| *d.borrow_mut() = Some(Vec::new()));
+}
+
+/// Whether `shown` is a label [`fit_text`] cut this frame.
+pub(super) fn was_cut(shown: &str) -> bool {
+    CUTS.with(|c| c.borrow().as_ref().is_some_and(|c| c.iter().any(|t| t == shown)))
+}
+
+/// A line of text drawn over the World's picture, with the rectangle it
+/// takes (x0, y0, x1, y1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverlayText {
+    pub text: String,
+    pub rect: [f32; 4],
+}
+
+/// Record a thing drawn over the World's picture that text must keep off (a
+/// face handle) for the gate ([`check_overlay`]): it takes part in the
+/// overlap check, not the off-picture or glyph checks.
+pub fn record_overlay_block(what: &str, at: [f32; 2], size: [f32; 2]) {
+    OVERLAY.with(|d| {
+        if let Some(v) = d.borrow_mut().as_mut() {
+            v.push(OverlayText { text: format!("{BLOCK}{what}"), rect: [at[0], at[1], at[0] + size[0], at[1] + size[1]] });
+        }
+    });
+}
+
+/// Marks an [`OverlayText`] that is a drawn thing, not text.
+pub(super) const BLOCK: &str = "\u{1}";
+
+/// Record a line of World overlay text for the gate ([`check_overlay`]).
+pub fn record_overlay(text: &str, at: [f32; 2], size: [f32; 2]) {
+    OVERLAY.with(|d| {
+        if let Some(v) = d.borrow_mut().as_mut() {
+            v.push(OverlayText { text: text.to_owned(), rect: [at[0], at[1], at[0] + size[0], at[1] + size[1]] });
+        }
+    });
+}
+
+/// The World overlay text drawn since [`begin`].
+pub fn overlay_texts() -> Vec<OverlayText> {
+    OVERLAY.with(|d| d.borrow().clone().unwrap_or_default())
+}
+
+/// Overlay text that overlaps other overlay text, or runs past the World's
+/// picture (`bounds`: x0, y0, x1, y1), one finding each.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn check_overlay(texts: &[OverlayText], bounds: Option<[f32; 4]>) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, a) in texts.iter().enumerate() {
+        let a_block = a.text.starts_with(BLOCK);
+        #[cfg(feature = "native")]
+        if !a_block {
+            let missing = crate::theme::missing_glyphs(&a.text);
+            if !missing.is_empty() {
+                out.push(format!("World text {:?} has glyphs the font lacks: {missing:?}", a.text));
+            }
+        }
+        for b in &texts[i + 1..] {
+            if a_block && b.text.starts_with(BLOCK) {
+                continue;
+            }
+            let (x, y) = (a.rect[0].max(b.rect[0]) < a.rect[2].min(b.rect[2]), a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]));
+            if x && y {
+                out.push(format!("World text {:?} overlaps {:?}", a.text.trim_start_matches(BLOCK), b.text.trim_start_matches(BLOCK)));
+            }
+        }
+        if let Some(w) = bounds
+            && !a_block
+            && (a.rect[0] < w[0] - 0.5 || a.rect[2] > w[2] + 0.5 || a.rect[1] < w[1] - 0.5 || a.rect[3] > w[3] + 0.5)
+        {
+            out.push(format!("World text {:?} runs off the picture", a.text));
+        }
+    }
+    out
+}
+
+/// `text` cut to fit `max` points, ending in [`theme::ELLIPSIS`] (…) when it had to be
+/// cut; whole when it already fits. Show the whole text as the tooltip of
+/// what draws it.
+pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
+    let out = theme::fit(ui, text, max);
+    if out != text {
+        CUTS.with(|c| {
+            if let Some(v) = c.borrow_mut().as_mut() {
+                v.push(out.clone());
+            }
+        });
+    }
+    out
+}
+
+thread_local! {
+    /// The last [`empty_card`](super::empty_card) drawn, by frame: what marks drawn under it
+    /// keep their labels clear of ([`card_keep_out`]).
+    static CARD: std::cell::Cell<Option<(usize, [f32; 4])>> = const { std::cell::Cell::new(None) };
+}
+
+/// Where an [`empty_card`](super::empty_card) stood this frame or the last (`[x0, y0, x1,
+/// y1]`): labels drawn under it are left out there, not half hidden.
+pub(crate) fn card_keep_out(ui: &Ui) -> Option<[f32; 4]> {
+    CARD.with(|c| c.get()).filter(|(f, _)| ui.frame_count().saturating_sub(*f) <= 1).map(|(_, r)| r)
+}
+
+/// A card stands there this frame.
+pub(super) fn keep_out(ui: &Ui, rect: [f32; 4]) {
+    CARD.with(|c| c.set(Some((ui.frame_count(), rect))));
+}

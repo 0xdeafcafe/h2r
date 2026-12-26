@@ -148,8 +148,9 @@ The foot opens unnamed, reserved and padding rows.
 
 ### The tag document grid
 
-Every part of a tag document stands on one grid (`ui/tags/grid.rs`, its
-constants public for a tab's own content to fit to): five docked bands,
+The page of a tag kind's own editor, and of its Live and Changes, stands on one
+grid; its form is the [Tag screen](design/tags.md) (`ui/tags/grid.rs`, its
+constants public for a tab's own content to fit to): four docked bands,
 one left edge, one row height, one gap scale, the Sheet row's label and
 value rules, and the aside's one width.
 
@@ -158,23 +159,21 @@ value rules, and the aside's one width.
 A│▣ sound_name  snd!  (● Package: Unsorted · Lockout only ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
  │  sound › weapons › … › sound_name ⎘                                                            │
 B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
-C│▣ sound_name › Sound › Flags      Edits apply to [Only lockout ▾]  [Find a field]  ▽│ PATH_BAR_H 28
-D├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
- │Outline      ⋯ │ │▌Label .....   │ value 400        (unit) │ │Preview ────────── ⟩│
- │▾ Sound     13 │ │▌Label .....   │ value 400             v │ │ well, Links        │
+D├──────────────────── the kind's editor ───────────────────┬1┬──── aside 320 ────┐  one top edge
+ │                                                          │ │Preview ────────── ⟩│
+ │                                                          │ │ well, Links        │
 E│Description · range · Disc   ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
 ```
 
-Folded, the aside is a rail 28 wide (`layout::RAIL`) at the right edge,
-with up to 800 pt for the form on the left.
+Folded, the aside is a rail 40 wide (`layout::RAIL`) at the right edge.
 
 ```text
-├─ outline 200 ─┬1┬──────────────────────── form ──────────────────────────┬1┬40┐
-│Outline      ⋯ │ │▌Label .....   │ value 400        (unit)               │ │ ⟨│  unfold
-│▾ Weapon    61 │ │▌Label .....   │ value 400             v               │ │ ◉│  preview (a sound: its player)
-│               │ │                                                      │ │ ⋔│  Links
-│               │ │                                                      │ │ ≡│  History
-└───────────────┴─┴──────────────────────────────────────────────────────┴─┴──┘
+├───────────────────────── the kind's editor ──────────────────────────┬1┬40┐
+│                                                                      │ │ ⟨│  unfold
+│                                                                      │ │ ◉│  preview (a sound: its player)
+│                                                                      │ │ ⋔│  Links
+│                                                                      │ │ ≡│  History
+└──────────────────────────────────────────────────────────────────────┴─┴──┘
 ```
 
 | Measure | Value | Name |
@@ -182,27 +181,25 @@ with up to 800 pt for the form on the left.
 | The edge, left and right | 12 | `grid::EDGE` |
 | Head, one row of commands | 56 (+34 for a second row under 572 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
 | Tabs | 32 | `TABS_H` |
-| Path bar | 28 | `PATH_BAR_H` |
 | Status bar | 24 | `STATUS_H` |
 | A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
 | Form gaps | 8 in a row, 2 between rows, 8 between sections | `GAP`, `ROW_GAP`, `SECTION_GAP` |
 | Aside gaps | 4 between rows, 8 below the head | `ASIDE_ROW_GAP`, `ASIDE_SECTION_GAP` |
-| Aside, folded | 320 (400 wide) plus spare room, rail 40 | `ASIDE`, `RAIL_W` |
+| Aside, folded | 320 (400 wide), rail 40 | `ASIDE`, `RAIL_W` |
 
 | Band | Rule |
 |---|---|
-| Edge | The head's kind tile, first tab, the path bar's icon, leftmost pane and status bar start at `grid::EDGE`. |
+| Edge | The head's kind tile, first tab, leftmost pane and status bar start at `grid::EDGE`. |
 | A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 912 wide Ask and Tag actions are icons; under 732 the path drops its middle crumbs and the kind chip drops; under 572 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 16 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
-| C, path bar | The tag's class icon and the crumbs down to the selected field, each in its rail's colour, or the tag's name alone while nothing is selected. At the right **Edits apply to**, **Find a field** and the menu of what the form shows ([The path bar](tag-editing.md#the-path-bar)). Under 960 **Jump to** leads it if the outline has at least two destinations |
-| D, body | The panes share one top edge, with a 1 pt grip and a 7 pt drag target between them. The outline takes 200 pt (240 wide) when there are two places to go. Tag data takes up to 800 pt from the left. The open aside takes spare width after the second pane |
+| D, body | The panes share one top edge, with a 1 pt grip and a 7 pt drag target between them. The editor takes what the aside leaves |
 | Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 40 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a 36 pt step between icons; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
-| E, status bar | `ui/tags/status.rs`, `##bench-status`. Left the form's help line on Tag data (cut at its end, whole on hover), else the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+| E, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 | Rows | [Sheet rows](#the-sheet-row) are 20 apart in Tag data with fields 18 high |
 
 The [summary](tag-fields.md#tag-data-summary) leads the scrolling form
-with the tag's facts and totals. Section counts sit on the section head
-or outline node. Only a row or node the author selects is highlighted.
+with the tag's facts and totals. Section counts sit on the section head.
+Only a row the author selects is highlighted.
 
 The page's key words come from one table, `ui/tags/keys.rs`
 (`keys::TAG_PAGE`): each command's tooltip says its keys from there
@@ -346,7 +343,7 @@ same height on each page.
 ## Drawer panels
 
 Console, Problems, Jobs, Game sync and Review use `ui/controls/drawer.rs`.
-A hairline separates the drawer from the page above it and from the footer
+A hairline separates the drawer from the page above it and from the edge tabs
 below. Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
 
@@ -366,7 +363,7 @@ page and [Outliner](frame.md#the-outliner) share these rows.
 | Part | Call | Rule |
 |---|---|---|
 | Mark | `drawer::mark` | The panel's glyph, count and the count's tone. The footer tab and the head both read it, so they never disagree |
-| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, the count in the footer's pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
+| Head | `drawer::head` | The mark's glyph in the accent, the title in Medium, its count in a pill. Then, in reading order, the summary, the filter, a search; the commands end at the right edge. A part that does not fit starts a line of its own. `Head::end` rules the head off across the pane |
 | Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
 | Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
 | Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
@@ -394,9 +391,8 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
 | A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
 
-The footer's tab for an open panel has the accent glyph, the Medium label
-and the accent underline; its count is the head's pill. Code:
-`ui/frame/footer.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
+An open panel's edge tab is lit, and its name ends in the head's count. Code:
+`ui/shell/foot.rs`, `ui/problems.rs`, `ui/review.rs`, `ui/console.rs`,
 `ui/console/jobs.rs`, `ui/console/log.rs`, `ui/patches.rs`,
 `ui/play.rs` (`patches_window`), `ui/imports_page.rs`, `ui.rs`
 (`log_window`).
@@ -499,7 +495,7 @@ and live. Keep pane edges and title bands neutral.
 
 | Surface | Token | sRGB | Regions |
 |---|---|---|---|
-| Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip, footer and the rails (`RAIL_BG`) |
+| Chrome | `CHROME` | `#10141A` | The rows over the page, the foot and the rails (`RAIL_BG`) |
 | Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
 | Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
 | Control | `RAISED` | `#303A49` | Buttons and raised controls |
@@ -508,7 +504,7 @@ The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
 the pane and control faces. Give each pane and dialog a 1 pt
 bevel with `LINE_STRONG` along the top and left and `CHROME` along the
 bottom and right. Use a 1 pt hairline between regions, including below
-each bar and above the footer. The bevel follows the [corners](#corners).
+each bar and above the foot. The bevel follows the [corners](#corners).
 
 The [frame controls](frame-content.md#surfaces-and-controls) use the
 same layout at each density. Tag data uses 24 pt lined wells

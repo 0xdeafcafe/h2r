@@ -5,6 +5,11 @@
 //! never draws a window, a title or a splitter.
 //!
 //! ```text
+//! +-----------------------------------------------------------+
+//! | title                                     Search or run    |  chrome
+//! | FILE EDIT VIEW ...                                         |
+//! | Back New Open Save  Play ...                     Saves to  |  toolbar
+//! | open documents                                             |  doc_tabs
 //! +--------+---+----------------------------------+----------+
 //! | Left   | s | tools                            | Right    |
 //! |        | t +----------------------------------+          |
@@ -14,11 +19,29 @@
 //! |        +---+----------------------------------+          |
 //! |        | Foot                                 |          |
 //! +--------+--------------------------------------+----------+
+//! | panes put away                                           |  foot
 //! | hint                                       status cells  |
 //! +----------------------------------------------------------+
 //! ```
 
+#[cfg(feature = "native")]
+mod account;
+#[cfg(feature = "native")]
+pub(super) mod chrome;
+#[cfg(not(feature = "native"))]
+#[path = "browser_chrome.rs"]
+pub(super) mod chrome;
+#[cfg(feature = "native")]
+mod doc_tabs;
+#[cfg(feature = "native")]
+pub(super) mod foot;
 mod places;
+#[cfg(feature = "native")]
+pub(super) mod tab_menu;
+#[cfg(feature = "native")]
+mod tab_words;
+#[cfg(feature = "native")]
+mod toolbar;
 
 use std::collections::BTreeMap;
 
@@ -31,6 +54,7 @@ use super::kit::pane::{self, Title};
 use super::kit::tips::Bound;
 use super::kit::tokens::size;
 use super::kit::{bar, tabs, touch};
+use crate::theme;
 use crate::app::shell::Page;
 use crate::app::{Action, App};
 use crate::viewport::Gpu;
@@ -257,13 +281,15 @@ impl Shell {
         let Self { screens, shared, front } = self;
         let screen = screens[n].as_mut();
         let id = screen.id();
+        if let Some(cell) = cx.studio.chrome.pressed.take() {
+            screen.pressed(cell, cx);
+        }
         let beside = shared.iter().filter(|p| p.beside(cx.app, cx.page)).map(|p| p.pane());
         let panes: Vec<Pane> = beside.chain(screen.panes(cx.app)).collect();
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
 
-        let (rest, foot) = r.cut_top(r.size[1] - size::STATUS);
-        let placed = places::place(rest, |place| panes.iter().find(|p| p.place == place).map(|p| p.size));
+        let placed = places::place(r, |place| panes.iter().find(|p| p.place == place).map(|p| p.size));
         for (place, area) in &placed.panes {
             let here: Vec<&Pane> = panes.iter().filter(|p| p.place == *place).collect();
             let on = |id: &str| here.iter().position(|p| p.id == id);
@@ -319,13 +345,8 @@ impl Shell {
             screen.document(cx);
         });
 
-        let said = screen.status(cx.app);
-        part(cx, &format!("###status-{id}"), foot, |cx| {
-            let cells: Vec<bar::Status<'_>> = said.cells.iter().map(|c| bar::Status { id: c.id, words: &c.words, does: c.does, acts: c.acts, ..Default::default() }).collect();
-            if let Some(hit) = bar::status(cx.ui, bar::Mode::Ready, cx.room[0], &said.hint, &cells) {
-                screen.pressed(said.cells[hit].id, cx);
-            }
-        });
+        // The foot draws it, once every page has said its line.
+        cx.studio.chrome.said = screen.status(cx.app);
         for asked in std::mem::take(cx.asked) {
             if let Some(p) = panes.iter().find(|p| p.id == asked) {
                 front.insert((id, p.place), p.id);
@@ -339,6 +360,8 @@ impl Shell {
 fn part(cx: &mut Cx<'_, '_>, name: &str, r: Rect, body: impl FnOnce(&mut Cx<'_, '_>)) {
     let ui = cx.ui;
     pinned(ui.window(name), r, FLAGS).build(|| {
+        // What opens from the part has its own inset.
+        let _popups = theme::popup_padding(ui);
         cx.room = r.size;
         cx.focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
         body(cx);

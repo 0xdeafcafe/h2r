@@ -16,11 +16,8 @@
 //! | Console | Problems | Jobs                           note |
 //! +----------------------------------------------------------+
 //! ```
-use std::cell::Cell;
-
 use dear_imgui_rs::{
-    Condition, Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, Ui, Window,
-    WindowFlags,
+    Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, Ui, Window, WindowFlags,
 };
 
 use super::{Studio, controls, map_is_visible};
@@ -31,25 +28,17 @@ use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::viewport::Gpu;
 
-/// A pinned part of the frame: no title, no move, no resize, no dock.
-pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
-    .union(WindowFlags::NO_MOVE)
-    .union(WindowFlags::NO_RESIZE)
-    .union(WindowFlags::NO_COLLAPSE)
-    .union(WindowFlags::NO_DOCKING)
-    .union(WindowFlags::NO_SAVED_SETTINGS)
-    .union(WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
-
 pub(crate) mod brush_lens;
 pub(crate) mod docking;
-mod footer;
 mod sidebar;
 mod level_panel;
 pub(crate) mod plan_lens;
+pub(crate) mod rect;
 pub(crate) mod stage_lens;
 mod tag_actions;
 mod tag_header;
 mod tag_tabs;
+pub(crate) use rect::{PANE, Rect, next, pane, pinned};
 pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
 pub(crate) use tag_tabs::{live_mark, tabs_json};
 
@@ -60,84 +49,6 @@ const PANE_GAP: f32 = theme::PANE_GAP;
 const HEAD_ROW: f32 = theme::STRIP_H;
 /// The divider's hit width, centred on the gap.
 const DIVIDER_W: f32 = 7.0;
-
-/// A rectangle of the window, in screen points.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Rect {
-    pub pos: [f32; 2],
-    pub size: [f32; 2],
-}
-
-impl Rect {
-    pub(crate) fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
-        Rect { pos: [x, y], size: [w.max(1.0), h.max(1.0)] }
-    }
-
-    /// `w` points on the left, the rest after a gap on the right.
-    fn split_x(self, w: f32) -> (Rect, Rect) {
-        let w = w.clamp(1.0, (self.size[0] - PANE_GAP - 1.0).max(1.0));
-        (
-            Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
-            Rect::new(self.pos[0] + w + PANE_GAP, self.pos[1], self.size[0] - w - PANE_GAP, self.size[1]),
-        )
-    }
-
-    /// `h` points on top, the rest directly below with no gap.
-    pub(crate) fn cut_top(self, h: f32) -> (Rect, Rect) {
-        let h = h.clamp(1.0, (self.size[1] - 1.0).max(1.0));
-        (
-            Rect::new(self.pos[0], self.pos[1], self.size[0], h),
-            Rect::new(self.pos[0], self.pos[1] + h, self.size[0], self.size[1] - h),
-        )
-    }
-
-    /// `w` points at the left, the rest beside them with no gap.
-    pub(crate) fn cut_left(self, w: f32) -> (Rect, Rect) {
-        let w = w.clamp(1.0, (self.size[0] - 1.0).max(1.0));
-        (
-            Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
-            Rect::new(self.pos[0] + w, self.pos[1], self.size[0] - w, self.size[1]),
-        )
-    }
-
-    /// `h` points on top, the rest after a gap below.
-    fn split_y(self, h: f32) -> (Rect, Rect) {
-        let h = h.clamp(1.0, (self.size[1] - PANE_GAP - 1.0).max(1.0));
-        (
-            Rect::new(self.pos[0], self.pos[1], self.size[0], h),
-            Rect::new(self.pos[0], self.pos[1] + h + PANE_GAP, self.size[0], self.size[1] - h - PANE_GAP),
-        )
-    }
-}
-
-thread_local! {
-    static NEXT: Cell<Option<Rect>> = const { Cell::new(None) };
-}
-
-/// The rectangle the next [`pane`] is pinned to: set by the frame before it
-/// calls an editor module that builds its own window.
-pub(crate) fn next(r: Rect) {
-    NEXT.with(|n| n.set(Some(r)));
-}
-
-/// A window pinned to the rectangle [`next`] set, with `extra` flags.
-pub(crate) fn pane<'ui>(w: Window<'ui>, extra: WindowFlags) -> Window<'ui> {
-    // A pane scrolls sideways only when it asks to: a row wider than it
-    // (a selectable that fills the line, then another beside it) would
-    // otherwise pull it left under its neighbour.
-    let w = if extra.contains(WindowFlags::HORIZONTAL_SCROLLBAR) { w } else { w.scroll([0.0, -1.0]) };
-    let w = w.flags(PANE | extra);
-    match NEXT.with(|n| n.take()) {
-        Some(r) => w.position(r.pos, Condition::Always).size(r.size, Condition::Always),
-        None => w,
-    }
-}
-
-/// [`pane`] at `r`.
-pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window<'ui> {
-    next(r);
-    pane(w, extra)
-}
 
 /// Lists and inspectors flanking a work area. Keep the centre on the
 /// canvas and give keyboard focus to the same window as before.
@@ -164,7 +75,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let vp = ui.main_viewport();
     let (pos, size) = (vp.work_pos(), vp.work_size());
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
-    let row_h = theme::DRAWER_ROW;
+    let row_h = super::shell::foot::HEIGHT;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
@@ -356,7 +267,7 @@ pub(super) fn show_map(app: &mut App) {
     }
 }
 
-/// The tag library sidebar shown on the open level's tags (Modes > Scenario
+/// The tag library sidebar shown on the open level's tags (View > Scenario
 /// tags), its search focused.
 pub(super) fn show_map_tags(app: &mut App) {
     app.show_library(Some(frame::LibraryScope::Scenario));
@@ -585,7 +496,9 @@ impl Studio {
         app.sync_bench();
         self.library.follow(app);
         app.frame.library.window = ui.main_viewport().work_size()[0];
-        if !app.frame.library.narrow() && self.library_beside(app) {
+        // A document's screen has the library in a pane of its own.
+        let own = self.shell.has(app, app.front_page()) && app.library_beside();
+        if own || !app.frame.library.narrow() && self.library_beside(app) {
             // Over a page it does not stand beside, the library stays until
             // it is folded. Elsewhere a wide window has it docked or folded.
             app.frame.library.overlay = false;
@@ -924,7 +837,7 @@ impl Studio {
             Bench::Link(l) if tag_head(l) && body.size[1] > 3.0 * super::tags::grid::STATUS_H => {
                 let h = super::tags::grid::STATUS_H;
                 let (body, bar) = body.cut_top(body.size[1] - h);
-                self.status_bar(ui, app, l, bar);
+                self.tag_status(ui, app, l, bar);
                 body
             }
             _ => body,
@@ -933,7 +846,7 @@ impl Studio {
     }
 
     /// The tag page's status bar in `r`: `CHROME`, a line on its top.
-    fn status_bar(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
+    fn tag_status(&mut self, ui: &Ui, app: &mut App, l: &frame::Link, r: Rect) {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         // 24 high: under ImGui's least window size (32) without this.
         let _least = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
@@ -1396,8 +1309,7 @@ impl Studio {
     }
 
     /// A tag's Changes lens (`tags::changes`): the account of what
-    /// differs, every column, with **Show beside the form** for a wide
-    /// page; under it, folded, the write target's package patches
+    /// differs, every column; under it, folded, the write target's package patches
     /// (`patches::section`), each a column of a change.
     fn changes_lens(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let Some(id) = app.shown_tags().selected else {
@@ -1405,12 +1317,6 @@ impl Studio {
             return;
         };
         let st = &mut self.tags;
-        if app.tag_views.live.changes_beside == Some(false) {
-            if controls::ghost(ui, "Show beside the form", "changes-beside-show") {
-                app.tag_views.live.changes_beside = Some(true);
-            }
-            ui.set_item_tooltip("On a page 1700 points wide and up, the Changes stand beside the Tag data form");
-        }
         super::tags::changes::body(ui, app, &mut st.changes, &mut st.changes_view, id, actions);
         theme::section_gap(ui);
         if theme::fold(ui, "Package patches##changes-patches", false) {
@@ -1477,7 +1383,7 @@ impl Studio {
             if lost_tag(ui, app) {
                 return;
             }
-            super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
+            super::tags::fields(ui, app, &mut self.tags, self.dialogs, gpu, &mut self.map_list, actions);
         });
         drop(pad);
     }
@@ -1632,7 +1538,7 @@ impl Studio {
         body: Option<Rect>,
         actions: &mut Vec<Action>,
     ) {
-        self.footer(ui, app, row);
+        self.foot(ui, app, row);
         let (Some(r), Some(d)) = (body, active_drawer(app)) else {
             return;
         };

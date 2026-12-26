@@ -13,13 +13,23 @@ pub struct Gated {
     pub instead: &'static str,
 }
 
-/// The scenario viewport, the HUD editor and every other part the web
-/// build leaves out. The order is the panel's.
+/// The level's art, the HUD editor and every other part the web build
+/// leaves out. The order is the panel's.
 pub const GATED: &[Gated] = &[
     Gated {
-        name: "Scenario viewport",
-        why: "draws through native-render and gfx, which need the native window's app, compile and render threads and a pipeline cache on disk (docs/apps/studio-web/studio-crates.md, \"The viewport\")",
-        instead: "the Viewport panel says so; tags and fields work without it",
+        name: "The level's art",
+        why: "the disc worker's read of a level leaves out its models, textures and light, and the sky and the lit objects draw through the game's renderer (docs/apps/studio-web/viewport-desk.md, \"The picture\")",
+        instead: "Tools > Scenario draws the level's shape in grey, with its placements, volumes and gizmo",
+    },
+    Gated {
+        name: "Saving a level",
+        why: "the copy that is saved is the map with the tag document's changes, and a level's changes are the scenario document's",
+        instead: "they stay in the page until another map opens",
+    },
+    Gated {
+        name: "Block-out, cinematics, encounters and lighting in a level",
+        why: "each has a document of its own that reads and writes files beside the map",
+        instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
         name: "HUD editor",
@@ -84,7 +94,7 @@ pub const GATED: &[Gated] = &[
     Gated {
         name: "Clipboard",
         why: "dear-imgui-rs 0.23 wires no clipboard on wasm32",
-        instead: "none",
+        instead: "copying works inside the page",
     },
     Gated {
         name: "Saved layout",

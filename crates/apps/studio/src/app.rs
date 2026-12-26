@@ -160,6 +160,7 @@ pub mod recordings;
 pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
+pub mod effect_edit;
 pub mod fx;
 pub mod font_edit;
 /// Films and screenshots: the browser, the film player and the screenshot
@@ -167,6 +168,7 @@ pub mod font_edit;
 pub mod films;
 pub mod glyph_set;
 pub mod shader;
+pub mod shader_edit;
 pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
@@ -175,6 +177,7 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_record;
 pub mod tag_changes;
 pub mod tag_checkpoint;
 pub mod tag_shared;
@@ -417,7 +420,7 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Maps > Lightmaps: the World's Environment tool on its Bake
+    /// Level > Lightmaps: the World's Environment tool on its Bake
     /// section, each BSP's lightmap and the shading views
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
@@ -654,6 +657,8 @@ pub enum Action {
     /// The Strings page's **Save all**: every string draft, group by
     /// group (`App::save_strings`).
     SaveAllStrings,
+    /// Save every document with unsaved work, each to where it goes.
+    SaveAll,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -664,16 +669,16 @@ pub enum Action {
     /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
-    /// Maps > Forge: Forge mode on for the open level, with its variant
+    /// Level > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
     /// Forge mode off; the variant stays open as a document only while it has edits.
     LeaveForge,
-    /// Assets > Captures: the browser (docs/apps/studio/films.md).
+    /// Animate > Captures: the browser (docs/apps/studio/films.md).
     OpenFilms,
-    /// Assets > Captures: the browser showing the films with saved clips.
+    /// Animate > Captures: the browser showing the films with saved clips.
     OpenClips,
-    /// A ribbon or menu row with no command of its own
+    /// A menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
     /// A film in the player, its session started.
@@ -1145,6 +1150,12 @@ pub struct App {
     /// Unsaved string edits, kept across a switch of map, language or
     /// package (`app/string_drafts.rs`).
     pub string_drafts: string_drafts::StringDrafts,
+    /// The drag of a whole-tag edit (`app/tag_record.rs`).
+    pub(crate) tag_run: Option<tag_record::Run>,
+    /// Items of an effect, copied (`app/effect_edit.rs`).
+    pub(crate) effect_clip: Option<::effect_edit::Clip>,
+    /// The shader graphs that are open (`app/shader_edit.rs`).
+    pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1464,6 +1475,9 @@ impl App {
             films: films::Films::default(),
             map_text: map_text::MapText::default(),
             string_drafts: string_drafts::StringDrafts::default(),
+            tag_run: None,
+            effect_clip: None,
+            shader_graphs: shader_edit::ShaderGraphs::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),
@@ -2147,21 +2161,11 @@ impl App {
             Action::SnapToGround { align } => self.snap_to_ground(align),
             Action::FacePoint(point) => self.face_point(point),
             Action::SealEdit => self.session.seal(),
-            Action::GestureSet { position, ypr } => {
-                if let Err(e) = self.session.gesture_set(position, ypr) {
-                    self.error(e.to_string());
-                }
-            }
+            Action::GestureSet { position, ypr } => self.gesture(|s| s.gesture_set(position, ypr)),
             Action::GestureSlide { ray, grab, offsets, opts } => {
-                if let Err(e) = self.session.slide_selection(&ray, grab, &offsets, opts) {
-                    self.error(e.to_string());
-                }
+                self.gesture(|s| s.slide_selection(&ray, grab, &offsets, opts));
             }
-            Action::GestureScale(scale) => {
-                if let Err(e) = self.session.gesture_scale(scale) {
-                    self.error(e.to_string());
-                }
-            }
+            Action::GestureScale(scale) => self.gesture(|s| s.gesture_scale(scale)),
             Action::EndGesture => self.session.end_gesture(),
             Action::MovePlacement {
                 block,
@@ -2170,59 +2174,12 @@ impl App {
                 ypr,
             } => self.move_placement(block, index, position, ypr),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),
-            Action::Select(sel) => {
-                // Selecting a placement lets go of a picked sky, clouds or
-                // sun (app::sky_pick); a click on open sky clears the
-                // selection with `Select(None)` and keeps its pick.
-                if sel.is_some() {
-                    self.pairing.environment.picked = None;
-                }
-                let before = self.nav_location();
-                self.session.select(sel);
-                self.record_placement_selection(before);
-                self.set_highlighted_uses(Vec::new());
-            }
-            Action::SelectVolume(index) => {
-                if index.is_some() {
-                    self.pairing.environment.picked = None;
-                }
-                let count = self.session.volumes().map_or(0, |v| v.triggers.len());
-                if let Some(i) = index.filter(|&i| i >= count) {
-                    return self.error(format!("no trigger volume {i} (the map has {count})"));
-                }
-                let before = self.nav_location();
-                self.session.select_volume(index);
-                self.record_placement_selection(before);
-            }
-            Action::SelectSurface(index) => {
-                if index.is_some() {
-                    self.pairing.environment.picked = None;
-                }
-                let count = self.session.collision().map_or(0, |c| c.surfaces.len());
-                if let Some(i) = index.filter(|&i| i >= count) {
-                    return self.error(format!("no collision surface {i} (the map has {count})"));
-                }
-                let before = self.nav_location();
-                self.session.select_surface(index);
-                self.record_placement_selection(before);
-            }
-            Action::SelectNav(pick) => {
-                if pick.is_some() {
-                    self.pairing.environment.picked = None;
-                }
-                if let Some(p) = pick.filter(|&p| !self.session.has_nav(p)) {
-                    return self.error(format!("no {} {} on this scenario", p.kind(), p.index()));
-                }
-                let before = self.nav_location();
-                self.session.select_nav(pick);
-                self.record_placement_selection(before);
-            }
+            Action::Select(entry) => self.pick_entry(entry),
+            Action::SelectVolume(index) => self.pick_volume(index),
+            Action::SelectSurface(index) => self.pick_surface(index),
+            Action::SelectNav(pick) => self.pick_nav(pick),
             Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
-            Action::VolumeGesture(frame) => {
-                if let Err(e) = self.session.volume_gesture(&frame) {
-                    self.error(e.to_string());
-                }
-            }
+            Action::VolumeGesture(frame) => self.gesture(|s| s.volume_gesture(&frame)),
             Action::SetVolumeFrame {
                 index,
                 frame,
@@ -2231,23 +2188,7 @@ impl App {
                 let r = self.session.edit_volume_frame(index, &frame, merge);
                 self.ok_or_log(r);
             }
-            Action::AddVolume { frame, kill } => {
-                let before = self.nav_location();
-                let r = if kill {
-                    self.session.make_kill_volume(frame)
-                } else {
-                    self.session.add_volume(frame)
-                };
-                if let Some(i) = self.ok_or_log(r) {
-                    let what = if kill {
-                        "kill volume"
-                    } else {
-                        "trigger volume"
-                    };
-                    self.info(format!("added {what} {i}"));
-                    self.record_placement_selection(before);
-                }
-            }
+            Action::AddVolume { frame, kill } => self.add_volume(frame, kill),
             Action::LinkBsp(link) => {
                 let before = self.nav_location();
                 let result = self.session.link_bsp(link);
@@ -2264,18 +2205,8 @@ impl App {
                 let r = self.session.name_volume(index, name.as_deref());
                 self.ok_or_log(r);
             }
-            Action::RemoveVolume(kind, i) => {
-                let r = self.session.remove_volume(kind, i);
-                if self.ok_or_log(r).is_some() {
-                    self.info(format!("removed {} {i}", kind.noun()));
-                }
-            }
-            Action::ToggleSelect(e) => {
-                self.pairing.environment.picked = None;
-                let before = self.nav_location();
-                self.session.toggle_select(e);
-                self.record_placement_selection(before);
-            }
+            Action::RemoveVolume(kind, i) => self.remove_volume(kind, i),
+            Action::ToggleSelect(entry) => self.toggle_entry(entry),
             Action::SelectMany(all) => {
                 let before = self.nav_location();
                 self.session.select_many(all);
@@ -2296,32 +2227,10 @@ impl App {
                 phase,
             } => self.place_label_at(kind, at, facing, team, phase),
             Action::BuildGround => self.build_ground(),
-            Action::Delete if self.session.selection().len() > 1 => self.delete_selection(),
-            Action::Duplicate if self.session.selection().len() > 1 => self.duplicate_selection(),
-            Action::Delete => match (self.session.selected(), self.session.selected_volume()) {
-                (Some((kind, i)), _) => self.run(Action::DeleteEntry(kind, i)),
-                (None, Some(i)) => self.run(Action::RemoveVolume(
-                    scenario_edit::volumes::VolumeKind::Trigger,
-                    i,
-                )),
-                (None, None) => self.error("select a placement to delete"),
-            },
-            Action::Duplicate => match self.session.selected() {
-                Some((kind, i)) => self.run(Action::DuplicateEntry(kind, i)),
-                None => self.error("select a placement to duplicate"),
-            },
-            Action::DeleteEntry(kind, i) => {
-                let r = self.session.remove_entry(kind, i);
-                if self.ok_or_log(r).is_some() {
-                    self.info(format!("deleted {kind:?} {i}"));
-                }
-            }
-            Action::DuplicateEntry(kind, i) => {
-                let r = self.session.add_entry(kind, Some(i));
-                if let Some(n) = self.ok_or_log(r) {
-                    self.info(format!("duplicated {kind:?} {i} as {n}"));
-                }
-            }
+            Action::Delete => self.delete_picked(),
+            Action::Duplicate => self.duplicate_picked(),
+            Action::DeleteEntry(kind, i) => self.delete_entry(kind, i),
+            Action::DuplicateEntry(kind, i) => self.duplicate_entry(kind, i),
             Action::Add(kind) => {
                 let r = self.session.add_entry(kind, None);
                 if let Some(n) = self.ok_or_log(r) {
@@ -2395,6 +2304,12 @@ impl App {
             }
             Action::SaveStrings => self.save_shown_strings(),
             Action::SaveAllStrings => self.save_strings(),
+            Action::SaveAll => {
+                let edits = self.pending_edits(pending_edits::Scope::Exit);
+                for (_, why) in self.save_pending(&edits) {
+                    self.error(why);
+                }
+            }
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);

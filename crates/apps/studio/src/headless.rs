@@ -998,7 +998,7 @@ mod tests {
                 h.scene
                     .items
                     .iter()
-                    .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No live view") }),
+                    .any(|i| { i.window == "##status-row" && i.label.starts_with("No live view") }),
                 "game link missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
@@ -1023,10 +1023,10 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| { i.window == "##studio-bar" && i.label.starts_with("Viewing") }),
+                .any(|i| { i.window == "##status-row" && i.label.starts_with("Viewing") }),
         );
-        // The edit switch is in the pill's menu.
-        h.step(&mut app, &Step::Click("##studio-bar>###link-pill".into(), Button::Left))
+        // The edit switch is in the game's menu.
+        h.step(&mut app, &Step::Click("##status-row>###link-pill".into(), Button::Left))
             .unwrap();
         h.step(&mut app, &Step::Click("Send edits to game###edit-switch".into(), Button::Left))
             .unwrap();
@@ -1052,7 +1052,7 @@ mod tests {
         fake::until(play, &mut app, "both games", |p, _| p.finder.running().len() == 2);
         h.frames(&mut app, 3).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        h.step(&mut app, &click("##studio-bar>###link-pill")).unwrap();
+        h.step(&mut app, &click("##status-row>###link-pill")).unwrap();
         h.step(&mut app, &click("###local-rescan")).unwrap();
         assert!(h.scene.find("###lab-pair").is_ok());
         assert!(h.studio.play.play.endpoint().is_none());
@@ -1064,36 +1064,45 @@ mod tests {
         assert!(!play.link_view(&app).can_stop);
     }
 
-    /// The bar's menus act as one menu bar: with one open the pointer over
-    /// a sibling opens that one instead, Left and Right step to the
-    /// neighbour, and with none open a hover shows what the menu holds.
+    /// The menus act as one menu bar: with one open the pointer over a
+    /// sibling opens that one instead, Left and Right step to the
+    /// neighbour, and with none open a hover opens nothing. F10 opens the
+    /// first.
     #[test]
-    fn the_bars_menus_switch_on_hover_and_arrow_keys() {
+    fn the_menus_switch_on_hover_and_arrow_keys() {
         use dear_imgui_rs::Key;
         let Some((_turn, mut h)) = headless() else { return };
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.ends_with(id));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        // With none open, a hover shows a tooltip and opens nothing.
-        h.step(&mut app, &Step::Hover("##studio-bar>###bar-menu-modes".into())).unwrap();
-        assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "no tooltip on hover");
-        assert!(!has(&h, "###bar-skulls"));
+        let (view, level) = ("##menu-row>###menus-head-2", "##menu-row>###menus-head-3");
+        // With none open, a hover opens nothing.
+        h.step(&mut app, &Step::Hover(level.into())).unwrap();
+        assert!(!has(&h, "###menu-maps"));
         // Open one; the pointer over the next opens it and closes the first.
-        h.step(&mut app, &click("##studio-bar>###bar-menu-maps")).unwrap();
-        assert!(has(&h, "###bar-new-map") && !has(&h, "###bar-skulls"));
-        h.step(&mut app, &Step::Move("##studio-bar>###bar-menu-modes".into())).unwrap();
-        assert!(has(&h, "###bar-skulls"), "the hovered menu did not open");
-        assert!(!has(&h, "###bar-new-map"), "the first menu stayed open");
+        h.step(&mut app, &click(view)).unwrap();
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
+        h.step(&mut app, &Step::Move(level.into())).unwrap();
+        assert!(has(&h, "###menu-maps"), "the hovered menu did not open");
+        assert!(!has(&h, "###menu-back"), "the first menu stayed open");
         // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-new-map") && has(&h, "###bar-forge"));
-        assert!(!has(&h, "###bar-skulls"));
+        assert!(has(&h, "###menu-back") && !has(&h, "###menu-maps"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-skulls") && !has(&h, "###bar-new-map"));
+        assert!(has(&h, "###menu-maps") && !has(&h, "###menu-back"));
+        h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
+        assert!(!has(&h, "###menu-maps"), "Escape puts the menu away");
+        h.step(&mut app, &Step::Key(Key::F10, 1)).unwrap();
+        assert!(has(&h, "###menu-save"), "F10 opens File");
+        h.step(&mut app, &Step::Key(Key::Escape, 2)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModAlt, true);
+        h.step(&mut app, &Step::Key(Key::L, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModAlt, false);
+        assert!(has(&h, "###menu-maps"), "Option and its letter open Level");
     }
 
-    /// Modes > Game types (`game-content`) opens a page, not the Browse
+    /// Game > Game types (`game-content`) opens a page, not the Browse
     /// rules dialog it replaced
     /// (docs/apps/studio/game-setup.md, "Game content").
     #[test]
@@ -1102,7 +1111,7 @@ mod tests {
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let rows = crate::app::commands::menu_bar::entries(&app);
-        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game types"), "the Modes ribbon names Game types");
+        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game types"), "the Game menu names Game types");
         app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
         h.frames(&mut app, 4).unwrap();
         assert!(app.game_setup.hub);
@@ -1571,9 +1580,19 @@ mod tests {
             "##outliner-body",
             "##placement-hierarchy",
             // The scenario sidebar and the independently scrolling tag panes.
-            "##tag-outline",
-            "##tag-second",
+            "##tag-found",
             "##tag-drawer",
+            "##pane-library",
+            "##pane-preview",
+            "##pane-curve",
+            "##pane-changes",
+            "##pane-links",
+            "##pane-history",
+            "##tag-side-preview",
+            "##tag-side-curve",
+            "##tag-side-changes",
+            "##tag-side-links",
+            "##tag-side-history",
             "##tag-path-picker",
             // The Scenario tags list, one scroll, and the editor under it.
             "##map-tags-tool",
@@ -1649,10 +1668,6 @@ mod tests {
         let mut names: Vec<&str> = row.iter().map(|i| i.label.as_str()).collect();
         names.sort_unstable();
         assert!(names.windows(2).all(|w| w[0] != w[1]), "an item is listed twice: {names:?}");
-        assert!(
-            h.scene.items.iter().filter(|i| i.window == "##studio-bar").all(|i| !i.label.contains("chain-link")),
-            "the bar holds menus only"
-        );
         for doc in docs.iter().copied() {
             app.dispatch(Action::FocusDoc(doc));
             h.frames(&mut app, 4).unwrap();
@@ -2144,19 +2159,10 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        // The head says where edits go and holds Tag actions; the side
-        // panel's fold is on the panel's own top edge, under them.
-        let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
-        assert!(words.starts_with("Package: ") && words.contains(" · every map"), "the chip names the package and its reach: {words}");
-        let (menu, _) = h.scene.find("###tag-head-more").unwrap();
-        if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
-            assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
-            h.step(&mut app, &click("##tag-aside-fold")).unwrap();
-            h.frames(&mut app, 2).unwrap();
-            assert!(app.frame.aside_folded);
-            h.step(&mut app, &click("##tag-aside-unfold")).unwrap();
-            h.frames(&mut app, 2).unwrap();
-            assert!(!app.frame.aside_folded);
+        // The bar says which levels an edit reaches and has the whole
+        // tag's menu.
+        for part in ["tools-tag>###tag-reach", "tools-tag>###tag-lens-1", "tools-tag>##tag-head-more"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
         }
         // The named flags show at once.
         h.step(&mut app, &click("Quiet###flags-")).unwrap();
@@ -2430,7 +2436,7 @@ mod tests {
         h.step(&mut app, &click("###menu-list-alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
-        h.step(&mut app, &click("weap: objects\\test\\blaster###crumb0")).unwrap();
+        h.step(&mut app, &click("###tag-element-path-crumb-0")).unwrap();
         assert_eq!(app.nav_location().element, None);
         assert!(drawn(&h).contains(&"parts".to_owned()), "back at the root");
 
@@ -2522,16 +2528,13 @@ mod tests {
     }
 
     /// The tag page at the reference size (1280×800,
-    /// docs/apps/studio/tag-editing.md, "The tag sheet"): the head holds the
-    /// identity and write chip. With World and the library beside the page,
-    /// the commands can wrap. The tabs, the path bar and the section title
-    /// lead straight to Speed. The chip and head must fit their window.
+    /// docs/apps/studio/design/tags.md): the bar, then the section's title
+    /// lead straight to Speed.
     #[test]
     fn the_tag_page_starts_its_form_near_the_top_at_the_reference_size() {
         use crate::app::tag_tests;
         use crate::script::Button;
         use crate::ui::kit::tokens::size;
-        use crate::ui::tags::grid;
         let Some((_turn, mut h)) = headless() else {
             return;
         };
@@ -2543,34 +2546,18 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
         let drawn = h.studio.tags.drawn.clone();
-        let head = h.scene.find("win:##bench-head").expect("the tag's head").0;
-        assert!((drawn.top - head[1]).abs() <= 1.0, "the head starts the page: {drawn:?} {head:?}");
-        // One search, on the toolbar under the head and its tabs, above
-        // the rows.
-        let search = h.scene.find("##field-search").expect("the form's search").0;
-        assert!(search[1] >= head[3] - 0.5, "the search is under the head: {search:?} {head:?}");
+        let bar = h.scene.find("win:###tools-tag").expect("the bar").0;
+        let page = h.scene.find("win:###screen-tag").expect("the document").0;
+        assert!((drawn.top - page[1]).abs() <= 0.5 && bar[3] <= page[1] + 0.5, "the bar, then the page: {bar:?} {page:?}");
         let first_row = drawn.first_row.expect("the form drew its rows");
-        assert!(search[3] <= first_row + 0.5, "the search is above the rows: {search:?} {first_row}");
         assert_eq!(h.scene.items.iter().filter(|i| i.label == "##field-search").count(), 1);
-        // The narrow page gains exactly one command row. There is no
-        // extra panel inset between the tabs and the path bar.
-        let wrapped = head[2] - head[0] < grid::HEAD_TWO_ROWS_UNDER;
-        let identity = grid::HEAD_H + if wrapped { grid::HEAD_ROW2_H } else { 0.0 };
-        let check_y = |part: &str, y: f32, expected: f32| {
-            let down = y - drawn.top;
-            assert!((down - expected).abs() <= 0.5, "{part} is {down} points down, expected {expected}: {drawn:?}");
-        };
-        check_y("tabs", drawn.bottom, identity);
-        let bar = identity + grid::TABS_H;
-        check_y("end of head", head[3], bar);
         let panes = &app.tag_views.live.drawn;
-        let path = panes.path_bar.expect("the path bar");
-        check_y("path bar", path[1], bar);
-        for part in ["###tag-path-crumb-0", "###tag-reach", "##tag-view"] {
-            let r = h.scene.find(part).unwrap_or_else(|_| panic!("{part} on the path bar")).0;
+        let path = panes.path_bar.expect("the bar's parts");
+        for part in ["###tag-path-crumb-0", "###tag-reach", "##field-search", "##tag-view", "##tag-head-more"] {
+            let r = h.scene.find(part).unwrap_or_else(|_| panic!("{part} on the bar")).0;
             assert!(r[1] >= path[1] - 0.5 && r[3] <= path[3] + 0.5, "{part}: {r:?} {path:?}");
+            assert!(r[0] >= bar[0] - 0.5 && r[2] <= bar[2] + 0.5, "{part} runs past the bar: {r:?} {bar:?}");
         }
-        check_y("end of path bar", path[3], bar + grid::PATH_BAR_H);
         assert!(first_row >= path[3] - 0.5, "the form is under the path bar: {first_row} {path:?}");
         let overview = h.scene.find("###overview").expect("the overview, folded").0;
         let fold = h.scene.find("Weapon section###section-").expect("the first section").0;
@@ -2585,19 +2572,6 @@ mod tests {
         let number = h.scene.find("##tag-form>##v-0").expect("Speed's control").0;
         assert!(number[1] < speed[3] && number[3] > speed[1], "{speed:?} {number:?}");
         assert!(number[0] >= speed[2], "Speed fits beside its label: {speed:?} {number:?}");
-        // The destination is never hidden: the chip lies whole in the head
-        // and on screen, and names the package edits go to.
-        let (chip, words) = drawn.chip.clone().expect("the write chip");
-        assert!(chip[2] - chip[0] >= 40.0, "the chip keeps its words: {chip:?}");
-        assert!(chip[0] >= head[0] - 0.5 && chip[2] <= head[2] + 0.5, "{chip:?} {head:?}");
-        assert!(chip[1] >= head[1] - 0.5 && chip[3] <= head[3] + 0.5, "{chip:?} {head:?}");
-        assert!(chip[2] <= 1280.0 && chip[3] <= 800.0);
-        assert!(words.contains(crate::app::patch_store::package_label(&app.write_target_name())), "{words}");
-        // The head fits its window: nothing in it is cut off at its edges.
-        for item in h.scene.items.iter().filter(|i| i.window.ends_with("##bench-head")) {
-            let r = item.rect;
-            assert!(r[3] <= head[3] + 0.5 && r[2] <= head[2] + 0.5, "{} runs past the head: {r:?} {head:?}", item.label);
-        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2779,9 +2753,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Maps > Scenarios works from the bar before there is a map on the strip.
+        // The toolbar's Open works before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###bar-menu-maps", "###bar-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>##bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -3088,8 +3062,8 @@ mod tests {
         assert!(h.scene.find("win:viewport").is_ok());
     }
 
-    /// The global menus lead into the command picker. Opening a level adds
-    /// its tab beside the level menu in the strip immediately below the bar.
+    /// The menus stand under the title and its find box. Opening a level
+    /// adds its tab to the strip immediately below the toolbar.
     #[test]
     fn opening_a_level_adds_a_tab_to_the_document_strip() {
         let Some((_turn, mut h)) = headless() else { return };
@@ -3097,22 +3071,16 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
         let check = |h: &Headless| {
-            let mut bar: Vec<_> =
-                h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
-            bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
-            let search = bar.iter().find(|i| i.label.ends_with("##bar-studio")).expect("command picker");
-            let content = bar.iter().find(|i| i.label.ends_with("###bar-menu-maps")).expect("maps menu");
-            assert!(
-                search.rect[0] >= content.rect[2] && search.rect[2] > search.rect[0],
-                "{:?}",
-                bar.iter().map(|i| &i.label).collect::<Vec<_>>()
-            );
+            let (search, _) = h.scene.find("##title-row>###bar-studio").expect("the find box");
+            let (menu, _) = h.scene.find("##menu-row>###menus-head-0").expect("File");
+            let (tool, _) = h.scene.find("##studio-bar>##bar-maps").expect("Open a level");
+            assert!(search[2] > search[0] && search[3] <= menu[1] && menu[3] <= tool[1], "{search:?} {menu:?} {tool:?}");
         };
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        // The Maps menu (with Scenarios) is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###bar-menu-maps";
+        // Open is on the toolbar; the strip under it has the homes.
+        let opener = "##studio-bar>##bar-maps";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());

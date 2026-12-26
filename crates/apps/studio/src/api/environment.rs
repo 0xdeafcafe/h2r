@@ -9,7 +9,7 @@
 //! the world as tags").
 mod clusters;
 
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};

@@ -27,8 +27,10 @@ use super::words::{Words, paragraph};
 use crate::app::shortcuts::Command;
 use crate::theme::{self, Fonts, Pose};
 
+mod boards;
+
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 8] = ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Command pane"];
+pub(crate) const PARTS: [&str; 9] = ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane"];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +109,7 @@ struct Sample {
     lit: usize,
     tab: usize,
     split: f32,
+    boards: boards::Boards,
     command: CommandPane,
     said: String,
 }
@@ -135,6 +138,7 @@ impl Default for Sample {
             lit: 0,
             tab: 1,
             split: 200.0,
+            boards: boards::Boards::default(),
             command: CommandPane { typed: "wart".into(), inside: "warthog.vehicle".into(), shown_only: true, ..CommandPane::default() },
             said: String::new(),
         }
@@ -167,6 +171,7 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             4 => rows(ui, &mut s),
             5 => panes(ui, &mut s),
             6 => floats(ui),
+            7 => boards::draw(ui, &mut s.boards),
             _ => command(ui, &mut s),
         }
     });
