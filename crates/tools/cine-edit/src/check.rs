@@ -39,6 +39,23 @@ impl Timeline {
                 &format!("actor {:?}", a.name),
                 &[&a.position[..], &[a.yaw]].concat(),
             )?;
+            if let Some(tag) = &a.tag {
+                let names = a
+                    .tag_parts()
+                    .is_some_and(|(group, path)| group.len() == 4 && !path.trim().is_empty());
+                need(names, || {
+                    format!(
+                        "actor {:?}: a tag is a group and a path, bipd:objects\\..., not {tag:?}",
+                        a.name
+                    )
+                })?;
+                need(valid_name(&a.object), || {
+                    format!(
+                        "actor {:?}: the build can't name an object {:?}",
+                        a.name, a.object
+                    )
+                })?;
+            }
         }
         let mut ids = BTreeSet::new();
         let mut titles = BTreeSet::new();

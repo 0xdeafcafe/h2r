@@ -7,7 +7,8 @@
 //! A good package publishes; a bad signature, a lock hash that is not
 //! stored, a lock that does not give the stream's `PackageId`, a retail
 //! hash and a model item without the flag are each refused; an admin's
-//! credit outranks the publisher's, which outranks the manifest's.
+//! credit outranks the publisher's, which outranks the manifest's. What is
+//! built from a player's own disc is refused as a file and as a package.
 use axum::{
     body::{Body, to_bytes},
     http::Request,
@@ -275,4 +276,23 @@ pub async fn exercise(live: Arc<Live>) {
     .await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["package"]["credit"]["authors"], json!(["Original Team"]));
+
+    // Built from the maker's own disc: its file is not stored, under any name,
+    // and the package is not published.
+    let walls = live_proto::disc_mark::seal(b"walls");
+    let h = Sha256::of(&walls);
+    let token = maker.token(lxm::CONTENT_WRITE);
+    let (status, v) = call(&live, "PUT", &format!("/v1/content/{h}"), token, walls).await;
+    assert_eq!(status, 403, "{v}");
+    let says = v["message"].as_str().unwrap();
+    assert!(says.contains("built from your own disc"), "{v}");
+    let copied = document("copied", "tag", h);
+    let (status, v) = publish(&live, &maker, signed(&maker, &stream_of(&copied), &copied)).await;
+    assert_eq!(status, 409, "{v}");
+    let mut pack = document("structures", "tag", file);
+    pack.manifest.package.built_from_disc = true;
+    let (status, v) = publish(&live, &maker, signed(&maker, &stream_of(&pack), &pack)).await;
+    assert_eq!(status, 403, "{v}");
+    let says = v["message"].as_str().unwrap();
+    assert!(says.contains("built from your own disc"), "{v}");
 }

@@ -1,0 +1,156 @@
+//! A map with something built from the disc in it, on each way out of
+//! Studio, beside the same map without it.
+use std::path::Path;
+
+use scenario_edit::fixture;
+use structure_import::level::ExportOptions;
+
+use super::*;
+use crate::app::Action;
+use crate::app::extract::{Item, Kind};
+use crate::app::structure::StructureError;
+use crate::app::tag_bundle;
+use crate::app::tag_tests;
+use crate::play::testing::Temp;
+
+/// The invented map with the mark after its last tag.
+pub(crate) fn marked_map() -> Vec<u8> {
+    let mut map = fixture::fixture();
+    let end = map.len();
+    map[end - disc_mark::MARK.len()..].copy_from_slice(&disc_mark::MARK);
+    map
+}
+
+/// An app with `alpha`, which holds the mark, or `beta`, which does not,
+/// open from one folder.
+fn open(t: &Temp, name: &str) -> App {
+    std::fs::write(t.0.join("alpha.map"), marked_map()).unwrap();
+    std::fs::write(t.0.join("beta.map"), fixture::fixture()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    app.dispatch(Action::SelectMap(name.into()));
+    assert_eq!(app.loaded_map(), Some(name));
+    app
+}
+
+fn says_why(app: &App) -> bool {
+    app.status()
+        .is_some_and(|s| s.text().contains("built from your own disc"))
+}
+
+#[test]
+fn a_marked_map_is_saved_with_its_mark_and_not_exported() {
+    let t = Temp::new("mark-export");
+    let mut app = open(&t, "alpha");
+    let (own, copy) = (t.0.join("own.map"), t.0.join("copy.map"));
+    app.dispatch(Action::ExportMap(copy.clone()));
+    assert!(!copy.exists());
+    assert!(says_why(&app));
+    app.dispatch(Action::SaveMapAs(own.clone()));
+    assert!(
+        disc_mark::holds(&std::fs::read(&own).unwrap()),
+        "the save keeps the mark"
+    );
+
+    let mut app = open(&t, "beta");
+    app.dispatch(Action::ExportMap(copy.clone()));
+    assert!(copy.is_file());
+}
+
+#[test]
+fn a_marked_map_exports_no_structure() {
+    let t = Temp::new("mark-structure");
+    let out = t.0.join("level.glb");
+    let export = |name| open(&t, name).export_structure(&out, 0, &ExportOptions::default());
+    match export("alpha") {
+        Err(StructureError::Refused(why)) => {
+            assert!(why.contains("built from your own disc"), "{why}")
+        }
+        other => panic!("{other:?}"),
+    }
+    // The invented map has no structure, which is as far as an unmarked one gets.
+    assert!(!matches!(export("beta"), Err(StructureError::Refused(_))));
+    assert!(!out.exists());
+}
+
+#[test]
+fn a_marked_map_exports_no_tags_open_or_browsed() {
+    let t = Temp::new("mark-tags");
+    let out = t.0.join("tag.h2tag");
+    let export = |app: &mut App| {
+        app.export_tags(
+            &[tag_tests::weap_id()],
+            Some(out.as_path()),
+            &tag_bundle::ExportOptions::default(),
+        )
+    };
+
+    let mut app = open(&t, "alpha");
+    let why = export(&mut app).unwrap_err();
+    assert!(why.contains("built from your own disc"), "{why}");
+
+    let mut app = open(&t, "beta");
+    app.dispatch(Action::BrowseTags(Some("alpha".into())));
+    assert_eq!(app.browsing(), Some("alpha"));
+    let why = export(&mut app).unwrap_err();
+    assert!(
+        why.starts_with("alpha is built from your own disc"),
+        "{why}"
+    );
+    assert!(!out.exists());
+
+    app.dispatch(Action::BrowseTags(None));
+    assert_eq!(app.shown_map_stays(Way::Export), None);
+}
+
+#[test]
+fn extract_leaves_a_marked_maps_geometry() {
+    let t = Temp::new("mark-extract");
+    let item = |kind| Item {
+        tag: tag_tests::weap_id(),
+        id: "x:x".into(),
+        name: "x".into(),
+        group: "x".into(),
+        kind,
+    };
+    let why = |app: &mut App, kind| {
+        let rows = app.extract_now(
+            &[item(kind)],
+            Path::new("/no/such/folder"),
+            &Default::default(),
+        );
+        rows[0].error.clone().unwrap_or_default()
+    };
+    let mut app = open(&t, "alpha");
+    for kind in [Kind::Structure, Kind::Model] {
+        assert!(why(&mut app, kind).contains("built from your own disc"));
+    }
+    assert!(!why(&mut app, Kind::Bitmap).contains("built from your own disc"));
+    let mut app = open(&t, "beta");
+    assert!(!why(&mut app, Kind::Model).contains("built from your own disc"));
+}
+
+#[test]
+fn only_the_players_own_machines_are_their_own() {
+    let at = |s: &str| Endpoint::parse(s).unwrap();
+    let consoles = ["192.0.2.1".to_owned()];
+    for own in [
+        "/tmp/h2.sock",
+        "tcp://127.0.0.1:4720",
+        "tcp://localhost:4720",
+        "tcp://[::1]:4720",
+        "tcp://192.0.2.1:4720",
+    ] {
+        assert!(!on_another_machine(&at(own), &consoles), "{own}");
+    }
+    for other in [
+        "lab://host/player?act=1",
+        "lab://host/0001",
+        "tcp://192.0.2.2:4720",
+        "tcp://192.0.2.11:4720",
+    ] {
+        assert!(on_another_machine(&at(other), &consoles), "{other}");
+    }
+    assert!(on_another_machine(&at("tcp://192.0.2.1:4720"), &[]));
+}

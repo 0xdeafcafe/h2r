@@ -13,6 +13,8 @@
 //! - A damaged meta file (an empty or torn `SaveMeta.xbx` or
 //!   `TitleMeta.xbx`, [`crate::meta_damaged`]) is never uploaded, and one
 //!   downloaded is never written; each is a line in the report.
+//! - A container that holds what was built from the player's own disc stays
+//!   on this machine ([`live_proto::disc_mark`]), and the report says so.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -20,6 +22,8 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
 use timeline::host_clock::Instant;
+
+use live_proto::disc_mark::{self, Refused, Way};
 
 use crate::local::Local;
 use crate::merge::{self, Action, Step, Why};
@@ -45,6 +49,8 @@ pub struct Report {
     pub failed: usize,
     /// Damaged meta files not uploaded, or not written here.
     pub damaged: usize,
+    /// Containers left out: they hold what was built from the player's disc.
+    pub kept_here: usize,
     pub offline: bool,
     pub unsupported: bool,
     /// Containers waiting for the server.
@@ -52,6 +58,16 @@ pub struct Report {
 }
 
 impl Report {
+    /// Says that `group` is left out: it holds what was built from the disc.
+    fn keeps_here(&mut self, group: &Key) {
+        self.kept_here += 1;
+        let refused = Refused {
+            name: group.to_string(),
+            way: Way::CloudSave,
+        };
+        self.lines.push(refused.to_string());
+    }
+
     /// One line for the end of a sync.
     pub fn summary(&self) -> String {
         if self.unsupported {
@@ -67,6 +83,7 @@ impl Report {
             (self.deferred, "left for next time"),
             (self.failed, "failed"),
             (self.damaged, "damaged meta files skipped"),
+            (self.kept_here, "kept on this machine only"),
         ] {
             if n > 0 {
                 parts.push(format!("{n} {what}"));
@@ -165,8 +182,12 @@ impl<R: Remote> Engine<R> {
         let Ok(local) = self.local.scan() else {
             return BTreeSet::new();
         };
+        let kept = from_disc(&local);
         let mut out = BTreeSet::new();
         for k in local.keys().chain(self.state.base.keys()) {
+            if among(k, &kept) {
+                continue;
+            }
             // Damaged: unchanged, as in the merge (never uploaded).
             if local.get(k).is_some_and(|l| l.damaged) {
                 continue;
@@ -199,11 +220,11 @@ impl<R: Remote> Engine<R> {
                 return report;
             }
         };
-        let remote: BTreeMap<Key, StorageItem> = remote
+        let mut remote: BTreeMap<Key, StorageItem> = remote
             .into_iter()
             .map(|i| (Key::new(&i.kind, &i.name), i))
             .collect();
-        let local = match self.local.scan() {
+        let mut local = match self.local.scan() {
             Ok(l) => l,
             Err(e) => {
                 report.failed += 1;
@@ -213,7 +234,13 @@ impl<R: Remote> Engine<R> {
                 return report;
             }
         };
-        let steps = merge::plan(&self.state.base, &local, &remote);
+        let mut base = self.state.base.clone();
+        let kept = from_disc(&local);
+        kept.iter().for_each(|group| report.keeps_here(group));
+        local.retain(|k, _| !among(k, &kept));
+        remote.retain(|k, _| !among(k, &kept));
+        base.retain(|k, _| !among(k, &kept));
+        let steps = merge::plan(&base, &local, &remote);
         let stamp = stamp(now_ms());
         let mut queue = BTreeSet::new();
         for step in &steps {
@@ -407,6 +434,11 @@ impl<R: Remote> Engine<R> {
                 .push(format!("{key}: not uploaded: damaged here (empty or torn)"));
             return;
         }
+        // Written since it was looked at.
+        if disc_mark::holds(&bytes) {
+            report.keeps_here(&group_key(key));
+            return;
+        }
         match self.remote.put(key, &bytes, if_match, l.modified) {
             Ok(item) => {
                 self.state.agree(key, item.version, item.sha256);
@@ -486,6 +518,10 @@ impl<R: Remote> Engine<R> {
                     continue;
                 }
             };
+            if !from_disc(&local).is_empty() {
+                report.keeps_here(&group);
+                continue;
+            }
             let mut keys: BTreeSet<Key> = local.keys().cloned().collect();
             keys.extend(
                 self.state
@@ -559,6 +595,17 @@ fn same_group(k: &Key, group: &Key) -> bool {
         } else {
             name == group.name
         }
+}
+
+/// The containers of `local` that hold what was built from the player's disc.
+fn from_disc(local: &BTreeMap<Key, LocalItem>) -> BTreeSet<Key> {
+    let marked = local.iter().filter(|(_, l)| l.from_disc);
+    marked.map(|(k, _)| group_key(k)).collect()
+}
+
+/// Whether `k` belongs to one of `groups`.
+fn among(k: &Key, groups: &BTreeSet<Key>) -> bool {
+    groups.iter().any(|group| same_group(k, group))
 }
 
 /// Timings for [`Worker`].

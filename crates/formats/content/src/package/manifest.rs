@@ -47,6 +47,10 @@ pub struct Package {
     /// Game features the content needs (`pogo`, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    /// It holds what was built from the player's own disc, so it stays on
+    /// their devices ([`crate::disc_mark`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_from_disc: bool,
 }
 
 /// The `[credit]` table: the original authors, as the release credits them.
@@ -214,7 +218,7 @@ pub enum Kind {
     /// (`cinematics/<map>/<script>.cine.yaml`, `workspace::cinematic`) of
     /// camera points, cutscene flags, titles and shots, scoped to its map
     /// (docs/apps/studio/cinematics.md, "Package cinematics"). The build
-    /// checks it and changes no map yet.
+    /// puts it in that map's scenario ("In a built map").
     Cinematic,
     /// A level's changed placements: a level document
     /// (`levels/<map>.level.toml`, [`crate::level_doc`]) of rows added,
