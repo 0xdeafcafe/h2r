@@ -163,6 +163,19 @@ fn a_comparison_says_why_it_cannot_be_made() {
     assert_eq!(v["state"], "failed", "{v}");
     assert!(v["why"].as_str().unwrap().contains("after 90 s"), "{v}");
 
+    // A game that has just come up was not sent the editor's camera yet:
+    // that is waited for. The player's own view is refused.
+    app.pairing.view.forget();
+    start(&mut app, now).unwrap();
+    turn(&mut app, now);
+    let v = app.pairing.level_view.compare.json();
+    assert_eq!((&v["state"], &v["waits_for"]), (&json!("waiting"), &json!("the game's camera")), "{v}");
+    app.pairing.view.choose(Mode::Player, None);
+    turn(&mut app, now);
+    let v = app.pairing.level_view.compare.json();
+    assert_eq!(v["state"], "failed", "{v}");
+    assert!(v["why"].as_str().unwrap().contains("its player's view"), "{v}");
+
     app.pairing.published = None;
     assert!(start(&mut app, now).unwrap_err().contains("pair with a game"));
     app.pairing.level_view.stop();
