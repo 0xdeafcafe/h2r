@@ -457,7 +457,7 @@ fainter edge at its inner radius and is read only.
 | Where | Draws |
 |---|---|
 | Studio's viewport and `view.snapshot` | one compact glyph or ground outline per resting marker on a visible layer (`Kind::rest_mesh`), and a volume's zone in its state ("Zone states"). A row the outliner's filter names draws filtered in, a live area active ("Area states"). Hover or selection shows its detailed edit mesh, including team pips where applicable. |
-| Studio's `markers.render` | the detailed edit and play forms. The `form` parameter picks one form for the reference sheet. |
+| Studio's `markers.render` | the detailed edit and play forms. The `form` parameter picks one form for the reference sheet; `areas` draws the areas' level view look instead. |
 | Forge, monitor on | the edit form of every thing of the game type the tool shows, the play form's parts inside it at full strength and the edit-only parts at `form::EDIT_ALPHA` (0.6) of it, so the part players will see stands out |
 | Forge, playing in the session (D-pad Up) | exactly what a match draws |
 | A match | the play form of each thing that is shown in play (below) |
