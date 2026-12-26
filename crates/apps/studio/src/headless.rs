@@ -1577,6 +1577,10 @@ mod tests {
             "##tag-path-picker",
             // The Scenario tags list, one scroll, and the editor under it.
             "##map-tags-tool",
+            "##sidebar-tags-path",
+            "##sidebar-tags-neighbors",
+            "##library-tree-here",
+            "##library-results-here",
             "##map-tags-form",
             "##tag-form",
             "##tag-aside",
@@ -3183,7 +3187,7 @@ mod tests {
             assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
-            h.scene.find("tag-library>###tag-library-scope-1").unwrap();
+            h.scene.find("tag-library>###tag-library-scope-0").unwrap();
             assert!(app.home_front(), "showing the library changes no page");
             app.frame.library.fold();
             h.frames(&mut app, 1).unwrap();
@@ -3428,10 +3432,11 @@ mod tests {
 
     /// The tag tree holds the invented tree's tags on the Repository (one
     /// for a shared tag, one for a tag the maps hold differently). Words in
-    /// folder order (Results: Path) keep the tree to the matches with
-    /// their folders open, and clearing them gives back the folders; by
-    /// default, and by type, they list ranked hits flat. A click opens the result as fields, and Reveal in tree opens
-    /// the result's folders in the tree by folder and selects it.
+    /// folder order (In folders) keep the tree to the matches with their
+    /// folders open, and clearing them gives back the folders; by default,
+    /// and by class, they list ranked hits flat. A click opens the result
+    /// as fields, and the reveal tool opens its folders in the tree and
+    /// selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
         use crate::script::{Button, Step};
@@ -3468,7 +3473,7 @@ mod tests {
         assert!(!h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")), "no folder rows");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Backspace, 3)).unwrap();
         h.frames(&mut app, 3).unwrap();
-        // As a tree (Results: Path) a partial name keeps the tree to its
+        // In folders, a partial name keeps the tree to its
         // match, the match's folders open; clearing it gives back the
         // closed folders.
         app.frame.tags_home.search_tree = true;
@@ -3485,7 +3490,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(shown(&h).len(), 4);
         assert!(!h.studio.library.is_open("objects"), "the user's folders come back");
-        // View by Type lists the ranked results instead.
+        // By class, a search lists the ranked results instead.
         app.frame.tags_home.by_type = true;
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.step(&mut app, &Step::Type("rif".into())).unwrap();
@@ -3500,7 +3505,7 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
-        h.step(&mut app, &Step::Click("Reveal in tree".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(!app.frame.tags_home.by_type, "the tree it reveals in is by folder");
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));

@@ -56,7 +56,7 @@
 3 ui/frame/docking.rs
 15 ui/frame/footer.rs
 1 ui/frame/plan_lens.rs
-5 ui/frame/sidebar.rs
+2 ui/frame/sidebar.rs
 1 ui/frame/tag_actions.rs
 17 ui/frame/tag_header.rs
 6 ui/frame/tag_tabs.rs
@@ -74,7 +74,6 @@
 1 ui/inspector.rs
 4 ui/interact.rs
 1 ui/level_editors.rs
-6 ui/library.rs
 2 ui/library/converted.rs
 3 ui/light_ab.rs
 1 ui/light_env.rs

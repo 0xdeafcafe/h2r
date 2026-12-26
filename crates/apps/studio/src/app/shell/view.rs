@@ -1053,13 +1053,16 @@ impl App {
         }
     }
 
-    /// With no open level, show Everything without overwriting the scope
-    /// that will be used when the level opens.
+    /// With no open level, its scope shows Everything without overwriting
+    /// the scope that will be used when the level opens.
     pub fn library_scope(&self) -> frame::LibraryScope {
-        if self.session.is_open() { self.frame.library.scope } else { frame::LibraryScope::Everything }
+        match self.frame.library.scope {
+            frame::LibraryScope::Scenario if !self.session.is_open() => frame::LibraryScope::Everything,
+            scope => scope,
+        }
     }
 
-    /// What the sidebar lists. This scenario needs a level open.
+    /// What the sidebar lists. The level's tags need a level open.
     pub fn set_library_scope(&mut self, scope: frame::LibraryScope) {
         let level = self.session.is_open();
         self.frame.library.scope = match scope {

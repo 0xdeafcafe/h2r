@@ -625,7 +625,7 @@ impl Studio {
                 app.frame.dock_seen.push((Panel::of_drawer(drawer), Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
             }
             if beside {
-                self.sidebar(ui, app, gpu, places.sidebar, actions);
+                self.sidebar(ui, app, places.sidebar, actions);
                 self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
             }
         }
@@ -652,7 +652,7 @@ impl Studio {
             }
         }
         app.frame.body_drawn = Some(shown.id());
-        self.sidebar_overlay(ui, app, gpu, &places, actions);
+        self.sidebar_overlay(ui, app, &places, actions);
         // Where the library was drawn, for View > Panels and the agent API:
         // over the page when it is open there, else its strip or body beside
         // the page, and nowhere on a page it was not asked on.

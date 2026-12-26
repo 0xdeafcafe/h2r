@@ -1891,13 +1891,6 @@ pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
     ui.child_window(id).child_flags(ChildFlags::AUTO_RESIZE_Y).build(ui, body);
 }
 
-/// [`panel_body`] that leaves `reserve` points of the panel under it (a
-/// chat's input box), never less than four lines for the body itself.
-pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
-    let size = [0.0, panel_height(ui, reserve)];
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::BodyAbove, body);
-}
-
 /// A pane of a fixed `size` at screen position `at`, laid out by the
 /// caller (the Films page's grid and inspector), with window `flags` and
 /// child `child_flags`.
@@ -1976,7 +1969,6 @@ pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 enum Inset {
     Pane,
     Body,
-    BodyAbove,
 }
 
 fn inset_pane_with(
@@ -5214,8 +5206,8 @@ pub(crate) fn push_caption(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>>
     CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
-/// [`panel_body_above`] for a list of rows `row_h` apart: its height is
-/// whole rows (at least four), so no half row shows at its foot.
+/// A scrolling list of rows `row_h` apart that leaves `reserve` points
+/// under it: whole rows (at least four), so no half row shows at its foot.
 pub fn panel_list_above(ui: &Ui, id: &str, reserve: f32, row_h: f32, body: impl FnOnce()) {
     let pitch = row_h.max(1.0);
     let rows = ((ui.content_region_avail()[1] - reserve) / pitch).floor().max(4.0);

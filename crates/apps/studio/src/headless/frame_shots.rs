@@ -940,8 +940,6 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
     assert!(rect(&h, "tag-library").is_some());
     assert!(h.scene.find("##sidebar-tags-filter").is_ok());
-    assert!(h.scene.find("###sidebar-tags-type-weapon").is_ok(), "a chip for a type the map holds");
-    assert!(h.scene.find("###sidebar-tags-type-vehicle").is_err(), "none for a type it lacks");
 
     // The search has the keyboard. Type into its live input buffer so
     // ImGui and the filters see the same words.
@@ -950,22 +948,26 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     h.frames(&mut app, 3).unwrap();
     let mut shown = rows(&h);
     shown.sort();
-    assert_eq!(shown, ["blaster", "fixture", "kit"]);
-    // A chip narrows to its type; All lists every type again.
-    h.step(&mut app, &click("###sidebar-tags-type-weapon")).unwrap();
+    assert_eq!(shown, ["blaster.weapon", "fixture.scenario", "kit.item_collection"]);
+    // The filter's menu narrows to a class; All classes lists every tag again.
+    h.step(&mut app, &click("##tag-explorer-filter")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    assert_eq!(rows(&h), ["blaster"]);
-    h.step(&mut app, &click("###sidebar-tags-type-all")).unwrap();
+    shot(&mut h, &mut app, &dir, "0g-map-tags-filter");
+    assert!(h.scene.find("###menu-sidebar-tags-type-vehicle").is_err(), "no row for a class the map lacks");
+    h.step(&mut app, &click("###menu-sidebar-tags-type-weapon")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert_eq!(rows(&h), ["blaster.weapon"]);
+    h.step(&mut app, &click("###menu-sidebar-tags-type-all")).unwrap();
     assert!(app.frame.map_tags.classes.is_empty());
     h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
 
     // A placement selected in the view opens and marks its tag's group.
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
     shot(&mut h, &mut app, &dir, "0h-map-tags-selected");
-    assert!(rows(&h).iter().any(|r| r == "blaster"), "{:?}", rows(&h));
+    assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
 
     // Find uses from the row's menu lists the referrers and outlines the
-    // placements; Show all tags lists every tag again.
+    // placements; Show all lists every tag again.
     let row = format!("###sidebar-tag-{:08x}", crate::app::tag_tests::weap_id().0);
     h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
     assert!(h.scene.find("Copy path").is_ok() && h.scene.find("Open in Tags").is_ok());
@@ -973,8 +975,8 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert_eq!(app.frame.map_tags.uses_of, Some(crate::app::tag_tests::weap_id()));
     assert!(app.highlighted.contains(&(BlockKind::Weapons, 0)));
     h.frames(&mut app, 2).unwrap();
-    assert!(!rows(&h).iter().any(|r| r == "blaster"), "the tag is not its own use");
-    h.step(&mut app, &click("###sidebar-tags-all")).unwrap();
+    assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "the tag is not its own use");
+    h.step(&mut app, &click("###tag-explorer-every")).unwrap();
     assert_eq!(app.frame.map_tags.uses_of, None);
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();

@@ -512,15 +512,17 @@ impl Chain {
     }
 }
 
-/// The tag library sidebar's scope: the open level's tags, or every tag
-/// across the maps and packages.
+/// The tag library sidebar's scope: the open level's tags, every tag
+/// across the maps and packages, or the changed ones.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LibraryScope {
-    /// The open level's tags (**This scenario**).
+    /// The open level's tags.
     #[default]
     Scenario,
-    /// Every tag of the library (**Everything**).
+    /// Every tag of the library (**All tags**).
     Everything,
+    /// The tags a package or an edit of the open level changes (**Changed**).
+    Changed,
 }
 
 impl LibraryScope {
@@ -529,6 +531,7 @@ impl LibraryScope {
         match self {
             LibraryScope::Scenario => "scenario",
             LibraryScope::Everything => "all",
+            LibraryScope::Changed => "changed",
         }
     }
 
@@ -536,6 +539,7 @@ impl LibraryScope {
         match text.trim().to_ascii_lowercase().as_str() {
             "scenario" => Some(LibraryScope::Scenario),
             "all" | "everything" => Some(LibraryScope::Everything),
+            "changed" => Some(LibraryScope::Changed),
             _ => None,
         }
     }
@@ -761,7 +765,7 @@ pub struct Frame {
     /// and History) is folded to its rail (`ui/tags.rs`, `aside_rail`):
     /// the user's, saved in the layout's file ([`aside_ini`]), not per tag.
     pub aside_folded: bool,
-    /// The Tags home's Map filter and View by (`ui/library.rs`).
+    /// How the Tag Explorer arranges and narrows its tags (`ui/library.rs`).
     pub tags_home: TagsHome,
     /// The command bar's Clear tag filters asked the Tags home to show
     /// everything: its next draw clears the search, type, origin and map
@@ -792,12 +796,12 @@ pub struct Frame {
 /// The Tags home's own filters, shared by its controls and `chain.layout`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TagsHome {
-    /// The maps picked in the Map filter.
+    /// The levels whose tags alone are listed.
     pub maps: Vec<String>,
     /// `shared by` (every picked map holds the tag) rather than `only in`
     /// (the picked maps hold it and no other map does).
     pub shared: bool,
-    /// View by Type rather than Folders.
+    /// Under their classes rather than their folders.
     pub by_type: bool,
     /// Search results as the folder tree rather than a flat list.
     pub search_tree: bool,

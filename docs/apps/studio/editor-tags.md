@@ -348,13 +348,13 @@ document, `App::tags`, so both views show one draft.
 
 ### The side
 
-The tag library is a sidebar. In **Everything**, a click on a folder
+The tag library is a sidebar. In **All tags**, a click on a folder
 expands or folds its branch. Click a tag to preview it in the editor,
 or double-click to keep its tab. The fields and links belong to that tab.
 
 The tree names every tag type from `app/kinds.rs` `GROUP_WORDS`
 through `kinds::group_label`: one word per group, whatever case the stored
-code arrived in, with the code as a faint caption on a View by Type folder
+code arrived in, with the code in the tooltip of a class's folder
 and a lower-case code for a group with no word ([The tag library sidebar](frame.md#the-tag-library-sidebar),
 [Tag browser](frame-content.md#tag-browser)).
 
@@ -376,10 +376,10 @@ card's click dispatch the same action as the picker.
 
 #### Empty and first-run states
 
-The sidebar shows library setup and indexing messages in **Everything**
+The sidebar shows library setup and indexing messages in **All tags**
 (`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
 **Set up tag library**, which opens the setup form on Home.
-With a level open, **This scenario**
+With a level open, the level's scope
 can list the level's tags while the library builds.
 
 Over and in place of a tag's form:
