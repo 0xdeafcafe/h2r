@@ -4896,6 +4896,7 @@ dependencies = [
  "editor-core",
  "firefight-kit",
  "font8x8",
+ "forge",
  "forge-build",
  "forge-doc",
  "game-registry",
@@ -4905,6 +4906,7 @@ dependencies = [
  "hs",
  "hud-kit",
  "level-geo",
+ "level-palettes",
  "lsp-server",
  "lsp-types",
  "map",
@@ -6289,6 +6291,15 @@ dependencies = [
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
  "zstd-any",
+]
+
+[[package]]
+name = "level-palettes"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "serde",
+ "structure-pack",
 ]
 
 [[package]]

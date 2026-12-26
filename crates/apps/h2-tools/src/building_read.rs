@@ -12,7 +12,9 @@ use level_geo::store::StructureSections;
 use pathfind::interior::{self, Portal};
 use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
 use tags::geometry::TagView;
-use tags::structure::{InstancedGeometryInstance, StructureRender};
+use tags::structure::{
+    InstancedGeometryDefinition, InstancedGeometryInstance, StructureRender,
+};
 
 /// `sbsp +0x5c`: portals, `0x24` bytes: back and front cluster (`i16`) at
 /// `+0` and `+2`, the polygon at `+0x1c` (12 bytes a corner).
@@ -36,7 +38,18 @@ pub(super) struct Level {
     pub structures: Vec<Structure>,
     /// One for each of `structures`.
     pub rooms: Vec<Rooms>,
+    /// For each of `structures`, what stands in it by instanced object.
+    pub objects: Vec<Vec<Object>>,
     pub failed: usize,
+}
+
+/// What a structure says of one of its instanced objects.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) struct Object {
+    /// How many times it stands there, a placement with no size left out.
+    pub times: u32,
+    /// Whether it has a collision BSP.
+    pub collision: bool,
 }
 
 /// A structure's rooms and what lies between them.
@@ -57,7 +70,8 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
     let mut map = source.open_map(name)?;
     let mut raw = source.resources(name)?;
     let ids = scenario_bsps(&mut map)?;
-    let (mut structures, mut rooms, mut failed) = (Vec::new(), Vec::new(), 0);
+    let (mut structures, mut rooms, mut objects, mut failed) =
+        (Vec::new(), Vec::new(), Vec::new(), 0);
     for (bsp, &id) in ids.iter().enumerate() {
         let what = || format!("{name}, structure {bsp}");
         let render = StructureRender::read(&mut map, id).with_context(what)?;
@@ -117,6 +131,11 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
             bounds: c.bounds,
             sky: c.sky_index >= 0,
         };
+        let object = |(i, d): (usize, &InstancedGeometryDefinition)| Object {
+            times: stands(&render.instances, i, Placements::Every).len() as u32,
+            collision: has_collision(&d.raw),
+        };
+        objects.push(render.instance_definitions.iter().enumerate().map(object).collect());
         rooms.push(Rooms {
             clusters: render.clusters.iter().map(cluster).collect(),
             portals,
@@ -125,6 +144,7 @@ pub(super) fn level(source: &MapSource, name: &str, placements: Placements) -> R
     Ok(Level {
         structures,
         rooms,
+        objects,
         failed,
     })
 }
@@ -145,6 +165,15 @@ fn stands(
         Placements::First => all.next().map(|(_, p)| (definition as u32, p)).into_iter().collect(),
         Placements::Every => all.collect(),
     }
+}
+
+/// Whether an instanced object's collision BSP, in its own bytes, has
+/// anything in it: the first of its blocks counts the BSP's nodes.
+fn has_collision(definition: &[u8]) -> bool {
+    let at = InstancedGeometryDefinition::COLLISION;
+    definition
+        .get(at..at + 4)
+        .is_some_and(|b| b.iter().any(|b| *b != 0))
 }
 
 /// Every portal of the structure.
@@ -253,6 +282,15 @@ mod tests {
         assert_eq!(read(1, Placements::Every), [(2, 3.0), (3, 4.0)]);
         assert_eq!(read(0, Placements::Every), [(0, 1.0)]);
         assert!(read(2, Placements::First).is_empty());
+    }
+
+    #[test]
+    fn an_object_with_no_collision_nodes_stops_nothing() {
+        let mut bytes = vec![0; InstancedGeometryDefinition::SIZE];
+        assert!(!has_collision(&bytes));
+        bytes[InstancedGeometryDefinition::COLLISION] = 2;
+        assert!(has_collision(&bytes));
+        assert!(!has_collision(&[]));
     }
 
     #[test]
