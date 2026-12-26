@@ -114,7 +114,7 @@ Followed through the `App` methods they call, these reach only the desk's fields
 | `app.rs` | `info`, `error`, `fly_speed`, `set_fly_speed` |
 | `water.rs` (built) | all but `water_target` and `water_off`. What needs the tool's state alone is on `Water`: `style_of`, `selected_key`, `select_placed`, `deselect`. `App` keeps `water_take_state` and `water_select_builtin` for `play::water` |
 | `path_tool.rs` (built) | all but the save's (`paths_now`, `paths_saved`, `paths_landed`, `paths_unsaved`, `paths_file_in`) and `path_bake`. On `PathTool`: `touch`, `cancel_drag`, `push_point`, `set_closed`, `remove_point` |
-| `place_tools.rs` | `scatter_preview`, `scatter_preview_made`, `launcher_plan` |
+| `place_tools.rs` (built) | `scatter_preview`; on `Desk`, `scatter_points` and `launcher_plan`; on `ScatterTool`, `preview_made`. The writes stay on `App` |
 | `blockout.rs`, `blockout_tools.rs` | `blockout_set_mode`, `blockout_apply_brush`, `blockout_remove_selected`, `blockout_place`, `blockout_move`, `blockout_picked` |
 | `plan_marks.rs`, `plan_draft.rs` | `plan_gesture_shown`, `plan_draw_rect`, `plan_draw_point`, `plan_drop_handle`, `plan_end_path`, `plan_draft_of` |
 | `bsp_areas.rs`, `geometry_kind.rs` | `hover_area`, `clear_area_hover`, `bsp_geoms`, `geometry_kind` |
@@ -256,7 +256,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 2 (built) | the outside callers above; `Log` as a struct | `app::log::tests` |
 | 3 (built) | `StageAction` with `From`, and the viewport's action lists on it | `viewport::action::tests`, the pick and picture tests |
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
-| 5 (built for `water` and `path_tool`) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
+| 5 (built for `water`, `path_tool` and `place_tools`) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting` | each tool's tests |
 | 6 | `Stage`, `Live` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements `Stage` | a native Studio, paired and not |
 | 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |

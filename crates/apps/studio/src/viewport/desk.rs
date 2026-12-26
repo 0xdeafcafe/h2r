@@ -12,6 +12,7 @@ use crate::app::level_tab::LevelTab;
 use crate::app::log::Log;
 use crate::app::map_text::MapText;
 use crate::app::path_tool::PathTool;
+use crate::app::place_tools::PlaceTools;
 use crate::app::playtest_shown::Shown;
 use crate::app::playtest_static::Readiness;
 use crate::app::tag_doc::TagDoc;
@@ -43,6 +44,8 @@ pub(crate) struct Desk<'a> {
     /// Forge mode is on: its panel places, not the level's tools.
     pub(crate) forge_mode: bool,
     pub(crate) water: &'a Water,
+    /// Scatter and the launcher.
+    pub(crate) place_tools: &'a PlaceTools,
     pub(crate) path_tool: &'a PathTool,
 }
 
@@ -87,6 +90,8 @@ pub(crate) struct DeskMut<'a> {
     /// The map open in the scenario tool, by the name it was loaded under.
     pub(crate) loaded_map: Option<&'a str>,
     pub(crate) water: &'a mut Water,
+    /// Scatter and the launcher.
+    pub(crate) place_tools: &'a mut PlaceTools,
     pub(crate) path_tool: &'a mut PathTool,
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -108,6 +113,7 @@ impl DeskMut<'_> {
             level_tab: self.level_tab,
             forge_mode: self.forge_mode,
             water: self.water,
+            place_tools: self.place_tools,
             path_tool: self.path_tool,
         }
     }

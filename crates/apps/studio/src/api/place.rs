@@ -220,7 +220,7 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
     if let Some(why) = app.scatter_item_refusal(&item) {
         return Err(invalid(why));
     }
-    let made = app.scatter_points(&spec, &region);
+    let made = app.desk().scatter_points(&spec, &region);
     let points: Vec<Value> = made
         .points
         .iter()
@@ -307,6 +307,7 @@ fn launcher_call(app: &mut App, p: &P) -> Reply {
     }
     let info = app.launcher_info(block, index).map_err(refused)?;
     let plan = app
+        .desk()
         .launcher_plan(info.position, info.ypr[0], target, apex, axis, gravity)
         .map_err(refused)?;
     let mut out = launch_json(&info, &plan);

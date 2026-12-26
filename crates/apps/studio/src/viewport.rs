@@ -702,7 +702,7 @@ impl ViewportView {
         let underlay = self.blockout_underlay.sync(gpu, app);
         blockout::overlay(ui, app, &drawn_by, origin, size, underlay, by_game);
         // Scatter's area and points, and the selected launcher's arc.
-        place_tools::overlay(ui, app, &drawn_by, origin, size, by_game);
+        place_tools::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
         // The Water tool's outlines and handles, and its look dialog.
         water_tool::overlay(ui, &mut app.desk_mut(), &drawn_by, origin, size, by_game);
         water_tool::panel(ui, &mut app.desk_mut(), origin, size);
@@ -852,7 +852,7 @@ impl ViewportView {
         }
         // Scatter's area drag, the launcher's target and its handles
         // (viewport/place_tools.rs).
-        if self.placing_text.is_none() && place_tools::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && place_tools::input(ui, &mut app.desk_mut(), &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         let double =
