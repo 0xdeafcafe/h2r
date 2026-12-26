@@ -399,11 +399,14 @@ mod tests {
                 "answered": 3, "declined": 1,
                 "fallbacks": [{"reason": "walk", "count": 1}],
             },
+            "commit_guest_calls": 5,
+            "commit_stranded": 1,
         });
         let i: Islands = serde_json::from_value(wire.clone()).unwrap();
         assert_eq!((i.solved, i.declined, i.fallbacks.len()), (40, 3, 2));
         assert_eq!((i.integrate.answered, i.integrate.declined), (900, 2));
         assert_eq!((i.deactivation.declined, i.convex.declined, i.query.declined, i.point.declined), (1, 30, 2, 4));
+        assert_eq!((i.commit.answered, i.commit_guest_calls, i.commit_stranded), (3, 5, 1));
         assert_eq!(serde_json::to_value(&i).unwrap(), wire);
         assert!(serde_json::from_value::<IslandsParams>(json!({})).is_ok());
         assert!(serde_json::from_value::<IslandsParams>(json!({"reset": true})).is_err());
