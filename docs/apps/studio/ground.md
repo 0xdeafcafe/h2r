@@ -83,7 +83,7 @@ Both work on an area or the whole map, and both are done in steps:
 
 | | `erode` | `regenerate` |
 |---|---|---|
-| Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 8 to 14 of weather |
+| Steps | `time`, 1 to 400 (40) | 12 as the new shape comes up, then 20 to 40 of weather |
 | Given | `rain` and `settle` 0 to 1, `rest` (the slope loose ground lies at, 34 degrees), `seed` | `style`, `seed`, `rise`, `scale`, `level`; each style has its own when they are left out |
 | Stopped after n | the same op with `time` n | the same op with `stop` n |
 
@@ -94,16 +94,35 @@ the same ground (**Test** `steps_add_up_to_the_op_and_one_undo`).
 
 | Style | Lays |
 |---|---|
-| `hills` | round hills and open ground, with crags that run out here and there |
+| `hills` | a winding valley with a stream bed, and hills either side with open ground between. One, by the valley near the middle, is clearly the highest. Each is long on one side and steep on the other, with up to two bands of rock there |
 | `canyon` | high ground cut by a winding floor through the middle and right across, its walls two cliffs with a shelf between, and roads out of it on both sides at 14 degrees |
-| `coast` | sea, a beach 5 to 15 units wide at 6 degrees, and behind it hills in some places and a bluff in others. The sea is the ground's water level; a whole map without one is given it, a part of a map is not |
+| `coast` | sea, headlands and coves. A headland ends in a cliff, often with a shelf in it, over a strip of beach 4 units wide, and may have a stack or two off it. A cove has up to 17 units of beach at 6 degrees and climbs gently inland. At least every 70 units (1.1 times `scale`) a way up breaks the cliffs. The sea is the ground's water level; a whole map without one is given it, a part of a map is not |
 | `mesa` | a flat floor with flat-topped, steep hills, one in the middle, each with a ramp to its top at 15 degrees where there is the most room for it |
-| `snow_ridges` | sharp ridges, long one way, with passes through them and drifts between |
+| `snow_ridges` | one great ridge near the middle with a summit and a pass, two arms that join it, spurs down from them, and smaller ridges apart from it, each its own length, height and way, with drifts between |
 
-Rain is drops, one after another: each runs downhill, takes ground while it
-is fast and lays it down where it slows, and later drops find the channels
-of earlier ones. Settling lays every triangle that is steeper than `rest`
-flatter about its own middle, and loses no ground.
+A cliff's edge stands out and in by uneven buttresses, with a cleft here and
+there (`Shape::broken`).
+
+A step of rain (`rain.rs`) works out all of its water at once:
+
+```
+ flood in from the edge ─► run down from the top ─► cut ─────────► lay down
+ every place has a way     each sample's water      by how much    in pools, and
+ out, and pools spill      goes to its lower        drains through where the water
+                           neighbours and adds up   and how steep  is slow
+```
+
+| So | Test |
+|---|---|
+| Hillsides shed their water unmarked; a gully starts where enough of it meets, and grows downhill as others join it | `gullies_grow_downhill_and_are_wider_than_a_sample` |
+| A cut is 2 to 8 samples wide to each side, more where more water runs | the same |
+| Gentle ground stays as it was, even in heavy rain | `heavy_rain_leaves_gentle_ground_as_it_was` |
+| What is cut from a slope lies at its foot | `rain_cuts_channels_down_a_slope_and_lays_ground_below` |
+
+The seed makes some rock harder and leads the water a little aside, so
+gullies wander and join and do not lie side by side. Settling lays every
+triangle that is steeper than `rest` flatter about its own middle, then
+irons out the ripples that leaves. It loses no ground.
 
 To look at the styles, erosion and the hand tools without a game or a GPU:
 

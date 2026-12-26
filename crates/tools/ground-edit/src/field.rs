@@ -3,6 +3,7 @@
 
 use crate::area::Area;
 use crate::join::keeper;
+use crate::rain::Rock;
 use crate::sheet::{CELL, Draft, Ground, Z_UNITS};
 use crate::swath::steps;
 use crate::{Error, Result, bad};
@@ -98,6 +99,8 @@ pub(crate) struct Field {
     pub moving: Vec<u32>,
     /// What the ground was last given, in height units.
     given: Vec<i32>,
+    /// What rain finds at each sample, worked out by the first that falls.
+    pub rock: Vec<Rock>,
 }
 
 impl Field {
@@ -122,7 +125,7 @@ impl Field {
             base.locked(c, r) || kept(base.place(c, r))
         });
         let mut out =
-            Field { first, size, at: vec![], from: vec![], gives: vec![], moving: vec![], given: vec![] };
+            Field { first, size, at: vec![], from: vec![], gives: vec![], moving: vec![], given: vec![], rock: vec![] };
         for (i, &off) in off.iter().enumerate() {
             let [c, r] = out.sample(i);
             let clear = match off {
