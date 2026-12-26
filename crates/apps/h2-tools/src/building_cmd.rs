@@ -30,17 +30,17 @@ pub(crate) static HELP: Help = Help {
     name: "h2 building",
     usage: &[
         "h2 building report [MAP...] --out <DIR> [--style <KEY>] [--edges <N>] [--no-pictures] [--disc <ISO>]",
-        "h2 building make <PLAN> --out <DIR> [--vary <N>] [--no-pictures] [--disc <ISO>]",
+        "h2 building make --style <KEY> --out <DIR> [--count <N>] [--tries <N>] [--plan <FILE>] [--no-pictures] [--disc <ISO>]",
     ],
-    summary: "Cut the disc's levels into building modules, and fill a drawn plan with them.",
+    summary: "Make new buildings from the disc's own structures, and report what its levels cut into.",
     commands: &[
         (
             "report [MAP...]",
             "each style's modules, sizes, repeats and joins as text and JSON, and two sheets of 24 modules: one of each size and role, one of the most repeated (default: every level)",
         ),
         (
-            "make <PLAN>",
-            "a building.yaml filled with its style's modules: the plan with its pieces, a list of the gaps and why, and a picture",
+            "make",
+            "new buildings from a style's own whole structures, their bays, storeys, ends and tops repeated, left out, mirrored or swapped where the cuts match: pictures, a file for each, and a report beside the game's own numbers",
         ),
     ],
     options: &[
@@ -50,15 +50,20 @@ pub(crate) static HELP: Help = Help {
         ),
         (
             "--style <KEY>",
-            "only this style, such as delta-stone; a level with no named style is a style of its own name",
+            "only this style, such as delta-stone or forerunner-halls; a level with no named style is a style of its own name",
         ),
         (
             "--edges <N>",
             "how many joins a style to look for the level's own neighbour at (default 100)",
         ),
         (
-            "--vary <N>",
-            "with make: also N other buildings for the plan, each with its own seed",
+            "--count <N>",
+            "with make: how many buildings to keep (default 12)",
+        ),
+        ("--tries <N>", "with make: how many to try (default 1500)"),
+        (
+            "--plan <FILE>",
+            "with make: a drawn building.yaml whose size, storeys and ways out to come near",
         ),
         ("--no-pictures", "leave the sheets out"),
         (
@@ -70,7 +75,8 @@ pub(crate) static HELP: Help = Help {
     examples: &[
         "h2 building report --out ~/building",
         "h2 building report --style delta-stone --edges 1000 --out ~/building",
-        "h2 building make temple.yaml --vary 3 --out ~/building",
+        "h2 building make --style forerunner-halls --out ~/building",
+        "h2 building make --style delta-stone --plan temple.yaml --out ~/building",
     ],
     see: &["docs/apps/studio/building-tool.md"],
 };
@@ -342,29 +348,29 @@ mod tests {
     #[test]
     fn help_names_every_flag() {
         // `make` is read in `building_make`.
-        cli_help::assert_help_documented!(super::HELP, &["--vary"]);
+        cli_help::assert_help_documented!(super::HELP, &["--count", "--tries", "--plan"]);
     }
 
     #[test]
     fn styles_come_from_the_levels_asked_for() {
-        let disc = ["05a_deltaapproach", "lockout"].map(String::from);
+        let disc = ["05a_deltaapproach", "zanzibar"].map(String::from);
         let keys = |maps: &[&str], style: Option<&str>| {
             let maps: Vec<String> = maps.iter().map(|m| m.to_string()).collect();
             styles(&disc, &maps, style)
                 .map(|s| s.into_iter().map(|s| s.key).collect::<Vec<_>>())
                 .map_err(|e| e.to_string())
         };
-        let every = vec!["delta-stone".to_string(), "lockout".to_string()];
+        let every = vec!["delta-stone".to_string(), "zanzibar".to_string()];
         assert_eq!(keys(&[], None), Ok(every));
         assert_eq!(
-            keys(&["lockout", "lockout"], None),
-            Ok(vec!["lockout".into()])
+            keys(&["zanzibar", "zanzibar"], None),
+            Ok(vec!["zanzibar".into()])
         );
         assert_eq!(
             keys(&[], Some("delta-stone")),
             Ok(vec!["delta-stone".into()])
         );
-        assert_eq!(keys(&[], Some("lockout")), Ok(vec!["lockout".into()]));
+        assert_eq!(keys(&[], Some("zanzibar")), Ok(vec!["zanzibar".into()]));
         assert!(keys(&["midship"], None).is_err() && keys(&[], Some("boxes")).is_err());
     }
 

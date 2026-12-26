@@ -1,4 +1,5 @@
 use super::*;
+use crate::Trouble;
 use crate::fixtures::{STONE, Sketch, drawn, full_set, one_room};
 use crate::modules::ModuleId;
 use crate::plan::{Floor, Roof, Room};
@@ -181,6 +182,39 @@ fn a_roof_gap_stays_open() {
             stand.bounds
         );
         assert!(!stand.faces.iter().flatten().any(over));
+    }
+}
+
+#[test]
+fn a_narrow_room_stays_open_to_walk_through() {
+    // Bays with a pier that leaves less than a person's width in a room 2
+    // wide.
+    let mut set = Sketch::new();
+    set.plain_set();
+    set.doorway();
+    let (high, y) = ([0.0, 3.0], 70.0);
+    set.wall_y(y, [0.0, 2.0], high, true, STONE);
+    set.wall_x(2.0, [y, y + 1.6], high, false, STONE);
+    set.wall_y(y + 1.6, [2.0, 2.5], high, true, STONE);
+    set.wall_x(2.5, [y, y + 1.6], high, true, STONE);
+    set.wall_y(y - 0.5, [0.0, 2.5], high, false, STONE);
+    let library = set.library();
+
+    let mut plan = one_room(10.0, 2.0);
+    plan.doorways.push(Doorway {
+        floor: 0,
+        between: ["Hall".into(), "outside".into()],
+        at: [3.25, 0.0],
+        width: 1.5,
+        height: 2.0,
+    });
+    for seed in 0..12 {
+        plan.seed = seed;
+        plan.pieces = generate(&plan, &library).unwrap().placed;
+        let found = crate::check(&plan, &library, &Limits::default()).unwrap();
+        let shut = |t| matches!(t, Trouble::Blocked | Trouble::Crowded | Trouble::Doorway);
+        let shut: Vec<_> = found.iter().filter(|f| shut(f.trouble)).collect();
+        assert!(shut.is_empty(), "seed {seed}: {shut:?}");
     }
 }
 
