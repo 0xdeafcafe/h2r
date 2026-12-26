@@ -285,7 +285,15 @@ pub(crate) fn desired(
         match edit {
             EntryOp::Set { write, .. } => {
                 let at = field_at(block, &write.field)?;
+                let was = flag_kind(block, &own.fields);
                 own.fields[at] = write.value.clone();
+                if let (Some((was, flags)), "type" | "team") = (was, write.field.as_str())
+                    && let Some((now, _)) = flag_kind(block, &own.fields)
+                {
+                    let at = field_at(block, "flags")?;
+                    let flags = layout::flag_rules::follow(flags, was, now);
+                    own.fields[at] = Value::Int(flags.into());
+                }
             }
             EntryOp::Remove { .. } => own.removed = true,
             EntryOp::Reset { .. }
@@ -300,6 +308,19 @@ pub(crate) fn desired(
         }
     }
     Ok(out)
+}
+
+/// A netgame flag's type and team, and its flags, which follow the two as
+/// the builder's do (`layout::flag_rules`); none for another block's entry.
+fn flag_kind(block: BlockKind, fields: &[Value]) -> Option<((u16, u16), u16)> {
+    if block != BlockKind::NetgameFlags {
+        return None;
+    }
+    let int = |name: &str| match fields.get(field_at(block, name).ok()?)? {
+        Value::Int(n) => u16::try_from(*n).ok(),
+        _ => None,
+    };
+    Some(((int("type")?, int("team")?), int("flags")?))
 }
 
 fn field_at(block: BlockKind, name: &str) -> Result<usize, String> {

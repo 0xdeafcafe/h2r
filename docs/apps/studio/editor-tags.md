@@ -175,8 +175,12 @@ where they did.
 A block or data reference inside grown elements grows too, and a block grows
 round elements that hold grown ones. The save then writes the outermost one
 whole, what grew inside it after its elements (`TagDoc::grown_trees`,
-`scenario_edit::TreeGrown`). Growth needs the metadata to end the file (as on retail maps) and
-the engine's size limits to hold; the save refuses otherwise. An element with
+`scenario_edit::TreeGrown`): the copy goes at the end of the metadata and its
+address is added to each nested pair. One pair is written by a tree or by a
+grown block, never by both: `Session::set_tag_grown` and `set_tag_trees` each
+refuse a pair the other holds, and `Session::set_tag_blocks` replaces the two
+at once, so a block can move between them. Growth needs the metadata to end
+the file (as on retail maps) and the engine's size limits to hold; the save refuses otherwise. An element with
 nonempty child blocks or data is not duplicated: the copy would share them.
 Elsewhere in the map, indices into a block are not updated when its elements
 move.

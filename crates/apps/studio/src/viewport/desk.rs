@@ -3,9 +3,11 @@
 //! the layers, the tools' state and what the open tab shows, under the names
 //! `App`'s fields have. A file that takes a [`Desk`] or a [`DeskMut`] names
 //! no `App`, so any holder of these pieces can draw and edit with it.
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
-use scenario_edit::Session;
+use scenario_edit::{BlockKind, Session};
+use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
 use crate::app::blockout::Blockout;
@@ -22,6 +24,7 @@ use crate::app::log::Log;
 use crate::app::map_text::MapText;
 use crate::app::modeling::Modeling;
 use crate::app::path_tool::PathTool;
+use crate::app::physics_lab::PhysicsLab;
 use crate::app::place_tools::PlaceTools;
 use crate::app::playtest_shown::Shown;
 use crate::app::playtest_static::Readiness;
@@ -29,12 +32,15 @@ use crate::app::tag_doc::TagDoc;
 use crate::app::textures::Textures;
 use crate::app::water::Water;
 use crate::app::{NavHistory, NavLocation};
+use super::placing::ToolOptions;
 
 /// Shared borrows, so a copy costs nothing and any function that holds the
 /// pieces only to read can make one.
 #[derive(Clone, Copy)]
 pub(crate) struct Desk<'a> {
     pub(crate) session: &'a Session,
+    /// The placements a tag's uses name, squared on the ground.
+    pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
     /// The outliner's filter.
     pub(crate) filter: &'a str,
@@ -70,6 +76,10 @@ pub(crate) struct Desk<'a> {
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
     pub(crate) lighting_tool: &'a Editor,
+    /// How new entries land, and the footer's readout.
+    pub(crate) tool_options: &'a ToolOptions,
+    /// The recorded physics samples, for their trail.
+    pub(crate) physics_lab: &'a PhysicsLab,
     pub(crate) path_tool: &'a PathTool,
 }
 
@@ -91,6 +101,9 @@ pub(crate) trait ToolStore {
     fn read_water(&self, package: &str, file: &str) -> Result<Option<String>, String>;
     /// Writes `map`'s water to the package an edit goes to, and answers it.
     fn write_water(&self, map: &str, text: &str) -> Result<String, String>;
+    /// The recipe file of `map`'s paths beside its level document; `None`
+    /// when no package has one.
+    fn level_paths_file(&self, map: &str) -> Option<PathBuf>;
     /// The text of the recipe file `file`; `None` when there is none.
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
     /// Writes the block-out document `file`, whose folder is there.
@@ -107,6 +120,8 @@ pub(crate) trait ToolStore {
 /// at once. What only reads takes [`Self::read`].
 pub(crate) struct DeskMut<'a> {
     pub(crate) session: &'a mut Session,
+    /// The placements a tag's uses name, squared on the ground.
+    pub(crate) highlighted: &'a BTreeSet<(BlockKind, usize)>,
     pub(crate) layers: &'a Layers,
     pub(crate) filter: &'a str,
     pub(crate) playtest: &'a Shown,
@@ -137,6 +152,10 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
     pub(crate) lighting_tool: &'a mut Editor,
+    /// How new entries land, and the footer's readout.
+    pub(crate) tool_options: &'a mut ToolOptions,
+    /// The recorded physics samples, for their trail.
+    pub(crate) physics_lab: &'a PhysicsLab,
     pub(crate) path_tool: &'a mut PathTool,
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
@@ -146,6 +165,7 @@ impl DeskMut<'_> {
     pub(crate) fn read(&self) -> Desk<'_> {
         Desk {
             session: self.session,
+            highlighted: self.highlighted,
             layers: self.layers,
             filter: self.filter,
             playtest: self.playtest,
@@ -169,8 +189,15 @@ impl DeskMut<'_> {
             cinematics: self.cinematics,
             game_setup: self.game_setup,
             lighting_tool: self.lighting_tool,
+            tool_options: self.tool_options,
+            physics_lab: self.physics_lab,
             path_tool: self.path_tool,
         }
+    }
+
+    /// The BSP area the ray meets first.
+    pub(crate) fn area_at(&mut self, ray: &Ray) -> Option<geometry_edit::Target> {
+        self.areas.hover_at(self.session, ray.origin, ray.dir).map(|(target, _)| target)
     }
 
     pub(crate) fn info(&mut self, msg: impl Into<String>) {

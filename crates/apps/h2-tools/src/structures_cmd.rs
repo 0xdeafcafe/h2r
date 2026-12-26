@@ -13,6 +13,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use building_kit::{Library, Style};
 use cli_help::Help;
 use editor_core::MapSource;
+use level_read::building::{self, Placements};
 use scenario_edit::BlockKind;
 use scenario_edit::geometry::markers;
 use scenario_edit::scenario::Scenario;
@@ -21,7 +22,6 @@ use structure_pack::{
     Cluster, Found, Level, Proposal, Recipes, Settings, choose, find, number, take,
 };
 
-use super::building_read::{self, Placements};
 use super::structures_look::Looks;
 use super::structures_sheet::{self, Drawn, counted};
 
@@ -259,7 +259,7 @@ fn played(source: &MapSource, level: &str) -> Result<Vec<[f32; 3]>> {
 
 fn one(source: &MapSource, row: &LevelRow, recipes: &Recipes, o: &Opts) -> Result<Done> {
     let start = Instant::now();
-    let read = building_read::level(source, &row.name, Placements::Every)?;
+    let read = building::level(source, &row.name, Placements::Every)?;
     let played = played(source, &row.name).context("where players start")?;
     let levels: Vec<Level> = read
         .structures

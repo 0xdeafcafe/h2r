@@ -15,8 +15,9 @@ use scenario_edit::marker_view::game_markers::{Source, SpawnUse};
 use scenario_edit::render::{Instance, object_light};
 use scenario_edit::{BlockKind, Session};
 
-use crate::{App, theme};
+use crate::theme;
 use super::desk::Desk;
+use super::stage::{Live, LiveScene};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 
 #[derive(Clone, Copy)]
@@ -244,33 +245,30 @@ pub(super) struct SceneCache {
 }
 
 impl SceneCache {
-    pub(super) fn shown(&mut self, app: &App) -> (std::sync::Arc<Scene>, bool) {
+    pub(super) fn shown(&mut self, desk: &Desk<'_>, live: Option<&dyn Live>) -> (std::sync::Arc<Scene>, bool) {
         let mut changed = false;
         // Without Show's Live objects the scene still links and picks, and
         // draws only what is selected.
-        let marked = app.layers.marked(LayerId::Live);
-        let sample =
-            app.pairing.shown.as_ref().filter(|_| {
-                app.layers.visible(LayerId::Live) && crate::play::select::matching(app)
-            });
-        if let Some(sample) = sample {
+        let marked = desk.layers.marked(LayerId::Live);
+        let live = live.filter(|_| desk.layers.visible(LayerId::Live)).and_then(|l| l.scene());
+        if let Some(live) = live {
+            let sample = live.sample;
             let inputs = Some((
-                app.session.world_rev(),
-                app.session.markers_rev(),
+                desk.session.world_rev(),
+                desk.session.markers_rev(),
                 sample.epoch,
-                crate::play::select::selected_object(app),
-                placement_mask(app),
-                frustums_shown(app),
+                live.selected,
+                live.linked_kinds,
+                live.frustums,
                 marked,
             ));
-            let display = &app.pairing.display;
-            let revision = display.segment().map(|_| display.revision());
+            let revision = live.revision;
             let changed_records = self.display_revision != revision
                 || revision.is_none()
                     && (!crate::play::display::same_records(sample, &self.objects, &self.players)
                         || sample.cameras != self.cameras);
             if self.inputs != inputs || changed_records {
-                let mut scene = Scene::shown(app);
+                let mut scene = Scene::of(desk, &live);
                 if !marked {
                     scene.quiet();
                 }
@@ -316,11 +314,6 @@ const PATH_COLOR: [u8; 3] = [96, 220, 160];
 /// How far the drawn pyramid reaches along a view, in world units, when
 /// the view's far plane is further.
 pub(crate) const FRUSTUM_DEPTH: f32 = 2.0;
-
-/// Game views' frustums show in every camera mode but Game camera.
-fn frustums_shown(app: &App) -> bool {
-    app.pairing.camera.mode != crate::play::presence::CameraMode::Game
-}
 
 /// A view's wire pyramid: the eye, then the corners `depth` along it
 /// (top left, top right, bottom right, bottom left), from its vertical
@@ -577,7 +570,7 @@ fn borrowed_material(desk: &Desk<'_>, a: &Annotation) -> Option<&'static str> {
 }
 
 #[cfg(test)]
-pub(crate) fn fixture_labels(app: &App) -> Vec<Label> {
+pub(crate) fn fixture_labels(app: &crate::App) -> Vec<Label> {
     let sources = super::gameplay::Sources::read(&app.session);
     let index = sources.index(app.session.markers(), &app.layers, &Default::default());
     label_sources(&app.desk(), &index)
@@ -871,19 +864,6 @@ pub(crate) fn snapshot_labels(rgba: &mut [u8], size: [u32; 2], cam: &Camera, lab
     );
 }
 
-/// Only placements whose block still has the game's index layout can link.
-fn placement_mask(app: &App) -> u32 {
-    scenario_edit::layout::BLOCKS
-        .iter()
-        .filter_map(|def| {
-            let kind = u32::try_from(def.object_type?).ok()?;
-            app.pairing
-                .placement_matches(&app.session, def.kind)
-                .then_some(1 << kind)
-        })
-        .fold(0, |a, b| a | b)
-}
-
 impl Scene {
     /// Leave out the marks of what is not selected: the links, the
     /// players' lines and names, the views and the loose objects' crosses.
@@ -895,23 +875,16 @@ impl Scene {
         self.glyphs.retain(|&(.., selected)| selected);
     }
 
-    pub(crate) fn shown(app: &App) -> Self {
-        let Some(sample) = app.pairing.shown.as_ref() else {
-            return Self::default();
-        };
-        if !app.layers.visible(LayerId::Live) || !crate::play::select::matching(app) {
+    /// What `live` shows, empty with the Live layer off.
+    pub(crate) fn of(desk: &Desk<'_>, live: &LiveScene<'_>) -> Self {
+        if !desk.layers.visible(LayerId::Live) {
             return Self::default();
         }
-        let mut bounds = app.pairing.selection.bounds.borrow_mut();
-        bounds.prepare(&app.session, sample);
-        let mut scene = Self::new(
-            sample,
-            &app.session,
-            &bounds,
-            crate::play::select::selected_object(app),
-            placement_mask(app),
-        );
-        if frustums_shown(app) {
+        let sample = live.sample;
+        let mut bounds = live.bounds.borrow_mut();
+        bounds.prepare(desk.session, sample);
+        let mut scene = Self::new(sample, desk.session, &bounds, live.selected, live.linked_kinds);
+        if live.frustums {
             // A game view of no player (player byte 255) is the eye the
             // editor's picture is seen from, not a player's: drawn in the
             // game its far face filled the screen and moved with every
@@ -923,7 +896,7 @@ impl Scene {
                 .filter_map(|v| frustum(v, FRUSTUM_DEPTH))
                 .collect();
         }
-        scene.path = app.pairing.path.points.clone();
+        scene.path = live.path.to_vec();
         scene
     }
 
@@ -1258,6 +1231,7 @@ impl Pixels<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::App;
     use agent_proto::live::Player as LivePlayer;
     use scenario_edit::Reference;
     use scenario_edit::geometry::Marker;
@@ -1342,13 +1316,13 @@ mod tests {
             }],
         });
         let mut cache = SceneCache::default();
-        let (original, changed) = cache.shown(&app);
+        let (original, changed) = cache.shown(&app.desk(), Some(&app));
         assert!(changed);
-        let (again, changed) = cache.shown(&app);
+        let (again, changed) = cache.shown(&app.desk(), Some(&app));
         assert!(!changed);
         assert!(std::sync::Arc::ptr_eq(&original, &again));
         app.pairing.shown.as_mut().unwrap().players[0].aim[0] = f32::from_bits(0x7fc0_4322);
-        assert!(cache.shown(&app).1);
+        assert!(cache.shown(&app.desk(), Some(&app)).1);
     }
 
     /// With no Live marks asked for, the streamed objects are linked and

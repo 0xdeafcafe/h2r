@@ -70,7 +70,7 @@ fn the_table_gives_each_kind_its_rows_and_the_field_each_writes() {
 }
 
 #[test]
-fn each_rows_write_is_one_entry_set_and_one_base_call() {
+fn each_rows_write_is_one_entry_set_and_its_base_call() {
     let mut s = open(rows());
     let mut w = Fake::default();
     let mut tick = 0;
@@ -107,6 +107,15 @@ fn each_rows_write_is_one_entry_set_and_one_base_call() {
                         "{made:?}"
                     );
                 }
+                // The map's CTF flag spawn becomes a return, which is in
+                // play with a neutral flag too: its flags go with it.
+                "role" => assert_eq!(
+                    made,
+                    [
+                        Call::BaseField(block, index, field.into(), value),
+                        Call::BaseField(block, index, "flags".into(), Value::Int(7)),
+                    ]
+                ),
                 _ => assert_eq!(made, [Call::BaseField(block, index, field.into(), value)]),
             }
             tick += 1;
@@ -118,6 +127,23 @@ fn each_rows_write_is_one_entry_set_and_one_base_call() {
     // point with three, a teleporter with two, a goal with five, a second
     // teleporter with two and a spawner with five.
     assert_eq!(written, 3 + 3 + 3 + 2 + 5 + 2 + 5);
+}
+
+/// The running game's flag is in play at once, and an undo gives back what
+/// the map had.
+#[test]
+fn a_flags_team_takes_its_flags_along_and_undo_puts_both_back() {
+    let mut s = open(rows());
+    let mut w = Fake::default();
+    let goal = Endpoint::base(BlockKind::NetgameFlags, 1);
+    let write = |field: &str, v: i64| {
+        Call::BaseField(BlockKind::NetgameFlags, 1, field.into(), Value::Int(v))
+    };
+    s.set_field(&mut w, 1, goal, "team", Value::Int(8)).unwrap();
+    assert_eq!(w.calls, [write("team", 8), write("flags", 4)]);
+    assert_eq!(entry_ops(&s).len(), 1, "the document says the team alone");
+    s.undo(&mut w, 2).unwrap();
+    assert_eq!(w.calls[2..], [write("team", 1), write("flags", 3)]);
 }
 
 #[test]

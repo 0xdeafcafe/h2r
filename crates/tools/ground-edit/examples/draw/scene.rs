@@ -389,9 +389,10 @@ impl Scene {
     pub fn low(&self) -> Camera {
         let [w, h] = self.size;
         let mut best = (f64::MIN, self.above());
-        for k in 0..32 {
-            let (s, c) = (f64::from(k) / 16.0 * PI).sin_cos();
-            let out = 1.0 / c.abs().max(s.abs());
+        // From the edge, and from two rings nearer the middle.
+        for k in 0..96 {
+            let (s, c) = (f64::from(k % 32) / 16.0 * PI).sin_cos();
+            let out = (1.0 - 0.2 * f64::from(k / 32)) / c.abs().max(s.abs());
             let (x, y) = (w / 2.0 + c * out * (w / 2.0 - 4.0), h / 2.0 + s * out * (h / 2.0 - 4.0));
             let round = (0..81).map(|i| self.height(x + f64::from(i % 9 - 4), y + f64::from(i / 9 - 4)));
             let z = round.fold(self.sea, f64::max) + 3.5;
@@ -405,7 +406,8 @@ impl Scene {
                         let [x, y, _] = (camera.at + d * t).0;
                         let along = self.height(x + 0.5, y) - self.height(x - 0.5, y);
                         let up = self.height(x, y + 0.5) - self.height(x, y - 0.5);
-                        score += 0.15 + along.hypot(up).min(1.2);
+                        // What fills the view close by hides the rest.
+                        score += (0.15 + along.hypot(up).min(1.2)) * t.min(55.0) / 55.0;
                     }
                     Some(_) => score -= 1.5,
                     None => {}

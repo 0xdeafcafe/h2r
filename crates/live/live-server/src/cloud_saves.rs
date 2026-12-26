@@ -36,6 +36,7 @@ use axum::body::{Body, HttpBody};
 use axum::extract::{Path as UrlPath, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use live_proto::disc_mark::{self, Way};
 use live_proto::maps::Sha256;
 use live_proto::storage::{
     self, IF_MATCH, MODIFIED_HEADER, SHA256_HEADER, StorageItem, StorageList, VERSION_HEADER,
@@ -277,7 +278,8 @@ async fn write_index(store: &BlobStore, key: &str, account: &mut Account) -> Api
 }
 
 /// Streams a request body into `out` (nothing is stored until the caller
-/// finishes it), hashing as it goes; stops past `cap`.
+/// finishes it), hashing as it goes; stops past `cap`, and at the mark of
+/// what is built from a player's own disc.
 async fn receive(
     body: Body,
     out: &mut crate::blobs::BlobWriter,
@@ -286,6 +288,7 @@ async fn receive(
     let mut body = body;
     let mut hasher = ::content_hash::Hasher::default();
     let mut size = 0u64;
+    let mut mark = disc_mark::Scanner::default();
     while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
         let frame = frame.map_err(|_| invalid("the upload was cut off"))?;
         let Ok(data) = frame.into_data() else {
@@ -299,6 +302,10 @@ async fn receive(
             )));
         }
         hasher.update(&data);
+        mark.update(&data);
+        if mark.found() {
+            return Err(crate::content::from_disc(Way::CloudSave));
+        }
         out.write(&data)
             .await
             .map_err(|e| blob_failed("the upload", e, true))?;

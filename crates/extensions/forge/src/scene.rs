@@ -41,6 +41,16 @@ pub(crate) struct Marker {
     pub kind: u16,
     pub team: u16,
     pub identifier: i16,
+    /// The settings that take it (`layout::flag_rules`).
+    pub flags: u16,
+}
+
+impl Marker {
+    /// Take a new type and team; the flags follow them as the builder's do.
+    fn become_kind(&mut self, kind: u16, team: u16) {
+        self.flags = layout::flag_rules::follow(self.flags, (self.kind, self.team), (kind, team));
+        (self.kind, self.team) = (kind, team);
+    }
 }
 
 /// A starting location or netgame equipment entry the document adds: a
@@ -142,6 +152,7 @@ pub(crate) fn project(
                     kind: 0,
                     team: 0,
                     identifier: 0,
+                    flags: layout::flag_rules::needed(0, 0),
                 };
                 for field in fields {
                     update_marker(&mut marker, field)?;
@@ -348,13 +359,18 @@ fn update_marker(marker: &mut Marker, write: &FieldWrite) -> Result<(), String> 
         ("position", Value::Vec3(v)) => marker.frame.position = v.map(F32::get),
         ("facing", Value::Float(f)) => marker.frame.rotation[0] = f.get(),
         ("type", Value::Int(kind)) => {
-            marker.kind = u16::try_from(*kind).map_err(|_| "A flag's type is out of range.")?;
+            let kind = u16::try_from(*kind).map_err(|_| "A flag's type is out of range.")?;
+            marker.become_kind(kind, marker.team);
         }
         ("team", Value::Int(team)) => {
-            marker.team = u16::try_from(*team).map_err(|_| "A flag's team is out of range.")?;
+            let team = u16::try_from(*team).map_err(|_| "A flag's team is out of range.")?;
+            marker.become_kind(marker.kind, team);
         }
         ("identifier", Value::Int(id)) => {
             marker.identifier = i16::try_from(*id).map_err(|_| "A flag's identifier is out of range.")?;
+        }
+        ("flags", Value::Int(flags)) => {
+            marker.flags = u16::try_from(*flags).map_err(|_| "A flag's flags are out of range.")?;
         }
         (name, _) => return Err(format!("A marker has no {name} to set here.")),
     }

@@ -1,7 +1,7 @@
 # The level without the game
 
 Status: Partly built. Slices 1 and 2 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/apps/level-view` (`level.rs` draws, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/apps/level-view` (`level.rs` reads the level, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
 Opening a level starts two processes. `level-view` has the renderer and no
@@ -25,6 +25,22 @@ Both processes answer the same picture and camera calls on a Unix socket,
 with the types of `agent-proto` and `agent-proto-render`. Studio opens
 either one's picture with the same reader (`play::picture::Picture`), so a
 frame's tools, overlays and picks work on both.
+
+### One frame
+
+`level_picture::LevelPicture::draw` draws the level for the process, for
+Studio's own viewport and for the browser editor. It has no socket, no
+process and no game crate, and builds for wasm32.
+
+| In | From |
+|---|---|
+| `Level`: the worlds, the objects for the model pass, the collision, the fog, the camera | the caller's reading of the map |
+| `Level::scene`: layers of the caller's own | Studio's viewport adds the sky model and the lit objects, which need `game-render`; the process adds none |
+| `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects and the fog are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
+
+Out come the renderer's frame, the names of its stages and what they could
+not draw. `level_picture::GAPS` is what every level lacks with no layer
+added.
 
 ### Why a process
 
@@ -164,7 +180,7 @@ and answers one JSON-RPC line per request.
 |---|---|
 | `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial` |
 | `level.status` | the level, `opening` (what is being read), `ready` or `failed` with the reason, frames drawn, whether the picture has settled, the gaps |
-| `level.look` | sun, clouds, Lighting look and the layers shown |
+| `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |

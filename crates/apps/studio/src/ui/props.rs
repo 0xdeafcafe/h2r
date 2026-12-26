@@ -340,6 +340,28 @@ pub(super) fn integer(ui: &Ui, id: &str, value: i64, mixed: bool, width: f32, (l
     ((changed && n != value).then_some(n), out)
 }
 
+/// A bar in degrees over an angle kept in one signed byte
+/// (`app::props::half_turn_degrees`): the byte it is turned to, when that is
+/// another than `raw`.
+pub(super) fn half_turn(ui: &Ui, id: &str, raw: i64, mixed: bool) -> (Option<i64>, Edited) {
+    let mut deg = props::half_turn_degrees(raw);
+    let mut out = Edited::default();
+    let w = ui.content_region_avail()[0].min(NUMBER_BAR_MAX);
+    // All a byte holds, so a point of drag is a step of it or more.
+    let (lo, hi) = (props::half_turn_degrees(-128), props::half_turn_degrees(127));
+    let bar = ValueBar { label: if mixed { "Mixed" } else { "" }, lo, hi, decimals: 1, unit: "" };
+    let changed = theme::value_bar(ui, id, &mut deg, w, bar);
+    out.done |= ui.is_item_deactivated_after_edit();
+    out.menu |= right_clicked(ui);
+    let n = props::half_turn_byte(deg);
+    ui.set_item_tooltip(if mixed {
+        "Mixed: the first selected placement's value is shown".to_owned()
+    } else {
+        format!("Kept in the map as the byte {raw}")
+    });
+    ((changed && n != raw).then_some(n), out)
+}
+
 /// The facing dial: a ring `size` across with a needle at `degrees`
 /// (counter-clockwise from +X, screen right). A drag on it turns the
 /// needle, snapping to `step` degrees unless Shift is held; a

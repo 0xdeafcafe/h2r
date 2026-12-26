@@ -328,9 +328,9 @@ fn encode(field: &FieldDef, value: FieldValue, index: Option<i16>) -> Result<Vec
     })
 }
 
-/// A new row of a kit block: zeroed, as the materialiser's new entry is,
-/// with `fields` written. `resolve` gives the salted datum behind a tag
-/// key.
+/// A new row of a kit block: as the materialiser's new entry is (zeroed,
+/// an item spawner in every game type), with `fields` written. `resolve`
+/// gives the salted datum behind a tag key.
 pub fn new_row(
     block: BlockKind,
     fields: &[(&'static str, Value)],
@@ -340,6 +340,7 @@ pub fn new_row(
         return Err(format!("the kit has no {} rows", block.name()));
     }
     let mut row = vec![0; layout::block(block).stride as usize];
+    layout::game_types::give(block, &mut row);
     for (name, value) in fields {
         let (def, value) = field_value(block, name, value, &mut resolve)?;
         let bytes = encode(def, value, None)?;

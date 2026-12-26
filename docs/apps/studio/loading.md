@@ -158,7 +158,7 @@ caches.
 Saving a derived map package includes the whole imported base in
 its first layer. A Halo 2 disc package carries only the patch.
 `crates/apps/studio/src/app/store_levels_tests.rs` covers both sources and
-`crates/tools/scenario-edit/src/save_tests.rs` checks that an unrelated raw
+`crates/tools/scenario-core/src/save_tests.rs` checks that an unrelated raw
 file can be missing during open.
 
 ### The World while a level loads

@@ -47,6 +47,10 @@ pub struct Package {
     /// Game features the content needs (`pogo`, ...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
+    /// It holds what was built from the player's own disc, so it stays on
+    /// their devices ([`crate::disc_mark`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_from_disc: bool,
 }
 
 /// The `[credit]` table: the original authors, as the release credits them.
@@ -216,6 +220,12 @@ pub enum Kind {
     /// (docs/apps/studio/cinematics.md, "Package cinematics"). The build
     /// puts it in that map's scenario ("In a built map").
     Cinematic,
+    /// A level's changed placements: a level document
+    /// (`levels/<map>.level.toml`, [`crate::level_doc`]) of rows added,
+    /// moved, set and taken off, scoped to its map
+    /// (docs/tools/scenario-edit/level-document.md). The build writes them
+    /// into the map's scenario.
+    Level,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -236,7 +246,7 @@ impl Kind {
         use Kind::*;
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
-            | Convert | TagDelta | Sandbox | Cinematic => ItemScope::Sim,
+            | Convert | TagDelta | Sandbox | Cinematic | Level => ItemScope::Sim,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap | Water | SkyPreset => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,

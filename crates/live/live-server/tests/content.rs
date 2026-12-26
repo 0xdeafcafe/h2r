@@ -1177,3 +1177,30 @@ async fn legacy_optimatch_checks_the_published_base_for_map_id_only_ads() {
     let public = h.get("/v1/sessions").await.json();
     assert_eq!(public["items"].as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn what_is_built_from_a_players_disc_is_not_stored() {
+    use live_proto::disc_mark::{MARK, seal};
+    let h = content_harness(Policy::default()).await;
+    let u = h.create("Modder").await;
+    // A structure's file, and a whole map that holds one.
+    let map = [&b"daeh"[..], &vec![7; 300_000], &seal(b"walls"), b"rest"].concat();
+    // A patch of a map, with the mark cut across two of its records.
+    let base = vec![0; 2000];
+    let mut edited = base.clone();
+    edited[300..1500].fill(1);
+    edited[530..530 + MARK.len()].copy_from_slice(&MARK);
+    let patch = content::patch::diff(&base, &edited, "Ours").bytes;
+    for bytes in [seal(b"walls"), map, patch] {
+        let r = put(&h, &u, &sha(&bytes), &bytes).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.error());
+        let said = r.json();
+        let says = said["message"].as_str().unwrap();
+        assert!(says.starts_with("This file is built from your own disc"), "{says}");
+        let read = h.get(&format!("/v1/content/{}", sha(&bytes))).await;
+        assert_eq!(read.status, StatusCode::NOT_FOUND);
+    }
+    // The same patch with our own walls is stored as any other.
+    edited[530] ^= 1;
+    upload(&h, &u, &content::patch::diff(&base, &edited, "Ours").bytes).await;
+}

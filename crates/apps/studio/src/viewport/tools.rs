@@ -5,7 +5,7 @@
 //! and the ray under the cursor) and a [`Press`], and hands both to
 //! [`ViewportView::tool_input`]: select, place an entry or a ground label
 //! where the cursor meets the level, place the armed Forge palette item
-//! there ([`crate::ui::forge_palette::place_at_hit`]), or draw a trigger
+//! there ([`super::stage::Stage::forge_place`]), or draw a trigger
 //! volume there. A click on open sky in the viewport picks the sky or
 //! the clouds (`app::sky_pick`). The
 //! edits are actions on the document, so the paired game's sync carries
@@ -18,7 +18,7 @@ use scenario_edit::volumes::Frame;
 use scenario_edit::{BlockKind, geometry};
 
 use super::{GizmoSurface, StageAction, ViewportView, pick_click, snap_to_grid};
-use crate::app::App;
+use super::stage::Stage;
 
 /// Where a picture's cursor points: the camera the picture was drawn
 /// from (its yaw faces a new ground label) and the ray under the cursor.
@@ -145,9 +145,9 @@ impl ViewportView {
         self.placing = Some((kind, like));
     }
 
-    pub fn arm_map_text(&mut self, app: &App) {
+    pub(crate) fn arm_map_text(&mut self, stage: &dyn Stage) {
         self.disarm();
-        self.placing_text = Some(app.session.world_rev());
+        self.placing_text = Some(stage.desk().session.world_rev());
     }
 
     /// The hint for the armed tool, or `None` for select.
@@ -169,16 +169,16 @@ impl ViewportView {
     }
 
     /// Where `pointer` meets the shown level, on the grid when snapping.
-    fn level_at(&self, app: &App, pointer: &Pointer) -> Option<geometry::Vec3> {
-        self.level_hit(app, pointer).map(|hit| hit.point)
+    fn level_at(&self, stage: &dyn Stage, pointer: &Pointer) -> Option<geometry::Vec3> {
+        self.level_hit(stage, pointer).map(|hit| hit.point)
     }
 
     /// [`Self::level_at`] with the way the surface faces there.
-    pub(super) fn level_hit(&self, app: &App, pointer: &Pointer) -> Option<super::placing::Hit> {
-        if !app.layers.visible(scenario_edit::layers::LayerId::Structure) {
+    pub(super) fn level_hit(&self, stage: &dyn Stage, pointer: &Pointer) -> Option<super::placing::Hit> {
+        if !stage.desk().layers.visible(scenario_edit::layers::LayerId::Structure) {
             return None;
         }
-        let mut hit = super::placing::surface_hit(app.session.world().0, &pointer.ray)?;
+        let mut hit = super::placing::surface_hit(stage.desk().session.world().0, &pointer.ray)?;
         if self.snap.grid {
             hit.point = snap_to_grid(hit.point, self.snap.grid_step);
         }
@@ -190,9 +190,10 @@ impl ViewportView {
     /// decide where it rests and how it is turned
     /// ([`super::placing::resolve`]). The armed placing tool and the add
     /// menu both place through this; the entry is selected by the add.
-    pub(crate) fn place_at_hit(&self, app: &mut App, kind: BlockKind, like: Option<usize>, hit: super::placing::Hit) -> Vec<StageAction> {
-        let jitter = app.tool_options.jitter();
-        let placed = super::placing::resolve(&app.tool_options, app.session.world().0, app.session.markers(), hit, jitter);
+    pub(crate) fn place_at_hit(&self, stage: &mut dyn Stage, kind: BlockKind, like: Option<usize>, hit: super::placing::Hit) -> Vec<StageAction> {
+        let desk = stage.desk_mut();
+        let jitter = desk.tool_options.jitter();
+        let placed = super::placing::resolve(desk.tool_options, desk.session.world().0, desk.session.markers(), hit, jitter);
         super::placing::place_actions(kind, like, placed)
     }
 
@@ -202,15 +203,15 @@ impl ViewportView {
     /// game's own picture, which draws every placement itself).
     pub(crate) fn tool_input(
         &mut self,
-        app: &mut App,
+        stage: &mut dyn Stage,
         surface: GizmoSurface,
         pointer: &Pointer,
         press: Press,
         linked: &BTreeSet<(BlockKind, usize)>,
         actions: &mut Vec<StageAction>,
     ) {
-        if press.cancel && crate::ui::forge_palette::armed(app) {
-            app.forge_variants.armed = None;
+        if press.cancel && stage.forge_armed() {
+            stage.forge_disarm();
             return;
         }
         if press.cancel && self.tool_armed() {
@@ -218,35 +219,35 @@ impl ViewportView {
             return;
         }
         if let Some(revision) = self.placing_text {
-            if revision != app.session.world_rev() {
+            if revision != stage.desk().session.world_rev() {
                 self.disarm();
             } else if press.pressed {
-                if let Some(at) = self.level_at(app, pointer) {
+                if let Some(at) = self.level_at(stage, pointer) {
                     actions.push(StageAction::PlaceMapTextAt(at));
                     self.disarm();
                 } else {
-                    app.error("Click a visible surface to place map text");
+                    stage.desk_mut().error("Click a visible surface to place map text");
                 }
             }
             return;
         }
         // An armed Forge palette item: it goes where the cursor meets the
         // level, as a placing tool, on either surface.
-        if press.pressed && crate::ui::forge_palette::armed(app) {
-            let hit = self.level_at(app, pointer);
-            crate::ui::forge_palette::place_at_hit(app, hit, press.extend);
+        if press.pressed && stage.forge_armed() {
+            let hit = self.level_at(stage, pointer);
+            stage.forge_place(hit, press.extend);
             return;
         }
         if self.drawing_volume {
-            self.volume_input(app, surface, pointer, press, actions);
+            self.volume_input(stage, surface, pointer, press, actions);
             return;
         }
         // Edit mode: the pointer selects the open mesh's elements, not
         // placements.
         if !self.tool_armed()
-            && let Some(target) = super::mesh_tool::mesh_target(&app.modeling)
+            && let Some(target) = super::mesh_tool::mesh_target(stage.desk().modeling)
         {
-            self.mesh_input(&app.desk(), target, surface, pointer, press, actions);
+            self.mesh_input(&stage.desk(), target, surface, pointer, press, actions);
             return;
         }
         // The geometry mode, or the level editor's BSP tab: the pointer
@@ -254,9 +255,9 @@ impl ViewportView {
         // (viewport/bsp_area.rs).
         if !self.tool_armed()
             && surface == GizmoSurface::Viewport
-            && (app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry || super::bsp_area::bsp_tab(&app.desk()))
+            && (stage.desk().areas.mode == crate::app::bsp_areas::AreaMode::Geometry || super::bsp_area::bsp_tab(&stage.desk()))
         {
-            self.area_input(&mut app.desk_mut(), pointer, press, actions);
+            self.area_input(&mut stage.desk_mut(), pointer, press, actions);
             return;
         }
         if !press.pressed {
@@ -266,9 +267,10 @@ impl ViewportView {
         // facing the way the picture looks, as `scenario.add {block:
         // "label"}` does.
         if let Some(kind) = self.placing_label {
-            match self.level_at(app, pointer) {
+            match self.level_at(stage, pointer) {
                 Some(at) => {
-                    let (team, phase) = app
+                    let (team, phase) = stage
+                        .desk()
                         .session
                         .scenario()
                         .map_or((0, 0), |s| crate::app::ground::next_team_phase(s, kind));
@@ -281,18 +283,18 @@ impl ViewportView {
                     });
                     self.placing_label = None;
                 }
-                None => app.error("place it on the level: nothing is under the cursor"),
+                None => stage.desk_mut().error("place it on the level: nothing is under the cursor"),
             }
             return;
         }
         // Placing: the new entry goes where the cursor meets the level.
         if let Some((kind, like)) = self.placing {
-            match self.level_hit(app, pointer) {
+            match self.level_hit(stage, pointer) {
                 Some(hit) => {
-                    actions.extend(self.place_at_hit(app, kind, like, hit));
+                    actions.extend(self.place_at_hit(stage, kind, like, hit));
                     self.placing = None;
                 }
-                None => app.error("place it on the level: nothing is under the cursor"),
+                None => stage.desk_mut().error("place it on the level: nothing is under the cursor"),
             }
             return;
         }
@@ -303,11 +305,11 @@ impl ViewportView {
         } else {
             None
         };
-        pick_click(app, &pointer.ray, press.extend, skip, linked, projected, actions);
+        pick_click(&stage.desk(), stage.live(), &pointer.ray, press.extend, skip, linked, projected, actions);
         if press.double
             && !press.extend
             && matches!(&actions[before..], [StageAction::Select(None)])
-            && let Some((target, _)) = app.areas.hover_at(&app.session, pointer.ray.origin, pointer.ray.dir)
+            && let Some(target) = stage.desk_mut().area_at(&pointer.ray)
         {
             actions.truncate(before);
             actions.push(StageAction::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
@@ -315,7 +317,7 @@ impl ViewportView {
         // Nothing of Studio's own under a plain click: what the game drew
         // there, the paired game's `world.pick` (viewport/world_pick.rs).
         if surface == GizmoSurface::Viewport && !press.extend {
-            super::world_pick::click(app, pointer, skip, actions, before);
+            super::world_pick::click(stage, pointer, skip, actions, before);
         }
         // On the viewport a plain click that picks nothing and meets no
         // shown surface is on open sky: it picks the sky, or the clouds
@@ -325,13 +327,14 @@ impl ViewportView {
         // and sun in the viewport").
         if surface == GizmoSurface::Viewport && !press.extend {
             let sky = matches!(&actions[before..], [StageAction::Select(None)])
-                && app.session.surface_hit_visible(&pointer.ray, &app.layers).is_none();
+                && stage.desk().session.surface_hit_visible(&pointer.ray, stage.desk().layers).is_none();
             // Quietly: no tool, tab or editor changes with it. The
             // Clouds editor opens from Environment > Clouds or a
             // double-click on the clouds.
-            app.pairing.environment.picked = sky.then(|| {
-                crate::app::sky_pick::open_sky_pick(pointer.ray.dir, crate::app::sky_pick::has_clouds(app))
-            });
+            if let Some(state) = stage.sky_mut() {
+                let pick = sky.then(|| crate::app::sky_pick::open_sky_pick(pointer.ray.dir, state.has_clouds()));
+                state.pick(pick);
+            }
         }
     }
 
@@ -340,17 +343,17 @@ impl ViewportView {
     /// them is added (and selected, so the gizmo's Scale resizes it).
     fn volume_input(
         &mut self,
-        app: &mut App,
+        stage: &mut dyn Stage,
         surface: GizmoSurface,
         pointer: &Pointer,
         press: Press,
         actions: &mut Vec<StageAction>,
     ) {
-        let hit = self.level_at(app, pointer);
+        let hit = self.level_at(stage, pointer);
         if press.pressed {
             match hit {
                 Some(at) => self.volume_from = Some((surface, at)),
-                None => app.error("draw it on the level: nothing is under the cursor"),
+                None => stage.desk_mut().error("draw it on the level: nothing is under the cursor"),
             }
         }
         if press.released
@@ -366,7 +369,7 @@ impl ViewportView {
                     });
                     self.drawing_volume = false;
                 }
-                None => app.error("the drawn volume is not a box"),
+                None => stage.desk_mut().error("the drawn volume is not a box"),
             }
         }
     }

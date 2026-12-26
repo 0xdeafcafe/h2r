@@ -12,7 +12,6 @@
 //! no game crate.
 
 pub mod draw;
-pub mod layers;
 pub mod level;
 pub mod picture;
 pub mod server;
