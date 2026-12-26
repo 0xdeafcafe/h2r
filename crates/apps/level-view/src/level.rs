@@ -14,7 +14,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use agent_proto::picture::PictureCamera;
-use level_picture::{GAPS, LevelLook, LevelPicture};
+use level_picture::{GAPS, LevelLook, LevelPicture, SKY_GAP};
 use native_render::HostedFrame;
 use scenario_edit::geometry::Marker;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
@@ -155,6 +155,7 @@ impl Loaded {
             collision: facts.map(|f| &f.collision),
             fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
             camera,
+            dressing: wanted.dressing.clone(),
             scene: Vec::new(),
         };
         let look = LevelLook {
@@ -223,6 +224,8 @@ pub struct Level {
     shown: u64,
     /// `loaded` has another world than the last frame.
     fresh: bool,
+    /// The map wears a sky of its own ([`Wanted::dressing`]).
+    own_sky: bool,
     drawn: u64,
     /// The newest picture's texture, drawn over by the next of its size.
     target: Option<(wgpu::Texture, (u32, u32))>,
@@ -253,6 +256,7 @@ impl Level {
             loaded: Loaded::default(),
             shown: 0,
             fresh: false,
+            own_sky: false,
             drawn: 0,
             target: None,
         }
@@ -345,7 +349,7 @@ impl Level {
             .iter()
             .chain(self.loaded.facts.iter().flat_map(|facts| &facts.gaps))
             .cloned()
-            .chain(GAPS.iter().map(|g| (*g).to_owned()))
+            .chain(GAPS.iter().filter(|g| !self.own_sky || **g != SKY_GAP).map(|g| (*g).to_owned()))
             .collect();
         self.shared.say(self.serial, |s| {
             s.state = State::Ready;
@@ -417,6 +421,15 @@ impl Level {
     pub fn paint(&mut self, wanted: &Wanted) {
         self.loaded.paint(&self.ctx.queue, &wanted.images);
         self.tell();
+        let own_sky = wanted.dressing.as_ref().is_some_and(|d| d.sky.is_some());
+        if std::mem::replace(&mut self.own_sky, own_sky) != own_sky && self.loaded.worlds.is_some() {
+            self.shared.say(self.serial, |s| {
+                s.gaps.retain(|g| g != SKY_GAP);
+                if !own_sky {
+                    s.gaps.push(SKY_GAP.to_owned());
+                }
+            });
+        }
     }
 
     /// Tells the client which images and objects the whole level lacks, when

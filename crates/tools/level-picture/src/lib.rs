@@ -12,33 +12,39 @@
 //! The caller reads the level and adds what a crate of the game draws (the
 //! sky model, the lit objects) as [`Level::scene`] layers.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use frame_scene::ViewFog;
 use frame_types::RenderCamera;
 use level_frame::{LevelFrame, Look, Shared, SharedScene, share};
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::collision_view::LevelCollision;
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::{self, NativeWorld};
+use scenario_edit::native_view::{self, Lighting as View, NativeWorld};
 use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
 
+pub mod dress;
 pub mod layers;
 mod look;
 
 pub use look::LevelLook;
 
+use dress::{DressStage, Dressing};
 use layers::{NO_COLLISION_GAP, collision_triangles, object_layer, world_layers};
 
 /// What every level lacks here with no layer of the caller's, each with its
 /// cause: the page's table (docs/apps/studio/level-view.md, "What the
 /// renderer alone does not draw").
 pub const GAPS: &[&str] = &[
-    "sky model: its stage is in a game crate",
+    SKY_GAP,
     "lit objects and their shadows: their stage is in a game crate; the model pass draws the objects",
     "animated objects and cloth: the simulation poses them",
     "effects, particles and weather: the simulation spawns them",
-    "dynamic lights, decals, decorators and water: read from the game's memory",
+    "dynamic lights, decals, decorators and the map's own water: read from the game's memory",
 ];
+
+/// [`GAPS`]' first, which a [`Dressing`] with a sky fills.
+pub const SKY_GAP: &str = "sky model: its stage is in a game crate";
 
 /// The level a frame is drawn of.
 pub struct Level<'a> {
@@ -48,8 +54,12 @@ pub struct Level<'a> {
     pub objects: Option<&'a SharedObjects>,
     /// What the Collision look draws in place of the world.
     pub collision: Option<&'a LevelCollision>,
-    pub fog: frame_scene::ViewFog,
+    pub fog: ViewFog,
     pub camera: RenderCamera,
+    /// What the map wears over it, in the Game look: a sky here stands in
+    /// for the level's own, which the caller leaves out of `scene`, and a
+    /// fog for `fog`.
+    pub dressing: Option<Arc<Dressing>>,
     /// The caller's own layers of the frame's scene.
     pub scene: Vec<SharedScene>,
 }
@@ -75,6 +85,8 @@ pub struct LevelPicture {
     /// The collision stage, kept while the level's collision is the same
     /// (its address and its surface count) so its upload is made once.
     collision: Option<((usize, usize), Shared)>,
+    /// The dressing's stage, whose pipelines outlive a dressing.
+    dress: Option<Arc<Mutex<DressStage>>>,
 }
 
 impl LevelPicture {
@@ -110,8 +122,12 @@ impl LevelPicture {
             collision,
             fog,
             camera,
+            dressing,
             scene,
         } = level;
+        let dressing = dressing.filter(|d| look.view == View::Game && !d.is_empty());
+        // The dressing's fog is laid over the finished world.
+        let fog = if dressing.as_ref().is_some_and(|d| d.fog.is_some()) { ViewFog::NONE } else { fog };
         // Each world names its own gap for the look (`NativeWorld::gap`).
         let mut gaps = Vec::new();
         for world in lock(worlds).iter_mut() {
@@ -130,6 +146,11 @@ impl LevelPicture {
             } else {
                 opaque.push(self.collision_stage(collision, &mut gaps));
             }
+        }
+        if let Some(dressing) = &dressing {
+            let stage = self.dress.get_or_insert_with(Arc::default);
+            stage.lock().unwrap_or_else(|e| e.into_inner()).wear(dressing, look.fog, look.sky);
+            after_lights.push(Arc::clone(stage) as Shared);
         }
         if let Some(objects) = objects.filter(|_| look.objects) {
             opaque.push(object_layer(objects));
