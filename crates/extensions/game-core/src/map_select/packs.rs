@@ -39,8 +39,10 @@ impl PackIndex {
     fn update(&mut self, items: &[ModEntry]) -> bool {
         let mut updates = BTreeMap::<String, Pack>::new();
         for e in items {
+            // A package of map variants has no slot to select.
             if let Some(info) = &e.pack_info
                 && info.published_pack
+                && !e.variant
             {
                 let group = updates.entry(info.id.clone()).or_insert_with(|| Pack {
                     name: info.name.clone(),

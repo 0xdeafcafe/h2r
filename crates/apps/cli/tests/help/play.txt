@@ -109,6 +109,8 @@ EDITOR OPTIONS
                           or - to await the preview on stdin
   --editor-walkthrough    keep mission scripts running, with no AI and no
                           cutscenes
+  --mission <PATH>        play the campaign --level with this mission's settings
+                          (a campaign.toml level)
   --bots <N>              seat N Clankers (1 to 15) in an --editor multiplayer
                           level
   --bot-difficulty <easy|normal|heroic|legendary|mixed>

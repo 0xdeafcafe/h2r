@@ -579,6 +579,7 @@ impl Play {
             hold: false,
             editor_view: None,
             walkthrough: false,
+            mission_file: None,
             audio: false,
             film: None,
         })

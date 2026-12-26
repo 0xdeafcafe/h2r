@@ -1151,6 +1151,32 @@ pub fn set_editor_walkthrough() -> Result<()> {
     Ok(())
 }
 
+/// The level `req` boots as the campaign mission `mission`: its difficulty,
+/// skulls, start and end apply as they do from the campaign picker
+/// (docs/apps/studio/game-campaigns.md, "What a mission's settings do"). Its
+/// co-op seats bound a lobby, and this boot has none. Refused for a level
+/// that is no campaign's, and when a feature a setting needs is off.
+pub fn set_mission(req: &Request, mission: &cl::LevelInfo) -> Result<()> {
+    let switches = hooks::Switches::from_env().map_err(anyhow::Error::msg)?;
+    let setup = mission.setup();
+    mission_plays(req, &setup, &|feature| switches.feature(feature, true))?;
+    logging::info!(target: "level_boot", "{} plays as mission {:?}: {}", req.name, mission.name, setup.identity());
+    crate::campaigns::set_boot_setup(req.map, setup).map_err(anyhow::Error::msg)
+}
+
+fn mission_plays(req: &Request, setup: &cl::Setup, on: &dyn Fn(&str) -> bool) -> Result<()> {
+    ensure!(req.kind == Kind::Campaign, "a mission's settings need a campaign level: {} is not one", req.name);
+    let needs = [
+        (crate::campaigns::FEATURE, !setup.is_empty()),
+        (crate::campaign_menu::mission::FEATURE, setup.start.is_some() || setup.end.is_some()),
+        (crate::skulls::FEATURE, !setup.skulls.is_empty()),
+    ];
+    for (feature, needed) in needs {
+        ensure!(!needed || on(feature), "the mission's settings need {feature}; H2_FEATURES switches it off");
+    }
+    Ok(())
+}
+
 /// Whether the level boot is for a tool (see [`set_editor`]).
 pub fn editor() -> bool {
     EDITOR.load(Ordering::Relaxed)
@@ -1788,6 +1814,37 @@ mod tests {
         assert_eq!(ran.load(Ordering::SeqCst), 0);
         assert!(hold_loaded(true, Some(&holder)));
         assert_eq!(ran.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_mission_needs_a_campaign_level_and_the_features_its_settings_use() {
+        let mut req = Request {
+            name: "03a_oldmombasa".into(),
+            scenario: "scenarios\\solo\\03a_oldmombasa\\03a_oldmombasa".into(),
+            campaign: 1,
+            map: 301,
+            difficulty: Difficulty::Normal,
+            kind: Kind::Campaign,
+            variant: None,
+            options: None,
+        };
+        let plain = cl::Setup::default();
+        let skulls = cl::Setup { skulls: vec![0], ..plain.clone() };
+        let ends = cl::Setup { end: Some("tv_end".into()), ..plain.clone() };
+        assert!(mission_plays(&req, &skulls, &|_| true).is_ok());
+        assert!(mission_plays(&req, &plain, &|_| false).is_ok(), "nothing to apply");
+        for (setup, off) in [
+            (&skulls, crate::skulls::FEATURE),
+            (&skulls, crate::campaigns::FEATURE),
+            (&ends, crate::campaign_menu::mission::FEATURE),
+        ] {
+            let why = mission_plays(&req, setup, &|f| f != off).unwrap_err().to_string();
+            assert!(why.contains(&format!("need {off};")), "{why}");
+        }
+        assert!(mission_plays(&req, &ends, &|f| f != crate::skulls::FEATURE).is_ok());
+        req.kind = Kind::Multiplayer;
+        let why = mission_plays(&req, &skulls, &|_| true).unwrap_err().to_string();
+        assert!(why.contains("campaign level"), "{why}");
     }
 
     #[test]

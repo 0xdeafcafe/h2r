@@ -61,10 +61,9 @@ and **Silver**, each heading with how many are on: a row a skull, its
 tick box (empty while off), its name and what it does, wrapped
 (`ui::game_setup::mission_skulls_dialog`).
 **Open level** opens the mission's
-level; once it is open the button is **Start level with defaults**, which
-asks for the editor's own game on it (`App::campaign_play`). Neither sends
-the mission's settings, and the tooltip says so
-(`campaign::MISSION_SETTINGS_NOT_SENT`).
+level; once it is open the button is **Start mission**, which starts the
+editor's own game on it with the settings above
+([Play from Studio](#play-from-studio)).
 
 **Remove** keeps the whole mission: **Undo Remove** and `campaign.edit`'s
 `undo_remove` put it back in its place with its settings and the
@@ -88,6 +87,28 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 | `coop` | 1 to 4 seats |
 | `start` | a starting location index |
 | `end` | a trigger volume name, up to 31 bytes |
+
+## Play from Studio
+
+**Start mission** and `campaign.play` (`App::campaign_play`) start the
+editor's own game on the open level as the selected mission, with its
+settings as the page has them, saved or not
+(`play::pair::Request::StartMission`).
+
+| Step | Code |
+|---|---|
+| Studio writes the mission, one `[[level]]` on its own, to `mission.toml` in the launch folder | `launch::write_mission` |
+| the game starts with `h2 play --editor --level MAP --mission FILE` | `Launch::command`, `play_cmd/editor.rs` (`start_mission`) |
+| the level's settings are the file's, over any an installed campaign gives it; a level the game goes on to has its own | `level_boot::set_mission`, `campaigns::State::setup_of` |
+
+The player starts where the mission or its level starts, whatever **Spawn**
+says. The game has one player, so `coop` has nothing to bound. With the
+difficulty left to the player it is Normal, the level boot's own. A
+relaunch of the same map for an edit plays the mission again on the same
+settings; Play after the game has ended is the level alone.
+
+A multiplayer map is refused, and so is a mission whose settings need a
+feature that is off (`campaigns`, `campaign-missions`, `skulls`), by name.
 
 ## What a mission's settings do
 

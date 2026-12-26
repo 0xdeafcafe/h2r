@@ -469,3 +469,25 @@ fn a_packaged_variant_is_not_renamed_or_deleted() {
     // Bytes that are no document are no packaged variant.
     assert_eq!(variants::Packaged::read("mine", "broken", b"{"), None);
 }
+
+/// A map package's handle is no file stem and no package's, whatever its
+/// directory is called, and the store changes neither.
+#[test]
+fn a_map_packages_handle_is_its_own() {
+    assert_eq!(variants::map_package_handle("my v1.2 map", "castle"), "map:my_v1_2_map.castle");
+    let dir = Dir::new();
+    let file = variants::map_package_handle("mine", "castle");
+    let set = [variants::Packaged {
+        package: "mine".into(),
+        file: file.clone(),
+        doc: doc("Castle"),
+    }];
+    assert!(variants::load_with(&dir.0, "fixture", &file, Some(&hash()), &set).is_ok());
+    let e = variants::delete(&dir.0, "fixture", &file).unwrap_err();
+    assert_eq!(e.code(), "variant_packaged");
+    assert!(e.to_string().contains("package mine."), "{e}");
+    assert_eq!(set[0].problem(Some(&hash())), None);
+    let (problem, sentence) = set[0].problem(None).unwrap();
+    assert_eq!(problem, Problem::BaseMissing);
+    assert!(sentence.contains("Castle needs fixture"), "{sentence}");
+}

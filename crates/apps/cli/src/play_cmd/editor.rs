@@ -8,7 +8,7 @@
 //! `--forge` (with `--map-variant FILE`) boots the level as a Forge
 //! session (docs/extensions/forge/forge-editing.md, "Starting in Forge").
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use input::host::HostButton;
 use input::{GatedPad, PadGate};
 
@@ -50,6 +50,8 @@ pub struct Asked {
     /// `--editor-hold`.
     pub hold: bool,
     pub walkthrough: bool,
+    /// `--mission FILE`.
+    pub mission: bool,
 }
 
 /// The start-up work a launch does before the level boots.
@@ -101,6 +103,9 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
         if a.walkthrough {
             bail!("--editor-walkthrough needs --editor");
         }
+        if a.mission {
+            bail!("--mission is for --editor: a plain h2 play starts a mission from its campaign");
+        }
         if a.size {
             bail!("--editor-size is for --editor: a plain h2 play opens a window of its own size");
         }
@@ -121,6 +126,9 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
     if a.walkthrough && a.forge {
         bail!("--editor-walkthrough needs a campaign level; --forge needs multiplayer");
     }
+    if a.mission && (a.walkthrough || a.forge) {
+        bail!("--mission plays the mission: remove --editor-walkthrough and --forge");
+    }
     Ok(Some(EditorMode {
         window: a.window,
         forge: a.forge,
@@ -136,6 +144,16 @@ pub fn walkthrough_level(kind: boot::level_boot::Kind) -> Result<()> {
         bail!("--editor-walkthrough needs a campaign --level");
     }
     Ok(())
+}
+
+/// `--mission FILE`: the level `req` boots as the campaign mission in
+/// the file, one `[[level]]` of a campaign.toml on its own
+/// (docs/apps/studio/game-campaigns.md, "Play from Studio").
+pub fn start_mission(req: &boot::level_boot::Request, path: &std::path::Path) -> Result<()> {
+    let at = || format!("--mission {}", path.display());
+    let text = std::fs::read_to_string(path).with_context(at)?;
+    let mission = content::campaign_list::LevelInfo::parse(&text).with_context(at)?;
+    boot::level_boot::set_mission(req, &mission).with_context(at)
 }
 
 /// `--editor-size WxH`: the size of the hidden window, in pixels, and so of
@@ -410,6 +428,15 @@ mod tests {
         );
         let e = check(Asked { hold: true, ..Asked::default() }).unwrap_err().to_string();
         assert!(e.contains("--editor-hold is for --editor"), "{e}");
+    }
+
+    #[test]
+    fn a_mission_is_editor_only_and_plays_alone() {
+        assert!(check(Asked { mission: true, ..editor() }).unwrap().is_some());
+        let e = check(Asked { mission: true, ..Asked::default() }).unwrap_err().to_string();
+        assert!(e.contains("--mission is for --editor"), "{e}");
+        assert!(check(Asked { mission: true, walkthrough: true, ..editor() }).is_err());
+        assert!(check(Asked { mission: true, forge: true, ..editor() }).is_err());
     }
 
     #[test]

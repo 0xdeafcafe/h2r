@@ -331,7 +331,7 @@ impl Play {
             map_dir: Some(dir.path().to_owned()), editor: true, variant_file: None,
             sandbox: Some(setup::Sandbox::Native), bots: None, sim_speed: 1,
             forge: false, map_variant_file: None, size: self.world_size.map(|size| app.pairing.pane.launch_size(size)),
-            hold: true, editor_view: None, walkthrough: false,
+            hold: true, editor_view: None, walkthrough: false, mission_file: None,
             audio: app.pairing.game_audio, film: None,
         };
         let started = Instant::now();
@@ -482,7 +482,7 @@ mod tests {
             disc_level: true, socket: "socket".into(), map_dir: Some(dir.path().to_owned()),
             editor: true, variant_file: None, sandbox: Some(setup::Sandbox::Native),
             bots: None, sim_speed: 1, forge: false, map_variant_file: None,
-            size: None, hold: true, editor_view: None, walkthrough: false,
+            size: None, hold: true, editor_view: None, walkthrough: false, mission_file: None,
             audio: false, film: None,
         };
         let mut opening = Opening {

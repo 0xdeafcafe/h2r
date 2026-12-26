@@ -45,7 +45,7 @@ works, and its page says which part. **Design**: written up, not built.
 | | A Pogo Stick as Superbounce's secondary weapon, in three looks: ridden in the air with a trick for each bounce of a chain, behind a chase camera | Partly built | [pogo stick](live/superbounce/pogo-stick.md) |
 | | Multiplayer bots (Clankers) join hosted matches as phantom peers, and controller ports stay for people; their nav meshes build in the background, again when a map or the generator changes (`H2_BOTS_NAV_AUTO=0` turns that off) | Built | [bots](live/bots/bots.md) |
 | | Multiplayer Map Pack installed from your own disc (`h2 import-mappack`, or `mappack.iso` beside the disc) | Partly built | [map pack](formats/content/map-pack.md) |
-| | New, edited and patched maps as packages, shared over Live, with a Mods screen; `map-variant` content packs and Serenity deltas open | Partly built | [maps](formats/content/maps.md) |
+| | New, edited and patched maps as packages, shared over Live, with a Mods screen; map variants in a package play from the lobby; Serenity deltas open | Partly built | [maps](formats/content/maps.md) |
 | | More than one campaign: picker and per-campaign progress | Built | [campaigns](games/h1-runtime/campaign-picker.md) |
 | | Halo 1 health model and meter | Built | [health](games/h1-runtime/health.md) |
 | | Theater: `.h2film` recording, in-game library, director cameras and seek from compatible keyframes | Partly built | [theater](live/theater-state/theater.md), [film format](live/film/film-format.md) |
