@@ -270,9 +270,10 @@ depth and where, the area, and whether it runs off the map.
 `Ground::climb` floods from the ground round the brush to its highest and
 lowest places, over cells within a climber's slope or step, keeping half
 its width clear. The numbers come from `blockout_build::Gauges::climbers`:
-the player's from the base map's tags, a vehicle's slope only from a
-measurement (`measured.climb`). Without one the answer is "not known",
-with what is missing.
+the player's and those of what drives on wheels or tracks from the base
+map's tags, unless a game measured the vehicle (`measured.climb`). What
+hovers has no slope in its tag: until it is measured the answer is "not
+known", with what is missing.
 
 ## In the editor
 
@@ -338,4 +339,4 @@ The calls are `terrain.*`
 - How erosion and the styles look in a game. The tests count what they move.
 - No stroke has gone to a running game, and no level has been built from a sheet.
 - How many surfaces the collision compiler splits on real ground, so how much of the 32,767 the default budget should leave.
-- The steepest slope a Warthog climbs (**S**: drive one up ramps in a game).
+- Whether a Warthog's and a Scorpion's engines carry them as far as their grip does, and what a Ghost climbs (**S**: drive each up ramps in a game).
