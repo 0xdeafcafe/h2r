@@ -1,13 +1,15 @@
 # The Pose page: pose a character and its face
 
-Status: Partly built. No brow sliders and no thumbnails in the picker; the
-game's renderer lights the character with a lighting record made from the
-page's light rig, or, standing in a level, from the light of the level's floor under it; the Lighting card
-has no Level preset (the Level background's **Lit by the level** switch
-stands in), and a level draws its worlds and sky, not its objects.
+Status: Partly built. No brow sliders; the game's renderer lights the
+character with a lighting record made from the page's light rig, or,
+standing in a level, from the light of the level's floor under it; the
+Lighting card has no Level preset (the Level background's **Lit by the
+level** switch stands in), and a level draws its worlds and sky, not its
+objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
 `crates/apps/studio/src/app/pose_clip.rs` (Save as animation),
+`crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
 `crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
 `crates/apps/studio/src/app/stage_light.rs` (the light rig and its presets),
@@ -47,6 +49,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | Step | Code |
 |---|---|
 | The picker lists every object of every map of the source whose model names a graph, read on a worker map by map (a progress line while it reads), a group per map with the shown map first, each by kind (bipeds, creatures, vehicles, weapons, then the rest) and name; the search matches name and kind. With no character the page body is this list, so no map needs opening first | `App::pose_catalog`, `pose_catalog::by_map`, `pose::characters_in` |
+| A row shows the character's picture beside its name and tag path: at its model's rest, three-quarter, drawn by the native preview on a worker with a graphics device of its own. Only the rows in view are asked for, four waiting at a time, and a row keeps its kind's glyph until its picture is there, or when its model does not draw. Pictures are 88 pixels square, kept in `<cache dir>/studio/pose-thumbs` by map checksum and tag | `App::pose_thumb`, `pose_thumbs::draw`, `tags_side::ThumbCache` |
 | A pick from another map shows that map in the Tags tool read only (a browse, never the editor's level), then opens the character | `App::pose_pick`, `App::browse_tags` |
 | Opening makes (or finds again) the pose document for the map and object and frames the stage on the model's bounds | `App::pose_open` |
 | The first open picks a character by itself: Master Chief, else an Elite, else the shown map's first biped | `ui::pose::first_pick` |
@@ -525,7 +528,7 @@ from it ([Background](#background)).
 
 ## Agent API
 
-`pose.open`, `pose.characters`, `pose.get`, `pose.set`, `pose.ik`,
+`pose.open`, `pose.characters`, `pose.thumbnail`, `pose.get`, `pose.set`, `pose.ik`,
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
 `pose.animation.save`,

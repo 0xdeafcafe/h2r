@@ -375,6 +375,8 @@ pub struct PoseStudio {
     /// Every map's characters, for the picker with no map open
     /// (`app::pose_catalog`).
     pub catalog: super::pose_catalog::Catalog,
+    /// The picker's pictures (`app::pose_thumbs`).
+    pub thumbs: super::pose_thumbs::Thumbs,
     pub sounds: Picker<(TagId, String)>,
     /// The last command's outcome, or why it was refused.
     pub said: Option<Result<String, String>>,

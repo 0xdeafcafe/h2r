@@ -1175,6 +1175,7 @@ pub mod method {
     pub const POSE_LIPSYNC: &str = "pose.lipsync";
     pub const POSE_RENDER: &str = "pose.render";
     pub const POSE_CHARACTERS: &str = "pose.characters";
+    pub const POSE_THUMBNAIL: &str = "pose.thumbnail";
     pub const POSE_IK: &str = "pose.ik";
     pub const POSE_LOOK: &str = "pose.look";
     pub const POSE_SELECT: &str = "pose.select";

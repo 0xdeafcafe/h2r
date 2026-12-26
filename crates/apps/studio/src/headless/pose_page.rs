@@ -280,6 +280,9 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     // The picker, once every map is read; then a search with no match.
     until(h, app, "the catalogue", |a| !a.pose_catalog().reading());
     app.pose_open_picker();
+    // Its rows' pictures are drawn as the rows are seen.
+    h.frames(app, 2).unwrap();
+    until(h, app, "the picker's pictures", |a| !a.pose.thumbs.waiting());
     shot(h, app, "pose-picker");
     app.pose.characters.query = "zzqx".into();
     shot(h, app, "pose-picker-no-match");

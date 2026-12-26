@@ -228,6 +228,35 @@ fn pose_animation_save_refuses_a_name_taken_and_a_clip_edited_since() {
     refused(&mut app, &mut api, json!({"name": "wave", "package": "mine"}), code::REFUSED, "was edited");
 }
 
+/// The picker's picture of a character, drawn on the worker from the
+/// source's map, no character opened for it.
+#[test]
+fn pose_thumbnail_draws_a_listed_character_or_says_why_not() {
+    let (t, mut app, mut api) = open("pose-thumbnail");
+    let row = loop {
+        let listed = call(&mut api, &mut app, m::POSE_CHARACTERS, json!({"query": "stickman"}));
+        if listed["reading"] == false {
+            break listed["maps"][0].clone();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let object = row["characters"][0]["object"].clone();
+    let out = t.path("thumb.png");
+    let got = call(&mut api, &mut app, m::POSE_THUMBNAIL, json!({"map": row["map"], "object": object, "path": out.display().to_string()}));
+    assert_eq!(app.pose.character, None, "nothing opened");
+    if got["state"] == "failed" && got["why"].as_str().unwrap().contains("no renderer") {
+        return;
+    }
+    assert_eq!((got["state"].clone(), got["width"].clone(), got["height"].clone()), (json!("ready"), json!(88), json!(88)), "{got}");
+    assert!(out.is_file());
+
+    // A tag with no model has none, and the picker keeps its glyph.
+    let none = call(&mut api, &mut app, m::POSE_THUMBNAIL, json!({"map": row["map"], "object": "0x00000001"}));
+    assert_eq!((none["state"].clone(), none["png"].clone()), (json!("failed"), Value::Null), "{none}");
+    let e = api.call(&mut app, m::POSE_THUMBNAIL, json!({"map": row["map"], "object": "chief"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
 #[test]
 fn pose_mouth_takes_a_weight_and_the_stickman_has_nothing_to_move() {
     let (_t, mut app, mut api) = open("pose-mouth");

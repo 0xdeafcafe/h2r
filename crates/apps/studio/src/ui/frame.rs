@@ -745,7 +745,7 @@ impl Studio {
                 let _usual = theme::popup_padding(ui);
                 super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
             }
-            LinkPage::Pose => super::pose::draw(ui, app, gpu, pose),
+            LinkPage::Pose => super::pose::draw(ui, app, gpu, map_list, pose),
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
             _ => {}
