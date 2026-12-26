@@ -1,9 +1,13 @@
 //! What Paint lays (docs/apps/studio/ground.md, "In the editor"): the
-//! ground's layers, each a material of the open level with, where one is
-//! asked for, a rule that lays it by itself; and the things from the palettes
-//! a drag fills the level with (`app::brush_tool`).
+//! ground's layers, each the ground or the cliffs of one of the disc's levels
+//! (`ground_edit::materials`) with, where one is asked for, a rule that lays
+//! it by itself; and the things from the palettes a drag fills the level with
+//! (`app::brush_tool`).
 
-use ground_edit::{Look, Offer, Op, Paint, Repaint, Rule};
+use std::sync::LazyLock;
+
+use ground_edit::materials::{Biome, SOURCES, source};
+use ground_edit::{Look, Op, Paint, Repaint, Rule};
 
 use crate::app::App;
 use crate::app::brush_tool::BrushTool;
@@ -16,16 +20,14 @@ pub const LAYERS: usize = ground_edit::paint::MAX_MATERIALS;
 pub const THINGS: usize = 32;
 /// What a ground no one has painted is made of.
 const PLAIN: &str = "dev";
-/// Where a disc keeps the materials its levels' own geometry is drawn in.
-const LEVEL_SHADERS: &str = "scenarios\\";
 
-/// The materials the open level can give its ground, and the level they were
-/// listed for.
-#[derive(Clone, Debug, Default)]
-pub struct Offers {
-    level: Option<(u64, usize)>,
-    pub names: Vec<String>,
-}
+/// What a ground can be made of, country by country. The running game reads
+/// each from the level that has it, so it is not of the open level alone. A
+/// plant's or a crate's shader is never one.
+static OFFERS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let land = Biome::ALL.into_iter().flat_map(|b| SOURCES.iter().filter(move |s| s.biome == b).map(|s| s.name()));
+    land.chain(["starter/forerunner_floor", "starter/forerunner_wall"].map(str::to_owned)).collect()
+});
 
 /// The things picked for the brush, by their ids in the catalogue, and the
 /// level's state its pieces were found in.
@@ -54,8 +56,12 @@ pub const fn usual_room(plants: bool) -> (f32, f32) {
     if plants { (150.0, 0.3) } else { (2.0, 1.0) }
 }
 
-/// What a material is called on a page: the end of its path, in words.
+/// What a material is called on a page: its title in the list, or the end of
+/// its path in words.
 pub fn material_words(name: &str) -> String {
+    if let Some(listed) = source(name) {
+        return listed.title.to_owned();
+    }
     let leaf = name.rsplit(['/', '\\', ':']).next().unwrap_or(name).replace('_', " ");
     let mut letters = leaf.chars();
     letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or(leaf)
@@ -84,32 +90,9 @@ pub fn rule_of(paint: &Paint, at: usize) -> Option<&Rule> {
 }
 
 impl App {
-    /// The materials the open level has for its ground, those whose names say
-    /// what they are first. They are the level's own: the running game draws
-    /// no other.
-    pub fn coat_offers(&mut self) -> &[String] {
-        let level = Some((self.session.world_rev(), self.tags.tags().len()));
-        if self.terrain.offers.level != level || level.is_some_and(|l| l.1 == 0) {
-            self.sync_tags();
-            let mut names: Vec<String> = self
-                .tags
-                .tags()
-                .iter()
-                .filter(|t| t.group.0 == *b"shad" && t.name.starts_with(LEVEL_SHADERS))
-                .map(|t| format!("shad:{}", t.name))
-                .collect();
-            names.sort_by_cached_key(|n| (ground_edit::Kind::of(n).is_none(), material_words(n)));
-            self.terrain.offers = Offers { level: Some((self.session.world_rev(), self.tags.tags().len())), names };
-        }
-        &self.terrain.offers.names
-    }
-
-    /// Offers `names` in place of the open level's own materials.
-    #[cfg(test)]
-    pub(crate) fn coat_offer_for_test(&mut self, names: &[&str]) {
-        self.sync_tags();
-        let level = Some((self.session.world_rev(), self.tags.tags().len()));
-        self.terrain.offers = Offers { level, names: names.iter().map(|n| (*n).to_owned()).collect() };
+    /// What the ground can be made of, as a layer names it.
+    pub fn coat_offers(&self) -> &'static [String] {
+        &OFFERS
     }
 
     /// The ground's layers, once there is a ground.
@@ -196,13 +179,12 @@ impl App {
         self.coat_set("Lies on its own", paint, Vec::new())
     }
 
-    /// Dresses the whole ground in `look`, from the open level's materials.
-    /// Answers what the look would use as well and the level lacks.
+    /// Dresses the whole ground in `look`, from its own country's ground
+    /// first. Answers what the look would use as well and nothing has.
     pub fn coat_look(&mut self, look: Look) -> Result<Vec<&'static str>, String> {
         self.desk_mut().terrain_ready()?;
-        let offers: Vec<Offer> = self.coat_offers().iter().map(Offer::new).collect();
         let Some(sheet) = self.terrain.sheet() else { return Ok(Vec::new()) };
-        let dress = look.dress(sheet.ground(), &offers).map_err(|e| e.to_string())?;
+        let dress = look.dress(sheet.ground(), &look.offers()).map_err(|e| e.to_string())?;
         self.coat_set("Look", dress.paint.paint, dress.paint.swap)?;
         Ok(dress.missing.into_iter().map(ground_edit::Kind::words).collect())
     }
@@ -383,6 +365,15 @@ mod tests {
         app.paint_pieces();
         assert!(app.place_tools.scatter.brush.pieces.is_empty());
         assert!(!app.place_tools.scatter.armed, "with nothing picked a drag lays nothing");
+    }
+
+    #[test]
+    fn a_ground_is_offered_ground_and_cliffs_and_no_plants() {
+        let app = App::new();
+        assert!(app.coat_offers().iter().any(|n| material_words(n) == "Coagulation grass"));
+        for name in app.coat_offers() {
+            assert!(name.starts_with("ground/") || name.starts_with("starter/forerunner_"), "{name}");
+        }
     }
 
     #[test]

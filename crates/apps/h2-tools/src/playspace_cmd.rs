@@ -27,6 +27,7 @@ pub(crate) static HELP: Help = Help {
         "h2 playspace terrain MAP... --out <FILE> [--stats <FILE>] [--disc <ISO>]",
         "h2 playspace interiors MAP... --out <DIR> [--disc <ISO>]",
         "h2 playspace slopes [MAP...] [--out <FILE>] [--disc <ISO>]",
+        "h2 playspace grounds [NAME...] [--out <DIR>] [--disc <ISO>]",
     ],
     summary: "Measure the play-space profile of retail maps' collision.",
     commands: &[
@@ -35,6 +36,7 @@ pub(crate) static HELP: Help = Help {
         ("terrain MAP...", "sample each map's natural outdoor ground as 64 wu heightfield windows with their scenery; --out the windows (JSONL), --stats each style family's placement statistics"),
         ("interiors MAP...", "cut each map's roofed rooms at their doorways into chunks with door sockets; --out DIR gets chunks.jsonl and joins.json (matching sockets of different places)"),
         ("slopes [MAP...]", "how steep each map's outdoor grass, dirt, sand, snow and rock is, and where one takes over from another (default: every level on the disc); --out the numbers as JSON"),
+        ("grounds [NAME...]", "how large the ground and cliff pictures Studio's ground is made of lie on their own levels; --out DIR gets a picture of each. NAME is part of a material's or the whole of a map's"),
     ],
     options: &[
         ("--bsp <N>", "measure only this structure BSP (default: all)"),
@@ -63,6 +65,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     }
     if args.first().map(String::as_str) == Some("slopes") {
         return super::playspace_slopes::run(args[1..].to_vec());
+    }
+    if args.first().map(String::as_str) == Some("grounds") {
+        return super::playspace_grounds::run(args[1..].to_vec());
     }
     let (mut maps, mut bsp, mut out, mut disc, mut tiles_out) = (Vec::new(), None, None, None, None);
     let mut tile_lines = String::new();

@@ -4925,6 +4925,7 @@ dependencies = [
  "anyhow",
  "asf",
  "audio",
+ "blockout-build",
  "building-chunks",
  "building-kit",
  "campaign-evolved-game",

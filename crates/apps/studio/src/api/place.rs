@@ -484,7 +484,7 @@ fn scatter_call(app: &mut App, p: &P) -> Reply {
     app.sync_tags();
     // A brush of other maps' things takes their sizes from the catalogue. With
     // none, each takes the room its `radius` says.
-    let _ = app.palettes.catalogue();
+    let _ = app.palettes_now();
     let (things, pieces) = things_of(app, p)?;
     let goes = things.iter().map(|t| thing_goes(app, t)).collect::<Result<Vec<_>, _>>()?;
     let region = area_of(app, p)?;
@@ -565,7 +565,7 @@ fn brush_call(app: &mut App, p: &P) -> Reply {
     let mut brush = app.place_tools.scatter.brush.clone();
     let (mut alone, mut takes) = (None, Vec::new());
     if p.has("item") || p.has("items") {
-        let _ = app.palettes.catalogue();
+        let _ = app.palettes_now();
         let (things, pieces) = things_of(app, p)?;
         for thing in &things {
             thing_goes(app, thing)?;

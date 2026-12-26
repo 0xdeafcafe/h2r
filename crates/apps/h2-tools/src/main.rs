@@ -42,6 +42,7 @@ mod package_cmd;
 mod palettes_cmd;
 mod playspace_cmd;
 mod playspace_interiors;
+mod playspace_grounds;
 mod playspace_slopes;
 mod playspace_terrain;
 mod rules_cmd;
