@@ -7,8 +7,7 @@
 //! the loaded map's dialogue names, which the host checks at the start.
 
 use crate::caps::id;
-use crate::ir::{Ir, Op};
-use crate::ty::Reg;
+use crate::ir::{Ir, Op, Reg};
 
 /// One block of the multiplayer globals' game events: the word a script
 /// writes before the dot, the event record's type (`+0`), and the events in
