@@ -19,7 +19,8 @@
 //! compile.
 
 use hs::table_writes::{self, Writes};
-use hs::{Item, Message, Options, Scenario};
+use hs::{Expression, Item, Literal, Message, Options, Scenario};
+use scenario_edit::NameKind;
 
 use super::scripts::Loaded;
 
@@ -151,6 +152,35 @@ impl Loaded {
         next.tables = tables;
         Ok(next)
     }
+
+    /// The trigger volumes and squads the scripts' literals hold, by index
+    /// (a starting location holds its squad's).
+    fn names_used(&self) -> Vec<(NameKind, usize)> {
+        let mut out: Vec<_> = self
+            .entries
+            .iter()
+            .flat_map(|e| &e.source.tokens)
+            .filter_map(|t| match self.tables.expression(t.datum) {
+                Ok(Expression::Atom {
+                    source_type,
+                    literal: Literal::Symbol { bits, .. },
+                    ..
+                }) if bits != u32::MAX => match self.catalog.type_name(source_type).ok()? {
+                    "trigger_volume" => Some((NameKind::Volume, (bits & 0xffff) as usize)),
+                    "ai" => match bits >> 30 {
+                        0 => Some((NameKind::Squad, (bits & 0xffff) as usize)),
+                        3 => Some((NameKind::Squad, ((bits >> 16) & 0x3fff) as usize)),
+                        _ => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
 }
 
 fn grown(w: &Writes) -> Vec<scenario_edit::TagGrown> {
@@ -183,8 +213,13 @@ impl super::App {
                 .edit
                 .as_ref()
                 .ok_or_else(|| Refusal::refused("open a scenario to compile into it"))?;
+            let level = self.session.scenario();
+            let resolve = |_: u16, ty: &str, token: &[u8]| {
+                level?.script_value(ty, std::str::from_utf8(token).ok()?)
+            };
             let options = Options {
                 naming: Some(&l.naming),
+                resolve: Some(&resolve),
                 ..Options::default()
             };
             let compiled =
@@ -238,6 +273,7 @@ impl super::App {
         doc.stamp += 1;
         doc.undo.push((doc.stamp, std::mem::replace(l, next).tables));
         doc.redo.clear();
+        self.scripts_hold_names();
         self.cinematics.for_rev = None;
         self.working_copy_follows();
         Ok(report)
@@ -287,9 +323,20 @@ impl super::App {
         let now = std::mem::replace(l, next).tables;
         let stack = if redo { &mut doc.undo } else { &mut doc.redo };
         stack.push((stamp, now));
+        self.scripts_hold_names();
         self.cinematics.for_rev = None;
         self.working_copy_follows();
         Ok(true)
+    }
+
+    /// Tell the session which volumes and squads the compiled scripts name,
+    /// so that none is removed or moved from under them.
+    pub(super) fn scripts_hold_names(&mut self) {
+        let uses = match &self.scripts.state {
+            Some(Ok(l)) => l.names_used(),
+            _ => Vec::new(),
+        };
+        self.session.set_script_uses(&uses);
     }
 
     /// The working copy's differences from the map, again: the map's

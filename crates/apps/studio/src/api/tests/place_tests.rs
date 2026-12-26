@@ -181,6 +181,37 @@ fn scatter_takes_a_circle_and_a_trigger_volume_and_refuses_what_it_cannot_do() {
 }
 
 #[test]
+fn scatter_adds_one_palette_entry_for_a_tag_no_palette_lists() {
+    let t = Temp::new("place-scatter-new-tag");
+    let (mut api, mut app) = level(&t, Vec::new());
+    open_map(&mut api, &mut app, &t, "spare.map", fixture::fixture_with_spare_weapon());
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.session.set_world_for_tests(flat(0.0));
+    let palette = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).palette.len();
+    let (before, listed) = (weapons(&app), palette(&app));
+    let item = json!({"item": {"tag": "tag:weap:objects\\test\\kit"}, "count": 3});
+    let mut preview = item.clone();
+    preview["preview"] = json!(true);
+    call(&mut api, &mut app, m::PLACE_SCATTER, scatter(preview));
+    assert_eq!((weapons(&app), palette(&app)), (before, listed), "a preview adds no entry");
+
+    // Twice: the second finds the entry the first added.
+    for k in 1..=2 {
+        call(&mut api, &mut app, m::PLACE_SCATTER, scatter(item.clone()));
+        assert_eq!((weapons(&app), palette(&app)), (before + 3 * k, listed + 1));
+    }
+    let s = app.session.scenario().unwrap();
+    for i in before..before + 6 {
+        assert_eq!(s.get(BlockKind::Weapons, i, "palette index").unwrap().as_int(), Some(listed as i64));
+    }
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!((weapons(&app), palette(&app)), (before, listed));
+    let refused = api.call(&mut app, m::PLACE_SCATTER, scatter(json!({"item": {"tag": "tag:scnr:levels\\test\\fixture"}})));
+    assert_eq!(code_of(refused), code::REFUSED);
+}
+
+#[test]
 fn scatter_keeps_clear_of_other_placements() {
     let t = Temp::new("place-scatter-avoid");
     let (mut api, mut app) = level(&t, flat(0.0));

@@ -46,6 +46,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod encounters_tests;
+mod names_tests;
 mod light_tools_tests;
 mod lighting_tests;
 mod pose_tests;

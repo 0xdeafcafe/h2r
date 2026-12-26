@@ -543,14 +543,16 @@ tree, [asset-store.md](../../../games/h1/asset-store.md)).
 
 Hits rank by their terms, then objects (bipeds, weapons, vehicles,
 scenery, equipment, machines) above models, bitmaps and sounds, then a
-tag the open level places now, then the shorter path. Each hit is
+tag the open level can place, then the shorter path. Each hit is
 `{tag, group, path, name, game, maps, map_count, here, palette,
-availability, reason, provenance, score}`:
+placeable, availability, reason, provenance, score}`:
 `tag` is `tag:<group>:<path>`, what `place.scatter`'s `item.tag`,
 `drop.apply` and `doc.open` take; `here` says the open level holds it;
 `palette` is `{block, index}`, the palette entry that places it
-(`App::palette_slot`), or null when this level cannot place it yet.
-`placeable` keeps only hits with a palette. `limit` defaults to 10, at
+(`App::palette_slot`), or null when no palette lists it; `placeable` says
+the open level can place it: a palette lists it, or takes its kind and
+gets the entry with the placement. The `placeable` param keeps only those
+hits. `limit` defaults to 10, at
 most 50. A source that cannot be read (no tags tree) is a line in
 `problems`, not a refusal. A query naming Halo 1 or Halo 3 reads only
 the open level's tags and the converted stores, not the Halo 2 manifests

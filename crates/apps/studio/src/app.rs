@@ -518,6 +518,17 @@ pub enum Action {
         frame: Option<scenario_edit::volumes::Frame>,
         kill: bool,
     },
+    /// Give a placement the name scripts call it by, or take it off.
+    NameObject {
+        block: BlockKind,
+        index: usize,
+        name: Option<String>,
+    },
+    /// The same for a trigger volume.
+    NameVolume {
+        index: usize,
+        name: Option<String>,
+    },
     /// Remove an entry of a volume block: a trigger volume or a kill
     /// trigger.
     LinkBsp(scenario_edit::volumes::BspSwitch),
@@ -2280,6 +2291,14 @@ impl App {
                     self.info(format!("Linked BSP {} to {}", link.from, link.to));
                     self.record_placement_selection(before);
                 }
+            }
+            Action::NameObject { block, index, name } => {
+                let r = self.session.name_object(block, index, name.as_deref());
+                self.ok_or_log(r);
+            }
+            Action::NameVolume { index, name } => {
+                let r = self.session.name_volume(index, name.as_deref());
+                self.ok_or_log(r);
             }
             Action::RemoveVolume(kind, i) => {
                 let r = self.session.remove_volume(kind, i);

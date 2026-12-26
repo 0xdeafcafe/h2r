@@ -180,6 +180,9 @@ fn doc_over(app: &App, p: &P, mut base: PathDoc) -> Result<PathDoc, Failed> {
         for (i, v) in given.iter().enumerate() {
             let name = format!("pieces[{i}]");
             let item = super::place::item_from(app, v, &name)?;
+            if item.tag.is_some() {
+                return Err(invalid(format!("{name}.tag: no palette lists it yet: place one on the level, then a path repeats it")));
+            }
             if item.like.is_some() {
                 return Err(invalid(format!("{name}.like: a path repeats palette items, not copies of an entry")));
             }

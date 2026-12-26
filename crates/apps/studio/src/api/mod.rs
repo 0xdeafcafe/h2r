@@ -120,6 +120,7 @@ pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 pub(crate) mod models;
+mod names;
 mod nav;
 mod new_map;
 pub(crate) use new_map::holds_line as new_map_holds_line;
@@ -1046,6 +1047,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"kind":"kill","index":0}"#,
     ),
     def(
+        m::NAMES_LIST,
+        "What scripts call the open map's things: each object name with the placement it names (null: none any more), trigger volume, squad and squad group, with its index and the data word a compiled script holds for it. query keeps the names that contain it, ignoring case",
+        r#"{"kind?":"object|volume|squad|squad_group","query?":"string"}"#,
+        r#"{"names":"[{kind,index,name,of:{block,index}|null,script_value}]"}"#,
+        r#"{"kind":"object"}"#,
+    ),
+    def(
+        m::NAMES_SET,
+        "Name a placement (block and index), a trigger volume, a squad or a squad group for scripts, or rename it, as one undo step; name null takes an object's or a volume's name off. Scripts already compiled follow a renamed thing. A name another thing of its kind has is refused",
+        r#"{"kind":"object|volume|squad|squad_group","block?":"string (object)","index":"integer","name":"string|null"}"#,
+        r#"{"name":"{kind,index,name,of,script_value}|null"}"#,
+        r#"{"kind":"object","block":"weapons","index":0,"name":"front_door"}"#,
+    ),
+    def(
         m::COLLISION_SURFACES,
         "The open map's level collision surfaces (each structure BSP's collision BSP): plane, raw flags, material, ring, and class, collision_only when no drawn triangle lies on the surface's plane over it (the invisible walls). Filter by class or BSP; offset and limit (200) page the list",
         r#"{"class?":"drawn|collision_only","bsp?":"integer","offset?":"integer","limit?":"integer"}"#,
@@ -1604,6 +1619,7 @@ impl Api {
             "tag" => tags::call(app, method, &p),
             "scenario" => scenario::call(app, method, &p),
             "volume" => scenario::volume(app, method, &p),
+            "names" => names::call(app, method, &p),
             "collision" => collision::call(app, method, &p),
             "playlist" => playlists::call(app, method, &p),
             "ui" if matches!(method, m::UI_CONSISTENCY | m::UI_COMPONENTS) => {

@@ -434,11 +434,18 @@ type than its node's is accepted only where `castable` has the cast.
 **Literals.** `true`, `false`, `none`, integers (short where it fits,
 long otherwise, or the type the parent wants), reals and `#real-bits:`
 are read by their form; quoted strings take the decompiler's escapes. A
-symbolic literal (types from `script` on) resolves, in order, as this
-map's scripts already spell it for that type (harvested from the
-existing nodes), a script by its index, then the caller's
-`Options::resolve` (the scenario's blocks, read by the editor). Anything
-else is an error naming the type.
+symbolic literal (types from `script` on) resolves, in order, through the
+caller's `Options::resolve` (the scenario's names as they are, read by the
+editor), as this map's scripts already spell it for that type (harvested
+from the existing nodes), then a script by its index. Anything else is an
+error naming the type.
+
+Where an object is wanted (`object` to `scenery`), the resolver is asked
+for that type and then for its name type (`object_name` to
+`scenery_name`), which becomes the literal's source type: the VM converts
+an object only from a name ([hs_vm.md](hs_vm.md), "Casts"). An
+`object_list` takes an object's name or an `ai` name; a name both have is
+an error.
 
 **Slots and strings.** Nodes that only replaced definitions reach are
 freed (salt zero). New nodes take free slots in order, then new slots, up
