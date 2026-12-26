@@ -30,9 +30,9 @@ Switch: none.
 | Text | 12 |
 | List and tree row | 18 high, 15 indent a level |
 | Property row | 23, with an 18 high field |
-| Tag form row | 26, with a 22 high field |
-| Flag row | 20, and the whole row takes the click |
-| Tag reference | 42, with a 52 wide picture |
+| Tag form row | 20, with an 18 high field |
+| Flag row | 18, two to a line when they fit, and the whole row takes the click |
+| Tag reference | 20, one line like any other field; hover picture 300 wide |
 | Pane title, document tab | 21, 20 |
 | Tool button | 22 square, 16 icon |
 | Smallest click target | 18 high and as wide as its row or column |
@@ -125,7 +125,9 @@ short shows its whole name.
 | Vector | As a number | On one axis, or on the label for all | Tab goes x, y, z |
 | Colour | Opens the picker beside it | Onto another colour copies it | Return opens; arrows move in it |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
-| Tag reference | The picture or name opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
+| Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
+| Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back |
+| List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
 | Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
 | Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
 | Tree and list row | Selects. The triangle only folds | Moves or carries | Arrows, Space, Return, F2 |
@@ -141,15 +143,47 @@ short shows its whole name.
 
 ## Tag forms
 
-- One value column. Every field starts and ends at the same place, 450 wide:
-  numbers, choices, references, flags and colours. Units sit after it, in
-  grey. Several numbers in one field share its width equally.
-- Flags are a bordered list with one flag a row, as Guerilla draws them, with
-  the whole row to click. Unnamed bits stay folded at the end.
-- A reference shows a picture of the model, bitmap, effect or material, its
-  name, its kind and its path.
+- One value column. Every field starts and ends at the same place, 400 wide:
+  numbers, choices, references, flags and colours. Several numbers in one
+  field share its width equally.
+- A number's unit sits at the right inside its box: °, ° a second, world
+  units, seconds. A field with a known range fills as it rises.
+- A coloured rail down the left shows how deep a field is: the tag, its part,
+  the list, the entry. The path at the top says the same in words (Warthog,
+  Vehicle, Seats, warthog_d), stays while the form scrolls, and each step is
+  a click back.
+- Flags are a bordered list, as Guerilla draws them, with the whole row to
+  click. Unnamed bits stay folded at the end.
+- A reference is one line: its kind's icon, its path, open, pick and clear.
+  Pointing at it shows the picture, name, facts and what uses it.
+- A position with a direction (a camera, a marker) has **Steer in 3D**. It
+  shows the thing from outside and through it; rings turn it and a drag or a
+  controller moves it. Return keeps it, Escape goes back.
 - A changed field has a blue bar at its left and its old value after it. A
   click on the old value puts it back.
+
+### Lists of entries
+
+A tag block shows its entries as a list, then the picked entry's fields.
+
+- The bar has add, insert, copy, paste, duplicate and delete. They work on
+  every picked row, on one entry or many, and between tags of one kind.
+- A row shows the entry's number, its name and the two facts that tell it
+  from its neighbours.
+- The first six entries show. A longer list ends in **Show all 312**, a
+  search and a box that jumps to a number. Shown in full it scrolls in its own
+  frame, twenty rows high, with only the rows in sight drawn. Its height drags
+  and is remembered for that list.
+- Moving or deleting an entry other fields point at by number changes those
+  numbers with it, in the same undo step, and says how many.
+
+### String IDs
+
+A name the game matches by (a seat's label, a marker, an animation) is a string
+ID field. Typing finds names in use; a new one is offered as **New**. The field
+says how many places use the name. Its editor lists every name with where it
+came from and its count, shows what uses it, and renames or merges it
+everywhere at once.
 
 ### Picking a tag
 
@@ -180,10 +214,30 @@ belong to that level alone.
   **Changed**. A tag with values for this level has a gold dot in all three.
 - The row's menu moves one value from the level to everywhere, or back.
 
+## Command pane
+
+⌘K (or ⌘P) opens one search over everything, from any screen.
+
+| Start with | Finds |
+|---|---|
+| nothing | everything, grouped, with recent places last |
+| `#` | tags |
+| `@` | objects in this level |
+| `:` | fields of the open tag |
+| `>` | commands, with their keys |
+| `/` | settings |
+| `?` | help |
+
+Return opens, ⌘Return opens beside, ⌥Return shows it in its tree, Tab
+searches inside it. The right side shows its picture and facts. Closing it
+puts the focus back where it was.
+
 ## Live previews
 
 A tag's preview is the running game on a small test ground, not a picture. It
-follows each edit as it is typed. The preview's tabs depend on the tag.
+follows each edit as it is typed. Its light is the game's own, with
+**Lit** and **No light** beside each other. A tag with parts that come and go (a
+turret, a gauss gun, wheels) lists them with a tick each. The preview's tabs depend on the tag.
 
 | Tag | Preview |
 |---|---|
