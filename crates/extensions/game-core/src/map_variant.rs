@@ -340,12 +340,9 @@ pub fn begin_run_replica() -> Result<(), Refusal> {
     result
 }
 
-/// The running pick of the package `id`: its manifest's one Forge layer
-/// names the document the package was built from.
-fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
-    let Some(dir) = maps.lock().unwrap_or_else(|e| e.into_inner()).cached(&id) else {
-        return Ok(None);
-    };
+/// The document the package in `dir` was built from, which its manifest's
+/// one Forge layer names; `None` for a package with no such layer.
+pub(crate) fn document_in(dir: &Path) -> Result<Option<ForgeDoc>, Refusal> {
     let unreadable = |why: String| Refusal::new("variant_unreadable", format!("The map's document cannot be read ({why})."));
     let text = std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE))
         .map_err(|e| unreadable(e.to_string()))?;
@@ -354,8 +351,19 @@ fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
         return Ok(None);
     };
     let bytes = std::fs::read(dir.join(&layer.document_file)).map_err(|e| unreadable(e.to_string()))?;
-    let doc = ForgeDoc::from_bytes(&bytes, &forge_doc::Limits::default())
-        .map_err(|e| unreadable(e.to_string()))?;
+    ForgeDoc::from_bytes(&bytes, &forge_doc::Limits::default())
+        .map(Some)
+        .map_err(|e| unreadable(e.to_string()))
+}
+
+/// The running pick of the package `id`, from its document ([`document_in`]).
+fn run_from(maps: &SharedMaps, id: MapId) -> Result<Option<Picked>, Refusal> {
+    let Some(dir) = maps.lock().unwrap_or_else(|e| e.into_inner()).cached(&id) else {
+        return Ok(None);
+    };
+    let Some(doc) = document_in(&dir)? else {
+        return Ok(None);
+    };
     Ok(Some(Picked {
         map: doc.base.map.clone(),
         lobby_map: None,
