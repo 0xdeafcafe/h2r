@@ -12,15 +12,12 @@ A renderer needs this page and nothing of the editor.
 
 ## The program
 
-`Program::module(host)` is the WGSL
-with the host's camera ahead of it. The text depends on the graph alone.
-Every input that can hold a value has a place in `values`, wired or not, in
-order of node and input, so a wire moves no value.
+`Program::module(host)` is the WGSL with the host's camera ahead of it.
 
 | Group | Binding | What |
 |---|---|---|
 | 0 | the host's | the camera |
-| 1 | 0 | uniform `GraphMaterial`: `array<vec4<f32>, 128>`, one input each |
+| 1 | 0 | uniform `GraphMaterial`: `array<vec4<f32>, 128>`, written by `Cooked::material_bytes` |
 | 1 | 1 to 8 | the pictures, `Program::pictures` in order |
 | 1 | 9 to 16 | their samplers, which repeat or stop at the edge |
 | 2 | 0 | storage: the palette, three rows `(m0, m1, m2, shift)` a node |
@@ -39,11 +36,11 @@ The host supplies three functions and bind group 0:
 | `graph_depth(position: vec4<f32>) -> f32` | the depth to store, from the pixel's `@builtin(position)` |
 | `graph_fog(colour: vec3<f32>, world: vec3<f32>, adds: bool) -> vec3<f32>` | the colour under fog; `adds` for light added to the picture |
 
-`HOST_PREVIEW` is the host of a preview: one matrix and no fog.
+`shader_edit::graph::HOST_PREVIEW` is the host of a preview: one matrix and no fog.
 
 The entry points are `vs_object`, `fs_main` and `fs_glow`. `fs_glow` draws
 the glow alone, for a target that is blurred and added; it is worth drawing
-when `Graph::glows`. The vertices are those of
+when `Cooked::glows`. The vertices are those of
 `h3_render::objects::ObjectVertex`: position, normal, binormal, tangent,
 UV, four node numbers, four weights and a colour at locations 0 to 7.
 

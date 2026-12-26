@@ -1,11 +1,10 @@
 // What every node shader shares (docs/formats/shader-program/shader-program.md,
-// "The program"). The host goes
-// ahead of it, with bind group 0 and `graph_clip`, `graph_depth` and
-// `graph_fog`; the shader's own pictures and `graph_surface` follow it.
+// "The program"). The host goes ahead of it, with bind group 0 and
+// `graph_clip`, `graph_depth` and `graph_fog`; the shader's own pictures and `graph_surface` follow it.
 // Every shader has the same groups, so one pipeline layout does for all.
 
 struct GraphMaterial {
-    // One input's value each (`Program::values`).
+    // One input's value each (`Graph::slots`).
     values: array<vec4<f32>, 128>,
 };
 
