@@ -259,7 +259,7 @@ mod tests {
     /// width, whatever they hold.
     #[test]
     fn one_value_column_at_every_depth() {
-        for form in [620.0, 720.0, 800.0] {
+        for form in [LABEL + VALUE, 720.0, 800.0] {
             for inset in [0.0, 8.0, 24.0, 48.0] {
                 let p = Grid::inset(form - inset, inset).place();
                 assert_eq!((p.x + inset, p.w, p.under), (LABEL, VALUE, false));
@@ -270,7 +270,7 @@ mod tests {
     /// Short of room the column narrows first, then goes under the label.
     #[test]
     fn a_narrow_form_narrows_the_column_and_then_stacks() {
-        let p = Grid::of(380.0).place();
+        let p = Grid::of(LABEL + 200.0).place();
         assert_eq!((p.x, p.w, p.under), (LABEL, 200.0, false));
         assert!(!Grid::of(LABEL + S).place().under);
         let p = Grid::of(LABEL + S - 1.0).place();

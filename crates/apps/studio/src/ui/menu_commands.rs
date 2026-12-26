@@ -6,9 +6,9 @@
 use super::{Studio, frame, hud, interact, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc, Surface};
 use crate::play::pair::{GameStart, Request};
-use crate::viewport::GizmoOp;
 
 impl Studio {
     /// The same preconditions drive drawing, socket requests and the
@@ -67,9 +67,9 @@ impl Studio {
 
     pub(super) fn item_checked(&self, item: WindowItem, app: &App) -> bool {
         match item {
-            Move => self.viewport.op == GizmoOp::Translate,
-            Rotate => self.viewport.op == GizmoOp::Rotate,
-            Scale => self.viewport.op == GizmoOp::Scale,
+            Move => app.world_tool() == WorldTool::Move,
+            Rotate => app.world_tool() == WorldTool::Rotate,
+            Scale => app.world_tool() == WorldTool::Scale,
             Local => self.viewport.local,
             SnapGrid => self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle,
@@ -118,9 +118,14 @@ impl Studio {
             LightLens => super::bsp_edit::open_light_lens(app),
             CommandBar => self.palette.open(palette::Mode::All),
             QuickOpen => self.palette.open(palette::Mode::Open),
-            Move => self.viewport.op = GizmoOp::Translate,
-            Rotate => self.viewport.op = GizmoOp::Rotate,
-            Scale => self.viewport.op = GizmoOp::Scale,
+            Move | Rotate | Scale => {
+                let tool = match item {
+                    Move => WorldTool::Move,
+                    Rotate => WorldTool::Rotate,
+                    _ => WorldTool::Scale,
+                };
+                let _ = app.take_world_tool(tool);
+            }
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,

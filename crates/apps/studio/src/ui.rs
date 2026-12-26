@@ -167,11 +167,12 @@ use scenario_edit::BlockKind;
 use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
+use crate::app::world_tool::WorldTool;
 use crate::viewport::menus::Ask;
-use crate::viewport::modal::Kind as ModalKind;
+use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
 use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
-use crate::viewport::{GizmoOp, Gpu, ViewportView};
+use crate::viewport::{Gpu, ViewportView};
 use layout::Keys;
 
 const UNSAVED: &str = "Unsaved changes###unsaved";
@@ -1003,6 +1004,12 @@ impl Studio {
             app.frame.placement_keys = false;
             return;
         }
+        // A tool's key held for long only lent the tool.
+        if let Some(key) = app.world_tool_pressed().and_then(WorldTool::key).and_then(interact::key_of)
+            && !ui.is_key_down(key)
+        {
+            app.release_world_tool(ui.time());
+        }
         let context = self.key_context(app);
         interact::set_context(context);
         // The Edit menu's placement edits read this too
@@ -1222,34 +1229,37 @@ impl Studio {
                         }
                     } else if self.viewport.tool_armed() {
                         self.viewport.disarm();
+                        let _ = app.take_world_tool(WorldTool::Select);
                     } else if app.surface() == Surface::Scene {
                         actions.push(Action::StepOut);
                     }
                 }
-                // Gizmo and camera keys, when the camera is not flying
+                // Tool and camera keys, when the camera is not flying
                 // with them.
-                C::GizmoMove | C::GizmoRotate | C::GizmoScale | C::LocalAxes | C::Frame | C::FrameAll
-                    if self.viewport.looking() => {}
-                C::GizmoMove => self.viewport.op = GizmoOp::Translate,
-                C::GizmoRotate => self.viewport.op = GizmoOp::Rotate,
-                C::GizmoScale => self.viewport.op = GizmoOp::Scale,
+                C::Take(_) | C::Along(_) | C::LocalAxes | C::Frame | C::FrameAll if self.viewport.looking() => {}
+                // The whole BSP has letters of its own (viewport/bsp_whole.rs).
+                C::Take(_) if app.bsp.whole.is_some() || app.front_page() != crate::app::shell::Page::World => {}
+                C::Take(tool) => app.press_world_tool(tool, ui.time()),
+                C::Along(_) if app.front_page() != crate::app::shell::Page::World => {}
+                C::Along(axis) => {
+                    let kind = match app.world_tool() {
+                        WorldTool::Move => Some(ModalKind::Grab),
+                        WorldTool::Rotate => Some(ModalKind::Rotate),
+                        WorldTool::Scale => Some(ModalKind::Scale),
+                        _ => None,
+                    };
+                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                        Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(ModalAxis::ALL[usize::from(axis)])),
+                        None if axis == 2 => actions.push(app.other_light()),
+                        None => {}
+                    }
+                }
                 C::LocalAxes => self.viewport.local = !self.viewport.local,
                 C::Frame => actions.push(Action::FocusSelected),
                 C::FrameAll => actions.push(Action::FrameAll),
-                C::AddMenu | C::PieMenu => {
+                C::AddMenu => {
                     if map && app.session.is_open() {
-                        let ask = if command == C::AddMenu { Ask::Add } else { Ask::Pie };
-                        self.viewport.ask_menu(app, ask, io.mouse_pos());
-                    }
-                }
-                C::Grab | C::RotateModal | C::ScaleModal => {
-                    if map && app.session.is_open() {
-                        let kind = match command {
-                            C::Grab => ModalKind::Grab,
-                            C::RotateModal => ModalKind::Rotate,
-                            _ => ModalKind::Scale,
-                        };
-                        self.viewport.begin_modal(ui, app, kind);
+                        self.viewport.ask_menu(app, Ask::Add, io.mouse_pos());
                     }
                 }
                 // Shift+D: the copies are made at once (their own undo
@@ -1260,7 +1270,7 @@ impl Studio {
                             app.info("select a placement to duplicate");
                         } else {
                             app.dispatch(Action::Duplicate);
-                            self.viewport.begin_modal(ui, app, ModalKind::Grab);
+                            self.viewport.begin_modal(ui, app, ModalKind::Grab, None);
                             if let Some(run) = self.viewport.modal.as_mut() {
                                 run.duplicated = true;
                             }

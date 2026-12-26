@@ -1,0 +1,292 @@
+//! The tool in hand over the level (docs/apps/studio/design/world.md,
+//! "Tools"). It decides the options bar, the pane at the right and what a
+//! press on the picture does; `ui::screens::world` draws all three.
+//!
+//! Water, Path and Geometry have a switch of their own that the socket and
+//! the old panels flip too, so [`App::world_tool`] reads those first: there
+//! is one answer to which tool is in hand, whoever took it.
+
+use scenario_edit::native_view::Lighting;
+
+use super::bsp_areas::{AreaAction, AreaMode};
+use super::shortcuts::{self, Command, Run};
+use super::{Action, App};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum WorldTool {
+    #[default]
+    Select,
+    Move,
+    Rotate,
+    Scale,
+    Place,
+    Path,
+    Volume,
+    Ground,
+    Paint,
+    Water,
+    Sky,
+    Light,
+    Geometry,
+    Building,
+    Squad,
+    Event,
+    Sound,
+    Decal,
+    Camera,
+    Measure,
+}
+
+impl WorldTool {
+    /// The strip's order.
+    pub const ALL: [WorldTool; 20] = [
+        WorldTool::Select,
+        WorldTool::Move,
+        WorldTool::Rotate,
+        WorldTool::Scale,
+        WorldTool::Place,
+        WorldTool::Path,
+        WorldTool::Volume,
+        WorldTool::Ground,
+        WorldTool::Paint,
+        WorldTool::Water,
+        WorldTool::Sky,
+        WorldTool::Light,
+        WorldTool::Geometry,
+        WorldTool::Building,
+        WorldTool::Squad,
+        WorldTool::Event,
+        WorldTool::Sound,
+        WorldTool::Decal,
+        WorldTool::Camera,
+        WorldTool::Measure,
+    ];
+
+    /// What the socket and the tests call it.
+    pub const fn id(self) -> &'static str {
+        match self {
+            WorldTool::Select => "select",
+            WorldTool::Move => "move",
+            WorldTool::Rotate => "rotate",
+            WorldTool::Scale => "scale",
+            WorldTool::Place => "place",
+            WorldTool::Path => "path",
+            WorldTool::Volume => "volume",
+            WorldTool::Ground => "ground",
+            WorldTool::Paint => "paint",
+            WorldTool::Water => "water",
+            WorldTool::Sky => "sky",
+            WorldTool::Light => "light",
+            WorldTool::Geometry => "geometry",
+            WorldTool::Building => "building",
+            WorldTool::Squad => "squad",
+            WorldTool::Event => "event",
+            WorldTool::Sound => "sound",
+            WorldTool::Decal => "decal",
+            WorldTool::Camera => "camera",
+            WorldTool::Measure => "measure",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<WorldTool> {
+        Self::ALL.into_iter().find(|t| t.id() == id)
+    }
+
+    /// Which group of the strip it stands in; a line goes between two.
+    pub const fn group(self) -> u8 {
+        match self {
+            WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale => 0,
+            WorldTool::Place | WorldTool::Path | WorldTool::Volume => 1,
+            WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Light => 2,
+            WorldTool::Geometry | WorldTool::Building => 3,
+            WorldTool::Squad | WorldTool::Event | WorldTool::Sound | WorldTool::Decal | WorldTool::Camera | WorldTool::Measure => 4,
+        }
+    }
+
+    /// Whether the pointer works on the selection with it.
+    pub const fn arranges(self) -> bool {
+        self.group() == 0
+    }
+
+    /// The key that takes it, as the table names it.
+    pub fn key(self) -> Option<&'static str> {
+        shortcuts::TABLE.iter().find(|s| s.run == Run::Shell(Command::Take(self))).map(|s| s.chord.key)
+    }
+}
+
+/// A tool's key held this long only lends the tool: letting go gives the
+/// last one back.
+const LENT: f64 = 0.35;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pressed {
+    tool: WorldTool,
+    before: WorldTool,
+    since: f64,
+}
+
+/// The World's own state, `App::world`.
+#[derive(Clone, Debug, Default)]
+pub struct WorldState {
+    hand: WorldTool,
+    pressed: Option<Pressed>,
+    /// Place was taken: the Library brings its pieces in front, and clears
+    /// this.
+    pub pieces_asked: bool,
+}
+
+impl App {
+    /// The tool in hand.
+    pub fn world_tool(&self) -> WorldTool {
+        if self.path_tool.on {
+            return WorldTool::Path;
+        }
+        if self.water.on {
+            return WorldTool::Water;
+        }
+        if self.areas.mode == AreaMode::Geometry {
+            return WorldTool::Geometry;
+        }
+        match self.world.hand {
+            WorldTool::Path | WorldTool::Water | WorldTool::Geometry => WorldTool::Select,
+            tool => tool,
+        }
+    }
+
+    /// Why `tool` cannot be taken here, in the user's words.
+    pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
+        if tool.arranges() {
+            return None;
+        }
+        if !self.session.is_open() {
+            return Some("Open a level first".into());
+        }
+        match tool {
+            WorldTool::Path => self.desk().path_off().map(str::to_owned),
+            WorldTool::Water => self.water_off(),
+            WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
+            WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
+            WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
+            _ => None,
+        }
+    }
+
+    /// Put the tool in hand away and take `tool`. With an error nothing
+    /// changed but what the last tool had under way.
+    pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
+        let before = self.world_tool();
+        if before == tool {
+            return Ok(());
+        }
+        if let Some(why) = self.world_tool_off(tool) {
+            return Err(why);
+        }
+        match before {
+            WorldTool::Path => self.desk_mut().path_set_tool(false)?,
+            WorldTool::Water => self.desk_mut().water_set_tool(false)?,
+            WorldTool::Geometry => self.leave_geometry(),
+            _ => {}
+        }
+        match tool {
+            WorldTool::Path => self.desk_mut().path_set_tool(true)?,
+            WorldTool::Water => self.desk_mut().water_set_tool(true)?,
+            WorldTool::Geometry => self.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry))),
+            WorldTool::Place => self.world.pieces_asked = true,
+            _ => {}
+        }
+        self.world.hand = tool;
+        Ok(())
+    }
+
+    /// `tool`'s key went down at `now`, in seconds. It is in hand at once.
+    pub fn press_world_tool(&mut self, tool: WorldTool, now: f64) {
+        let before = self.world_tool();
+        match self.take_world_tool(tool) {
+            Ok(()) => self.world.pressed = (before != tool).then_some(Pressed { tool, before, since: now }),
+            Err(why) => self.info(why),
+        }
+    }
+
+    /// The light button, and Z: the game's lighting on, or the level plain.
+    pub fn other_light(&self) -> Action {
+        Action::SetLighting(match self.lighting {
+            Lighting::Game => Lighting::Flat,
+            _ => Lighting::Game,
+        })
+    }
+
+    /// The tool whose key is still to come up.
+    pub fn world_tool_pressed(&self) -> Option<WorldTool> {
+        self.world.pressed.map(|p| p.tool)
+    }
+
+    /// That key came up at `now`. One held for long had only lent its tool.
+    pub fn release_world_tool(&mut self, now: f64) {
+        let Some(p) = self.world.pressed.take() else { return };
+        if now - p.since >= LENT && self.world_tool() == p.tool {
+            // What was in hand a moment ago can be taken again, unless the
+            // level went: then Select is.
+            if self.take_world_tool(p.before).is_err() {
+                let _ = self.take_world_tool(WorldTool::Select);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::shell_tests::{Temp, level_app};
+
+    #[test]
+    fn every_tool_has_its_own_id_and_the_strip_keeps_the_groups_together() {
+        for (n, tool) in WorldTool::ALL.into_iter().enumerate() {
+            assert_eq!(WorldTool::from_id(tool.id()), Some(tool));
+            assert_eq!(tool as usize, n, "{tool:?} is out of the strip's order");
+        }
+        assert!(WorldTool::ALL.windows(2).all(|w| w[0].group() <= w[1].group()));
+    }
+
+    #[test]
+    fn a_press_takes_the_tool_and_a_hold_only_lends_it() {
+        let t = Temp::new("world-tool");
+        let mut app = level_app(&t.0);
+        assert_eq!(app.world_tool(), WorldTool::Select);
+        app.press_world_tool(WorldTool::Move, 1.0);
+        assert_eq!(app.world_tool(), WorldTool::Move);
+        app.release_world_tool(1.1);
+        assert_eq!(app.world_tool(), WorldTool::Move, "a tap keeps it");
+        app.press_world_tool(WorldTool::Place, 2.0);
+        assert!(std::mem::take(&mut app.world.pieces_asked));
+        app.release_world_tool(3.0);
+        assert_eq!(app.world_tool(), WorldTool::Move, "a hold gives the last one back");
+        // Its own key again: nothing to give back.
+        app.press_world_tool(WorldTool::Move, 4.0);
+        app.release_world_tool(9.0);
+        assert_eq!(app.world_tool(), WorldTool::Move);
+    }
+
+    #[test]
+    fn a_tool_another_caller_took_is_the_one_in_hand() {
+        let t = Temp::new("world-tool-other");
+        let mut app = level_app(&t.0);
+        app.take_world_tool(WorldTool::Place).unwrap();
+        app.dispatch(Action::PathTool(true));
+        assert_eq!(app.world_tool(), WorldTool::Path);
+        app.take_world_tool(WorldTool::Light).unwrap();
+        assert!(!app.path_tool.on, "taking another puts it away");
+        assert_eq!(app.world_tool(), WorldTool::Light);
+        app.take_world_tool(WorldTool::Path).unwrap();
+        app.dispatch(Action::PathTool(false));
+        assert_eq!(app.world_tool(), WorldTool::Select, "put away elsewhere, Select is in hand");
+    }
+
+    #[test]
+    fn with_no_level_only_the_arranging_tools_are_taken_and_the_rest_say_why() {
+        let mut app = App::new();
+        for tool in WorldTool::ALL {
+            assert_eq!(app.take_world_tool(tool).is_ok(), tool.arranges(), "{tool:?}");
+        }
+        assert_eq!(app.world_tool_off(WorldTool::Place).as_deref(), Some("Open a level first"));
+    }
+}

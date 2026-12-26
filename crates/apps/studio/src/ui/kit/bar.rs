@@ -6,15 +6,48 @@ use dear_imgui_rs::{StyleVar, Ui};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, text, tight, touch, wash};
+use super::touch::{end_at, fill, label, line, mid, text, tight, touch, wash};
 use crate::theme;
 
-/// The ground of a bar `width` wide and `height` tall. The cursor goes to
-/// where its first tool sits.
+/// The ground of a bar `width` wide and `height` tall, with a line under
+/// it. The cursor goes to where its first tool sits.
 pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    wash(&theme::paint(), [x, y], [x + width, y + height], t::WINDOW);
-    ui.set_cursor_screen_pos([x + space::ICON, y + ((height - size::TOOL) * 0.5).floor()]);
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + width, y + height], t::WINDOW);
+    fill(&dl, [x, y + height - 1.0], [x + width, y + height], t::LINE);
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, height, size::TOOL)]);
+}
+
+/// A row of the window's top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Top {
+    Title,
+    Menu,
+    Tools,
+}
+
+/// The ground of a row of the window's top, `width` wide: the three are one
+/// gradient. The cursor goes to where the row's first part sits.
+pub(crate) fn top(ui: &Ui, row: Top, width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    let (n, height, part) = match row {
+        Top::Title => (0, size::TITLE, size::SEARCH),
+        Top::Menu => (1, size::MENU_BAR, size::MENU_BAR),
+        Top::Tools => (2, size::TOOLBAR, size::TOOL),
+    };
+    theme::paint().add_rect_down([x, y], [x + width, y + height], theme::ink(t::TOP[n]), theme::ink(t::TOP[n + 1]));
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, height, part)]);
+}
+
+/// A part `height` tall in the middle of a bar's tools, which stand taller.
+/// What comes after it on the line keeps the tools' place.
+pub(crate) fn centred<T>(ui: &Ui, height: f32, draw: impl FnOnce() -> T) -> T {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.group(|| {
+        ui.set_cursor_screen_pos([x, mid(y, size::TOOL, height)]);
+        draw()
+    })
 }
 
 /// The ground of an upright strip of tools, [`size::STRIP`] wide, with
@@ -22,18 +55,19 @@ pub(crate) fn ground(ui: &Ui, width: f32, height: f32) {
 pub(crate) fn strip(ui: &Ui, height: f32, tools: impl FnOnce()) {
     let [x, y] = ui.cursor_screen_pos();
     let w = size::STRIP;
-    wash(&theme::paint(), [x, y], [x + w, y + height], t::WINDOW);
-    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 1.0]));
-    let inset = ((w - size::TOOL) * 0.5).floor();
-    ui.set_cursor_screen_pos([x + inset, y + 2.0]);
+    let dl = theme::paint();
+    fill(&dl, [x, y], [x + w, y + height], t::WINDOW);
+    fill(&dl, [x + w - 1.0, y], [x + w, y + height], t::LINE);
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+    ui.set_cursor_screen_pos([mid(x, w, size::TOOL), y + space::ICON]);
     ui.group(tools);
 }
 
 /// A line between two groups of a strip, under the last tool.
 pub(crate) fn strip_gap(ui: &Ui) {
     let [x, y] = ui.cursor_screen_pos();
-    fill(&theme::paint(), [x + 3.0, y + 3.0], [x + size::TOOL - 3.0, y + 4.0], t::LINE);
-    ui.dummy([size::TOOL, 6.0]);
+    fill(&theme::paint(), [x + 4.0, y + 4.0], [x + size::TOOL - 4.0, y + 5.0], t::TOOL_LINE);
+    ui.dummy([size::TOOL, 9.0]);
 }
 
 /// The dots a group of tools begins with. The next tool goes beside it.
@@ -46,14 +80,14 @@ pub(crate) fn grip(ui: &Ui) {
 
 /// Beside the last tool.
 pub(crate) fn next(ui: &Ui) {
-    ui.same_line_with_spacing(0.0, 1.0);
+    ui.same_line_with_spacing(0.0, 2.0);
 }
 
 /// A line between two groups of a bar, beside the last tool.
 pub(crate) fn gap(ui: &Ui) {
     ui.same_line_with_spacing(0.0, space::ICON);
     let [x, y] = ui.cursor_screen_pos();
-    fill(&theme::paint(), [x, y + 3.0], [x + 1.0, y + size::TOOL - 3.0], t::LINE);
+    fill(&theme::paint(), [x, y + 4.0], [x + 1.0, y + size::TOOL - 4.0], t::TOOL_LINE);
     ui.dummy([1.0, size::TOOL]);
     ui.same_line_with_spacing(0.0, space::ICON);
 }
@@ -66,36 +100,115 @@ pub(crate) struct Status<'a> {
     pub does: &'a str,
     /// Pressing it goes somewhere.
     pub acts: bool,
+    pub icon: Option<Icon>,
+    /// Work under way: how much is done, or `Some(None)` for work that
+    /// cannot say.
+    pub work: Option<Option<f32>>,
 }
+
+/// The room a [`Status`]'s work takes for its bar.
+const WORK_W: f32 = 48.0;
+
+/// What the window is doing, which the status bar's colour says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// Ready to edit: blue.
+    #[default]
+    Ready,
+    /// The game has the controls: orange.
+    Playing,
+    /// Nothing is open: purple.
+    Nothing,
+}
+
+impl Mode {
+    fn colour(self) -> [f32; 4] {
+        match self {
+            Mode::Ready => t::ACCENT,
+            Mode::Playing => t::PLAYING,
+            Mode::Nothing => t::NOTHING_OPEN,
+        }
+    }
+}
+
+/// Beside a cell's words: 24 lie between those of two cells.
+const CELL: f32 = 12.0;
 
 /// The status bar, `width` wide: what the pointer would do at the left,
 /// then `right` from the window's edge in. The one pressed.
-pub(crate) fn status(ui: &Ui, width: f32, hint: &str, right: &[Status<'_>]) -> Option<usize> {
+pub(crate) fn status(ui: &Ui, mode: Mode, width: f32, hint: &str, right: &[Status<'_>]) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    wash(&dl, [x, y], [x + width, y + size::STATUS], t::ACCENT);
-    let mut end = x + width;
+    wash(&dl, [x, y], [x + width, y + size::STATUS], mode.colour());
+    // The last words end where a pane's would.
+    let mut end = x + width + CELL - space::EDGE;
     let mut hit = None;
     for (n, part) in right.iter().enumerate().rev() {
-        let w = (ui.calc_text_size(part.words)[0] + 2.0 * space::WORD).ceil();
-        end -= w;
-        if end < x + 120.0 {
-            break;
+        let icon_w = if part.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
+        let work_w = if part.work.is_some() { WORK_W + space::WORD } else { 0.0 };
+        let w = (ui.calc_text_size(part.words)[0] + icon_w + work_w + 2.0 * CELL).ceil();
+        if end - w < x + 120.0 {
+            continue;
         }
+        end -= w;
         ui.set_cursor_screen_pos([end, y]);
         if part.acts {
             let on = tight(ui, || touch(ui, &label(part.words, part.id), [w, size::STATUS], &Tip::new(part.words, part.does)));
-            fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::ON_ACCENT_HOVER, t::ACCENT_PRESS));
+            fill(&dl, on.min, on.max, on.ease(theme::FLAT_BUTTON, t::OVER_ANY, t::HELD_ANY));
             on.ring(ui, &dl, true);
             if on.clicked {
                 hit = Some(n);
             }
         }
-        text(ui, &dl, end + space::WORD, y, size::STATUS, w, t::ON_SELECTED, part.words);
+        let mut at = end + CELL;
+        if let Some(icon) = part.icon {
+            icon::draw(ui, icon, [at, mid(y, size::STATUS, size::ICON)]);
+            at += icon_w;
+        }
+        if let Some(done) = part.work {
+            let top = mid(y, size::STATUS, 4.0);
+            let (a, b) = ([at, top], [at + WORK_W, top + 4.0]);
+            fill(&dl, a, b, t::HELD_ANY);
+            let (from, to) = match done {
+                Some(done) => (0.0, done.clamp(0.0, 1.0)),
+                None => {
+                    crate::perf::keep_drawing("status work");
+                    let on = (ui.time() % 1.4 / 1.4) as f32 * 1.3;
+                    ((on - 0.3).max(0.0), on.min(1.0))
+                }
+            };
+            fill(&dl, [a[0] + WORK_W * from, a[1]], [a[0] + WORK_W * to, b[1]], t::ON_SELECTED);
+            at += work_w;
+        }
+        text(ui, &dl, at, y, size::STATUS, w, t::ON_SELECTED, part.words);
     }
-    text(ui, &dl, x + space::EDGE, y, size::STATUS, end - x - space::WORD, t::ON_SELECTED, hint);
+    text(ui, &dl, x + space::EDGE, y, size::STATUS, end - x - space::EDGE, t::ON_SELECTED, hint);
     end_at(ui, [x, y + size::STATUS]);
     hit
+}
+
+/// The box that opens the command pane: `hint`, its key and the glass.
+/// Whether it was pressed. It is a button: the typing happens in the pane.
+pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32) -> bool {
+    let on = touch(ui, &label(hint, id), [width, size::SEARCH], tip);
+    let dl = theme::paint();
+    fill(&dl, on.min, on.max, on.ease(t::FIELD, t::FIELD_HOVER, t::FIELD_HOVER));
+    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::ACCENT, t::ACCENT));
+    let glass = mid(on.max[0] - size::SEARCH, size::SEARCH, 14.0);
+    icon::draw_at(ui, Icon::Search, [glass, mid(on.min[1], size::SEARCH, 14.0)], 14.0, 1.0);
+    let chord = tip.key.chord();
+    let cap = ui.calc_text_size(&chord)[0] + 2.0 * space::ICON;
+    let mut end = glass - space::ICON;
+    if !chord.is_empty() && width > 140.0 {
+        let a = [end - cap, on.min[1] + 3.0];
+        let b = [end, on.max[1] - 3.0];
+        fill(&dl, a, b, t::BUTTON);
+        text(ui, &dl, a[0] + space::ICON, a[1], b[1] - a[1], cap, t::LABEL, &chord);
+        end = a[0] - space::ICON;
+    }
+    text(ui, &dl, on.min[0] + space::EDGE, on.min[1], size::SEARCH, end - on.min[0] - space::EDGE, t::DIM, hint);
+    on.ring(ui, &dl, false);
+    on.clicked
 }
 
 /// A panel that floats over the 3D view, `size` big at the cursor: seen
@@ -114,8 +227,8 @@ pub(crate) fn steer_note(ui: &Ui, field: &str) {
     let words = format!("Steering {field}: Return keeps it, Escape goes back");
     let w = ui.calc_text_size(&words)[0] + size::ICON + space::ICON + 2.0 * space::WORD;
     let [x, y] = ui.cursor_screen_pos();
-    glass(ui, [w, size::BAND + 4.0]);
-    icon::draw(ui, Icon::Steer, [x + space::WORD, y + 4.0]);
-    text(ui, &theme::paint(), x + space::WORD + size::ICON + space::ICON, y, size::BAND + 4.0, w, t::TEXT, &words);
-    ui.dummy([w, size::BAND + 4.0]);
+    glass(ui, [w, size::BAND]);
+    icon::draw(ui, Icon::Steer, [x + space::WORD, mid(y, size::BAND, size::ICON)]);
+    text(ui, &theme::paint(), x + space::WORD + size::ICON + space::ICON, y, size::BAND, w, t::TEXT, &words);
+    ui.dummy([w, size::BAND]);
 }

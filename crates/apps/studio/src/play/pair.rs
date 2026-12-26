@@ -318,7 +318,7 @@ pub enum Request {
     WalkHere(Option<scenario_edit::geometry::Vec3>),
     /// Run the held level in place with the free camera and no player move.
     Simulate,
-    /// The Edit/Play switch (`game.mode`, the bar's button, P): `play` is
+    /// The Edit/Play switch (`game.mode`, the bar's button, F6): `play` is
     /// the mode asked for, `here` the Spartan to the camera
     /// (`play::mode_switch`).
     Mode { play: bool, here: bool },
