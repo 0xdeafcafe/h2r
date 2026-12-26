@@ -20,7 +20,7 @@ flowchart LR
     fetch --> disc[disc/default.xbe]
     disc --> tests[cargo xtask test --disc -p emit]
     disc --> boot[xbe-boot.sh<br/>h2 run, H2_OPT=0, no DVD]
-    boot --> ok{registered entries,<br/>no panic,<br/>stop: SliceLimit}
+    boot --> ok{no panic,<br/>2000 presents}
 ```
 
 | Step | What it proves |
@@ -35,7 +35,8 @@ warns and runs with no DVD (`boot::run_hosted`, "running with no DVD"),
 so the guest comes up and presents with nothing loaded. The run builds
 its module at `H2_OPT=0`, about 730 CPU seconds of clang against 2860 at
 `-O1` ([2026-12-06-c-size.md](../recompiler/emit/notes/2026-12-06-c-size.md)),
-with the object cache under the runner's temp directory.
+with the object cache under the runner's temp directory, from a copy of the XBE
+with nothing beside it for the game to import.
 
 ## Rules and limits
 
@@ -53,7 +54,7 @@ with the object cache under the runner's temp directory.
 ## Evidence
 
 - A local run of `xbe-boot.sh` on an M1 Max: 197 s to build at `H2_OPT=0`
-  (879 clang compiles, 734 s CPU), 15,481 entries registered, stop at
+  (879 clang compiles, 734 s CPU), stop at
   present 2000, exit 0. A cached rerun takes 5 s.
 
 ## Not verified
