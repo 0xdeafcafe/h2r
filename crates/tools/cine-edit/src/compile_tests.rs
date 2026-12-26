@@ -401,7 +401,6 @@ fn what_the_game_cannot_play_is_said() {
         Kind::Face,
         Kind::Weapon,
         Kind::Dialogue,
-        Kind::Sound,
         Kind::Light,
     ];
     assert_eq!(lost, want.into());
@@ -436,4 +435,157 @@ fn a_script_compiles_the_same_every_time_and_only_uses_names_it_has() {
     names.sort();
     names.dedup();
     assert_eq!(names.len(), out.points.len());
+}
+
+#[test]
+fn somebody_the_build_places_is_made_and_taken_away() {
+    let mut doc = blank();
+    let line = doc.timeline.as_mut().unwrap();
+    line.cast[0].tag = Some(r"bipd:objects\chief".into());
+    add(line, MAIN, 0, 60, point_shot("wide"));
+    doc.check().unwrap();
+    has(&doc, 0, "(object_create chief_object)");
+    has(&doc, 60, "(object_destroy chief_object)");
+    let out = doc.compiled();
+    assert!(
+        out.end_source.contains("(object_destroy chief_object)"),
+        "{}",
+        out.end_source
+    );
+
+    for bad in ["objects\\chief", "biped:objects\\chief", "bipd:"] {
+        let line = doc.timeline.as_mut().unwrap();
+        line.cast[0].tag = Some(bad.into());
+        assert!(doc.check().unwrap_err().contains("a tag is"), "{bad}");
+    }
+}
+
+#[test]
+fn what_changes_the_world_is_listed() {
+    let quiet = with(|l| {
+        add(l, MAIN, 0, 60, point_shot("wide"));
+        add(
+            l,
+            MAIN,
+            0,
+            10,
+            What::TimeOfDay(TimeOfDay {
+                hour: Keyed::Fixed(6.0),
+            }),
+        );
+    });
+    let world = quiet.compiled().world;
+    assert!(world.is_empty(), "{world:?}");
+
+    // A call written by hand counts, whatever it is.
+    let loud = with(|l| {
+        add(l, MAIN, 0, 60, point_shot("wide"));
+        let call = "(sound_impulse_stop a)".to_owned();
+        add(l, MAIN, 20, 1, What::Event(Event { call }));
+    });
+    assert_eq!(
+        loud.compiled().world,
+        [(20, "(sound_impulse_stop a)".to_owned())]
+    );
+}
+
+#[test]
+fn the_end_script_puts_back_what_was_on() {
+    let doc = with(|l| {
+        let mut shot = Camera::new(Stand::Point {
+            point: "wide".into(),
+        });
+        shot.fov = Some(Keyed::Fixed(40.0));
+        add(l, MAIN, 0, 60, What::Camera(shot));
+        let source = SoundSource::Tag {
+            sound: r"sound\wind".into(),
+            looped: true,
+        };
+        add(
+            l,
+            MAIN,
+            0,
+            60,
+            What::Sound(Sound {
+                source,
+                volume_db: Keyed::Fixed(0.0),
+            }),
+        );
+    });
+    assert_eq!(doc.end_script(), "test_end");
+    assert_eq!(
+        doc.compiled().end_source,
+        r#"(script static void test_end
+    (camera_set_field_of_view 70 0)
+    (sound_looping_stop "sound\\wind")
+    (camera_control false)
+    (cinematic_stop)
+)
+"#
+    );
+}
+
+fn mix(name: &str, volume_db: f64) -> What {
+    What::Sound(Sound {
+        source: SoundSource::Mix { mix: name.into() },
+        volume_db: Keyed::Fixed(volume_db),
+    })
+}
+
+#[test]
+fn a_mix_is_trimmed_and_faded_in_a_sound_of_its_own() {
+    let doc = with(|l| {
+        let clip = add(l, MAIN, 10, 30, mix("sounds/The score", -20.0));
+        clip.from = 45.0;
+        clip.fade_out = Fade {
+            ticks: 10,
+            ease: Ease::Linear,
+        };
+    });
+    has(
+        &doc,
+        10,
+        r#"(sound_impulse_start "cinematics\\test\\the_score" none 1)"#,
+    );
+    let out = doc.compiled();
+    assert!(out.limits.is_empty(), "{:?}", out.limits);
+    assert!(out.world.is_empty(), "{:?}", out.world);
+    let [sound] = &out.sounds[..] else {
+        panic!("{:?}", out.sounds)
+    };
+    assert_eq!(sound.tag, r"cinematics\test\the_score");
+    assert_eq!(sound.file(), "sounds/The score.mix.yaml");
+    assert_eq!(sound.from, 1.5);
+    // A tenth as loud, and gone at the end: a gain for each tick's two ends.
+    assert_eq!(sound.gains.len(), 31);
+    for (i, want) in [(0, 0.1), (20, 0.1), (25, 0.05), (30, 0.0)] {
+        let gain = sound.gains[i];
+        assert!((gain - want).abs() < 1e-9, "{gain} at tick {i}, not {want}");
+    }
+}
+
+#[test]
+fn clips_that_sound_the_same_share_one_sound() {
+    let doc = with(|l| {
+        add(l, MAIN, 0, 30, mix("score", 0.0));
+        add(l, MAIN, 60, 30, mix("score", 0.0));
+        add(l, MAIN, 120, 30, mix("score", -6.0));
+        add(l, MAIN, 180, 30, mix("other/score.mix.yaml", 0.0));
+    });
+    let out = doc.compiled();
+    let tags: Vec<&str> = out.sounds.iter().map(|s| s.tag.as_str()).collect();
+    assert_eq!(
+        tags,
+        [
+            r"cinematics\test\score",
+            r"cinematics\test\score_2",
+            r"cinematics\test\score_3"
+        ]
+    );
+    has(
+        &doc,
+        60,
+        r#"(sound_impulse_start "cinematics\\test\\score" none 1)"#,
+    );
+    assert_eq!(out.sounds[2].file(), "other/score.mix.yaml");
 }

@@ -34,6 +34,9 @@ pub struct Cinematic {
     pub script: String,
     /// The map it is for, as the item's `maps` names it.
     pub map: String,
+    /// What starts it.
+    #[serde(default, skip_serializing_if = "Start::is_event")]
+    pub start: Start,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<Point>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -46,6 +49,25 @@ pub struct Cinematic {
     /// something those two can't ([`Cinematic::to_timeline`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<Timeline>,
+}
+
+/// What starts a cinematic in a built map.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "on", rename_all = "snake_case")]
+pub enum Start {
+    /// An event of the match, or a script that calls it by name.
+    #[default]
+    Event,
+    /// The level itself, as it starts.
+    Level,
+    /// The end of one of the level's own scripts.
+    Script { script: String },
+}
+
+impl Start {
+    fn is_event(&self) -> bool {
+        *self == Start::Event
+    }
 }
 
 /// A camera point: where the camera stands and where it looks.
@@ -133,8 +155,43 @@ pub struct Compiled {
     pub flags: Vec<Flag>,
     /// The cutscene titles the source needs.
     pub titles: Vec<Title>,
+    /// The calls that change the world, with the tick each runs at: things
+    /// made, moved and told what to do, and every script call written by
+    /// hand. Without any, it is a camera, fades, titles, sounds, effects and
+    /// the sun, which leave a match as it was.
+    pub world: Vec<(u32, String)>,
+    /// A second script, [`Cinematic::end_script`]: it puts back what the
+    /// first leaves on when it is stopped part way, and is safe to run at
+    /// any time.
+    pub end_source: String,
+    /// The sounds the build makes of the package's sound projects.
+    pub sounds: Vec<Mixed>,
     /// What of the timeline the game doesn't play, or plays another way.
     pub limits: Vec<Limit>,
+}
+
+/// A stretch of a sound project, as a clip plays it. The clip's trim, fades
+/// and volume are in the sound, so the game has only to start it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mixed {
+    /// The path of the `snd!` the script plays.
+    pub tag: String,
+    /// The project, as the clip names it.
+    pub mix: String,
+    /// How far into the project it starts, seconds.
+    pub from: f64,
+    /// How loud it is at each tick from its start to its end, 1 as the
+    /// project has it. It ends at the last.
+    pub gains: Vec<f64>,
+}
+
+impl Mixed {
+    /// The project's file in the package.
+    pub fn file(&self) -> String {
+        const SUFFIX: &str = ".mix.yaml";
+        let name = self.mix.strip_suffix(SUFFIX).unwrap_or(&self.mix);
+        format!("{name}{SUFFIX}")
+    }
 }
 
 impl Shot {
@@ -213,6 +270,7 @@ impl Cinematic {
             title: title.trim().to_owned(),
             script: script_name(title),
             map: map.to_owned(),
+            start: Start::Event,
             points: Vec::new(),
             flags: Vec::new(),
             titles: Vec::new(),
@@ -231,6 +289,21 @@ impl Cinematic {
     /// The document as a source's YAML.
     pub fn to_yaml(&self) -> String {
         serde_yaml_ng::to_string(self).unwrap_or_default()
+    }
+
+    /// The script that puts things back when the cinematic is stopped part
+    /// way ([`Compiled::end_source`]).
+    pub fn end_script(&self) -> String {
+        let named = |end: &str| {
+            let keep = NAME_MAX - end.len();
+            let stem: String = self.script.chars().take(keep).collect();
+            stem + end
+        };
+        let name = named("_end");
+        if name.eq_ignore_ascii_case(&self.script) {
+            return named("_end2");
+        }
+        name
     }
 
     /// The source's path in its package.
@@ -299,6 +372,15 @@ impl Cinematic {
         }
         if self.map.trim().is_empty() {
             return Err("map: empty".into());
+        }
+        if let Start::Script { script } = &self.start {
+            if script.is_empty() || script.len() > NAME_MAX {
+                return Err(format!("start: {script:?} isn't a script's name"));
+            }
+            let own = [self.script.as_str(), &self.end_script()];
+            if own.iter().any(|own| own.eq_ignore_ascii_case(script)) {
+                return Err("start: a cinematic can't start itself".into());
+            }
         }
         unique("camera point", self.points.iter().map(|p| p.name.as_str()))?;
         unique("cutscene flag", self.flags.iter().map(|f| f.name.as_str()))?;
@@ -472,10 +554,13 @@ impl Cinematic {
         events.sort_by_key(|(tick, _)| *tick);
         Compiled {
             source: script_of(&self.script, &events, at),
+            world: Vec::new(),
+            end_source: end_of(&self.end_script(), &events, &[]),
             points,
             shot_of,
             flags: self.flags.clone(),
             titles: self.titles.clone(),
+            sounds: Vec::new(),
             limits: Vec::new(),
         }
     }
@@ -487,14 +572,33 @@ pub(crate) fn script_of(name: &str, events: &[(u32, String)], end: u32) -> Strin
         format!("(script static void {name}\n    (cinematic_start)\n    (camera_control true)\n");
     let mut clock = 0;
     for (tick, line) in events {
-        if *tick > clock {
-            source.push_str(&format!("    (sleep {})\n", tick - clock));
-            clock = *tick;
-        }
+        pause(&mut source, tick.saturating_sub(clock));
+        clock = clock.max(*tick);
         source.push_str(&format!("    {line}\n"));
     }
-    if end > clock {
-        source.push_str(&format!("    (sleep {})\n", end - clock));
+    pause(&mut source, end.saturating_sub(clock));
+    source.push_str("    (camera_control false)\n    (cinematic_stop)\n)\n");
+    source
+}
+
+/// Waits `ticks`, in as many calls as it takes: one counts to 32,767.
+fn pause(source: &mut String, mut ticks: u32) {
+    while ticks > 0 {
+        let now = ticks.min(i16::MAX as u32);
+        source.push_str(&format!("    (sleep {now})\n"));
+        ticks -= now;
+    }
+}
+
+/// The script that puts back what `events` may leave on, and takes away the
+/// objects of `made`.
+pub(crate) fn end_of(name: &str, events: &[(u32, String)], made: &[String]) -> String {
+    let mut source = format!("(script static void {name}\n");
+    for call in crate::ending::undoing(events.iter().map(|(_, call)| call.as_str())) {
+        source.push_str(&format!("    {call}\n"));
+    }
+    for object in made {
+        source.push_str(&format!("    (object_destroy {object})\n"));
     }
     source.push_str("    (camera_control false)\n    (cinematic_stop)\n)\n");
     source
