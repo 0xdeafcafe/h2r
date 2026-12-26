@@ -941,8 +941,12 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         let record = crate::pause_change_map::lobby_variant(&*mem);
         crate::map_select::variant_mode(lobby_start::mode(), record.as_ref()) == Mode::Firefight
     };
+    let mut listed = map_variant_list_for(&me.data, lobby_map, game.as_ref());
+    if let (Ok(listed), Some(vfs)) = (&mut listed, &me.vfs) {
+        crate::map_variant::goals::describe(listed, &me.data, lobby_map, vfs);
+    }
     let pick = map_variant_pick_for(
-        map_variant_list_for(&me.data, lobby_map, game.as_ref()),
+        listed,
         current.as_deref(),
         choose_in_lobby(me.data.clone(), lobby_map),
         firefight,

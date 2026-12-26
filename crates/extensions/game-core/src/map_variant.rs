@@ -25,6 +25,9 @@
 //! **Suggestions.** [`suggest`] marks the variants a game variant's `maps`
 //! name; the picker opens on the first.
 //!
+//! **Goals.** [`goals`] says in the picker which game types a variant has
+//! goals for.
+//!
 //! **The hold.** Start Game is held while the pick builds, and while it is
 //! refused: [`hold`] is the status line's sentence, which
 //! `crate::lobby_mode::start_refused` and `crate::lobby_status` use. Every
@@ -51,6 +54,8 @@ use content::{MapId};
 use content_hash::Sha256;
 use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
+
+pub mod goals;
 
 // Both hosts supply the active packages before the lobby reads the store.
 pub use forge::files::variants::install_packaged;

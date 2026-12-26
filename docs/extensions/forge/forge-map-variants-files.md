@@ -177,7 +177,12 @@ the map variant the session opens.
    **Original**, then this map's variants by name. The description
    gives the author, the counts by kind and the game types it has
    goals for (`forge_screens::variants::detail` writes the author and the
-   counts by kind; the game types are not in it yet). A variant that cannot
+   counts by kind; `map_variant::goals::describe` writes the game types
+   from the base map's netgame flags with the variant's edits,
+   `forge_doc::games::goal_games`). A variant with goals for all five game
+   types that use them says "Goals for every game type.", and one with none
+   says "No goals.". While the base map is not ready to read, the line
+   leaves the game types out. A variant that cannot
    be used is listed with its reason as its description and cannot be chosen.
 3. The lobby's panel shows the variant's name on the line under the
    map's (`lobby_mode::panel_lines`).
