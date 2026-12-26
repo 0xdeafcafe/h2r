@@ -2255,7 +2255,7 @@ impl Play {
             self.exited_on = None;
         }
         self.publish(app);
-        self.update_presence(app, now);
+        self.update_presence(app, timeline::host_clock::Instant::now());
     }
 
     /// Game-link controls requested by the UI and by `game.*`.

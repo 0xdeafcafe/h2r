@@ -474,7 +474,7 @@ impl App {
 
     /// The recipe file of the open map in the map package at `dir`.
     pub fn paths_file_in(&self, dir: &Path) -> PathBuf {
-        dir.join("sources").join(self.session.map_name().unwrap_or("map")).join(FILE)
+        paths_file_in(&self.session, dir)
     }
 
     /// The recipes of the paths the level has now. A save takes them with
@@ -730,7 +730,7 @@ impl Desk<'_> {
     /// its map file. `None` for a level of the game's own.
     fn paths_file(&self) -> Option<PathBuf> {
         if let Some(dir) = self.session.package_dir() {
-            return Some(self.paths_file_in(&self.session.maps_dir().join(dir)));
+            return Some(paths_file_in(self.session, &self.session.maps_dir().join(dir)));
         }
         let source = self.session.source()?;
         (source.region.is_none() && !source.is_store()).then(|| paths_file_beside(&source.path))
@@ -1072,6 +1072,11 @@ impl DeskMut<'_> {
         }
     }
 
+}
+
+/// The recipe file of `session`'s map in the map package at `dir`.
+fn paths_file_in(session: &scenario_edit::Session, dir: &Path) -> PathBuf {
+    dir.join("sources").join(session.map_name().unwrap_or("map")).join(FILE)
 }
 
 /// The recipe file beside the map file `map`: `<name>.paths.json`.

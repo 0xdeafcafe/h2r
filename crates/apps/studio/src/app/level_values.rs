@@ -198,6 +198,16 @@ impl FieldValues {
     }
 }
 
+/// What a list of the level's values was read for ([`App::level_stamp`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    map: Option<String>,
+    load: Option<u64>,
+    reach: Option<Reach>,
+    /// The document's edits, the packages' and the values moved.
+    revs: [u64; 3],
+}
+
 fn why_own(list: &str) -> String {
     format!("this level has its own entries in {list}, so a value in them is the level's")
 }
@@ -510,6 +520,20 @@ impl App {
             patch: from.map(|h| h.patch.clone()),
             tag_ref,
         })
+    }
+
+    /// What [`Self::level_values`] answers from: the same until one of
+    /// them may differ.
+    pub(crate) fn level_stamp(&self) -> Stamp {
+        let of = self.shown_of();
+        let doc = self.tags_of(of);
+        let map = self.map_of(of);
+        Stamp {
+            reach: map.as_ref().and_then(|m| self.edits.reach.get(m)).copied(),
+            map,
+            load: doc.for_rev,
+            revs: [doc.rev(), self.package_sets.rev(), self.notes_ref(of).reaches.seq],
+        }
     }
 
     /// Every value of the shown map's own, saved or not, of tag `only` or

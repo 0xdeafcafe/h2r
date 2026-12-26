@@ -178,7 +178,7 @@ pub(crate) trait MapFiles {
 
 | Group | Variants |
 |---|---|
-| picking | `Select`, `ToggleSelect`, `SelectVolume`, `SelectSurface`, `SelectNav`, `FocusSelected` |
+| picking | `Select`, `ToggleSelect`, `SelectVolume`, `SelectSurface`, `SelectNav`, `SelectLive`, `FocusSelected` |
 | moving | `GestureSet`, `GestureSlide`, `GestureScale`, `VolumeGesture`, `EndGesture`, `SetArea`, `SealEdit`, `Undo` |
 | adding | `AddVolume`, `PlaceAt`, `PlaceLabelAt`, `PlaceMapTextAt`, `Drop` |
 | geometry | `Model` (`Apply`, `Seal`, `Close`), `Bsp` (`Pick`, `Surgery`, `Whole`, `WholeTools`), `Area` (`Edit`, `Mode`, `Select`), `LeaveGeometry` |
@@ -199,7 +199,7 @@ pub(crate) trait MapFiles {
 | `gizmo.show`, `.drawn_by_game` | `viewport.rs` | `show_gizmo`, `gizmo_drawn_by_game` | Studio draws it |
 | `world_pick.{seen_at, hover_at, point, pointer, click}` | `viewport.rs`, `world_pick` | the same five | nothing under the pointer |
 | `hover_source`, `select_world_pick`, `world_picked`, `drop_world_pick` | `world_pick` | the same four, given the `DeskMut` | nothing picked |
-| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk` (`apply` and `apply_loose` the `DeskMut`). `placement_action` answers an `Action`, which `viewport.rs` turns into a `StageAction`; what `apply_loose` dispatches comes back the same way | the level's own picks only |
+| `play::select::{viewport_pick, selected_object, matching, placement_action, apply, apply_loose}` | `viewport.rs`, `mirror` | the same, given the `Desk`. `placement_action`, `apply` and `apply_loose` answer the `StageAction` a click makes and change nothing; `SelectLive` is a live object no placement stands for | the level's own picks only |
 | `shown`, `display`, `selection.bounds`, `path.points` | `mirror` | `scene(&self) -> Option<LiveScene<'_>>` | an empty `Scene` |
 | `engine.lighting_shown()`, `engine.sun` | `app::environment::level_inputs` (the level's `Inputs`) | `lighting(&self) -> (Lighting, LiveSun)` | Dynamic, untouched |
 
@@ -242,7 +242,7 @@ Callers that hold only `&App` pass the piece a function reads.
 |---|---|---|
 | the gizmo | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
 | `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` | several | built under both features by the component kit's lane |
-| the clock | `viewport.rs`, `daylight` | `timeline::host_clock::Instant`; the times go to `play/` and `app/environment.rs`, which take std's |
+| the clock | `viewport.rs`, `daylight` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`); `app/environment.rs` takes std's |
 | the level's load | `level` (`Loading::start`) | `background::spawn_load` |
 | the features | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-frame`, `native-render`, `game-render` and `geometry-edit` for both; `viewport` and the moved modules under `any(native, web)` |
 
