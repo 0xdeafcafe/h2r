@@ -282,6 +282,9 @@ fn buttons(ui: &Ui, s: &mut Sample) {
         row("Tool", &mut |state| {
             Tool::new("tool", Icon::Move, "Move", "Moves what is selected").on(state.on()).off(state.off()).show(ui);
         });
+        row("Switch on a bar", &mut |state| {
+            Tool::new("switch", Icon::Light, "Show lights", "Shows where the lights are").switch(true).off(state.off()).show(ui);
+        });
         row("Tool with more", &mut |state| {
             let tool = Tool::new("more", Icon::Paint, "Paint", "Paints the ground. Hold for the other brushes").more().on(state.on()).off(state.off());
             let hit = tool.answer(ui);
@@ -294,7 +297,7 @@ fn buttons(ui: &Ui, s: &mut Sample) {
             }
         });
         row("Split button", &mut |state| {
-            button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.off());
+            button::split(ui, "split", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), state.on(), state.off());
         });
         row("Checkbox", &mut |state| {
             let mut on = if state == State::Live { s.ticked } else { state.on() };
@@ -642,7 +645,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
         bar::next(ui);
     }
     bar::gap(ui);
-    button::split(ui, "kit-play", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), None);
+    button::split(ui, "kit-play", Icon::Play, &Tip::new("Play here", "Starts the game from where you are looking"), false, None);
     bar::next(ui);
     // Retail and Evolve are the two ways Studio lights a level.
     let lights = ["Retail", "Evolve"];
@@ -689,8 +692,13 @@ fn panes(ui: &Ui, s: &mut Sample) {
     bar::steer_note(ui, "Camera");
     end_at(ui, [gx, gy + 120.0 + space::EDGE]);
     heading(ui, "Status bar");
+    for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {
+        bar::status(ui, mode, 900.0, hint, &[Status { id: "kit-game", words: "60 fps", ..Status::default() }]);
+        ui.dummy([1.0, space::ICON]);
+    }
     bar::status(
         ui,
+        bar::Mode::Ready,
         900.0,
         "Click to select, drag to move",
         &[
@@ -705,7 +713,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     ui.group(|| {
         heading(ui, "Tool strip");
         for (n, (icon, name)) in [(Icon::Select, "Select"), (Icon::Move, "Move"), (Icon::Rotate, "Rotate"), (Icon::Scale, "Scale"), (Icon::Add, "Add"), (Icon::Path, "Path"), (Icon::Ground, "Ground")].into_iter().enumerate() {
-            Tool::new(&format!("kit-strip-{n}"), icon, name, "Takes the tool in hand").side(26.0).on(n == 1).more().show(ui);
+            Tool::new(&format!("kit-strip-{n}"), icon, name, "Takes the tool in hand").on(n == 1).more().show(ui);
         }
     });
 }
