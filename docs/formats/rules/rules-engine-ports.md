@@ -359,7 +359,9 @@ converted Halo 1 level's race track flag, [race.md](../../games/h1/multiplayer/r
 is `race_checkpoint` with its team field as its number and no team
 (`forge_doc::flag_label`, `flag_team`). Types 5 and 9 have no label.
 The `RulesExt` table applies a placement's own label first and the
-built-in label of its flag row otherwise.
+built-in label of its flag row otherwise. An object placement with no
+label of its own takes the first name the scenario gives it, in lowercase
+(`forge_doc::NameRow`).
 
 The Forge session sets, replaces and clears a label from the Properties
 page (`Session::set_label`; "Selection, groups and prefabs" in

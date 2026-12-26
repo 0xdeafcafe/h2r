@@ -2149,7 +2149,10 @@ fn tell(vm: &mut Vm, g: &mut GuestGame<'_>, seen: &mut Seen) {
     let now = match (zoned, g.zones, g.table) {
         (true, Some(z), Some(t)) => {
             let bodies = zones::bodies(g.m);
-            z.occupancy(&bodies, |h| t.get(h).is_some_and(|thing| thing.label.is_some()))
+            let declared = |h| t.get(h).is_some_and(|thing| thing.label.is_some());
+            let mut now = z.occupancy(&bodies, declared);
+            now.extend(z.objects_in(&super::world::objects::labelled_places(g.m, t), declared));
+            now
         }
         _ => Default::default(),
     };

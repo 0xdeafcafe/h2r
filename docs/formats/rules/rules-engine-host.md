@@ -113,11 +113,15 @@ with, and refused with the problems.
 
 **Label reads.** `rules/census.rs` reads the loaded scenario's rows
 (each block's count, the netgame flags' type and team at `scnr+0x118`,
-the starting locations' team at `scnr+0x100`) and builds the labelled
+the starting locations' team at `scnr+0x100`, the object names at
+`scnr+0x48`) and builds the labelled
 things with `forge_doc::labelled`: each flag with its type's built-in
-label, and what the session's Forge document labels. At a game's start a
+label, each object the scenario names with that name in lowercase
+(`rules::labels::of_name`), and what the session's Forge document
+labels, which wins over a name. At a game's start a
 session has no document (a Forge session loads its draft at its first
-tick), so the host's things are the flags' built-in labels, with one
+tick), so the host's things are the flags' built-in labels and the
+objects' names, with one
 addition: a script that has a built-in map layout reads it as the
 document ("Map layouts" below). The script
 holds a labelled thing by a handle of our own, `0x4000_0000` with the
@@ -128,6 +132,17 @@ none); `zone.label` is the script's label of that text; `zone.id` the
 placement id; `o.team` a flag's team through its designator
 (`E+0x10 + 2d`), or an objective record's `+4` on CTF and Assault, with
 neutral as `none`.
+
+**A placement's object.** Every other read or call finds the live object
+made from the placement (`world::objects::live`: the object type and the
+placement index of each object in the world), so `gate.position` and
+`teleport(gate, ..)` reach a door by its name in the scenario, and an
+event hands the script the handle, not the datum (`world::objects::named`),
+so `o == gate` holds. A labelled object whose place is in a zone enters
+and leaves it as a unit does (`Zones::objects_in`). A vehicle or crate
+with no label of the script's enters nothing. A placement whose object is
+gone, or that made none on this difficulty, reads as an object that is
+gone.
 
 **Map layouts.** A built-in layout is a labels-only Forge document
 (`Tier::Variant`: label ops on base entries and nothing else), one per

@@ -197,6 +197,32 @@ pub struct FlagRow {
     pub identifier: i16,
 }
 
+/// One name the scenario gives an object placement (`scnr+0x48`), as the
+/// label a script finds it by ([`rules::labels::of_name`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameRow {
+    pub text: String,
+    pub block: BlockKind,
+    /// The placement's index in its block.
+    pub index: u32,
+}
+
+impl NameRow {
+    /// The row of an object names entry: its 32 bytes of text, the object
+    /// type and the placement it names. None for a name that names nothing,
+    /// and for one no label can spell.
+    pub fn of_entry(text: &[u8], object_type: i16, placement: i16) -> Option<Self> {
+        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+        let text = rules::labels::of_name(std::str::from_utf8(&text[..end]).ok()?)?;
+        let index = u32::try_from(placement).ok()?;
+        let def = map::scenario_layout::BLOCKS.iter().find(|d| d.object_type == Some(object_type))?;
+        Some(Self { text, block: def.kind, index })
+    }
+}
+
+/// The most object names the engine reads (`cmp ax,280h`, `0x000bb765`).
+pub const CENSUS_NAME_LIMIT: u32 = 0x280;
+
 /// What a census reads of a map before its Forge document: each block's
 /// count, the netgame flags' type and team, each starting location's team
 /// (`scnr+0x100`, `+0x10`), and the object type of each tag the map names
@@ -207,6 +233,8 @@ pub struct MapRows {
     pub counts: BTreeMap<BlockKind, u32>,
     pub flags: Vec<FlagRow>,
     pub starts: Vec<i16>,
+    /// The names the scenario gives its objects.
+    pub names: Vec<NameRow>,
     pub tags: BTreeMap<String, ObjectType>,
     /// The path of each sound (`snd!`) the map names; none when the rows do
     /// not read tag paths (the running game's).
@@ -241,8 +269,9 @@ pub fn designator(v: i64) -> Option<u8> {
 
 /// Every labelled thing of the map `rows` describes, after `doc`, in block
 /// then final index order. A netgame flag takes its own label from the
-/// document, else its type's built-in one ([`builtin_label`]); a starting
-/// location or an object placement is labelled only by the document.
+/// document, else its type's built-in one ([`builtin_label`]); an object
+/// placement takes the document's, else the name the scenario gives it
+/// ([`NameRow`]); a starting location is labelled only by the document.
 /// Starting equipment is not a placement a script can find and is left
 /// out. `rows` are the map before the document: its placement ops are
 /// replayed over the flag and starting-location rows, so an added or
@@ -250,6 +279,7 @@ pub fn designator(v: i64) -> Option<u8> {
 pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledThing>> {
     let mut flags = rows.flags.clone();
     let mut starts = rows.starts.clone();
+    let mut names = rows.names.clone();
     let mut labels = Labels::default();
     // An item spawner's team is a property of the document
     // (`EntryOp::Property`), by the spawner's final index.
@@ -258,6 +288,7 @@ pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledTh
     let mut shown = std::collections::BTreeSet::new();
     if let Some(doc) = doc {
         labels = doc.labels(&rows.counts)?;
+        replay_names(&mut names, &rows.counts, doc)?;
         areas = doc.areas(&rows.counts)?;
         shown = doc.shown_flags(&rows.counts)?;
         let teams = crate::teams(&doc.ops);
@@ -339,8 +370,56 @@ pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledTh
             show: false,
         });
     }
+    // One label a placement: the document's, else its first name.
+    let mut taken: std::collections::BTreeSet<(BlockKind, u32)> =
+        labels.active.iter().map(|l| (l.block, l.index)).collect();
+    for n in names {
+        if taken.insert((n.block, n.index)) {
+            out.push(LabelledThing {
+                block: n.block,
+                index: n.index,
+                label: Label { text: n.text, number: None },
+                class: Class::Object,
+                team: None,
+                area: None,
+                show: false,
+            });
+        }
+    }
     out.sort_by_key(|t| (t.block, t.index));
     Ok(out)
+}
+
+/// Moves each name with its placement through `doc`'s edits: a removed
+/// placement's name goes, and the last one of the block, which takes the
+/// removed one's place, keeps its own.
+fn replay_names(names: &mut Vec<NameRow>, counts: &BTreeMap<BlockKind, u32>, doc: &ForgeDoc) -> Result<()> {
+    let edits = |op: &crate::Op| matches!(op.edit, Edit::Entry(_) | Edit::Placement(Placement::Remove { .. }));
+    if names.is_empty() || !doc.ops.iter().any(edits) {
+        return Ok(());
+    }
+    let resolved = crate::resolve(&doc.ops, counts)?;
+    let mut counts = counts.clone();
+    for op in &doc.ops {
+        let placement = match &op.edit {
+            Edit::Placement(p) => Some(p),
+            Edit::Entry(_) => resolved.lowered.get(&op.id),
+            _ => None,
+        };
+        match placement {
+            Some(Placement::Add { block, .. }) => *counts.entry(*block).or_default() += 1,
+            Some(Placement::Remove { block, index }) => {
+                let count = counts.entry(*block).or_default();
+                *count = count.saturating_sub(1);
+                names.retain(|n| n.block != *block || n.index != *index);
+                for n in names.iter_mut().filter(|n| n.block == *block && n.index == *count) {
+                    n.index = *index;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The netgame flags of the map `rows` describes, after `doc`.
@@ -534,16 +613,28 @@ pub(crate) fn read_block<R: Read + Seek>(
     limit: u32,
 ) -> Result<Vec<Vec<u8>>> {
     let def = map::scenario_layout::block(kind);
-    let count = le_u32(root, def.offset as usize)?.min(limit);
+    read_rows(map, root, space, (def.offset, def.stride), limit)
+}
+
+/// The entries of the block at `offset` of the scenario root, `stride`
+/// bytes each; at most `limit` of them.
+fn read_rows<R: Read + Seek>(
+    map: &mut map::Map<R>,
+    root: &[u8],
+    space: map::AddressSpace,
+    (offset, stride): (u32, u32),
+    limit: u32,
+) -> Result<Vec<Vec<u8>>> {
+    let count = le_u32(root, offset as usize)?.min(limit);
     if count == 0 {
         return Ok(Vec::new());
     }
-    let address = le_u32(root, def.offset as usize + 4)?;
-    let len = count * def.stride;
+    let address = le_u32(root, offset as usize + 4)?;
+    let len = count * stride;
     let at = space.translate(address, len).map_err(map_error)?;
     let bytes = map.read_file_range(at, u64::from(len)).map_err(map_error)?;
     Ok(bytes
-        .chunks_exact(def.stride as usize)
+        .chunks_exact(stride as usize)
         .map(<[u8]>::to_vec)
         .collect())
 }
@@ -597,6 +688,14 @@ pub fn rows_of_file<R: Read + Seek>(map: &mut map::Map<R>) -> Result<MapRows> {
         .insert(BlockKind::NetgameFlags, rows.flags.len() as u32);
     rows.counts
         .insert(BlockKind::StartingLocations, rows.starts.len() as u32);
+    let names = (map::scenario_layout::OBJECT_NAMES, map::scenario_layout::OBJECT_NAME_STRIDE);
+    rows.names = read_rows(map, &root, loc.space, names, CENSUS_NAME_LIMIT)?
+        .iter()
+        .filter_map(|e| {
+            let (ty, at) = (map::scenario_layout::OBJECT_NAME_TYPE, map::scenario_layout::OBJECT_NAME_PLACEMENT);
+            NameRow::of_entry(&e[..ty], u16_at(e, ty) as i16, u16_at(e, at) as i16)
+        })
+        .collect();
     let mut sounds = std::collections::BTreeSet::new();
     for tag in map.tags() {
         if &tag.group.0 == b"snd!"

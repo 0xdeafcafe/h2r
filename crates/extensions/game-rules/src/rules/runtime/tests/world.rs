@@ -9,26 +9,26 @@ use guest_layout::view::objects::{Body, Header};
 use super::*;
 use crate::rules::world::loadout;
 
-const SCNR: u32 = 0x1006_0000;
+pub(super) const SCNR: u32 = 0x1006_0000;
 const FLAGS_AT: u32 = SCNR + 0x400;
-const OBJECTS: u32 = 0x1007_0000;
-const BODIES: u32 = 0x1008_0000;
-const SCRATCH: u32 = 0x1009_0000;
-const TERRITORY: u16 = engine::objectives::kind::TERRITORY;
+pub(super) const OBJECTS: u32 = 0x1007_0000;
+pub(super) const BODIES: u32 = 0x1008_0000;
+pub(super) const SCRATCH: u32 = 0x1009_0000;
+pub(super) const TERRITORY: u16 = engine::objectives::kind::TERRITORY;
 const BR: &str = "objects/weapons/rifle/battle_rifle/battle_rifle";
 const MAGNUM: &str = "objects/weapons/pistol/magnum/magnum";
 /// The body depleted bit (`Body::damage_flags`).
 const DEPLETED: u16 = 1 << 2;
 
 /// Player `i`'s unit body.
-fn body_of(i: usize) -> Body {
+pub(super) fn body_of(i: usize) -> Body {
     Body::at(BODIES + i as u32 * 0x400)
 }
 
 /// [`guest`] whose record names `ir`, with a scenario of `flags`
 /// (position, type, team) and players 0 and 1 (teams 0 and 1) in living
 /// units at `at`. Returns the guest, the runtime and the units' datums.
-fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) -> (FakeGuest, Arc<Shared>, [u32; 2]) {
+pub(super) fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) -> (FakeGuest, Arc<Shared>, [u32; 2]) {
     let store = Local::default();
     let blob = ir.encode();
     let s = shared(&store, Box::new(move |_: [u8; 8]| Ok::<_, String>(blob.clone())));
@@ -66,14 +66,14 @@ fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) -> (FakeGue
 }
 
 /// One game tick `n` after the start: the boundary, then the tick's end.
-fn tick(s: &Arc<Shared>, m: &mut FakeGuest, n: u32) -> Option<Work> {
+pub(super) fn tick(s: &Arc<Shared>, m: &mut FakeGuest, n: u32) -> Option<Work> {
     m.put_u32(GAME_TIME + 8, TICK + n);
     let work = s.lock().pre_tick(m);
     s.lock().post_tick(m, &[]);
     work
 }
 
-fn global(s: &Arc<Shared>, name: &str) -> i32 {
+pub(super) fn global(s: &Arc<Shared>, name: &str) -> i32 {
     s.lock().running().unwrap().vm.global(name).unwrap()
 }
 
@@ -284,7 +284,7 @@ fn answer(c: &GuestCall, added: bool) -> Regs {
     }
 }
 
-fn run(s: &Arc<Shared>, m: &FakeGuest, work: Work, added: bool) -> Vec<GuestCall> {
+pub(super) fn run(s: &Arc<Shared>, m: &FakeGuest, work: Work, added: bool) -> Vec<GuestCall> {
     let shared = Arc::clone(s);
     let entry = move |cx: Cx| -> EntryFuture { Box::pin(run_work(cx, Arc::clone(&shared), work.clone(), SCRATCH)) };
     let run = testing::run(&entry, m.clone(), Regs::default(), |c, _| answer(c, added));

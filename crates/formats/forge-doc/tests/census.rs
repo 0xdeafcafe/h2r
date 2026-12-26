@@ -6,7 +6,7 @@ use std::io::Cursor;
 
 use forge_doc::{
     BlockKind, BuilderVersions, CensusOf, Edit, Endpoint, FieldWrite, FlagRow, Forge, ForgeDoc,
-    Label, MapRef, MapRows, Op, OpId, Placement, Sha256, Value,
+    Label, MapRef, MapRows, NameRow, Op, OpId, Placement, Sha256, Value,
 };
 use rules::labels::{Census, Class, Member, ObjectType};
 use scenario_edit::fixture::fixture;
@@ -99,6 +99,10 @@ fn a_map_file_and_the_game_rows_of_it_give_one_census() {
         counts,
         flags: vec![FlagRow { kind: 2, team: 1, identifier: 0 }],
         starts: vec![1, 1],
+        // The fixture's object names: weapon 1, scenery 0 and weapon 0.
+        names: [(BlockKind::Weapons, 1), (BlockKind::Scenery, 0), (BlockKind::Weapons, 0)]
+            .map(|(block, index)| NameRow { text: "nm".into(), block, index })
+            .to_vec(),
         tags: BTreeMap::from([("objects/test/blaster".to_string(), ObjectType::Weapon)]),
         sounds: None,
     };
@@ -121,14 +125,17 @@ fn a_map_file_and_the_game_rows_of_it_give_one_census() {
             ),
             ("core".to_string(), vec![member(Class::Object, None, None)]),
             ("goal".to_string(), vec![member(Class::Flag, None, Some(0))]),
+            // The weapon labelled "core" is not found by its name as well.
+            ("nm".to_string(), vec![member(Class::Object, None, None); 2]),
         ])
     );
 }
 
 #[test]
-fn a_map_with_no_document_has_its_flags_built_in_labels_only() {
+fn a_map_with_no_document_has_its_flags_labels_and_its_objects_names() {
     let census = file_census(None);
-    assert_eq!(census.labels.len(), 1);
+    assert_eq!(census.labels.len(), 2);
+    assert_eq!(census.labels["nm"].len(), 3);
     assert_eq!(
         census.labels["assault_bomb_spawn"],
         [Member {
