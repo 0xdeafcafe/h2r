@@ -7,6 +7,7 @@ fn room() -> Library {
 
 fn report(library: &Library) -> Report {
     let tries = try_edges(library, &picks(library, usize::MAX));
+    assert_eq!(tries.counted(), tries.asked);
     Report::new(library, tries)
 }
 
@@ -58,19 +59,37 @@ fn a_t_junction_where_the_level_is_cut_anyway_cuts_nothing_more() {
     assert_eq!((valley.edges, valley.cuts), (2, 0));
 }
 
+/// A floor 8 by `deep` with a wall 4 wide along half of its long side.
+fn half_walled(deep: f32) -> Report {
+    report(&drawn(|s| {
+        s.floor([0.0, 4.0], [0.0, deep], 0.0, STONE);
+        s.floor([4.0, 8.0], [0.0, deep], 0.0, STONE);
+        s.wall_y(0.0, [0.0, 4.0], [0.0, 3.0], true, OTHER_STONE);
+    }))
+}
+
 #[test]
 fn a_neighbour_longer_than_the_edge_is_refused_and_says_why() {
-    // A wall along half of a floor's side.
-    let r = report(&drawn(|s| {
-        s.floor([0.0, 4.0], [0.0, 4.0], 0.0, STONE);
-        s.floor([4.0, 8.0], [0.0, 4.0], 0.0, STONE);
-        s.wall_y(0.0, [0.0, 4.0], [0.0, 3.0], true, OTHER_STONE);
-    }));
+    // From the wall, every side of the floor is too long.
+    let r = half_walled(6.0);
     assert_eq!((r.tries.asked, r.tries.first), (2, 1));
     let too_long = BTreeMap::from([("too long".to_string(), 1)]);
     assert_eq!(r.tries.refused, too_long);
     let line = format!("    {:<23}1\n", "too long");
     assert!(r.to_string().contains(&line), "{r}");
+}
+
+#[test]
+fn a_neighbour_that_fits_only_by_another_edge_is_counted_elsewhere() {
+    // The floor's long side is too long for the wall; its short side fits,
+    // a quarter turn from how it stood.
+    let half = Tries {
+        asked: 2,
+        first: 1,
+        elsewhere: 1,
+        ..Tries::default()
+    };
+    assert_eq!(half_walled(4.0).tries, half);
 }
 
 #[test]
