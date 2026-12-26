@@ -192,7 +192,7 @@ impl Sets {
             rows.iter().map(|r| text_fit::line(&r.1, text_fit::ROW)).collect(),
             current,
             "Which skulls a campaign starts with.",
-            Arc::new(move |i| {
+            Arc::new(move |i: usize| {
                 let Some((id, name)) = ids.get(i) else {
                     return format!("skull set: no choice {i}");
                 };
