@@ -7,7 +7,7 @@ use super::button::{Button, Tone, Tool};
 use super::icon::{self, Icon};
 use super::tips::Bound;
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, line, text};
+use super::touch::{end_at, fill, line, mid, text};
 use crate::theme;
 
 /// A line of progress, `width` wide: how far, or with `None` that
@@ -93,19 +93,19 @@ pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, doe
     line(&dl, [x, y], b, t::BUTTON_LINE);
     fill(&dl, [x, y], [x + 3.0, b[1]], level.colour());
     let mut at = x + 3.0 + space::WORD;
-    icon::draw(ui, level.icon(), [at, y + 7.0]);
+    icon::draw(ui, level.icon(), [at, mid(y, H, size::ICON)]);
     at += size::ICON + space::ICON;
     text(ui, &dl, at, y, H, words_w + 1.0, t::TEXT, words);
     at += words_w + space::WORD;
     let mut hit = None;
     if !act.is_empty() {
-        ui.set_cursor_screen_pos([at, y + 5.0]);
+        ui.set_cursor_screen_pos([at, mid(y, H, size::BUTTON)]);
         if button.show(ui) {
             hit = Some(ToastHit::Act);
         }
         at += act_w;
     }
-    ui.set_cursor_screen_pos([at, y + 6.0]);
+    ui.set_cursor_screen_pos([at, mid(y, H, size::FIELD)]);
     if Tool::new(&format!("{id}-close"), Icon::Close, "Dismiss", "Puts the message away").key(Bound::None).side(size::FIELD).show(ui) {
         hit = Some(ToastHit::Close);
     }

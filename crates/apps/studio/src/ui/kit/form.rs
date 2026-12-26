@@ -12,7 +12,7 @@ use super::field::Change;
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, scroll, text, tight, touch, wash};
+use super::touch::{Touch, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, wash};
 use crate::theme::{self, Paint};
 use crate::ui::controls::popup_anchor::Rect;
 
@@ -145,13 +145,16 @@ impl Property<'_> {
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0];
         let mut hit = RowHit::default();
-        let name = self.name(ui, x, size::LABEL_W, size::PROPERTY, true, &mut hit);
+        // The name's part has the space before the field in it.
+        let label_w = size::LABEL_W + space::TAB;
+        let name = self.name(ui, x, label_w, size::PROPERTY, true, &mut hit);
         let trail = size::MARKER + 2.0 * space::FIELD;
-        ui.set_cursor_screen_pos([x + size::LABEL_W, y + ((size::PROPERTY - size::FIELD) * 0.5).floor()]);
-        ui.group(|| field((room - size::LABEL_W - trail).max(1.0), &name));
-        let foot = (ui.item_rect_max()[1] + 2.0).max(y + size::PROPERTY);
+        let top = mid(y, size::PROPERTY, size::FIELD);
+        ui.set_cursor_screen_pos([x + label_w, top]);
+        ui.group(|| field((room - label_w - trail).max(1.0), &name));
+        let foot = (ui.item_rect_max()[1] + top - y).max(y + size::PROPERTY);
         let side = size::MARKER + 6.0;
-        ui.set_cursor_screen_pos([x + room - side, y + ((size::PROPERTY - side) * 0.5).floor()]);
+        ui.set_cursor_screen_pos([x + room - side, mid(y, size::PROPERTY, side)]);
         let changed = self.change != Change::None;
         let as_was = format!("It is {} as shipped", self.was);
         let tip = match self.change {
@@ -187,15 +190,15 @@ impl Property<'_> {
         let mut hit = RowHit::default();
         let label_w = size::FORM_LABEL_W - depth() as f32 * RAIL;
         let name = self.lead(ui, label_w - space::ICON, &mut hit);
-        ui.set_cursor_screen_pos([x + label_w, y + 1.0]);
+        ui.set_cursor_screen_pos([x + label_w, y + size::FORM_FIELD]);
         // Narrower than the column's usual width, a field takes what there
         // is and the words after it go.
         let room = ui.content_region_avail()[0] - label_w;
         let w = size::FORM_W.min(room).max(80.0);
         ui.group(|| field(w, &name));
-        let foot = (ui.item_rect_max()[1] + 1.0).max(y + size::FORM_ROW);
+        let foot = (ui.item_rect_max()[1] + size::FORM_FIELD).max(y + size::FORM_ROW);
         let after = x + label_w + w + 8.0;
-        ui.set_cursor_screen_pos([after, y + 1.0]);
+        ui.set_cursor_screen_pos([after, y + size::FORM_FIELD]);
         self.trail(ui, room - w - 8.0, &mut hit);
         self.take_value(ui, [x, y], [x + label_w + w, foot], &mut hit);
         end_at(ui, [x, foot]);
@@ -222,8 +225,8 @@ pub(crate) fn band(ui: &Ui, id: &str, words: &str, note: &str, open: &mut bool) 
 /// Its arrow and its name. Answers where the name ends.
 fn fold_head(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], right: f32, h: f32, words: &str, open: bool) -> f32 {
     let arrow = if open { Icon::Opened } else { Icon::Closed };
-    icon::draw(ui, arrow, [x + 3.0, y + ((h - size::ICON) * 0.5).floor()]);
-    let at = x + 3.0 + size::ICON + 3.0;
+    icon::draw(ui, arrow, [x + space::ICON, mid(y, h, size::ICON)]);
+    let at = x + size::ICON + 2.0 * space::ICON;
     at + text(ui, dl, at, y, h, right - at, t::TEXT, words)
 }
 
@@ -244,20 +247,19 @@ const RAIL_W: f32 = 3.0;
 /// The room before a row's name, and the bar in it that marks a change.
 pub(crate) const LEAD: f32 = 8.0;
 const BAR_W: f32 = 3.0;
-/// A rail's colour, by level.
-const RAILS: [[f32; 4]; 5] = [t::OK, [0.89, 0.62, 0.29, 1.0], [0.72, 0.52, 0.91, 1.0], t::GOLD, t::ACCENT];
-/// The outermost sections' colours, where a form has several side by side:
-/// Object, then Unit, then Vehicle.
-const TOPS: [[f32; 4]; 4] = [t::LINK, t::OK, RAILS[2], t::GOLD];
+/// The rails' colours, in turn: two that touch never match.
+const RAILS: [[f32; 4]; 4] = [[0.247, 0.498, 0.71, 1.0], [0.361, 0.604, 0.314, 1.0], [0.725, 0.541, 0.227, 1.0], [0.541, 0.435, 0.753, 1.0]];
 
-/// The colour of a level of a form.
-pub(crate) fn rail(depth: usize) -> [f32; 4] {
-    RAILS[depth % RAILS.len()]
+/// The colour of the `n`th of a form's outermost sections, where it has
+/// several side by side: Object, then Unit, then Vehicle.
+pub(crate) fn top_rail(n: usize) -> [f32; 4] {
+    RAILS[n % RAILS.len()]
 }
 
-/// The colour of the `n`th of a form's outermost sections.
-pub(crate) fn top_rail(n: usize) -> [f32; 4] {
-    TOPS[n % TOPS.len()]
+/// The colour of a level inside one of colour `outer`.
+pub(crate) fn rail_in(outer: Option<[f32; 4]>) -> [f32; 4] {
+    let next = outer.and_then(|o| RAILS.iter().position(|r| *r == o)).map_or(0, |n| n + 1);
+    RAILS[next % RAILS.len()]
 }
 
 /// A section of the form being drawn, and where it lies on the screen.
@@ -399,7 +401,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
                     hit = Some((n, Rect { min: on.min, max: on.max }));
                 }
                 at += MORE_W - NEXT_W;
-                icon::draw_at(ui, Icon::Closed, [at - 1.0, y + 3.0], 14.0, 0.7);
+                icon::draw_at(ui, Icon::Closed, [at - 1.0, mid(y, size::BUTTON, 14.0)], 14.0, 0.7);
                 at += NEXT_W;
             }
             continue;
@@ -417,7 +419,7 @@ pub(crate) fn crumb_row(ui: &Ui, id: &str, words: &[(&str, [f32; 4])], width: f3
         }
         at += w;
         if !here {
-            icon::draw_at(ui, Icon::Closed, [at - 1.0, y + 3.0], 14.0, 0.7);
+            icon::draw_at(ui, Icon::Closed, [at - 1.0, mid(y, size::BUTTON, 14.0)], 14.0, 0.7);
             at += NEXT_W;
         }
     }
@@ -464,7 +466,7 @@ pub(crate) struct Head<'a> {
     pub words: &'a str,
     /// A count after its name.
     pub note: &'a str,
-    /// Its rail's colour; its level's when `None`.
+    /// Its rail's colour; the next after the one it is inside when `None`.
     pub ink: Option<[f32; 4]>,
     /// The page's own row cursor is on it.
     pub here: bool,
@@ -496,7 +498,8 @@ fn section_with(
     let [x, y] = ui.cursor_screen_pos();
     let deep = depth();
     let w = section_width(ui, deep);
-    let ink = head.ink.unwrap_or_else(|| rail(deep));
+    let outer = || FORMS.with(|f| f.borrow().sections.iter().rev().find(|s| s.depth < deep).map(|s| s.ink));
+    let ink = head.ink.unwrap_or_else(|| rail_in(outer()));
     let dl = theme::paint();
     wash(&dl, [x, y], [x + w, y + size::BLOCK], t::BAND);
     let tip = Tip::new(words, "Folds and opens the section").key(Bound::Own("Space"));
@@ -510,7 +513,7 @@ fn section_with(
     folded(ui, &on, open);
     on_head(&on);
     if tools_w > 0.0 {
-        ui.set_cursor_screen_pos([x + w - tools_w, y + 2.0]);
+        ui.set_cursor_screen_pos([x + w - tools_w, mid(y, size::BLOCK, size::FIELD)]);
         tools();
     }
     end_at(ui, [x, y + size::BLOCK + 2.0]);
@@ -542,7 +545,7 @@ mod tests {
 
     #[test]
     fn a_line_is_inside_each_section_around_it() {
-        let s = |words: &str, depth, top, foot| Section { words: words.into(), depth, ink: rail(depth), top, foot, at: top };
+        let s = |words: &str, depth, top, foot| Section { words: words.into(), depth, ink: top_rail(depth), top, foot, at: top };
         let all = [
             s("Object", 0, 0.0, 100.0),
             s("Vehicle", 0, 100.0, 400.0),
@@ -555,6 +558,13 @@ mod tests {
         assert_eq!(at(200.0), ["Vehicle", "Seats", "Driver"]);
         assert_eq!(at(320.0), ["Vehicle", "Suspension"]);
         assert!(at(500.0).is_empty());
+    }
+
+    #[test]
+    fn a_rail_never_matches_the_one_it_is_in() {
+        for n in 0..RAILS.len() {
+            assert_ne!(rail_in(Some(top_rail(n))), top_rail(n));
+        }
     }
 
     #[test]

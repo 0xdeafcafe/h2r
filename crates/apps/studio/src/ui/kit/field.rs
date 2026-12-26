@@ -12,7 +12,7 @@ use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, over, scroll, text, touch};
+use super::touch::{Touch, end_at, fill, finish, label, line, mid, over, scroll, text, touch};
 use crate::theme::{self, Pose};
 use crate::ui::controls;
 
@@ -88,7 +88,7 @@ impl Boxed<'_> {
         }
         let mut lead = 0.0;
         if let Some(icon) = self.icon {
-            icon::draw_at(ui, icon, [x + space::FIELD - 1.0, y + 2.0], 14.0, 1.0);
+            icon::draw_at(ui, icon, [x + space::FIELD, mid(y, size::FIELD, 14.0)], 14.0, 1.0);
             lead = 14.0 + space::ICON;
         }
         if lead > 0.0 {
@@ -133,7 +133,7 @@ pub(crate) struct Combo<'a> {
     shown: &'a str,
     icon: Option<Icon>,
     width: f32,
-    height: f32,
+    bar: bool,
     change: Change,
     open: bool,
     ink: [f32; 4],
@@ -145,12 +145,12 @@ const LONG: usize = 14;
 
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, tip, shown, width, height: size::FIELD, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+        Self { id, tip, shown, width, bar: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
     }
 
-    /// A toolbar's combo is taller than a field's.
+    /// It stands among the tools of a bar, in the middle of their height.
     pub(crate) fn bar(mut self) -> Self {
-        self.height = size::COMBO;
+        self.bar = true;
         self
     }
 
@@ -183,20 +183,21 @@ impl<'a> Combo<'a> {
 
     fn face(&self, ui: &Ui) -> Touch {
         let _off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.shown, self.id), [self.width, self.height], &self.tip);
+        let part = || touch(ui, &label(self.shown, self.id), [self.width, size::FIELD], &self.tip);
+        let on = if self.bar { super::bar::centred(ui, size::FIELD, part) } else { part() };
         let dl = theme::paint();
         let (face, edge) = well(&on, self.change);
         fill(&dl, on.min, on.max, face);
         line(&dl, on.min, on.max, edge);
         let mut x = on.min[0] + space::FIELD;
         let side = 14.0;
-        let y = on.min[1] + ((self.height - side) * 0.5).floor();
+        let y = mid(on.min[1], size::FIELD, side);
         if let Some(icon) = self.icon {
             icon::draw_at(ui, icon, [x, y], side, 1.0);
             x += side + space::ICON;
         }
         let arrow = on.max[0] - 16.0;
-        text(ui, &dl, x, on.min[1], self.height, arrow - x, self.ink, self.shown);
+        text(ui, &dl, x, on.min[1], size::FIELD, arrow - x, self.ink, self.shown);
         icon::draw_at(ui, Icon::Down, [arrow, y], side, 1.0);
         on.ring(ui, &dl, false);
         on
@@ -389,9 +390,9 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
         value.clear();
         changed = true;
     }
-    let button = [at[0] + width - size::SEARCH + 2.0, at[1] + 2.0];
+    let button = [mid(at[0] + width - size::SEARCH, size::SEARCH, size::FIELD), mid(at[1], size::SEARCH, size::FIELD)];
     if value.is_empty() {
-        icon::draw_at(ui, Icon::Search, [button[0] + 2.0, button[1] + 2.0], 14.0, 1.0);
+        icon::draw_at(ui, Icon::Search, button.map(|v| mid(v, size::FIELD, 14.0)), 14.0, 1.0);
     } else {
         ui.set_cursor_screen_pos(button);
         if Tool::new(&format!("{id}-clear"), Icon::Close, "Clear", "Empties the search").key(Bound::Own("Esc")).side(size::FIELD).show(ui) {
@@ -707,9 +708,9 @@ impl TagField<'_> {
         let none = self.path.is_empty();
         let shown = if none { "None" } else { self.path };
         let on = touch(ui, &label(shown, self.id), [(self.width - TOOLS).max(1.0), size::FIELD], &self.tip);
-        let mut left = x + space::FIELD - 1.0;
+        let mut left = x + space::FIELD;
         if !none {
-            icon::draw_at(ui, self.icon, [left, y + 2.0], 14.0, 1.0);
+            icon::draw_at(ui, self.icon, [left, mid(y, size::FIELD, 14.0)], 14.0, 1.0);
             left += 14.0 + space::ICON;
             let name = self.path.rsplit('\\').next().unwrap_or(self.path);
             drag::carry(ui, &on, || Carried {

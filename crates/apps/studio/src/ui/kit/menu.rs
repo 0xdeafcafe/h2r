@@ -9,13 +9,13 @@ use super::button::{Button, Tone};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{fill, label, line, text, tight, touch};
+use super::touch::{fill, label, line, mid, text, tight, touch};
 use crate::theme;
 use crate::ui::controls;
 use crate::ui::controls::popup_anchor::{self, AnchoredPopup, Rect};
 
 /// The room a row's icon takes, and the least a menu is wide.
-const ICON_W: f32 = 26.0;
+const ICON_W: f32 = 28.0;
 const LEAST_W: f32 = 160.0;
 
 /// Words with their mnemonic marked: `&File` is File, opened by F.
@@ -201,7 +201,7 @@ impl<'a> MenuRow<'a> {
         fill(&dl, on.min, on.max, if lit { t::ACCENT } else if over || self.lit || on.focused { t::POPUP_HOVER } else { theme::FLAT_BUTTON });
         let y = on.min[1];
         if let Some(icon) = self.icon.or(self.checked.then_some(Icon::Done)) {
-            let at = [on.min[0] + 5.0, y + 3.0];
+            let at = [on.min[0] + 6.0, mid(y, size::MENU_ROW, size::ICON)];
             if self.checked && self.icon.is_some() {
                 line(&dl, [at[0] - 2.0, at[1] - 2.0], [at[0] + 18.0, at[1] + 18.0], t::LINK);
             }
@@ -216,7 +216,7 @@ impl<'a> MenuRow<'a> {
         let right = on.max[0] - space::WORD - more;
         text(ui, &dl, right - (trail - 24.0).max(0.0), y, size::MENU_ROW, trail + 1.0, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, &chord);
         if self.more {
-            icon::draw(ui, Icon::Closed, [on.max[0] - size::ICON - 2.0, y + 3.0]);
+            icon::draw(ui, Icon::Closed, [on.max[0] - size::ICON - 2.0, mid(y, size::MENU_ROW, size::ICON)]);
         }
         on.ring(ui, &dl, lit);
         let typed = letter.is_some_and(|(_, c)| ui.is_window_focused() && super::keys::letter(ui) == Some(c));
@@ -367,14 +367,14 @@ pub(crate) fn dialog_foot(ui: &Ui, id: &str, does: &str, danger: bool, off: Opti
     let tone = if danger { Tone::Danger } else { Tone::Primary };
     let go = Button::new(&ok, does, does).tone(tone).key(Bound::Own("Return")).off(off);
     let leave = Button::new(&cancel, "Cancel", "Closes it and changes nothing").key(Bound::Own("Escape"));
-    let w = go.natural(ui).max(75.0);
-    let lw = leave.natural(ui).max(75.0);
+    let (go, leave) = (go.dialog(ui), leave.dialog(ui));
+    let [w, lw] = [go, leave].map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0];
     ui.set_cursor_screen_pos([x + (room - w - lw - space::EDGE).max(0.0), y]);
-    let mut hit = go.width(w).show(ui).then_some(true);
+    let mut hit = go.show(ui).then_some(true);
     ui.same_line_with_spacing(0.0, space::EDGE);
-    if leave.width(lw).show(ui) {
+    if leave.show(ui) {
         hit = Some(false);
     }
     if theme::posed().is_none() && off.is_none() && controls::enter_pressed(ui) {
