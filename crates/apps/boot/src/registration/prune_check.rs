@@ -12,6 +12,7 @@
 //! | [`every_profile_plan_resolves_without_conflicts`] | two names at an address, two implementations, an unordered pair: every conflict of every profile, not the first panic |
 //! | [`rust_calls_and_resumes_land_in_kept_code`] | a guest target Rust calls or resumes at, found in the source or declared by a feature, that lies in dropped code with no replaced root to blame |
 //! | [`callees_of_replaced_bodies_are_not_called_by_rust`] | the same, for dropped code a replaced body alone reaches: the report names the root and the call path from it |
+//! | [`required_hooks_of_always_on_features_are_on_kept_code`] | a required hook on left-out code, which refuses the boot |
 //!
 //! The image-backed checks read `$H2_XBE` (or `disc/default.xbe` in the
 //! checkout) and skip without one, as the lifted differential tests do.
@@ -466,15 +467,20 @@ impl Ctx {
             .or_else(|| self.graph.functions.range(..=va).next_back().map(|(&f, _)| f))
     }
 
+    /// The replaced entries the lift left out.
+    fn omitted_roots(&self) -> Vec<emit::pruned::Root> {
+        self.replaced.entries.values()
+            .chain(self.replaced.declared.values())
+            .filter(|root| self.keep.dropped.contains_key(&root.entry))
+            .cloned()
+            .collect()
+    }
+
     /// Install only omitted roots, as the emitted table does. With no image
     /// handlers loaded, every claimed resume belongs to a native callback.
     fn findings(&self, targets: &[Target]) -> Vec<Finding> {
         let mut dispatch = runtime::Dispatch::default();
-        let roots: Vec<_> = self.replaced.entries.values()
-            .chain(self.replaced.declared.values())
-            .filter(|root| self.keep.dropped.contains_key(&root.entry))
-            .cloned()
-            .collect();
+        let roots = self.omitted_roots();
         crate::install_table_callbacks(&mut dispatch, self.x, &roots).unwrap();
         let mut out = Vec::new();
         for t in targets {
@@ -1069,6 +1075,39 @@ fn callees_of_replaced_bodies_are_not_called_by_rust() {
         "Rust calls code that only a replaced body reaches, which the lift left out; {FIX}:\n{}",
         found.join("\n")
     );
+}
+
+/// An always-on feature refuses the boot when a hook it needs sits in code
+/// the lift left out (`hooks::Plan::install`). Every such hook is on kept
+/// code or a registered Rust body, or is marked `optional()` because it
+/// never runs there.
+#[test]
+fn required_hooks_of_always_on_features_are_on_kept_code() {
+    let Some(c) = ctx() else { return };
+    let roots = c.omitted_roots();
+    let mut found = BTreeSet::new();
+    for plan in &profile_plans() {
+        // The Rust bodies boot registers for left-out entries, which a hook may wrap.
+        let mut dispatch = runtime::Dispatch::default();
+        crate::install_table_callbacks(&mut dispatch, c.x, &roots).unwrap();
+        crate::expose_hooked_callbacks(&mut dispatch, &roots, plan).unwrap();
+        let rt = runtime::Runtime::new(runtime::Guest::new(), dispatch);
+        let always_on: BTreeSet<&str> = plan.features.iter().filter(|f| f.always_on).map(|f| f.id).collect();
+        for chain in plan.chains.values().filter(|chain| chain.implement.is_none()) {
+            let Some(owner) = c.owner(chain.addr).filter(|o| c.keep.dropped.contains_key(o)) else { continue };
+            if rt.resolve_original(chain.addr).is_some() {
+                continue;
+            }
+            for h in chain.hooks().filter(|h| !h.optional && always_on.contains(h.feature)) {
+                found.insert(format!(
+                    "{}: {} at {} ({:#010x}), in {owner:#010x}, left out of the lift",
+                    h.feature, h.label, chain.point.name, chain.addr
+                ));
+            }
+        }
+    }
+    let found: Vec<_> = found.into_iter().collect();
+    assert!(found.is_empty(), "the boot refuses these hooks:\n{}", found.join("\n"));
 }
 
 // ---------------------------------------------------------------------------

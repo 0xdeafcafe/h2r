@@ -49,7 +49,9 @@ pub(crate) fn build(b: &mut hooks::Builder) {
                     h.finish(&mut *mem, Producer::Immediate(site));
                 }
             })
-            .context_only();
+            .context_only()
+            // The lift drops a leaf whose callers are all Rust; neither of its sites runs then.
+            .optional();
     }
     // Log the runtime callbacks whose geometry producer is unknown.
     let queued = AtomicU64::new(0);

@@ -463,6 +463,7 @@ find the same crashes before a boot. They run in the normal suite over the plan 
 | `every_profile_plan_resolves_without_conflicts` | any profile's plan, or a profile with Slim, Desktop or Gpu render hooks, refuses: two names at an address (`TwoNames`), two implementations of a point, an unordered pair. It lists every conflict, where boot panics at the first | remove one of the two hooks, or order them |
 | `rust_calls_and_resumes_land_in_kept_code` | a guest address Rust calls or resumes at lies in a dropped function that no replaced body reaches | declare it (`calls_guest_at`, or a `GUEST_CALLS` list passed to `calls_guest_slice`), or port it |
 | `callees_of_replaced_bodies_are_not_called_by_rust` | the same address lies in a dropped function that a replaced body reaches. The line names the replaced point and the call path from it | declare the callee, or port it and install the hook (an installed hook entry is no finding) |
+| `required_hooks_of_always_on_features_are_on_kept_code` | a hook an always-on feature needs lies in a dropped function, so install refuses the boot. The line names the feature, the hook and the function | mark the hook `optional()` when nothing can reach the function any more; else keep the function |
 
 The addresses come from two places:
 
