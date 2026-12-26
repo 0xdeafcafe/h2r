@@ -5,6 +5,10 @@ export LC_ALL=C
 umask 077
 export_dir=$1
 out=$2
+(cd "$export_dir" && cksum index.tsv view_fields.tsv) | cmp - "$out/export.cksum" || {
+    echo "Regenerate tables for this export before counting sites" >&2
+    exit 1
+}
 stage=$(mktemp -d "$out/.sites.XXXXXXXX")
 awk -F '\t' -v out="$stage" '
 BEGIN {OFS=FS}
@@ -38,8 +42,8 @@ $8==1 && $3=="object" {
 }
 END {
     if(failed || !total)exit 1
-    for(t in seen)print t,seen[t],matched[t]+0,missing[t]+0,wrong[t]+0 >out "/rows"
-    for(v in unplaced)print v,unplaced[v] >out "/unplaced"
+    for(t in seen)print t,seen[t],matched[t]+0,missing[t]+0,wrong[t]+0 >(out "/rows")
+    for(v in unplaced)print v,unplaced[v] >(out "/unplaced")
     print "target_object_sites","matched","no_view","unknown_owner","no_field","wrong_width"
     print total,covered+0,noView+0,unknown+0,noField+0,mismatch+0
 }' "$out/owners.tsv" "$out/fields.tsv" "$export_dir/region_sites.tsv" > "$stage/object-coverage.tsv"

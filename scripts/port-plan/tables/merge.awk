@@ -33,6 +33,13 @@ function add(t,n,o,w,r,p,s,   i,k){
   field[k]=n;bytes[k]=w;kind[k]=r;pointer[k]=p;src[k]=s
 }
 FILENAME==ARGV[4]{
+  if($1=="owner"){
+    t=$2;symbol[t]=$3;canonical[t]=1;size[t]=$4;crate[t]=$5;side[t]=$6;source[t]=$7
+    if(t=="GameVariant")size[t]=""
+  }else if($1=="field")add($2,$3,$4,$5,$6,$7,$8)
+  next
+}
+FILENAME==ARGV[5]{
   if(FNR==1){print >fields;next}
   if($7~/^crates\//)add($1,$2,$3,$4,$5,$6,$7)
   else if($1 in canonical && $2!~/^(field|pointer|word|byte|value)_[0-9a-f]+$/) recovered[$1,$3]=$0

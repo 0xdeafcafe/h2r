@@ -53,7 +53,7 @@ crates = [
 about = "Rust that replaces a guest subsystem: the native simulation, FrameScene, the native renderer, ported engine functions, and the bridge that installs each one"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking"]
 crates = [
-    "engine", "frame-scene", "game-registry", "hud-kit-core", "level-frame", "level-geo", "level-light", "native-render", "physics-bridge", "render-bridge", "scene-extract", "screen-bridge", "sim-anim", "sim-bridge", "sim-collision", "sim-collision-bridge", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-players", "sim-script", "sim-section", "sim-state",
+    "engine", "frame-scene", "game-registry", "hud-kit-core", "level-frame", "level-geo", "level-light", "native-render", "physics-bridge", "render-bridge", "scene-extract", "screen-bridge", "sim-ai", "sim-anim", "sim-bridge", "sim-collision", "sim-collision-bridge", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-havok", "sim-net", "sim-players", "sim-script", "sim-section", "sim-state", "sim-tags", "sim-world", "ui-prim",
 ]
 # Guest-free: these take typed values and may use only `formats`,
 # `platform` and each other (in any domain). No guest memory, no hook, no

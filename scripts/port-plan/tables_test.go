@@ -67,3 +67,25 @@ func TestOwnerTablePopulations(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestStorageKeepsUnknownRecordsUnclassified(t *testing.T) {
+	tmp := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(tmp, name)
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	limits := write("limits.rs", "pub const RETAIL: Self = Self {\n    actors: 256,\n};\n")
+	header := "type\toriginal\tsize\tcrate\tside\tsource\n"
+	aliases := "Other\tView1\t\t\t\tfile:1\nOther\tView2\t\t\t\tfile:2\n"
+	owners := write("owners", header+aliases+"ActorDatum\tactor_datum\t2184\tsim-ai\tsimulation\tfile:3\n")
+	got, err := exec.Command("awk", "-f", "tables/storage.awk", limits, owners).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v %s", err, got)
+	}
+	if !strings.Contains(string(got), strings.ReplaceAll(aliases, "\n", "\t\t\n")) || !strings.HasSuffix(string(got), "\tdatum_array\t256\n") {
+		t.Fatal(string(got))
+	}
+}

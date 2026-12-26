@@ -33,3 +33,8 @@ pattern	crate	side
 ^(main_time|profile|runtime_state)$	sim-game	simulation
 ^(impacts|event_handling)$	sim-ai	simulation
 ^(icosahedron|function_definitions)$	sim-core	simulation
+^(cseries|data|hashtable|lruv_cache|sort|ring_buffer|reference_lists|signal_slot)$	sim-core	shared
+^cl_engine$	sim-ai	simulation
+^(validate|bucket|find|list|page|mrb)$	xapi	platform
+^(state|lazy)$	d3d	platform
+^tree$	input	platform

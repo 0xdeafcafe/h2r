@@ -65,10 +65,7 @@ function scan(file,    row,line,countLine,name,rhs,a,v,arg,key,current,loc,k,idx
     if(rhs~/^(memory|host)\.read\([a-z0-9_]+\.wrapping_add\(68\), 4\)\?;/) {
       split(rhs,a,/[.(]/);data[name]=from[a[3]]
     }
-    if(rhs~/^(memory|host)\.read\([a-z0-9_]+\.wrapping_add\([a-z0-9_]+\)\.wrapping_add\(8\), 4\)\?;/){
-      split(rhs,a,/[.()]/)
-      if((stride[a[3]]==12&&data[a[5]]=="OBJECTS")||(stride[a[5]]==12&&data[a[3]]=="OBJECTS"))body[name]=1
-    }
+    if(objectRead(rhs))body[name]=1
     if(rhs!~/^[A-Z][A-Za-z0-9_]+\(/)continue
     v=rhs;sub(/\(.*/,"",v)
     arg=rhs;sub(/^[^(]*\(/,"",arg);sub(/\);$/,"",arg)
@@ -77,6 +74,10 @@ function scan(file,    row,line,countLine,name,rhs,a,v,arg,key,current,loc,k,idx
     else if(arg=="this"&&current!="")note(v,current,loc)
     else if(origin[arg]!="")note(v,origin[arg],loc)
     else if(body[arg])note(v,"ObjectDatum",loc)
+    else if(objectRead(arg))note(v,"ObjectDatum",loc)
+    else if(arg~/^(memory|host)[.]read\(0x[0-9a-f]+_u32, 4\)\?$/){
+      split(arg,a,/[(_]/);if(a[2] in root)note(v,root[a[2]],loc)
+    }
     else if(records && arg~/^RECORDS[.]lookup\((memory|host), [a-z0-9_]+\)\?$/)note(v,"ObjectDatum",loc)
     else if(arg~/[.]wrapping_add\(/)note(v,poolRow(arg),loc)
     else if(records && arg~/^RECORDS[.]lookup_from_slot\((memory|host), [a-z0-9_]+, /) {
@@ -120,4 +121,9 @@ function poolRow(expr,    b,l,r,step){
     return element(b[2],expr~/0x21c_/?540:2184)
   }
   return ""
+}
+function objectRead(expr,    a){
+  if(expr!~/^(memory|host)\.read\([a-z0-9_]+\.wrapping_add\([a-z0-9_]+\)\.wrapping_add\(8\), 4\)\?;?$/)return 0
+  split(expr,a,/[.()]/)
+  return (stride[a[3]]==12 && data[a[5]]=="OBJECTS") || (stride[a[5]]==12 && data[a[3]]=="OBJECTS")
 }

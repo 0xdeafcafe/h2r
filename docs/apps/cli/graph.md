@@ -383,3 +383,16 @@ by sites and `unplaced.tsv` ranks the remaining views. A read-modify-write
 row counts once.
 
 The Port plan workflow runs synthetic data through both scripts without a disc or private tables.
+
+For symbol-based layouts, pass the private output directory followed by
+the JSON from `h2 zword export` and the matching `annotations.csv` as
+arguments three through five. This mode requires `jq`. `knowledge.tsv`
+preserves the record catalog and `arguments.tsv` joins point arguments to
+annotation names by address. The symbol mapping uses the exact C++ name
+and repository source path to distinguish records with the same name.
+Declared fields take priority over inferred names.
+
+The `storage` and `capacity` columns describe existing storage. Unknown
+values stay blank. A field's `pointee` identifies the referenced record
+while the field retains its original byte width. The tables make no
+changes to game memory, allocation or object identity.
