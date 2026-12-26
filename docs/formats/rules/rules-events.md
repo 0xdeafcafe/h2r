@@ -1,6 +1,6 @@
 # Rules events: "when this, do that" as a list and as source
 
-Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and five actions have no words in the language.
+Status: Partly built. The document, its source form and its checks are built; no editor shows the list, no level answers its names, and two actions have no words in the language.
 Code: `crates/formats/rules/src/events/` (`EventList`, `write`, `read`, `check`, `build`, `Resolver`). Tests: `rules::events::tests`, `crates/extensions/game-rules/src/rules/runtime/tests/events.rs`.
 Switch: none.
 
@@ -46,21 +46,22 @@ test" is `h2 rules run`; "in a game" is the host in
 | areas, timer, round start | yes | yes | `on enter`, `on leave`, `on timer`, `on round_start` |
 | object destroyed | yes | yes | a poll of `object_health` in `on tick` |
 | objective set | yes | yes | a one-tick timer the setting action starts |
-| switch pressed | yes | no: `on press` is not delivered | `on press` |
-| squad down, squad below, squad counts | yes | no: a match has no squads of a script's own | `on squad_dead`, a poll of `squad_alive` |
-| open or close a door | yes | yes | `set_open` |
-| lock a door, take its lock off | yes | yes | `set_open` and a flag each opening event reads |
-| move a lift | yes | yes | `move_to` |
+| switch pressed | yes | yes | `on press` |
+| squad down, squad below, squad counts | yes | yes, on a map with a Firefight kit | `on squad_dead`, a poll of `squad_alive` |
+| open or close a door | yes | yes: the map's own door by its machine, any other object by putting it out of the way | `set_open` |
+| lock a door, take its lock off | yes | yes | `set_open`, `set_locked` and a flag each opening event reads |
+| send a lift part of the way, 0 to 100 in a hundred | yes | yes: the map's own machines | `set_position` |
+| move any other object to another thing's place | yes | yes | `move_to` |
 | message, objective | yes | yes | `message`, `objective` |
 | music, a sound | yes | yes, when the map has the tag | `music`, `music_stop`, `sound_to_all`, `sound_at` |
 | set the time of day | yes | yes | `set_time_of_day`, `reset_time_of_day` |
 | remove an object | yes | yes | `delete` |
-| spawn a squad or a wave, remove a squad | yes | no: as for squads | `place_squad`, `erase_squad` |
+| spawn a squad or a wave, remove a squad | yes | yes, on a map with a Firefight kit | `place_squad`, `erase_squad` |
 | script lines | yes | what they call | themselves |
 | drop ship | no | no: only Firefight's director flies them | `// not yet: drop_ship` |
-| title | no | no: a message is the nearest | `// not yet: title` |
-| checkpoint | no | no | `// not yet: checkpoint` |
-| damage an object | no | no: a script reads damage and does none | `// not yet: damage` |
+| title | yes | yes | `title` |
+| checkpoint | yes | yes: each player's own spawns, and nothing else is saved | `set_checkpoint` |
+| damage an object | yes | yes | `damage` |
 | cinematic | no | no | `// not yet: cinematic` |
 
 A part a game refuses is a `NotInGame` finding and no error, so a scenario
@@ -73,7 +74,7 @@ source keep it, and `build` refuses the script while it is there.
 // ---- events ----
 requires hud.message, objects.move
 label yard: zone = "yard" // area yard "Yard"
-label main_gate: object = "main_gate" // object main_gate "Main gate"
+label main_gate: object = "main_gate" // machine main_gate "Main gate"
 
 // event gate_opens "Gate opens"
 global var gate_opens_done: bool = false
@@ -109,9 +110,24 @@ on timer(gate_opens_wait) {
 ### Names of the level
 
 A list says "Main gate" and never a label. `Resolver::find` answers with a
-`Thing`: its `Kind` (object, area, squad place, squad slot) and the label the
-map gives it. `write` asks it for every name, so a renamed label needs no
-change to the list. A `BTreeMap<String, Thing>` is a resolver.
+`Thing`: its `Kind` and the label the map gives it. `write` asks it for every
+name, so a renamed label needs no change to the list. A
+`BTreeMap<String, Thing>` is a resolver.
+
+| `Kind` | What it is | An event may |
+| --- | --- | --- |
+| `Machine` | a door or a lift of the map | open, close, lock and send it part of the way; and what it may do with an object, but for Move |
+| `Object` | a switch, a crate, a vehicle | move, damage and remove it, and use it as a barrier with a door's actions |
+| `Area` | a trigger volume, or a netgame flag's area | hear who enters and leaves, and move or sound something there |
+| `SquadPlace`, `Squad` | where a squad is placed, and its slot | spawn, count and remove a squad |
+
+A person picks "move" and names the thing. `Action::moving` then gives Go to
+for a machine, to the end of its way, and Move for the rest. A Move of a
+machine is refused:
+
+```text
+event "Gate opens", action 1: "Lift" is a door or a lift, and it goes along its own way: use Go to and not Move
+```
 
 ### Findings
 
@@ -128,7 +144,8 @@ event "Gate opens", action 2: the level has nothing named "main gate". Did you m
 | Change by hand | What `read` does |
 | --- | --- |
 | a number, a time, a text, a name comment | the list has the new value |
-| an action line the list has no row for, or a remark on one | an `Action::Script` |
+| an action line the list has no row for | an `Action::Script` |
+| a remark on an action's line | the line is an `Action::Script`, remark and all |
 | a condition added with `and` | a `Condition::Script` |
 | an event's state, header or an `or` in its test | `Changed`, at the event |
 | a line outside every event | `Stray` |
@@ -144,11 +161,32 @@ token by token, times and numbers by value. The first difference is the
   made by hand.
 - A script with `uses` holds no events: its handlers are the built-in
   game's.
-- Doors and lifts are objects a script moves. `set_open` puts the object out
-  of the way and `move_to` steps it; the map's own door and lift machines
-  are not worked by either.
-- A lock binds the list's own events. It does not stop the map's door from
-  opening for a player.
+- The map's own doors and lifts go by their machines, at their own speed and
+  along their own way, as a switch sends them. Machines on one device group
+  go, and are locked, together.
+- A lock closes the door first. Then no switch, no player who walks up to it
+  and no event opens it, until an event takes the lock off or the round ends.
+- A door an event opened stays open until an event closes it. The map's
+  automatic doors then open for whoever is near again.
+- An object that is no machine is a barrier to a door's events: it is put 64
+  units below its place, and back. It has no way of its own, so sending it
+  part of the way is refused in the game's log.
+
+
+What stays, and what a player who comes in sees. The script runs on the
+host alone, so it ends when the host leaves:
+
+| | The host leaves | A player joins | The script is reloaded | The round ends |
+| --- | --- | --- | --- | --- |
+| Doors, lifts | stay as they stand | are sent as they stand | stay as they stand | go back to where the map starts them |
+| Locks | come off | hold: only the host opens a door | hold when the script still locks, else come off | come off |
+| Squads | end with the script | are sent | stay when the script still uses squads | are removed |
+| Objective | ends with the script | is sent | carries on | is cleared |
+| Title | ends with the script | one that is over is not shown | has nothing to keep | has nothing to keep |
+| Checkpoint | ends with the script | the player starts near a team-mate's place | carries on | ends |
+
+- When a script stops in the middle of a match its locks come off, its squads
+  are removed and the map's automatic doors close.
 - "Object destroyed" needs the object's health to have been seen above 0
   first, and is at most a tick late.
 - `Happened` holds until the asked event's own reset: the round for once a
@@ -156,6 +194,18 @@ token by token, times and numbers by value. The first difference is the
 - A script line may use a word of the block. Renaming the thing changes the
   word, and the compiler then reports that action.
 - A sound that has started cannot be stopped; music can.
+- A checkpoint is where each living player stood. They spawn near it until
+  the round ends or another one is made; the doors, the squads and the score
+  stay as they are.
+- Damage is a part of a full body, 1 to 100 in a hundred, and leaves the
+  shield. A player's health starts to come back, as after any wound. An
+  object with no health is refused in the game's log.
+- Squads come from the map's Firefight kit: its classes, its 16 slots. A
+  map with no kit, or without a class the list names, does not start the
+  script and says which. A match holds 32 actors at once, so a wave is at
+  most 32 and one past what is alive is refused in the game's log.
+- A spawned squad guards where it stands and fights what it sees. A script
+  line `hunt(squad(w))` sends it at the players.
 
 ## Not verified
 

@@ -305,6 +305,7 @@ game answers it from its `enter` and `leave` events.
 | `delete` | object | `objects.delete` | queued | named |
 | `spawn_areas` | team, spawns label, int | `player.spawn` | now | named (labelled starting locations; a retail map has none) |
 | `spawn_near` | team, zone (may be `none`), int | `player.spawn` | now | named (the `n` starting locations nearest the zone; `none` or 0 lifts it) |
+| `set_checkpoint` | | `player.spawn` | now | named (each player spawns at the four starting locations nearest where they stood, until the round ends; nothing else is saved) |
 | `set_body` | team, tag (may be `none`) | `player.disguise` | now | named (`objects/characters/masterchief/masterchief_mp` or `objects/characters/elite/elite_mp`; `none` gives the players their own) |
 | `show_area` | zone, team (may be `none`) | none | now | named (the zone's boundary drawn in play in the team's colour, neutral for `none`; at most eight at once, a ninth is a script error; the round's end clears them) |
 | `hide_area` | zone | none | now | named (takes the zone's boundary off) |
@@ -318,11 +319,14 @@ game answers it from its `enter` and `leave` events.
 | `side_of`, `slot_of` | player | int | now | named (the team's index in a game with teams, 16 and the slot in one without; the slot) |
 | `object_pos`, `object_vel` | object, int axis (0 x, 1 y, 2 z) | none | read, fixed | named (`o.position`, `o.velocity` and `o.speed` are three reads each and a `vec_length`) |
 | `vec_length` | fixed, fixed, fixed | none | VM, fixed | `length(v)`, `distance(a, b)`, `o.speed`; exact over any 16.16 vector |
+| `damage` | object, fixed | `objects.damage` | queued | named (a part of a full body, 0 to 1, off the health; the shield stays; at nothing left the object dies, credited to nobody; an object with no health is refused, recorded) |
 | `teleport` | object, vec, or object, or object and vec offset | `objects.move` | queued | named (a position outside the world is a refused call, recorded, that moves nothing) |
 | `push` | object, vec | `objects.move` | queued | named (the vec added to the object's velocity, in world units a second; refused, recorded: over 50, a player's unit, a carried or attached object, a type that never moves) |
 | `move_to` | object, vec or object, time | `objects.move` | now | named (a mover in the VM's state, at most 16, one a second for an object, stepped each tick, `on arrive(o)` on its end tick; a time of 0 is one tick) |
 | `stop` | object | `objects.move` | now | named (ends the object's mover with no `on arrive`) |
-| `set_open` | object, bool | `objects.move` | now | named (a barrier put 64 units below its place and back; a put the world refuses closes it again in the state) |
+| `set_open` | object, bool | `objects.move` | now | named (a door of the map worked by its machine, and it stays open; any other object is a barrier put 64 units below its place and back; a put the world refuses closes it again in the state) |
+| `set_locked` | object, bool | `objects.move` | now | named (nothing works a door or lift of the map until it is let go or the round ends, the script's own calls included; any other object is left alone) |
+| `set_position` | object, fixed | `objects.move` | now | named (a door or lift of the map sent to a part, 0 to 1, of its own travel; an object that is no machine is refused, recorded) |
 | `offer_pick`, `pick_row` | int picker (0 or 1), text | `player.pick` | now | named (a picker of at most 6 rows the host opens for each local player at the round's start; the round's end takes it) |
 | `picked` | player, int picker | none | VM, int | named (the row the player picked, or -1: none made, none offered, or a player on another machine) |
 | `airborne`, `crouching`, `primed` | player | none | read, bool | named (`p.airborne`, `p.crouching`, `p.primed` read the biped's airborne bit, crouch request or primed pair word; the host needs `requires hud.superbounce`; the fake answers from the scenario's `body`) |
@@ -337,6 +341,7 @@ takes a host-set velocity). Nor has `set_velocity`: write
 waypoint (at most 8), and `section "Name"` splits the script for the
 outline and folding. A name is the declaration's number, a `const`.
 | `message` | player, team or `all`; text | `hud.message` | now | untraced |
+| `title` | text | `hud.message` | now | named (big text for everyone, one line of at most 62 characters, no holes) |
 | `sound_to`, `sound_to_team`, `sound_to_all` | sound, player; sound, team; sound | `audio.play` | queued | named (played at each audience player's unit, and sent to every machine as a cue; a host with no sound-tag lookup refuses the script by the sound's path) |
 | `announce` | `"<block>.<event>"`, player | `audio.play` | queued | named (the game's own event about the player, with its line and announcer sound: `"flavor.killing_spree"`, `"general.gained_lead"`, `"ctf.flag_captured"`; the names are `EVENTS` in `crates/formats/rules/src/voice.rs`, and another is a compile error) |
 | `sound_at` | sound, vec or object | `audio.play` | queued | named (played at the point, or where the object or zone is, on every machine; whoever is near enough hears it) |

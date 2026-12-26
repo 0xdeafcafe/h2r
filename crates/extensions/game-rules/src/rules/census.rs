@@ -3,12 +3,14 @@
 //! gate checks, and the labelled things a running script reads.
 //!
 //! [`rows`] reads the loaded scenario in guest memory: each block's count,
-//! the netgame flags' type and team (`scnr+0x118`) and the starting
-//! locations' team (`scnr+0x100`). `forge_doc::labelled` turns them into
-//! labelled things: each flag with its type's built-in label, and what the
-//! session's Forge document labels. At a game's start the session has no
-//! document (a Forge session loads its draft at its first tick,
-//! `forge_glue`), so the host's census is the flags' built-in labels. The
+//! the netgame flags' type and team (`scnr+0x118`), the starting
+//! locations' team (`scnr+0x100`) and the names of its objects
+//! (`scnr+0x48`). `forge_doc::labelled` turns them into labelled things:
+//! each flag with its type's built-in label, each named object with its
+//! name in lowercase, and what the session's Forge document labels. At a
+//! game's start the session has no document (a Forge session loads its
+//! draft at its first tick, `forge_glue`), so the host's census is the
+//! flags' built-in labels and the objects' names. The
 //! game holds no tag paths (they are only in the map file), so its census
 //! has no tags. The one entry a host makes that takes a tag,
 //! `set_loadout`, names it by the multiplayer weapon list's value, which
@@ -19,6 +21,8 @@
 //! [`HANDLE`] with the placement id: a netgame flag has no object datum,
 //! and the VM's object registers hold only values below `2^31`, which no
 //! salted datum is (salts have bit 15 set, docs/hooking/guest-layout/datum_new.md).
+//! An object placement's handle stays its handle for the whole game;
+//! `super::world::objects::live` finds the object that is there now.
 
 #[cfg(test)]
 use crate::rules_gate::retain_present;
@@ -30,7 +34,9 @@ use engine::objectives::{self as objs, check_span};
 use guest_layout::{GuestMemory, MemFault, points};
 // Moved down to `crate::rules_gate`; the path stays for the rules modules.
 pub use game_core::rules_gate::{layout_doc, layout_script};
-use forge_doc::{BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, FlagRow, LabelledThing, MapRows};
+use forge_doc::{
+    BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, CENSUS_NAME_LIMIT, FlagRow, LabelledThing, MapRows, NameRow,
+};
 
 /// The bit every labelled thing's handle carries.
 pub const HANDLE: u32 = 0x4000_0000;
@@ -74,6 +80,17 @@ pub fn rows(m: &dyn GuestMemory) -> Result<MapRows, MemFault> {
     check_span(at, n * starts.stride)?;
     for i in 0..n {
         rows.starts.push(m.u16(at + i * starts.stride + START_TEAM)? as i16);
+    }
+    use map::scenario_layout::{OBJECT_NAME_PLACEMENT, OBJECT_NAME_STRIDE, OBJECT_NAME_TYPE, OBJECT_NAMES};
+    let n = count(OBJECT_NAMES, CENSUS_NAME_LIMIT)?;
+    let at = m.u32(s + OBJECT_NAMES + 4)?;
+    check_span(at, n * OBJECT_NAME_STRIDE)?;
+    for i in 0..n {
+        let e = at + i * OBJECT_NAME_STRIDE;
+        let mut text = [0u8; OBJECT_NAME_TYPE];
+        m.read(e, &mut text)?;
+        let word = |field: usize| m.u16(e + field as u32).map(|v| v as i16);
+        rows.names.extend(NameRow::of_entry(&text, word(OBJECT_NAME_TYPE)?, word(OBJECT_NAME_PLACEMENT)?));
     }
     rows.counts.insert(BlockKind::NetgameFlags, rows.flags.len() as u32);
     rows.counts
@@ -227,6 +244,16 @@ impl Table {
             .filter(|t| t.block == BlockKind::NetgameFlags)
             .filter_map(|t| Some((t.index, t.area.as_ref()?.marker_area())))
             .collect()
+    }
+
+    /// The handle of the placement a live object came from, when the script
+    /// declares its label: what an event hands a script for it, so that
+    /// `o is gate` holds.
+    pub fn handle_of(&self, block: BlockKind, index: u32) -> Option<u32> {
+        self.things
+            .iter()
+            .find(|t| t.block == block && t.index == index && t.label.is_some())
+            .map(Thing::handle)
     }
 
     /// The thing a handle names.

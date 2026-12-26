@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words, otherwise, used};
 use super::read::{BLOCK_END, BLOCK_START, EVENT, NOT_YET, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
-    Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing, Problem,
-    Repeat, Resolver, SQUADS, Support, Ticks, Trigger, Who,
+    ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
+    Problem, Repeat, Resolver, Support, Ticks, Trigger, Who,
 };
 use crate::caps::{self, TICKS_PER_SECOND};
 use crate::ide::scan::words;
@@ -209,7 +209,11 @@ struct Book {
 /// What a place in an event takes.
 #[derive(Clone, Copy)]
 enum Wants {
+    /// An object, a machine among them.
     Object,
+    /// An object to move: no machine.
+    Movable,
+    Machine,
     Area,
     /// An object or an area: somewhere to be.
     Spot,
@@ -224,19 +228,22 @@ enum Wants {
 impl Wants {
     fn takes(self, k: Kind) -> bool {
         match self {
-            Wants::Object => k == Kind::Object,
+            Wants::Object => matches!(k, Kind::Object | Kind::Machine),
+            Wants::Movable => k == Kind::Object,
+            Wants::Machine => k == Kind::Machine,
             Wants::Area => k == Kind::Area,
-            Wants::Spot => matches!(k, Kind::Object | Kind::Area),
+            Wants::Spot => matches!(k, Kind::Object | Kind::Machine | Kind::Area),
             Wants::SquadPlace => k == Kind::SquadPlace,
             Wants::Squad => matches!(k, Kind::Squad(_)),
-            Wants::Removable => matches!(k, Kind::Object | Kind::Squad(_)),
+            Wants::Removable => matches!(k, Kind::Object | Kind::Machine | Kind::Squad(_)),
             Wants::Any => true,
         }
     }
 
     fn words(self) -> &'static str {
         match self {
-            Wants::Object => Kind::Object.words(),
+            Wants::Object | Wants::Movable => Kind::Object.words(),
+            Wants::Machine => Kind::Machine.words(),
             Wants::Area => Kind::Area.words(),
             Wants::Spot => "an object or an area",
             Wants::SquadPlace => Kind::SquadPlace.words(),
@@ -295,8 +302,9 @@ impl Book {
                         locks.push(door);
                     }
                 }
+                Action::GoTo { machine, .. } => wanted.push((part, machine, Wants::Machine)),
                 Action::Move { object, to, .. } => {
-                    wanted.push((part, object, Wants::Object));
+                    wanted.push((part, object, Wants::Movable));
                     wanted.push((part, to, Wants::Spot));
                 }
                 Action::Spawn { squads } => {
@@ -307,19 +315,15 @@ impl Book {
                 }
                 Action::PlaySound { at: Some(at), .. } => wanted.push((part, at, Wants::Spot)),
                 Action::Remove { what } => wanted.push((part, what, Wants::Removable)),
-                // A drop ship and damage name things too, but are comments
-                // for now: the level need not have them.
+                Action::Damage { object, .. } => wanted.push((part, object, Wants::Object)),
+                // A drop ship names things too, but is a comment for now:
+                // the level need not have them.
                 _ => {}
             }
         }
         for (part, name, wants) in wanted {
             if let Err(problem) = self.thing(name, wants, level) {
                 found.push((part, problem));
-            } else if matches!(wants, Wants::Removable)
-                && matches!(self.names.thing(name), Some(Named { kind: Kind::Squad(_), .. }))
-            {
-                // Only the level says that it is a squad an event removes.
-                found.push((part, Problem::NotInGame(SQUADS)));
             }
         }
         for door in locks {
@@ -369,6 +373,8 @@ impl Book {
         let fits = |kind: Kind| {
             if wants.takes(kind) {
                 Ok(())
+            } else if matches!((wants, kind), (Wants::Movable, Kind::Machine)) {
+                Err(Problem::GoTo { name: name.into() })
             } else {
                 Err(Problem::WrongKind { name: name.into(), is: kind.words(), wants: wants.words() })
             }
@@ -398,7 +404,9 @@ impl Book {
             // The script may have a label of its own for the thing.
             let base = self.base.labels.iter().find(|(text, ..)| text == label);
             if let Some((_, word, kind)) = base.cloned() {
-                if kind != thing.kind {
+                // The language has one word for an object and a machine.
+                let same = kind == thing.kind || (kind, thing.kind) == (Kind::Object, Kind::Machine);
+                if !same {
                     return Err(Problem::Text("the script has a label of this text for another kind of thing"));
                 }
                 if let Some(other) = self.names.thing_at(&word) {
@@ -416,7 +424,7 @@ impl Book {
                 let kind = match thing.kind {
                     Kind::Area => "zone",
                     Kind::SquadPlace => "objects",
-                    Kind::Object | Kind::Squad(_) => "object",
+                    Kind::Object | Kind::Machine | Kind::Squad(_) => "object",
                 };
                 let decl = format!("label {word}: {kind} = {} {}", quote(label), shown(&word));
                 (word, decl)
@@ -512,7 +520,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
         Trigger::Enters { who: Who::Team(t), .. }
         | Trigger::Leaves { who: Who::Team(t), .. }
         | Trigger::Pressed { team: Some(t), .. } => team(*t),
-        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, 64),
+        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, ACTORS),
         Trigger::Timer { after } => range("the time", after.0, 1, i64::from(i32::MAX)),
         Trigger::ObjectiveSet { text: objective } => {
             text(objective)?;
@@ -537,7 +545,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
 fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Problem> {
     match c {
         Condition::SquadBelow { count, .. } | Condition::SquadAtLeast { count, .. } => {
-            range("the count", *count, 1, 64)
+            range("the count", *count, 1, ACTORS)
         }
         Condition::PlayersIn { at_least, .. } => range("the count", *at_least, 1, 16),
         Condition::Chance { percent } => range("the chance", *percent, 1, 99),
@@ -565,11 +573,13 @@ fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Pro
 fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
     match a {
         Action::Move { over, .. } => range("the time", over.0, 0, i64::from(i32::MAX)),
+        Action::GoTo { percent, .. } => range("the way along", *percent, 0, 100),
         Action::Spawn { squads } => {
             if squads.is_empty() {
                 return Err(Problem::Text("a wave needs a squad"));
             }
-            squads.iter().try_for_each(placing)
+            squads.iter().try_for_each(placing)?;
+            range("the wave's count", squads.iter().map(|p| i64::from(p.count)).sum::<i64>(), 1, ACTORS)
         }
         Action::DropShip { squad } => {
             one_line(&squad.squad)?;
@@ -586,15 +596,18 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
                 _ => Ok(()),
             }
         }
-        Action::Title { text: t } => text(t),
+        Action::Title { text: t } => {
+            text(t)?;
+            if t.encode_utf16().count() > crate::show::TITLE_UNITS {
+                return Err(Problem::Text("a title is at most 62 characters"));
+            }
+            Ok(())
+        }
         Action::Objective { team: to, text: t } => {
             text(t)?;
             to.map_or(Ok(()), team)
         }
-        Action::Damage { object, percent } => {
-            one_line(object)?;
-            range("the damage", *percent, 1, 100)
-        }
+        Action::Damage { percent, .. } => range("the damage", *percent, 1, 100),
         Action::Cinematic { name } => one_line(name),
         Action::TimeOfDay { hour, pace } => {
             range("the hour", hour.0 / fixed::ONE, 0, 24)?;
@@ -618,7 +631,7 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
 
 fn placing(p: &Placing) -> Result<(), Problem> {
     path(&p.class)?;
-    range("the count", p.count, 1, 64)
+    range("the count", p.count, 1, ACTORS)
 }
 
 fn script(lines: &str) -> Result<(), Problem> {
@@ -958,6 +971,11 @@ fn placed(p: &Placing, names: &Names) -> String {
     format!("place_squad(squad({}), {}, {}, {})", word(&p.squad), quote(&p.class), p.count, word(&p.at))
 }
 
+/// So many in a hundred, as the language's part of one.
+fn part_of(percent: u8) -> String {
+    decimal(Decimal::from(f64::from(percent) / 100.0))
+}
+
 /// The one line of an action that is not a script.
 pub(super) fn action(a: &Action, names: &Names) -> String {
     let word = |name: &str| names.thing(name).map_or("none", |t| t.word.as_str());
@@ -968,10 +986,11 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
                 Door::Open if names.locked.contains(d) => format!("if not {d}{LOCKED} {{ set_open({d}, true) }}"),
                 Door::Open => format!("set_open({d}, true)"),
                 Door::Close => format!("set_open({d}, false)"),
-                Door::Lock => format!("set_open({d}, false); {d}{LOCKED} = true"),
-                Door::Unlock => format!("{d}{LOCKED} = false"),
+                Door::Lock => format!("set_open({d}, false); set_locked({d}, true); {d}{LOCKED} = true"),
+                Door::Unlock => format!("set_locked({d}, false); {d}{LOCKED} = false"),
             }
         }
+        Action::GoTo { machine, percent } => format!("set_position({}, {})", word(machine), part_of(*percent)),
         Action::Move { object, to, over } => format!("move_to({}, {}, {})", word(object), word(to), time(*over)),
         Action::Spawn { squads } => squads.iter().map(|p| placed(p, names)).collect::<Vec<_>>().join("; "),
         Action::DropShip { squad: p } => {
@@ -990,7 +1009,7 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
             };
             format!("message({to}, {})", quote(text))
         }
-        Action::Title { text } => format!("{NOT_YET} title {}", quote(text)),
+        Action::Title { text } => format!("title({})", quote(text)),
         Action::Objective { team, text } => {
             let q = quote(text);
             let say = match team {
@@ -1002,8 +1021,10 @@ pub(super) fn action(a: &Action, names: &Names) -> String {
                 None => say,
             }
         }
-        Action::Checkpoint => format!("{NOT_YET} checkpoint"),
-        Action::Damage { object, percent } => format!("{NOT_YET} damage {} {percent}", quote(object)),
+        Action::Checkpoint => "set_checkpoint()".into(),
+        Action::Damage { object, percent } => {
+            format!("damage({}, {})", word(object), part_of(*percent))
+        }
         Action::Remove { what } => match names.thing(what) {
             Some(Named { kind: Kind::Squad(_), word, .. }) => format!("erase_squad(squad({word}))"),
             _ => format!("delete({})", word(what)),

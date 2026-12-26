@@ -16,8 +16,8 @@ const BODY: u32 = 0x4002_0000;
 fn level() -> BTreeMap<String, Thing> {
     let thing = |name: &str, kind: Kind, label: &str| (name.to_string(), Thing { kind, label: label.into() });
     BTreeMap::from([
-        thing("Main gate", Kind::Object, "main_gate"),
-        thing("Lift", Kind::Object, "lift"),
+        thing("Main gate", Kind::Machine, "main_gate"),
+        thing("Lift", Kind::Machine, "lift"),
         thing("Core", Kind::Object, "core"),
         thing("Lever", Kind::Object, "lever"),
         thing("Yard", Kind::Area, "yard"),
@@ -149,8 +149,11 @@ fn every_action() -> Vec<Action> {
         door(Door::Close),
         door(Door::Lock),
         door(Door::Unlock),
-        Action::Move { object: "Lift".into(), to: "Upper floor".into(), over: Ticks(45) },
-        Action::Move { object: "Lift".into(), to: "Core".into(), over: Ticks(7) },
+        Action::Move { object: "Core".into(), to: "Upper floor".into(), over: Ticks(45) },
+        Action::Move { object: "Core".into(), to: "Lift".into(), over: Ticks(7) },
+        Action::Door { door: "Core".into(), to: Door::Open },
+        Action::GoTo { machine: "Lift".into(), percent: 0 },
+        Action::GoTo { machine: "Lift".into(), percent: 75 },
         Action::Spawn { squads: vec![placing(3)] },
         Action::Spawn { squads: vec![placing(3), placing(1)] },
         Action::StopMusic,
@@ -160,6 +163,9 @@ fn every_action() -> Vec<Action> {
         Action::Objective { team: None, text: "Take the base".into() },
         Action::Remove { what: "Core".into() },
         Action::Remove { what: "Wardens".into() },
+        Action::Title { text: "The Silent \"Yard\"".into() },
+        Action::Checkpoint,
+        Action::Damage { object: "Core".into(), percent: 50 },
         Action::TimeOfDay { hour: Decimal::from(19.5), pace: Decimal::from(-1.0) },
         Action::ResetTimeOfDay,
         Action::Script { lines: "// mind the gap".into() },
@@ -238,21 +244,87 @@ fn sounds_and_a_players_message_go_to_source_and_back() {
 fn what_the_language_cannot_do_is_kept_as_a_comment_and_refused() {
     let missing = vec![
         Action::DropShip { squad: placing(4) },
-        Action::Title { text: "The Silent \"Yard\"".into() },
-        Action::Checkpoint,
-        Action::Damage { object: "Core".into(), percent: 50 },
         Action::Cinematic { name: "c01_intro".into() },
     ];
     let events = list(vec![Event::new("Later", Trigger::RoundStart, missing)]);
     let src = round_trips(&events);
-    assert!(src.contains("    // not yet: checkpoint\n"), "{src}");
+    assert!(src.contains("    // not yet: cinematic \"c01_intro\"\n"), "{src}");
     let found = errors(BASE, &events);
-    assert_eq!(found.len(), 5, "{}", shown(&found));
+    assert_eq!(found.len(), 2, "{}", shown(&found));
     for (i, f) in found.iter().enumerate() {
         assert_eq!((f.event, f.part), (Some(0), Part::Action(i)));
         assert!(matches!(f.problem, Problem::Missing(_)), "{f}");
     }
     assert!(build(BASE, &events, &level()).is_err());
+}
+
+/// Every percent is a part of its own, a part between two is the script a
+/// person wrote, and a title longer than the game's line holds is refused.
+#[test]
+fn damage_is_a_whole_percent_and_a_title_one_short_line() {
+    for percent in 1..=100 {
+        let hit = Action::Damage { object: "Core".into(), percent };
+        round_trips(&list(vec![Event::new("Hit", Trigger::RoundStart, vec![hit])]));
+    }
+    let hit = Action::Damage { object: "Core".into(), percent: 50 };
+    let src = round_trips(&list(vec![Event::new("Hit", Trigger::RoundStart, vec![hit])]));
+    assert!(src.contains(", 0.5)"), "{src}");
+    let back = read(&src.replace(", 0.5)", ", 0.505)")).unwrap().list;
+    assert!(matches!(&back.events[0].actions[..], [Action::Script { lines }] if lines.contains("0.505")), "{back:?}");
+    for (action, n) in [
+        (Action::Title { text: "x".repeat(62) }, 0),
+        (Action::Title { text: "x".repeat(63) }, 1),
+        (Action::Damage { object: "Core".into(), percent: 0 }, 1),
+        (Action::Damage { object: "Nothing".into(), percent: 10 }, 1),
+        (Action::GoTo { machine: "Lift".into(), percent: 100 }, 0),
+        (Action::GoTo { machine: "Lift".into(), percent: 101 }, 1),
+        (Action::GoTo { machine: "Yard".into(), percent: 10 }, 1),
+    ] {
+        let found = errors(BASE, &list(vec![Event::new("One", Trigger::RoundStart, vec![action])]));
+        assert_eq!(found.len(), n, "{}", shown(&found));
+    }
+}
+
+/// Picking "move" gives a door or a lift its own way and the rest a place
+/// to go, and the wrong one of the two is refused with the right one named.
+#[test]
+fn a_lift_goes_by_its_machine_and_a_crate_is_moved() {
+    let one = |a: Action| list(vec![Event::new("One", Trigger::RoundStart, vec![a])]);
+    let moving = |name: &str| Action::moving(name, "Upper floor", Ticks(30), &level());
+    assert_eq!(moving("Lift"), Action::GoTo { machine: "Lift".into(), percent: 100 });
+    assert_eq!(moving("Core"), Action::Move { object: "Core".into(), to: "Upper floor".into(), over: Ticks(30) });
+    for name in ["Lift", "Core"] {
+        compiles(&one(moving(name)));
+    }
+    let lift = Action::Move { object: "Lift".into(), to: "Upper floor".into(), over: Ticks(30) };
+    assert_eq!(
+        shown(&errors(BASE, &one(lift.clone()))),
+        "event \"One\", action 1: \"Lift\" is a door or a lift, and it goes along its own way: use Go to and not Move\n"
+    );
+    // The same when another event has named the lift already.
+    let events = list(vec![
+        Event::new("First", Trigger::RoundStart, vec![moving("Lift")]),
+        Event::new("Second", Trigger::RoundStart, vec![lift]),
+    ]);
+    let found = errors(BASE, &events);
+    assert!(matches!(&found[..], [f] if f.event == Some(1) && f.problem == Problem::GoTo { name: "Lift".into() }));
+    assert_eq!(
+        shown(&errors(BASE, &one(Action::GoTo { machine: "Core".into(), percent: 10 }))),
+        "event \"One\", action 1: \"Core\" is an object, and this takes a door or a lift\n"
+    );
+}
+
+/// A script's own label for a lift is an object's, as the language has one
+/// word for both.
+#[test]
+fn a_scripts_own_label_for_a_lift_is_used() {
+    let base = format!("{BASE}label lifter: object = \"lift\"\n");
+    let up = Action::GoTo { machine: "Lift".into(), percent: 100 };
+    let events = list(vec![Event::new("Up", Trigger::RoundStart, vec![up])]);
+    let src = write(&base, &events, &level()).unwrap_or_else(|f| panic!("{}", shown(&f))).source;
+    assert!(src.contains("\n// machine lifter \"Lift\"\n"), "{src}");
+    assert!(src.contains("    set_position(lifter, 1.0)\n"), "{src}");
+    assert_eq!(read(&src).unwrap().list, events);
 }
 
 #[test]
@@ -374,6 +446,35 @@ fn a_locked_door_stays_shut_until_it_is_unlocked() {
     assert!(open(&vm));
 }
 
+/// A door the map has a machine for is locked in the game too, against a
+/// switch and whoever walks up to it, and a lift goes as far as it is told.
+#[test]
+fn a_door_of_the_map_is_locked_in_the_game_and_a_lift_goes_part_of_the_way() {
+    use crate::vm::Travel;
+    let at = |name: &str, tick: u32, action: Action| {
+        let mut e = Event::new(name, Trigger::Timer { after: Ticks(tick) }, vec![action]);
+        e.repeat = Repeat::Once;
+        e
+    };
+    let (mut vm, mut g) = game(&list(vec![
+        at("open", 1, door(Door::Open)),
+        at("lock", 2, door(Door::Lock)),
+        at("try", 3, door(Door::Open)),
+        at("unlock", 4, door(Door::Unlock)),
+        at("part", 5, Action::GoTo { machine: "Main gate".into(), percent: 25 }),
+    ]));
+    g.machines.insert(GATE, Travel::default());
+    let shut = Travel { locked: true, ..Travel::default() };
+    let mut stands = |tick: u32| {
+        step(&mut vm, &mut g, tick);
+        g.machines[&GATE]
+    };
+    let open = Travel { to: fixed::ONE, stays: true, locked: false };
+    assert_eq!([1, 2, 3, 4].map(&mut stands), [open, shut, shut, Travel::default()]);
+    assert_eq!(stands(5), Travel { to: fixed::ONE / 4, ..open });
+    assert!(vm.gates().is_empty() && g.steps.is_empty(), "nothing was moved as an object");
+}
+
 #[test]
 fn an_object_is_destroyed_once_its_health_has_been_seen() {
     let e = Event::new("Down", Trigger::Destroyed { object: "Core".into() }, vec![message("Down")]);
@@ -493,17 +594,25 @@ fn a_compilers_error_is_at_the_line_that_has_it() {
 }
 
 #[test]
-fn what_only_a_game_refuses_is_said_and_is_no_error() {
-    let e = Event::new("Press", Trigger::Pressed { switch: "Lever".into(), team: None }, vec![message("x")]);
-    let found = check(BASE, &list(vec![e.clone()]), &level());
-    assert_eq!(found.len(), 1, "{}", shown(&found));
-    assert!(!found[0].is_error());
-    assert_eq!(found[0].part, Part::Trigger);
-    assert!(build(BASE, &list(vec![e]), &level()).is_ok());
+fn a_press_and_a_squad_removed_have_nothing_against_them() {
+    let press = Event::new("Press", Trigger::Pressed { switch: "Lever".into(), team: None }, vec![message("x")]);
     let remove = |what: &str| Event::new("Gone", Trigger::RoundStart, vec![Action::Remove { what: what.into() }]);
-    let squad = check(BASE, &list(vec![remove("Wardens")]), &level());
-    assert!(matches!(squad[..], [Finding { problem: Problem::NotInGame(_), .. }]), "{}", shown(&squad));
-    assert!(check(BASE, &list(vec![remove("Core")]), &level()).is_empty());
+    for e in [press, remove("Wardens"), remove("Core")] {
+        let found = check(BASE, &list(vec![e]), &level());
+        assert!(found.is_empty(), "{}", shown(&found));
+    }
+}
+
+#[test]
+fn a_wave_of_more_than_a_match_holds_is_refused() {
+    let wave = |counts: &[u32]| {
+        let squads = counts.iter().map(|&n| placing(n)).collect();
+        let e = Event::new("Wave", Trigger::RoundStart, vec![Action::Spawn { squads }]);
+        errors(BASE, &list(vec![e]))
+    };
+    assert!(wave(&[16, 16]).is_empty());
+    assert!(matches!(wave(&[16, 17])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
+    assert!(matches!(wave(&[33])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
 }
 
 #[test]
@@ -528,7 +637,7 @@ fn the_block_uses_the_scripts_own_label_and_no_word_of_its() {
     assert!(found.is_empty(), "{}", shown(&found));
     let src = write(base, &events, &level()).unwrap().source;
     assert!(src.starts_with(base), "{src}");
-    assert!(src.contains("\n// object front \"Main gate\"\n"), "{src}");
+    assert!(src.contains("\n// machine front \"Main gate\"\n"), "{src}");
     assert!(src.contains("label yard_2: zone = \"yard\" // area yard_2 \"Yard\"\n"), "{src}");
     assert!(src.contains("requires objects.move\n"), "{src}");
     let back = read(&src).unwrap();

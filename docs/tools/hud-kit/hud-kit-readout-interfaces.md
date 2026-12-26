@@ -309,7 +309,9 @@ sets with the `hud.objective` capability (`objective(to, text)`,
 of the viewer's team. The VM keeps the state per team
 (`rules::vm::Objective`, `RulesExt::objectives`); the game's
 `crates/extensions/game-rules/src/objective_hud.rs` makes a `View` of it for each
-local user each tick and publishes its values. A script that does not
+local user each tick and publishes its values. A client, which runs no VM,
+makes the same `View` from the objectives its host sends
+([the show channel](../../formats/rules/rules-world-api.md#the-show-channel)). A script that does not
 require `hud.objective` draws nothing: the HUD is registered hidden and
 hidden again once a script stops feeding it. It is multiplayer only.
 

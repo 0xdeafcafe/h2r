@@ -543,3 +543,37 @@ fn the_goal_games_are_the_flags_after_the_document() {
     assert_eq!(goal_games(&rows, Some(&doc)).unwrap(), GameSet::of(&[8, 4]));
     assert_eq!(goal_games(&MapRows::default(), None).unwrap(), GameSet::NONE);
 }
+
+/// An object is found by the name the level gives it, in lowercase. The
+/// document's label takes the name's place, a removed object's name goes,
+/// and the object that moves into its slot keeps its own.
+#[test]
+fn a_named_object_is_labelled_by_its_name() {
+    const MACHINE: i16 = 7;
+    let entry = |name: &str| {
+        let mut e = [0u8; 32];
+        e[..name.len()].copy_from_slice(name.as_bytes());
+        e
+    };
+    let gate = NameRow::of_entry(&entry("Main_Gate"), MACHINE, 2).unwrap();
+    assert_eq!((gate.text.as_str(), gate.block, gate.index), ("main_gate", BlockKind::Machines, 2));
+    assert_eq!(NameRow::of_entry(&entry("lift"), MACHINE, -1), None, "names nothing");
+    assert_eq!(NameRow::of_entry(&entry("a gate"), MACHINE, 0), None, "no label spells it");
+    assert_eq!(NameRow::of_entry(&entry("bob"), 0, 0), None, "a biped has no block here");
+
+    let name = |text: &str, index| NameRow { text: text.into(), block: WEAPONS, index };
+    let rows = MapRows {
+        counts: BTreeMap::from([(WEAPONS, 3)]),
+        names: vec![name("first", 0), name("second", 1), name("third", 2)],
+        ..MapRows::default()
+    };
+    let seen = |doc: Option<&ForgeDoc>| -> Vec<(String, u32)> {
+        labelled(&rows, doc).unwrap().into_iter().map(|t| (t.label.text, t.index)).collect()
+    };
+    let is = |v: &[(&str, u32)]| v.iter().map(|&(t, i)| (t.to_string(), i)).collect::<Vec<_>>();
+    assert_eq!(seen(None), is(&[("first", 0), ("second", 1), ("third", 2)]));
+    let own = with(vec![set_label(1, base(WEAPONS, 1), text("core", None))]);
+    assert_eq!(seen(Some(&own)), is(&[("first", 0), ("core", 1), ("third", 2)]));
+    let gone = with(vec![remove(1, WEAPONS, 0)]);
+    assert_eq!(seen(Some(&gone)), is(&[("third", 0), ("second", 1)]));
+}
