@@ -915,6 +915,7 @@ dependencies = [
  "collision-build",
  "content-kit",
  "forge-shapes",
+ "ground-edit",
  "map",
  "serde",
  "serde_json",
@@ -4486,6 +4487,19 @@ dependencies = [
  "presser",
  "thiserror 2.0.21",
  "windows",
+]
+
+[[package]]
+name = "ground-edit"
+version = "0.1.0"
+dependencies = [
+ "collision-build",
+ "forge-shapes",
+ "mesh-edit",
+ "serde",
+ "serde_json",
+ "sim-collision",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
