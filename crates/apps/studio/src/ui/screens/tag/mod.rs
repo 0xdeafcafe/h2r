@@ -1,17 +1,17 @@
 //! A tag open as a document (docs/apps/studio/design/tags.md): its bar
 //! ([`bar`], [`path`]), its form ([`form`]) and what its search found
 //! ([`find`]), with its preview, its changes, its
-//! links and its history in the panes beside it ([`side`]). An editor of a
-//! tag's kind that has no screen yet stays the old panel's; the switch in
-//! the bar goes there and back.
+//! links and its history in the panes beside it ([`side`]). The switch in
+//! the bar goes to the tag's other views ([`views`]) and back.
 
-mod bar;
+pub(in crate::ui::screens) mod bar;
 mod copy_to;
 pub(in crate::ui) mod find;
 mod form;
 pub(in crate::ui) mod jump;
 pub(in crate::ui) mod path;
 mod side;
+mod views;
 
 pub(super) use form::missing;
 
@@ -27,28 +27,32 @@ use crate::app::tag_doc::TagEntry;
 use crate::app::{Doc, tag_api};
 use crate::fields::{self, rich};
 use crate::play::issues::Kind;
+use crate::ui::level_assets;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// What the document shows of the tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum View {
     Form,
+    /// The editor of the tag's kind, for a kind with no screen of its own.
+    Kind,
+    /// How a weapon is held in a headset.
+    Grips,
     Bytes,
+    /// What the running game holds of the tag.
+    Live,
 }
 
 impl View {
-    /// The lens of the tag's link that shows it.
-    fn lens(self) -> &'static str {
+    /// Its name, which is the lens of the tag's link that shows it, but for
+    /// [`View::Kind`]'s ([`KindTab::lens`]).
+    fn id(self) -> &'static str {
         match self {
             View::Form => "data",
+            View::Kind => "kind",
+            View::Grips => "vr",
             View::Bytes => "bytes",
-        }
-    }
-
-    fn other(self) -> Self {
-        match self {
-            View::Form => View::Bytes,
-            View::Bytes => View::Form,
+            View::Live => "live",
         }
     }
 }
@@ -76,10 +80,11 @@ impl Tag {
         let st = &mut cx.studio.tags;
         self.ready = Some((frame, t.id));
         st.begin(cx.app, &t);
-        // The old panel's own tab follows the page, and nothing here moves it.
-        st.sheet_tab = None;
-        if cx.app.tag_fields.tab != rich::DATA_TAB {
-            cx.app.tag_fields.tab = rich::DATA_TAB.to_owned();
+        // The editor of the kind follows the page.
+        let kind = frame::kind_tab(t.group).filter(|_| view_of(cx.app) == Some(View::Kind));
+        let tab = kind.and_then(|k| k.rich).unwrap_or(rich::DATA_TAB);
+        if cx.app.tag_fields.tab != tab {
+            cx.app.tag_fields.tab = tab.to_owned();
         }
         Some(t)
     }
@@ -94,10 +99,25 @@ pub(super) fn front(app: &App) -> Option<(&Link, &TagKey)> {
     }
 }
 
-/// The view this screen draws of the link in front, if it does.
+/// The view this screen draws of the link in front, if it does: not the
+/// editor of a kind that is a page of its own (a sound, a picture, a level).
 fn view_of(app: &App) -> Option<View> {
-    let (link, _) = front(app)?;
-    (frame::tab_of(&link.address, &link.lens) == "data").then_some(View::Form)
+    let (link, key) = front(app)?;
+    let kind = frame::kind_tab(key.group);
+    match link.lens.as_str() {
+        "bytes" => Some(View::Bytes),
+        "live" => Some(View::Live),
+        "changes" => None,
+        "vr" => Some(View::Grips),
+        lens if frame::tab_of(&link.address, lens) == "data" => Some(View::Form),
+        // The level's own page shows it, but in the Library.
+        "primary" if key.group.0 == *b"scnr" => app.on_repository().then_some(View::Form),
+        "primary" if matches!(&key.group.0, b"hlmt" | b"mode") && level_assets::map_tag(app, key).is_some() => None,
+        lens if kind.is_some_and(|k| k.rich.is_some() && k.lens == lens) => Some(View::Kind),
+        "primary" => None,
+        // A lens nothing draws yet.
+        _ => Some(View::Form),
+    }
 }
 
 /// The tag in front, where it is in the document shown: the one selected
@@ -111,7 +131,7 @@ pub(super) fn entry(app: &App) -> Option<&TagEntry> {
 }
 
 /// Show the tag in front through `lens`.
-pub(super) fn show(app: &mut App, lens: &str) {
+pub(in crate::ui) fn show(app: &mut App, lens: &str) {
     if let Some(link) = app.frame.chain.cursor.and_then(|c| app.frame.chain.links.get_mut(c)) {
         link.lens = lens.to_owned();
     }
@@ -132,7 +152,7 @@ fn game(target: Target, issue: Option<Kind>) -> (&'static str, &'static str) {
 }
 
 /// The cells of the status bar for tag `id`.
-pub(super) fn cells(app: &App, id: TagId) -> Vec<Cell> {
+pub(in crate::ui) fn cells(app: &App, id: TagId) -> Vec<Cell> {
     let mut cells = Vec::new();
     let problems = app.doc_problem_count(Doc::Tag(id));
     if problems > 0 {
@@ -184,6 +204,9 @@ impl Screen for Tag {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         self.help.clear();
         let Some(t) = self.ready(cx) else { return form::missing(cx) };
+        if let Some(view) = view_of(cx.app).filter(|v| *v != View::Form) {
+            return views::draw(cx, &t, view);
+        }
         form::draw(cx, &t);
         let panel = &cx.studio.tags.panel;
         // While the keys walk what the search found, that is the hint.
@@ -233,8 +256,10 @@ mod tests {
     }
 
     #[test]
-    fn the_switch_goes_there_and_back() {
-        assert_eq!(View::Form.other().other(), View::Form);
-        assert_eq!((View::Form.lens(), View::Bytes.lens()), ("data", "bytes"));
+    fn a_view_is_the_lens_of_its_tab() {
+        let a = Address::tag(&TagKey::new(map::FourCC(*b"weap"), r"test\a"));
+        for (view, tab) in [(View::Form, "data"), (View::Grips, "weapon"), (View::Bytes, "bytes"), (View::Live, "live")] {
+            assert_eq!(frame::tab_of(&a, view.id()), tab);
+        }
     }
 }

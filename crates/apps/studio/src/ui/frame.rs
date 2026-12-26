@@ -229,6 +229,45 @@ enum Bench {
     Empty,
 }
 
+/// What the running game holds of `a`: `bench.live`'s rows, at the cursor.
+pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
+    let v = match crate::api::bench::live_json(app, a) {
+        Ok(v) if v["paired"] == false => return super::states::empty(ui, "Start or pair a game to inspect live objects."),
+        Ok(v) => v,
+        Err(why) => return ui.text_disabled(why),
+    };
+    if let Some(note) = v["note"].as_str() {
+        ui.text_wrapped(note);
+    }
+    if let Some(needs) = v["needs"].as_str() {
+        ui.text_disabled(format!("Needs {needs}"));
+    }
+    if let Some(s) = v.get("summary").filter(|s| !s.is_null()) {
+        ui.text(format!("{} players", s["players"]));
+        ui.text_disabled(format!("{}", s["by_type"]));
+    }
+    let objects = v["objects"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if objects.is_empty() {
+        ui.text_disabled("No live objects");
+        return;
+    }
+    let Some(_t) = ui.begin_table_with_flags("##live-objects", 3, theme::table_flags()) else { return };
+    for name in ["Kind", "Tag", "Position"] {
+        ui.table_setup_column(name, TableColumnFlags::NONE, None);
+    }
+    theme::table_head(ui, &[]);
+    for o in objects.iter().take(64) {
+        ui.table_next_row();
+        ui.table_next_column();
+        ui.text(o["kind"].as_str().unwrap_or(""));
+        ui.table_next_column();
+        ui.text(o["tag"].as_str().unwrap_or(""));
+        ui.table_next_column();
+        let at: Vec<String> = o["position"].as_array().map(|p| p.iter().map(|n| format!("{:.1}", n.as_f64().unwrap_or(0.0))).collect()).unwrap_or_default();
+        ui.text(at.join(", "));
+    }
+}
+
 fn tag_form(link: &frame::Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 != *b"scnr")
         && (link.lens == "data" || (link.lens == "primary" && NodeType::of(&link.address) == NodeType::TAG))
@@ -341,8 +380,8 @@ pub(crate) fn pick_tag_tab(app: &mut App, n: usize) {
     }
 }
 
-/// The lenses of a link, as its tabs: a tag's are its kind tab (its
-/// `primary` lens, `frame::kind_tab`), then Tag data, Bytes, Live and
+/// The lenses of a link, as its tabs: a tag's are its kind tab
+/// (`frame::kind_tab`), Tag data, Bytes, Live and
 /// Changes (`frame::tag_tabs`); a raw resource's Bytes and Changes. A
 /// kind tab's other views (`mouth`, `rig`, `vr`) are lenses inside it, not
 /// tabs. **Changes** (`tags::changes`) is the account of what differs.
@@ -350,8 +389,8 @@ pub(super) fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     let t = NodeType::of(a);
     match a {
         Address::Tag { .. } => {
-            let kind = frame::kind_tab_of(a).map(|k| k.id);
-            frame::tag_tabs(a).into_iter().map(|(id, label)| (if Some(id) == kind { "primary" } else { id }, label)).collect()
+            let kind = frame::kind_tab_of(a);
+            frame::tag_tabs(a).into_iter().map(|(id, label)| (kind.filter(|k| k.id == id).map_or(id, |k| k.lens), label)).collect()
         }
         Address::Other { kind, .. } if kind == "place" => {
             vec![("primary", "Place"), ("live", "Live"), ("changes", "Changes")]
@@ -1274,54 +1313,9 @@ impl Studio {
 
     /// The Live lens: `bench.live`'s rows.
     fn live_window(&mut self, ui: &Ui, app: &mut App, a: &Address, r: Rect) {
-        let live = crate::api::bench::live_json(app, a);
         let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window("Live###bench-live"), r, WindowFlags::empty());
-        window.build(|| match live {
-            Ok(v) if v["paired"] == false => {
-                super::states::empty(
-                    ui,
-                    "Start or pair a game to inspect live objects.",
-                );
-            }
-            Ok(v) => {
-                if let Some(note) = v["note"].as_str() {
-                    ui.text_wrapped(note);
-                }
-                if let Some(needs) = v["needs"].as_str() {
-                    ui.text_disabled(format!("Needs {needs}"));
-                }
-                if let Some(s) = v.get("summary").filter(|s| !s.is_null()) {
-                    ui.text(format!("{} players", s["players"]));
-                    ui.text_disabled(format!("{}", s["by_type"]));
-                }
-                let objects = v["objects"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-                if objects.is_empty() {
-                    ui.text_disabled("No live objects");
-                    return;
-                }
-                if let Some(_t) = ui.begin_table_with_flags("##live-objects", 3, theme::table_flags()) {
-                    for name in ["Kind", "Tag", "Position"] {
-                        ui.table_setup_column(name, TableColumnFlags::NONE, None);
-                    }
-                    theme::table_head(ui, &[]);
-                    for o in objects.iter().take(64) {
-                        ui.table_next_row();
-                        ui.table_next_column();
-                        ui.text(o["kind"].as_str().unwrap_or(""));
-                        ui.table_next_column();
-                        ui.text(o["tag"].as_str().unwrap_or(""));
-                        ui.table_next_column();
-                        let at: Vec<String> = o["position"]
-                            .as_array()
-                            .map(|p| p.iter().map(|n| format!("{:.1}", n.as_f64().unwrap_or(0.0))).collect())
-                            .unwrap_or_default();
-                        ui.text(at.join(", "));
-                    }
-                }
-            }
-            Err(e) => ui.text_disabled(e),
-        });
+        window.build(|| live_rows(ui, app, a));
     }
 
     /// The level’s script document. Keep the outline beside the code when it fits.

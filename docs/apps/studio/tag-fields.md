@@ -211,6 +211,9 @@ range above limits a value.
 | `seconds` | `seconds` |
 | `fraction`, `percent` | `percent`; a fraction is shown times 100 (`scale`) |
 
+The form's box is shorter: `units` for world units, `%` for a percent, and a
+fraction as it is stored (`row::suffix`).
+
 `tag.data` gives a row's guide as `drag`, and `tag.units {group, query?}`
 lists a whole kind's with no map open. A drag in the form moves by the
 guide's step.
@@ -218,7 +221,9 @@ guide's step.
 An angle is stored in radians and shown in degrees to four places in the
 API and two in the form. Setting it to the degrees shown keeps the stored
 single bit for bit, each number of a pair by itself
-(`row::radians_keeping`).
+(`row::radians_keeping`). A few are stored in degrees, as a vehicle's
+**Maximum left turn** and **Turn rate**: `Entry::in_degrees` marks them, and
+they are shown and set as they stand.
 
 Tests: `app/field_units.rs` and `api/tests/tag_units_tests.rs`.
 
@@ -359,7 +364,7 @@ with `tag.choices`. Each edit is one undo step.
 ## Number runs
 
 A number fills the value column, its unit in words inside the field's right
-edge (`2.50 world units a second`, `1.00 °`). A field whose range is known
+edge (`2.50 units a second`, `1.00 °`). A field whose range is known
 fills behind the number by how far along it is. Zero and default values use
 `DIM`. Other numbers use `TEXT`. At rest a decimal trims
 trailing zeros to two places, with zero and large integers shown as

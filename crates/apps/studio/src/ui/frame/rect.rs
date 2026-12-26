@@ -27,7 +27,7 @@ impl Rect {
     }
 
     /// `w` points on the left, the rest after a gap on the right.
-    pub(super) fn split_x(self, w: f32) -> (Rect, Rect) {
+    pub(crate) fn split_x(self, w: f32) -> (Rect, Rect) {
         let w = w.clamp(1.0, (self.size[0] - PANE_GAP - 1.0).max(1.0));
         (
             Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
