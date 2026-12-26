@@ -272,7 +272,7 @@ Callers that hold only `&App` pass the piece a function reads.
 |---|---|---|
 | the gizmo | `viewport.rs`, `lighting`, `camera_keys`, `gizmo_look` | `dear-imguizmo` with its `wasm` feature under Studio's `web`; the provider's build (dear-imgui-rs 0.23.0, `xtask`) compiles ImGuizmo in and exports it |
 | `ui::controls::{begin_popup_below, open_popup_from, popup_anchor, fit_text, card_keep_out, record_overlay, CHEVRON}`, `ui::interact::{viewport, drop_target}`, `ui::outliner::placement_matches` | several | built under both features by the component kit's lane |
-| the clock | `viewport.rs`, `daylight` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`); `app/environment.rs` takes std's |
+| the clock (built) | `viewport.rs`, `daylight`, `app/environment.rs`, `app/sky_pick.rs` | `timeline::host_clock::Instant`, which `play::presence` takes too (`placements.show`, `gizmo.show`) |
 | the level's load | `level` (`Loading::start`) | `background::spawn_load` |
 | the features | `Cargo.toml`, `lib.rs` | `scenario-edit` with `native-preview`, `level-frame`, `native-render`, `game-render` and `geometry-edit` for both; `viewport` and the moved modules under `any(native, web)` |
 
