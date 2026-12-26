@@ -363,8 +363,8 @@ kind its outline, its strip's height, a source and a note:
 
 | Kind | Strip height | Source | What Halo 2 draws there |
 |---|---|---|---|
-| Hill | 0.8 | `game` | the hill strip, in the holder's colour |
-| Bomb goal | `GOAL_HEIGHT` 0.4 | `game` | the goal ring, in white, at each goal but the viewer's own team's |
+| Hill | 0.8 | `game` | the hill strip, grey 0.5 with nobody in it (`look::HILL_UNHELD`), else in the holder's colour |
+| Bomb goal | `GOAL_HEIGHT` 0.4 | `game` | the goal ring, in white (`look::GOAL_RING`), at each goal but the viewer's own team's, in Assault alone |
 | Flag return | 0.4 | `nearest` | nothing: the ring is made and not drawn |
 | Territory | 0.8 | `nearest` | the flag object alone |
 | Race checkpoint | 0.6 | `nearest` | nothing: the disc ships no Race game |
@@ -386,12 +386,18 @@ and the marker's info says so where Halo 2 draws none itself
 area). A strip tiles by its own height, `max(2, round(perimeter / (height x
 1.2)))`.
 
-**The look.** Four parts, in the area's colour, with the values of
-`look::BOUNDARY_*`:
+**The colour.** Where Halo 2 draws the boundary itself, the strip and the
+light it throws keep the game's colour, and the strip its full strength in
+every state (`Boundary::own`, `paint`, `brightness`). A borrowed strip takes
+the marker's colour: its team's, or the neutral one where no team owns it.
+The edge on the ground is an editor's line and always the marker's, so a
+white goal still says whose it is.
+
+**The look.** Four parts, with the values of `look::BOUNDARY_*`:
 
 | Part | Rest | Filtered | Hover, selected | Active |
 |---|---|---|---|---|
-| Strip, alpha | 0.75 | 0.85 | 0.9 | 1 |
+| Strip, alpha (borrowed; the game's own is 1) | 0.75 | 0.85 | 0.9 | 1 |
 | Ground glow, width inside and alpha at the outline | 0.45, 0.22 | 0.5, 0.28 | 0.5, 0.3 | 0.6, 0.45 |
 | Ground edge, alpha | 0.6 | 0.85 | 1 | 1 |
 | Upright glow, alpha at the ground | 0.22 | 0.26 | 0.28 | 0.34 |
@@ -409,18 +415,37 @@ it (`Boundary::outline`, `Boundary::reach`;
 "Area states"). The plate, the post, the pips and the handles are a selected
 area's alone.
 
-**The goal's size.** `0x00243c00` starts a goal ring at half a unit and
-grows it to the farthest flag, across the floor, of the goal's type (1
-Capture the Flag, 3 Assault) and team with identifier 1, of at most eight;
-its heights reach 0.1 under the lowest of them and 0.9 over the highest
-(`Area::of_goal`). `marker_view` applies it to flags of identifier 0, and
-draws a size flag as a pennant.
+**The goals.** The ring draws for game engine 9 (`0x002417a0`), which is
+Assault: the engine index of a variant record
+(`variants::record::GameType::from_engine`, `+0x44`; the round's record is
+at `[0x4e6948]+0x13c`, so the test reads `+0x180`), the engine that shares
+Capture the Flag's object in the table `0x00378500` fills
+([bots-weapons-objectives.md](../../live/bots/bots-weapons-objectives.md)).
+At a round's start `0x00240160` finds each team's goals and sizes them:
+
+| Step | Code | What it does |
+|---|---|---|
+| Find | `0x00243b10` | takes the first eight flags of the goal's type (1 Capture the Flag, 3 Assault) and team with identifier 0, passes over those the rule being played does not admit, and gives the first two left in scenario order |
+| Keep | `0x002401c6`, `0x002401c9` | the first is the team's goal, the second its second goal (`+0x14` and `+0x26` of the CTF and Assault globals, by team) |
+| Size | `0x00243c00` | half a unit, grown to the farthest flag across the floor of the same type and team with identifier 1 for the goal and 2 for the second goal, of at most eight, those the rule admits; from 0.1 under the lowest of them to 0.9 over the highest (`Area::of_goal`) |
+
+A flag's bits at `+0x16` name the rules that admit it (`Gameplay::rules`):
+1 several flags or bombs, 2 one, 4 a neutral one, against the variant's
+`+0x240` of 0, 1 and 2. A flag with none is in no game. `marker_view::Goals`
+does the same for each rule in turn, and a flag takes its part in the first
+that uses it (`GoalRole`): a goal, a size flag, which draws as a pennant, or
+unused, which `markers.list` and the caption say.
 
 **Spawn zones** come from the scenario's spawn data (`scnr +0x318`, one
 element of 0x60; `scenario_edit::spawn_zones`): respawn zones at `+0x50` and
 initial zones at `+0x58`, 0x30 a row, with the position at `+0x10`, heights
 at `+0x1c` and `+0x20`, the inner and outer radii at `+0x24` and `+0x28` and
-the weight at `+0x2c`. The reader is `0x0023b170`. A zone draws a second,
+the weight at `+0x2c`. The reader is `0x0023b170` and the score
+`0x0023b060`. `0x0023b3f0` gives a zone its heights, each without its sign:
+its own, else the spawn data's shared lower (`+0x0`) or upper (`+0x4`)
+height, else the multiplayer globals' (`+0x154`, `+0x150` of the constants).
+The scenario does not hold the last, so such a zone draws at a marker zone's
+default and `markers.list` says so. A zone draws a second,
 fainter edge at its inner radius and is read only.
 
 ## When a form shows
@@ -590,10 +615,6 @@ follows MK14.
   heights. The strip's eye fade takes the ring's mean and farthest point,
   where Halo 2 takes the flags'. The bots' own hill test
   (`bots::objective::zones::first_hill`) still uses the flags' hull.
-- That engine type 9, the one the goal ring draws for (`0x002417a0`), is
-  Assault: read from the code round it, not seen in play. How a second
-  goal's flags (identifier 2) pick its marker. That the spawn data's
-  `+0x4` is the zones' shared upper height.
 
 - The radius within which the retail engines score a flag capture and
   arm a bomb. Until it is read from the image, a capture plate and a

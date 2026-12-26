@@ -68,7 +68,7 @@ Collision-only surfaces (the **Collision only** layer: invisible walls, floors a
 
 #### Area states
 
-A hill, a territory and a siege zone draw in the neutral or siege colour whatever their flag's team field holds: whoever holds one in a match owns it (`Kind::area_owned`, `Placed::drawn_team`). A flag return and a bomb goal draw in their team's colour. The edit form's pips still count the authored team.
+A hill, a territory and a siege zone draw in the neutral or siege colour whatever their flag's team field holds: whoever holds one in a match owns it (`Kind::area_owned`, `Placed::drawn_team`). A flag return draws in its team's colour. A bomb goal's ring is white and a hill's grey, as in the game, and the line on the ground is the marker's own colour. The edit form's pips still count the authored team.
 
 `AreaDress` says how a view draws them: `Style::InGame` with the strips or the upright glow in their place, or `Style::Simple`, the outline and band of the shared set's "Area states" (`Placed::area_mesh`) and the full edit form on hover and selection.
 
@@ -76,7 +76,7 @@ Pointed at or selected, an area as in the game draws nothing over its material:
 
 | Piece | Hover | Selected |
 |---|---|---|
-| Strip and ground glow | the edit state's, in the area's colour | the same |
+| Strip and ground glow | the edit state's, in the colours they have at rest | the same |
 | Outline, 1.5 pixels: the foot full over a dark fringe, the strip's top at `look::BOUNDARY_TOP` 0.4, a spawn zone's inner edge | the area's colour, lifted | white |
 | Plate, post, team pips, hill corners | none | white |
 | Hairlines at the area's highest and lowest, where the strip does not show them | none | white, `look::BOUNDARY_REACH` 0.3 |
@@ -284,7 +284,7 @@ The tests below specify acceptance for each proposed slice. A missing capability
 | Claim | Code or existing test |
 |---|---|
 | GO1: one hill outline, a dual-role volume once, an unknown flag's glyph, bounds at rest and on hover | **Test** `gameplay_view::tests::{three_corners_of_a_hill_make_one_outline,a_dual_role_volume_draws_once,an_unknown_flag_keeps_its_glyph,model_bounds_rest_small_and_muted_and_grow_on_hover,batch_classes_count_the_draws}` |
-| Areas as in the game: strip, glow and edge, the glow in the strip's place, colours, far reading, goal size flags, spawn zones, the focused outline | **Test** scenario-edit `gameplay_view::tests::{a_focused_area_keeps_its_material_under_a_thin_outline,a_focused_teleporter_keeps_its_arrow,a_hill_as_in_the_game_is_its_strip_its_glow_and_its_edge,a_view_with_no_strips_stands_a_glow_in_their_place,every_area_flag_draws_a_strip_in_its_colour,a_spawn_zone_hovers_and_is_never_selected,density::a_wide_area_reads_from_far_away}`, `marker_view::tests::{a_goal_takes_its_ring_from_its_size_flags,a_race_checkpoint_is_numbered_by_its_team_field}`, `game_markers` `boundary::tests`, Studio `api::tests::markers_tests::markers_list_gives_the_spawn_zones_and_each_areas_material` |
+| Areas as in the game: strip, glow and edge, the glow in the strip's place, colours, far reading, goal size flags, spawn zones, the focused outline | **Test** scenario-edit `gameplay_view::tests::{a_focused_area_keeps_its_material_under_a_thin_outline,a_focused_teleporter_keeps_its_arrow,a_hill_as_in_the_game_is_its_strip_its_glow_and_its_edge,a_view_with_no_strips_stands_a_glow_in_their_place,every_area_flag_draws_a_strip_in_its_colour,a_spawn_zone_hovers_and_is_never_selected,density::a_wide_area_reads_from_far_away}`, `marker_view::tests::{a_goal_takes_its_ring_from_its_size_flags,a_teams_second_goal_is_its_second_flag_and_takes_identifier_two,a_goal_counts_only_in_the_rules_its_bits_name,a_race_checkpoint_is_numbered_by_its_team_field}`, `game_markers` `boundary::tests`, Studio `api::tests::markers_tests::markers_list_gives_the_spawn_zones_and_each_areas_material` |
 | GO1: off/on scene pixels, x-ray, batch counts, both depth paths | **Test** `render::gameplay_batches::tests::{annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray,annotations_test_depth_against_the_native_floor}` |
 | Zones: per-kind tint, per-state edges and faces, no opaque face, hatch on kill alone, the muted kill | **Test** `game_markers` `volume_look::tests::{each_kind_has_its_tint_from_the_shared_colours,each_state_has_its_edges_and_faces,no_state_draws_an_opaque_face,a_box_face_glows_only_round_its_rim,only_a_kill_zone_is_hatched,a_kill_zone_is_muted}` |
 | Zones in the level view: rest, filtered, hover and selected edges, fringes and faces; hidden edges dashed without x-ray | **Test** `gameplay_view::tests::a_dual_role_volume_draws_once`, `render::gameplay_batches::tests::{a_zone_edge_behind_the_scene_draws_dashed_without_xray,the_wire_shader_with_zone_dashes_validates}` |

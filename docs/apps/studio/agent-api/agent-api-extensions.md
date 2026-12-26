@@ -978,9 +978,12 @@ hill), item spawners and trigger volumes, all from the shared
   "default"` marks a flag with no shaped area; `flags` is a goal sized by
   its identifier-1 flags, `rules` a race checkpoint and `scenario` a spawn
   zone, whose `id` is `respawn_zones[n]` or `initial_spawn_zones[n]`.
-  `material` is `{shader, source, height, note}` for an area: the open
+  `material` is `{shader, source, height, colour, note}` for an area: the open
   map's hill shader (`null` when it holds none), `game` where Halo 2 draws
-  that boundary itself and `nearest` where it stands in, and both in words. `kind` is a name of
+  that boundary itself, in the game's own `colour`, and `nearest` where it
+  stands in, and both in words, with what else an author should know: a goal
+  flag no flag or bomb rule uses, a spawn zone whose height is the
+  multiplayer globals'. `kind` is a name of
   `markers.render`'s `kinds`; `layer` one of `spawn_points`, `flags`,
   `netgame_items`, `trigger_volumes`, `kill_volumes`, `bsp_switches`. A
   name that is neither is `INVALID_PARAMS`. A flag of a type the game

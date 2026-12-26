@@ -11,7 +11,7 @@ use scenario_edit::marker_view::game_markers::{
     self, Area, Form, Kind, Marker, Mesh, Palette, Part, Place, Shape, SpawnUse, Tint,
     boundary::TELEPORTER_SHADER,
 };
-use scenario_edit::marker_view::{self, Placed};
+use scenario_edit::marker_view::{self, GoalRole, Placed};
 use scenario_edit::render::{self, Viewport};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -32,9 +32,9 @@ pub struct Markers {
 const METHODS: &[MethodDef] = &[
     MethodDef {
         name: m::MARKERS_LIST,
-        summary: "Every game type marker of the open map as it appears at rest in the level view (`icon` names the detailed plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), race checkpoints, item spawners, the scenario's respawn and initial spawn zones, and trigger volumes. `area_from` says where an area came from: corners (a hill's flags), flags (the flags that size a goal), rules (a race checkpoint), scenario (a spawn zone), default, or null for one the document stores. `material` is what the level view draws the area's boundary with as in the game: the map's `shader` (null when it holds none, and a plain glow stands in), `source` game when Halo 2 draws this marker so itself and nearest when it is a stand-in, the strip's `height` and a `note` in words. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
+        summary: "Every game type marker of the open map as it appears at rest in the level view (`icon` names the detailed plate's drawing, `use` is a spawn's respawn or start): spawns, bomb, flag, ball, teleporter and territory flags, hills (three or more corner flags of one hill are one marker with the area of their hull), race checkpoints, item spawners, the scenario's respawn and initial spawn zones, and trigger volumes. `area_from` says where an area came from: corners (a hill's flags), flags (the flags that size a goal), rules (a race checkpoint), scenario (a spawn zone), default, or null for one the document stores. `material` is what the level view draws the area's boundary with as in the game: the map's `shader` (null when it holds none, and a plain glow stands in), `source` game when Halo 2 draws this marker so itself and nearest when it is a stand-in, the strip's `height` and `colour` (the game's own where `source` is game) and a `note` in words, which also names a goal flag no flag or bomb rule uses. `kind` (a name from markers.render's kinds, e.g. spawn, hill, trigger_volume) and `layer` (spawn_points, flags, netgame_items, trigger_volumes, kill_volumes, bsp_switches) narrow it. A flag of a type the game does not read has no marker",
         params: r#"{"kind?":"string","layer?":"string"}"#,
-        result: r#"{"markers":"[{id,kind,layer,team,icon,use,position,facing,label,number,area,area_from,material:{shader,source,height,note},members,bounds,lines,triangles}]","counts":"{kind: integer}"}"#,
+        result: r#"{"markers":"[{id,kind,layer,team,icon,use,position,facing,label,number,area,area_from,material:{shader,source,height,colour,note},members,bounds,lines,triangles}]","counts":"{kind: integer}"}"#,
         example: r#"{"kind":"spawn"}"#,
         planned: None,
     },
@@ -201,7 +201,8 @@ fn list(app: &App, p: &P) -> Reply {
             *n = json!(n.as_u64().unwrap_or(0) + 1);
             let mut r = row(x, &mesh);
             r["colour"] = json!(x.rest_colour(&palette));
-            r["material"] = material(x, shader, plasma);
+            let zone = x.zone.and_then(|i| scenario.spawn_zones().zones.get(i));
+            r["material"] = material(x, &palette, shader, plasma, zone.is_some_and(|z| z.globals_height));
             r
         })
         .collect();
@@ -232,9 +233,9 @@ pub(crate) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<P
 
 /// What a marker's area is drawn with as in the game (`markers.list`'s
 /// `material`): the map's shader, or null when it holds none, whether Halo 2
-/// draws this marker that way itself, and both in words. Null for a marker
-/// with no boundary.
-fn material(x: &Placed, shader: Option<&str>, plasma: bool) -> Value {
+/// draws this marker that way itself, the strip's colour, and what an author
+/// should know in words. Null for a marker with no boundary.
+fn material(x: &Placed, palette: &Palette, shader: Option<&str>, plasma: bool, globals_height: bool) -> Value {
     let Some(b) = x.boundary() else { return Value::Null };
     let mut note = b.note.to_owned();
     if matches!(x.marker.kind, Kind::TeleporterSender | Kind::TeleporterReceiver) {
@@ -244,10 +245,22 @@ fn material(x: &Placed, shader: Option<&str>, plasma: bool) -> Value {
             " The map holds no teleporter_plasma."
         };
     }
+    if x.goal == GoalRole::Unused {
+        note += " No flag or bomb rule uses this flag, so the game never makes its ring.";
+    }
+    if globals_height {
+        note += " Its height is the multiplayer globals', drawn here at a zone's default.";
+    }
     if shader.is_none() {
         note += " The map holds no hill shader, so a plain glow stands in the strip's place.";
     }
-    json!({"shader": shader, "source": b.source.name(), "height": b.height, "note": note})
+    json!({
+        "shader": shader,
+        "source": b.source.name(),
+        "height": b.height,
+        "colour": b.paint(x.rest_colour(palette)),
+        "note": note,
+    })
 }
 
 fn row(x: &Placed, mesh: &Mesh) -> Value {

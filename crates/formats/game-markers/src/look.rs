@@ -310,6 +310,11 @@ pub const HILL_STRIP_EDIT: f32 = 0.85;
 /// the edit form and live. The strip's alpha: brighter at rest than
 /// [`HILL_STRIP_REST`], since here the material is the marker.
 pub const BOUNDARY_STRIP: [f32; 4] = [0.75, 0.85, 0.9, 1.0];
+/// A hill's colour with nobody in it, or both sides: the grey `0x002be3b0`
+/// gives (`0x004409f4`).
+pub const HILL_UNHELD: [f32; 3] = [0.5; 3];
+/// The goal ring's colour (`0x00244470`).
+pub const GOAL_RING: [f32; 3] = [1.0; 3];
 /// The ground edge's alpha.
 pub const BOUNDARY_EDGE: [f32; 4] = [0.6, 0.85, 1.0, 1.0];
 /// The inner edge of a spawn zone, over the outer one's alpha.
