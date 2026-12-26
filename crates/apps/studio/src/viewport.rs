@@ -88,6 +88,8 @@ mod spots_overlay;
 #[cfg(feature = "native")]
 pub(crate) mod status_rows;
 #[cfg(feature = "native")]
+pub(crate) mod terrain_tool;
+#[cfg(feature = "native")]
 pub(crate) mod water_tool;
 #[cfg(feature = "native")]
 mod world_pick;

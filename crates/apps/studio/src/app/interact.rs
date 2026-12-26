@@ -26,6 +26,7 @@ use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
 use super::tag_structure::{self as structure, PasteFrom};
+use super::world_tool::WorldTool;
 use super::{Action, App, ToolKind, string_ids, tag_api, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
@@ -1855,6 +1856,22 @@ impl App {
             }
             return;
         }
+        // Ground and Paint: the stroke, then the weather that runs, then the
+        // tool.
+        if matches!(self.world_tool(), WorldTool::Ground | WorldTool::Paint) {
+            let brush = &mut self.place_tools.scatter.brush;
+            if brush.painting() {
+                return brush.put_away();
+            }
+            let ended = {
+                let mut desk = self.desk_mut();
+                desk.terrain_drop() || desk.terrain_stop()
+            };
+            if !ended {
+                let _ = self.take_world_tool(WorldTool::Select);
+            }
+            return;
+        }
         if let Some(target) = self.modeling.session.active {
             return self.run(Action::Model(super::modeling::ModelAction::Close(target)));
         }
@@ -1882,7 +1899,7 @@ impl App {
             return;
         }
         // Nothing picked and nothing open: the tool itself goes.
-        let _ = self.take_world_tool(super::world_tool::WorldTool::Select);
+        let _ = self.take_world_tool(WorldTool::Select);
     }
 
     /// The row of the Scene list `step` rows from the primary selection,

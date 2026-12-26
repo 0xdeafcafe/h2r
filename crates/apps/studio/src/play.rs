@@ -87,6 +87,7 @@ mod sim_pause;
 pub mod step;
 pub mod mode_switch;
 mod light_reload;
+mod terrain;
 mod water;
 mod rendered_bsp;
 mod physics_lab;
@@ -359,6 +360,8 @@ pub struct Play {
     pub world_cut: world_cut::Cut,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
+    /// What of the level's ground the game was sent (`play::terrain`).
+    terrain: terrain::Sent,
     /// When the own game in Forge's object pool is read next
     /// (`play::forge::pool_due`).
     next_forge_pool: Instant,
@@ -561,6 +564,7 @@ impl Play {
             status_activation: None,
             world_cut: world_cut::Cut::default(),
             next_live_status: Instant::now(),
+            terrain: terrain::Sent::default(),
             next_forge_pool: Instant::now(),
             scenario_tag: None,
 
@@ -2191,6 +2195,7 @@ impl Play {
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
+        self.send_terrain(app, now);
         self.pump_rendered_bsp(app, now);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
@@ -2954,6 +2959,7 @@ impl Play {
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
+            (Purpose::Terrain(asked), result) => self.terrain_answer(app, asked, result),
             (Purpose::RenderBsp(to), result) => self.rendered_bsp_answer(app, to, result),
             (Purpose::WaterPick(world, serial, limit), result) => self.water_pick_answer(app, world, serial, limit, result),
             (Purpose::ShaderOverride(program), result) => {

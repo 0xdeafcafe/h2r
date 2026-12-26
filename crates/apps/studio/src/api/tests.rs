@@ -108,6 +108,7 @@ mod path_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
+mod terrain_tests;
 mod water_tests;
 mod update_tests;
 mod gate1_tests;
@@ -327,6 +328,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
+        // A ground with two layers, and materials to look like something with
+        // (api/tests/terrain_tests.rs).
+        m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A stroke that waits, to take back (api/tests/place_bring_tests.rs).

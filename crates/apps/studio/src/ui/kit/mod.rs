@@ -23,6 +23,7 @@ pub(crate) mod pane;
 mod raw;
 pub(crate) mod row;
 pub(crate) mod tabs;
+pub(crate) mod tile;
 pub(crate) mod tips;
 pub(crate) mod tokens;
 pub(crate) mod timeline;

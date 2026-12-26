@@ -93,6 +93,8 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(place::Place::default()));
     all.push(Box::new(place::Path));
     all.push(Box::new(place::Volume));
+    all.push(Box::new(super::ground::Ground::default()));
+    all.push(Box::new(super::paint::Paint::default()));
     all.push(Box::new(nature::Water));
     all.push(Box::new(nature::Sky));
     all.push(Box::new(nature::Light));

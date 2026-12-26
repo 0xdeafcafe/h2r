@@ -4,10 +4,13 @@
 //! the tool in hand ([`hand::Hand`]).
 
 mod arrange;
+mod ground;
 mod hand;
+mod land;
 mod level;
 mod nature;
 mod old;
+mod paint;
 mod parts;
 pub(in crate::ui) mod pieces;
 mod place;

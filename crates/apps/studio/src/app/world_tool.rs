@@ -14,6 +14,8 @@ use scenario_edit::native_view::Lighting;
 use super::bsp_areas::{AreaAction, AreaMode};
 use super::shortcuts::{self, Command, Run};
 #[cfg(feature = "native")]
+use super::terrain::Holding;
+#[cfg(feature = "native")]
 use super::Action;
 use super::App;
 
@@ -184,6 +186,7 @@ impl App {
         match tool {
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
             WorldTool::Water => self.water_off(),
+            WorldTool::Ground | WorldTool::Paint if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
             WorldTool::Volume if self.forge_mode_on() => Some(super::forge_mode::VOLUMES.into()),
             WorldTool::Geometry if self.forge_mode_on() => Some(super::forge_mode::GEOMETRY.into()),
             WorldTool::Place if self.forge_mode_on() => Some(super::forge_mode::USE_PANEL.into()),
@@ -204,12 +207,15 @@ impl App {
         match before {
             WorldTool::Path => self.desk_mut().path_set_tool(false)?,
             WorldTool::Water => self.desk_mut().water_set_tool(false)?,
+            WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
             WorldTool::Geometry => self.leave_geometry(),
             _ => {}
         }
         match tool {
             WorldTool::Path => self.desk_mut().path_set_tool(true)?,
             WorldTool::Water => self.desk_mut().water_set_tool(true)?,
+            WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
+            WorldTool::Paint => self.paint_hold(None)?,
             WorldTool::Geometry => self.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry))),
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
