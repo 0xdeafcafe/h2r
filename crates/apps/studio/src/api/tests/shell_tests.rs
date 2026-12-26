@@ -448,17 +448,17 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let item = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("missing {id}"));
     for (menu, ids) in [
         ("File", &["open-source", "codex", "games", "imports"][..]),
-        ("Maps", &["new-map", "lightmaps"][..]),
-        ("Modes", &["skulls", "playlists"][..]),
-        ("Assets", &["tags"][..]),
+        ("Level", &["maps", "lightmaps"][..]),
+        ("Game", &["skulls", "playlists"][..]),
+        ("Tag", &["tags"][..]),
         ("View", &["snap-grid"][..]),
-        ("Account", &["account"][..]),
+        ("Tools", &["account"][..]),
     ] {
         for &id in ids {
             assert_eq!(item(id)["menu"], menu, "{id}");
         }
     }
-    // The catalogue includes the admin-only Modes row, disabled when signed out.
+    // The catalogue includes the admin-only Playlists, disabled when signed out.
     assert_eq!(item("playlists")["enabled"], false);
     assert_eq!(item("playlists")["why"], "Sign in to Live as an admin first");
     for id in ["new-playlist", "default-playlist", "open-playlist"] {
@@ -905,20 +905,19 @@ fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
 }
 
 #[test]
-fn shell_capture_opens_a_ribbon_in_the_capture_only() {
-    let t = Temp::new("ribbon");
+fn shell_capture_opens_a_menu_in_the_capture_only() {
+    let t = Temp::new("capture-menu");
     let mut app = app(&t);
     let mut api = Api::new();
-    // The bar has no Rules, Content or Engine menu (game types are Modes
-    // > Game types).
-    for menu in ["unknown", "rules", "content", "engine"] {
+    // The menu row has none of these.
+    for menu in ["unknown", "rules", "maps", "modes", "assets"] {
         let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu": menu}));
         assert_eq!(code_of(invalid), code::INVALID_PARAMS, "{menu}");
     }
-    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"maps","chat":100}));
+    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"file","chat":100}));
     assert_eq!(code_of(mixed), code::INVALID_PARAMS);
-    for name in ["maps", "modes", "assets", "closed"] {
-        let mut args = json!({"size":[900,640],"out":t.path("ribbon.png")});
+    for name in ["file", "Level", "tools", "help", "closed"] {
+        let mut args = json!({"size":[900,640],"out":t.path("menu.png")});
         if name != "closed" {
             args["menu"] = json!(name);
         }

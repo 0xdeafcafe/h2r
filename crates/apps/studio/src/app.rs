@@ -412,7 +412,7 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Maps > Lightmaps: the World's Environment tool on its Bake
+    /// Level > Lightmaps: the World's Environment tool on its Bake
     /// section, each BSP's lightmap and the shading views
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
@@ -649,6 +649,8 @@ pub enum Action {
     /// The Strings page's **Save all**: every string draft, group by
     /// group (`App::save_strings`).
     SaveAllStrings,
+    /// Save every document with unsaved work, each to where it goes.
+    SaveAll,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -659,16 +661,16 @@ pub enum Action {
     /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
-    /// Maps > Forge: Forge mode on for the open level, with its variant
+    /// Level > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
     /// Forge mode off; the variant stays open as a document only while it has edits.
     LeaveForge,
-    /// Assets > Captures: the browser (docs/apps/studio/films.md).
+    /// Animate > Captures: the browser (docs/apps/studio/films.md).
     OpenFilms,
-    /// Assets > Captures: the browser showing the films with saved clips.
+    /// Animate > Captures: the browser showing the films with saved clips.
     OpenClips,
-    /// A ribbon or menu row with no command of its own
+    /// A menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
     /// A film in the player, its session started.
@@ -2384,6 +2386,12 @@ impl App {
             }
             Action::SaveStrings => self.save_shown_strings(),
             Action::SaveAllStrings => self.save_strings(),
+            Action::SaveAll => {
+                let edits = self.pending_edits(pending_edits::Scope::Exit);
+                for (_, why) in self.save_pending(&edits) {
+                    self.error(why);
+                }
+            }
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);

@@ -706,7 +706,7 @@ impl App {
         forge_build::base_print(&map, scenario, block, index).map_err(|e| e.to_string())
     }
 
-    /// Maps > Forge: the mode on for the open scenario (its variant
+    /// Level > Forge: the mode on for the open scenario (its variant
     /// document in front), or just the document when the mode is on.
     pub fn open_forge(&mut self) {
         if self.forge_mode_on() {
