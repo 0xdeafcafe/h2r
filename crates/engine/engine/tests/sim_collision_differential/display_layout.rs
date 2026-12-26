@@ -150,5 +150,47 @@ fn refresh_matches_the_guest() {
                 &|c, g, pc| d::refresh::run(c, g, pc),
             );
         }
+
+        // A hit launches the dashboard, which never returns. Compare both
+        // arms at the launch itself, including its arguments and return PC.
+        const DASHBOARD: u32 = 0x0022_38f4;
+        for (mode, record, button) in [
+            (0u8, 0x004e_61dc + 3 * 72, 0), // local hit survives a second-button miss
+            (0x80, 0x004e_630c, 12),         // second button on the shared pad
+        ] {
+            let mut rng = Rng(0x159e_3779_b97f_4a7c ^ u64::from(mode));
+            let mut c = entry_cpu(&mut rng, d::refresh::ENTRY);
+            let mut m = m0.clone();
+            setup(&mut m, 1, 0x1234, 3, 1, 3);
+            m.store(0x004e_61b9, &[mode]);
+            for slot in 0..4 {
+                m.word(0x004e_61cc + 4 * slot, u32::from(slot == 3));
+            }
+            for pad in [0x004e_61dc + 3 * 72, 0x004e_630c] {
+                m.store(pad + 16, &[0]);
+                m.store(pad + 28, &[0]);
+            }
+            m.store(record + 16 + button, &[0x80]);
+
+            let (mut expected, mut original) = (ir_cpu(&c), m.clone());
+            for _ in 0..1024 {
+                let pc = expected.eip;
+                if pc == DASHBOARD {
+                    break;
+                }
+                oracle.prime(pc);
+                expected.eip = interp::step(&mut expected, &mut original, &oracle.cache[&pc])
+                    .unwrap_or_else(|e| panic!("button {button} at {pc:#x}: {e:?}"))
+                    .target();
+            }
+            assert_eq!(expected.eip, DASHBOARD, "button {button} missed the dashboard");
+            let transfer = d::refresh::run(&mut c, &mut m, d::refresh::ENTRY).unwrap();
+            assert_eq!(transfer, TransferAbi::call(DASHBOARD, 0x0021_347f));
+            c.eip = transfer.target_pc;
+            assert_eq!(ir_cpu(&c), expected, "button {button}: CPU at launch");
+            for p in m.touched(&original, STACK, (0, 0)) {
+                assert_eq!(m.get(p), original.get(p), "button {button}: byte at {p:#x}");
+            }
+        }
     });
 }

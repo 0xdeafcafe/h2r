@@ -7,6 +7,7 @@
 //! memory. Its adapter gathers, the kernel computes, the adapter scatters.
 #![deny(clippy::disallowed_methods)]
 
+pub mod controller_buttons;
 pub mod dirty_message;
 pub mod hash_table_reset;
 pub mod light_pass_selection;

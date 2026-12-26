@@ -1,19 +1,52 @@
-//! `0x002122b0`, the collision-model tag's post-process (`docs/formats/tags/collision.md`,
-//! "BSP physics"): for each region's each permutation, the callee `0x246c60`
-//! builds one Havok slot per BSP physics block. The loop's indices live in
-//! the frame; the body replays them in place, register, flag and stack
-//! effect for effect, with each callee as a call transfer resumed at its
-//! retail site (the pattern of [`super::bsp_switch`]).
-use crate::glue::{Memory, Result, add_flags, call, logic_flags, pop, push, ret, sub_flags};
-use runtime::CpuAbi;
+//! Collision-model tag postprocessing. Each permutation pairs its physics
+//! slots with consecutive BSPs, including slots for empty geometry.
+use crate::glue::{Memory, Result, add_flags, logic_flags, pop, push, ret, sub_flags};
+use runtime::{CpuAbi, GuestFault};
+use sim_collision::bsp_physics::{self, Assignment, PhysicsSlot};
+
+type Fault<T> = std::result::Result<T, GuestFault>;
 
 pub const ENTRY: u32 = 0x0021_22b0;
-pub const SITES: &[u32] = &[AFTER_BUILD];
-const AFTER_BUILD: u32 = 0x0021_2326;
-/// Builds one BSP physics slot (EAX the physics block, ECX the slot).
-const BUILD: u32 = 0x0024_6c60;
-/// The tag data table the handle indexes.
+pub const SITES: &[u32] = &[];
 const TAG_DATA: u32 = 0x004e_3b44;
+
+/// The tag slot's field packing and the three concrete Havok types.
+pub struct Slot<'a, M>(pub &'a mut M, pub u32);
+
+impl<M: Memory> PhysicsSlot for Slot<'_, M> {
+    type Error = GuestFault;
+
+    fn code(&mut self) -> Fault<u32> {
+        self.0.u32(self.1.wrapping_add(0x68))
+    }
+
+    fn assign(&mut self, field: Assignment) -> Fault<()> {
+        use Assignment::*;
+        let base = self.1;
+        let word = |off| base.wrapping_add(off);
+        match field {
+            Bsp(v) => self.0.set_u32(word(0x0c), v),
+            ShapeUserData(v) => self.0.set_u32(word(8), v),
+            ShapeType => self.0.set_u32(base, 0x0045_6194),
+            ShapeRefs(v) => self.0.set_u16(word(6), v),
+            CollectionUserData(v) => self.0.set_u32(word(0x58), v),
+            Child(v) => self.0.set_u32(word(0x5c), v),
+            Code(v) => self.0.set_u32(word(0x60), v),
+            CollectionType => self.0.set_u32(word(0x50), 0x0045_5f58),
+            CollectionRefs(v) => self.0.set_u16(word(0x56), v),
+            InitialTreeRefs(v) | TreeRefs(v) => self.0.set_u16(word(0x46), v),
+            InitialTreeType | TreeType => self.0.set_u32(word(0x40), 0x0045_5540),
+            TreeUserData(v) => self.0.set_u32(word(0x48), v),
+            Collection(v) => self.0.set_u32(word(0x4c), v),
+        }
+    }
+
+    fn retain_collection(&mut self) -> Fault<()> {
+        let at = self.1.wrapping_add(0x56);
+        let count = self.0.u16(at)?;
+        self.0.set_u16(at, count.wrapping_add(1))
+    }
+}
 
 fn lt(a: u32, b: u32) -> bool {
     (a as i32) < (b as i32)
@@ -82,28 +115,24 @@ fn permutation(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     }
     c.ebp = 0;
     c.ebx = 0;
-    build(c, g)
-}
+    loop {
+        c.edx = g.u32(c.esi.wrapping_add(8))?;
+        let shapes = g.u32(c.esi.wrapping_add(0x10))?;
+        let bsp = c.ebx.wrapping_add(c.edx).wrapping_add(4);
+        let shape = shapes.wrapping_add(c.ebp);
+        // Preserve the caller's stack spill, including possible aliases.
+        g.set_u32(c.esp.wrapping_sub(4), 0x0021_2326)?;
+        let surfaces = g.u32(bsp.wrapping_add(0x28))? as i32;
+        bsp_physics::fixup(&mut Slot(g, shape), shape, bsp, surfaces)?;
 
-/// `0x212315`: one BSP physics slot.
-fn build(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    c.edx = g.u32(c.esi.wrapping_add(8))?;
-    c.ecx = g.u32(c.esi.wrapping_add(0x10))?;
-    c.eax = c.ebx.wrapping_add(c.edx).wrapping_add(4);
-    add_flags(c, c.ecx, c.ebp);
-    c.ecx = c.ecx.wrapping_add(c.ebp);
-    call(c, g, BUILD, AFTER_BUILD)
-}
-
-/// `0x212326`: the build returned.
-fn after_build(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    c.eax = g.u32(c.esi.wrapping_add(0xc))?;
-    c.edi = c.edi.wrapping_add(1);
-    c.ebx = c.ebx.wrapping_add(0x44);
-    c.ebp = c.ebp.wrapping_add(0x70);
-    sub_flags(c, c.edi, c.eax, 32);
-    if lt(c.edi, c.eax) {
-        return build(c, g);
+        c.eax = g.u32(c.esi.wrapping_add(0xc))?;
+        c.edi = c.edi.wrapping_add(1);
+        c.ebx = c.ebx.wrapping_add(0x44);
+        c.ebp = c.ebp.wrapping_add(0x70);
+        sub_flags(c, c.edi, c.eax, 32);
+        if !lt(c.edi, c.eax) {
+            break;
+        }
     }
     c.eax = g.u32(slot(c, 0x20))?;
     c.ecx = g.u32(slot(c, 0x24))?;
@@ -155,11 +184,7 @@ fn exit(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     ret(g, c, 0)
 }
 
-/// The post-process, from its entry or from its one resume site.
 pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
-    match pc {
-        ENTRY => entry(c, g),
-        AFTER_BUILD => after_build(c, g),
-        _ => unimplemented!("collision: model_postprocess: entered at {pc:#x}"),
-    }
+    debug_assert_eq!(pc, ENTRY);
+    entry(c, g)
 }

@@ -1282,11 +1282,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0023c110, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0023cbb0, EBX, EBX, EBX), // sim-native
     (0x0023d090, 0, EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // sim-native
-    (0x0023e400, ESI, ESI, ESI), // sim-native
     (0x0023f3e0, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x0023f6e0, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-tick
     (0x00245aa0, EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
-    (0x00246c60, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00246e60, EAX | EDX, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI), // sim-native
     (0x00248340, ECX | EBX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x00249170, EDI, EAX | EDI, EAX | EDI), // sim-native
