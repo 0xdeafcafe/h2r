@@ -222,6 +222,30 @@ fn markers_area_set_stores_a_box_and_a_sphere_and_lists_them() {
     }
 }
 
+/// The scenario's spawn zones are rows of their own, and an area's row says
+/// what its boundary is drawn with: here a stand-in, on a map with no hill
+/// shader.
+#[test]
+fn markers_list_gives_the_spawn_zones_and_each_areas_material() {
+    let t = Temp::new("markers-zones");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    open_map(&mut api, &mut app, &t, "zones.map", fixture::fixture_with_spawn_zones());
+    let all = call(&mut api, &mut app, m::MARKERS_LIST, json!({}));
+    assert_eq!(all["counts"]["respawn_zone"], 2);
+    assert_eq!(all["counts"]["initial_spawn_zone"], 1);
+    let zones = call(&mut api, &mut app, m::MARKERS_LIST, json!({"kind": "respawn_zone"}));
+    let zone = &zones["markers"][0];
+    assert_eq!((&zone["id"], &zone["team"]), (&json!("respawn_zones[0]"), &json!(1)));
+    assert_eq!((&zone["layer"], &zone["area_from"]), (&json!("spawn_points"), &json!("scenario")));
+    let material = &zone["material"];
+    assert_eq!((&material["shader"], &material["source"]), (&Value::Null, &json!("nearest")));
+    let note = material["note"].as_str().unwrap();
+    assert!(note.contains("never shows a spawn zone") && note.contains("no hill shader"), "{note}");
+    let spawns = call(&mut api, &mut app, m::MARKERS_LIST, json!({"kind": "spawn"}));
+    assert_eq!(spawns["markers"][0]["material"], Value::Null);
+}
+
 /// `markers.list` names each marker's icon and a spawn's use.
 #[test]
 fn markers_list_names_the_icon_and_a_spawns_use() {

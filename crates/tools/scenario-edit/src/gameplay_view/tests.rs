@@ -37,6 +37,10 @@ fn length(w: &Wire) -> f32 {
     crate::geometry::dot(d, d).sqrt()
 }
 
+/// The simple view, and the game's own look in a view with no strips.
+const SIMPLE: AreaDress = AreaDress { style: Style::Simple, strips: true };
+const NO_STRIPS: AreaDress = AreaDress { style: Style::InGame, strips: false };
+
 /// Three non-collinear corners of one hill are one annotation with one
 /// outline; pointing at any corner hovers the whole hill.
 #[test]
@@ -52,7 +56,7 @@ fn three_corners_of_a_hill_make_one_outline() {
     assert_eq!(hill.members.len(), 3);
     assert_eq!(hill.target, Target::Placement(BlockKind::NetgameFlags, 0));
     assert_eq!(hill.family, Family::Objective);
-    let rest = pack(&index, &Palette::default(), None, |_| State::Rest);
+    let rest = pack_dressed(&index, &Palette::default(), SIMPLE, None, |_| State::Rest);
     assert_eq!(rest.wires.len(), 3, "one floor edge per hull side");
     assert!(rest.wires.iter().all(|w| w.width() == REST_WIDTH && w.color[3] <= REST_LINE));
     assert!(rest.fills.is_empty() && rest.glyphs.is_empty());
@@ -384,44 +388,49 @@ fn hill_index() -> Vec<Annotation> {
     index(flags(&corners, &[(11, 1); 3]), &[], &Layers::default())
 }
 
-/// A hill has one look a state (docs/apps/studio/view-gameplay-objects.md,
-/// "Area states"), in the neutral colour although its flags are team 1's:
+/// A simple hill has one look a state (docs/apps/studio/view-gameplay-objects.md,
+/// "Area states") and no strip, in the neutral colour although its flags are team 1's:
 /// a hill belongs to whoever holds it.
 #[test]
-fn a_hill_has_one_look_a_state() {
+fn a_simple_hill_has_one_look_a_state() {
     let index = hill_index();
     assert_eq!(index.len(), 1);
     let palette = Palette::default();
+    let look = |s: State| {
+        let out = pack_dressed(&index, &palette, SIMPLE, None, |_| s);
+        assert!(out.hill.is_empty(), "{s:?}");
+        out
+    };
     let [r, g, b] = palette.neutral;
     // Rest: three quiet hairlines, no faces.
-    let rest = pack(&index, &palette, None, |_| State::Rest);
+    let rest = look(State::Rest);
     assert_eq!(rest.wires.len(), 3);
     assert!(rest.wires.iter().all(|w| w.color == [r, g, b, look::AREA_REST_EDGE] && w.width() == REST_WIDTH));
     assert!(rest.fills.is_empty() && rest.glyphs.is_empty());
     // Filtered in: a firm outline and the narrow band, two faces an edge.
-    let filtered = pack(&index, &palette, None, |_| State::Filtered);
+    let filtered = look(State::Filtered);
     assert_eq!(filtered.wires.len(), 3);
     assert!(filtered.wires.iter().all(|w| w.color == [r, g, b, look::AREA_FIRM_EDGE] && w.width() == MARKED_WIDTH));
     assert_eq!(filtered.fills.len(), 3 * 2 * 3);
     assert!(filtered.fills.iter().all(|v| v.color == palette.neutral && v.alpha <= look::AREA_BAND_FILTERED[1]));
     assert!(filtered.glyphs.is_empty() && !filtered.wires.iter().any(is_fringe));
     // Active: the game's live area, its wall over the active floor.
-    let active = pack(&index, &palette, None, |_| State::Active);
+    let active = look(State::Active);
     assert!(active.wires.iter().any(|w| w.a[2] != w.b[2]), "the wall's posts");
     assert!(active.wires.len() > filtered.wires.len() && active.fills.len() > filtered.fills.len());
     assert!(active.wires.iter().all(|w| w.width() == MARKED_WIDTH && w.color[..3] == palette.neutral));
     assert!(!active.wires.iter().any(is_fringe));
     // Hover: the edit form, with its stake, plate and fringes.
-    let hover = pack(&index, &palette, None, |_| State::Hover);
+    let hover = look(State::Hover);
     assert!(hover.wires.iter().any(is_fringe) && hover.wires.len() > active.wires.len());
 }
 
-/// A hill draws Halo 2's own strip (`game_markers::hill_strip`) in every
-/// state, in its colour at the state's intensity, for the viewport to draw
-/// with the map's hill look.
+/// As in the game a hill draws Halo 2's own strip in every state, at the
+/// state's intensity, for the viewport to draw with the map's hill look;
+/// at rest it stands on lit ground inside an edge.
 #[test]
-fn a_hill_draws_its_retail_strip_in_every_state_at_the_states_intensity() {
-    use crate::marker_view::game_markers::hill_strip::intensity;
+fn a_hill_as_in_the_game_is_its_strip_its_glow_and_its_edge() {
+    use crate::marker_view::game_markers::boundary::intensity;
     let index = hill_index();
     let palette = Palette::default();
     for (s, area) in [
@@ -439,6 +448,70 @@ fn a_hill_draws_its_retail_strip_in_every_state_at_the_states_intensity() {
             "{s:?}"
         );
     }
+    let rest = pack(&index, &palette, None, |_| State::Rest);
+    assert_eq!(rest.wires.len(), 3, "the edge");
+    assert_eq!(rest.fills.len(), 3 * 4 * 3, "the glow inside and outside it");
+    assert!(rest.wires.iter().all(|w| w.color[3] == look::BOUNDARY_EDGE[0] && w.width() == REST_WIDTH));
+    assert!(rest.fills.iter().all(|v| v.color == palette.neutral && v.alpha <= look::BOUNDARY_GLOW[0][1]));
+    assert!(rest.glyphs.is_empty());
+}
+
+/// A view that cannot draw the strips (a map with no hill shader) stands an
+/// upright glow in their place, never the simple outline alone.
+#[test]
+fn a_view_with_no_strips_stands_a_glow_in_their_place() {
+    let index = hill_index();
+    let palette = Palette::default();
+    for s in [State::Rest, State::Filtered, State::Hover, State::Selected, State::Active] {
+        let b = pack_dressed(&index, &palette, NO_STRIPS, None, |_| s);
+        assert!(b.hill.is_empty(), "{s:?}");
+        let top = b.fills.iter().map(|v| v.position[2]).fold(f32::NEG_INFINITY, f32::max);
+        assert!(top >= 1.0 + 0.8 - 1e-4, "{s:?}: {top}");
+    }
+}
+
+/// Every area kind draws a strip as in the game, in its team's colour where
+/// a team owns it, and a flag that only sizes a goal none.
+#[test]
+fn every_area_flag_draws_a_strip_in_its_colour() {
+    let at = |i: usize| marker(BlockKind::NetgameFlags, i, [20.0 * i as f32, 0.0, 0.0]);
+    let types = [1, 3, 6, 7, 8, 10, 11];
+    let markers: Vec<_> = (0..types.len()).map(at).collect();
+    let fields: Vec<_> = types.iter().map(|&t| (t, 0)).collect();
+    let index = index(flags(&markers, &fields), &[], &Layers::default());
+    assert_eq!(index.len(), types.len());
+    let palette = Palette::default();
+    for (a, ty) in index.iter().zip(types) {
+        let b = pack(std::slice::from_ref(a), &palette, None, |_| State::Rest);
+        assert!(!b.hill.is_empty() && !b.fills.is_empty() && !b.wires.is_empty(), "type {ty}");
+        let want = if matches!(ty, 6 | 10 | 11) { palette.neutral } else { palette.teams[1] };
+        assert!(b.hill.iter().all(|v| v.colour[..3] == want[..]), "type {ty}");
+    }
+    let near = [marker(BlockKind::NetgameFlags, 0, [0.0; 3]), marker(BlockKind::NetgameFlags, 1, [2.0, 0.0, 0.0])];
+    let goal = super::index(flags(&near, &[(3, 0), (3, 1)]), &[], &Layers::default());
+    let size = pack(&goal[1..], &palette, None, |_| State::Rest);
+    assert!(size.hill.is_empty() && !size.glyphs.is_empty(), "a size flag stays a pennant");
+}
+
+/// A spawn zone is its own target, drawn on the spawn points' layer and
+/// never selected.
+#[test]
+fn a_spawn_zone_hovers_and_is_never_selected() {
+    use crate::marker_view::placed_zones;
+    let bytes = crate::fixture::fixture_with_spawn_zones();
+    let mut map = map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let scenario = crate::Scenario::read(&mut map).unwrap();
+    let zones = placed_zones(&scenario.spawn_zones().zones);
+    let index = index(zones.clone(), &[], &Layers::default());
+    assert_eq!(index.len(), 3);
+    assert_eq!(index[1].target, Target::SpawnZone(1));
+    assert!(index[1].covers(Target::SpawnZone(1)) && !index[1].covers(Target::SpawnZone(0)));
+    assert_eq!(selection_state(&index[1], &[], None, Some(Target::SpawnZone(1))), State::Hover);
+    let rest = pack(&index[..1], &Palette::default(), None, |_| State::Rest);
+    assert_eq!(rest.wires.len(), 64, "the outer radius and the inner one");
+    let mut layers = Layers::default();
+    layers.set(LayerId::SpawnPoints, false);
+    assert!(super::index(zones, &[], &layers).is_empty());
 }
 
 /// A team's base keeps its team's colour in every state.
@@ -552,6 +625,39 @@ mod density {
                 assert_eq!(f.dot_at([50.0; 2]), Some(a[0].target));
             }
         }
+    }
+
+    /// An area as in the game keeps its whole look past the dot tier while
+    /// it is wide enough on screen, firmer the farther it is, and turns into
+    /// a dot under a few pixels; a simple one is a dot at the tier's edge.
+    #[test]
+    fn a_wide_area_reads_from_far_away() {
+        let hill = hill_index();
+        let palette = Palette::default();
+        let at = |distance: f32, dress: AreaDress| {
+            let cam = Camera { target: [2.0, 1.0, 1.0], pitch: 0.6, ..camera(distance) };
+            let mut f = rest(&[], &cam);
+            f.dress = dress;
+            f.repack(&hill, &palette, &cam, [1000, 1000], &[], None, None);
+            let place = cam.project(hill[0].anchor(), 1.0).unwrap().map(|c| c * 1000.0);
+            (f, place)
+        };
+        let (near, _) = at(20.0, AreaDress::default());
+        assert_eq!((near.batches.wires.len(), near.batches.hill.len()), (3, 18));
+        assert!(near.batches.wires.iter().all(|w| w.width() == REST_WIDTH));
+        let (far, place) = at(90.0, AreaDress::default());
+        assert_eq!(far.counts, [0, 0, 1]);
+        assert_eq!((far.batches.wires.len(), far.batches.hill.len()), (3, 18));
+        assert!(far.batches.glyphs.is_empty(), "no dot over it");
+        assert!(far.batches.wires.iter().all(|w| {
+            w.width() == FAR_EDGE_WIDTH && w.color[3] > near.batches.wires[0].color[3]
+        }));
+        assert_eq!(far.clusters.len(), 0);
+        assert_eq!(far.dot_at(place), Some(hill[0].target), "its place still takes a click");
+        let (speck, _) = at(900.0, AreaDress::default());
+        assert!(speck.batches.wires.is_empty() && !speck.batches.glyphs.is_empty());
+        let (simple, _) = at(90.0, SIMPLE);
+        assert!(simple.batches.wires.is_empty() && !simple.batches.glyphs.is_empty());
     }
 
     /// What is kept under the pointer without being drawn has its glyph for

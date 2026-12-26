@@ -540,6 +540,8 @@ pub struct Scenario {
     labels: std::collections::BTreeMap<PlacementId, ground::FlagLabel>,
     /// The campaign encounter blocks ([`crate::encounters`]).
     encounters: crate::encounters::EncounterState,
+    /// The spawn zones ([`crate::spawn_zones`]), read only.
+    spawn_zones: crate::spawn_zones::SpawnZones,
 }
 
 impl Scenario {
@@ -597,6 +599,7 @@ impl Scenario {
         let mut scenario = Self::decode(id, loc.address, &bytes, tags, &mut fetch)?;
         scenario.volumes.resolve_names(map.strings());
         scenario.encounters.resolve_names(map.strings());
+        scenario.spawn_zones.resolve_names(map.strings());
         scenario.strings = Some(map.strings().into());
         scenario.volume_names = scenario
             .volumes
@@ -696,20 +699,22 @@ impl Scenario {
             }
         };
         let scripted = u32_at(bytes, SCRIPT_NODES) != 0;
-        // The encounter blocks and the blocks they hold, from the payload
+        // A block of the encounters or the spawn zones, from the payload
         // or (grown by an earlier save) the metadata past it.
-        let mut encounters = crate::encounters::EncounterState::decode(bytes, &mut |at, len| {
+        let mut nested = |at: u32, len: u32| -> Result<Vec<u8>> {
             let inside = at
                 .checked_sub(address)
                 .filter(|&s| u64::from(s) + u64::from(len) <= u64::from(size));
             match inside {
                 Some(s) => Ok(bytes[s as usize..(s + len) as usize].to_vec()),
                 None if at >= address && at < address + size => {
-                    Err(Error::Invalid("an encounter block runs past the scenario payload"))
+                    Err(Error::Invalid("a block runs past the scenario payload"))
                 }
                 None => fetch(at, len),
             }
-        });
+        };
+        let mut encounters = crate::encounters::EncounterState::decode(bytes, &mut nested);
+        let spawn_zones = crate::spawn_zones::SpawnZones::decode(bytes, &mut nested);
         encounters.scripted = scripted;
         // Blocks this editor writes must not overlap each other, or one
         // patch would change another block's element.
@@ -777,6 +782,7 @@ impl Scenario {
             areas_loaded: Vec::new(),
             labels: std::collections::BTreeMap::new(),
             encounters,
+            spawn_zones,
         })
     }
 
@@ -1223,6 +1229,11 @@ impl Scenario {
         );
         out.patches.sort();
         out
+    }
+
+    /// The spawn zones ([`crate::spawn_zones`]).
+    pub fn spawn_zones(&self) -> &crate::spawn_zones::SpawnZones {
+        &self.spawn_zones
     }
 
     /// The campaign encounter blocks ([`crate::encounters`]).

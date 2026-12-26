@@ -99,6 +99,7 @@ pub fn flag_type_name(kind: i64) -> Option<&'static str> {
         2 => "Bomb spawn",
         3 => "Bomb return",
         4 => "Oddball spawn",
+        6 => "Race checkpoint",
         7 => "Teleporter source",
         8 => "Teleporter destination",
         10 => "Territory marker",

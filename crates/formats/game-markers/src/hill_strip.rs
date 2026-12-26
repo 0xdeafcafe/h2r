@@ -184,12 +184,17 @@ fn edge(points: &[[f32; 2]], a: usize, b: usize) -> f32 {
     (points[b][0] - points[a][0]).hypot(points[b][1] - points[a][1])
 }
 
-/// How many times the texture repeats round a ring of `perimeter`: the
-/// perimeter over a tile's width ([`HEIGHT`] times [`TILE_ASPECT`]),
-/// rounded to the nearest whole number, ties to even (the x87's `fistp`),
-/// and at least [`MIN_TILES`].
+/// [`tiles_of`] a hill's strip, [`HEIGHT`] tall.
 pub fn tiles(perimeter: f32) -> u32 {
-    let n = (perimeter / (HEIGHT * TILE_ASPECT)).round_ties_even();
+    tiles_of(perimeter, HEIGHT)
+}
+
+/// How many times the texture repeats round a ring of `perimeter` for a
+/// strip `height` tall: the perimeter over a tile's width (`height` times
+/// [`TILE_ASPECT`]), rounded to the nearest whole number, ties to even (the x87's `fistp`),
+/// and at least [`MIN_TILES`].
+pub fn tiles_of(perimeter: f32, height: f32) -> u32 {
+    let n = (perimeter / (height * TILE_ASPECT)).round_ties_even();
     if n.is_nan() || n < MIN_TILES as f32 {
         MIN_TILES
     } else {
@@ -246,7 +251,12 @@ pub const fn intensity(state: AreaState) -> f32 {
     }
 }
 
-/// The strip round `ring` as a triangle strip: for each of the ring's
+/// [`strip_of`] a hill, [`HEIGHT`] tall.
+pub fn strip(ring: &Ring, eye: Option<[f32; 2]>, colour: [f32; 3], intensity: f32) -> Vec<StripVertex> {
+    strip_of(ring, eye, colour, intensity, HEIGHT)
+}
+
+/// The strip `height` tall round `ring` as a triangle strip: for each of the ring's
 /// points and then the first again, the floor vertex then the top one, in
 /// `colour` at the column's alpha times `intensity`. With `eye` (a point
 /// across the floor) the columns fade as the game fades them
@@ -254,19 +264,25 @@ pub const fn intensity(state: AreaState) -> f32 {
 /// none (an author's view) every column is whole.
 ///
 /// `u` starts at 0 and falls along the ring by the edge before each
-/// column, times [`tiles`] over the perimeter: the strip writer steps it
+/// column, times [`tiles_of`] over the perimeter: the strip writer steps it
 /// after writing a column by the edge from the point before to that
 /// column's point, the first column's by the closing edge
 /// (`0x0019fbd3` to `0x0019fc08`). The last column, the first point
 /// again, ends at minus the whole number of tiles, so the seam matches.
-pub fn strip(ring: &Ring, eye: Option<[f32; 2]>, colour: [f32; 3], intensity: f32) -> Vec<StripVertex> {
+pub fn strip_of(
+    ring: &Ring,
+    eye: Option<[f32; 2]>,
+    colour: [f32; 3],
+    intensity: f32,
+    height: f32,
+) -> Vec<StripVertex> {
     let fade = eye.map_or(1.0, |e| eye_fade(ring, e));
     if fade <= 0.0 {
         return Vec::new();
     }
     let n = ring.points.len();
-    let per_unit = tiles(ring.perimeter) as f32 / ring.perimeter;
-    let top = ring.base + HEIGHT;
+    let per_unit = tiles_of(ring.perimeter, height) as f32 / ring.perimeter;
+    let top = ring.base + height;
     let [r, g, b] = colour;
     let mut u = 0.0f32;
     let mut out = Vec::with_capacity(2 * (n + 1));

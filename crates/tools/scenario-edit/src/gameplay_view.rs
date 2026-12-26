@@ -15,16 +15,34 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::BlockKind;
 use crate::geometry::{Bounds, Marker, Vec3, add, scale, sub};
 use crate::layers::{LayerId, Layers};
-use crate::marker_view::game_markers::{AreaState, Line, Palette, ZoneState, look};
+use crate::marker_view::game_markers::{AreaState, Boundary, Line, Palette, Place, Style, ZoneState, look};
 use crate::marker_view::{self, Placed, Vertex};
 use crate::volumes::VolumeKind;
 
-/// What the pointer or the selection names: a placement row or a
-/// trigger volume.
+/// What the pointer or the selection names: a placement row, a trigger
+/// volume or a spawn zone (its place in `SpawnZones::zones`), which is read
+/// only and never selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Target {
     Placement(BlockKind, usize),
     Volume(usize),
+    SpawnZone(usize),
+}
+
+/// How a view draws the areas of a game type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AreaDress {
+    pub style: Style,
+    /// Whether the view draws [`Batches::hill`] with the open map's shader.
+    /// Without it a boundary as in the game stands as an upright glow
+    /// ([`Boundary::wall`]), never as the simple outline.
+    pub strips: bool,
+}
+
+impl Default for AreaDress {
+    fn default() -> Self {
+        Self { style: Style::InGame, strips: true }
+    }
 }
 
 /// How an annotation draws (docs/apps/studio/view-gameplay-objects.md,
@@ -130,6 +148,63 @@ pub struct Annotation {
     pub bounds: Bounds,
     /// Geometry is invariant across views. Colour and opacity come from the frame.
     rest: Batches,
+    /// Its boundary as in the game, for an area that has one.
+    game: Option<Box<GameLook>>,
+}
+
+/// An area's boundary as in the game and its resting geometry.
+#[derive(Clone, Debug, PartialEq)]
+struct GameLook {
+    boundary: Boundary,
+    place: Place,
+    /// Its glyph, ground glow, edge and strip.
+    rest: Batches,
+    /// The upright glow for a view with no strips.
+    wall: Vec<Vertex>,
+}
+
+impl GameLook {
+    fn of(placed: &Placed, glyphs: &[Vertex]) -> Option<Self> {
+        let boundary = placed.boundary()?;
+        let mut look = Self {
+            boundary,
+            place: placed.boundary_place(),
+            rest: Batches::default(),
+            wall: Vec::new(),
+        };
+        let colour = Palette::default().neutral;
+        let mut rest = Batches { glyphs: glyphs.to_vec(), ..Batches::default() };
+        look.push(&mut rest, colour, AreaState::Rest, true, REST_WIDTH);
+        look.rest = rest;
+        look.wall = look.upright(colour, AreaState::Rest);
+        Some(look)
+    }
+
+    fn upright(&self, colour: [f32; 3], state: AreaState) -> Vec<Vertex> {
+        marker_view::face_vertices(&self.boundary.wall(colour, state).placed(&self.place))
+    }
+
+    /// The strip, or the upright glow in a view with none.
+    fn push_wall(&self, out: &mut Batches, colour: [f32; 3], state: AreaState, strips: bool) {
+        if strips {
+            out.hill.extend(self.boundary.strip(&self.place, colour, state));
+        } else {
+            out.fills.extend(self.upright(colour, state));
+        }
+    }
+
+    /// The whole boundary in `colour` and `state`: its wall, the light it
+    /// throws on the ground and its edge, `width` pixels wide.
+    fn push(&self, out: &mut Batches, colour: [f32; 3], state: AreaState, strips: bool, width: f32) {
+        self.push_wall(out, colour, state, strips);
+        let glow = self.boundary.glow(colour, state).placed(&self.place);
+        out.fills.extend(marker_view::face_vertices(&glow));
+        let edge = self.boundary.edge(colour, state).placed(&self.place);
+        out.wires.extend(edge.lines.iter().map(|l| {
+            let [r, g, b, alpha] = l.colour;
+            Wire::new(l.a, l.b, [r, g, b], alpha, width)
+        }));
+    }
 }
 
 impl Annotation {
@@ -178,7 +253,11 @@ impl Annotation {
                 bounds.add(corner);
             }
         }
-        Self { target, members, volume, family, team, shape, bounds, rest }
+        let game = match &shape {
+            Shape::Marker { placed, .. } => GameLook::of(placed, &rest.glyphs).map(Box::new),
+            _ => None,
+        };
+        Self { target, members, volume, family, team, shape, bounds, rest, game }
     }
 
     fn rest_colour(&self, palette: &Palette) -> [f32; 3] {
@@ -192,32 +271,46 @@ impl Annotation {
         }
     }
 
-    /// A hill's retail strip in state `s` ([`Placed::hill_strip`]), its
-    /// alpha scaled by `opacity`; nothing for anything but a hill.
-    pub(crate) fn push_hill(&self, out: &mut Batches, palette: &Palette, s: State, opacity: f32) {
-        if let Shape::Marker { placed, .. } = &self.shape
-            && let Some(strip) = placed.hill_strip(palette, strip_state(s))
-        {
-            out.hill.extend(strip.into_iter().map(|mut v| {
-                v.colour[3] *= opacity;
-                v
-            }));
-        }
+    /// The boundary it draws in `dress`; `None` for a simple view and for
+    /// anything but an area.
+    fn dressed(&self, dress: AreaDress) -> Option<&GameLook> {
+        self.game.as_deref().filter(|_| dress.style == Style::InGame)
     }
 
     /// Append the cached compact geometry at this view's opacity: a
-    /// zone's faint face rims, then glyphs and wires.
-    fn push_rest(&self, out: &mut Batches, palette: &Palette, opacity: f32) {
+    /// zone's faint face rims, then glyphs and wires. An area as in the game
+    /// draws its boundary, whose edge grows firmer and wider with `far`, 0
+    /// near to 1 at the far tier.
+    fn push_rest(&self, out: &mut Batches, palette: &Palette, dress: AreaDress, opacity: f32, far: f32) {
         let color = self.rest_colour(palette);
-        out.fills.extend(self.rest.fills.iter().map(|v| Vertex {
-            color, alpha: v.alpha * opacity, ..*v
+        let look = self.dressed(dress);
+        let rest = look.map_or(&self.rest, |g| &g.rest);
+        let tinted = |v: &Vertex| Vertex { color, alpha: v.alpha * opacity, ..*v };
+        out.fills.extend(rest.fills.iter().map(tinted));
+        out.glyphs.extend(rest.glyphs.iter().map(tinted));
+        let (firm, wide) = if look.is_some() {
+            (1.0 + far * FAR_EDGE_GAIN, far * (FAR_EDGE_WIDTH - REST_WIDTH))
+        } else {
+            (1.0, 0.0)
+        };
+        out.wires.extend(rest.wires.iter().map(|w| {
+            let mut w = Wire {
+                color: [color[0], color[1], color[2], (w.color[3] * firm).min(1.0) * opacity],
+                ..*w
+            };
+            w.a[3] += wide;
+            w
         }));
-        out.glyphs.extend(self.rest.glyphs.iter().map(|v| Vertex {
-            color, alpha: v.alpha * opacity, ..*v
-        }));
-        out.wires.extend(self.rest.wires.iter().map(|w| Wire {
-            color: [color[0], color[1], color[2], w.color[3] * opacity], ..*w
-        }));
+        let Some(look) = look else { return };
+        if dress.strips {
+            out.hill.extend(rest.hill.iter().map(|v| {
+                let mut v = *v;
+                v.colour = [color[0], color[1], color[2], v.colour[3] * opacity];
+                v
+            }));
+        } else {
+            out.fills.extend(look.wall.iter().map(tinted));
+        }
     }
 
     /// Whether `target` names this annotation (a hill by any corner).
@@ -225,6 +318,7 @@ impl Annotation {
         match target {
             Target::Placement(block, index) => self.members.contains(&(block, index)),
             Target::Volume(v) => self.volume == Some(v),
+            Target::SpawnZone(_) => self.target == target,
         }
     }
 
@@ -261,8 +355,8 @@ pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) 
         if !layers.visible(p.layer) || (p.volume.is_none() && !layers.visible(LayerId::Markers)) {
             continue;
         }
-        let target = match (p.volume, p.members.first()) {
-            (Some(v), _) => {
+        let target = match (p.volume, p.zone, p.members.first()) {
+            (Some(v), ..) => {
                 // `placed_with` gives a volume's roles most specific first:
                 // the first visible one draws it.
                 if !volumes.insert(v) {
@@ -270,8 +364,9 @@ pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) 
                 }
                 Target::Volume(v)
             }
-            (None, Some(&(block, index))) => Target::Placement(block, index),
-            (None, None) => continue,
+            (None, Some(zone), _) => Target::SpawnZone(zone),
+            (None, None, Some(&(block, index))) => Target::Placement(block, index),
+            (None, None, None) => continue,
         };
         out.push(Annotation::new(
             target,
@@ -345,9 +440,9 @@ pub struct Batches {
     pub wires: Vec<Wire>,
     /// Triangle list.
     pub glyphs: Vec<Vertex>,
-    /// The hills' retail strips ([`Placed::hill_strip`]), a triangle list
-    /// the viewport draws with the open map's hill look and leaves out
-    /// without one. Not one of the three classes.
+    /// The areas' retail strips ([`Boundary::strip`]), a triangle list the
+    /// viewport draws with the open map's hill look and leaves out without
+    /// one ([`AreaDress::strips`]). Not one of the three classes.
     pub hill: Vec<crate::marker_view::game_markers::hill_strip::StripVertex>,
 }
 
@@ -403,6 +498,10 @@ pub const REST_LINE: f32 = 0.55;
 /// Screen width of a filtered-in or active annotation's wires: firmer
 /// than rest, short of the focused detail.
 pub const MARKED_WIDTH: f32 = 1.5;
+/// The screen width of a resting area's edge at the far tier, as in the
+/// game, and how much firmer it is there.
+pub const FAR_EDGE_WIDTH: f32 = 2.0;
+pub const FAR_EDGE_GAIN: f32 = 0.5;
 /// Glyph opacity when hovered or selected.
 pub const GLYPH_HOVER: f32 = 0.85;
 pub const GLYPH_SELECTED: f32 = 0.95;
@@ -424,24 +523,35 @@ pub const BOUNDS_REST_ALPHA: f32 = 0.45;
 
 /// The annotations packed into the three classes, each in the state
 /// `state` gives it; marker plates turn to `eye` as
-/// [`Placed::mesh_toward`] turns them.
+/// [`Placed::mesh_toward`] turns them. Areas draw as in the game, their
+/// strips included.
 pub fn pack(
     annotations: &[Annotation],
     palette: &Palette,
     eye: Option<Vec3>,
     state: impl Fn(&Annotation) -> State,
 ) -> Batches {
+    pack_dressed(annotations, palette, AreaDress::default(), eye, state)
+}
+
+/// [`pack`] with the areas in `dress`.
+pub fn pack_dressed(
+    annotations: &[Annotation],
+    palette: &Palette,
+    dress: AreaDress,
+    eye: Option<Vec3>,
+    state: impl Fn(&Annotation) -> State,
+) -> Batches {
     let mut out = Batches::default();
     for a in annotations {
-        push_annotation(&mut out, a, palette, eye, state(a));
+        push_annotation(&mut out, a, palette, dress, eye, state(a));
     }
     out
 }
 
-/// The area state a hill's strip draws in for annotation state `s`
-/// (`game_markers::hill_strip::intensity`): hover and selection are the
-/// edit form's.
-fn strip_state(s: State) -> AreaState {
+/// The area state a boundary draws in for annotation state `s`: hover and
+/// selection are the edit form's.
+fn area_state(s: State) -> AreaState {
     match s {
         State::Rest => AreaState::Rest,
         State::Filtered => AreaState::Filtered,
@@ -450,23 +560,31 @@ fn strip_state(s: State) -> AreaState {
     }
 }
 
-fn push_annotation(out: &mut Batches, a: &Annotation, palette: &Palette, eye: Option<Vec3>, s: State) {
-    // A hill's retail strip in every state, its intensity the state's,
-    // under the state's own look.
-    a.push_hill(out, palette, s, 1.0);
+fn push_annotation(
+    out: &mut Batches,
+    a: &Annotation,
+    palette: &Palette,
+    dress: AreaDress,
+    eye: Option<Vec3>,
+    s: State,
+) {
     match s {
         State::Rest => {
-            a.push_rest(out, palette, 1.0);
+            a.push_rest(out, palette, dress, 1.0, 0.0);
             return;
         }
         State::Filtered | State::Active => {
-            push_marked(out, a, palette, s);
+            push_marked(out, a, palette, dress, s);
             return;
         }
         State::Hover | State::Selected => {}
     }
     match &a.shape {
         Shape::Marker { placed, model_bounds } => {
+            // Focused, an area keeps its material under the edit form.
+            if let Some(look) = a.dressed(dress) {
+                look.push_wall(out, a.rest_colour(palette), area_state(s), dress.strips);
+            }
             if !push_zone(out, placed, palette, s) {
                 push_marker(out, placed, palette, eye, s);
             }
@@ -489,7 +607,22 @@ pub fn pack_selection(
     selected_volume: Option<usize>,
     hover: Option<Target>,
 ) -> Batches {
-    pack(annotations, palette, eye, |a| selection_state(a, selected, selected_volume, hover))
+    let state = |a: &Annotation| selection_state(a, selected, selected_volume, hover);
+    pack(annotations, palette, eye, state)
+}
+
+/// [`pack_selection`] for a view that turns no plate to an eye, with the
+/// areas in `dress`.
+pub fn pack_selection_dressed(
+    annotations: &[Annotation],
+    palette: &Palette,
+    dress: AreaDress,
+    selected: &[(BlockKind, usize)],
+    selected_volume: Option<usize>,
+    hover: Option<Target>,
+) -> Batches {
+    let state = |a: &Annotation| selection_state(a, selected, selected_volume, hover);
+    pack_dressed(annotations, palette, dress, None, state)
 }
 
 fn selection_state(a: &Annotation, selected: &[(BlockKind, usize)], volume: Option<usize>, hover: Option<Target>) -> State {
@@ -502,22 +635,25 @@ fn selection_state(a: &Annotation, selected: &[(BlockKind, usize)], volume: Opti
     }
 }
 
-/// A filtered-in or active annotation. An area draws its floor in that
-/// state (`game_markers::area_look`): filtered in, a firm outline and a
+/// A filtered-in or active annotation. An area as in the game draws its
+/// boundary in that state, and in a simple view its floor
+/// (`game_markers::area_look`): filtered in, a firm outline and a
 /// narrow glow band; active, what the game draws for it, the wall and
 /// the active floor. Anything else draws its rest geometry with its wires
 /// at full strength and [`MARKED_WIDTH`]: only an area goes live.
-fn push_marked(out: &mut Batches, a: &Annotation, palette: &Palette, s: State) {
+fn push_marked(out: &mut Batches, a: &Annotation, palette: &Palette, dress: AreaDress, s: State) {
     if let Shape::Marker { placed, .. } = &a.shape
         && push_zone(out, placed, palette, s)
     {
         return;
     }
-    let state = if s == State::Active {
-        AreaState::Active
-    } else {
-        AreaState::Filtered
-    };
+    let state = area_state(s);
+    if let Some(look) = a.dressed(dress) {
+        let color = a.rest_colour(palette);
+        out.glyphs.extend(look.rest.glyphs.iter().map(|v| Vertex { color, ..*v }));
+        look.push(out, color, state, dress.strips, MARKED_WIDTH);
+        return;
+    }
     if let Shape::Marker { placed, .. } = &a.shape
         && let Some(mesh) = placed.area_mesh(palette, state)
     {
@@ -530,7 +666,7 @@ fn push_marked(out: &mut Batches, a: &Annotation, palette: &Palette, s: State) {
         return;
     }
     let mut rest = Batches::default();
-    a.push_rest(&mut rest, palette, 1.0);
+    a.push_rest(&mut rest, palette, dress, 1.0, 0.0);
     if s == State::Filtered {
         for w in &mut rest.wires {
             w.color[3] = 1.0;

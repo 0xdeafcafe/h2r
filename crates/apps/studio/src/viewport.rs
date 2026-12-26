@@ -876,6 +876,8 @@ impl ViewportView {
                     Target::Placement(b, i) if cmd => Action::ToggleSelect((b, i)),
                     Target::Placement(b, i) => Action::Select(Some((b, i))),
                     Target::Volume(i) => Action::SelectVolume(Some(i)),
+                    // Read only: it is hovered, not selected.
+                    Target::SpawnZone(_) => return,
                 };
                 actions.push(action);
                 if double && !cmd {
