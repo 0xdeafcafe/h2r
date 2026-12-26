@@ -1,0 +1,381 @@
+//! What a material's nodes are called and coloured on the screen, and what
+//! is wrong with one: the parts with nothing to draw, so they are tested
+//! without a window.
+
+use std::collections::BTreeSet;
+
+use map::FourCC;
+use shader_edit::graph::{self, Combine, Cover, Graph, Kind, MAX_NODES, MAX_TEXTURES, NodeId, ObjectColour, Op, Sum, Type, Value, Wave};
+
+use crate::app::tag_doc::TagDoc;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tokens::wire;
+
+pub(super) const BITM: FourCC = FourCC(*b"bitm");
+
+/// The list of nodes to add, by what they are for.
+pub(super) const GROUPS: [&str; 7] = ["Pictures", "Values", "Colour", "Light", "Where on a picture", "Numbers", "The object"];
+
+/// Which of [`GROUPS`] a kind is in.
+pub(super) fn group(kind: &Kind) -> usize {
+    match kind {
+        Kind::Texture { .. } | Kind::Normal { .. } | Kind::Detail { .. } => 0,
+        Kind::Colour | Kind::Number => 1,
+        Kind::Tint | Kind::Mask | Kind::Combine { .. } | Kind::Split => 2,
+        Kind::Surface | Kind::Glow | Kind::Fresnel | Kind::Reflection | Kind::MixNormals => 3,
+        Kind::Scroll | Kind::Distort => 4,
+        Kind::Pulse { .. } | Kind::Noise | Kind::Lines | Kind::Range | Kind::Sum { .. } | Kind::Time => 5,
+        Kind::Damage | Kind::TeamColour { .. } | Kind::Object { .. } => 6,
+    }
+}
+
+pub(super) fn icon(kind: &Kind) -> Icon {
+    match kind {
+        Kind::Surface => Icon::Material,
+        Kind::Texture { .. } | Kind::Normal { .. } | Kind::Detail { .. } => Icon::Picture,
+        Kind::Colour => Icon::Colour,
+        Kind::Number | Kind::Sum { .. } => Icon::Measure,
+        Kind::Tint => Icon::Paint,
+        Kind::Glow => Icon::Light,
+        Kind::Fresnel | Kind::Range => Icon::Curve,
+        Kind::Reflection => Icon::Sky,
+        Kind::Scroll => Icon::Move,
+        Kind::Distort | Kind::Pulse { .. } => Icon::Wave,
+        Kind::Noise => Icon::Noise,
+        Kind::Lines => Icon::List,
+        Kind::Mask | Kind::MixNormals | Kind::Combine { .. } => Icon::Layers,
+        Kind::Damage => Icon::Skull,
+        Kind::TeamColour { .. } => Icon::Flag,
+        Kind::Object { .. } => Icon::Crate,
+        Kind::Time => Icon::Clock,
+        Kind::Split => Icon::Split,
+    }
+}
+
+pub(super) fn ink(ty: Type) -> [f32; 4] {
+    match ty {
+        Type::Colour => wire::COLOUR,
+        Type::Number => wire::NUMBER,
+        Type::Direction => wire::DIRECTION,
+        Type::Uv => wire::PLACE,
+    }
+}
+
+/// Whether the preview has to play to show what a node does.
+pub(super) fn moves(kind: &Kind) -> bool {
+    matches!(kind, Kind::Time | Kind::Scroll | Kind::Pulse { .. } | Kind::Lines)
+}
+
+/// Whether the preview's health and shield change what the graph shows.
+pub(super) fn hurts(graph: &Graph) -> bool {
+    graph.nodes.iter().any(|n| n.kind == Kind::Damage)
+}
+
+/// The kind with another picture.
+pub(super) fn with_picture(kind: &Kind, path: &str) -> Kind {
+    let mut kind = kind.clone();
+    if let Kind::Texture { picture, .. } | Kind::Normal { picture, .. } | Kind::Detail { picture } = &mut kind {
+        path.clone_into(picture);
+    }
+    kind
+}
+
+/// The settings of a kind a list picks: its name, what there is and which
+/// it has.
+pub(super) fn choice(kind: &Kind) -> Option<(&'static str, &'static str, &'static [&'static str], usize)> {
+    Some(match kind {
+        Kind::Texture { repeat, .. } | Kind::Normal { repeat, .. } => ("Edges", "What is past the picture's edges", &["Repeat", "Hold the edge"], usize::from(!*repeat)),
+        Kind::Pulse { wave } => ("Shape", "How it rises and falls", &["Smooth", "Straight", "Up, then back", "On and off"], match wave {
+            Wave::Smooth => 0,
+            Wave::Triangle => 1,
+            Wave::Saw => 2,
+            Wave::Blink => 3,
+        }),
+        Kind::TeamColour { which } => ("Which", "Which of the object's colours. A player's armour takes the team's in the first", &["First", "Second", "Third", "Fourth"], match which {
+            ObjectColour::Primary => 0,
+            ObjectColour::Secondary => 1,
+            ObjectColour::Tertiary => 2,
+            ObjectColour::Quaternary => 3,
+        }),
+        Kind::Sum { sum } => ("How", "What is done with the two numbers", &["Add", "Take away", "Multiply", "To the power of", "The smaller", "The larger"], match sum {
+            Sum::Add => 0,
+            Sum::Subtract => 1,
+            Sum::Multiply => 2,
+            Sum::Power => 3,
+            Sum::Smaller => 4,
+            Sum::Larger => 5,
+        }),
+        Kind::Combine { how } => ("How", "What is done with the two colours", &["Add", "Multiply", "Screen"], match how {
+            Combine::Add => 0,
+            Combine::Multiply => 1,
+            Combine::Screen => 2,
+        }),
+        _ => return None,
+    })
+}
+
+/// The kind with choice `n` of [`choice`].
+pub(super) fn chosen(kind: &Kind, n: usize) -> Kind {
+    let mut kind = kind.clone();
+    match &mut kind {
+        Kind::Texture { repeat, .. } | Kind::Normal { repeat, .. } => *repeat = n == 0,
+        Kind::Pulse { wave } => *wave = [Wave::Smooth, Wave::Triangle, Wave::Saw, Wave::Blink][n.min(3)],
+        Kind::TeamColour { which } => {
+            *which = [ObjectColour::Primary, ObjectColour::Secondary, ObjectColour::Tertiary, ObjectColour::Quaternary][n.min(3)];
+        }
+        Kind::Sum { sum } => *sum = [Sum::Add, Sum::Subtract, Sum::Multiply, Sum::Power, Sum::Smaller, Sum::Larger][n.min(5)],
+        Kind::Combine { how } => *how = [Combine::Add, Combine::Multiply, Combine::Screen][n.min(2)],
+        _ => {}
+    }
+    kind
+}
+
+pub(super) const COVERS: [(Cover, &str); 4] =
+    [(Cover::Solid, "Solid"), (Cover::CutOut, "Solid, with holes"), (Cover::Blend, "See-through"), (Cover::Add, "Adds light")];
+
+/// A number with no more places than it needs, two at most.
+pub(super) fn number(v: f32) -> String {
+    let text = format!("{v:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text.is_empty() || text == "-0" { "0".to_owned() } else { text.to_owned() }
+}
+
+/// A value in words: `0.5`, `10 × 10`, `#d99a4e`.
+pub(super) fn value(v: Value) -> String {
+    match v {
+        Value::Number(v) => number(v),
+        Value::Uv([x, y]) => format!("{} \u{d7} {}", number(x), number(y)),
+        Value::Colour(c) => hex(c),
+    }
+}
+
+pub(super) fn hex(c: [f32; 3]) -> String {
+    let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// The last part of a tag's path.
+pub(super) fn leaf(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+/// How long ago, in words.
+pub(super) fn ago(seconds: f64) -> String {
+    let some = |n: f64, one: &str| {
+        let n = n.floor();
+        format!("{n} {one}{} old", if n == 1.0 { "" } else { "s" })
+    };
+    match seconds {
+        s if s < 60.0 => some(s.max(1.0), "second"),
+        s if s < 3600.0 => some(s / 60.0, "minute"),
+        s => some(s / 3600.0, "hour"),
+    }
+}
+
+/// How a problem is put right by one press.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Fix {
+    /// Edits, and what the press says.
+    Edit(String, Vec<Op>),
+    /// Pick a picture for the node.
+    Picture,
+}
+
+/// Something wrong with a graph. `error` stops it being drawn as it is.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Wrong {
+    pub node: Option<NodeId>,
+    /// In a few words, beside the node.
+    pub short: String,
+    pub why: String,
+    pub error: bool,
+    pub fix: Option<Fix>,
+}
+
+/// How many letters two names differ by: how near a missing picture's
+/// name another is.
+fn apart(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut last = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let here = if x == *y { last } else { 1 + last.min(row[j]).min(row[j + 1]) };
+            last = std::mem::replace(&mut row[j + 1], here);
+        }
+    }
+    row[b.len()]
+}
+
+/// The picture whose name is nearest `path`'s, when one is near enough to
+/// be meant: the same name in another folder before a name that differs.
+pub(super) fn nearest<'a>(path: &str, pictures: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let name = leaf(path).to_lowercase();
+    let most = name.chars().count() / 3;
+    pictures
+        .map(|p| (apart(&name, &leaf(p).to_lowercase()), p))
+        .filter(|(far, _)| *far <= most)
+        .min_by_key(|(far, p)| (*far, apart(path, p)))
+        .map(|(_, p)| p)
+}
+
+/// Everything wrong with `graph` beside the pictures of `doc`; none of them
+/// are looked for while no map is open.
+pub(super) fn wrong(graph: &Graph, doc: &TagDoc) -> Vec<Wrong> {
+    let pictures: BTreeSet<&str> = doc.tags().iter().filter(|t| t.group == BITM).map(|t| t.name.as_str()).collect();
+    wrong_beside(graph, &pictures)
+}
+
+fn wrong_beside(graph: &Graph, pictures: &BTreeSet<&str>) -> Vec<Wrong> {
+    let mut out: Vec<Wrong> = graph
+        .problems()
+        .into_iter()
+        .map(|p| Wrong { node: p.node, short: p.why.clone(), why: p.why, error: true, fix: None })
+        .collect();
+    let used = read(graph);
+    for n in &graph.nodes {
+        let Some(path) = n.kind.picture() else { continue };
+        let title = n.title();
+        // One that nothing reads stops nothing.
+        let error = used.contains(&n.id);
+        if path.is_empty() {
+            let why = format!("{title} has no picture");
+            out.push(Wrong { node: Some(n.id), short: "It has no picture. Pick one".to_owned(), why, error: false, fix: Some(Fix::Picture) });
+        } else if !pictures.is_empty() && !pictures.contains(path) {
+            let near = nearest(path, pictures.iter().copied());
+            let fix = near.map_or(Fix::Picture, |to| {
+                Fix::Edit(format!("Use {}", leaf(to)), vec![Op::Settings { node: n.id, kind: with_picture(&n.kind, to) }])
+            });
+            let short = format!("{} is not in this level", leaf(path));
+            out.push(Wrong { node: Some(n.id), why: format!("{title} has a picture that is not in this level, {path}"), short, error, fix: Some(fix) });
+        }
+    }
+    let count = pictures_of(graph);
+    if count > MAX_TEXTURES {
+        let why = format!("A material holds {MAX_TEXTURES} pictures, and this one has {count}");
+        out.push(Wrong { node: None, short: why.clone(), why, error: true, fix: None });
+    }
+    if out.iter().all(|w| !w.error)
+        && let Err(e) = graph.compile()
+    {
+        out.push(Wrong { node: None, short: e.to_string(), why: e.to_string(), error: true, fix: None });
+    }
+    for n in graph.nodes.iter().filter(|n| !used.contains(&n.id)) {
+        let title = n.title();
+        let fix = Fix::Edit(format!("Take {title} out"), vec![Op::Remove { nodes: vec![n.id] }]);
+        out.push(Wrong { node: Some(n.id), short: "Nothing uses it".to_owned(), why: format!("Nothing uses {title}"), error: false, fix: Some(fix) });
+    }
+    out.sort_by_key(|w| !w.error);
+    out
+}
+
+/// The nodes the surface reads, by any way, and the surface.
+fn read(graph: &Graph) -> BTreeSet<NodeId> {
+    let mut seen = BTreeSet::new();
+    let mut open: Vec<NodeId> = graph.surface().map(|s| s.id).into_iter().collect();
+    while let Some(at) = open.pop() {
+        if seen.insert(at) {
+            open.extend(graph.wires.iter().filter(|w| w.to.node == at).map(|w| w.from.node));
+        }
+    }
+    seen
+}
+
+/// How many pictures a graph holds, one that two nodes share counting once.
+pub(super) fn pictures_of(graph: &Graph) -> usize {
+    let mut paths = BTreeSet::new();
+    graph.nodes.iter().filter_map(|n| n.kind.picture()).filter(|p| p.is_empty() || paths.insert(*p)).count()
+}
+
+/// Why a node of `kind` cannot be added, when it cannot.
+pub(super) fn full(graph: &Graph, kind: &Kind) -> Option<&'static str> {
+    if graph.nodes.len() >= MAX_NODES {
+        return Some("A material holds 256 nodes");
+    }
+    (kind.picture().is_some() && pictures_of(graph) >= MAX_TEXTURES).then_some("A material holds 8 pictures")
+}
+
+/// A graph nobody has done anything with yet: its surface alone.
+pub(super) fn is_blank(graph: &Graph) -> bool {
+    *graph == Graph::new(&graph.name)
+}
+
+/// What a node picked says it takes: `From Scratches`.
+pub(super) fn from(graph: &Graph, end: &graph::End) -> String {
+    graph.node(end.node).map_or_else(String::new, |n| {
+        let one = n.kind.outputs().len() < 2;
+        let port = n.kind.output(&end.port).map_or("", |o| o.label);
+        if one { format!("From {}", n.title()) } else { format!("From {}, {}", n.title(), port.to_lowercase()) }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use shader_edit::graph::{Document, End};
+
+    use super::*;
+
+    fn picture(path: &str) -> Kind {
+        Kind::Texture { picture: path.into(), repeat: true }
+    }
+
+    fn with(kind: Kind, joined: bool) -> Document {
+        let mut doc = Document::open(Graph::new("metal")).unwrap();
+        let (id, surface) = (doc.graph().next_id(), doc.graph().surface().unwrap().id);
+        doc.apply(&Op::Add { kind, at: [-240.0, 0.0] }).unwrap();
+        if joined {
+            doc.apply(&Op::Connect { from: End::new(id, "colour"), to: End::new(surface, "colour") }).unwrap();
+        }
+        doc
+    }
+
+    #[test]
+    fn a_picture_that_is_gone_is_put_right_with_the_nearest_name() {
+        let doc = with(picture(r"objects\detail\metal_dirt"), true);
+        let there = BTreeSet::from([r"objects\detail\metal_dirty", r"objects\detail\sand", "metal"]);
+        let wrong = wrong_beside(doc.graph(), &there);
+        assert_eq!(wrong.len(), 1, "{wrong:?}");
+        assert!(wrong[0].error && wrong[0].short.starts_with("metal_dirt "));
+        let Some(Fix::Edit(words, ops)) = &wrong[0].fix else { panic!("{wrong:?}") };
+        assert_eq!(words, "Use metal_dirty");
+        let mut doc = doc.clone();
+        doc.apply_all(ops, None).unwrap();
+        assert!(wrong_beside(doc.graph(), &there).is_empty());
+        // With no map open nothing is looked for, and with nothing near one
+        // is picked.
+        assert!(wrong_beside(with(picture("far"), true).graph(), &BTreeSet::new()).is_empty());
+        assert_eq!(wrong_beside(with(picture("concrete"), true).graph(), &there)[0].fix, Some(Fix::Picture));
+    }
+
+    #[test]
+    fn a_node_nothing_uses_is_said_and_stops_nothing() {
+        let doc = with(Kind::Colour, false);
+        let wrong = wrong_beside(doc.graph(), &BTreeSet::new());
+        assert_eq!(wrong.len(), 1);
+        assert!(!wrong[0].error);
+        assert!(matches!(&wrong[0].fix, Some(Fix::Edit(words, _)) if words == "Take Colour out"));
+        assert!(is_blank(&Graph::new("anything")) && !is_blank(doc.graph()));
+    }
+
+    #[test]
+    fn every_kind_has_a_group_and_its_choices_go_there_and_back() {
+        for kind in Kind::all() {
+            assert!(group(&kind) < GROUPS.len());
+            let Some((_, _, words, on)) = choice(&kind) else { continue };
+            for n in 0..words.len() {
+                assert_eq!(choice(&chosen(&kind, n)).unwrap().3, n, "{kind:?}");
+            }
+            assert_eq!(chosen(&kind, on), kind);
+        }
+    }
+
+    #[test]
+    fn values_and_times_are_said_shortly() {
+        assert_eq!(value(Value::Uv([10.0, 0.5])), "10 \u{d7} 0.5");
+        assert_eq!((number(0.0), number(-0.001), number(1.25)), ("0".into(), "0".into(), "1.25".into()));
+        assert_eq!(value(Value::Colour([1.0, 0.5, 0.0])), "#ff8000");
+        assert_eq!((ago(0.2), ago(200.0)), ("1 second old".into(), "3 minutes old".into()));
+        assert_eq!(apart("metal_dirt", "metal_dirty"), 1);
+    }
+}

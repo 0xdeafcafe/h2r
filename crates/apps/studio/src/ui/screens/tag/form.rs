@@ -227,7 +227,7 @@ fn elsewhere(cx: &mut Cx<'_, '_>, t: &TagEntry, why: &str) {
 
 /// The document of a link whose tag is not in the document shown: it is
 /// being read, there is nothing to read, or the open level has none.
-pub(super) fn missing(cx: &mut Cx<'_, '_>) {
+pub(in crate::ui::screens) fn missing(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let level = cx.app.loaded_map().filter(|_| cx.app.browsing().is_none() && cx.app.loaded_halo1().is_none());
     let lost = level.zip(front(cx.app)).filter(|_| cx.app.loading().is_none()).map(|(map, (_, key))| (tags_side::lost_tag(map), key.path.clone()));
