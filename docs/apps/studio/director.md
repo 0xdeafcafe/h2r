@@ -40,7 +40,7 @@ The game starts its neural Director automatically. For a separate manual test, p
 | Start | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
 | Traversal (owner API) | Start on the same pad with `{"action":"start","source":"rush","traversal":true}`. Studio checks `incursion.status.traversal_ready` before publishing the canyon. Use `source: "scripted"` to exercise the route without a model. |
 | Only watch | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
-| Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
+| Stop | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
 Direct play and neural traversal [stream ahead](incursion-neural.md#continuous-travel) across four fixed joins. Tasks are optional and the roads stay open for backtracking. The scripted and Rush pilots retain objective-based progression. The host installs the next stretch before [clearing the temporary barriers](incursion-neural.md#how-the-passage-opens).
 
