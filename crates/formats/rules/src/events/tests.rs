@@ -493,17 +493,25 @@ fn a_compilers_error_is_at_the_line_that_has_it() {
 }
 
 #[test]
-fn what_only_a_game_refuses_is_said_and_is_no_error() {
-    let e = Event::new("Press", Trigger::Pressed { switch: "Lever".into(), team: None }, vec![message("x")]);
-    let found = check(BASE, &list(vec![e.clone()]), &level());
-    assert_eq!(found.len(), 1, "{}", shown(&found));
-    assert!(!found[0].is_error());
-    assert_eq!(found[0].part, Part::Trigger);
-    assert!(build(BASE, &list(vec![e]), &level()).is_ok());
+fn a_press_and_a_squad_removed_have_nothing_against_them() {
+    let press = Event::new("Press", Trigger::Pressed { switch: "Lever".into(), team: None }, vec![message("x")]);
     let remove = |what: &str| Event::new("Gone", Trigger::RoundStart, vec![Action::Remove { what: what.into() }]);
-    let squad = check(BASE, &list(vec![remove("Wardens")]), &level());
-    assert!(matches!(squad[..], [Finding { problem: Problem::NotInGame(_), .. }]), "{}", shown(&squad));
-    assert!(check(BASE, &list(vec![remove("Core")]), &level()).is_empty());
+    for e in [press, remove("Wardens"), remove("Core")] {
+        let found = check(BASE, &list(vec![e]), &level());
+        assert!(found.is_empty(), "{}", shown(&found));
+    }
+}
+
+#[test]
+fn a_wave_of_more_than_a_match_holds_is_refused() {
+    let wave = |counts: &[u32]| {
+        let squads = counts.iter().map(|&n| placing(n)).collect();
+        let e = Event::new("Wave", Trigger::RoundStart, vec![Action::Spawn { squads }]);
+        errors(BASE, &list(vec![e]))
+    };
+    assert!(wave(&[16, 16]).is_empty());
+    assert!(matches!(wave(&[16, 17])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
+    assert!(matches!(wave(&[33])[..], [Finding { problem: Problem::Range { value: 33, .. }, .. }]));
 }
 
 #[test]

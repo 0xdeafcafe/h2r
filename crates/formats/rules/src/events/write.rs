@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words};
 use super::read::{BLOCK_END, BLOCK_START, EVENT, NOT_YET, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
-    Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing, Problem,
-    Repeat, Resolver, SQUADS, Support, Ticks, Trigger, Who,
+    ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
+    Problem, Repeat, Resolver, Support, Ticks, Trigger, Who,
 };
 use crate::caps::{self, TICKS_PER_SECOND};
 use crate::ide::scan::words;
@@ -300,11 +300,6 @@ impl Book {
         for (part, name, wants) in wanted {
             if let Err(problem) = self.thing(name, wants, level) {
                 found.push((part, problem));
-            } else if matches!(wants, Wants::Removable)
-                && matches!(self.names.thing(name), Some(Named { kind: Kind::Squad(_), .. }))
-            {
-                // Only the level says that it is a squad an event removes.
-                found.push((part, Problem::NotInGame(SQUADS)));
             }
         }
         for door in locks {
@@ -461,7 +456,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
         Trigger::Enters { who: Who::Team(t), .. }
         | Trigger::Leaves { who: Who::Team(t), .. }
         | Trigger::Pressed { team: Some(t), .. } => team(*t),
-        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, 64),
+        Trigger::SquadBelow { count, .. } => range("the count", *count, 1, ACTORS),
         Trigger::Timer { after } => range("the time", after.0, 1, i64::from(i32::MAX)),
         Trigger::ObjectiveSet { text: objective } => {
             text(objective)?;
@@ -479,7 +474,7 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
 fn check_condition(c: &Condition, e: &Event, list: &EventList) -> Result<(), Problem> {
     match c {
         Condition::SquadBelow { count, .. } | Condition::SquadAtLeast { count, .. } => {
-            range("the count", *count, 1, 64)
+            range("the count", *count, 1, ACTORS)
         }
         Condition::PlayersIn { at_least, .. } => range("the count", *at_least, 1, 16),
         Condition::Chance { percent } => range("the chance", *percent, 1, 99),
@@ -511,7 +506,8 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
             if squads.is_empty() {
                 return Err(Problem::Text("a wave needs a squad"));
             }
-            squads.iter().try_for_each(placing)
+            squads.iter().try_for_each(placing)?;
+            range("the wave's count", squads.iter().map(|p| i64::from(p.count)).sum::<i64>(), 1, ACTORS)
         }
         Action::DropShip { squad } => {
             one_line(&squad.squad)?;
@@ -560,7 +556,7 @@ fn check_action(a: &Action, e: &Event) -> Result<(), Problem> {
 
 fn placing(p: &Placing) -> Result<(), Problem> {
     path(&p.class)?;
-    range("the count", p.count, 1, 64)
+    range("the count", p.count, 1, ACTORS)
 }
 
 fn script(lines: &str) -> Result<(), Problem> {

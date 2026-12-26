@@ -237,6 +237,21 @@ pub fn plan(call: &VmCall) -> Option<Place> {
     }
 }
 
+/// The way the thing `object` names faces, in radians from +x towards +y: a
+/// flag's own facing, or the live object's forward.
+pub fn yaw(m: &dyn GuestMemory, object: u32) -> Option<f32> {
+    let yaw = match placement(object) {
+        Some((forge_doc::BlockKind::NetgameFlags, index)) => {
+            *engine::objectives::netgame_flag_facings(m).ok()?.get(index as usize)?
+        }
+        _ => {
+            let ([x, y, _], _) = facing(m, live(m, object)?)?;
+            y.atan2(x)
+        }
+    };
+    yaw.is_finite().then_some(yaw)
+}
+
 /// The object's forward and up, which a put keeps.
 fn facing(m: &dyn GuestMemory, object: u32) -> Option<([f32; 3], [f32; 3])> {
     let (_, body) = objects::get(m, DatumHandle::from_raw(object)?).ok()??;

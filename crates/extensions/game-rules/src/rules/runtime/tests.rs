@@ -30,6 +30,8 @@ mod events;
 mod world;
 /// The level's own objects, by the names its scenario gives them.
 mod level;
+/// A script's own squads.
+mod squads;
 /// Tag reads: the gate's tag check and the host's read of a tag's data.
 mod tag_reads;
 /// A script game on the script index and its engine object.

@@ -46,8 +46,8 @@ test" is `h2 rules run`; "in a game" is the host in
 | areas, timer, round start | yes | yes | `on enter`, `on leave`, `on timer`, `on round_start` |
 | object destroyed | yes | yes | a poll of `object_health` in `on tick` |
 | objective set | yes | yes | a one-tick timer the setting action starts |
-| switch pressed | yes | no: `on press` is not delivered | `on press` |
-| squad down, squad below, squad counts | yes | no: a match has no squads of a script's own | `on squad_dead`, a poll of `squad_alive` |
+| switch pressed | yes | yes | `on press` |
+| squad down, squad below, squad counts | yes | yes, on a map with a Firefight kit | `on squad_dead`, a poll of `squad_alive` |
 | open or close a door | yes | yes | `set_open` |
 | lock a door, take its lock off | yes | yes | `set_open` and a flag each opening event reads |
 | move a lift | yes | yes | `move_to` |
@@ -55,7 +55,7 @@ test" is `h2 rules run`; "in a game" is the host in
 | music, a sound | yes | yes, when the map has the tag | `music`, `music_stop`, `sound_to_all`, `sound_at` |
 | set the time of day | yes | yes | `set_time_of_day`, `reset_time_of_day` |
 | remove an object | yes | yes | `delete` |
-| spawn a squad or a wave, remove a squad | yes | no: as for squads | `place_squad`, `erase_squad` |
+| spawn a squad or a wave, remove a squad | yes | yes, on a map with a Firefight kit | `place_squad`, `erase_squad` |
 | script lines | yes | what they call | themselves |
 | drop ship | no | no: only Firefight's director flies them | `// not yet: drop_ship` |
 | title | no | no: a message is the nearest | `// not yet: title` |
@@ -156,6 +156,12 @@ token by token, times and numbers by value. The first difference is the
 - A script line may use a word of the block. Renaming the thing changes the
   word, and the compiler then reports that action.
 - A sound that has started cannot be stopped; music can.
+- Squads come from the map's Firefight kit: its classes, its 16 slots. A
+  map with no kit, or without a class the list names, does not start the
+  script and says which. A match holds 32 actors at once, so a wave is at
+  most 32 and one past what is alive is refused in the game's log.
+- A spawned squad guards where it stands and fights what it sees. A script
+  line `hunt(squad(w))` sends it at the players.
 
 ## Not verified
 

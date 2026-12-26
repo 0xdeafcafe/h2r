@@ -107,3 +107,44 @@ fn a_level_without_the_named_door_is_refused_by_the_label() {
     assert!(line.contains("big_door"), "{line}");
     assert!(s.lock().running().is_none());
 }
+
+const LEVER: &str = r#"
+rules "Lever" 1
+type slayer
+label lever: object
+global var presses: int = 0
+global var lever_presses: int = 0
+global var by: player? = none
+on press(p, o) {
+    presses = presses + 1
+    if o == lever {
+        lever_presses = lever_presses + 1
+        by = p
+    }
+}
+"#;
+
+/// A press is told on the host with the player who made it, a client's
+/// included, and the control by its label. A control with no label is a
+/// press of something else.
+#[test]
+fn a_pressed_switch_is_told_by_its_name_and_its_player() {
+    const CONTROL: u8 = 8;
+    let ir = ::rules::compile(LEVER).unwrap();
+    assert_eq!(host_refusal(&ir), None);
+    let (mut m, s, units) = world(&ir, &[], [[0.0; 3]; 2]);
+    put_names(&mut m, &[("Lever", CONTROL, 2)]);
+    let (lever, _) = put_object(&mut m, 0, CONTROL, 2, [1.0, 0.0, 0.0]);
+    let (other, _) = put_object(&mut m, 1, CONTROL, 3, [2.0, 0.0, 0.0]);
+    // The network's device event names the client's unit, whose player
+    // `CONTROL_PRESS`'s observer reads.
+    let client = u32::from(1u16) | 0x8001_0000;
+    m.put_u32(super::world::body_of(1).addr + crate::rules::objectives::UNIT_PLAYER, client);
+    let player = crate::rules::objectives::player_of_unit(&m, units[1]).unwrap();
+    assert_eq!(player, 1);
+    let line = s.lock().start(&m, false);
+    assert!(s.lock().state().running, "{line}");
+    s.lock().press(&m, player, lever);
+    s.lock().press(&m, 0, other);
+    assert_eq!((global(&s, "presses"), global(&s, "lever_presses"), global(&s, "by")), (2, 1, 1));
+}
