@@ -69,8 +69,8 @@ pub struct MapVariantsState {
     versions: HashMap<String, u64>,
     /// Each author's ids, by publish, oldest first.
     by_author: HashMap<Xuid, Vec<String>>,
-    /// The ids of each base map (its retail SHA-256), oldest first.
-    by_base: HashMap<String, Vec<String>>,
+    /// Every id, by publish, oldest first.
+    order: Vec<String>,
     /// The id of the variant that builds each map.
     by_map: HashMap<MapId, String>,
     /// The ids each account keeps in its list of others' variants, by
@@ -129,9 +129,8 @@ impl MapVariantsState {
             let ids = self.by_author.entry(p.author).or_default();
             ids.retain(|i| *i != p.id);
             ids.push(p.id.clone());
-            let ids = self.by_base.entry(p.base.clone()).or_default();
-            ids.retain(|i| *i != p.id);
-            ids.push(p.id.clone());
+            self.order.retain(|i| *i != p.id);
+            self.order.push(p.id.clone());
             self.by_id.insert(
                 p.id.clone(),
                 Kept {
@@ -398,16 +397,16 @@ impl Live {
         Some(s.live(id)?.published.document.clone())
     }
 
-    /// `GET /v1/map-variants?base=`: a base map's variants, newest first.
-    pub fn map_variants_of(&self, base: &str) -> MapVariantList {
+    /// `GET /v1/map-variants`: the listed variants `of` picks, newest first.
+    pub fn map_variants_of(&self, of: &ListQuery) -> MapVariantList {
         let s = self.map_variants.read();
         let items = s
-            .by_base
-            .get(base)
-            .into_iter()
-            .flatten()
+            .order
+            .iter()
             .rev()
             .filter_map(|id| s.listed(id))
+            .filter(|k| of.takes(&k.published))
+            .take(MAX_LISTED)
             .map(|k| self.map_variant_view(k))
             .collect();
         MapVariantList { items }
@@ -557,9 +556,26 @@ async fn post_publish(
     Ok(crate::http::json(status, &v))
 }
 
-#[derive(Debug, Deserialize)]
-struct ListQuery {
+/// The most variants `GET /v1/map-variants` answers.
+pub const MAX_LISTED: usize = 500;
+
+/// `GET /v1/map-variants`'s filters: every map's variants without one.
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQuery {
+    /// The base map's SHA-256: the variants an installed map can build.
     base: Option<String>,
+    /// The base map's name (`lockout`), of any release of it.
+    map: Option<String>,
+}
+
+impl ListQuery {
+    fn takes(&self, p: &Published) -> bool {
+        self.base.as_ref().is_none_or(|b| *b == p.base)
+            && self
+                .map
+                .as_ref()
+                .is_none_or(|m| m.eq_ignore_ascii_case(&p.base_map))
+    }
 }
 
 async fn get_list(
@@ -568,11 +584,10 @@ async fn get_list(
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Response> {
     live.authorize_read(bearer(&headers))?;
-    let base = q
-        .base
-        .filter(|b| wire::valid_id(b))
-        .ok_or_else(|| invalid("?base= (the base map's SHA-256, lowercase hex) is required"))?;
-    Ok(crate::http::json(StatusCode::OK, &live.map_variants_of(&base)))
+    if q.base.as_ref().is_some_and(|b| !wire::valid_id(b)) {
+        return Err(invalid("?base= is the base map's SHA-256, lowercase hex"));
+    }
+    Ok(crate::http::json(StatusCode::OK, &live.map_variants_of(&q)))
 }
 
 fn id_param(id: &str) -> ApiResult<&str> {

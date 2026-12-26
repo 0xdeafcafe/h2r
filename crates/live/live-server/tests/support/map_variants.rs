@@ -178,8 +178,13 @@ pub async fn exercise(live: Arc<Live>) {
     let (status, list) = call(&live, "GET", &format!("/v1/map-variants?base={BASE}"), None, vec![]).await;
     assert_eq!(status, 200, "{list}");
     assert_eq!(names(&list), ["Keep", "Castle"], "newest first");
-    let (status, _) = call(&live, "GET", "/v1/map-variants", None, vec![]).await;
-    assert_eq!(status, 400, "?base= is required");
+    for (query, want) in [("", 2), ("?map=Fixture", 2), ("?map=lockout", 0)] {
+        let (status, list) = call(&live, "GET", &format!("/v1/map-variants{query}"), None, vec![]).await;
+        assert_eq!(status, 200, "{list}");
+        assert_eq!(names(&list).len(), want, "{query}");
+    }
+    let (status, _) = call(&live, "GET", "/v1/map-variants?base=fixture", None, vec![]).await;
+    assert_eq!(status, 400, "?base= is a hash");
     let (status, none) = call(
         &live,
         "GET",
