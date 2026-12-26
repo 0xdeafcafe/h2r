@@ -58,10 +58,13 @@ mod color;
 mod document;
 mod error;
 mod fill;
+mod mask;
+mod masking;
 mod png_io;
 mod rect;
 mod resample;
 mod select;
+mod selection;
 mod tiles;
 mod transform;
 mod view;
@@ -74,13 +77,16 @@ pub use brush::{Brush, Stroke, paint, stamp, stamp_with};
 pub use canvas::{Canvas, MAX_SIZE, TILE, check_size};
 pub use color::{Channels, blend, replace, to_linear, to_srgb};
 pub use document::{
-    Change, Content, Document, Group, HISTORY_LIMIT, Node, NodeId, Place, StepKind,
+    Change, Content, Document, Group, HISTORY_LIMIT, LayerMask, Node, NodeId, Place, StepKind,
 };
 pub use error::Error;
 pub use fill::{fill_rect, flood};
+pub use mask::{Combine, MAX_FEATHER, MAX_GROW, Mask};
+pub use masking::MaskStart;
 pub use png_io::{decode_png, encode_png};
 pub use rect::Rect;
 pub use resample::resample;
 pub use select::{crop, move_pixels, paste, place};
+pub use selection::{Select, ellipse, lasso, rectangle, wand};
 pub use transform::{Channel, Turn, copy_channel, turn};
 pub use view::{Seams, View, mip, mip_levels, seams, tiled_pixel, wrap};

@@ -23,6 +23,7 @@ use crate::adjustment::Adjustment;
 use crate::blend::{BlendMode, bytes, composite, fractions};
 use crate::canvas::{Canvas, check_size};
 use crate::error::Error;
+use crate::mask::Mask;
 use crate::rect::Rect;
 use crate::resample::resample;
 
@@ -74,7 +75,17 @@ pub struct Node {
     pub blend: BlendMode,
     /// Painting keeps each pixel's alpha (CS4's Lock transparent pixels).
     pub lock_alpha: bool,
+    /// What of it shows, on top of its opacity.
+    pub mask: Option<LayerMask>,
     pub content: Content,
+}
+
+/// A layer's mask: the layer shows where it is white.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerMask {
+    pub cover: Mask,
+    /// Off, the layer shows whole and the mask is kept.
+    pub enabled: bool,
 }
 
 impl Node {
@@ -86,6 +97,7 @@ impl Node {
             opacity: 1.0,
             blend: BlendMode::Normal,
             lock_alpha: false,
+            mask: None,
             content,
         }
     }
@@ -126,19 +138,28 @@ impl Node {
         if !same {
             return all;
         }
-        match (&self.content, &other.content) {
+        let mask = match (&self.mask, &other.mask) {
+            (None, None) => Rect::default(),
+            (Some(a), Some(b)) if a.enabled == b.enabled => a.cover.changed_rect(&b.cover),
+            _ => return all,
+        };
+        let content = match (&self.content, &other.content) {
             (Content::Pixels(a), Content::Pixels(b)) => a.changed_rect(b),
             (Content::Group(a), Content::Group(b)) if a.pass_through == b.pass_through => {
                 changed(&a.children, &b.children, all)
             }
             (Content::Adjustment(a), Content::Adjustment(b)) if a == b => Rect::default(),
             _ => all,
-        }
+        };
+        mask.union(content)
     }
 
     fn count_into(&self, into: &mut BTreeMap<usize, usize>) {
         if let Content::Pixels(c) = &self.content {
             c.count_into(into);
+        }
+        if let Some(m) = &self.mask {
+            m.cover.count_into(into);
         }
         for n in self.children() {
             n.count_into(into);
@@ -204,6 +225,7 @@ pub(crate) struct State {
     pub height: u32,
     pub nodes: Vec<Arc<Node>>,
     pub format: String,
+    pub selection: Option<Arc<Mask>>,
 }
 
 impl State {
@@ -220,6 +242,9 @@ impl State {
     }
 
     fn count_into(&self, into: &mut BTreeMap<usize, usize>) {
+        if let Some(m) = &self.selection {
+            m.count_into(into);
+        }
         for n in &self.nodes {
             n.count_into(into);
         }
@@ -293,7 +318,15 @@ pub(crate) fn render(nodes: &[Arc<Node>], r: Rect, out: &mut [[f32; 4]]) {
         if !n.visible || n.opacity <= 0.0 {
             continue;
         }
-        let cover = |_: usize| n.opacity;
+        let mask = n
+            .mask
+            .as_ref()
+            .filter(|m| m.enabled)
+            .map(|m| m.cover.read_rect(r).1);
+        let cover = |i: usize| match &mask {
+            Some(m) => n.opacity * f32::from(m[i]) / 255.0,
+            None => n.opacity,
+        };
         match &n.content {
             Content::Pixels(c) => {
                 let (_, px) = c.read_rect(r);
@@ -383,8 +416,10 @@ fn draw_canvas(nodes: &[Arc<Node>], width: u32, height: u32) -> Result<Canvas, E
 pub enum StepKind {
     /// Pixels of a layer.
     Pixels,
-    /// The layers, their settings, the size or the format.
+    /// The layers, their settings and masks, the size or the format.
     Structure,
+    /// What is selected.
+    Selection,
 }
 
 #[derive(Clone, Debug)]
@@ -417,6 +452,7 @@ impl Document {
                 height,
                 nodes: Vec::new(),
                 format: String::new(),
+                selection: None,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -436,6 +472,7 @@ impl Document {
                 height: canvas.height(),
                 nodes: vec![Arc::new(Node::new(id, name, Content::Pixels(canvas)))],
                 format: String::new(),
+                selection: None,
             },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -622,7 +659,12 @@ impl Document {
         id
     }
 
-    fn add(&mut self, name: &str, content: Content, place: Place) -> Result<NodeId, Error> {
+    pub(crate) fn add(
+        &mut self,
+        name: &str,
+        content: Content,
+        place: Place,
+    ) -> Result<NodeId, Error> {
         let id = self.fresh();
         let node = Arc::new(Node::new(id, name, content));
         self.edit(StepKind::Structure, |s| {
@@ -841,6 +883,7 @@ impl Document {
             under.content = Content::Pixels(draw_canvas(&pair, w, h)?);
             under.blend = blend;
             under.opacity = 1.0;
+            under.mask = None;
             under.visible = true;
             drop(list.splice(i - 1..=i, [Arc::new(under)]));
             Ok(Some(()))
@@ -895,6 +938,9 @@ impl Document {
         self.edit(StepKind::Structure, |s| {
             for n in &mut s.nodes {
                 scale(Arc::make_mut(n), width, height, put.as_ref())?;
+            }
+            if let Some(m) = &mut s.selection {
+                *m = Arc::new(m.resized(width, height)?);
             }
             (s.width, s.height) = (width, height);
             Ok(Some(()))
@@ -963,6 +1009,9 @@ fn scale(
     height: u32,
     put: Option<&(NodeId, Canvas)>,
 ) -> Result<(), Error> {
+    if let Some(m) = &mut n.mask {
+        m.cover = m.cover.resized(width, height)?;
+    }
     match &mut n.content {
         Content::Pixels(c) => {
             *c = match put {
