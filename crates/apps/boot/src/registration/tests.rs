@@ -2420,6 +2420,29 @@ fn only_the_table_callbacks_leave_the_shared_image() {
         let removed: BTreeSet<_> = old.difference(&new).copied().collect();
         let mut expected = addresses.into_iter().collect::<BTreeSet<_>>();
         let mut expected_bytes = expected_bytes;
+        // A callback can lose its last incoming edge when its Rust caller
+        // becomes native. Pin these absent bodies and the exact secondary
+        // roots independently of the registered entry count.
+        let (absent, added): (&[u32], &[u32]) = match feature {
+            crate::match_state_methods::FEATURE => (&[0x139030, 0x139090], &[]),
+            crate::vehicle_weapon_math::FEATURE => (&[0xeec90], &[0x2053c0, 0x2054b0]),
+            crate::unit_queries::FEATURE => (&[0xcc380], &[]),
+            crate::simple_methods::FEATURE => (&[0x40b13b], &[]),
+            _ => (&[], &[]),
+        };
+        for entry in absent {
+            assert!(expected.remove(entry));
+            assert!(!old.contains(entry) && !new.contains(entry));
+            expected_bytes -= graph.functions[entry].bytes;
+        }
+        // Site fingerprints include trailing bytes outside the decoded graph.
+        if feature == "host:simulation_boundary" {
+            for (pc, excess) in [(0x632e0, 3), (0x6b800, 3), (0x6b890, 3), (0x8cc00, 6), (0x210e20, 3), (0x22ca70, 10)] {
+                let site = sim_bridge::boundary::SITES.iter().find(|s| s.entry == pc).unwrap();
+                assert_eq!(site.len as u32, graph.functions[&pc].bytes + excess);
+                expected_bytes -= excess;
+            }
+        }
         if feature == crate::keyboard_methods::FEATURE {
             // The final lookup and epilogue are part of next_key's byte
             // fingerprint. Discovery gives this private tail its own row.
@@ -2434,7 +2457,7 @@ fn only_the_table_callbacks_leave_the_shared_image() {
             expected_bytes += 28;
         }
         let bytes: u32 = removed.iter().map(|entry| after.dropped[entry].bytes).sum();
-        if removed != expected || !new.is_subset(&old) || bytes != expected_bytes {
+        if removed != expected || !new.difference(removed != expected || !new.is_subset(&old) || bytes != expected_bytesold).copied().eq(added.iter().copied()) || bytes != expected_bytes {
             let missing = expected.difference(&removed).collect::<Vec<_>>();
             let extra = removed.difference(&expected).collect::<Vec<_>>();
             let added = new.difference(&old).collect::<Vec<_>>();

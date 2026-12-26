@@ -102,6 +102,9 @@ impl Frame<'_> {
 
     /// One step of `repe cmpsd`: the dwords at ESI and EDI.
     fn next_words(&mut self, pc: u32) -> Step<(u32, u32)> {
+        // A fault restarting REPE CMPSD restores the flags from the
+        // preceding XOR, including the undefined auxiliary carry.
+        logic_flags(self.cpu, 0);
         let a = self.get(pc, self.cpu.esi)?;
         let b = self.get(pc, self.cpu.edi)?;
         sub_flags(self.cpu, a, b, 32);
