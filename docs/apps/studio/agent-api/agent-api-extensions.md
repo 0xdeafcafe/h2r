@@ -962,8 +962,8 @@ hill), item spawners and trigger volumes, all from the shared
 
 - `markers.list {kind?, layer?}`: every marker of the open map, whatever
   the layers show, as `{id, kind, layer, team, icon, use, position, facing,
-  label, number, area, area_from, members, bounds, lines, triangles,
-  colour}`, with `counts` by kind. `colour` is the marker's in the open
+  label, number, area, area_from, material, members, bounds, lines,
+  triangles, colour}`, with `counts` by kind. `colour` is the marker's in the open
   map's palette: its multiplayer globals' team colours
   (`viewport::gameplay::map_palette`), the shared stand-ins where the map
   has none. `icon` names the drawing on the marker's plate
@@ -975,7 +975,12 @@ hill), item spawners and trigger volumes, all from the shared
   corner flags is one row, `id` its first corner, `members` all of them,
   `area` the path of their hull and `area_from: "corners"`. `area` is
   written as the document writes it (floats as hex bits) and `area_from:
-  "default"` marks a flag with no shaped area. `kind` is a name of
+  "default"` marks a flag with no shaped area; `flags` is a goal sized by
+  its identifier-1 flags, `rules` a race checkpoint and `scenario` a spawn
+  zone, whose `id` is `respawn_zones[n]` or `initial_spawn_zones[n]`.
+  `material` is `{shader, source, height, note}` for an area: the open
+  map's hill shader (`null` when it holds none), `game` where Halo 2 draws
+  that boundary itself and `nearest` where it stands in, and both in words. `kind` is a name of
   `markers.render`'s `kinds`; `layer` one of `spawn_points`, `flags`,
   `netgame_items`, `trigger_volumes`, `kill_volumes`, `bsp_switches`. A
   name that is neither is `INVALID_PARAMS`. A flag of a type the game

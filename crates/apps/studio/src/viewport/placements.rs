@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, Marks, Projected, Target};
+use scenario_edit::gameplay_view::{Annotation, AreaDress, Marks, Projected, Target};
 use scenario_edit::geometry::Camera;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::Palette;
@@ -37,7 +37,7 @@ pub(crate) struct Placements {
 
 /// The shown map's hill look (`native_render::markers_hill`); none when
 /// no map is open, or the map has no hill shader or it does not read,
-/// when the hills keep their plain look. What the read gave is noted for
+/// when the areas' boundaries stand as a plain glow. What the read gave is noted for
 /// `view.stats` (`App::record_hill_look`) and a failure said on stderr
 /// once a map.
 fn hill_look(app: &App) -> Option<std::sync::Arc<native_render::markers_hill::HillLook>> {
@@ -60,7 +60,7 @@ fn hill_look(app: &App) -> Option<std::sync::Arc<native_render::markers_hill::Hi
         }
         Err(e) => {
             if app.session.is_open() {
-                eprintln!("hill strip: {e}; hills draw in plain colour");
+                eprintln!("hill strip: {e}; the areas' boundaries draw as a plain glow");
             }
             app.record_hill_look(map, Err(e));
             None
@@ -201,10 +201,17 @@ impl Placements {
             projected.marks = marks;
             self.filter = Some(app.filter.clone());
         }
-        let projection_changed =
-            pointer_changed || palette_changed || marks_changed || self.view != Some(view);
+        let projected = self.projected.get_or_insert_with(Projected::default);
+        // Without the map's shader the boundaries stand as a plain glow.
+        let dress = AreaDress { strips: vp.has_hill_look(), ..projected.dress };
+        let dress_changed = projected.dress != dress;
+        projected.dress = dress;
+        let projection_changed = pointer_changed
+            || palette_changed
+            || marks_changed
+            || dress_changed
+            || self.view != Some(view);
         if projection_changed {
-            let projected = self.projected.get_or_insert_with(Projected::default);
             projected.repack(
                 &self.index,
                 &self.palette,

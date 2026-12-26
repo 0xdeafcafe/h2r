@@ -42,6 +42,14 @@ pub const HILL_BELOW: f32 = 0.1;
 /// How far a retail hill reaches over its highest flag: the float
 /// `0x0044ae88` added to the high height at `0x002be38a`.
 pub const HILL_ABOVE: f32 = 0.8;
+/// The least radius of a flag return or a bomb goal (`0x0045dbbc`, set at
+/// `0x00243ca9`), and how far it reaches under its lowest flag
+/// (`0x0045dc68`) and over its highest (`0x0045dc84`).
+pub const GOAL_RADIUS: f32 = 0.5;
+pub const GOAL_BELOW: f32 = 0.1;
+pub const GOAL_ABOVE: f32 = 0.9;
+/// The most size flags a goal reads (`push 8` at `0x00243c53`).
+pub const MAX_GOAL_FLAGS: usize = 8;
 /// The reach of a race checkpoint, a ball round its flag, in world units:
 /// Halo 1's touch test for a player on foot (`0x000fca07`, the radius of
 /// the flag query `0x00103390`, Halo 1 XBE).
@@ -313,6 +321,27 @@ impl Area {
             above: high - centre[2] + HILL_ABOVE,
         };
         Some((centre, area))
+    }
+
+    /// The area of a flag return or a bomb goal at `at`, as Halo 2 makes it
+    /// from the goal's size flags `flags` in scenario order (`0x00243c00`):
+    /// flags of the goal's type and team with identifier 1. The radius is
+    /// [`GOAL_RADIUS`] or the distance across the floor to the farthest of
+    /// the first [`MAX_GOAL_FLAGS`], whichever is more, and it reaches from
+    /// [`GOAL_BELOW`] under the lowest to [`GOAL_ABOVE`] over the highest,
+    /// the goal itself included.
+    pub fn of_goal(at: [f32; 3], flags: &[[f32; 3]]) -> Area {
+        let (mut radius, mut below, mut above) = (GOAL_RADIUS, 0.0f32, 0.0f32);
+        for p in flags.iter().take(MAX_GOAL_FLAGS) {
+            radius = radius.max((p[0] - at[0]).hypot(p[1] - at[1]));
+            below = below.max(at[2] - p[2]);
+            above = above.max(p[2] - at[2]);
+        }
+        Area {
+            shape: Shape::Radius(radius),
+            below: below + GOAL_BELOW,
+            above: above + GOAL_ABOVE,
+        }
     }
 
     /// The area of a map's hill corners, and its centre marker's place:
