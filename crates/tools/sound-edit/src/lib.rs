@@ -10,6 +10,8 @@ pub mod flac;
 pub mod fx;
 pub mod lipsync;
 pub mod loops;
+pub mod mix;
+pub mod mixdown;
 pub mod pool;
 pub mod project;
 pub mod take;
@@ -23,6 +25,7 @@ pub use doc::{Permutation, PermutationPatch, SoundDoc};
 pub use edit::{
     DEFAULT_CEILING_DBFS, Edit, MAX_GAIN_DB, RenderError, apply, insert, remove, render, reorder, undo,
 };
+pub use mix::Mixer;
 pub use pool::{Audio, Pool};
 pub use project::{History, Project};
 pub use wave::Wave;

@@ -30,6 +30,8 @@ frames at the project's rate.
 - `envelope`: volume lines and fade shapes.
 - `fx`: effects as settings, and the chains of them on a clip, a track and the mix: gain, normalise (peak and loudness), equaliser, high and low pass, compressor, limiter, echo, reverb (the game mixer's own), drive, pitch, speed, reverse and noise removal. `fx::presets` has the radio and helmet voices.
 - `fx::run`: most effects run block by block and give the same samples whatever the blocks. Normalise, pitch, speed and reverse hear the whole signal first.
+- `mix`: [`Mixer`], the project played block by block. `update` takes the edited document, works out only what changed and plays on from the same place.
+- `mixdown`: the mix, a range of it, or a looping sound's start, body and end, as 16-bit PCM at a rate the game has, dithered; `adpcm` for the codec (`audio::adpcm`).
 - `take`: recording as an append API. The caller owns the device.
 
 ## Who uses it
