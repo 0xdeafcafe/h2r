@@ -13,6 +13,7 @@
 //! - [`plan`]: `building.yaml`, the rooms, doorways and stairs a person
 //!   draws, and the pieces placed.
 //! - [`make`]: a plan filled with modules. What nothing closes is a gap.
+//! - [`check`](mod): what is wrong with a building as it stands.
 //! - [`report`]: a library in numbers, to judge a cut by.
 //!
 //! No face is ever made up: a piece is faces of the level, moved.
@@ -23,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 mod cells;
+pub mod check;
 mod cut;
 pub mod fit;
 mod form;
@@ -42,6 +44,7 @@ pub mod style;
 #[cfg(test)]
 mod fixtures;
 
+pub use check::{Finding, Limits, Trouble, check};
 pub use cut::{Joined, Settings, Tees};
 pub use fit::{Ask, Fit, Fits, Grade, Refusal, Target, fit, fits};
 pub use geom::Transform;

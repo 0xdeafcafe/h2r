@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces, modules, fitting, the disc report, the plan and filling it are built; the checks and Studio's page are not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::report::tests`, and each module's own.
+Status: Partly built. Pieces, modules, fitting, the disc report, the plan, filling it and the checks are built; Studio's page is not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/need.rs`, `crates/tools/building-kit/src/form.rs`, `crates/tools/building-kit/src/make.rs` (`generate`, `vary`), `crates/tools/building-kit/src/check.rs` (`check`), `crates/tools/building-kit/src/report.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/apps/h2-tools/src/building_read.rs`, `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::plan::tests`, `building_kit::make::tests`, `building_kit::check::tests`, `building_kit::report::tests`, and each module's own.
 Switch: none.
 
 A level's geometry is cut into surfaces (pieces), and the surfaces are put
@@ -231,7 +231,7 @@ underside the ceiling below.
 |---|---|---|
 | 1 | Locked pieces | as they stand |
 | 2 | Doorways | the doorway module nearest the size asked for, never smaller |
-| 3 | Stairs | up to 3 flights in a row that climb the storey within 0.25; no floor is needed under them, nor a ceiling within 1 unit over the treads |
+| 3 | Stairs | up to 3 flights in a row that climb the storey within 0.25; no floor is needed under them, and nothing is laid within 1 unit over the treads |
 | 4 | Walls, inside before outside, largest first | the cheapest row of modules for the largest open block |
 | 5 | Floors, then ceilings | the module that closes the most of the largest open block, a corner in its corner |
 | 6 | Piers | stood over what is still open in a wall |
@@ -251,11 +251,32 @@ and library give the same building, and `vary` gives others, each with the
 seed that makes it.
 
 `h2 building make PLAN --out DIR` fills a plan from the disc. It writes the
-plan with its pieces, a list of the gaps and seams, and a picture: the
+plan with its pieces, a list of the gaps, the findings and the seams, and a picture: the
 building from outside, then each storey from above without its ceiling, the
 gaps outlined in red. `--vary N` makes N others. To keep a piece, set
 `locked: true` on it in the written plan and make that one again, into
 another folder.
+
+### Checks
+
+`check` judges the pieces that stand, however they came to, so a building a
+person moved a piece of is checked the same way. A `Finding` has a place, a
+kind (`Trouble`) and a sentence.
+
+| Finding | When |
+|---|---|
+| Gap | nothing closes a place of two cells or more |
+| Doorway | no piece with a way through stands there, or the way measured through everything standing within 1 unit of the wall is less than a person needs, or than the plan asks for |
+| Stairs | none start where the plan has them, they end over 0.3 from the storey or outside its room, or something is less than a person's height over a step |
+| Unreachable | no clear doorway or stairs lead to a room from outside, or from the first room when no doorway leads out |
+| Other style | a piece is not in the style's library |
+| Faces | the building has more triangles than `Limits::faces` |
+
+`Limits` holds the sizes: a person 0.6 wide and 0.95 high, as a site's
+doors ([director.md](director.md)), and 40,000 faces. A level numbers its
+collision edges in 16 bits, and two triangles share three edges. A caller
+with a base map open gives the player's own size instead
+([Block-out](blockout.md), "Gauges").
 
 ### The disc report
 
@@ -302,6 +323,7 @@ materials (`Style::of_level`).
 | `Plan::parse(yaml)`, `to_yaml`, `check` | the plan, its text, or what is wrong with it in a sentence |
 | `generate(plan, library)` | a `Building`: `placed`, `gaps` and `seams` |
 | `vary(plan, library, count)` | up to `count` other buildings, no two alike, each with its seed |
+| `check(plan, library, limits)` | every `Finding`, sorted by kind |
 | `Report::new(library, tries)` | the disc report's numbers; `try_joins` gives the `Tries` |
 
 The caller turns a disc map into a `Structure`, as `building_read.rs` does.
@@ -320,8 +342,10 @@ long."
 - A module stands upright. Only its turn about +z changes.
 - Whether a module runs into others already standing is not checked by a
   fit.
-- The maker does not check whether pieces run into each other at a corner,
-  and it lays walls out from their main plane, so a pier stands into the
+- A room is taken to be open from wall to wall: a piece standing in the
+  middle of one is not seen by the checks.
+- Neither the maker nor the checks look for pieces that run into each other
+  at a corner, and the maker lays walls out from their main plane, so a pier stands into the
   room.
 - A row is chosen from one module of each kind, the one that met the most
   others in the level.
@@ -341,8 +365,8 @@ long."
 - The settings, the limits in `group.rs`, the roles' limits and the words
   that tell materials apart are set by reasoning. The disc report is there
   to judge them by.
-- The costs and limits at the top of `make.rs` are set by reasoning too.
-  They are tested on invented meshes, not on a disc's.
+- The costs and limits at the top of `make.rs` and `check.rs` are set by
+  reasoning too, and tested on invented meshes only.
 
 ## Related
 

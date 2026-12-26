@@ -10,7 +10,9 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use building_kit::geom::{Vec3, add};
-use building_kit::{Building, Library, Placed, Plan, Role, generate, vary};
+use building_kit::{
+    Building, Finding, Library, Limits, Placed, Plan, Role, Trouble, check, generate, vary,
+};
 
 use super::building_cmd::{self, HELP};
 use super::building_sheet::{Paint, Pane, Rgb, Sheet, View};
@@ -118,7 +120,8 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             pieces: building.placed.clone(),
             ..plan.clone()
         };
-        let list = list(&whole, &library, building);
+        let wrong = check(&whole, &library, &Limits::default())?;
+        let list = list(&whole, &library, building, &wrong);
         std::fs::write(&yaml, whole.to_yaml()?)?;
         std::fs::write(file("txt"), &list)?;
         if o.pictures {
@@ -135,8 +138,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-/// What stands, what is open and why, and where edges do not meet.
-fn list(plan: &Plan, library: &Library, building: &Building) -> String {
+/// What stands, what is open and why, what else is wrong, and where edges do
+/// not meet.
+fn list(plan: &Plan, library: &Library, building: &Building, wrong: &[Finding]) -> String {
     let mut times: BTreeMap<(Role, &str), usize> = BTreeMap::new();
     for p in &building.placed {
         if let Some(m) = library.module(&p.module) {
@@ -179,6 +183,13 @@ fn list(plan: &Plan, library: &Library, building: &Building) -> String {
             place(g.at),
             g.why
         );
+    }
+    let wrong: Vec<&Finding> = wrong.iter().filter(|f| f.trouble != Trouble::Gap).collect();
+    if !wrong.is_empty() {
+        out += "\nWhat else is wrong\n";
+    }
+    for f in wrong {
+        let _ = writeln!(out, "  at {}. {}", place(f.at), f.says);
     }
     if !building.seams.is_empty() {
         out += "\nJoints that show\n";
@@ -353,7 +364,13 @@ floors:
         .unwrap();
         let building = generate(&plan, &library).unwrap();
         assert_eq!((building.placed.len(), building.gaps.len()), (1, 4));
-        let text = list(&plan, &library, &building);
+        let wrong = [Finding {
+            trouble: Trouble::Unreachable,
+            at: [2.0, 2.0, 0.0],
+            says: "Hall cannot be reached from outside.".into(),
+        }];
+        let text = list(&plan, &library, &building, &wrong);
+        assert!(text.contains("  at 2.00, 2.00, 0.00. Hall cannot be reached from outside.\n"));
         let first = "seed 7: 1 pieces of 1 modules, 4 gaps (48.0 square units), 0 joints need trim, 0 do not meet";
         assert_eq!(text.lines().next(), Some(first));
         assert!(text.contains("4.0 x 4.0 x 0.0"), "{text}");

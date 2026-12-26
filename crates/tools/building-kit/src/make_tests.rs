@@ -162,6 +162,28 @@ fn a_strip_turned_on_stays_on() {
     assert_eq!(b.placed, plan.pieces);
 }
 
+#[test]
+fn a_roof_gap_stays_open() {
+    let library = plain();
+    let mut plan = one_room(10.0, 7.5);
+    plan.floors[0].rooms[0].roof = Roof::Gap;
+    let b = generate(&plan, &library).unwrap();
+    // The middle 4 by 3.
+    let over = |p: &Vec3| p[2] > 2.9 && (p[0] - 5.0).abs() < 1.9 && (p[1] - 3.75).abs() < 1.4;
+    for p in &b.placed {
+        let index = library.modules.iter().position(|m| m.id == p.module);
+        let stand = Stand::new(&library, index.unwrap(), p.clone());
+        let [low, high] = stand.bounds;
+        let apart = high[0] < 3.2 || low[0] > 6.8 || high[1] < 2.4 || low[1] > 5.1;
+        assert!(
+            high[2] < 2.9 || stand.role == Role::Wall || apart,
+            "{:?}",
+            stand.bounds
+        );
+        assert!(!stand.faces.iter().flatten().any(over));
+    }
+}
+
 fn two_storeys(height: f32) -> Plan {
     let mut plan = one_room(10.0, 7.5);
     plan.floors[0].height = height;

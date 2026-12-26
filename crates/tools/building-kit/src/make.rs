@@ -15,9 +15,10 @@ use crate::cells::{Block, CELL, Cells};
 use crate::fit::{Ask, Grade, Target, fit};
 use crate::form::{Flat, Flight, Form, Forms, faces, right, turned, xy};
 use crate::geom::{EMPTY, QUARTERS, Transform, Vec2, Vec3, add, grow, length, normalize, sub};
-use crate::need::{Need, Stood, What, needs};
+use crate::need::{Need, Stood, What, clear_stairs, needs, open_ways};
 use crate::pieces::Library;
 use crate::plan::{Doorway, Placed, Plan, Stairs, holds};
+use crate::profile::Door;
 use crate::role::Role;
 use crate::{Error, Result};
 
@@ -62,8 +63,6 @@ const UNDER: f32 = 0.5;
 const CORNER: f32 = 1.0;
 /// How high a floor's own parts may stand.
 const KERB: f32 = 0.6;
-/// The room a person needs over a stair.
-const HEAD: f32 = 1.0;
 /// How far a piece that stands over a gap may stand out.
 const PROUD: f32 = 1.5;
 /// Fewer cells than this are a seam, not a gap.
@@ -191,13 +190,100 @@ impl<'a> Kit<'a> {
     }
 }
 
-/// A module in the building being made.
-struct Stand {
-    module: usize,
-    faces: Vec<Stood>,
-    bounds: [Vec3; 2],
-    role: Role,
-    placed: Placed,
+/// A module in a building.
+pub(crate) struct Stand {
+    pub module: usize,
+    pub faces: Vec<Stood>,
+    pub bounds: [Vec3; 2],
+    pub role: Role,
+    pub placed: Placed,
+}
+
+impl Stand {
+    pub fn new(library: &Library, module: usize, placed: Placed) -> Stand {
+        let m = &library.modules[module];
+        let faces = faces(m, &placed.at);
+        let mut bounds = EMPTY;
+        for &p in faces.iter().flatten() {
+            grow(&mut bounds, p);
+        }
+        Stand {
+            module,
+            faces,
+            bounds,
+            role: m.role,
+            placed,
+        }
+    }
+}
+
+/// What of a need is closed. A flight in front of a wall does not close it:
+/// it may stand clear of it.
+fn drawn(need: &Need, stands: &[Stand]) -> Cells {
+    let mut on = need.sheet();
+    let hides = |s: &&Stand| need.what != What::Wall || s.role != Role::Stairs;
+    for s in stands.iter().filter(hides) {
+        need.draw(&s.faces, &mut on);
+    }
+    on
+}
+
+/// What of a need is still open.
+fn still_open(need: &Need, stands: &[Stand]) -> Cells {
+    let mut open = need.cells.clone();
+    open.take_out(&drawn(need, stands));
+    open
+}
+
+/// A place on a sheet that nothing closes.
+pub(crate) struct Hole {
+    pub at: Vec3,
+    pub size: Vec2,
+    pub outline: [Vec3; 4],
+    pub area: f32,
+}
+
+/// The holes left in a need, each one that hangs together.
+pub(crate) fn holes(need: &Need, stands: &[Stand]) -> Vec<Hole> {
+    let parts = still_open(need, stands).parts().into_iter();
+    parts
+        .filter(|part| part.len() >= SMALLEST)
+        .map(|part| {
+            let [low, high] = need.units(&around(&part));
+            let count = part.len() as f32;
+            let sum = part.iter().fold([0.0; 2], |sum: Vec2, &[i, j]| {
+                let c = crate::cells::middle(i, j);
+                [sum[0] + c[0], sum[1] + c[1]]
+            });
+            Hole {
+                at: need.point([sum[0] / count, sum[1] / count, 0.0]),
+                size: [high[0] - low[0], high[1] - low[1]],
+                outline: rectangle(need, low, high),
+                area: count * CELL * CELL,
+            }
+        })
+        .collect()
+}
+
+/// The way through a doorway that already stands at `here`, a sill's middle.
+pub(crate) fn way_at(library: &Library, stands: &[Stand], here: Vec3) -> Option<(Vec3, Door)> {
+    stands.iter().find_map(|s| {
+        let way = library.modules[s.module].door?;
+        let at = s.placed.at.point(way.sill);
+        (length(sub(at, here)) <= 1.0).then_some((at, way.size))
+    })
+}
+
+/// Refuses a plan that cannot be built, or not from these modules.
+pub(crate) fn agree(plan: &Plan, library: &Library) -> Result<()> {
+    plan.check()?;
+    if library.style.key != plan.style {
+        return Err(Error::Plan(format!(
+            "The plan is for {}, and these pieces are {}.",
+            plan.style, library.style.key
+        )));
+    }
+    Ok(())
 }
 
 /// One more piece of a row.
@@ -288,14 +374,8 @@ pub fn vary(plan: &Plan, library: &Library, count: usize) -> Result<Vec<(u64, Bu
 }
 
 fn make(plan: &Plan, kit: &mut Kit, seed: u64) -> Result<Building> {
-    plan.check()?;
     let library = kit.library;
-    if library.style.key != plan.style {
-        return Err(Error::Plan(format!(
-            "The plan is for {}, and these pieces are {}.",
-            plan.style, library.style.key
-        )));
-    }
+    agree(plan, library)?;
     let mut maker = Maker {
         kit,
         plan,
@@ -353,19 +433,8 @@ impl<'l> Maker<'_, 'l> {
 
     /// Stands a module in the building.
     fn stand(&mut self, module: usize, placed: Placed) {
-        let m = &self.library().modules[module];
-        let faces = faces(m, &placed.at);
-        let mut bounds = EMPTY;
-        for &p in faces.iter().flatten() {
-            grow(&mut bounds, p);
-        }
-        self.stands.push(Stand {
-            module,
-            faces,
-            bounds,
-            role: m.role,
-            placed,
-        });
+        let stand = Stand::new(self.library(), module, placed);
+        self.stands.push(stand);
     }
 
     fn put(&mut self, module: usize, at: Transform, closes: String) {
@@ -377,24 +446,6 @@ impl<'l> Maker<'_, 'l> {
             lit: false,
         };
         self.stand(module, placed);
-    }
-
-    /// What of a need is closed. A flight in front of a wall does not close
-    /// it: it may stand clear of it.
-    fn closed(&self, need: &Need) -> Cells {
-        let mut on = need.sheet();
-        let hides = |s: &&Stand| need.what != What::Wall || s.role != Role::Stairs;
-        for s in self.stands.iter().filter(hides) {
-            need.draw(&s.faces, &mut on);
-        }
-        on
-    }
-
-    /// What of a need is still open.
-    fn open(&self, need: &Need) -> Cells {
-        let mut open = need.cells.clone();
-        open.take_out(&self.closed(need));
-        open
     }
 
     fn luck(&self, words: &[usize]) -> f32 {
@@ -441,13 +492,8 @@ impl<'l> Maker<'_, 'l> {
         let here = need.point([sill, 0.0, 0.0]);
         let library = self.library();
         // A locked doorway is the doorway.
-        let locked = self.stands.iter().find_map(|s| {
-            let way = library.modules[s.module].door?;
-            let at = s.placed.at.point(way.sill);
-            (length(sub(at, here)) <= 1.0).then_some((at, way.size.width, way.size.height))
-        });
-        if let Some((at, width, height)) = locked {
-            self.open_ways(here, at, width, height);
+        if let Some((at, size)) = way_at(library, &self.stands, here) {
+            open_ways(&mut self.needs, here, at, size);
             return;
         }
 
@@ -492,7 +538,11 @@ impl<'l> Maker<'_, 'l> {
             );
             let half = 0.5 * d.width;
             let outline = rectangle(need, [sill - half, 0.0], [sill + half, d.height]);
-            self.open_ways(here, here, d.width, d.height);
+            let size = Door {
+                width: d.width,
+                height: d.height,
+            };
+            open_ways(&mut self.needs, here, here, size);
             self.gap(closes, outline, why);
             return;
         };
@@ -500,19 +550,7 @@ impl<'l> Maker<'_, 'l> {
         self.put(module, at, closes);
         if let Some(way) = library.modules[module].door {
             let at = at.point(way.sill);
-            self.open_ways(here, at, way.size.width, way.size.height);
-        }
-    }
-
-    /// Leaves both sides of the wall `here` is on open round a doorway.
-    fn open_ways(&mut self, here: Vec3, sill: Vec3, width: f32, height: f32) {
-        for need in self.needs.iter_mut().filter(|n| n.what == What::Wall) {
-            let [u, v, _] = need.place(sill);
-            let on = need.place(here)[2].abs() <= 0.35 && u > 0.0 && u < need.size[0];
-            if on && v.abs() <= 0.5 {
-                let half = 0.5 * width;
-                need.open_way([u - half, v], [u + half, v + height]);
-            }
+            open_ways(&mut self.needs, here, at, way.size);
         }
     }
 
@@ -619,39 +657,11 @@ impl<'l> Maker<'_, 'l> {
             at.offset = sub(start, at.vector([f.foot[0], f.foot[1], 0.0]));
             self.put(f.module, at, closes.clone());
             if let Some(stand) = self.stands.last() {
-                let up = |t: &&Stood| {
-                    let n = crate::geom::cross(sub(t[1], t[0]), sub(t[2], t[0]));
-                    n[2] > 0.5 * length(n)
-                };
-                treads.extend(stand.faces.iter().filter(up));
+                treads.extend(crate::form::treads(&stand.faces));
             }
             start = add(start, [toward[0] * f.run, toward[1] * f.run, f.rise]);
         }
-        self.clear_stairs(&treads, foot, rise);
-    }
-
-    /// Under the treads no floor is needed, and over them, where a head
-    /// would touch it, no ceiling.
-    fn clear_stairs(&mut self, treads: &[Stood], foot: f32, rise: f32) {
-        for need in self.needs.iter_mut().filter(|n| n.what != What::Wall) {
-            let level = need.origin[2];
-            let over = level > foot + 0.1 && level < foot + rise + 0.1;
-            let under = (level - foot).abs() <= 0.1 && need.what == What::Floor;
-            if !over && !under {
-                continue;
-            }
-            let mut on = need.sheet();
-            for t in treads {
-                let high = t.iter().map(|p| p[2]).fold(f32::NEG_INFINITY, f32::max);
-                if under || high > level - HEAD {
-                    on.draw(t.map(|p| {
-                        let [u, v, _] = need.place(p);
-                        [u, v]
-                    }));
-                }
-            }
-            need.cells.take_out(&on);
-        }
+        clear_stairs(&mut self.needs, &treads, [foot, rise], self.plan.slab);
     }
 
     // Walls.
@@ -660,7 +670,7 @@ impl<'l> Maker<'_, 'l> {
         let need = self.needs[n].clone();
         let mut tried = need.sheet();
         for _ in 0..ROUNDS {
-            let mut open = self.open(&need);
+            let mut open = still_open(&need, &self.stands);
             let before = open.count();
             open.take_out(&tried);
             let Some(block) = open.largest() else { break };
@@ -673,7 +683,7 @@ impl<'l> Maker<'_, 'l> {
                 }
                 self.put(step.module, step.at, need.name.clone());
             }
-            if row.is_empty() || self.open(&need).count() >= before {
+            if row.is_empty() || still_open(&need, &self.stands).count() >= before {
                 self.stands.truncate(first);
                 self.seams.truncate(seams);
                 skip(&mut tried, &block);
@@ -886,7 +896,7 @@ impl<'l> Maker<'_, 'l> {
     /// wall would show its open ends.
     fn cover_gaps(&mut self, n: usize) {
         let need = self.needs[n].clone();
-        for part in self.open(&need).parts() {
+        for part in still_open(&need, &self.stands).parts() {
             if part.len() < SMALLEST {
                 continue;
             }
@@ -927,7 +937,7 @@ impl<'l> Maker<'_, 'l> {
             for (_, i, at) in found.into_iter().take(WAYS) {
                 let module = self.kit.forms.walls[i].module;
                 self.put(module, at, need.name.clone());
-                let open = self.open(&need);
+                let open = still_open(&need, &self.stands);
                 let still = part.iter().filter(|[i, j]| open.get(*i, *j)).count();
                 if 10 * still <= part.len() {
                     break;
@@ -943,7 +953,7 @@ impl<'l> Maker<'_, 'l> {
         let need = self.needs[n].clone();
         let mut tried = need.sheet();
         for round in 0..ROUNDS {
-            let mut open = self.open(&need);
+            let mut open = still_open(&need, &self.stands);
             open.take_out(&tried);
             let Some(block) = open.largest() else { break };
             match self.slab(n, &need, &block, round) {
@@ -1061,13 +1071,16 @@ impl<'l> Maker<'_, 'l> {
         found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         found.truncate(4 * WAYS);
 
-        let closed = self.closed(need);
+        let closed = drawn(need, &self.stands);
         let mut open = need.cells.clone();
         open.take_out(&closed);
         let mut best: Option<(f32, usize, Transform)> = None;
         for (worth, module, at) in found {
             let mut on = need.sheet();
             need.draw(&faces(&library.modules[module], &at), &mut on);
+            if on.common(&need.keep) > 0 {
+                continue;
+            }
             let (gain, twice) = (on.common(&open), on.common(&closed));
             // Two faces in one place flicker.
             if gain < 4 || 10 * twice > gain {
@@ -1119,25 +1132,14 @@ impl<'l> Maker<'_, 'l> {
     fn done(mut self) -> Building {
         for n in 0..self.needs.len() {
             let need = self.needs[n].clone();
-            for part in self.open(&need).parts() {
-                if part.len() < SMALLEST {
-                    continue;
-                }
-                let [low, high] = need.units(&around(&part));
-                let size = [high[0] - low[0], high[1] - low[1]];
-                let why = self.why(&need, size);
-                let count = part.len() as f32;
-                let sum = part.iter().fold([0.0; 2], |sum: Vec2, &[i, j]| {
-                    let c = crate::cells::middle(i, j);
-                    [sum[0] + c[0], sum[1] + c[1]]
-                });
+            for hole in holes(&need, &self.stands) {
                 self.gaps.push(Gap {
                     closes: need.name.clone(),
-                    at: need.point([sum[0] / count, sum[1] / count, 0.0]),
-                    size,
-                    outline: rectangle(&need, low, high),
-                    area: count * CELL * CELL,
-                    why,
+                    why: self.why(&need, hole.size),
+                    at: hole.at,
+                    size: hole.size,
+                    outline: hole.outline,
+                    area: hole.area,
                 });
             }
         }

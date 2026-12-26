@@ -220,10 +220,15 @@ fn flat(index: usize, m: &Module, up: f32) -> Option<Flat> {
     })
 }
 
+/// What a foot may stand on.
+pub(crate) fn treads(faces: &[Stood]) -> impl Iterator<Item = &Stood> {
+    faces.iter().filter(|f| shows(f).1[2] > 0.5)
+}
+
 /// A module as a flight, when its treads rise one way.
-fn flight(index: usize, m: &Module) -> Option<Flight> {
+pub(crate) fn flight(index: usize, m: &Module) -> Option<Flight> {
     let faces = faces(m, &Transform::default());
-    let treads: Vec<&Stood> = faces.iter().filter(|f| shows(f).1[2] > 0.5).collect();
+    let treads: Vec<&Stood> = treads(&faces).collect();
     let area: f32 = treads.iter().map(|f| shows(f).0).sum();
     if area < 0.5 {
         return None;

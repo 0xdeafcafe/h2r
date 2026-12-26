@@ -79,6 +79,13 @@ impl Cells {
         }
     }
 
+    /// Turns on what is on in `other`, which is the same size.
+    pub fn put_in(&mut self, other: &Cells) {
+        for (mine, its) in self.on.iter_mut().zip(&other.on) {
+            *mine |= its;
+        }
+    }
+
     /// Turns on every cell whose middle lies in a triangle.
     pub fn draw(&mut self, p: [Vec2; 3]) {
         let turn = |a: Vec2, b: Vec2, c: Vec2| {
@@ -237,5 +244,7 @@ mod tests {
         assert_eq!(a.common(&b), 2);
         a.take_out(&b);
         assert_eq!(a, drawn(&["#..."]));
+        a.put_in(&b);
+        assert_eq!(a, drawn(&["###."]));
     }
 }

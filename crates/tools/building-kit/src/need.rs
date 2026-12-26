@@ -5,6 +5,7 @@
 use crate::cells::{Block, CELL, Cells};
 use crate::geom::{Vec2, Vec3, add, cross, dot, length, scale, sub};
 use crate::plan::{Plan, Roof, Side, holds};
+use crate::profile::Door;
 
 /// What a need is for.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -23,6 +24,8 @@ const REACH_LEVEL: [f32; 2] = [-0.6, 0.6];
 const FACES: f32 = 0.5;
 /// As far as a piece likes.
 const DEEP: f32 = 100.0;
+/// The room a person needs over a stair.
+const HEAD: f32 = 1.0;
 /// The share of a room's width and depth a roof gap has.
 const ROOF_GAP: f32 = 0.4;
 
@@ -39,6 +42,8 @@ pub(crate) struct Need {
     pub out: Vec3,
     pub size: Vec2,
     pub cells: Cells,
+    /// The cells nothing laid here may cover: over stairs, and a roof's gap.
+    pub keep: Cells,
     /// How far past the sheet a piece may go: over the top of a wall,
     /// behind a floor or a ceiling.
     pub over: f32,
@@ -96,6 +101,15 @@ impl Need {
         self.cells.set_where(false, |p| {
             (0..2).all(|k| p[k] > low[k] - 1e-3 && p[k] < high[k] + 1e-3)
         });
+    }
+
+    /// Nothing may close `block`, in units along and up.
+    pub fn keep_open(&mut self, low: Vec2, high: Vec2) {
+        let before = self.cells.clone();
+        self.leave_open(low, high);
+        let mut opened = before;
+        opened.take_out(&self.cells);
+        self.keep.put_in(&opened);
     }
 
     /// Leaves a doorway open.
@@ -181,7 +195,7 @@ pub(crate) fn needs(plan: &Plan) -> Vec<Need> {
                 if room.roof == Roof::Gap {
                     let [low, high] = [0.5 - 0.5 * ROOF_GAP, 0.5 + 0.5 * ROOF_GAP]
                         .map(|share| need.size.map(|side| share * side));
-                    need.leave_open(low, high);
+                    need.keep_open(low, high);
                 }
             };
             gap(&mut need);
@@ -220,6 +234,52 @@ pub(crate) fn needs(plan: &Plan) -> Vec<Need> {
     out
 }
 
+/// Leaves both sides of the wall `here` is on open round a doorway with its
+/// sill's middle at `sill`.
+pub(crate) fn open_ways(needs: &mut [Need], here: Vec3, sill: Vec3, size: Door) {
+    for need in needs.iter_mut().filter(|n| n.what == What::Wall) {
+        let [u, v, _] = need.place(sill);
+        let on = need.place(here)[2].abs() <= 0.35 && u > 0.0 && u < need.size[0];
+        if on && v.abs() <= 0.5 {
+            let half = 0.5 * size.width;
+            need.open_way([u - half, v], [u + half, v + size.height]);
+        }
+    }
+}
+
+/// Under the treads of stairs from `foot` up by `rise` no floor is needed,
+/// and over them, where a head would touch the `slab`, nothing may be.
+pub(crate) fn clear_stairs(
+    needs: &mut [Need],
+    treads: &[Stood],
+    [foot, rise]: [f32; 2],
+    slab: f32,
+) {
+    for need in needs.iter_mut().filter(|n| n.what != What::Wall) {
+        let level = need.origin[2];
+        let over = level > foot + 0.1 && level < foot + rise + 0.1;
+        let under = (level - foot).abs() <= 0.1 && need.what == What::Floor;
+        if !over && !under {
+            continue;
+        }
+        let below = if need.what == What::Floor { slab } else { 0.0 };
+        let mut on = need.sheet();
+        for t in treads {
+            let high = t.iter().map(|p| p[2]).fold(f32::NEG_INFINITY, f32::max);
+            if under || high > level - below - HEAD {
+                on.draw(t.map(|p| {
+                    let [u, v, _] = need.place(p);
+                    [u, v]
+                }));
+            }
+        }
+        need.cells.take_out(&on);
+        if over {
+            need.keep.put_in(&on);
+        }
+    }
+}
+
 /// The wall on `side`, seen from its room.
 fn wall(side: &Side, level: f32, high: f32, over: f32, name: String) -> Need {
     let [x, y] = side.along;
@@ -234,6 +294,7 @@ fn wall(side: &Side, level: f32, high: f32, over: f32, name: String) -> Need {
         up: [0.0, 0.0, 1.0],
         out: [-y, x, 0.0],
         size,
+        keep: Cells::new(size),
         cells,
         over,
         ways: Vec::new(),
@@ -261,6 +322,7 @@ fn level_need(ring: &[Vec2], level: f32, what: What, name: String) -> Need {
         up: [0.0, 1.0, 0.0],
         out: [0.0, 0.0, up],
         size,
+        keep: Cells::new(size),
         cells,
         over: DEEP,
         ways: Vec::new(),
