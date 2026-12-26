@@ -6315,9 +6315,11 @@ dependencies = [
  "building-kit",
  "editor-core",
  "level-geo",
+ "level-palettes",
  "map",
  "pathfind",
  "scenario-core",
+ "structure-pack",
  "tags",
 ]
 
@@ -11225,6 +11227,7 @@ dependencies = [
  "level-light",
  "level-packs",
  "level-palettes",
+ "level-read",
  "level-sources",
  "level-view",
  "libc",

@@ -1,12 +1,12 @@
 # Palettes for filling a level
 
-Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built; the panel is not. The editor reads the catalogue from the command's file, and cannot place a level's own rocks.
-Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/apps/h2-tools/src/palettes_read.rs`, `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
+Status: Partly built. The catalogue, its sorting, `h2 palettes list`, and the editor's calls (finding, favourites, last placed, "more like this", the brush) are built; the panel is not. The editor cannot place a level's own rocks.
+Code: `crates/tools/level-palettes/src/sort.rs` (`sort`), `crates/tools/level-palettes/src/loose.rs` (`loose`), `crates/tools/level-palettes/src/catalogue.rs` (`Catalogue`), `crates/tools/level-palettes/src/maker.rs`, `crates/tools/level-palettes/src/browse.rs` (`Filter`, `Route`, `Catalogue::similar`), `crates/tools/level-palettes/src/shelf.rs` (`Shelf`), `crates/apps/studio/src/app/palettes.rs`, `crates/apps/studio/src/api/palettes.rs`, `crates/tools/level-read/src/palettes.rs` (`read`), `crates/apps/h2-tools/src/palettes_cmd.rs`. Tests: each module's own, on invented tags and meshes.
 Switch: none.
 
 A palette holds the things a level is filled with: rocks, trees, animals,
-crates and lamps, from every map on the owner's disc. The catalogue is read
-from the disc each time; the repository holds the rules and none of the list.
+crates and lamps, from every map on the owner's disc. The catalogue is made
+on the owner's machine; the repository holds the rules and none of the list.
 
 ```
 disc maps ─► each placeable tag ─► Evidence ─► sort ─────┐
@@ -157,12 +157,23 @@ id. An id the disc's catalogue lacks is named, not dropped.
 
 ## In the editor
 
-The editor reads `<data>/studio/palettes.json`, and reads it again when the
-file changes. Without it the calls say which command makes it:
+The editor makes the catalogue itself (`App::palettes_stand`). The first call
+that wants it reads the disc on a thread of its own, three maps at a time so
+that the editor stays smooth, and keeps what it finds in
+`<data>/studio/palettes.json`. Every window reads that file, and reads it
+again when it changes; two that want it together read the disc once.
 
-```
-h2 palettes list --json <data>/studio/palettes.json
-```
+| While | The calls |
+|---|---|
+| There is no catalogue yet | A list is empty, and its `reading` says how many reads are done of how many. A call that needs an entry is refused with the same. The footer shows it too ([activity.md](activity.md)) |
+| The disc is read again (`palettes.read`) | They answer with the catalogue there is |
+| The file is another version's | As with no catalogue: a new one is made |
+| No Halo 2 disc is at hand | They are refused, asking for one |
+
+The disc is the open source, or the one kept for a level that has none, or
+the default disc: the first with the shared map on it. A map on its own, or a
+folder of someone's maps, is not read. What does not decode is named in the
+Console, and the rest is kept.
 
 | Agent call | What it does |
 |---|---|
@@ -170,6 +181,7 @@ h2 palettes list --json <data>/studio/palettes.json
 | `palettes.similar` `{id, limit?}` | More like one entry, with a score and why |
 | `palettes.favourite` `{id, on?}` | Keeps a favourite, or takes it away |
 | `palettes.saved` | Favourites and the last placed, and the ids this disc lacks |
+| `palettes.read` | Reads the disc again, for another disc or another version's catalogue |
 
 Each entry has what a tile shows (name, kind, size, who made it, whether it
 moves and collides, its maps) and its `route`. Its `id` is what
@@ -182,7 +194,8 @@ Favourites and the last placed belong to the person, for every level, in
 `<data>/studio/palette-shelf.json`. Every scatter, brush stroke and settled
 stroke counts as placed.
 
-Tests: `api::tests::palettes_tests`, on an invented catalogue.
+Tests: `api::tests::palettes_tests`, on an invented catalogue and an invented
+read. No test reads the owner's disc.
 
 ## The command
 

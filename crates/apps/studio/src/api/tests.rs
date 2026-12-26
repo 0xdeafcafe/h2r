@@ -334,6 +334,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.set_loaded_map("example");
             app.place_bring.wait_for_test("stroke-1", "example");
         }
+        // A folder with every map in it, as far as its names go.
+        m::PALETTES_READ => palettes_tests::disc(t),
         // A catalogue of a few invented things (api/tests/palettes_tests.rs).
         n if n.starts_with("palettes.") => palettes_tests::catalogue(t),
         // A level to nudge over and drop onto, a spawn point selected and

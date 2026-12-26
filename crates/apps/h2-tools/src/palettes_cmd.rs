@@ -4,16 +4,14 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow};
 use cli_help::Help;
 use editor_core::MapSource;
-use forge::palette::{Group, labels};
-use level_palettes::{Catalogue, Evidence, Loose, Palette, Show};
-use structure_pack::Recipes;
-use structure_pack::recipe::LevelRow;
+use level_palettes::{Palette, Show};
+use level_read::palettes::{self, Ask};
 
-use super::palettes_read;
-use super::structures_cmd::side_by_side;
+/// Maps read at once: each holds a whole level in memory.
+const AT_ONCE: usize = 6;
 
 pub(crate) static HELP: Help = Help {
     name: "h2 palettes",
@@ -117,107 +115,34 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     if let Some(file) = &o.json {
         hud_kit::preview::guard(file)?;
     }
-    let recipes = Recipes::built_in().map_err(|e| anyhow!("the committed levels: {e}"))?;
     let disc = o.disc.clone().map(Ok).unwrap_or_else(super::default_disc)?;
     let source = MapSource::open(&disc)?;
-    let maps = maps(source.map_names(), &recipes, &o.maps)?;
-
     let start = Instant::now();
-    let (tags, mut problems) = read_tags(&source, &maps);
-    let mut loose = Vec::new();
-    if o.geometry {
-        let rows: Vec<&LevelRow> = maps.iter().filter_map(|m| recipes.level(m)).collect();
-        let (found, failed) = read_levels(&source, &rows);
-        loose = found;
-        problems.extend(failed);
-    }
-    if tags.is_empty() && loose.is_empty() {
-        bail!("nothing could be read: {}", problems.join("; "));
-    }
-
-    let catalogue = Catalogue::build(tags, loose, &recipes.levels, &names);
-    print!("{}", catalogue.text(&o.show));
+    let ask = Ask {
+        maps: &o.maps,
+        geometry: o.geometry,
+        at_once: AT_ONCE,
+    };
+    let found = palettes::read(&source, &ask, &forge::palette::names, &|_, _, _| {})?;
+    print!("{}", found.catalogue.text(&o.show));
     if let Some(file) = &o.json {
-        std::fs::write(file, serde_json::to_vec_pretty(&catalogue)?)
+        std::fs::write(file, serde_json::to_vec_pretty(&found.catalogue)?)
             .with_context(|| format!("write {}", file.display()))?;
         println!("Written to {}", file.display());
     }
     eprintln!(
         "{} things in {} maps, {:.1} s",
-        catalogue.entries.len(),
-        maps.len(),
+        found.catalogue.entries.len(),
+        found.maps,
         start.elapsed().as_secs_f32()
     );
-    if problems.is_empty() {
+    if found.problems.is_empty() {
         return Ok(());
     }
-    for p in &problems {
+    for p in &found.problems {
         eprintln!("{p}");
     }
-    Err(anyhow!("{} things could not be read", problems.len()))
-}
-
-/// The maps to read: the levels first, in the recipe file's order, then the
-/// menu and the shared ones, so that an entry is described by a real level.
-fn maps(on_disc: Vec<String>, recipes: &Recipes, wanted: &[String]) -> Result<Vec<String>> {
-    if let Some(missing) = wanted
-        .iter()
-        .find(|w| !on_disc.iter().any(|m| m.eq_ignore_ascii_case(w)))
-    {
-        bail!("the disc has no map {missing}");
-    }
-    let mut maps: Vec<String> = on_disc
-        .into_iter()
-        .filter(|m| wanted.is_empty() || wanted.iter().any(|w| w.eq_ignore_ascii_case(m)))
-        .collect();
-    let place = |m: &String| {
-        let at = recipes.levels.iter().position(|l| l.name == *m);
-        at.unwrap_or(usize::MAX)
-    };
-    maps.sort_by_key(place);
-    Ok(maps)
-}
-
-fn read_tags(source: &MapSource, maps: &[String]) -> (Vec<Evidence>, Vec<String>) {
-    let (mut tags, mut problems) = (Vec::new(), Vec::new());
-    for (name, read) in maps.iter().zip(side_by_side(maps.len(), |i| {
-        palettes_read::tags(source, &maps[i])
-    })) {
-        match read {
-            Ok(read) => {
-                tags.extend(read.evidence);
-                problems.extend(read.failed);
-            }
-            Err(e) => problems.push(format!("{name}: {e:#}")),
-        }
-    }
-    (tags, problems)
-}
-
-fn read_levels(source: &MapSource, rows: &[&LevelRow]) -> (Vec<Loose>, Vec<String>) {
-    let (mut loose, mut problems) = (Vec::new(), Vec::new());
-    let read = side_by_side(rows.len(), |i| palettes_read::level(source, rows[i]));
-    for (row, read) in rows.iter().zip(read) {
-        match read {
-            Ok((found, failed)) => {
-                loose.extend(found);
-                if failed > 0 {
-                    problems.push(format!("{}: {failed} sections did not decode", row.name));
-                }
-            }
-            Err(e) => problems.push(format!("{}: {e:#}", row.name)),
-        }
-    }
-    (loose, problems)
-}
-
-/// The Forge items browser's names, so a thing is called the same in both.
-/// One group for the lot: the list is one kind already.
-fn names(paths: &[String]) -> Vec<String> {
-    labels(paths.iter().map(|p| (Group::Scenery, p.as_str())))
-        .into_iter()
-        .map(|(_, name)| name)
-        .collect()
+    Err(anyhow!("{} things could not be read", found.problems.len()))
 }
 
 #[cfg(test)]
@@ -243,25 +168,5 @@ mod tests {
         assert!(wrong.to_string().contains("rocks, plants"), "{wrong}");
         assert!(opts(&["list", "--palette", "rocks", "--unsorted"]).is_err());
         assert!(opts(&["show"]).is_err());
-    }
-
-    #[test]
-    fn levels_are_read_before_the_shared_maps() {
-        let recipes = Recipes::built_in().expect("the committed file");
-        let disc = ["shared", "zanzibar", "lockout", "mainmenu"];
-        let all = || disc.iter().map(|m| m.to_string()).collect::<Vec<_>>();
-        let read = maps(all(), &recipes, &[]).expect("all of them");
-        assert_eq!(read, ["lockout", "zanzibar", "shared", "mainmenu"]);
-        assert_eq!(
-            maps(all(), &recipes, &["zanzibar".into()]).expect("one"),
-            ["zanzibar"]
-        );
-        assert!(maps(all(), &recipes, &["nowhere".into()]).is_err());
-    }
-
-    #[test]
-    fn two_things_of_one_name_are_told_apart() {
-        let paths = [r"a\large\pillar".to_string(), r"a\small\pillar".to_string()];
-        assert_eq!(names(&paths), ["Pillar (large)", "Pillar (small)"]);
     }
 }

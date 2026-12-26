@@ -39,7 +39,6 @@ mod maps;
 mod object;
 mod package_cmd;
 mod palettes_cmd;
-mod palettes_read;
 mod playspace_cmd;
 mod playspace_interiors;
 mod playspace_slopes;

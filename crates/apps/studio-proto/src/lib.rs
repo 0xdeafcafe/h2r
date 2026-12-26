@@ -855,6 +855,7 @@ pub mod method {
     pub const PALETTES_SIMILAR: &str = "palettes.similar";
     pub const PALETTES_FAVOURITE: &str = "palettes.favourite";
     pub const PALETTES_SAVED: &str = "palettes.saved";
+    pub const PALETTES_READ: &str = "palettes.read";
     // The Water tool (api/water.rs; docs/apps/studio/water.md).
     pub const WATER_TOOL: &str = "water.tool";
     pub const WATER_LIST: &str = "water.list";
