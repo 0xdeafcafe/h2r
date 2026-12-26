@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use audio::resample::resample_sinc;
+use audio::resample::{resample_sinc, resample_sinc_part, sinc_frames};
 
+use crate::edit::Editing;
 use crate::project::{Project, Source};
 use crate::{Edit, Wave};
 
@@ -113,14 +114,215 @@ impl Audio {
     }
 }
 
-/// `wave` through `edits` (the sound's own list), at `rate` Hz.
-fn conform(wave: &Wave, edits: &[Edit], rate: u32) -> Result<Audio, String> {
-    let edited = crate::render(wave, edits).map_err(|e| e.to_string())?;
-    let audio = Audio::from_wave(&edited)?.at_rate(rate)?;
-    if audio.frames() == 0 {
-        return Err("the sound is empty".into());
+/// Samples turned into floats at once.
+const READ: usize = 32_768;
+/// Frames brought to another rate at once: each is dozens of samples.
+pub(crate) const CONVERTED: usize = 256;
+
+/// Where a source being decoded has got to.
+enum Stage {
+    Editing(Box<Editing>),
+    /// Turning the edited samples into floats.
+    Reading {
+        wave: Wave,
+        read: Vec<f32>,
+    },
+    /// Bringing them to the project's rate.
+    Converting {
+        channels: usize,
+        from: u32,
+        read: Vec<f32>,
+        /// All of the source, with the first `done` frames right.
+        out: Vec<f32>,
+        done: usize,
+    },
+    Done(Audio),
+    /// It failed: why has been said.
+    Failed,
+}
+
+/// A source on its way into a [`Pool`], a piece of work at a time: its own
+/// edits, then the project's rate. What comes out is the same however the
+/// work was cut up.
+pub struct Loading {
+    key: String,
+    /// What the project will say of it; `None` for one it names already.
+    fresh: Option<(String, Vec<Edit>)>,
+    rate: u32,
+    stage: Stage,
+}
+
+impl Loading {
+    /// As [`Pool::add`].
+    pub fn add(
+        project: &Project,
+        key: &str,
+        file: &str,
+        wave: Wave,
+        edits: &[Edit],
+    ) -> Result<Self, String> {
+        if key.is_empty() {
+            return Err("a source needs a name".into());
+        }
+        if project.sources.contains_key(key) {
+            return Err(format!("{key} is a source already"));
+        }
+        Ok(Self::new(
+            project,
+            key,
+            Some((file.to_owned(), edits.to_vec())),
+            wave,
+            edits,
+        ))
     }
-    Ok(audio)
+
+    /// As [`Pool::load`].
+    pub fn load(project: &Project, key: &str, wave: Wave) -> Result<Self, String> {
+        let source = project
+            .sources
+            .get(key)
+            .ok_or_else(|| format!("{key} is not a source of this project"))?;
+        Ok(Self::new(project, key, None, wave, &source.edits))
+    }
+
+    fn new(
+        project: &Project,
+        key: &str,
+        fresh: Option<(String, Vec<Edit>)>,
+        wave: Wave,
+        edits: &[Edit],
+    ) -> Self {
+        Loading {
+            key: key.to_owned(),
+            fresh,
+            rate: project.rate,
+            stage: Stage::Editing(Box::new(Editing::new(wave, edits.to_vec()))),
+        }
+    }
+
+    /// Do more, for as long as `more` says to; at least one piece. Whether it
+    /// is all done.
+    pub fn work(&mut self, mut more: impl FnMut() -> bool) -> Result<bool, String> {
+        while !matches!(self.stage, Stage::Done(_)) {
+            self.step()?;
+            if !more() {
+                break;
+            }
+        }
+        Ok(matches!(self.stage, Stage::Done(_)))
+    }
+
+    fn step(&mut self) -> Result<(), String> {
+        self.stage = match std::mem::replace(&mut self.stage, Stage::Failed) {
+            Stage::Editing(mut editing) => {
+                if !editing.step().map_err(|e| e.to_string())? {
+                    Stage::Editing(editing)
+                } else {
+                    let wave = editing.finish();
+                    // Refuse now what the end would.
+                    Audio::new(usize::from(wave.channels), wave.rate, Vec::new())?;
+                    let read = Vec::with_capacity(wave.pcm.len());
+                    Stage::Reading { wave, read }
+                }
+            }
+            Stage::Reading { wave, mut read } => {
+                let to = (read.len() + READ).min(wave.pcm.len());
+                let part = &wave.pcm[read.len()..to];
+                read.extend(part.iter().map(|&s| f32::from(s) / 32768.0));
+                if to < wave.pcm.len() {
+                    Stage::Reading { wave, read }
+                } else if wave.rate == self.rate {
+                    self.done(usize::from(wave.channels), read)?
+                } else if self.rate == 0 {
+                    return Err("0 Hz is not a rate".into());
+                } else {
+                    let channels = usize::from(wave.channels);
+                    let frames = sinc_frames(read.len() / channels, wave.rate, self.rate);
+                    Stage::Converting {
+                        channels,
+                        from: wave.rate,
+                        read,
+                        out: vec![0.0; frames * channels],
+                        done: 0,
+                    }
+                }
+            }
+            Stage::Converting {
+                channels,
+                from,
+                read,
+                mut out,
+                done,
+            } => {
+                let to = (done + CONVERTED).min(out.len() / channels);
+                let part = &mut out[done * channels..to * channels];
+                resample_sinc_part(&read, channels, from, self.rate, done, part);
+                if to == out.len() / channels {
+                    self.done(channels, out)?
+                } else {
+                    Stage::Converting {
+                        channels,
+                        from,
+                        read,
+                        out,
+                        done: to,
+                    }
+                }
+            }
+            Stage::Done(audio) => Stage::Done(audio),
+            Stage::Failed => return Err(format!("{} could not be loaded", self.key)),
+        };
+        Ok(())
+    }
+
+    fn done(&self, channels: usize, samples: Vec<f32>) -> Result<Stage, String> {
+        let audio = Audio::new(channels, self.rate, samples)?;
+        if audio.frames() == 0 {
+            return Err("the sound is empty".into());
+        }
+        Ok(Stage::Done(audio))
+    }
+
+    /// What it made, for a `project` that is still as it was when this began,
+    /// and what a new source is known by.
+    fn made(self, project: &Project) -> Result<(String, Option<Source>, Audio), String> {
+        let key = self.key;
+        let Stage::Done(audio) = self.stage else {
+            return Err(format!("{key} is not worked out yet"));
+        };
+        if project.rate != self.rate {
+            return Err(format!("{key} was worked out for another project"));
+        }
+        let frames = audio.frames() as u64;
+        let known = project.sources.get(&key);
+        let source = match (self.fresh, known) {
+            (Some(_), Some(_)) => return Err(format!("{key} is a source already")),
+            (Some((file, edits)), None) => Some(Source {
+                file,
+                frames,
+                edits,
+            }),
+            (None, None) => return Err(format!("{key} is not a source of this project")),
+            (None, Some(known)) if known.frames != frames => {
+                return Err(format!(
+                    "{}: {frames} frames, the project was made over {}",
+                    known.file, known.frames
+                ));
+            }
+            (None, Some(_)) => None,
+        };
+        Ok((key, source, audio))
+    }
+
+    /// Put it in `pool`, and in `project` if it is new there, once
+    /// [`Loading::work`] has said it is done. Nothing changes if it cannot
+    /// be.
+    pub fn finish(self, project: &mut Project, pool: &mut Pool) -> Result<(), String> {
+        let (key, source, audio) = self.made(project)?;
+        project.sources.extend(source.map(|s| (key.clone(), s)));
+        pool.audio.insert(key, audio);
+        Ok(())
+    }
 }
 
 /// The sources that are decoded, by their key in [`Project::sources`]. A
@@ -141,7 +343,7 @@ impl Pool {
 
     /// Give `project` a new source: `file` is where the caller found
     /// `wave`, and `edits` are the sound's own (`<name>.sound.yaml`), heard
-    /// by every clip over it.
+    /// by every clip over it. All at once: [`Loading`] is the same in pieces.
     pub fn add(
         &mut self,
         project: &mut Project,
@@ -150,42 +352,19 @@ impl Pool {
         wave: &Wave,
         edits: &[Edit],
     ) -> Result<(), String> {
-        if key.is_empty() {
-            return Err("a source needs a name".into());
-        }
-        if project.sources.contains_key(key) {
-            return Err(format!("{key} is a source already"));
-        }
-        let audio = conform(wave, edits, project.rate)?;
-        project.sources.insert(
-            key.to_owned(),
-            Source {
-                file: file.to_owned(),
-                frames: audio.frames() as u64,
-                edits: edits.to_vec(),
-            },
-        );
-        self.audio.insert(key.to_owned(), audio);
-        Ok(())
+        let mut loading = Loading::add(project, key, file, wave.clone(), edits)?;
+        loading.work(|| true)?;
+        loading.finish(project, self)
     }
 
     /// Decode a source an opened project names already. A file that is not
     /// as long as it was is refused: its clips would play something else.
+    /// All at once, as [`Pool::add`] is.
     pub fn load(&mut self, project: &Project, key: &str, wave: &Wave) -> Result<(), String> {
-        let source = project
-            .sources
-            .get(key)
-            .ok_or_else(|| format!("{key} is not a source of this project"))?;
-        let audio = conform(wave, &source.edits, project.rate)?;
-        if audio.frames() as u64 != source.frames {
-            return Err(format!(
-                "{}: {} frames, the project was made over {}",
-                source.file,
-                audio.frames(),
-                source.frames
-            ));
-        }
-        self.audio.insert(key.to_owned(), audio);
+        let mut loading = Loading::load(project, key, wave.clone())?;
+        loading.work(|| true)?;
+        let (key, _, audio) = loading.made(project)?;
+        self.audio.insert(key, audio);
         Ok(())
     }
 

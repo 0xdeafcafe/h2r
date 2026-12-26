@@ -7,7 +7,7 @@ use scenario_edit::geometry::Ray;
 
 use super::*;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
-use crate::viewport::{GizmoSurface, Pointer, Press, ViewportView};
+use crate::viewport::{GizmoSurface, Pointer, Press, StageAction, ViewportView};
 
 const FLOOR: &str = "cluster:e1000004:0";
 
@@ -142,7 +142,7 @@ fn a_click_picks_the_area_under_it_in_the_geometry_mode_and_a_placement_in_the_o
     // The objects mode: no area is hovered or picked.
     let mut actions = Vec::new();
     view.tool_input(&mut app, GizmoSurface::Viewport, &pointer, Press::click(false), &linked, &mut actions);
-    assert!(actions.iter().all(|a| !matches!(a, Action::Area(_))), "{actions:?}");
+    assert!(actions.iter().all(|a| !matches!(a, StageAction::Area(_))), "{actions:?}");
     assert_eq!(app.areas.hover, None);
 
     // The geometry mode: moving over it hovers, a click selects it.
@@ -153,12 +153,12 @@ fn a_click_picks_the_area_under_it_in_the_geometry_mode_and_a_placement_in_the_o
     assert!(actions.is_empty(), "hovering selects nothing: {actions:?}");
     view.tool_input(&mut app, GizmoSurface::Viewport, &pointer, Press::click(false), &linked, &mut actions);
     assert_eq!(actions.len(), 1);
-    let [Action::Area(AreaAction::Select(Some(t)))] = actions.as_slice() else {
+    let [StageAction::Area(AreaAction::Select(Some(t)))] = actions.as_slice() else {
         panic!("{actions:?}");
     };
     assert_eq!(t.id(), FLOOR);
     for a in actions {
-        app.dispatch(a);
+        app.stage_dispatch(a);
     }
     assert_eq!(app.areas.selected.map(|t| t.id()).as_deref(), Some(FLOOR));
     assert_eq!(app.modeling.session.active.map(|t| t.id()).as_deref(), Some(FLOOR), "a pick opens it");

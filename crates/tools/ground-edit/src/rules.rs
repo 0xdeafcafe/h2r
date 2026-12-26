@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::brush::rough;
 use crate::edit::Edit;
+use crate::field::{NONE, nearest};
 use crate::paint::{MAX_MATERIALS, Paint, Weights, yes};
 use crate::sheet::{Bits, CELL, CELLS, Ground, Z_UNITS};
 use crate::{Result, bad, within};
@@ -303,9 +304,6 @@ struct Shore {
     squared: Vec<i64>,
 }
 
-/// More cells than any box is wide.
-const FAR: i64 = 1 << 14;
-
 impl Shore {
     /// For the cells `lo` to `hi`, right up to `reach` world units; what is
     /// further off is only known to be.
@@ -314,54 +312,7 @@ impl Shore {
         let first = lo.map(|v| v.saturating_sub(round));
         let last = [0, 1].map(|a| (hi[a] + round).min(g.cells()[a] - 1));
         let size = [0, 1].map(|a| last[a] - first[a] + 1);
-        let [w, h] = size;
-        // Up and down each column first, then along each row the lowest of
-        // the parabolas the columns give (Meijster's distance transform).
-        let mut up = vec![FAR; w * h];
-        for r in 0..h {
-            for c in 0..w {
-                up[r * w + c] = if wet(g, [first[0] + c, first[1] + r], level) {
-                    0
-                } else if r > 0 {
-                    (up[(r - 1) * w + c] + 1).min(FAR)
-                } else {
-                    FAR
-                };
-            }
-        }
-        for i in (0..w * (h - 1)).rev() {
-            up[i] = up[i].min(up[i + w] + 1);
-        }
-        let mut squared = vec![0; w * h];
-        // Each parabola on the lower edge, and the first cell it is lowest at.
-        let mut edge: Vec<(usize, usize)> = Vec::with_capacity(w);
-        for r in 0..h {
-            let row = &up[r * w..(r + 1) * w];
-            let of = |x: usize, i: usize| (x as i64 - i as i64).pow(2) + row[i] * row[i];
-            edge.clear();
-            for u in 0..w {
-                while edge.last().is_some_and(|&(i, from)| of(from, i) > of(from, u)) {
-                    edge.pop();
-                }
-                match edge.last() {
-                    None => edge.push((u, 0)),
-                    Some(&(i, _)) => {
-                        let (a, b) = (i as i64, u as i64);
-                        let meet = (b * b - a * a + row[u] * row[u] - row[i] * row[i]).div_euclid(2 * (b - a)) + 1;
-                        if meet < w as i64 {
-                            edge.push((u, meet as usize));
-                        }
-                    }
-                }
-            }
-            for x in (0..w).rev() {
-                let Some(&(i, from)) = edge.last() else { break };
-                squared[r * w + x] = of(x, i);
-                if x == from {
-                    edge.pop();
-                }
-            }
-        }
+        let squared = nearest(size, |[c, r]| wet(g, [first[0] + c, first[1] + r], level));
         Shore { first, size, squared }
     }
 
@@ -371,7 +322,7 @@ impl Shore {
         let [c, r] = [0, 1].map(|a| cell[a] - self.first[a]);
         match self.squared[r * self.size[0] + c] {
             0 => 0.0,
-            d if d >= FAR * FAR => f64::INFINITY,
+            NONE => f64::INFINITY,
             d => (d as f64).sqrt() * CELL - CELL / 2.0,
         }
     }

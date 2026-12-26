@@ -4899,6 +4899,7 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "game-registry",
+ "ground-edit",
  "h1-game",
  "h2-game",
  "h3-game",
@@ -4918,6 +4919,7 @@ dependencies = [
  "shaders",
  "sim-collision-bridge",
  "sound-clips",
+ "structure-pack",
  "studio-director",
  "studio-proto",
  "superbounce",
@@ -4946,6 +4948,7 @@ dependencies = [
  "infinitier_bik_decoder",
  "level-geo",
  "map",
+ "scenario-edit",
  "serde",
  "serde_json",
  "studio-proto",
@@ -6147,6 +6150,14 @@ dependencies = [
  "timeline",
  "vfs",
  "xbe",
+]
+
+[[package]]
+name = "key-curves"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -10093,6 +10104,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "shader-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "map",
+ "naga",
+ "serde",
+ "serde_json",
+ "shaders",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "shaders"
 version = "0.1.0"
 dependencies = [
@@ -11058,6 +11084,18 @@ dependencies = [
  "tags",
  "thiserror 2.0.21",
  "timeline",
+]
+
+[[package]]
+name = "structure-pack"
+version = "0.1.0"
+dependencies = [
+ "building-kit",
+ "game-markers",
+ "mesh-edit",
+ "pathfind",
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

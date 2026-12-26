@@ -35,6 +35,7 @@ command bar and `shell.menus`.
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |
 | Go | Command bar, Quick open, Home, World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits, Inspect (Session, Rendering, Objects, VR) |
+| Tools | Component kit (a page of the strip, [frame.md](frame.md#tool-pages)) |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts (a page of the strip, [frame.md](frame.md#tool-pages)) |
 

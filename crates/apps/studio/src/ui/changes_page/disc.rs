@@ -113,7 +113,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut Disc, package: &str) {
     if width >= SIDE_BY_SIDE {
         let list_width = (width * 0.3).clamp(190.0, 280.0);
         theme::scroll_region(ui, "##disc-maps", [list_width, 0.0], WindowFlags::empty(), ChildFlags::NONE, "Maps the package reaches", || {
-            let _face = theme::panel_face(ui, false);
+            let _face = theme::panel_face(ui);
             list_body();
         });
         drawer::beside(ui);

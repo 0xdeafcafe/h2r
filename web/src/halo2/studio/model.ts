@@ -10,6 +10,7 @@ export type HostEvent =
   | { kind: "reading"; name: string }
   | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[] }
   | { kind: "opened"; file: string; ranges: Uint8Array }
+  | { kind: "scenario"; file: string; files: Uint8Array }
   | { kind: "saved"; name: string; bytes: number }
   | { kind: "remembered"; name: string | null }
   | { kind: "failed"; why: string };
@@ -29,6 +30,23 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
   if (first) {
     const rest = more.length ? ` (and ${more.length} more)` : "";
     out.push({ kind: "failed", why: `${first.path}: ${first.error}${rest}` });
+  }
+  return out;
+}
+
+/** The last part of a map's path: a disc lists `/maps/zanzibar.map`. */
+export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
+
+/** The caches a level's raw data may be in (scenario-edit, `SHARED_CACHES`). */
+const SHARED = ["mainmenu.map", "shared.map", "single_player_shared.map"];
+
+/** A level's files for the worker, by name: the map, then the shared caches
+ * of its disc under the names the document looks for. */
+export function levelFiles<M extends { path: string }>(maps: readonly M[], level: M): { name: string; map: M }[] {
+  const out = [{ name: fileName(level.path), map: level }];
+  for (const name of SHARED) {
+    const map = maps.find((m) => m !== level && fileName(m.path).toLowerCase() === name);
+    if (map) out.push({ name, map });
   }
   return out;
 }

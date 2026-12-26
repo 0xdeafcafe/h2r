@@ -43,6 +43,23 @@ fn spread(v: &[f64], by: usize, i: usize) -> f64 {
 }
 
 impl Denoise {
+    fn size(rate: u32) -> usize {
+        ((WINDOW_S * f64::from(rate)) as usize)
+            .next_power_of_two()
+            .max(64)
+    }
+
+    /// Whether `frames` of noise are enough to learn from.
+    pub fn enough(frames: u64, rate: u32) -> Result<(), String> {
+        let size = Self::size(rate);
+        if frames < size as u64 {
+            return Err(format!(
+                "the noise sample is {frames} frames, it takes {size} to learn from"
+            ));
+        }
+        Ok(())
+    }
+
     /// `noise` is interleaved left and right.
     pub fn new(
         noise: &[f32],
@@ -51,17 +68,10 @@ impl Denoise {
         smooth: usize,
         rate: u32,
     ) -> Result<Self, String> {
-        let size = ((WINDOW_S * f64::from(rate)) as usize)
-            .next_power_of_two()
-            .max(64);
-        let hop = size / OVERLAP;
         let (frames, _) = noise.as_chunks::<2>();
-        if frames.len() < size {
-            return Err(format!(
-                "the noise sample is {} frames, it takes {size} to learn from",
-                frames.len()
-            ));
-        }
+        Self::enough(frames.len() as u64, rate)?;
+        let size = Self::size(rate);
+        let hop = size / OVERLAP;
         let fft = Fft::new(size);
         // Used on the way in and on the way out, so each is a root.
         let window: Vec<f64> = hann(size).into_iter().map(f64::sqrt).collect();

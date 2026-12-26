@@ -44,6 +44,7 @@ mod blockout_edit;
 mod plan;
 mod concepts;
 mod look;
+mod level_values;
 mod light_bake;
 pub(crate) mod checks;
 mod problems;
@@ -119,6 +120,7 @@ mod world_pick;
 pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
+mod model_damage;
 pub(crate) mod models;
 mod names;
 mod nav;
@@ -161,6 +163,7 @@ pub mod server;
 pub(crate) mod sound;
 mod lsnd;
 mod lipsync;
+mod string_ids;
 mod strings;
 pub(crate) mod sweep;
 pub(crate) mod sound_edit;
@@ -171,6 +174,7 @@ mod tag_draft;
 mod tag_io;
 mod tag_names;
 mod tag_outline;
+mod tag_units;
 mod tag_search;
 mod tags;
 mod ui_check;
@@ -1260,9 +1264,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LAYERS,
-        "Read the viewport legend, or apply a preset, layer switches (set: false hides a kind from the picture and the pointer), marks (the Show menu: whose markers stay drawn over the clean picture; an unmarked kind is still hovered and picked, and `marked` on a row says which are), X-ray, All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds) and the outliner filter (the placements it matches draw in the filtered look) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
-        r#"{"set?":"{layer name: boolean}","marks?":"{marker or volume layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","filter?":"string","diff?":"boolean|run id|baseline"}"#,
-        r#"{"layers":"[{name,label,group,on,marked,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","filter":"string","diff":"{a,b,game_type}|null"}"#,
+        "Read the viewport legend, or apply a preset, layer switches (set: false hides a kind from the picture and the pointer), marks (the Show menu: whose markers stay drawn over the clean picture; an unmarked kind is still hovered and picked, and `marked` on a row says which are), X-ray, All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds), areas (in_game: hills, goals, territories and zones in the open map's own materials, the default; simple: plain outlines; remembered between runs) and the outliner filter (the placements it matches draw in the filtered look) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
+        r#"{"set?":"{layer name: boolean}","marks?":"{marker or volume layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","areas?":"in_game|simple","filter?":"string","diff?":"boolean|run id|baseline"}"#,
+        r#"{"layers":"[{name,label,group,on,marked,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","areas":"in_game|simple","filter":"string","diff":"{a,b,game_type}|null"}"#,
         r#"{"preset":"everything","set":{"fog":false},"xray":true}"#,
     ),
     def(

@@ -77,6 +77,9 @@ pub struct Record {
     pub package: Option<String>,
     /// The patch that holds it, when one does.
     pub patch: Option<String>,
+    /// Whether it is for every map or the open one alone
+    /// (`app/level_values.rs`); none for a list's entries.
+    pub reach: Option<super::level_values::Reach>,
     /// Every tag whose bytes it changes: one, or several for shared data.
     pub owners: Vec<TagId>,
 }
@@ -97,6 +100,7 @@ impl Record {
             "why": self.state.why(),
             "package": self.package,
             "patch": self.patch,
+            "for": self.reach.map(super::level_values::word),
             "owners": self.owners.iter().map(|t| name(*t)).collect::<Vec<_>>(),
         })
     }

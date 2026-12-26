@@ -35,25 +35,29 @@ pub(crate) struct Placements {
     hill_for: Option<(Option<String>, bool)>,
 }
 
+/// Reads the shown map's hill look, with its shader's name; an error says
+/// what the map lacks.
+pub(crate) fn read_hill_look(app: &App) -> Result<(native_render::markers_hill::HillLook, String), String> {
+    let mut map = app.open_shown_map()?;
+    let mut files = app.shown_raw_files()?;
+    let look = native_render::markers_hill::HillLook::read(&mut map, &mut files)?;
+    let name = map
+        .tags()
+        .iter()
+        .find(|t| t.id == look.shader)
+        .and_then(|t| t.name.clone())
+        .unwrap_or_else(|| look.shader.to_string());
+    Ok((look, name))
+}
+
 /// The shown map's hill look (`native_render::markers_hill`); none when
 /// no map is open, or the map has no hill shader or it does not read,
 /// when the areas' boundaries stand as a plain glow. What the read gave is noted for
 /// `view.stats` (`App::record_hill_look`) and a failure said on stderr
 /// once a map.
 fn hill_look(app: &App) -> Option<std::sync::Arc<native_render::markers_hill::HillLook>> {
-    let read = app.open_shown_map().and_then(|mut map| {
-        let mut files = app.shown_raw_files()?;
-        let look = native_render::markers_hill::HillLook::read(&mut map, &mut files)?;
-        let name = map
-            .tags()
-            .iter()
-            .find(|t| t.id == look.shader)
-            .and_then(|t| t.name.clone())
-            .unwrap_or_else(|| look.shader.to_string());
-        Ok((look, name))
-    });
     let map = app.shown_map_name().map(str::to_owned);
-    match read {
+    match read_hill_look(app) {
         Ok((look, name)) => {
             app.record_hill_look(map, Ok(name));
             Some(std::sync::Arc::new(look))
@@ -82,6 +86,7 @@ impl Placements {
         hover: Option<Target>,
         models_changed: bool,
     ) -> bool {
+        let desk = app.desk();
         let session = &app.session;
         let size = size.map(|n| n.clamp(1, 8192));
         let layers = &app.layers;
@@ -159,17 +164,17 @@ impl Placements {
             upload_collision(vp, device, app);
         }
         if source_changed || markers_changed || mask_changed(&LayerId::NAVIGATION) {
-            nav::upload(vp, device, app);
+            nav::upload(vp, device, &desk);
         }
         if source_changed
             || markers_changed
             || mask_changed(&LayerId::PLAYTEST)
             || self.playtest_rev != Some(app.playtest.rev)
         {
-            playtest::upload(vp, device, app);
+            playtest::upload(vp, device, &desk);
             self.playtest_rev = Some(app.playtest.rev);
         }
-        let labels_for = (mirror::edited_game_type(app), app.map_text.rev);
+        let labels_for = (mirror::edited_game_type(), app.map_text.rev);
         let labels_changed = index_changed
             || markers_changed
             || self.labels_for != Some(labels_for)
@@ -178,7 +183,7 @@ impl Placements {
                     old.function != layers.function || old.all_labels != layers.all_labels
                 }));
         if labels_changed {
-            self.labels = mirror::label_sources(app, &self.index);
+            self.labels = mirror::label_sources(&desk, &self.index);
             self.labels_for = Some(labels_for);
         }
         // Include orientation, lens, orthographic span and actual target size:
@@ -193,7 +198,7 @@ impl Placements {
         let mut marks_changed = false;
         if index_changed || self.filter.as_deref() != Some(app.filter.as_str()) {
             let marks = Marks {
-                filtered: gameplay::filtered(app, &self.index),
+                filtered: gameplay::filtered(&desk, &self.index),
                 active: BTreeSet::new(),
             };
             let projected = self.projected.get_or_insert_with(Projected::default);
@@ -203,7 +208,7 @@ impl Placements {
         }
         let projected = self.projected.get_or_insert_with(Projected::default);
         // Without the map's shader the boundaries stand as a plain glow.
-        let dress = AreaDress { strips: vp.has_hill_look(), ..projected.dress };
+        let dress = AreaDress { style: layers.area_style, strips: vp.has_hill_look() };
         let dress_changed = projected.dress != dress;
         projected.dress = dress;
         let projection_changed = pointer_changed

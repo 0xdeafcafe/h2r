@@ -1,0 +1,43 @@
+//! Studio's component kit (docs/apps/studio/component-kit.md): every
+//! control a screen shows is one of these, and a screen draws none itself
+//! (`raw::screens_draw_through_the_kit`). Tools > Component kit shows each
+//! in every state ([`page`]).
+
+pub(crate) mod bar;
+pub(crate) mod button;
+pub(crate) mod card;
+pub(crate) mod drag;
+pub(crate) mod feedback;
+pub(crate) mod field;
+pub(crate) mod find;
+pub(crate) mod form;
+pub(crate) mod icon;
+mod icon_art;
+pub(crate) mod keys;
+pub(crate) mod list;
+pub(crate) mod menu;
+pub(crate) mod page;
+pub(crate) mod pane;
+#[cfg(test)]
+mod raw;
+pub(crate) mod row;
+pub(crate) mod tabs;
+pub(crate) mod tips;
+pub(crate) mod tokens;
+pub(crate) mod touch;
+pub(crate) mod words;
+
+use dear_imgui_rs::Ui;
+
+/// Before the window's first part draws.
+pub(crate) fn begin_frame(ui: &Ui) {
+    keys::begin(ui);
+}
+
+/// After its last: what floats over every window.
+pub(crate) fn end_frame(ui: &Ui) {
+    drag::draw(ui);
+    tips::draw(ui);
+    keys::draw(ui);
+    menu::end(ui);
+}

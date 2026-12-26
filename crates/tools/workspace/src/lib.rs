@@ -121,6 +121,7 @@ mod model;
 mod modes;
 mod onto;
 pub mod h2pkg;
+pub mod patch_layers;
 pub mod patches;
 pub mod journal;
 pub mod picture_output;

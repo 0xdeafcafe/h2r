@@ -7,6 +7,7 @@ pub mod presets;
 pub(crate) mod run;
 mod space;
 mod stretch;
+pub(crate) mod whole;
 
 use serde::{Deserialize, Serialize};
 

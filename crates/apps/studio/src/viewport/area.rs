@@ -14,7 +14,8 @@ use scenario_edit::area_edit::{self, Handle};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
 use scenario_edit::layers::LayerId;
 
-use crate::app::{Action, App};
+use super::StageAction;
+use crate::app::App;
 
 /// The merge key of one handle drag of flag `index`: a drag is one undo
 /// step.
@@ -125,7 +126,7 @@ impl AreaHandles {
         }
         if self.drag.is_some() && !ui.is_mouse_down(MouseButton::Left) {
             self.drag = None;
-            app.dispatch(Action::SealEdit);
+            app.stage_dispatch(StageAction::SealEdit);
         }
         // Delete removes the point under the mouse.
         if let Some(Handle::Point(i)) = hovered
@@ -133,7 +134,7 @@ impl AreaHandles {
             && ui.is_key_pressed(Key::Delete)
         {
             match area_edit::remove_point(&area, i) {
-                Ok(next) => app.dispatch(Action::SetArea {
+                Ok(next) => app.stage_dispatch(StageAction::SetArea {
                     index,
                     area: Some(next),
                     merge: None,
@@ -158,7 +159,7 @@ impl AreaHandles {
                         if let Handle::Edge(i) = h {
                             self.drag = Some((index, Handle::Point(i + 1)));
                         }
-                        app.dispatch(Action::SetArea {
+                        app.stage_dispatch(StageAction::SetArea {
                             index,
                             area: Some(next),
                             merge: Some(merge_key(index)),

@@ -361,6 +361,19 @@ fn entry_note(entry: u16) -> Option<&'static str> {
             "Plays a looping sound of the map to every machine until `music_stop()`, other music or the round's end. \
              The music already playing plays on. A machine that joins starts it from its beginning."
         }
+        caps::id::TIME_OF_DAY => {
+            "The clock hour the match is at, 0.0 up to 24.0: the script's own, else the game type's `time_of_day`. \
+             -1.0 when neither sets one and the map keeps its light."
+        }
+        caps::id::SET_TIME_OF_DAY => {
+            "Puts the sun at a clock hour (0.0 to 24.0) on every machine, then moves it by the second number, \
+             in clock hours a minute of play: 0.0 stands still, 1.0 is a day in 24 minutes, at most 60.0. \
+             It holds until `reset_time_of_day()` or the round's end. An hour outside the day changes nothing. \
+             It shows with Lighting set to Dynamic; Retail lighting keeps the light baked into the level."
+        }
+        caps::id::RESET_TIME_OF_DAY => {
+            "Gives the game type's own time of day back, or the map's light when it sets none."
+        }
         _ => return None,
     })
 }

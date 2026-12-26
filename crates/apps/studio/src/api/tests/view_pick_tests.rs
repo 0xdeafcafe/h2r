@@ -10,6 +10,7 @@ use super::*;
 use crate::app::environment as env;
 use crate::app::level_tab::LevelTab;
 use crate::app::sky_pick;
+use crate::viewport::StageAction;
 use scenario_edit::geometry::Tri;
 
 const SIZE: [f32; 2] = [960.0, 540.0];
@@ -167,7 +168,7 @@ fn a_wall_in_front_of_a_placement_is_picked_not_the_placement_and_xray_and_cycli
     let t = Temp::new("view-pick-occlusion");
     let (mut app, _api) = ready(&t);
     let m = 0;
-    let want = Action::Select(Some((app.session.markers()[m].block, app.session.markers()[m].index)));
+    let want = StageAction::Select(Some((app.session.markers()[m].block, app.session.markers()[m].index)));
     let p = app.session.markers()[m].position;
     let ray = through(&app, m, [p[0], p[1], p[2] + 30.0]);
     let empty = std::collections::BTreeSet::new();
@@ -177,9 +178,9 @@ fn a_wall_in_front_of_a_placement_is_picked_not_the_placement_and_xray_and_cycli
     assert_eq!(at(&app, 0), want, "nothing in front: the placement");
 
     wall_at(&mut app, &ray, 10.0);
-    assert_eq!(at(&app, 0), Action::Select(None), "a wall in front hides it: the click lands on the wall");
+    assert_eq!(at(&app, 0), StageAction::Select(None), "a wall in front hides it: the click lands on the wall");
     assert!(app.session.surface_hit_visible(&ray, &app.layers).is_some());
-    assert_eq!(crate::viewport::pick_action(&app.session, &ray, false, &app.layers, &empty, None), Some(Action::Select(None)));
+    assert_eq!(crate::viewport::pick_action(&app.session, &ray, false, &app.layers, &empty, None), Some(StageAction::Select(None)));
 
     app.layers.xray = true;
     assert_eq!(at(&app, 0), want, "X-ray picks through");

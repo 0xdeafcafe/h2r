@@ -143,6 +143,39 @@ fn make_hill(api: &mut Api, app: &mut App, corners: bool) {
     }
 }
 
+/// A paired game is sent a hill's strip to draw in its own map's shader;
+/// the picture's fallback has no strip, and the simple style sends the
+/// outline alone.
+#[test]
+fn a_paired_game_is_sent_a_hills_strip_and_a_simple_one_is_not() {
+    use scenario_edit::marker_view::game_markers::{Style, hill_strip::HEIGHT};
+    let t = Temp::new("markers-hill-strip");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    open_map(&mut api, &mut app, &t, "strip.map", fixture::fixture_at_end());
+    app.session.set_allow_growth(true);
+    make_hill(&mut api, &mut app, true);
+    app.layers.set_mark(scenario_edit::layers::LayerId::Flags, true);
+    let camera = *app.session.camera();
+    let mut marks = crate::viewport::picture_marks::PictureMarks::default();
+    marks.refresh(&app.desk(), &camera, [640, 480]);
+    let sent = marks.placed().expect("the hill is packed").clone();
+    assert!(sent.geometry.check().is_ok());
+    let [strip] = &sent.geometry.strips[..] else { panic!("one hill, one strip: {:?}", sent.geometry.strips) };
+    assert_eq!(strip.vertices.len(), 2 * (3 + 1), "three corners and the first again, floor and top");
+    assert_eq!((strip.color, strip.alpha), ([0.5; 3], 1.0), "the game's grey, at its full strength");
+    let (floor, top) = (strip.vertices[0], strip.vertices[1]);
+    assert!((top[2] - floor[2] - HEIGHT).abs() < 1e-4);
+    assert_eq!((floor[4], top[4]), (1.0, 0.0));
+    assert!(marks.projected().batches.hill.is_empty(), "the picture's own drawing binds no shader");
+
+    app.layers.area_style = Style::Simple;
+    marks.refresh(&app.desk(), &camera, [640, 480]);
+    let simple = marks.placed().unwrap();
+    assert_ne!(simple.rev, sent.rev);
+    assert!(simple.geometry.strips.is_empty() && !simple.geometry.wires.is_empty());
+}
+
 #[test]
 fn markers_area_set_stores_clears_and_refuses_by_name() {
     let t = Temp::new("markers-area-set");
@@ -355,6 +388,11 @@ fn markers_render_refuses_by_name() {
         (json!({"kind": "hill", "area": {}, "out": out}), "area"),
         (json!({"size": [0, 5], "out": out}), "size"),
         (json!({"form": "both", "out": out}), "form"),
+        (json!({"areas": "plain", "out": out}), "areas"),
+        (json!({"areas": "in_game", "form": "edit", "out": out}), "areas"),
+        (json!({"areas": "in_game", "kind": "spawn", "out": out}), "areas"),
+        (json!({"areas": "in_game", "state": "lit", "out": out}), "state"),
+        (json!({"state": "rest", "out": out}), "state"),
         (json!({"kind": "spawn", "use": "reserve", "out": out}), "use"),
         (json!({"kind": "hill", "use": "start", "out": out}), "use"),
         (json!({"kind": "hill", "area": {"box": {"half": [1]}}, "out": out}), "area"),
@@ -481,6 +519,51 @@ fn markers_render_writes_the_sheet_with_every_kind() {
     let one = render(&mut api, &mut app, "one.png", Value::Null);
     let wide = render(&mut api, &mut app, "wide.png", json!({"radius": 2.5}));
     assert!(one != wide, "the area did not change the picture");
+}
+
+/// `areas` draws every kind that covers ground as the level view does, a
+/// block of rows a state, and says why the invented map lends no shader.
+/// Needs a GPU.
+#[test]
+fn markers_render_draws_areas_as_the_level_view_does() {
+    use scenario_edit::marker_view::game_markers::Kind;
+    let t = Temp::new("markers-areas-sheet");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let mut render = |name: &str, p: Value| {
+        let mut params = json!({"out": t.path(name), "size": [640, 480]});
+        params.as_object_mut().unwrap().extend(p.as_object().unwrap().clone());
+        match api.call(&mut app, m::MARKERS_RENDER, params) {
+            Err(e) if e.code == code::NO_GPU => None,
+            Err(e) => panic!("markers.render: {e}"),
+            Ok(v) => Some(v),
+        }
+    };
+    let Some(sheet) = render("areas.png", json!({"areas": "in_game"})) else { return };
+    assert_eq!((&sheet["areas"], &sheet["forms"]), (&json!("in_game"), &json!([])));
+    assert_eq!(sheet["states"], json!(["rest", "hover", "selected"]));
+    assert_eq!(sheet["material"]["shader"], Value::Null);
+    assert!(sheet["material"]["why"].as_str().is_some_and(|why| !why.is_empty()), "{}", sheet["material"]);
+    let cells = sheet["kinds"].as_array().unwrap();
+    for kind in Kind::samples().iter().filter(|k| k.boundary().is_some()) {
+        for state in ["rest", "hover", "selected"] {
+            let drawn: Vec<_> = cells.iter().filter(|c| c["kind"] == kind.name() && c["state"] == state).collect();
+            assert!(!drawn.is_empty(), "{} {state}", kind.name());
+            assert!(drawn.iter().all(|c| c["pixels"].as_u64().unwrap() > 0), "{} {state}: {drawn:?}", kind.name());
+            assert!(drawn.iter().all(|c| c["form"].is_null() && c["triangles"].as_u64().unwrap() > 0));
+        }
+    }
+    assert!(cells.iter().all(|c| c["kind"] != "spawn"), "a spawn covers no ground");
+    // Nobody owns a hill until it is held: one a state, neutral.
+    let hills: Vec<_> = cells.iter().filter(|c| c["kind"] == "hill").collect();
+    assert_eq!(hills.len(), 3);
+    assert!(hills.iter().all(|c| c["team"].is_null()));
+
+    let game = render("game.png", json!({"areas": "in_game", "kind": "hill", "state": "rest"})).unwrap();
+    let simple = render("simple.png", json!({"areas": "simple", "kind": "hill", "state": "rest"})).unwrap();
+    assert_eq!((&game["states"], &simple["material"]), (&json!(["rest"]), &Value::Null));
+    assert_eq!(simple["kinds"][0]["triangles"], 0, "the simple hill at rest is its outline");
+    assert_ne!(png_pixels(&t.path("game.png")), png_pixels(&t.path("simple.png")));
 }
 
 /// GO2 (docs/apps/studio/view-gameplay-objects.md, "Slices"): the edit and

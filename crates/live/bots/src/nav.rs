@@ -500,7 +500,7 @@ pub(crate) fn ordered_build_chunks<T: Send>(
     build: impl Fn(Range<usize>) -> T + Sync,
 ) -> Vec<T> {
     let count = len.div_ceil(chunk_len);
-    let workers = count.min(threads.count.max(1));
+    let workers = count.min(threads.workers());
     let range = |i: usize| i * chunk_len..((i + 1) * chunk_len).min(len);
     if workers <= 1 {
         return (0..count).map(|i| build(range(i))).collect();
