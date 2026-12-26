@@ -2704,7 +2704,19 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     for field in ["sandbox", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
-    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false}));
+    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "game_audio":false}));
+    // The three starts are one setting, and `live_world` switches between
+    // two of them.
+    for (params, start, live) in [
+        (json!({"game_start":"never"}), "never", false),
+        (json!({"live_world":false}), "never", false),
+        (json!({"live_world":true}), "background", true),
+        (json!({"live_world":false}), "play", false),
+    ] {
+        let set = call(&mut api, &mut app, m::GAME_SETTINGS, params);
+        assert_eq!((&set["game_start"], &set["live_world"]), (&json!(start), &json!(live)));
+    }
+    assert_eq!(code_of(api.call(&mut app, m::GAME_SETTINGS, json!({"game_start":"later"}))), code::INVALID_PARAMS);
     assert!(app.pairing.pause_while_editing);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));

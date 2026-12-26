@@ -351,6 +351,9 @@ fn main() -> Result<()> {
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
     app.pairing.game_audio = studio::play::pair::game_audio_from_ini(&ini);
+    if let Some(start) = studio::play::pair::game_start_from_ini(&ini) {
+        app.pairing.set_game_start(start);
+    }
     app.frame.aside_folded = studio::app::frame::aside_from_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
@@ -1112,7 +1115,7 @@ impl Win {
         self.queue.submit([enc.finish()]);
         // The game's surface slots this frame no longer shows go back to
         // the game once the GPU is done with them (`play::picture`).
-        if let Some(picture) = app.pairing.picture.as_mut() {
+        for picture in app.pairing.pictures_mut() {
             picture.after_submit(&self.queue);
         }
         drop(render);
@@ -1187,6 +1190,7 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
+        ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start()));
         ini.push_str(&studio::app::frame::aside_ini(app.frame.aside_folded));
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
@@ -1402,7 +1406,7 @@ impl GameWin {
             queue.submit([enc.finish()]);
             Ok(())
         })?;
-        if let Some(picture) = app.pairing.picture.as_mut() {
+        for picture in app.pairing.pictures_mut() {
             picture.after_submit(queue);
         }
         queue.present(frame);
@@ -1697,14 +1701,14 @@ impl ApplicationHandler for Runner {
         // The surface slots Studio drew with go back to the game once the
         // GPU is done with them (`Picture::releases_pending`).
         if let Some(w) = &self.win
-            && self.app.pairing.picture.as_ref().is_some_and(|p| p.releases_pending())
+            && self.app.pairing.pictures().any(|p| p.releases_pending())
         {
             let _ = w.device.poll(wgpu::PollType::Poll);
         }
         // A frame is one redraw, not an input burst. Extending the input
         // linger on each arrival would redraw the same texture at full rate
         // between frames, even on a quiet or low-rate connection.
-        let picture_ready = self.app.pairing.picture.as_mut().is_some_and(|p| p.pump(now));
+        let picture_ready = self.app.pairing.pictures_mut().fold(false, |any, p| p.pump(now) || any);
         // Pop out, snap back or raise the Game window, as asked.
         if let Some(w) = self.win.as_mut()
             && w.place_game(event_loop, &mut self.app)
@@ -1742,7 +1746,7 @@ impl ApplicationHandler for Runner {
                 // A covered window still takes the game's frames every few
                 // ms (an atomic read, no draw), and gives each back: the
                 // game's copier never waits on slots nobody looks at.
-                let shown = self.app.pairing.picture.as_ref().is_some_and(|p| p.is_shown(now));
+                let shown = self.app.pairing.pictures().any(|p| p.is_shown(now));
                 let until = if shown {
                     self.redraw_covered_at.min(now + std::time::Duration::from_millis(4))
                 } else {
@@ -1766,7 +1770,7 @@ impl ApplicationHandler for Runner {
                 studio::perf::with(|r| r.skipped += 1);
                 // A shown game picture is looked at every few ms: a new
                 // frame wakes the loop (it is an atomic read, not a draw).
-                let shown = self.app.pairing.picture.as_ref().is_some_and(|p| p.is_shown(now));
+                let shown = self.app.pairing.pictures().any(|p| p.is_shown(now));
                 let until = if shown { until.min(now + std::time::Duration::from_millis(4)) } else { until };
                 event_loop.set_control_flow(ControlFlow::WaitUntil(until));
             }

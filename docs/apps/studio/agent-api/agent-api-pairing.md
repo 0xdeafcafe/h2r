@@ -104,8 +104,10 @@ One game session per Studio instance, launched or connected locally or through a
   so [Play and Playtest](../playtest.md#play-setup) use the new choices.
 - **Session settings.** `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
-  paused, for the next Play), `live_world` (default true: opening a map
-  boots its game at rest so Play drops in at once, [game-view.md](../game-view.md#the-game-at-rest)),
+  paused, for the next Play), `game_start` (`background`, the default: opening
+  a map boots its game at rest so Play drops in at once; `play`: when Play is
+  asked for; `never`, [level-view.md](../level-view.md#starting-the-game)),
+  `live_world` (whether `game_start` is `background`, as a switch),
   `game_audio` (default false: the own game opens its audio device; a game
   at rest starts again with the change), and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
