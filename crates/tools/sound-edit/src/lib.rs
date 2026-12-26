@@ -1,10 +1,17 @@
-//! Waveform edits as a list over a source WAV that is never rewritten
-//! (docs/apps/studio/studio-redesign.md, "The sound editor"). See the README.
+//! The sound editor, UI-free: waveform edits as a list over a source WAV
+//! that is never rewritten (docs/apps/studio/studio-redesign.md, "The sound
+//! editor"), and a many-track document of clips over such sources. See the
+//! README.
 mod doc;
 mod edit;
+pub mod envelope;
 pub mod flac;
+pub mod fx;
 pub mod lipsync;
 pub mod loops;
+pub mod pool;
+pub mod project;
+pub mod take;
 pub mod tempo;
 mod wave;
 
@@ -15,4 +22,6 @@ pub use doc::{Permutation, PermutationPatch, SoundDoc};
 pub use edit::{
     DEFAULT_CEILING_DBFS, Edit, MAX_GAIN_DB, RenderError, apply, insert, remove, render, reorder, undo,
 };
+pub use pool::{Audio, Pool};
+pub use project::{History, Project};
 pub use wave::Wave;
