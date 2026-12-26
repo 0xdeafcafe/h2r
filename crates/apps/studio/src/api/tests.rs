@@ -61,6 +61,7 @@ mod tag_form_tests;
 mod tag_range_tests;
 mod string_id_tests;
 mod tag_units_tests;
+mod level_values_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -595,6 +596,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
             }
+        }
+        m::TAG_LEVEL_READ | m::TAG_LEVEL_CLEAR | m::TAG_LEVEL_MOVE => {
+            // The invented weapon with a speed of the level's own.
+            let map = t.path("weapon.map");
+            std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
+            app.tags = crate::app::TagDoc::new(crate::app::tag_tests::registry());
+            call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            call(api, app, m::TAG_SET, json!({"tag": "weap", "path": "speed", "value": 4.0}));
         }
         m::STRING_ID_USES | m::STRING_ID_RENAME | m::STRING_ID_MERGE => {
             // A name the invented weapon uses twice, and another it could be.

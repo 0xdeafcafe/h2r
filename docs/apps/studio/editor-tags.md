@@ -83,9 +83,9 @@ and redo in the Tags tool step through tag edits.
 | Step | What happens |
 | --- | --- |
 | Open | The disc loads; each enabled local package's patches that its build receipt applies on the map (load order, then the write target) are applied and folded into Saved. The map is not dirty for them. |
-| Write, undo, redo | The draft changes. The draft's lines (`app/edit_lines.rs`) go to the recovery file `<data>/drafts/<map>.yaml`, in a patch's line format, with the checkpoints named in comments. The session's changed runs (`Session::set_tag_patches`, `set_bsp_patches`) are against the disc, so map files and packages include Saved and the draft. |
+| Write, undo, redo | The draft changes. The draft's lines (`app/edit_lines.rs`) go to the recovery file `<data>/drafts/<map>.yaml`, in a patch's line format, with the checkpoints and the lines for every map named in comments. The session's changed runs (`Session::set_tag_patches`, `set_bsp_patches`) are against the disc, so map files and packages include Saved and the draft. |
 | Next open after a run that did not end | The recovery file is set aside under `<data>/drafts/recovered/`; `App::restore_draft` applies its lines as the draft, `App::discard_draft` drops it. |
-| Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patches::file_draft`): each tag's `block` lines as one new patch, each `set` line in the patch that holds its field over the map or a new one scoped to the bench's maps. A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
+| Save (`App::save_tags`) | The draft's lines are filed in the write target, else `scratch` (`workspace::patch_layers::file_layers`): each tag's `block` lines as one new patch, each `set` line for every map or for this one alone, as its edit was made ([Everywhere, or one level](#everywhere-or-one-level)). A field back at the disc's value comes out of the package unless another package gives it. Save reads the package's build receipt for the map: lines it applies are Saved (`TagDoc::settle_tag`); one it skips, that is off or misses the map, or whose write failed is named with why and stays in the draft; a change no line says needs Export map. |
 | Choosing another package | Moves nothing: the next Save files the whole draft there. |
 
 What a line says (`app/edit_lines.rs`, the draft against Saved; the format
@@ -182,6 +182,38 @@ move.
 **String IDs** are picked from a searched list or added as new text on
 **Add as new string ID**, then saved into the map's string tables: see
 [string-ids.md](string-ids.md).
+
+### Everywhere, or one level
+
+A tag belongs to every map that uses it, and a map can have a value of its
+own over the one every map has (`app/level_values.rs`):
+
+```
+ 7.5   only on coagulation     set line, maps [coagulation]
+ 7.0   everywhere else         set line, maps all
+ 6.0   the disc                (each map's own)
+```
+
+| What | How |
+| --- | --- |
+| The reach in force | `App::reach_in_force`: the last choice for the map (`App::set_reach`), else the bench's maps. It is for the edits that follow, never for those already made. |
+| An unsaved edit's reach | Noted by the bytes the edit wrote (`ReachNotes`), so an undo and a redo need nothing. The recovery file names the lines for every map in comments. |
+| A field with a value of the level's own | An edit changes that value, whatever the header says; `App::level_move` moves it. |
+| An entry of a list the level alone changes | Always the level's: its number there is not its number elsewhere, so what it is everywhere cannot be told, and the reason says so. |
+| Reading both | `App::field_values`: here, everywhere, the disc, whose value it is. `App::level_values` lists every one of the level's own; `LevelIndex` keeps what the packages give, by layer, until one changes. |
+| Taking the level's away | `App::level_clear`: an edit back to the value everywhere, one undo step. |
+| Moving one | `App::level_move`: an unsaved value is filed in the other layer at Save; a saved one moves in its package at once, a change its history takes back. |
+
+Save writes each value to its own layer (`workspace::patch_layers`): the
+other layer's line is never changed for it. A level's line sits after the
+one for every map, and goes when it says what the map has without it. A
+value for everywhere goes before the lines other maps have of their own,
+and a patch that names several maps comes apart when one of them moves a
+value out of it. `tag.save` with `reach` files them all for every map, or for
+this one alone, instead.
+
+Tests: `api/tests/level_values_tests.rs`, `app/level_values.rs` and
+`crates/tools/workspace/src/patch_layers.rs`.
 
 ### Browsing other maps and where tags live
 

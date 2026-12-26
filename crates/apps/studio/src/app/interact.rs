@@ -803,11 +803,13 @@ impl App {
         let mark = self.shown_tags().undo_len();
         self.shown_tags_mut().seal();
         self.shown_tags_mut().sorted.clear();
+        let was = (mark, self.shown_tags().rev());
         let done = edit(self).and_then(|()| string_ids::keep_order(self.shown_tags_mut(), mark));
         if let Err(e) = done {
             self.shown_tags_mut().rollback(mark);
             return Err(e);
         }
+        self.note_reach(self.shown_of(), was);
         if self.shown_tags().undo_len() > mark + 1 {
             self.shown_tags_mut().squash(mark, label);
         }

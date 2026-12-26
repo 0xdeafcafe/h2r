@@ -174,6 +174,7 @@ pub mod links;
 pub mod edit_lines;
 mod doc_save;
 pub mod edit_target;
+pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
 pub mod pixels;
@@ -2825,7 +2826,8 @@ impl App {
                 if action != TagAction::Seal {
                     doc.sorted.clear();
                 }
-                edit_target::run_on(doc, action).and_then(|()| match string_ids::keep_order(doc, mark) {
+                let was = (mark, doc.rev());
+                let done = edit_target::run_on(doc, action).and_then(|()| match string_ids::keep_order(doc, mark) {
                     Ok(0) => Ok(()),
                     // The edit and the order it needs are one step, by its name.
                     Ok(_) => {
@@ -2837,7 +2839,11 @@ impl App {
                         doc.rollback(mark);
                         Err(e)
                     }
-                })
+                });
+                if done.is_ok() {
+                    self.note_reach(of, was);
+                }
+                done
             }
         };
         match r {

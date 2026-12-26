@@ -223,6 +223,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::strings::Strings));
     // string_id.*: the map's names, what uses them, rename and merge.
     api.register(Box::new(super::string_ids::StringIds));
+    // tag.level.*: values for the open level alone (app/level_values.rs).
+    api.register(Box::new(super::level_values::LevelValues));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).

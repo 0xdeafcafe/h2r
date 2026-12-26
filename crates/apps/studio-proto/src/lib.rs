@@ -440,6 +440,15 @@ pub mod method {
     pub const TAG_CHECKPOINT_ADD: &str = "tag.checkpoint.add";
     pub const TAG_CHECKPOINT_LIST: &str = "tag.checkpoint.list";
     pub const TAG_CHECKPOINT_RESTORE: &str = "tag.checkpoint.restore";
+    // A field's value on the open level beside its value everywhere
+    // (api/level_values.rs; docs/apps/studio/editor-tags.md, "Everywhere, or
+    // one level").
+    pub const TAG_LEVEL_READ: &str = "tag.level.read";
+    pub const TAG_LEVEL_LIST: &str = "tag.level.list";
+    pub const TAG_LEVEL_REACH: &str = "tag.level.reach";
+    pub const TAG_LEVEL_CHOOSE: &str = "tag.level.choose";
+    pub const TAG_LEVEL_CLEAR: &str = "tag.level.clear";
+    pub const TAG_LEVEL_MOVE: &str = "tag.level.move";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
     pub const TAG_TABLE: &str = "tag.table";
