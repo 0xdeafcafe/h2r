@@ -372,6 +372,8 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("W"), X::Scene, C::Take(T::Water), "Water"),
     shell(key("K"), X::Scene, C::Take(T::Sky), "Sky"),
     shell(key("L"), X::Scene, C::Take(T::Light), "Light"),
+    shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
+    shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
     shell(key("Z"), X::Scene, C::Along(2), "The game's lighting off and on. After G, R or S: along Z"),

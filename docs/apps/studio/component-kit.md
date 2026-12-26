@@ -203,9 +203,9 @@ short shows its whole name.
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
 | Property row | On the name selects the row | The changed mark onto another row copies the value | Return edits |
-| Section | Anywhere on its bar folds it | Reorders list entries | Left and Right fold |
+| Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tree and list row | Selects. The triangle only folds | Moves or carries | Arrows, Space, Return, F2 |
-| Table | Selects a row; a heading sorts | A heading's edge sizes it; a heading moves it | Arrows by cell |
+| Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |

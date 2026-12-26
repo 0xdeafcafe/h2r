@@ -47,6 +47,21 @@ rule that must hold: the list and the script never say two things.
   `condition`, `action`). A kind the level has nothing for says what is
   missing.
 
+### From the level
+
+`EventAction::Here` puts what is picked in the level into the picked event,
+or into a new one. `EventAction::Aim` says as what (`make::Put`):
+
+| As | Takes | Does |
+|---|---|---|
+| Area | a trigger volume | the event happens when a player enters it. One that waits for somebody to leave keeps that |
+| Squad | an area or an object | adds a spawn there |
+| Place | an area or an object | the picked Do row happens there: a spawn, a move, a sound |
+| Door | an object | the picked door row takes it, or a new one opens it |
+
+A trigger volume with no name gets one from the event (`ambush_area`), for a
+script finds it by its name. An object with none is refused.
+
 ### Undo
 
 An edit is a step of the map's one timeline

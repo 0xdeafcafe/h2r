@@ -247,6 +247,21 @@ fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4]
 
 /// A table's row: a cell for each of `columns`.
 pub(crate) fn table_row(ui: &Ui, id: &str, columns: &[Column<'_>], cells: &[&str], selected: bool, focused: bool, off: Option<&str>) -> Touch {
+    table_row_with(ui, id, None, columns, cells, selected, focused, off)
+}
+
+/// The same with an icon before its first cell's words.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn table_row_with(
+    ui: &Ui,
+    id: &str,
+    icon: Option<Icon>,
+    columns: &[Column<'_>],
+    cells: &[&str],
+    selected: bool,
+    focused: bool,
+    off: Option<&str>,
+) -> Touch {
     let _off = theme::off(ui, off);
     let w = ui.content_region_avail()[0];
     let words = cells.first().copied().unwrap_or("");
@@ -260,7 +275,14 @@ pub(crate) fn table_row(ui: &Ui, id: &str, columns: &[Column<'_>], cells: &[&str
             (_, 0) => t::TEXT,
             _ => t::LABEL,
         };
-        cell(ui, c, [on.min[0] + cx, on.min[1]], cw, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+        let lead = match icon.filter(|_| n == 0) {
+            Some(icon) => {
+                icon::draw(ui, icon, [on.min[0] + cx + space::FIELD, mid(on.min[1], size::ROW, size::ICON)]);
+                size::ICON + space::FIELD
+            }
+            None => 0.0,
+        };
+        cell(ui, c, [on.min[0] + cx + lead, on.min[1]], cw - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
     }
     if !lit {
         line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));

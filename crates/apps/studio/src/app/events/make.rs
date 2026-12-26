@@ -44,6 +44,17 @@ impl Take {
         }
     }
 
+    const fn words(self) -> &'static str {
+        match self {
+            Take::Area => "an area",
+            Take::Object | Take::Movable => "an object",
+            Take::Machine => "a door or a lift",
+            Take::Spot | Take::Place => "a place",
+            Take::Squad => "a squad",
+            Take::Gone => "an object or a squad",
+        }
+    }
+
     /// Why there is none, and what makes one.
     pub const fn none(self) -> &'static str {
         match self {
@@ -249,16 +260,114 @@ pub fn action(kind: usize, event: usize, now: &EventsNow) -> Made<Action> {
 
 /// A squad for a new row: the first slot no event spawns into yet.
 pub fn placing(event: usize, now: &EventsNow) -> Made<Placing> {
+    // Where the event is about, when it is about a place.
+    placing_at(
+        match now.list.events.get(event).map(|e| &e.when) {
+            Some(Trigger::Enters { area, .. } | Trigger::Leaves { area, .. }) => Some(area.as_str()),
+            _ => None,
+        },
+        now,
+    )
+}
+
+fn placing_at(at: Option<&str>, now: &EventsNow) -> Made<Placing> {
     let all = now.names(Take::Squad);
     let used = |name: &String| now.list.events.iter().flat_map(|e| &e.actions).any(|a| spawns(a, name));
     let squad = all.iter().find(|n| !used(n)).or(all.first()).cloned().ok_or(Take::Squad.none())?;
-    // Where the event is about, when it is about a place.
-    let here = match now.list.events.get(event).map(|e| &e.when) {
-        Some(Trigger::Enters { area, .. } | Trigger::Leaves { area, .. }) => Some(area.clone()),
-        _ => None,
-    };
-    let at = here.map_or_else(|| first(now, Take::Place), Ok)?;
+    let at = at.map_or_else(|| first(now, Take::Place), |at| Ok(at.to_owned()))?;
     Ok(Placing { squad, class: "grunt".into(), count: 4, at })
+}
+
+/// What a press on a thing of the level puts into the event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Put {
+    /// The area that sets it off.
+    #[default]
+    Area,
+    /// A squad that spawns there.
+    Squad,
+    /// Where the picked thing it does happens.
+    Place,
+    /// The door it opens.
+    Door,
+}
+
+impl Put {
+    pub const ALL: [Put; 4] = [Put::Area, Put::Squad, Put::Place, Put::Door];
+}
+
+/// The level's `name` put into `event`, whose Do row `row` is picked. The
+/// row to pick after it.
+pub fn put(put: Put, name: &str, event: &mut Event, row: Option<usize>, now: &EventsNow) -> Made<Option<usize>> {
+    let is = |take: Take| match now.level.names.find(name) {
+        Some(t) if take.takes(t.kind) => Ok(()),
+        Some(t) => Err(format!("\"{name}\" is {}, and this takes {}", t.kind.words(), take.words())),
+        None => Err(match now.level.names.why_not(name) {
+            Some(why) => format!("\"{name}\" is {why}"),
+            None => format!("An event cannot find \"{name}\""),
+        }),
+    };
+    match put {
+        Put::Area => {
+            is(Take::Area)?;
+            match &mut event.when {
+                Trigger::Enters { area, .. } | Trigger::Leaves { area, .. } => *area = name.into(),
+                when => *when = Trigger::Enters { area: name.into(), who: Who::Players },
+            }
+            Ok(row)
+        }
+        Put::Squad => {
+            is(Take::Place)?;
+            let squad = placing_at(Some(name), now)?;
+            event.actions.push(Action::Spawn { squads: vec![squad] });
+            Ok(Some(event.actions.len() - 1))
+        }
+        Put::Place => {
+            match row.and_then(|r| event.actions.get_mut(r)) {
+                Some(Action::Spawn { squads }) => {
+                    is(Take::Place)?;
+                    squads.iter_mut().for_each(|s| s.at = name.into());
+                }
+                Some(Action::DropShip { squad }) => {
+                    is(Take::Place)?;
+                    squad.at = name.into();
+                }
+                Some(Action::Move { to, .. }) => {
+                    is(Take::Spot)?;
+                    *to = name.into();
+                }
+                Some(Action::PlaySound { at, .. }) => {
+                    is(Take::Spot)?;
+                    *at = Some(name.into());
+                }
+                _ => return Err("Pick something the event does that has a place: a spawn, a move or a sound".into()),
+            }
+            Ok(row)
+        }
+        Put::Door => {
+            is(Take::Object)?;
+            if let Some(Action::Door { door, .. }) = row.and_then(|r| event.actions.get_mut(r)) {
+                *door = name.into();
+                return Ok(row);
+            }
+            event.actions.push(Action::Door { door: name.into(), to: Door::Open });
+            Ok(Some(event.actions.len() - 1))
+        }
+    }
+}
+
+/// A name for an area drawn for the event named `event`, as nothing of the
+/// level has.
+pub fn area_name(event: &str, now: &EventsNow) -> String {
+    let word = |c: char| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' };
+    // A label has at most 32 letters, and a number may follow.
+    let stem: String = event.chars().map(word).take(22).collect();
+    let wanted = format!("{stem}_area");
+    let taken = |n: &str| now.level.names.find(n).is_some() || now.level.names.why_not(n).is_some();
+    if !taken(&wanted) {
+        return wanted;
+    }
+    (2..).map(|n| format!("{wanted}_{n}")).find(|n| !taken(n)).expect("a free name")
 }
 
 fn spawns(a: &Action, squad: &str) -> bool {

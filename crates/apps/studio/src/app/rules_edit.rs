@@ -602,6 +602,11 @@ impl RulesEditor {
         self.text != self.saved
     }
 
+    /// The text as last opened or saved.
+    pub(super) fn saved_text(&self) -> &str {
+        &self.saved
+    }
+
     /// Unsaved edits, or a disk change waiting on a choice: a replacement
     /// must ask first ([`crate::app::App::rules_replace`]).
     pub fn busy(&self) -> bool {

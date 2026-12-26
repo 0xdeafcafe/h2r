@@ -271,3 +271,64 @@ fn every_new_row_can_be_written_or_says_what_is_missing() {
     assert!(held >= 14, "{held}");
     assert!(make::action(5, i, &now).unwrap_err().contains("Firefight"));
 }
+
+#[test]
+fn a_press_on_the_level_goes_into_the_event() {
+    let t = Temp::new("events-here");
+    let mut app = started(&t);
+    assert!(app.event_apply(EventAction::Here).is_err(), "nothing is picked in the level");
+    // With no event picked it makes one.
+    app.session.select_volume(Some(0));
+    assert_eq!(app.event_apply(EventAction::Here).unwrap(), Some(0));
+    let when = |app: &mut App| app.events_now().list.events[0].when.clone();
+    assert_eq!(when(&mut app), Trigger::Enters { area: "yard".into(), who: Who::Players });
+    // An area nobody named takes the event's name, so the script finds it.
+    app.session.select_volume(Some(1));
+    app.event_apply(EventAction::Here).unwrap();
+    assert_eq!(when(&mut app), Trigger::Enters { area: "event_1_area".into(), who: Who::Players });
+    assert!(app.events_now().findings.is_empty(), "{:?}", app.events_now().findings);
+    // The one who leaves it stays the one who sets it off.
+    let left = Trigger::Leaves { area: "event_1_area".into(), who: Who::Team(1) };
+    let to = Box::new(Event { when: left, ..app.events_now().list.events[0].clone() });
+    app.event_apply(EventAction::Set { event: 0, to }).unwrap();
+    app.session.select_volume(Some(0));
+    app.event_apply(EventAction::Here).unwrap();
+    assert_eq!(when(&mut app), Trigger::Leaves { area: "yard".into(), who: Who::Team(1) });
+
+    // An area opens nowhere, and the event stays as it is.
+    let before = app.rules.text.clone();
+    app.event_apply(EventAction::Aim(make::Put::Door)).unwrap();
+    let why = app.event_apply(EventAction::Here).unwrap_err();
+    assert!(why.message().contains("an area, and this takes an object"), "{}", why.message());
+    app.event_apply(EventAction::Aim(make::Put::Place)).unwrap();
+    assert!(app.event_apply(EventAction::Here).unwrap_err().message().contains("has a place"));
+    app.event_apply(EventAction::Aim(make::Put::Squad)).unwrap();
+    assert!(app.event_apply(EventAction::Here).unwrap_err().message().contains("Firefight"));
+    assert_eq!(app.rules.text, before);
+}
+
+#[test]
+fn an_event_knows_how_it_was_when_the_script_was_saved() {
+    let t = Temp::new("events-saved");
+    let mut app = started(&t);
+    let i = add(&mut app, enters("ambush"));
+    let now = app.events_now();
+    assert_eq!(app.event_saved(&now, i), None, "the file has no events yet");
+    app.rules.mark_saved(std::path::Path::new("arena.rules"));
+    app.event_apply(EventAction::Set { event: i, to: Box::new(Event { delay: Ticks(90), ..enters("ambush") }) }).unwrap();
+    let now = app.events_now();
+    assert_eq!(app.event_saved(&now, i), Some(enters("ambush")));
+    // Under another name it is the one in its place.
+    app.event_apply(EventAction::Set { event: i, to: Box::new(enters("trap")) }).unwrap();
+    let now = app.events_now();
+    assert_eq!(app.event_saved(&now, i), Some(enters("ambush")));
+}
+
+#[test]
+fn an_event_says_what_a_match_makes_of_it() {
+    assert!(words::in_a_match(&enters("plain")).is_empty());
+    let kept = Event { actions: vec![Does::Checkpoint], ..enters("kept") };
+    assert_eq!(words::in_a_match(&kept).len(), 1);
+    let gone = Event { actions: vec![Does::Remove { what: "ff_slot_03".into() }], ..enters("gone") };
+    assert!(words::in_a_match(&gone)[0].contains("Firefight"));
+}

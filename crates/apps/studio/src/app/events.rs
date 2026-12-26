@@ -14,6 +14,7 @@ use ::rules::events::{
     self as doc, Condition, Event, EventList, Finding, Known, Repeat, Thing, Ticks, Trigger, check, read, write,
 };
 use agent_proto::rules::ReloadMode;
+use scenario_edit::NameKind;
 use scenario_edit::event_names::LevelNames;
 
 use super::encounters::Refusal;
@@ -147,11 +148,15 @@ pub struct EventsTool {
     pub selected: Option<usize>,
     /// The Do row picked in the selected event.
     pub action: Option<usize>,
+    /// What a press on a thing of the level puts into the event.
+    pub put: make::Put,
     pub view: EventsView,
     pub search: String,
     /// Why the last edit was refused, until one is taken.
     pub refused: Option<String>,
     cache: Option<(Key, Arc<EventsNow>)>,
+    /// The events of the script as it was last saved, and that text.
+    saved: Option<(String, Arc<EventList>)>,
     steps: Vec<Step>,
     undone: Vec<Step>,
     /// The step a drag goes on in.
@@ -168,6 +173,11 @@ pub enum EventAction {
     Select(Option<usize>),
     /// Pick a Do row of the selected event.
     Pick(Option<usize>),
+    /// What a press on a thing of the level puts into the event.
+    Aim(make::Put),
+    /// Put the selected thing of the level into the picked event, or into a
+    /// new one. An area with no name is given one.
+    Here,
     /// A new event after the picked one: this one, or one that is ready to
     /// be told what to do, by this name or the next free one.
     Add { name: Option<String>, event: Option<Box<Event>> },
@@ -341,6 +351,10 @@ impl App {
                 self.events.view = view;
                 return Ok(self.events.selected);
             }
+            EventAction::Aim(put) => {
+                self.events.put = put;
+                return Ok(self.events.selected);
+            }
             EventAction::Start => return self.events_start(&now).map(|()| None),
             _ => {}
         }
@@ -384,6 +398,7 @@ impl App {
                 set(&mut list, event, *to);
                 self.event_write(&now, &list, "edit event", Some(event), true)
             }
+            EventAction::Here => self.event_here(),
             EventAction::Duplicate(i) => {
                 let from = there(i)?;
                 let copy = Event { name: make::free_name(&from.name, &list), ..from.clone() };
@@ -415,8 +430,67 @@ impl App {
                 self.events.tried = None;
                 Ok(self.events.selected)
             }
-            EventAction::Start | EventAction::EndGesture | EventAction::View(_) => unreachable!("done above"),
+            EventAction::Start | EventAction::EndGesture | EventAction::View(_) | EventAction::Aim(_) => {
+                unreachable!("done above")
+            }
         }
+    }
+
+    fn event_here(&mut self) -> Result<Option<usize>, Refusal> {
+        let refused = |why: &str| Refusal::Refused(why.to_owned());
+        let volume = self.session.selected_volume();
+        let picked = self.session.selected();
+        let rows = self.session.scenario().map(|s| s.script_names()).unwrap_or_default();
+        let named = rows.into_iter().find(|n| match (volume, n.kind) {
+            (Some(i), NameKind::Volume) => n.index == i,
+            (None, NameKind::Object) => n.of.is_some() && n.of == picked,
+            _ => false,
+        });
+        let name = match (named, volume, picked) {
+            (Some(row), ..) => row.name,
+            (None, Some(i), _) => {
+                let now = self.events_now();
+                let of = self.events.selected.map_or("event", |i| now.list.events[i].name.as_str());
+                let name = make::area_name(of, &now);
+                self.session.name_volume(i, Some(&name)).map_err(Refusal::from)?;
+                name
+            }
+            (None, None, Some(_)) => {
+                return Err(refused("That has no name, and an event finds a thing by its name. Name it in Properties"));
+            }
+            (None, None, None) => return Err(refused("Press an area or a thing of the level")),
+        };
+        // A name given just above is there only now.
+        let now = self.events_now();
+        let mut list = now.list.clone();
+        let at = match self.events.selected {
+            Some(i) => i,
+            None => {
+                let name = make::free_name("event_1", &list);
+                list.events.push(make::event(&name));
+                list.events.len() - 1
+            }
+        };
+        let row = make::put(self.events.put, &name, &mut list.events[at], self.events.action, &now)
+            .map_err(Refusal::Refused)?;
+        self.event_write(&now, &list, "edit event", Some(at), false)?;
+        self.events.action = row;
+        Ok(Some(at))
+    }
+
+    /// Event `i` as the script had it when it was last saved: the one of
+    /// its name, or the one in its place when that name is gone.
+    pub fn event_saved(&mut self, now: &EventsNow, i: usize) -> Option<Event> {
+        let text = self.rules.saved_text();
+        if self.events.saved.as_ref().is_none_or(|(of, _)| of != text) {
+            let list = read(text).map(|s| s.list).unwrap_or_default();
+            self.events.saved = Some((text.to_owned(), Arc::new(list)));
+        }
+        let (_, saved) = self.events.saved.as_ref()?;
+        let name = &now.list.events.get(i)?.name;
+        let there = |name: &str| now.list.events.iter().any(|e| e.name == name);
+        let same = saved.events.iter().find(|e| e.name == *name);
+        same.or_else(|| saved.events.get(i).filter(|e| !there(&e.name))).cloned()
     }
 
     fn events_start(&mut self, now: &EventsNow) -> Result<(), Refusal> {

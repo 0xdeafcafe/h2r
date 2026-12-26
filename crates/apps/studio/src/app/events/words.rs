@@ -168,6 +168,32 @@ pub fn does(e: &Event) -> String {
     out
 }
 
+/// What a match makes of it that its own words do not say.
+pub fn in_a_match(e: &Event) -> Vec<&'static str> {
+    let squad = |s: &str| s.starts_with("ff_slot_");
+    let asks = e.conditions.iter().any(|c| matches!(c, Condition::SquadBelow { .. } | Condition::SquadAtLeast { .. }));
+    let waits = matches!(e.when, Trigger::SquadDown { .. } | Trigger::SquadBelow { .. });
+    let mut squads = asks || waits;
+    let (mut ship, mut film, mut checkpoint) = (false, false, false);
+    for a in &e.actions {
+        match a {
+            Action::Spawn { .. } => squads = true,
+            Action::DropShip { .. } => (squads, ship) = (true, true),
+            Action::Remove { what } => squads |= squad(what),
+            Action::Cinematic { .. } => film = true,
+            Action::Checkpoint => checkpoint = true,
+            _ => {}
+        }
+    }
+    let all = [
+        (squads, "Squads come from the level's Firefight kit. The script does not start on a level without one"),
+        (ship, "The drop ship flies in for 8 seconds. The script does not start on a level without the squad's ship"),
+        (film, "Players cannot move while the cinematic plays, and every shot in the air is gone as it starts"),
+        (checkpoint, "Players spawn at the checkpoint. The doors, the squads and the score stay as they are"),
+    ];
+    all.into_iter().filter(|(on, _)| *on).map(|(_, words)| words).collect()
+}
+
 /// Its name and every word of its row, for a search.
 pub fn all(e: &Event) -> String {
     [e.name.as_str(), &when(&e.when), &only_if(&e.conditions), repeat(e.repeat), &does(e)].join(" ")
