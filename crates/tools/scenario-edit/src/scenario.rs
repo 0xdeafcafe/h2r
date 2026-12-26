@@ -230,6 +230,9 @@ pub struct Changes {
     pub bitmap_refusal: Option<String>,
     /// The same for the Sound window's mouth curve edits.
     pub sound_refusal: Option<String>,
+    /// The same for a placement of a tag the map does not hold yet
+    /// ([`Scenario::expect_tag`]).
+    pub level_refusal: Option<String>,
     /// Top blocks with more elements than their source, written whole
     /// with their nested blocks (the encounter editor's squads and zones).
     pub tree_grown: Vec<TreeGrown>,
@@ -272,6 +275,7 @@ impl Changes {
             && self.geometry_refusal.is_none()
             && self.bitmap_refusal.is_none()
             && self.sound_refusal.is_none()
+            && self.level_refusal.is_none()
             && self.areas.is_none()
     }
 }
@@ -512,6 +516,9 @@ pub struct Scenario {
     /// The scenario has compiled script nodes (see [`SCRIPT_NODES`]).
     scripted: bool,
     pub tags: HashMap<TagId, TagInfo>,
+    /// The tags of [`Self::tags`] the map does not hold: a build adds them
+    /// ([`Self::expect_tag`]).
+    expected: std::collections::BTreeSet<TagId>,
     /// Patches to other tags' bytes (the tag editor's field edits, kept
     /// outside this tag): `(ordinary metadata virtual address, bytes)`,
     /// saved with the scenario's own. See [`Self::set_tag_patches`].
@@ -804,6 +811,7 @@ impl Scenario {
             geometry: GeometryChanges::default(),
             bitmap: GeometryChanges::default(),
             sound: GeometryChanges::default(),
+            expected: std::collections::BTreeSet::new(),
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
             labels: std::collections::BTreeMap::new(),
@@ -1208,6 +1216,7 @@ impl Scenario {
         // resource, a block no other tool patches.
         out.raw_patches.extend(self.sound.raw_patches.iter().cloned());
         out.sound_refusal = self.sound.refusal.clone();
+        out.level_refusal = self.expected_refusal();
         for b in &self.blocks {
             let root = self.address + b.def.offset;
             out.tag_grown.extend(b.palette_grown(self.address));

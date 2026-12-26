@@ -69,7 +69,9 @@ number is its place.
 `level` is an item kind of a package (`content::package::Kind::Level`).
 Its builder reads the scenario's block tree as a `level_doc::Level`,
 applies the document and writes back the lists that differ. A field the
-document does not name stays the map's own.
+document does not name stays the map's own. A package's level is built after
+its other items, wherever the manifest lists it, so it can place a tag the
+package adds.
 
 | Refused | Why |
 |---|---|

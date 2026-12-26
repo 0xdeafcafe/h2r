@@ -782,7 +782,11 @@ fn run(
         }
         let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
-        for (index, item) in manifest.items.iter().enumerate() {
+        // A level places the tags its package adds, wherever they are in the
+        // manifest: it runs after them.
+        let level = |(_, item): &(usize, &Item)| item.kind == Kind::Level;
+        let items = manifest.items.iter().enumerate();
+        for (index, item) in items.clone().filter(|i| !level(i)).chain(items.filter(level)) {
             if !target.takes(&item.maps) || held.skip(item) {
                 continue;
             }

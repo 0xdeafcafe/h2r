@@ -624,6 +624,18 @@ A tag another map holds is copied into the open map's package first
 ([studio-redesign.md](../../apps/studio/studio-redesign.md), "Drag and
 drop"); from then on it is placed as above.
 
+A package can also add the tag, which the map then has once it is built.
+`Scenario::expect_tag` names such a tag to come, and it is placed, undone
+and saved in the level document like any other:
+
+| | A placement of a tag to come |
+|---|---|
+| level document | written, by the tag's path. Opening it needs the tag expected again |
+| map (`save_as`, `write_patched`) | refused, naming the tag |
+| play copy (`save_preview`) | left out with its palette entry (`Scenario::playable`), so the rest plays |
+
+Its ID counts up from `0xffff0000` and never reaches a file.
+
 ### Device groups
 
 A device group is a value from 0 to 1 that devices share. A machine or

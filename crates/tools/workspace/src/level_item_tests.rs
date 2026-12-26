@@ -246,3 +246,28 @@ fn a_tag_the_map_lacks_is_named() {
     let e = build(&mut on, &[package], &target(), None).unwrap_err();
     assert!(e.why.contains("invented\\scen\\missing"), "{e}");
 }
+
+#[test]
+fn a_level_places_a_tag_its_package_adds_after_it() {
+    use crate::tests::{ADD_C, ADD_C_FILE, C};
+    let mut on = set();
+    let (scenery, _) = shape("scenery");
+    let mut now = level(&on);
+    now.blocks[scenery].palette.push(Some(format!("jpt!:{C}")));
+    let doc = LevelDoc::of("tiny", &format!("scnr:{SCENARIO}"), &level(&on), &now, 9)
+        .unwrap()
+        .expect("the level changed");
+    let text = doc.to_toml().unwrap();
+    let source = file("tiny");
+    let package = pkg(
+        "mine",
+        &[],
+        &[
+            ("level", &source, None, "[\"tiny\"]"),
+            ("tag", ADD_C_FILE, Some(C), "[\"tiny\"]"),
+        ],
+        &[(&source, text.as_bytes()), (ADD_C_FILE, ADD_C.as_bytes())],
+    );
+    build(&mut on, &[package], &target(), None).unwrap();
+    assert_eq!(level(&on), now);
+}
