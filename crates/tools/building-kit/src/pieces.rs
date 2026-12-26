@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::cut::{Cut, Joined, Settings, Soup, Tees, Tri, cut};
 use crate::geom::{self, EMPTY, QUARTERS, Transform, Vec3, length, unturn};
+use crate::group::Grouping;
+use crate::modules::{self, Kind, Module, ModuleId, Turn};
 use crate::profile::{self, Beyond, Doorways, Half, OpenEdge, Run};
 use crate::role::{Measure, Role, is_rubble};
 use crate::structure::{Corner, Face, Material, MaterialKind, Part, Structure};
@@ -86,6 +88,8 @@ impl Piece {
 pub struct Skipped {
     /// Glass, water and sky.
     pub clear: usize,
+    /// Plants, cracks and `invalid`.
+    pub dressing: usize,
     /// Faces with no area.
     pub flat: usize,
     /// Patches too small to use with no neighbour to join, in patches.
@@ -107,7 +111,17 @@ pub struct Library {
     pub tees: Tees,
     /// The levels' materials with the area of each, the largest first.
     pub materials: Vec<(Material, f32)>,
+    /// What a building is made of, by level, structure and first face. Its
+    /// parts are pieces.
+    pub modules: Vec<Module>,
+    pub grouping: Grouping,
+    /// Modules that are the same but for where they stand, by
+    /// [`Module::kind`].
+    pub kinds: Vec<Kind>,
+    /// The angles the levels put modules at to each other.
+    pub turns: Vec<Turn>,
     by_id: BTreeMap<PieceId, usize>,
+    module_by_id: BTreeMap<ModuleId, usize>,
 }
 
 /// What a read counts beside the pieces.
@@ -116,6 +130,7 @@ struct Tally {
     skipped: Skipped,
     joined: Joined,
     tees: Tees,
+    grouping: Grouping,
     /// By name.
     areas: BTreeMap<String, (Material, f32)>,
 }
@@ -123,7 +138,8 @@ struct Tally {
 impl Library {
     /// The pieces of `structures`, all of them of the style's levels.
     pub fn read(style: &Style, structures: &[Structure], settings: &Settings) -> Result<Library> {
-        let (mut pieces, mut tally) = (Vec::new(), Tally::default());
+        let (mut pieces, mut modules) = (Vec::new(), Vec::new());
+        let mut tally = Tally::default();
         for structure in structures {
             if !style.has_level(&structure.level) {
                 return Err(Error::OtherLevel {
@@ -145,7 +161,9 @@ impl Library {
                     count,
                 });
             }
-            for piece in read(structure, settings, &mut tally) {
+            let (found, whole) = read(structure, style, settings, &mut tally);
+            modules.extend(whole);
+            for piece in found {
                 if style.has_material(&piece.materials[0].name) {
                     pieces.push(piece);
                 } else {
@@ -166,6 +184,7 @@ impl Library {
         }
         let mut materials: Vec<(Material, f32)> = tally.areas.into_values().collect();
         materials.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let kinds = modules::kinds(&mut modules);
         Ok(Library {
             style: style.clone(),
             pieces,
@@ -173,12 +192,25 @@ impl Library {
             joined: tally.joined,
             tees: tally.tees,
             materials,
+            turns: modules::turns(&modules),
+            module_by_id: modules
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (m.id.clone(), i))
+                .collect(),
+            modules,
+            grouping: tally.grouping,
+            kinds,
             by_id,
         })
     }
 
     pub fn get(&self, id: &PieceId) -> Option<&Piece> {
         self.by_id.get(id).map(|&i| &self.pieces[i])
+    }
+
+    pub fn module(&self, id: &ModuleId) -> Option<&Module> {
+        self.module_by_id.get(id).map(|&i| &self.modules[i])
     }
 
     /// How many pieces each role has, every role listed.
@@ -191,12 +223,18 @@ impl Library {
     }
 }
 
-fn read(structure: &Structure, s: &Settings, tally: &mut Tally) -> Vec<Piece> {
+fn read(
+    structure: &Structure,
+    style: &Style,
+    s: &Settings,
+    tally: &mut Tally,
+) -> (Vec<Piece>, Vec<Module>) {
     let soup = Soup::new(structure, &mut tally.skipped);
     let cut = cut(&soup, s);
     tally.joined.steps += cut.joined.steps;
     tally.joined.niches += cut.joined.niches;
     tally.joined.small += cut.joined.small;
+    tally.tees.single += cut.tees.single;
     tally.tees.edges += cut.tees.edges;
     tally.tees.length += cut.tees.length;
     tally.tees.cuts += cut.tees.cuts;
@@ -221,7 +259,8 @@ fn read(structure: &Structure, s: &Settings, tally: &mut Tally) -> Vec<Piece> {
         .iter()
         .enumerate()
         .map(|(o, m)| {
-            usable(&soup, &cut, o as u32, m, s, skipped).then(|| name(structure, &soup, m))
+            usable(&soup, &cut, o as u32, m, s, skipped)
+                .then(|| PieceId(name(structure, &soup, m, "")))
         })
         .collect();
     let mut out: Vec<Piece> = Vec::new();
@@ -242,7 +281,9 @@ fn read(structure: &Structure, s: &Settings, tally: &mut Tally) -> Vec<Piece> {
                 .map(|at| p.placed.seen(at));
         }
     }
-    out
+    let (modules, grouping) = modules::read(structure, style, &soup, &cut, &ids, &doorways, s);
+    tally.grouping.add(&grouping);
+    (out, modules)
 }
 
 /// Whether a fragment is worth keeping; counts why when it is not.
@@ -268,9 +309,9 @@ fn usable(
         .sum();
     if natural > 0.5 * area {
         let meets_stone = tris().flat_map(|t| t.edges).any(|e| {
-            soup.on(e).iter().any(|&o| {
-                cut.owner[o as usize] != me && soup.tris[o as usize].kind == MaterialKind::Built
-            })
+            soup.on(e)
+                .iter()
+                .any(|&o| cut.owner[o as usize] != me && soup.tris[o as usize].kind.is_made())
         });
         if !meets_stone || long > s.max_ground {
             skipped.ground += 1;
@@ -287,8 +328,9 @@ fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
     })
 }
 
-/// A fragment's name: sums of hashes, so no order matters.
-fn name(structure: &Structure, soup: &Soup, members: &[u32]) -> PieceId {
+/// A name for faces: the level, what kind of thing they make, and a sum of
+/// hashes, so no order matters.
+pub(crate) fn name(structure: &Structure, soup: &Soup, members: &[u32], kind: &str) -> String {
     let sum = members.iter().fold(0u64, |sum, &t| {
         let face = &structure.faces[soup.tris[t as usize].source as usize];
         let corners = face.corners.iter().fold(0u64, |sum, c| {
@@ -304,11 +346,11 @@ fn name(structure: &Structure, soup: &Soup, members: &[u32]) -> PieceId {
         .to_le_bytes()
         .into_iter()
         .chain(sum.to_le_bytes()));
-    PieceId(format!("{}.{hash:016x}", structure.level))
+    format!("{}.{kind}{hash:016x}", structure.level)
 }
 
 /// The bounds of `members` with the level turned back by `turn`.
-fn bounds(soup: &Soup, members: &[u32], turn: [f32; 2]) -> [Vec3; 2] {
+pub(crate) fn bounds(soup: &Soup, members: &[u32], turn: [f32; 2]) -> [Vec3; 2] {
     let mut out = EMPTY;
     for v in members.iter().flat_map(|&t| soup.tris[t as usize].v) {
         geom::grow(&mut out, unturn(turn, soup.positions[v as usize]));
@@ -318,7 +360,7 @@ fn bounds(soup: &Soup, members: &[u32], turn: [f32; 2]) -> [Vec3; 2] {
 
 /// A level direction turned by quarters to have x above zero and y not
 /// below it.
-fn first_quarter(d: [f32; 2]) -> [f32; 2] {
+pub(crate) fn first_quarter(d: [f32; 2]) -> [f32; 2] {
     let mut d = d;
     for _ in 0..3 {
         if d[0] > 0.0 && d[1] >= 0.0 {
@@ -523,7 +565,7 @@ fn piece(
 }
 
 /// A material whose picture reads the wrong way round in a mirror.
-fn is_written(material: &str) -> bool {
+pub(crate) fn is_written(material: &str) -> bool {
     let name = material.to_ascii_lowercase();
     [
         "glyph", "symbol", "sign", "text", "letter", "number", "logo", "holo",
