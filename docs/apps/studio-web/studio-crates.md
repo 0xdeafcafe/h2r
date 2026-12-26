@@ -13,13 +13,13 @@ Studio's native build links 216 crates of this workspace. This page says which o
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
-The required check also names `building-kit`, which Studio does not link.
+The required check also names `building-kit` and `shader-edit`, which Studio does not link.
 
 ## What a document stands on
 
 ```mermaid
 flowchart TD
-  tools["workspace, editor-core, scenario-edit, hud-edit, hopper-edit, geometry-edit, anim-edit, sound-edit, bitmap-edit, content-kit"]
+  tools["workspace, editor-core, scenario-edit, hud-edit, hopper-edit, geometry-edit, anim-edit, sound-edit, bitmap-edit, shader-edit, content-kit"]
   formats["map, tags, content, variants, level-packs, live-proto"]
   tools --> formats
   tools --> clock["timeline::host_clock"]
@@ -187,7 +187,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
-| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
+| tools | `anim-edit`, `bitmap-edit`, `blockout-build`, `building-kit`, `collision-build`, `editor-core`, `firefight-kit`, `forge-build`, `forge-nav`, `geometry-edit`, `hopper-edit`, `hud-edit`, `mesh-edit`, `path-array`, `plan-gen`, `scenario-edit`, `shader-edit`, `sound-edit`, `starter-map`, `starter-templates`, `structure-import`, `weapon-glyph` |
 
 | Group | Advisory |
 |---|---|
