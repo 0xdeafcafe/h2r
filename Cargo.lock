@@ -4924,7 +4924,6 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "asf",
- "assets",
  "audio",
  "building-chunks",
  "building-kit",
@@ -6396,15 +6395,20 @@ name = "level-read"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "assets",
+ "building-chunks",
  "building-kit",
+ "content-hash",
  "editor-core",
  "level-geo",
  "level-palettes",
  "map",
  "pathfind",
  "scenario-core",
+ "structure-import",
  "structure-pack",
  "tags",
+ "tempfile",
 ]
 
 [[package]]
@@ -11288,6 +11292,8 @@ dependencies = [
  "blockout-build",
  "boot",
  "bots",
+ "building-chunks",
+ "building-kit",
  "campaign-evolved-import",
  "campaign-evolved-map",
  "campaign-evolved-tags",
@@ -11385,6 +11391,7 @@ dependencies = [
  "sound-edit",
  "starter-map",
  "structure-import",
+ "structure-pack",
  "studio-director",
  "studio-proto",
  "superbounce",

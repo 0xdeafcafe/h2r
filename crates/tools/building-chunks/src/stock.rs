@@ -14,7 +14,7 @@ use crate::source::Source;
 /// Raise it when a structure would be found, cut out, closed or set down
 /// differently: here, in `structure-pack` or in `level-read`. What was kept
 /// before is then read off the disc again.
-pub const CUTTER: u32 = 1;
+pub const CUTTER: u32 = 2;
 
 const MAGIC: &[u8; 8] = b"h2chunks";
 /// Of a skin with no object.

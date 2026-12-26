@@ -15,6 +15,7 @@ use content::disc_mark;
 use content::store::write_atomic;
 use content_hash::Hasher;
 use editor_core::MapSource;
+use level_read::looks::Looks;
 use level_read::structures;
 use structure_import::Picture;
 use structure_pack::pack::{FOLDER, INDEX, PACKAGE, Row, Summary, file_of, picture_of};
@@ -22,7 +23,6 @@ use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Packed, Placements, Proposal, Recipes, placed, take};
 
 use super::structures_cmd::{HELP, committed_or, side_by_side};
-use super::structures_look::Looks;
 use super::structures_sheet::{Drawn, METRES, counted};
 
 const MANIFEST: &str = "[package]

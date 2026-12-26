@@ -19,6 +19,9 @@
 //! - [`stairs`](mod): its flights, their rhythm and where they lead.
 //! - [`judge`]: a building in numbers, the same for the game's and ours.
 //! - [`grow`]: many buildings tried from a style's structures, the best kept.
+//! - [`hold`]: a building in a person's hand: its handles, what else fits,
+//!   and what is wrong with it.
+//! - [`card`]: its picture.
 //! - [`form`]: a building's own file: names and numbers, no geometry.
 //! - [`stock`]: a style's structures as bytes, for a caller's cache.
 //!
@@ -28,10 +31,12 @@
 #![forbid(unsafe_code)]
 
 pub mod body;
+pub mod card;
 pub mod chunk;
 pub mod form;
 pub mod glow;
 pub mod grow;
+pub mod hold;
 pub mod judge;
 mod luck;
 pub mod mass;
@@ -49,6 +54,7 @@ pub use body::{Bodies, bodies};
 pub use chunk::{Chunk, chunks};
 pub use form::Form;
 pub use grow::{Made, Study, Styled, Wish};
+pub use hold::{Check, Fit, Handle, Held, Pulls};
 pub use judge::{Band, Judged, judge};
 pub use mass::{Axis, Mass, Palette, Side, Skin};
 pub use section::{Section, sections};
@@ -67,6 +73,14 @@ pub enum Error {
     Missing(String),
     #[error("One part of the building runs into another.")]
     Crowded,
+    #[error("The two parts do not meet there: {0:.1} units of edge would be open.")]
+    Open(f32),
+    #[error("It would have {0} triangles, more than a level can hold.")]
+    Faces(usize),
+    #[error("Nothing of it can be made {0}.")]
+    NoPull(&'static str),
+    #[error("The building has no handle {0}.")]
+    NoHandle(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
