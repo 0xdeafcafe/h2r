@@ -23,9 +23,10 @@ use content::package::{Kind, Maps};
 use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::Vec3;
 use serde_json::{Value, json};
-use ::workspace::cinematic::{self as cine, Cinematic, Flag, Key, Point, Shot, Title};
+use ::workspace::cinematic::timeline::{Camera, Stand, What};
+use ::workspace::cinematic::{self as cine, Change, Cinematic, Flag, Key, Point, Shot, Start, Title, Watching};
 
-use super::{Facts, Landed, Refusal, Row, history};
+use super::{Facts, Landed, Refusal, Row, history, line};
 use crate::app::App;
 use crate::app::camera_keys::KeyHistory;
 
@@ -88,6 +89,9 @@ pub enum Pick {
     Flag(usize),
     Title(usize),
     Shot(usize),
+    /// A clip or a track of the timeline, by its id.
+    Clip(u64),
+    Track(u64),
 }
 
 /// The page's New cinematic form, while it is open.
@@ -112,6 +116,13 @@ pub enum Edit {
     /// Put `shot` after shot `after` (`None`: at the end).
     ShotAdd { after: Option<usize>, shot: Shot },
     ShotSet { index: usize, ticks: Option<u32>, travel: Option<u32> },
+    /// Changes to the timeline, made together ([`line::change`]).
+    Line(Vec<Change>),
+    /// What the cinematic is called, what starts it, and the player and the
+    /// screen meanwhile.
+    About { title: Option<String>, start: Option<Start>, watching: Option<Watching> },
+    /// An empty document as a template starts it, from a view at `eye`.
+    Fill { template: Template, eye: Vec3, forward: Vec3 },
 }
 
 /// The open map's package cinematics.
@@ -229,6 +240,8 @@ pub fn pick_of(edit: &Edit, at: usize) -> Option<Pick> {
         Edit::FlagAdd { .. } | Edit::FlagSet { .. } => Some(Pick::Flag(at)),
         Edit::TitleSet { .. } => Some(Pick::Title(at)),
         Edit::ShotAdd { .. } | Edit::ShotSet { .. } => Some(Pick::Shot(at)),
+        // The page picks what it made, by the ids.
+        Edit::Line(_) | Edit::About { .. } | Edit::Fill { .. } => None,
         Edit::PointRemove(_) | Edit::FlagRemove(_) | Edit::TitleRemove(_) => None,
     }
 }
@@ -246,6 +259,10 @@ fn finite(what: &str, v: &[f32]) -> Result<(), Refusal> {
 /// document must still check.
 pub fn apply(doc: &mut Cinematic, edit: &Edit) -> Result<usize, Refusal> {
     let no = |what: &str, i: usize, n: usize| params(format!("no {what} {i} (the cinematic has {n})"));
+    if let Some((changes, at)) = line::older(doc, edit)? {
+        line::change(doc, &changes)?;
+        return Ok(at);
+    }
     let at = match edit {
         Edit::PointAdd { name, position, orientation } => {
             finite("position", position)?;
@@ -272,6 +289,9 @@ pub fn apply(doc: &mut Cinematic, edit: &Edit) -> Result<usize, Refusal> {
             let name = doc.points.get(*index).ok_or_else(|| no("camera point", *index, n))?.name.clone();
             if let Some(s) = doc.shots.iter().position(|s| matches!(s, Shot::Cut { point, .. } if point.eq_ignore_ascii_case(&name))) {
                 return Err(Refusal::Refused(format!("shot {s} cuts to {name}: change or undo that shot first")));
+            }
+            if let Some(clip) = doc.timeline.as_ref().and_then(|l| line::uses_point(l, &name)) {
+                return Err(Refusal::Refused(format!("shot {clip} stands on {name}: change that shot first")));
             }
             doc.points.remove(*index);
             *index
@@ -304,6 +324,9 @@ pub fn apply(doc: &mut Cinematic, edit: &Edit) -> Result<usize, Refusal> {
             );
             if let Some(s) = anchored {
                 return Err(Refusal::Refused(format!("shot {s} is anchored at {name}: undo that shot first")));
+            }
+            if let Some(clip) = doc.timeline.as_ref().and_then(|l| line::uses_flag(l, &name)) {
+                return Err(Refusal::Refused(format!("{clip} is at {name}: change that first")));
             }
             doc.flags.remove(*index);
             *index
@@ -371,9 +394,72 @@ pub fn apply(doc: &mut Cinematic, edit: &Edit) -> Result<usize, Refusal> {
             }
             *index
         }
+        Edit::Line(changes) => {
+            line::change(doc, changes)?;
+            0
+        }
+        Edit::About { title, start, watching } => {
+            if let Some(v) = title {
+                doc.title = v.trim().to_owned();
+            }
+            if let Some(v) = start {
+                doc.start = v.clone();
+            }
+            if let Some(v) = watching {
+                doc.watching = *v;
+            }
+            0
+        }
+        Edit::Fill { template, eye, forward } => {
+            if !empty(doc) {
+                return Err(Refusal::Refused("it has something in it already".into()));
+            }
+            finite("eye", eye)?;
+            finite("forward", forward)?;
+            doc.timeline = None;
+            fill(doc, *template, *eye, *forward);
+            0
+        }
     };
     doc.check().map_err(Refusal::Params)?;
     Ok(at)
+}
+
+/// Whether `doc` has what `pick` names.
+pub fn holds(doc: &Cinematic, pick: Pick) -> bool {
+    match pick {
+        Pick::Point(i) => i < doc.points.len(),
+        Pick::Flag(i) => i < doc.flags.len(),
+        Pick::Title(i) => i < doc.titles.len() || doc.timeline.is_some(),
+        Pick::Shot(i) => i < doc.shots.len() || doc.timeline.is_some(),
+        Pick::Clip(id) => doc.to_timeline().main.clip(id).is_ok(),
+        Pick::Track(id) => doc.to_timeline().main.track(id).is_ok(),
+    }
+}
+
+/// What the stage's gizmo takes hold of for `pick`: a shot's camera point,
+/// and otherwise the thing itself.
+pub fn standing(doc: &Cinematic, pick: Pick) -> Pick {
+    let point = |name: &str| doc.points.iter().position(|p| p.name.eq_ignore_ascii_case(name));
+    let named = match pick {
+        Pick::Clip(id) => doc.to_timeline().main.clip(id).ok().and_then(|c| match &c.what {
+            What::Camera(Camera { stand: Stand::Point { point: name }, .. }) => point(name),
+            _ => None,
+        }),
+        Pick::Shot(i) => match doc.shots.get(i) {
+            Some(Shot::Cut { point: name, .. }) => point(name),
+            _ => None,
+        },
+        _ => None,
+    };
+    named.map_or(pick, Pick::Point)
+}
+
+/// Whether nothing happens in `doc` yet.
+pub fn empty(doc: &Cinematic) -> bool {
+    doc.shots.is_empty()
+        && doc.titles.is_empty()
+        && doc.timeline.as_ref().is_none_or(|l| l.main.content_end() == 0 && l.cast.is_empty())
 }
 
 /// The cinematics of `map` that `package` holds, and why any did not read.
@@ -479,10 +565,7 @@ impl App {
             t.playhead = 0;
         }
         let picked_ok = match (t.authored.picked, t.selected.as_deref().and_then(|s| t.authored.doc(s))) {
-            (Some(Pick::Point(i)), Some(d)) => i < d.points.len(),
-            (Some(Pick::Flag(i)), Some(d)) => i < d.flags.len(),
-            (Some(Pick::Title(i)), Some(d)) => i < d.titles.len(),
-            (Some(Pick::Shot(i)), Some(d)) => i < d.shots.len(),
+            (Some(pick), Some(d)) => holds(d, pick),
             (None, _) => true,
             (Some(_), None) => false,
         };
@@ -494,7 +577,7 @@ impl App {
     }
 
     /// The document `name` names, else the shown one.
-    fn cinematic_authored_index(&mut self, name: Option<&str>) -> Result<usize, Refusal> {
+    pub(super) fn cinematic_authored_index(&mut self, name: Option<&str>) -> Result<usize, Refusal> {
         self.sync_cinematics();
         let a = &self.cinematics.authored;
         match name {
@@ -513,10 +596,20 @@ impl App {
     /// Apply `edit` to the document `name` names (else the shown one) as one
     /// undo step: the index of what it added or changed.
     pub fn cinematic_author(&mut self, name: Option<&str>, edit: Edit) -> Result<usize, Refusal> {
+        self.cinematic_change(name, |doc| apply(doc, &edit))
+    }
+
+    /// Runs `f` on the document `name` names (else the shown one) as one
+    /// undo step. One that fails, or changes nothing, is no step.
+    pub(super) fn cinematic_change<T>(
+        &mut self,
+        name: Option<&str>,
+        f: impl FnOnce(&mut Cinematic) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
         let i = self.cinematic_authored_index(name)?;
         let a = &mut self.cinematics.authored;
         let mut doc = a.docs[i].clone();
-        let at = apply(&mut doc, &edit)?;
+        let at = f(&mut doc)?;
         if doc == a.docs[i] {
             return Ok(at);
         }
@@ -530,8 +623,8 @@ impl App {
         Ok(at)
     }
 
-    /// One frame of a drag in the shown document (a point or a flag moved
-    /// or turned): the whole drag is one undo step, closed by
+    /// One frame of a drag in the shown document (a point moved, a clip made
+    /// longer): the whole drag is one undo step, closed by
     /// [`Self::cinematic_author_end`].
     pub fn cinematic_author_drag(&mut self, edit: Edit) -> Result<(), Refusal> {
         let i = self.cinematic_authored_index(None)?;
@@ -544,6 +637,10 @@ impl App {
         let before = a.docs.clone();
         a.keys.drag(&before);
         a.docs[i] = doc;
+        // The picture and the bars go with a drag on the timeline.
+        if matches!(edit, Edit::Line(_)) {
+            self.cinematic_authored_rows();
+        }
         Ok(())
     }
 
@@ -556,6 +653,7 @@ impl App {
             Some(moved) => {
                 if moved {
                     self.cinematic_record(history::Kind::Authored);
+                    self.cinematic_authored_rows();
                 }
                 true
             }
@@ -583,15 +681,36 @@ impl App {
     /// undo step; unsaved until [`Self::cinematic_save`].
     pub fn cinematic_new(&mut self, title: &str, template: Template, map: Option<&str>) -> Result<String, Refusal> {
         self.sync_cinematics();
-        let open = self
-            .cinematic_map()
-            .filter(|_| self.session.is_open())
-            .ok_or_else(|| Refusal::Refused("open a map to make a cinematic for it".into()))?;
         if let Some(m) = map
+            && let Some(open) = self.cinematic_map()
             && !m.eq_ignore_ascii_case(&open)
         {
             return Err(Refusal::Refused(format!("a new cinematic is for the open map, {open}, not {m}")));
         }
+        let mut doc = self.cinematic_blank(title)?;
+        let camera = *self.session.camera();
+        fill(&mut doc, template, camera.eye(), camera.forward());
+        doc.check().map_err(Refusal::Params)?;
+        let name = doc.script.clone();
+        let a = &mut self.cinematics.authored;
+        let before = a.docs.clone();
+        a.docs.push(doc);
+        a.keys.record(before);
+        a.form = None;
+        a.picked = None;
+        self.cinematic_record(history::Kind::Authored);
+        self.cinematic_authored_rows();
+        self.cinematic_select(&name)?;
+        Ok(name)
+    }
+
+    /// An empty document for the open map, with the game's black bars, named
+    /// after `title` with a script name nothing has.
+    pub(super) fn cinematic_blank(&mut self, title: &str) -> Result<Cinematic, Refusal> {
+        let open = self
+            .cinematic_map()
+            .filter(|_| self.session.is_open())
+            .ok_or_else(|| Refusal::Refused("open a map to make a cinematic for it".into()))?;
         if title.trim().is_empty() {
             return Err(params("title: a cinematic needs a title"));
         }
@@ -607,20 +726,8 @@ impl App {
             doc.script = format!("{}{suffix}", stem.chars().take(cine::SCRIPT_MAX - suffix.len()).collect::<String>());
             k += 1;
         }
-        let camera = *self.session.camera();
-        fill(&mut doc, template, camera.eye(), camera.forward());
-        doc.check().map_err(Refusal::Params)?;
-        let name = doc.script.clone();
-        let a = &mut self.cinematics.authored;
-        let before = a.docs.clone();
-        a.docs.push(doc);
-        a.keys.record(before);
-        a.form = None;
-        a.picked = None;
-        self.cinematic_record(history::Kind::Authored);
-        self.cinematic_authored_rows();
-        self.cinematic_select(&name)?;
-        Ok(name)
+        doc.watching.bars = true;
+        Ok(doc)
     }
 
     /// Write the document `name` names (else the shown one) to the save
@@ -801,6 +908,9 @@ pub fn doc_json(a: &Authored, doc: &Cinematic) -> Value {
         "flags": doc.flags.iter().enumerate().map(|(i, f)| json!({"index": i, "name": f.name, "position": f.position, "facing": f.facing})).collect::<Vec<_>>(),
         "titles": doc.titles.iter().enumerate().map(|(i, t)| json!({"index": i, "name": t.name, "text": t.text, "tick": t.tick, "seconds": t.seconds})).collect::<Vec<_>>(),
         "shots": shots,
+        "start": doc.start,
+        "watching": doc.watching,
+        "timeline": doc.timeline,
     })
 }
 

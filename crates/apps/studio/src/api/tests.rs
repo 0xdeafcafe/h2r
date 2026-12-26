@@ -879,6 +879,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::CINE_NEW
         | m::CINE_SAVE
         | m::CINE_SHOT_IMPORT
+        | m::CINE_TIMELINE
+        | m::CINE_EDIT
+        | m::CINE_ABOUT
+        | m::CINE_FILL
+        | m::CINE_PICK
+        | m::CINE_MINE
+        | m::CINE_SHOT_HERE
         | m::CINEMATIC_POINT_ADD
         | m::CINEMATIC_POINT_REMOVE
         | m::CINEMATIC_FLAG_ADD

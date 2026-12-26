@@ -16,7 +16,7 @@ use crate::app::anim::{AnimRead, SkeletonRow, Transport, channel_value};
 use crate::app::{Action, Doc};
 use crate::fields::curve::Plot;
 use crate::theme;
-use crate::ui::cinematic_curves::{delete_pressed, pointer_allowed};
+use crate::ui::interact::{delete_pressed, pointer_allowed};
 
 pub(super) struct TrackContext<'a> {
     pub captured: bool,

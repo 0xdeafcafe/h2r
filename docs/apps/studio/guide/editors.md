@@ -11,7 +11,7 @@ a result. Two tags can have the same short name.
 
 | I want to… | Open | Try this first |
 |---|---|---|
-| Time a cutscene | **Cinematics** on the workspace strip | Pick a scene, select a camera shot and scrub the ruler. Compare the shot with the dialogue and script tracks. [Cinematics](../cinematics.md#the-document) |
+| Time a cutscene | **Cinematics** on the workspace strip | Pick a scene, select a camera shot and scrub the ruler. Compare the shot with the dialogue and script tracks. [Cinematics](../cinematics.md#the-screen) |
 | Pose a model | **Tags → Animation graphs** (`jmad`) → **Motion** | Pick a clip and a bone. Drag the playhead and watch the pose inspector. Use **K** to key a channel or **Shift+K** to key the node. [Animation](../animation-editor.md) |
 | Match a mouth to a line | Open a dialogue sound (`snd!`) → **Wave** and pick a take with mouth data | Find the mouth track under the waveform. Choose an actor for a face preview, then adjust a key at a syllable. [Lip sync](../rich-editors.md#lipsync) |
 | Hear a sound change | **Tags → Sounds** (`snd!`) → **Wave** | Select a take, drag across the waveform and loop the region. Use **Play draft** in a package source to hear edits. [Sound](../rich-editors.md#sounds-and-facial-animation) |

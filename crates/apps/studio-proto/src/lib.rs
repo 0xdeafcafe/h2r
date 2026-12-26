@@ -1200,6 +1200,14 @@ pub mod method {
     pub const CINE_NEW: &str = "cine.new";
     pub const CINE_SAVE: &str = "cine.save";
     pub const CINE_SHOT_IMPORT: &str = "cine.shot.import";
+    // A package cinematic's timeline (docs/tools/cine-edit/cinematic-timeline.md).
+    pub const CINE_TIMELINE: &str = "cine.timeline";
+    pub const CINE_EDIT: &str = "cine.edit";
+    pub const CINE_ABOUT: &str = "cine.about";
+    pub const CINE_FILL: &str = "cine.fill";
+    pub const CINE_PICK: &str = "cine.pick";
+    pub const CINE_MINE: &str = "cine.mine";
+    pub const CINE_SHOT_HERE: &str = "cine.shot.here";
     // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
     // editor's selection and pitch, and the paired game's preview
     // (docs/apps/studio/camera-tracks.md).

@@ -7,10 +7,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
+
 use crate::timeline::{Clip, Fade, Kind, Mark, Sequence, Timeline, Track, What};
 
 /// What moves up when time is taken out or put in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Ripple {
     /// Nothing: a cut leaves a gap, and a paste lies over what is there.
     #[default]
@@ -23,7 +26,8 @@ pub enum Ripple {
 }
 
 /// One end of a clip.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Edge {
     Start,
     End,
@@ -293,6 +297,20 @@ impl Edit<'_> {
         }
         self.s.tracks[row].clips = kept;
         lifted
+    }
+
+    /// Puts `ticks` in at `at` on a track, or on all for [`Ripple::All`].
+    pub(crate) fn open_at(
+        &mut self,
+        track: u64,
+        at: u32,
+        ticks: u32,
+        ripple: Ripple,
+    ) -> Result<(), String> {
+        let row = self.row(track)?;
+        self.open(&[row], at, ticks, ripple);
+        self.tidy();
+        Ok(())
     }
 
     // Tracks.
@@ -599,6 +617,46 @@ impl Edit<'_> {
         clips.push(second);
         self.tidy();
         Ok(id)
+    }
+
+    /// Copies clips, and their groups, to after the last of them. What is
+    /// later on their tracks moves along, unless something there plays
+    /// across that moment. Returns the copies.
+    pub fn duplicate(&mut self, clips: &[u64]) -> Result<Vec<u64>, String> {
+        let picked = self.picked(clips)?;
+        let mut rows: BTreeMap<usize, Vec<Clip>> = BTreeMap::new();
+        for (&id, &row) in &picked {
+            let found = self.s.tracks[row].clips.iter().find(|c| c.id == id);
+            rows.entry(row).or_default().extend(found.cloned());
+        }
+        let all = || rows.values().flatten();
+        let from = all().map(|c| c.at).min().unwrap_or(0);
+        let to = all().map(Clip::end).max().unwrap_or(0);
+        let across = |row: &usize| {
+            let clips = &self.s.tracks[*row].clips;
+            clips.iter().any(|c| c.at < to && c.end() > to)
+        };
+        let ripple = if rows.keys().any(across) {
+            Ripple::Off
+        } else {
+            Ripple::Tracks
+        };
+        let rows = rows.into_iter().map(|(row, mut clips)| {
+            for c in &mut clips {
+                c.at -= from;
+            }
+            let t = &self.s.tracks[row];
+            Row {
+                track: t.id,
+                kind: t.kind,
+                clips,
+            }
+        });
+        let board = Clipboard {
+            ticks: to - from,
+            rows: rows.collect(),
+        };
+        self.paste(&board, to, None, ripple)
     }
 
     /// Shows a later part of the content, by `by` content ticks, in the same

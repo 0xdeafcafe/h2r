@@ -3,6 +3,9 @@
 
 #[cfg(not(feature = "native"))]
 mod browser_world;
+/// The browser build has no cinematics of a package.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
 mod effect;
 #[cfg(feature = "native")]
@@ -31,6 +34,7 @@ use super::shell::{Screen, SharedPane};
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(world::World::default()),
+        Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
