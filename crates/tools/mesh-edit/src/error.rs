@@ -28,6 +28,8 @@ pub enum MeshError {
     NoSharedFace,
     /// A sculpt stroke was refused: why, in a sentence.
     Stroke(String),
+    /// A weight operation was refused: why, in a sentence.
+    Weights(String),
     /// The input does not describe a mesh.
     BadInput(String),
     /// The operation left the mesh failing `validate`: a kernel bug. The
@@ -47,6 +49,7 @@ impl fmt::Display for MeshError {
             MeshError::LoopMismatch => write!(f, "loops cannot be bridged"),
             MeshError::NoSharedFace => write!(f, "vertices share no face to split"),
             MeshError::Stroke(why) => write!(f, "sculpt: {why}"),
+            MeshError::Weights(why) => write!(f, "weights: {why}"),
             MeshError::BadInput(what) => write!(f, "bad input: {what}"),
             MeshError::Invalid(what) => write!(f, "operation broke an invariant: {what}"),
         }

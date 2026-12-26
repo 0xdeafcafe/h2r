@@ -1226,6 +1226,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 assert_eq!(opened["doc"], 1, "the example's document");
             }
         }
+        // The same model, one section open in edit mode.
+        m::RIG_READ | m::RIG_BIND | m::RIG_PAINT | m::RIG_WEIGHTS | m::RIG_MARKERS => {
+            let map = t.path("rig.map");
+            std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            app.dispatch(Action::SetAllowGrowth(true));
+            if name != m::RIG_MARKERS {
+                call(api, app, m::MESH_OPEN, json!({"tag": "stickman"}));
+            }
+        }
         // The invented two-bone graph for the animation editor.
         m::ANIM_READ
         | m::ANIM_NEW

@@ -19,9 +19,11 @@ pub mod ik;
 mod layers;
 pub mod mirror;
 mod retarget;
+mod rig;
 pub mod skeleton;
 mod source;
 pub mod turn;
+mod worn;
 
 pub use angles::{
     angles_near, angles_to_rotation, rotation_to_angles, tangent_from_angles, tangent_to_angles,
@@ -32,8 +34,10 @@ pub use foot::{Contact, contacts};
 pub use gltf::{GltfClip, gltf_clips, read_gltf};
 pub use layers::{How, Layer};
 pub use retarget::{DroppedChannel, NodeMapping, RetargetReport, retarget, retarget_report};
+pub use rig::{Limit, Limits};
 pub use source::{
-    ClipKind, Encoded, Operation, Source, SourceChannel, SourceKey, SourceKind, SourceLayer, SourceNode, encode,
+    ClipKind, Encoded, Operation, Source, SourceChannel, SourceKey, SourceKind, SourceLayer, SourceLimit, SourceNode,
+    encode,
 };
 
 /// A graph node, indexed by its position in the graph.
@@ -90,6 +94,7 @@ struct State {
     frames: usize,
     tracks: Tracks,
     layers: Arc<Vec<Layer>>,
+    limits: Arc<Limits>,
 }
 
 #[derive(Debug)]
@@ -112,6 +117,7 @@ pub struct AnimDoc {
     nodes: Vec<Node>,
     tracks: Tracks,
     layers: Arc<Vec<Layer>>,
+    limits: Arc<Limits>,
     undo: Vec<Undo>,
     /// Each undone step: what it gives back, its number and its name.
     redo: Vec<(State, u64, Option<String>)>,
@@ -136,6 +142,7 @@ impl AnimDoc {
             nodes,
             tracks: Tracks::new(),
             layers: Arc::default(),
+            limits: Arc::default(),
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
@@ -176,6 +183,7 @@ impl AnimDoc {
         let mut doc = Self::new(name, self.frames, self.nodes.clone())?;
         doc.tracks = self.tracks.clone();
         doc.layers = Arc::clone(&self.layers);
+        doc.limits = Arc::clone(&self.limits);
         Ok(doc)
     }
 
@@ -184,6 +192,7 @@ impl AnimDoc {
     /// unkeyed. It has no undo history.
     pub fn hold(&self, frame: f32, name: String, frames: usize) -> Result<Self, String> {
         let mut doc = Self::new(name, frames, self.nodes.clone())?;
+        doc.limits = Arc::clone(&self.limits);
         let flat = self.flattened();
         for (node, kind, keys) in flat.as_ref().unwrap_or(self).channels() {
             let Some(value) = value_at(kind, keys, frame) else {
@@ -221,6 +230,7 @@ impl AnimDoc {
             frames: self.frames,
             tracks: self.tracks.clone(),
             layers: Arc::clone(&self.layers),
+            limits: Arc::clone(&self.limits),
         }
     }
 
@@ -228,6 +238,7 @@ impl AnimDoc {
         self.frames = state.frames;
         self.tracks = state.tracks;
         self.layers = state.layers;
+        self.limits = state.limits;
     }
 
     pub fn name(&self) -> &str {
