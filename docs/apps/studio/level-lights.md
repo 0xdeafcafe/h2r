@@ -1,7 +1,7 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
-Status: Partly built. Built: what reaches a spot (`lighting.at`), new lights (`light.new`). Design: lit and not lit, partial bakes.
-Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights). Tests: beside each.
+Status: Partly built. Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`). Design: partial bakes.
+Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`). Tests: beside each.
 Switch: none.
 
 The core under the [Lighting tool](lighting-editor.md): it says which lights
@@ -141,8 +141,36 @@ round one when the map holds it, and otherwise has none, with a note.
 
 ### Lit and not lit
 
-One setting says whether 3D views show light. The lighting is **Retail** or
-**Evolve**.
+One setting says whether Studio's 3D views show light (`App::lit`). The light
+button, `Z` and `view.lighting {lit}` turn all of them at once. Studio starts
+lit.
+
+| View | Not lit |
+|---|---|
+| World, in and out of Play, `view.snapshot` | the renderer's `flat`: base colours, no lightmap, no sun |
+| Pose stage, `pose.render` | the Flat rig; the level's light under the spot is left off |
+| Animation stage, `anim.pose`, the face | base colours alone |
+| Model tab, Textured | base colours alone |
+| Model editor, Textured | the textures without the headlight |
+| Shader tab, a tag's model preview | base colours alone |
+
+These stay as they are:
+
+- Shaded, Solid and Wireframe in the Model tab and editor. Their shading is
+  the shape, not a light.
+- `model.render`, `model.grip_draft` and `shader.preview`, whose pictures are
+  compared with one another. `model.render` takes its own `lit`.
+- Thumbnails, a sky's dome and a menu's scene in the UI screens, which show
+  the menu as the game draws it.
+- The level behind a character in the Pose stage's Level background.
+
+It is the World's look underneath: not lit is Flat. Lightmap only, Texel
+density and Collision are debug looks of the World, and every other view stays
+lit under them.
+
+The lighting itself is **Retail** or **Evolve**, in Studio and in the game's
+Graphics page. Nothing else is offered. Evolve is stored as `dynamic`
+([graphics options](../../engine/native-render/post/graphics-options.md)).
 
 ### Partial bakes
 

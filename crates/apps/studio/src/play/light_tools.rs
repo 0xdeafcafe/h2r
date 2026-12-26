@@ -30,7 +30,7 @@ impl Play {
         if !self.is_paired() || self.game_load().is_some() || self.map().is_none() || self.map() != app.session.map_name() {
             shadows.off("Waiting for a game with this level");
         } else if app.pairing.engine.lighting_shown() != super::engine::Lighting::Dynamic {
-            shadows.off("Select Dynamic to inspect sun shadows");
+            shadows.off("Select Evolve to inspect sun shadows");
         } else if shadows.wanted {
             if !self.has_method(RENDER_SUN_COVERAGE) {
                 shadows.off("This game does not report shadow coverage");

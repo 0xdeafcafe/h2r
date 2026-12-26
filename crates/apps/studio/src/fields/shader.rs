@@ -103,6 +103,8 @@ pub struct ShaderUi {
     time: f64,
     playing: bool,
     drawn_time: f64,
+    /// Whether the picture was drawn lit (`App::lit`).
+    drawn_lit: bool,
     /// The Code section's passes read so far, by pass number
     /// (implementation 0), for one document revision.
     code: Option<(Key, HashMap<usize, Result<PassCode, String>>)>,
@@ -515,13 +517,14 @@ fn preview(
     let stale = st
         .preview
         .as_ref()
-        .is_none_or(|(k, s, _)| k != key || *s != st.shape);
+        .is_none_or(|(k, s, _)| k != key || *s != st.shape || st.drawn_lit != app.lit());
     if stale {
         if let Some((_, _, Ok(old))) = st.preview.take() {
             let _ = cx.gpu.renderer.unregister_external_texture(old.id);
         }
         let drawn = render(cx.gpu, app, read, st.shape, st.time);
         st.drawn_time = st.time;
+        st.drawn_lit = app.lit();
         st.preview = Some((key.clone(), st.shape, drawn));
     } else if st.drawn_time != st.time {
         if let Some((_, _, Ok(p))) = &mut st.preview {

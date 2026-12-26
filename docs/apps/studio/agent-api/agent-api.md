@@ -226,7 +226,7 @@ What goes through actions, from both sides:
 | Name an object, a device group or a trigger volume for scripts | `NameObject {block, index, name}`, `NameVolume {index, name}` (a squad: `Encounter(Set)`) | the agent API only | `names.set`, `names.list` |
 | Set fly speed | `SetFlySpeed` | viewport toolbar, wheel while flying | `view.camera {fly_speed}` |
 | Show or hide viewport layers | `SetLayers`, `SetOverlay` | World’s View menu, View > Halo 1 overlay | `view.layers` |
-| Choose what the level is drawn with | `SetLighting` (a look of the game's renderer: Game, Flat, Lightmap only, Collision; it applies to whichever picture shows) | the View menu's Shading rows | `view.lighting {mode?}` |
+| Choose what the level is drawn with | `SetLighting` (a look of the game's renderer: Game, Flat, Lightmap only, Collision; it applies to whichever picture shows) | the View menu's Shading rows | `view.lighting {lit?, mode?}` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
 | Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)` | Edit menu, keys, every editor's Undo and Redo button | `doc.undo`, `doc.redo` |
 | Save | `Save`, `SaveMapAs`, `SaveHopper(As)` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |

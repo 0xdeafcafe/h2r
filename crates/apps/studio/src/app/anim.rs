@@ -704,6 +704,7 @@ pub(crate) fn texture(
     queue: &wgpu::Queue,
     model: &PoseModel,
     size: [u32; 2],
+    lit: bool,
 ) -> wgpu::Texture {
     preview::render_posed(
         device,
@@ -716,6 +717,7 @@ pub(crate) fn texture(
         &model.camera,
         size,
         BACKGROUND,
+        lit,
     )
 }
 
@@ -725,8 +727,9 @@ pub(crate) fn draw(
     queue: &wgpu::Queue,
     model: &PoseModel,
     size: [u32; 2],
+    lit: bool,
 ) -> Result<(Vec<u8>, u32, u32), String> {
-    let texture = texture(device, queue, model, size);
+    let texture = texture(device, queue, model, size, lit);
     let rgba =
         crate::headless::read_texture(device, queue, &texture).map_err(|e| format!("{e:#}"))?;
     Ok((rgba, texture.width(), texture.height()))

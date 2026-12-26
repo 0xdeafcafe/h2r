@@ -48,7 +48,7 @@ Keep Simulation open to retain the sample history.
 | Place objects or change starts | **World → Outliner**. Select a placement in the tree or the picture. [Scenario](../editor-scenario.md) |
 | Edit a mesh or its UVs | Expand **Modeling** in the Outliner inspector for a model section or level cluster. Use **Geometry** for a whole structure. [Modeling](../../../tools/mesh-edit/modeling.md) |
 | Arrange squads and starting locations | **World → Encounters**. [Encounters](../encounters.md) |
-| Adjust sunlight, sky, night or exposure | **World → Environment**. Compare Retail and Dynamic in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
+| Adjust sunlight, sky, night or exposure | **World → Environment**. Compare Retail and Evolve in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
 | Edit the sky or a water surface | The level's **Environment** tool: its **Sky** section, or **Place water** in its **World** section. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
 | Inspect or bake lighting | **Maps → Lightmaps**. Offline baking is for custom maps. Shipped levels use their original lightmaps. [Baking](../light-bake-background.md) |
 | Check the map before a long test | **Playtest → Map Review** on the open level. Inspect reported starts, geometry, navigation and dark areas. Check what the scan skipped. [Map Review](../playtest.md#map-review) |

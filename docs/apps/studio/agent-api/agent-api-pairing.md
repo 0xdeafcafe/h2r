@@ -890,8 +890,10 @@ One game session per Studio instance, launched or connected locally or through a
   progress, the compile errors, the times and the pictures from before and
   after; `game.rebuild.cancel` stops the build
   ([engine-loop.md](../engine-loop.md)).
-- **Lighting.** `view.lighting {}` returns `{mode, modes,
-  debug_modes}`. `mode` is a view of the renderer, on whichever picture
+- **Lighting.** `view.lighting {}` returns `{lit, mode, modes,
+  debug_modes}`. `lit` turns light on or off in every 3D view of Studio
+  ([level-lights.md](../level-lights.md), "Lit and not lit"); `lit` and
+  `mode` together are `INVALID_PARAMS`. `mode` is a view of the renderer, on whichever picture
   the World shows: `game`, `flat` (the base colour, unlit), `lightmap`
   (the lightmap term alone) or `collision` (the collision BSP,
   flat-shaded, in place of the world). What the renderer cannot draw is

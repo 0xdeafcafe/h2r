@@ -1278,10 +1278,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LIGHTING,
-        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), lightmap_density (texel density: lightmap texels a world unit as a colour ramp), collision (flat at a third). It applies to whichever picture shows (ick's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
-        r#"{"mode?":"game|flat|lightmap|lightmap_density|collision"}"#,
-        r#"{"mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
-        r#"{"mode":"flat"}"#,
+        "Whether Studio's 3D views show light, and the World's Lighting mode; sets either, for the window and snapshots. lit: true for light, false for base colours alone, in the World, the game's picture in Play, the Pose and Animation stages, the Model and Shader tabs, the face and a tag's model preview at once (`true` is mode game, `false` is mode flat; give one of the two). mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), lightmap_density (texel density: lightmap texels a world unit as a colour ramp), collision (flat at a third). It applies to whichever picture shows (ick's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
+        r#"{"lit?":"boolean","mode?":"game|flat|lightmap|lightmap_density|collision"}"#,
+        r#"{"lit":"boolean","mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
+        r#"{"lit":false}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,

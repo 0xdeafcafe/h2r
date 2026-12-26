@@ -632,7 +632,8 @@ fn draw_bar(rgba: &mut [u8], width: u32, height: u32, length: u32) {
 /// [`Lighting`]), set when given. Every look is the game renderer's and
 /// applies to whichever picture the World shows (Studio's own frame or the
 /// game's, `play::shading`); `debug_modes` lists the renderer's debug views
-/// (`flat`, `lightmap`, `lightmap_density`, `collision`).
+/// (`flat`, `lightmap`, `lightmap_density`, `collision`). `lit` sets every
+/// 3D view of Studio lit or not in place of a look (`app::lit`).
 pub fn lighting(app: &mut App, p: &P) -> Reply {
     let _ = m::VIEW_LIGHTING;
     if p.has("view") {
@@ -645,10 +646,17 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
         })?),
         None => None,
     };
-    if let Some(mode) = mode {
-        app.perform(Action::SetLighting(mode), false).map_err(super::scenario::refused)?;
+    let set = match (mode, p.has("lit")) {
+        (Some(_), true) => return Err(err(code::INVALID_PARAMS, "lit: set mode or lit, not both")),
+        (Some(mode), false) => Some(Action::SetLighting(mode)),
+        (None, true) => Some(App::light_action(p.bool("lit")?)),
+        (None, false) => None,
+    };
+    if let Some(set) = set {
+        app.perform(set, false).map_err(super::scenario::refused)?;
     }
     Ok(json!({
+        "lit": app.lit(),
         "mode": app.lighting.id(),
         "modes": Lighting::ALL.map(Lighting::id),
         "debug_modes": Lighting::ALL.into_iter().filter(|l| l.is_debug()).map(Lighting::id).collect::<Vec<_>>(),
