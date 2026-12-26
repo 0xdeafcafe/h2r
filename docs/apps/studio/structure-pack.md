@@ -1,7 +1,7 @@
 # Ready-made structures
 
-Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces and the picture sheets are built; the pack itself, placing a structure in a level by its key and marking a map built with one are not. The refusals that keep the pack on the player's machine are built.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
+Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack and the refusals that keep it on the player's machine are built; placing a structure in a level by its key and marking a map built with one are not.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/apps/h2-tools/src/structures_look.rs`. Tests: each module's own, and `crates/tools/structure-pack/src/find_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -24,6 +24,8 @@ disc map ─► level-read decodes it ─► Level: faces, rooms, collision, eve
                       rim, foot, close ─► open edges, ground line, holes closed and left
                                   │
                 collide, along, pieces ─► what is solid, what comes with it, its walls and roofs
+                                  │
+             h2 structures pack ─► <data>/packages/disc-structures, marked
 ```
 
 ## The recipe file
@@ -249,12 +251,47 @@ each with its role and its open edges, as
 [the building tool](building-tool.md) reads a whole level. Each piece says
 which faces of the structure it is made of, and `loose` counts those in none.
 
+## The pack
+
+```sh
+h2 structures pack [LEVEL...] [--only <KEY>] [--data <DIR>] [--disc <ISO>]
+```
+
+`pack` cuts every structure of the recipe file, proposed or named, and writes
+them as one package of the data directory. Studio lists it with the player's
+other packages.
+
+| File of `<data>/packages/disc-structures/` | What |
+|---|---|
+| `package.toml`, `package.lock` | The package, with `built_from_disc = true` |
+| `structures.h2s` | The list: each structure's recipe, size, triangles, holes, collision and what comes along (`Index`) |
+| `structures/<key>.h2s` | One structure: faces, materials, collision, things and ground line (`Packed`) |
+| `pictures/<key>.png` | What someone standing before it sees |
+| `textures/<hash>.png` | The materials' own pictures, each once however many levels use it |
+
+A structure is kept on its own: its middle at the origin, the ground at height
+0 and its front facing +x. `Packed::structure` gives its faces to
+[the building tool](building-tool.md), for its walls, floors and roofs.
+
+| Run | What it does |
+|---|---|
+| With no level or key | Builds the whole pack, and removes what the recipe file no longer has |
+| With levels, or `--only` | Builds those and leaves the rest as it is |
+
+A structure that a level of the player's own uses is built too, when it is not
+in the recipe file: the level brings its recipe. The same disc and recipes
+give the same bytes, and the list is in the recipe file's order whichever way
+the pack was built. The command prints each structure's size, triangles, holes
+closed and left, materials with no picture, and what is wrong with its
+collision. A folder inside a Git checkout is refused.
+
 ## Built from your disc
 
 A pack of structures is the disc's own geometry, so it stays with the player
-who built it. Each file of it begins with a mark, 48 bytes that no other file
-has (`content::disc_mark::MARK`), and the package's manifest says
-`built_from_disc = true`. The mark is in the bytes, so a copy, a new name or
+who built it. Each file of it with geometry or a list in it begins with a
+mark, 48 bytes that no other file has (`content::disc_mark::MARK`). A picture
+has the mark in a chunk of its own and still opens as a picture. The package's
+manifest says `built_from_disc = true`. The mark is in the bytes, so a copy, a new name or
 another package keeps it: a package with one marked file in it is refused as
 the pack itself is. A map built with a structure in it holds the mark too.
 
