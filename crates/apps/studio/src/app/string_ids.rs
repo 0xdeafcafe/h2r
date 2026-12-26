@@ -12,7 +12,8 @@
 //! - [`names`] lists the map's names, [`plan`] works out a rename or a
 //!   merge with nothing changed, and [`App::string_apply`] runs it.
 //! - The game finds some lists' entries by binary search over their string
-//!   IDs ([`SORTED`]); a rename puts those back in order in its own step.
+//!   IDs ([`SORTED`]); every edit of one of those
+//!   names puts its list back in order in the same step ([`keep_order`]).
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -508,32 +509,117 @@ fn ascending(keys: &[i32]) -> Option<Vec<u32>> {
     Some(order)
 }
 
-/// Put the lists of `sorted` ([`SORTED`]) whose entries `change` renamed
-/// back in the order the game searches them in. How many moved.
-pub(crate) fn sort_lists(doc: &mut TagDoc, change: &[Use], sorted: &[([u8; 4], &str)]) -> Result<usize, String> {
+/// Put the lists the game searches ([`TagDoc::searched`]) whose entries
+/// `change` renamed back in the order it searches them in. How many moved.
+pub(crate) fn sort_lists(doc: &mut TagDoc, change: &[Use]) -> Result<usize, String> {
     let mut lists: Vec<(TagId, String)> = Vec::new();
     for u in change {
         let Some(group) = doc.tag(u.tag).map(|t| t.group.0) else { continue };
         let Some((list, ..)) = entry_of(&u.path) else { continue };
-        if sorted.contains(&(group, place(list).as_str())) && !lists.iter().any(|(t, l)| *t == u.tag && l == list) {
+        if doc.searched.contains(&(group, place(list).as_str())) && !lists.iter().any(|(t, l)| *t == u.tag && l == list) {
             lists.push((u.tag, list.to_owned()));
         }
     }
+    sort_all(doc, lists)
+}
+
+/// Sort each of `lists` by its entries' names, and note where its entries
+/// went ([`TagDoc::sorted_path`]).
+fn sort_all(doc: &mut TagDoc, mut lists: Vec<(TagId, String)>) -> Result<usize, String> {
     // The inner lists first: moving an outer one changes their paths.
     lists.sort_by_key(|(_, l)| std::cmp::Reverse(l.matches('.').count()));
     let mut moved = 0;
     for (tag, path) in lists {
         let list = structure::list(doc, tag, &path)?;
-        let keys: Vec<i32> = (0..list.count)
-            .filter_map(|i| doc.read(tag, list.address + i * list.child.size, 4))
-            .map(|b| word(&b) as i32)
-            .collect();
-        if let Some(order) = ascending(&keys) {
-            structure::apply(doc, &Command { tag, path, op: Op::Move(order) })?;
+        if let Some(order) = ascending(&keys(doc, tag, &list)) {
+            structure::apply(doc, &Command { tag, path: path.clone(), op: Op::Move(order.clone()) })?;
+            doc.sorted.push((tag, path, order));
             moved += 1;
         }
     }
     Ok(moved)
+}
+
+/// The names `list`'s entries start with, as the game compares them.
+fn keys(doc: &TagDoc, tag: TagId, list: &structure::List) -> Vec<i32> {
+    (0..list.count)
+        .filter_map(|i| doc.read(tag, list.address + i * list.child.size, 4))
+        .map(|b| word(&b) as i32)
+        .collect()
+}
+
+/// Whether the game finds the entries of `list` by their names.
+pub(crate) fn is_searched(doc: &TagDoc, tag: TagId, list: &structure::List) -> bool {
+    let Some(group) = doc.tag(tag).map(|t| t.group.0) else { return false };
+    let path = place(&format!("{}{}", list.owner, list.field));
+    doc.searched.contains(&(group, path.as_str()))
+}
+
+/// The order that puts `list` right for the game, when it is one the game
+/// searches and is out of order.
+pub(crate) fn search_order(doc: &TagDoc, tag: TagId, list: &structure::List) -> Option<Vec<u32>> {
+    is_searched(doc, tag, list).then(|| ascending(&keys(doc, tag, list))).flatten()
+}
+
+/// Whether `order` leaves the entries of a list the game searches where it
+/// finds them; true of any other list.
+pub(crate) fn order_is_searchable(doc: &TagDoc, tag: TagId, list: &structure::List, order: &[u32]) -> bool {
+    if !is_searched(doc, tag, list) {
+        return true;
+    }
+    let keys = keys(doc, tag, list);
+    let after: Vec<i32> = order.iter().filter_map(|&i| keys.get(i as usize).copied()).collect();
+    after.is_sorted()
+}
+
+/// After a direct edit (a field set, pasted or taken back to the disc's
+/// value): sort the searched lists with an entry whose name the steps past
+/// `mark` wrote. How many moved; the caller makes it all one step.
+pub(crate) fn keep_order(doc: &mut TagDoc, mark: usize) -> Result<usize, String> {
+    let mut lists: Vec<(TagId, String)> = Vec::new();
+    for (tag, spans) in doc.written_since(mark) {
+        let Some((group, at, layout)) =
+            doc.tag(tag).map(|t| (t.group.0, t.address)).and_then(|(g, a)| Some((g, a, doc.layout(tag)?.clone())))
+        else {
+            continue;
+        };
+        for (_, path) in doc.searched.iter().filter(|(g, _)| *g == group) {
+            let steps: Vec<&str> = path.split('.').collect();
+            named_lists(doc, tag, at, &layout, &steps, "", &spans, &mut lists);
+        }
+    }
+    lists.sort_unstable();
+    lists.dedup();
+    sort_all(doc, lists)
+}
+
+/// The lists at `steps` below the element at `at` with an entry whose name
+/// one of `spans` (address, length) covers.
+#[allow(clippy::too_many_arguments)]
+fn named_lists(
+    doc: &TagDoc,
+    tag: TagId,
+    at: u32,
+    layout: &Layout,
+    steps: &[&str],
+    prefix: &str,
+    spans: &[(u32, u32)],
+    out: &mut Vec<(TagId, String)>,
+) {
+    let Some((step, rest)) = steps.split_first() else { return };
+    let Some(f) = layout.fields.iter().find(|f| f.name == *step) else { return };
+    let Kind::Block(child) = &f.kind else { return };
+    let Some((n, first)) = doc.block(tag, at + f.offset, child) else { return };
+    let path = format!("{prefix}{}", tag_api::step_name(layout, f));
+    for i in 0..n {
+        let entry = first + i * child.size;
+        if !rest.is_empty() {
+            named_lists(doc, tag, entry, child, rest, &format!("{path}[{i}]."), spans, out);
+        } else if spans.iter().any(|&(a, len)| a < entry + 4 && entry < a.saturating_add(len)) {
+            out.push((tag, path));
+            return;
+        }
+    }
 }
 
 /// What a rename or a merge did.
@@ -585,7 +671,7 @@ impl App {
                     merge: None,
                 })?;
             }
-            sorted = sort_lists(doc, &plan.change, SORTED)?;
+            sorted = sort_lists(doc, &plan.change)?;
             Ok(())
         })?;
         Ok(Done { fields: plan.change.len(), tags: tags_of(&plan.change), sorted })
@@ -593,6 +679,23 @@ impl App {
 }
 
 impl TagDoc {
+    /// Where the entry of `path` is after the last edit put a list the game
+    /// searches back in order; `path` as it was when it stayed.
+    pub(crate) fn sorted_path(&self, tag: TagId, path: &str) -> String {
+        let mut out = path.to_owned();
+        for (t, list, order) in &self.sorted {
+            let Some(rest) = out.strip_prefix(list.as_str()).and_then(|r| r.strip_prefix('[')) else { continue };
+            let Some((i, rest)) = rest.split_once(']') else { continue };
+            if *t == tag
+                && let Ok(i) = i.parse::<u32>()
+                && let Some(to) = order.iter().position(|&from| from == i)
+            {
+                out = format!("{list}[{to}]{rest}");
+            }
+        }
+        out
+    }
+
     /// Every use of every name, kept while the document stays as it is.
     pub fn string_uses(&self) -> Arc<Index> {
         let rev = self.rev();

@@ -7,7 +7,7 @@ Switch: `H2_STUDIO` (the socket path).
 
 | Namespace | Methods |
 |---|---|
-| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `units {group, query?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
+| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `units {group, query?}`, `follow {tag, ref}`, `set {tag, path, value, for?}`, `level.read`, `level.list`, `level.reach`, `level.choose`, `level.clear`, `level.move`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
 | `string_id` | `list {query, from, used, sort, offset, limit}`, `uses {name}`, `new {name}`, `rename {from, to, tag, path, preview}`, `merge {from, into, preview}`: the names that join tags |
 
 Notes on some:
@@ -272,7 +272,11 @@ Notes on some:
   ([Numbers that point at entries](../tag-form-actions.md#numbers-that-point-at-entries));
   `renumbered` counts them when any changed. A paste answers `unchecked`,
   the numbers in the pasted elements left as copied, when they counted
-  another tag's or list's entries.
+  another tag's or list's entries. In a list the game searches by name
+  ([Every name, and what uses it](../string-ids.md#every-name-and-what-uses-it))
+  a new entry goes in where its name does, answered as `sorted` with its
+  `index`, `.move` is refused, and `tag.set` on a name answers the `path`
+  its entry went to.
 
   `tag.table` reads a page of the element table
   ([editor-tags.md](../editor-tags.md), "The form") without drawing
@@ -336,9 +340,9 @@ Notes on some:
 
   | Method | Params | Result |
   |---|---|---|
-  | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
+  | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, for, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
   | `tag.owners` | `{tag, path}` | `{path, at, len, owners, shared, world, read_only, edit_both}`: the tags whose bytes the field's are |
-  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line, change}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's); `change` is `{package, id, name}` of the change the Save recorded in the package's journal (`change.read`), null when it wrote nothing |
+  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line, change}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` `"all"` files every value for every map and the map's own name for it alone, a list of others gives new patches those maps; without it each value goes to the maps its edit was for; `change` is `{package, id, name}` of the change the Save recorded in the package's journal (`change.read`), null when it wrote nothing |
   | `tag.copy_changes` | `{tag, from, to}` | the receipt `tag.save` answers, for the tag's saved patches written to `to` and checked there; `from` keeps them |
   | `tag.checkpoint.add` | `{tag, name}` | `{name, tag, at, changed}`: the tag's draft named |
   | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |
@@ -351,6 +355,24 @@ Notes on some:
   say it), `off` (its patch is off) and `failed` (Save could not write
   it). `tag.save` and `tag.copy_changes` write packages: the owner's while
   a request waits for review.
+
+- **Everywhere, or one level.** A field's value on the open level beside its
+  value on every other map ([editor-tags.md](../editor-tags.md#everywhere-or-one-level);
+  `api/level_values.rs`).
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.level.read` | `{tag, path}` | `{tag, path, words, here, everywhere, disc, for, text, why, unsaved, package, patch}`: `for` is `level`, `everywhere` or null (the disc's); `text` is the row's grey words (`7.0 everywhere else`); `everywhere` is null, with `why`, where it cannot be told |
+  | `tag.level.list` | `{tag?}` | `{map, values, tags}`: every value of the level's own, saved or not, and how many each tag has |
+  | `tag.level.reach` | `{tag?}` | `{map, reach, label, choices}`: what the next edits are for, and the header's two choices |
+  | `tag.level.choose` | `{reach}` | the same: `everywhere` or `level` for the edits that follow |
+  | `tag.level.clear` | `{tag, path}` | the field as `tag.level.read` answers it: the level's value is gone, one undo step |
+  | `tag.level.move` | `{tag, path, to}` | the field, `saved` and `change`: an unsaved value is filed there at Save, a saved one moves in its package at once (the owner's while a request waits for review) |
+
+  `tag.set` with `for` says whose the one value is. Without it, a field
+  with a value of the level's own keeps it its own, and the reply has
+  `for` when that is not the header's choice. A `tag.data` row with a
+  value of the level's own has `level: {everywhere, text, why, unsaved}`.
 
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns the options available to the field at
