@@ -45,6 +45,8 @@ const INPUT_FEEDBACK_SUPPRESSED: u32 = 0x004e_61ba;
 const GHOST_EFFECTS: u32 = 0x0051_07ee;
 /// Two bytes: the dynamic reflection state.
 const DYNAMIC_REFLECT: u32 = 0x004b_72b0;
+/// The float 1.0 in the image, read by the tick-rate and screen-effect commands.
+const ONE: u32 = 0x0045_dbc0;
 
 type Body = fn(&mut dyn GuestMemory, &[Cell]) -> Result<Cell, MemFault>;
 
