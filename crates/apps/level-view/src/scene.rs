@@ -1,0 +1,331 @@
+//! What stands in a level besides its structure, by the game's own stages:
+//! the sky model and the placed objects with their lights
+//! (`level_objects::host`, docs/apps/studio/level-view.md, "The sky and the
+//! objects"). Each is a layer of the frame's scene, loaded by the reader.
+//!
+//! ```text
+//!  the map, the executable's tables ─> Sky::load, Lit::load ─> SceneLayer
+//!  the open document's placements ───> Lit::place ──────────────┘
+//! ```
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use frame_types::{RenderCamera, Slot};
+use level_frame::SceneLayer;
+use level_objects::Seams;
+use level_objects::host::{
+    HostObjects, HostPlacement, HostSky, HostStage, SkyConstants, floor_light,
+};
+use map::{MapReader, TagId};
+use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
+use native_render::object_streams::StreamFormats;
+use native_render::stage_images::StagePalettes;
+use native_render::{FrameOp, Stage};
+use scenario_edit::geometry::Marker;
+use scenario_edit::native_view::{self, LevelLights, ScenePalette};
+use scenario_edit::render::lock;
+use scenario_edit::{MapSource, object_collision, scene};
+
+/// A layer the reader loaded, or why it did not load.
+pub type Part<T> = Result<Arc<Mutex<T>>, String>;
+
+/// The colour of a light and the way toward it.
+pub type Light = ([f32; 3], [f32; 3]);
+
+/// What the executable says of the objects and the sky.
+#[derive(Clone)]
+pub struct Tables {
+    palettes: StagePalettes,
+    formats: Option<StreamFormats>,
+    defaults: Option<frame_scene::Defaults>,
+    constants: Result<SkyConstants, String>,
+}
+
+impl Tables {
+    pub fn read(xbe: &xbe::Xbe<'_>, palette: Option<&ScenePalette>) -> Self {
+        Self {
+            palettes: ScenePalette::stage_palettes(palette),
+            formats: native_view::stream_formats(xbe),
+            defaults: native_view::object_defaults(xbe),
+            constants: native_view::sky_constants(xbe),
+        }
+    }
+
+    /// Without the executable, `why`: the sky does not load, and the
+    /// objects draw what needs none of its tables.
+    pub fn missing(why: &str) -> Self {
+        Self {
+            palettes: ScenePalette::stage_palettes(None),
+            formats: None,
+            defaults: None,
+            constants: Err(format!("the executable: {why}")),
+        }
+    }
+}
+
+/// The device and formats the stages' pipelines are made for.
+fn target(device: &wgpu::Device) -> level_objects::Target {
+    (device.clone(), COLOUR_FORMAT, DEPTH_FORMAT)
+}
+
+fn open(source: &MapSource) -> Result<map::NativeMap, String> {
+    source
+        .open_with(|r| Box::new(r) as Box<dyn MapReader>)
+        .map_err(|e| e.to_string())
+}
+
+/// The scenario's first sky model, behind the level.
+pub struct Sky {
+    sky: HostSky,
+    device: wgpu::Device,
+    defaults: Option<frame_scene::Defaults>,
+    /// The materials' clock's zero.
+    started: Instant,
+    /// Why the last frame drew no sky.
+    error: Option<String>,
+}
+
+impl Sky {
+    pub fn load(
+        ctx: &gfx::GfxContext,
+        source: &MapSource,
+        tables: &Tables,
+    ) -> Result<Self, String> {
+        let constants = tables.constants.clone()?;
+        let mut map = open(source)?;
+        let sky = *scene::scenario_skies(&mut map)
+            .first()
+            .ok_or("the scenario names no sky")?;
+        let sky = HostSky::load(
+            map,
+            scene::resource_files(source),
+            tables.palettes.clone(),
+            tables.formats.clone(),
+            sky,
+            constants,
+            &ctx.device,
+            &ctx.queue,
+            Seams::ALONE,
+        )?;
+        Ok(Self {
+            sky,
+            device: ctx.device.clone(),
+            defaults: tables.defaults,
+            started: Instant::now(),
+            error: None,
+        })
+    }
+
+    /// What of the sky is not drawn, each named.
+    pub fn gaps(&self) -> Vec<String> {
+        let error = self.error.iter().map(|why| format!("sky model: {why}"));
+        self.sky.gaps().iter().cloned().chain(error).collect()
+    }
+}
+
+impl SceneLayer for Sky {
+    fn name(&self) -> &'static str {
+        "sky"
+    }
+
+    fn build(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        camera: &RenderCamera,
+    ) -> Vec<(Slot, Box<dyn Stage>)> {
+        let inputs = frame_scene::LayerInputs {
+            time: Some(self.started.elapsed().as_secs_f64()),
+            defaults: self.defaults,
+            ..Default::default()
+        };
+        let stage = self
+            .sky
+            .stage(scene, camera.position, inputs, target(&self.device));
+        self.error = None;
+        match stage {
+            Ok(HostStage::Draw(stages)) => stages
+                .into_iter()
+                .map(|stage| (Slot::AfterLights, stage))
+                .collect(),
+            Ok(HostStage::Nothing | HostStage::Warming) => Vec::new(),
+            Err(why) => {
+                self.error = Some(why);
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// The placed objects with their lights, casting into the sun's shadows.
+pub struct Lit {
+    objects: HostObjects,
+    /// Each object tag's definition (a collection's first entry), or none
+    /// when it does not resolve.
+    definitions: HashMap<TagId, Option<TagId>>,
+    lights: LevelLights,
+    /// The sky's sun, for what stands over no lightmapped floor.
+    sun: Option<Light>,
+    placements: Vec<HostPlacement>,
+    device: wgpu::Device,
+    defaults: Option<frame_scene::Defaults>,
+    started: Instant,
+    /// Why the last frame drew no object.
+    error: Option<String>,
+    /// The parts the last frame left out, each named.
+    left_out: Vec<String>,
+    /// Every program of the last frame was compiled.
+    whole: bool,
+}
+
+impl Lit {
+    /// The object tags `placed` of the map, lit by `lights` and `sun`.
+    pub fn load(
+        ctx: &gfx::GfxContext,
+        source: &MapSource,
+        tables: &Tables,
+        placed: &[TagId],
+        lights: LevelLights,
+        sun: Option<Light>,
+    ) -> Result<Self, String> {
+        let mut map = open(source)?;
+        let catalog = tags::object::Context::read(&mut map).map_err(|e| e.to_string())?;
+        let mut definitions = HashMap::new();
+        for &tag in placed {
+            definitions.entry(tag).or_insert_with(|| {
+                object_collision::resolve(&catalog, tag)
+                    .ok()
+                    .map(|(definition, _)| definition)
+            });
+        }
+        let mut wanted: Vec<TagId> = definitions.values().flatten().copied().collect();
+        wanted.sort_unstable_by_key(|tag| tag.0);
+        wanted.dedup();
+        let objects = HostObjects::load(
+            map,
+            scene::resource_files(source),
+            tables.palettes.clone(),
+            tables.formats.clone(),
+            &wanted,
+            &ctx.device,
+            &ctx.queue,
+            Seams::ALONE,
+        )?;
+        Ok(Self {
+            objects,
+            definitions,
+            lights,
+            sun,
+            placements: Vec::new(),
+            device: ctx.device.clone(),
+            defaults: tables.defaults,
+            started: Instant::now(),
+            error: None,
+            left_out: Vec::new(),
+            whole: false,
+        })
+    }
+
+    /// Puts the objects where `markers` have them, each lit where it stands.
+    pub fn place(&mut self, markers: &[Marker]) {
+        self.placements = markers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, marker)| {
+                let definition = (*self.definitions.get(&marker.object?)?)?;
+                Some(HostPlacement {
+                    key: u32::try_from(i).ok()? + 1,
+                    definition,
+                    placement: native_view::placement_matrix(marker),
+                    light: floor_light(self.lights.at(marker.position), self.sun),
+                    nodes: None,
+                    colours: self.objects.change_colours(definition),
+                })
+            })
+            .collect();
+    }
+
+    /// The last frame drew every object, so nothing need stand in for them.
+    pub fn is_whole(&self) -> bool {
+        self.whole
+    }
+
+    /// What of the objects is not drawn, each named.
+    pub fn gaps(&self) -> Vec<String> {
+        let mut gaps: Vec<String> = self
+            .objects
+            .gaps()
+            .iter()
+            .chain(&self.error)
+            .map(|gap| format!("objects: {gap}"))
+            .collect();
+        if let Some(first) = self.left_out.first() {
+            let count = self.left_out.len();
+            gaps.push(format!("objects: {first} ({count} left out in all)"));
+        }
+        let unlit = self.placements.iter().filter(|p| p.light.is_none()).count();
+        if unlit > 0 {
+            gaps.push(format!(
+                "object lighting: {unlit} placements have no lightmapped floor or sky sun"
+            ));
+        }
+        gaps
+    }
+}
+
+impl SceneLayer for Lit {
+    fn name(&self) -> &'static str {
+        "objects"
+    }
+
+    fn build(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        camera: &RenderCamera,
+    ) -> Vec<(Slot, Box<dyn Stage>)> {
+        self.build_ops(scene, camera)
+            .into_iter()
+            .filter_map(|(slot, op)| match op {
+                FrameOp::Stage { stage, .. } => Some((slot, stage)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn build_ops(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        _: &RenderCamera,
+    ) -> Vec<(Slot, FrameOp)> {
+        let time = Some(self.started.elapsed().as_secs_f64());
+        let drawn = self.objects.stage(
+            scene,
+            &self.placements,
+            self.defaults,
+            time,
+            target(&self.device),
+        );
+        match drawn {
+            Ok(mut drawn) => {
+                self.error = None;
+                self.whole = !drawn.warming;
+                self.left_out = std::mem::take(&mut drawn.placed.left_out);
+                drawn.into_ops()
+            }
+            Err(why) => {
+                self.error = Some(why);
+                self.whole = false;
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// The gaps of a loaded layer, or why it did not load.
+pub fn gaps<T>(part: &Part<T>, what: &str, of: impl Fn(&T) -> Vec<String>) -> Vec<String> {
+    match part {
+        Ok(layer) => of(&*lock(layer)),
+        Err(why) => vec![format!("{what}: {why}")],
+    }
+}

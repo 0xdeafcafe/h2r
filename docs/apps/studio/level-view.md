@@ -1,7 +1,7 @@
 # The level without the game
 
-Status: Partly built. Slices 1, 2, 4, 6 and 7 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/apps/level-view` (`read.rs` reads the level, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/compare.rs` (the comparison with the game) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Status: Partly built. Slices 1 to 4, 6 and 7 are built; what is not is marked **Design** in [the slices](#slices).
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/compare.rs` (the comparison with the game) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`background`), saved with the layout.
 
 Opening a level starts two processes. `level-view` has the renderer and no
@@ -36,12 +36,12 @@ process and no game crate, and builds for wasm32.
 | In | From |
 |---|---|
 | `Level`: the worlds, the objects for the model pass, the collision, the fog, the camera | the caller's reading of the map |
-| `Level::scene`: layers of the caller's own | Studio's viewport adds the sky model and the lit objects, which need `game-render`; the process adds none |
-| `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects and the fog are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
+| `Level::scene`: layers of the caller's own | Studio's viewport and the process add the sky model and the lit objects (`level-objects`, which does not build for wasm32) |
+| `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects, the fog and the sky model are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
 
 Out come the renderer's frame, the names of its stages and what they could
-not draw. `level_picture::GAPS` is what every level lacks with no layer
-added.
+not draw. `level_picture::GAPS` is what every level lacks; `NO_SKY_GAP` and
+`NO_OBJECTS_GAP` are what it lacks without those two layers.
 
 ### The order of the pictures
 
@@ -73,8 +73,11 @@ when they are read. What is in view, and the nearest of it, is read first.
   the readers run at a higher priority.
 - If the materials do not read, the sketch stays and the reason is among
   the gaps.
+- The sky model and the lit objects are read on threads of their own once
+  the objects' models are, and join the picture that is on show when they
+  are ready.
 - An edited copy shows no sketch: the picture before it stays until the
-  whole copy is ready.
+  whole copy is ready, its sky and its objects with it.
 - The last two levels read stay in the process, decoded and compiled.
   Opening one of them again costs its upload and the trace. A map file that
   changed is read again.
@@ -85,6 +88,23 @@ Each stage writes one line to the process's log (`game.status`
 ```text
 level-view: <level>: <stage>: <n> ms, <m> ms after the open
 ```
+
+### The sky and the objects
+
+`scene.rs` loads both with the game's own loaders and draws them with its own
+stages (`level_objects::host`: `HostSky`, `HostObjects`), given nothing of a
+game (`Seams::ALONE`).
+
+| | Sky model | Placed objects |
+|---|---|---|
+| From | the scenario's first `sky ` tag | the open document's placements (`level.place`), else the map's |
+| Drawn in | every look | the Game look; the debug views have the model pass's |
+| Light | its own materials | the lightmap of the floor under each, else the sky's sun (`host::floor_light`, which Studio's viewport uses too) |
+| Moves | with the camera, as the game's | with an edit, at once: its light is looked up where it stands |
+
+The model pass draws the objects until every program of the lit ones is
+compiled, and again while a new one compiles. An object is at rest: the
+simulation gives it its pose and its function values.
 
 ### Who reads the picture
 
@@ -200,9 +220,9 @@ picture; they follow in the first copy.
 
 | Missing at rest | Cause | What closes it |
 |---|---|---|
-| Sky model | the process does not load `level_objects::host::HostSky` | its layer in the level's frame (slice 3) |
-| Lit objects and the shadows they cast | the same: `HostObjects`. The process draws them by the model pass, lit by the lightmap under them | slice 3 |
-| Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | lit objects from slice 3, functions at rest values |
+| Halo 3 parts of a sky model, and the texture packs of Halo 3 objects | the family's sky stage and the player's data folder are the game's | the family's stage in `level-objects`, the folder in `level.open` |
+| The objects' glass, emblems and depth layer | the process draws their main layer (`HostObjects::stage`) | `HostObjects::stage_sorted` |
+| Lit vehicles | an object's lights and glows come from its function values, which the simulation computes | functions at rest values |
 | Animated objects | poses come from the simulation's animation graphs | the idle animation's first frame, or its clock, without a simulation |
 | Cloth | its points are simulated | the rest shape from the model |
 | Effects and particles | spawned by the simulation; `sim-effects` runs on guest state | none planned |
@@ -266,16 +286,16 @@ settled, or 120 s after the first picture.
 `level-view` is built where the running one came from. One that was never
 built goes beside the `h2` in use.
 
-A `native-render` edit rebuilds five crates of the process:
+A `native-render` edit rebuilds eight crates of the process:
 
 | Crate | Seconds |
 |---|---|
 | `native-render` | 49 |
 | `level-light` | 7 |
 | `scenario-edit` | 45 |
-| `level-frame`, `level-view` | not measured |
+| `h1-render`, `h3-render`, `level-objects`, `level-frame`, `level-view` | not measured |
 
-They compile one after the other, about 100 s and the link. The seconds are
+The measured ones compile one after the other, about 100 s. The seconds are
 kache's medians for a play build
 ([the figures](../../dev/notes/2026-12-26-rebuild-time.md)). The game's
 chain for the same edit ends in `boot` and `h2`, past `game-core` (154 s)
@@ -306,7 +326,7 @@ and answers one JSON-RPC line per request.
 |---|---|---|
 | 1 | The process: opens a level, draws it, publishes the picture | Built |
 | 2 | Studio starts it, shows it until the game's picture, and keeps it when the game ends; the game starts at low priority; the setting | Built |
-| 3 | `HostSky` and `HostObjects` in a crate below `game-core` | Design |
+| 3 | The sky model and the lit objects, in a crate with no game (`level-objects`) | Built |
 | 4 | Tag, bitmap and geometry edits reach the process | Built |
 | 5 | The process draws in Edit whether or not a game is at rest | Design |
 | 6 | `game.rebuild {target: "renderer"}` | Built |
@@ -336,12 +356,16 @@ and answers one JSON-RPC line per request.
 - Edits a save refuses are refused in a copy too, with the same reason.
 - `level.image` paints the world's surfaces. A bitmap only objects use is
   shown by a copy.
+- An edited copy loads its sky and every object again.
+- A floor with no base map lights no object: it takes the sky's sun.
 
 ## Not verified
 
 - The time from opening a level to each of its pictures, with and without
   the game starting behind it.
 - How much longer a game takes to boot in the background state.
+- How long the sky model and the lit objects take to load, and how far they
+  are from the game's.
 - The memory both processes hold with one level open.
 - The time from an edit to its picture.
 - A real build of the renderer by `game.rebuild`.

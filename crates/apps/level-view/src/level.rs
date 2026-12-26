@@ -5,6 +5,7 @@
 //! ```text
 //!  Sketch, Objects, Facts ─> on show at once
 //!  World ─> drawn out of sight until its programs are compiled ─> on show
+//!  Sky, Lit ─> in the picture they come to: a sketch, the world, or both
 //!
 //!  look, placements, pose, size ─> LevelPicture ─> Frame (own texture, alpha 1)
 //! ```
@@ -14,13 +15,16 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use agent_proto::picture::PictureCamera;
-use level_picture::{GAPS, LevelLook, LevelPicture};
+use level_frame::SharedScene;
+use level_picture::{GAPS, LevelLook, LevelPicture, NO_OBJECTS_GAP, NO_SKY_GAP};
 use native_render::HostedFrame;
 use scenario_edit::geometry::Marker;
+use scenario_edit::native_view::Lighting;
 use scenario_edit::render::{AtmosphereUniforms, SharedWorlds, Viewport, lock};
 
 use crate::picture::Frame;
 use crate::read::{self, Facts, Kept, Objects, Step, Steps};
+use crate::scene::{self, Lit, Part, Sky};
 use crate::state::{DEFAULT_SIZE, Image, Pose, Shared, Wanted};
 use crate::wire::State;
 
@@ -37,6 +41,9 @@ struct Loaded {
     whole: bool,
     objects: Option<Objects>,
     facts: Option<Arc<Facts>>,
+    sky: Option<Part<Sky>>,
+    lit: Option<Part<Lit>>,
+    /// What the read could not bring.
     gaps: Vec<String>,
     /// The images drawn into the worlds' textures, and how many took each.
     painted: HashMap<u32, (Arc<Image>, usize)>,
@@ -54,6 +61,56 @@ impl Loaded {
         self.whole = whole;
         self.painted.clear();
         self.told = false;
+    }
+
+    /// Takes in a layer. Any other step is given back.
+    fn layer(&mut self, step: Step) -> Result<(), Step> {
+        match step {
+            Step::Sky(sky) => self.sky = Some(sky),
+            Step::Lit(lit) => {
+                self.lit = Some(lit);
+                self.placed = None;
+            }
+            step => return Err(step),
+        }
+        Ok(())
+    }
+
+    /// What the picture lacks, each with its cause.
+    fn gaps(&self) -> Vec<String> {
+        let mut gaps = self.gaps.clone();
+        gaps.extend(self.facts.iter().flat_map(|facts| facts.gaps.clone()));
+        match &self.sky {
+            Some(sky) => gaps.extend(scene::gaps(sky, "sky model", Sky::gaps)),
+            None => gaps.push(NO_SKY_GAP.to_owned()),
+        }
+        match &self.lit {
+            Some(lit) => gaps.extend(scene::gaps(lit, "objects", Lit::gaps)),
+            None => gaps.push(NO_OBJECTS_GAP.to_owned()),
+        }
+        gaps.extend(GAPS.iter().map(|gap| (*gap).to_owned()));
+        gaps
+    }
+
+    /// The layers of the frame's scene in `look`, and whether the lit
+    /// objects are among them with nothing of them missing.
+    fn layers(&self, look: &LevelLook) -> (Vec<SharedScene>, bool) {
+        let mut layers: Vec<SharedScene> = Vec::new();
+        let mut whole = false;
+        // The debug views' objects are the model pass's.
+        if look.objects
+            && look.view == Lighting::Game
+            && let Some(Ok(lit)) = &self.lit
+        {
+            whole = lock(lit).is_whole();
+            layers.push(Arc::clone(lit) as SharedScene);
+        }
+        if look.sky
+            && let Some(Ok(sky)) = &self.sky
+        {
+            layers.push(Arc::clone(sky) as SharedScene);
+        }
+        (layers, whole)
     }
 
     /// Draws each new image into the textures of the worlds made from its
@@ -118,6 +175,9 @@ impl Loaded {
         if let Some(uploaded) = lock(&objects.uploaded).as_mut() {
             uploaded.place(&objects.models, markers.iter(), &[]);
         }
+        if let Some(Ok(lit)) = &self.lit {
+            lock(lit).place(markers);
+        }
         let unread: std::collections::BTreeSet<u32> = markers
             .iter()
             .filter_map(|m| m.object)
@@ -149,17 +209,24 @@ impl Loaded {
         let camera = self.camera(wanted, size)?;
         self.place(wanted.placements.as_ref());
         let facts = self.facts.as_deref();
-        let level = level_picture::Level {
-            worlds: self.worlds.as_ref()?,
-            objects: self.objects.as_ref().map(|o| &o.uploaded),
-            collision: facts.map(|f| &f.collision),
-            fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
-            camera,
-            scene: Vec::new(),
-        };
         let look = LevelLook {
             tag_sun: wanted.look.tag_sun.or(facts.and_then(|f| f.sun)),
             ..wanted.look.clone()
+        };
+        // The model pass stands in for the lit objects until all of them
+        // are drawn.
+        let (scene, whole) = self.layers(&look);
+        let level = level_picture::Level {
+            worlds: self.worlds.as_ref()?,
+            objects: self
+                .objects
+                .as_ref()
+                .filter(|_| !whole)
+                .map(|o| &o.uploaded),
+            collision: facts.map(|f| &f.collision),
+            fog: facts.map_or(AtmosphereUniforms::NONE.view_fog, |f| f.fog),
+            camera,
+            scene,
         };
         Some((picture.draw(ctx, level, &look, size).frame, camera))
     }
@@ -213,8 +280,10 @@ pub struct Level {
     /// its place.
     again: bool,
     reading: Option<Steps>,
-    /// The parts of the read so far.
+    /// The parts of the read so far, until its world came.
     coming: Loaded,
+    /// The read's world came: what still comes joins it.
+    whole: bool,
     /// The whole of it, drawn out of sight.
     next: Option<(Loaded, Warming)>,
     /// What is on show.
@@ -223,6 +292,8 @@ pub struct Level {
     shown: u64,
     /// `loaded` has another world than the last frame.
     fresh: bool,
+    /// The gaps the client was last told of `loaded`.
+    gaps: Vec<String>,
     drawn: u64,
     /// The newest picture's texture, drawn over by the next of its size.
     target: Option<(wgpu::Texture, (u32, u32))>,
@@ -249,10 +320,12 @@ impl Level {
             again: false,
             reading: None,
             coming: Loaded::default(),
+            whole: false,
             next: None,
             loaded: Loaded::default(),
             shown: 0,
             fresh: false,
+            gaps: Vec::new(),
             drawn: 0,
             target: None,
         }
@@ -271,6 +344,7 @@ impl Level {
                 self.picture.level_changed();
             }
             self.coming = Loaded::default();
+            self.whole = false;
             self.next = None;
             self.reading = wanted.open.clone().map(|open| {
                 self.name.clone_from(&open.name);
@@ -289,6 +363,10 @@ impl Level {
                 Ok(Ok(step)) => new |= self.take(step),
                 Ok(Err(why)) => self.failed(why),
                 Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) if self.whole => {
+                    self.reading = None;
+                    self.finished();
+                }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.failed(format!("{}: the reader stopped", self.name));
                 }
@@ -299,25 +377,55 @@ impl Level {
 
     /// Takes in a part of the level. Returns true when it is on show.
     fn take(&mut self, step: Step) -> bool {
+        if self.whole {
+            return match &mut self.next {
+                Some((next, _)) => {
+                    let _ = next.layer(step);
+                    false
+                }
+                None => {
+                    let _ = self.loaded.layer(step);
+                    true
+                }
+            };
+        }
+        let step = match self.coming.layer(step) {
+            Ok(()) => return self.show_coming(),
+            Err(step) => step,
+        };
         match step {
+            Step::Sky(_) | Step::Lit(_) => {}
             Step::Facts(facts) => self.coming.facts = Some(facts),
             Step::Objects(objects) => self.coming.objects = Some(objects),
             Step::Sketch(worlds) => self.coming.put(worlds, false),
             Step::World { worlds, gaps } => {
                 self.coming.put(worlds, true);
                 self.coming.gaps = gaps;
-                // Nothing follows it.
-                self.reading = None;
+                self.whole = true;
                 let whole = std::mem::take(&mut self.coming);
                 self.next = Some((whole, Warming::default()));
                 return false;
             }
         }
-        if self.again {
-            return false;
+        self.show_coming()
+    }
+
+    /// Shows the read so far, unless the level is on show already.
+    fn show_coming(&mut self) -> bool {
+        if !self.again {
+            self.show(self.coming.clone());
         }
-        self.show(self.coming.clone());
-        true
+        !self.again
+    }
+
+    /// The whole level is on show, and nothing of it is on its way.
+    fn finished(&self) {
+        if self.reading.is_none() && self.next.is_none() {
+            self.shared.say(self.serial, |s| {
+                s.reading = false;
+                s.stage = None;
+            });
+        }
     }
 
     fn show(&mut self, loaded: Loaded) {
@@ -339,18 +447,20 @@ impl Level {
         if self.loaded.worlds.is_none() {
             return;
         }
-        let gaps = self
-            .loaded
-            .gaps
-            .iter()
-            .chain(self.loaded.facts.iter().flat_map(|facts| &facts.gaps))
-            .cloned()
-            .chain(GAPS.iter().map(|g| (*g).to_owned()))
-            .collect();
+        self.gaps = self.loaded.gaps();
         self.shared.say(self.serial, |s| {
             s.state = State::Ready;
-            s.gaps = gaps;
+            s.gaps.clone_from(&self.gaps);
         });
+    }
+
+    /// Tells the client what the last frame lacks, when that changed.
+    fn tell_gaps(&mut self) {
+        let gaps = self.loaded.gaps();
+        if self.shown == self.serial && gaps != self.gaps {
+            self.shared.say(self.serial, |s| s.gaps.clone_from(&gaps));
+            self.gaps = gaps;
+        }
     }
 
     /// The read stopped. What it showed so far stays, with the reason among
@@ -360,13 +470,16 @@ impl Level {
         self.reading = None;
         let ready = self.loaded.worlds.is_some();
         let sketch = ready && self.shown == self.serial;
+        if sketch {
+            let gap = format!("the level's own materials: {why}");
+            self.loaded.gaps.push(gap);
+            self.tell_gaps();
+        }
         self.shared.say(self.serial, |s| {
             s.reading = false;
             s.stage = None;
             s.state = if ready { State::Ready } else { State::Failed };
-            if sketch {
-                s.gaps.push(format!("the level's own materials: {why}"));
-            } else {
+            if !sketch {
                 s.why = Some(why);
             }
         });
@@ -401,10 +514,7 @@ impl Level {
         if let Some((loaded, _)) = self.next.take() {
             self.show(loaded);
         }
-        self.shared.say(self.serial, |s| {
-            s.reading = false;
-            s.stage = None;
-        });
+        self.finished();
         true
     }
 
@@ -453,6 +563,7 @@ impl Level {
         let started = Instant::now();
         let (hosted, camera) = self.loaded.draw(&self.ctx, &mut self.picture, wanted)?;
         self.tell();
+        self.tell_gaps();
         let texture = self.keep(&hosted.colour, hosted.size);
         if std::mem::take(&mut self.fresh) {
             let what = if self.loaded.whole {
@@ -616,7 +727,15 @@ mod tests {
         assert!(level.draw(&wanted).is_some() && !level.is_reading());
         let said = shared.status();
         assert_eq!((said.state, said.reading), (State::Ready, false));
-        assert!(said.gaps.last().unwrap().contains("no materials"));
+        assert!(said.gaps.iter().any(|gap| gap.contains("no materials")));
+        assert!(said.gaps.iter().any(|gap| gap == NO_SKY_GAP));
+
+        // A layer that does not load is a gap with its reason.
+        let sky = Step::Sky(Err("the scenario names no sky".into()));
+        assert!(level.loaded.layer(sky).is_ok());
+        assert!(!level.loaded.gaps().iter().any(|gap| gap == NO_SKY_GAP));
+        let gap = "sky model: the scenario names no sky";
+        assert!(level.loaded.gaps().iter().any(|g| g == gap));
         std::fs::remove_file(&map).unwrap();
     }
 

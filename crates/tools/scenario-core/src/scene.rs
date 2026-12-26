@@ -942,6 +942,13 @@ pub struct Sun {
     pub power: f32,
 }
 
+impl Sun {
+    /// Its colour at its power, and the way toward it.
+    pub fn light(&self) -> ([f32; 3], [f32; 3]) {
+        (self.color.map(|c| c * self.power), self.direction)
+    }
+}
+
 /// The sky's fog (its `fog_a` block's first element, the one
 /// `0x00131030` blends into the view; docs/games/h1/assets/sky.md, "Halo 2's sky
 /// fog").
