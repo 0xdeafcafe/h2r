@@ -4,8 +4,10 @@
 //! Rain is drops, one after another. Each runs downhill from a place the
 //! seed picks, takes ground with it while it is fast and lightly laden, and
 //! lays it down where it slows. Channels come of later drops finding the way
-//! earlier ones cut. Settling lays each triangle of the ground that is
-//! steeper than loose ground lies a little flatter, about its own middle.
+//! earlier ones cut. What a step's drops did is then spread a little over its
+//! neighbours, or the ground they come to rest on would be pitted.
+//! Settling lays each triangle of the ground that is steeper than loose ground
+//! lies a little flatter, about its own middle.
 //!
 //! Weather works on the ground as if all of it moved fully; the field eases
 //! what came of it into the ground round it.
@@ -33,8 +35,9 @@ const CARRIES: f64 = 4.0;
 const TAKES: f64 = 0.3;
 /// The share of a drop left after each sample.
 const LEFT: f64 = 0.97;
-/// Samples from a drop its cut reaches: a cut of one sample is a crack.
-const CUT: i64 = 2;
+/// How far from a drop, in samples, it cuts and lays ground: a cut of one
+/// sample is a crack.
+const WIDE: f64 = 2.5;
 /// Passes of settling a step.
 const PASSES: usize = 6;
 /// How much of what is too steep a pass takes off a triangle. Six meet at a
@@ -126,9 +129,11 @@ impl Weather {
     pub fn step(&self, field: &mut Field, step: u32) {
         if self.rain > 0.0 {
             let drops = field.moving.len() / SAMPLES_A_DROP + 1;
+            let before = field.at.clone();
             for n in 0..drops {
                 drop_of_rain(field, self.rain, |k| hash(self.seed, step as i32, n as i32, k));
             }
+            even(field, before);
         }
         if self.settle > 0.0 {
             for _ in 0..PASSES {
@@ -176,12 +181,12 @@ fn drop_of_rain(f: &mut Field, strength: f64, roll: impl Fn(i32) -> u32) {
         let room = falls.max(0.01) * speed * size * CARRIES;
         if falls <= 0.0 {
             // Into a dip: fill it, no higher than the way out.
-            load -= lay(f, p, load.min(-falls));
+            load -= spread(f, p, load.min(-falls));
         } else if load > room {
-            load -= lay(f, p, (load - room) * TAKES);
+            load -= spread(f, p, (load - room) * TAKES);
         } else {
             // Never deeper than the next place, or it would dig a pit.
-            load += cut(f, p, ((room - load) * TAKES * strength).min(falls));
+            load -= spread(f, p, -((room - load) * TAKES * strength).min(falls));
         }
         speed = (speed * speed + falls * 4.0).max(0.0).sqrt();
         size *= LEFT;
@@ -189,41 +194,52 @@ fn drop_of_rain(f: &mut Field, strength: f64, roll: impl Fn(i32) -> u32) {
     }
 }
 
-/// Lays `amount` on the four samples round a place, and gives how much
-/// stayed.
-fn lay(f: &mut Field, p: [f64; 2], amount: f64) -> f64 {
-    let w = f.size[0];
-    let cell = p.map(|v| v.floor());
-    let [u, v] = [p[0] - cell[0], p[1] - cell[1]];
-    let i = cell[1] as usize * w + cell[0] as usize;
-    let mut laid = 0.0;
-    for (i, share) in [(i, (1.0 - u) * (1.0 - v)), (i + 1, u * (1.0 - v)), (i + w, (1.0 - u) * v), (i + w + 1, u * v)] {
+/// Lays `amount` on the samples about a place, most on the nearest, or below 0
+/// takes it from them, and gives how much came of it.
+fn spread(f: &mut Field, p: [f64; 2], amount: f64) -> f64 {
+    let size = f.size.map(|n| n as i64);
+    // About the place itself: about the sample nearest it, the marks of many
+    // drops would lie on the grid.
+    let [[x0, x1], [y0, y1]] = p.map(|v| [(v - WIDE).ceil() as i64, (v + WIDE).floor() as i64]);
+    let places = move || (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| [x, y]));
+    let share = |[x, y]: [i64; 2]| {
+        let (dx, dy) = (x as f64 - p[0], y as f64 - p[1]);
+        (WIDE * WIDE - dx * dx - dy * dy).max(0.0)
+    };
+    let whole: f64 = places().map(share).sum();
+    let mut moved = 0.0;
+    for [x, y] in places() {
+        if x < 0 || y < 0 || x >= size[0] || y >= size[1] {
+            continue;
+        }
+        let i = (y * size[0] + x) as usize;
         if f.moves(i) {
-            f.at[i] += amount * share;
-            laid += amount * share;
+            let part = amount * share([x, y]) / whole;
+            f.at[i] += part;
+            moved += part;
         }
     }
-    laid
+    moved
 }
 
-/// Takes `amount` from the samples about a place, most from the nearest, and
-/// gives how much came.
-fn cut(f: &mut Field, p: [f64; 2], amount: f64) -> f64 {
-    let [w, h] = f.size.map(|n| n as i64);
-    let near = p.map(|v| v.round() as i64);
-    let round = || (-CUT..=CUT).flat_map(|y| (-CUT..=CUT).map(move |x| [x, y]));
-    let share = |[x, y]: [i64; 2]| (CUT * CUT + 1 - x * x - y * y).max(0) as f64;
-    let whole: f64 = round().map(share).sum();
-    let mut taken = 0.0;
-    for d in round() {
-        let [x, y] = [near[0] + d[0], near[1] + d[1]];
-        if x >= 0 && y >= 0 && x < w && y < h && f.moves((y * w + x) as usize) {
-            let part = amount * share(d) / whole;
-            f.at[(y * w + x) as usize] -= part;
-            taken += part;
+/// Spreads what has changed since `before` over its neighbours, along and then
+/// up. What one gives the next takes, so none is lost.
+fn even(f: &mut Field, before: Vec<f64>) {
+    let [w, h] = f.size;
+    let mut change: Vec<f64> = f.at.iter().zip(&before).map(|(now, was)| now - was).collect();
+    for (step, [across, up]) in [(1, [w - 1, h]), (w, [w, h - 1])] {
+        let was = change.clone();
+        for i in (0..up).flat_map(|r| (0..across).map(move |c| r * w + c)) {
+            if f.moves(i) && f.moves(i + step) {
+                let part = (was[i] - was[i + step]) / 4.0;
+                change[i] -= part;
+                change[i + step] += part;
+            }
         }
     }
-    taken
+    for ((at, was), change) in f.at.iter_mut().zip(before).zip(change) {
+        *at = was + change;
+    }
 }
 
 /// One pass of settling. Every triangle is read before any sample is moved, so
