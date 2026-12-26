@@ -37,6 +37,10 @@ assets.workspace = true
 # The record of an imported structure (`structure.yaml`).
 serde_yaml_ng.workspace = true
 thiserror.workspace = true
+# A mesh file and those beside it, on the page's file system too.
+hostfs.workspace = true
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 
 [lints]
 workspace = true

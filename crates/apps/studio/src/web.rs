@@ -13,6 +13,7 @@
 //! - `shell`: the window's panels and menus, platform-independent, so the
 //!   host tests cover its logic.
 //! - `tree`: the tag tree.
+//! - `files`: the open map as a file the documents open.
 //! - `gated`: what is not in the browser, and why.
 //! - `page` and `run` (wasm32 only): the bridge to the page's host
 //!   (`web/src/halo2/studio/host.ts`: the pickers, the remembered disc, the
@@ -23,6 +24,7 @@
 // only the host tests reach the shell.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+pub mod files;
 pub mod gated;
 pub mod shell;
 pub mod tree;
@@ -105,6 +107,12 @@ mod tests {
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
         assert_eq!(s.file(), Some("tiny.map"));
         assert_eq!(s.title(), crate::brand::title(Some("tiny.map")));
+        // Its file is there for the next document to open, header and all.
+        let read = s.files().scoped(|| {
+            let file = hostfs::portable::File::open("/maps/tiny.map").unwrap();
+            map::Map::from_reader(file).unwrap().header().name.clone()
+        });
+        assert_eq!(read, "tiny");
         // Nothing edited: no save goes to the worker.
         s.save();
         assert!(s.take_requests().is_empty());

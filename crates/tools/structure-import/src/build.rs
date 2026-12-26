@@ -2823,7 +2823,7 @@ pub fn build(
         };
         (coll, z.faces, Some(z.zones), rc)
     };
-    let tail = std::time::Instant::now();
+    let tail = timeline::host_clock::Instant::now();
     let surfaces = coll.bsp.surfaces.len();
     let mut found = material_problems(scene, &resolved, &palette, &tris);
     found.append(&mut coll.problems);
