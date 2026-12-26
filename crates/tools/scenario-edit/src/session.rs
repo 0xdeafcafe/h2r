@@ -55,6 +55,9 @@ struct Doc {
     world: Vec<Tri>,
     /// How many BSP sections failed to load.
     world_failed: usize,
+    /// The water the map came with, or why it did not read
+    /// ([`crate::water`]).
+    water: std::result::Result<crate::water::LevelWater, String>,
     /// The structure BSPs' collision surfaces, classified against the
     /// drawn triangles ([`crate::collision_view`]).
     collision: crate::collision_view::LevelCollision,
@@ -755,6 +758,11 @@ impl Session {
             (None, Some(r)) => (&r.world, 0),
             (None, None) => (&[], 0),
         }
+    }
+    /// The water the open map came with, or why it did not read. Water the
+    /// editor lays is not in it.
+    pub fn water(&self) -> std::result::Result<Option<&crate::water::LevelWater>, &str> {
+        self.doc.as_ref().map(|d| d.water.as_ref()).transpose().map_err(String::as_str)
     }
     /// The open map's textured world and object models, if built.
     pub fn scene(&self) -> Option<&Arc<Scene>> {
