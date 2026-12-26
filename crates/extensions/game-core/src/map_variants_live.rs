@@ -199,7 +199,7 @@ pub fn share_pick() {
             .spawn(move || {
                 let send = |text: &str| hle.upload_map_variant(text, true, UPLOAD_WAIT);
                 // Off the game thread: a build holds the installed maps.
-                let installed = crate::map_variant::installed(&pick.map);
+                let installed = crate::map_variant::read_installed(&pick.map);
                 match share_with(&data, &pick, installed.as_ref(), send) {
                     Ok(()) => logging::info!(target: "map_variants", "{} is on Live for the lobby", pick.name),
                     Err(why) => {

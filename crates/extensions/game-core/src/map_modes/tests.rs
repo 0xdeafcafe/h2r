@@ -121,6 +121,17 @@ fn a_mode_only_a_variant_gives_names_the_variant() {
 }
 
 #[test]
+fn the_pane_says_while_a_maps_variants_are_being_checked() {
+    let (c, v) = view(Played::Other);
+    assert!(!v.is_reading());
+    let id = |n: &str| by_name(&c, n).id;
+    let v = v.while_reading([id("Midship")]);
+    assert!(v.is_reading());
+    assert_eq!(v.pane(id("Midship")), Some(format!("Supports\nSiege\n{READING}")));
+    assert_eq!(v.pane(id("Lockout")).as_deref(), Some("Supports\nFirefight\nSiege"));
+}
+
+#[test]
 fn a_map_with_variants_has_a_page_the_map_first_then_each_by_name() {
     let (c, v) = view(Played::Siege);
     let coag = by_name(&c, "Coagulation");

@@ -80,6 +80,7 @@ use crate::firefight_options as ff;
 use crate::h1_options_row::{self as h1row, CHANGE_MAP};
 use crate::lobby_start::{self, KitBuild, KitMaps, Mode, Offer};
 use crate::lobby_tabs::Reason;
+use crate::map_variant::Installed;
 use crate::ui_kit::ids::{self, Family};
 use crate::ui_kit::picker::{self, Pick};
 use crate::ui_kit::screen::SlotTexts;
@@ -292,6 +293,10 @@ pub struct VariantEntry {
 /// The detail line of a variant a Firefight lobby cannot take.
 pub const NO_GROUND: &str = "No AI ground.";
 
+/// The line of a variant whose map is not hashed yet: whether this machine
+/// can use it is not known, so it cannot be chosen until it is.
+pub const CHECKING: &str = "Checking this map\u{2026}";
+
 /// What a Firefight lobby's picker adds to the line of a variant with a
 /// wave set of its own.
 pub const OWN_WAVES: &str = "Has its own waves.";
@@ -299,18 +304,25 @@ pub const OWN_WAVES: &str = "Has its own waves.";
 /// The map variants of the lobby's map `map` (its list id) the picker
 /// lists, saved on this machine or in a package that is on, by name: those that pass the store's
 /// checks (`forge::files::variants::list`, against the installed map's
-/// hash) with their detail, the rest with their sentence.
+/// hash) with their detail, the rest with their sentence. While the map is
+/// being hashed those that wait for it say [`CHECKING`].
 pub fn map_variant_list(data: &Path, map: Option<u32>) -> Result<Vec<VariantEntry>, String> {
     let base = map
         .and_then(crate::map_select::short_name_of)
         .ok_or("the lobby's map is not known")?;
-    let installed = crate::map_variant::installed(&base);
+    let (installed, checking) = match crate::map_variant::installed(&base) {
+        Installed::Read(hash) => (hash, false),
+        Installed::Unread => (None, true),
+    };
     let listed = ::forge::files::variants::list(data, &base, installed.as_ref())
         .map_err(|e| e.to_string())?;
     Ok(listed
         .into_iter()
         .filter(|l| l.source.loads())
-        .map(|l| {
+        .map(|mut l| {
+            if checking && l.problem == Some(::forge::files::variants::Problem::BaseMissing) {
+                l.sentence = Some(CHECKING.to_owned());
+            }
             let detail = match &l.sentence {
                 Some(_) => String::new(),
                 None => ::forge::files::variants::load(data, &base, &l.file, installed.as_ref())
@@ -334,21 +346,26 @@ pub fn map_variant_list(data: &Path, map: Option<u32>) -> Result<Vec<VariantEntr
 /// The saved and packaged map variants of the installed original map `map`
 /// that pass the store's checks: what Change Map lists under the map
 /// (docs/extensions/game/map-select.md, "A map with variants"). One with AI ground
-/// (`ground`) plays Firefight.
+/// (`ground`) plays Firefight. `None` while the map is being hashed, when
+/// it has variants to check.
 pub fn usable_variants(
     data: &Path,
     map: &crate::map_select::Map,
-) -> Vec<::forge::files::variants::Listed> {
+) -> Option<Vec<::forge::files::variants::Listed>> {
+    use ::forge::files::variants::{self, Listed};
     let base = map.short_name();
-    let installed = crate::map_variant::installed(&base);
-    ::forge::files::variants::list(data, &base, installed.as_ref())
-        .map(|listed| {
-            listed
-                .into_iter()
-                .filter(|l| l.source.loads() && l.problem.is_none())
-                .collect()
-        })
-        .unwrap_or_default()
+    let list = |installed: Option<&content_hash::Sha256>| -> Vec<Listed> {
+        let listed = variants::list(data, &base, installed).unwrap_or_default();
+        listed.into_iter().filter(|l| l.source.loads()).collect()
+    };
+    // A map with no variants is not hashed for them.
+    if list(None).is_empty() {
+        return Some(Vec::new());
+    }
+    match crate::map_variant::installed(&base) {
+        Installed::Read(hash) => Some(list(hash.as_ref()).into_iter().filter(|l| l.problem.is_none()).collect()),
+        Installed::Unread => None,
+    }
 }
 
 /// [`map_variant_list`] with the suggestions of `game`, the lobby's game
@@ -361,7 +378,9 @@ pub fn map_variant_list_for(
 ) -> Result<Vec<VariantEntry>, String> {
     let mut listed = map_variant_list(data, map)?;
     let base = map.and_then(crate::map_select::short_name_of);
-    if let (Some(game), Some(base)) = (game, base.and_then(|b| crate::map_variant::installed(&b))) {
+    if let (Some(game), Some(Installed::Read(Some(base)))) =
+        (game, base.map(|b| crate::map_variant::installed(&b)))
+    {
         crate::map_variant::suggest(&mut listed, game, &base);
     }
     Ok(listed)
@@ -967,17 +986,29 @@ fn row_chosen(c: &mut Call, me: &LobbyMode, request_at: u32) -> Result<Flow, Gue
         let record = crate::pause_change_map::lobby_variant(&*mem);
         crate::map_select::variant_mode(lobby_start::mode(), record.as_ref()) == Mode::Firefight
     };
-    let mut listed = map_variant_list_for(&me.data, lobby_map, game.as_ref());
-    if let (Ok(listed), Some(vfs)) = (&mut listed, &me.vfs) {
-        crate::map_variant::goals::describe(listed, &me.data, lobby_map, vfs);
-    }
-    let pick = map_variant_pick_for(
-        listed,
-        current.as_deref(),
-        choose_in_lobby(me.data.clone(), lobby_map),
-        firefight,
-    );
+    let (data, vfs) = (me.data.clone(), me.vfs.clone());
+    let choose = choose_in_lobby(data.clone(), lobby_map);
+    let pick = map_variant_pick_filling(move || {
+        let mut listed = map_variant_list_for(&data, lobby_map, game.as_ref());
+        if let (Ok(listed), Some(vfs)) = (&mut listed, &vfs) {
+            crate::map_variant::goals::describe(listed, &data, lobby_map, vfs);
+        }
+        map_variant_pick_for(listed, current.as_deref(), Arc::clone(&choose), firefight)
+    });
     open_pick(c, request_at, player, stack, pick, "Map Variant")
+}
+
+/// The pick `make` answers, made again while the picker shows it each time
+/// a thread has read more of the maps ([`crate::map_variant::known`]).
+fn map_variant_pick_filling(make: impl Fn() -> Pick + Send + Sync + 'static) -> Pick {
+    use crate::map_variant::known::changes;
+    // Counted before the list is made, so nothing read meanwhile is missed.
+    let seen = std::sync::atomic::AtomicU64::new(changes());
+    let pick = make();
+    pick.refreshed(Arc::new(move || {
+        let now = changes();
+        (seen.swap(now, Ordering::SeqCst) != now).then(&make)
+    }))
 }
 
 fn open_pick(

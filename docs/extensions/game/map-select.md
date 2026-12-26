@@ -156,7 +156,8 @@ noted as the last used. Nothing moves once the game is starting.
 
 A map's saved map variants ([forge-map-variants.md](../forge/forge-map-variants.md))
 list under it. Only variants that pass the store's checks are listed
-(`lobby_mode::usable_variants`), by name, 15 at most
+(`lobby_mode::usable_variants`; while the map is still being hashed for
+them, the pane says so and the next open has them), by name, 15 at most
 (`map_modes::PAGE_VARIANTS`).
 
 | A on a map row | Result |
