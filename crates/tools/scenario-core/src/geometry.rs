@@ -416,25 +416,9 @@ pub fn world_parts_lit<R: Read + Seek>(
                 continue;
             }
         };
-        let read = lightmap.map(|l| Lightmap::read(map, l).map_err(|e| e.to_string()));
-        let (group, lighting) = select_group(read, bsp.checksum);
+        let (lit, lighting) = Lit::read(map, raw, lightmap, bsp.checksum, out.lightmaps.len());
         out.bsps.push(BspLit { bsp: id, lighting });
-        let pages = group.as_ref().map(|g| {
-            out.lightmaps.push(LightmapPages {
-                bitmap: g.bitmap.unwrap_or(TagId::NULL),
-                palettes: g.palettes.clone(),
-            });
-            out.lightmaps.len() - 1
-        });
-        let buckets = group
-            .as_ref()
-            .map(|g| bucket_streams(g, raw))
-            .unwrap_or_default();
-        let lit = Lit {
-            pages,
-            group: group.as_ref(),
-            buckets: &buckets,
-        };
+        out.lightmaps.extend(lit.pages());
         let first = out.parts.len();
         out.failed += bsp_parts(&bsp, &sections, &shaders, &lit, raw, &mut out.parts);
         out.bsp_parts.push((id, first..out.parts.len()));
@@ -442,24 +426,56 @@ pub fn world_parts_lit<R: Read + Seek>(
     Ok(out)
 }
 
-/// A BSP's lightmap selections.
-struct Lit<'a> {
+/// A BSP's lightmap selections: which page lights each cluster and
+/// placement, and where on it.
+pub struct Lit {
     pages: Option<usize>,
-    group: Option<&'a LightmapGroup>,
-    buckets: &'a [BucketStreams],
+    group: Option<LightmapGroup>,
+    buckets: Vec<BucketStreams>,
 }
 
-impl Lit<'_> {
-    fn cluster(&self, index: usize) -> Option<LightmapRef> {
-        LightmapRef::of(self.pages, self.group?.cluster_render_info.get(index))
+impl Lit {
+    /// How `lightmap` lights the BSP whose checksum is `checksum`. `pages`
+    /// is what its [`LightmapRef::pages`] will be.
+    pub fn read<R: Read + Seek>(
+        map: &mut Map<R>,
+        raw: &mut dyn RawSource,
+        lightmap: Option<TagId>,
+        checksum: u32,
+        pages: usize,
+    ) -> (Lit, BspLighting) {
+        let read = lightmap.map(|l| Lightmap::read(map, l).map_err(|e| e.to_string()));
+        let (group, lighting) = select_group(read, checksum);
+        let buckets = group
+            .as_ref()
+            .map(|g| bucket_streams(g, raw))
+            .unwrap_or_default();
+        let pages = group.is_some().then_some(pages);
+        let lit = Lit {
+            pages,
+            group,
+            buckets,
+        };
+        (lit, lighting)
     }
-    fn instance(&self, index: usize) -> Option<LightmapRef> {
-        LightmapRef::of(self.pages, self.group?.instance_render_info.get(index))
+    /// The pages it is lit by; none for a BSP that is not lit.
+    pub fn pages(&self) -> Option<LightmapPages> {
+        let group = self.group.as_ref()?;
+        Some(LightmapPages {
+            bitmap: group.bitmap.unwrap_or(TagId::NULL),
+            palettes: group.palettes.clone(),
+        })
+    }
+    pub fn cluster(&self, index: usize) -> Option<LightmapRef> {
+        LightmapRef::of(self.pages, self.group.as_ref()?.cluster_render_info.get(index))
+    }
+    pub fn instance(&self, index: usize) -> Option<LightmapRef> {
+        LightmapRef::of(self.pages, self.group.as_ref()?.instance_render_info.get(index))
     }
     /// Instance `index`'s own lightmap coordinates for a definition of
     /// `vertices` vertices, from its bucket run.
-    fn instance_uvs(&self, index: usize, vertices: usize) -> Option<&[[f32; 2]]> {
-        let (bucket, first) = instance_run(self.group?, self.buckets, index)?;
+    pub fn instance_uvs(&self, index: usize, vertices: usize) -> Option<&[[f32; 2]]> {
+        let (bucket, first) = instance_run(self.group.as_ref()?, &self.buckets, index)?;
         bucket_slice(&bucket.lightmap_uvs, first, vertices)
     }
 }
@@ -591,7 +607,7 @@ fn bsp_parts(
     bsp: &StructureRender,
     sections: &StructureSections,
     shaders: &[TagId],
-    lit: &Lit<'_>,
+    lit: &Lit,
     raw: &mut dyn RawSource,
     out: &mut Vec<WorldPart>,
 ) -> usize {
