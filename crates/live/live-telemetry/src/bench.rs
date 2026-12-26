@@ -644,8 +644,9 @@ fn fnv(text: &str) -> u64 {
 /// Each scene's output for its first 12 ticks, as hashed by [`fnv`] over
 /// [`output_json`], before wire quantisation. The v6 scenes include
 /// projectiles, loose items, vehicle velocity and the units' circular-motion
-/// velocity, and since v7 the machines' travel (`machine_positions`). The
-/// event sequence and all other frame fields match v4.
+/// velocity, since v7 the machines' travel (`machine_positions`), and since
+/// v9 where players on foot were a tick before (`mid`). The event sequence
+/// and all other frame fields match v4.
 const GOLDEN: [(&str, u64); 3] = [
     ("mp16", 0x180951132f866861),
     ("mp16_1000", 0xadced1909db77509),

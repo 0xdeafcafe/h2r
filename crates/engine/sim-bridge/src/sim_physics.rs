@@ -586,6 +586,10 @@ mod tests {
         assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
         let rebuild = plan.chains[&points::HAVOK_ISLAND_REBUILD.base].implement.as_ref().unwrap();
         assert!(rebuild.replaces_guest() && rebuild.continuation_sites().0.is_empty());
+        // So are the agent registrations, made once at world build.
+        let registration = plan.chains[&points::HAVOK_AGENT_REGISTRATION.base].implement.as_ref().unwrap();
+        assert_eq!(registration.label, PHYSICS);
+        assert!(registration.replaces_guest() && registration.continuation_sites().0.is_empty());
         // The level-mesh agents are typed entries with no lifted body to
         // fall back to.
         for point in [&points::HAVOK_TREE_REVERSED, &points::HAVOK_WELD_REVERSED, &points::HAVOK_SPHERE_WELD_REVERSED, &points::HAVOK_TREE_CHILDREN, &points::HAVOK_TREE_PROCESS, &points::HAVOK_SPHERE_WELD_PROCESS] {
@@ -641,11 +645,11 @@ mod tests {
             // implementations (integrate, polygon, convex, query, add
             // point, commit, deactivation, broadphase), three observed
             // chains (two motion methods, MOPP box), the checkpoint
-            // bracket and the island rebuild; the weld pass and its
-            // leaves; the six level-mesh agents; the contact listener;
-            // the four lifecycle drivers. The five `replaces_guest_at`
-            // bodies add no chain.
-            PHYSICS_PORTS.len() + 1 + 8 + 3 + 2 + 1 + engine::sim_physics::weld_leaves::POINTS.len() + 6 + 1 + 4,
+            // bracket and the island rebuild; the agent registrations;
+            // the weld pass and its leaves; the six level-mesh agents;
+            // the contact listener; the four lifecycle drivers. The five
+            // `replaces_guest_at` bodies add no chain.
+            PHYSICS_PORTS.len() + 1 + 8 + 3 + 2 + 1 + 1 + engine::sim_physics::weld_leaves::POINTS.len() + 6 + 1 + 4,
             "unexpected extra chains"
         );
     }
