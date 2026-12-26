@@ -3,4 +3,8 @@
 
 #![allow(dead_code)]
 
+#[cfg(all(test, feature = "native"))]
+mod bench;
+#[cfg(feature = "native")]
+mod events;
 mod hand;

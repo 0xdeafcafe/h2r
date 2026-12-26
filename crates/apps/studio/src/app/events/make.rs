@@ -68,7 +68,7 @@ impl Take {
     }
 }
 
-type Made<T> = Result<T, String>;
+pub type Made<T> = Result<T, String>;
 
 fn first(now: &EventsNow, take: Take) -> Made<String> {
     now.names(take).into_iter().next().ok_or_else(|| take.none().to_owned())

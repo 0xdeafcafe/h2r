@@ -1061,7 +1061,8 @@ impl RulesEditor {
         true
     }
 
-    fn go(&mut self, at: usize) {
+    /// Put the cursor at byte `at` and bring its line into view.
+    pub(super) fn go(&mut self, at: usize) {
         self.want_cursor = Some(at);
         self.cursor = at;
         self.menu = None;

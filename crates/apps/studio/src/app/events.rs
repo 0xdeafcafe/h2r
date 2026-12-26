@@ -349,6 +349,7 @@ impl App {
             EventAction::EndGesture => return Ok(self.events.selected),
             EventAction::View(view) => {
                 self.events.view = view;
+                self.event_in_script();
                 return Ok(self.events.selected);
             }
             EventAction::Aim(put) => {
@@ -368,6 +369,7 @@ impl App {
                 if self.events.selected != i {
                     self.events.selected = i;
                     self.events.action = None;
+                    self.event_in_script();
                 }
                 Ok(i)
             }
@@ -433,6 +435,21 @@ impl App {
             EventAction::Start | EventAction::EndGesture | EventAction::View(_) | EventAction::Aim(_) => {
                 unreachable!("done above")
             }
+        }
+    }
+
+    /// While the script shows, it stands at the picked event's line. Each
+    /// event of the block starts with one that names it.
+    fn event_in_script(&mut self) {
+        let Some(i) = self.events.selected.filter(|_| self.events.view == EventsView::Script) else { return };
+        let mut at = 0;
+        let mut starts = self.rules.text.split_inclusive('\n').filter_map(|line| {
+            let from = at;
+            at += line.len();
+            line.trim_start().starts_with("// event ").then_some(from)
+        });
+        if let Some(from) = starts.nth(i) {
+            self.rules.go(from);
         }
     }
 
@@ -551,6 +568,11 @@ impl App {
 
     fn events_paired(&self) -> Result<(), Refusal> {
         super::encounters_live::paired_endpoint(self.pairing.published.as_ref()).map(|_| ()).map_err(Refusal::Refused)
+    }
+
+    /// Why no event can be tried: no game is paired.
+    pub fn event_try_off(&self) -> Option<String> {
+        self.events_paired().err().map(|r| r.message().to_owned())
     }
 
     fn event_try(&mut self, now: &EventsNow, i: usize) -> Result<(), Refusal> {

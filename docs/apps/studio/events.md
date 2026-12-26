@@ -1,7 +1,7 @@
 # A level's events
 
-Status: Partly built. The events, their undo, the try in a paired game and the socket's calls are built. The World's Event tool and Events pane are not, and no event has been tried in a running game.
-Code: `crates/apps/studio/src/app/events.rs` (`App::events_now`, `App::event_apply`), `app/events/make.rs` (a new row of each kind), `app/events/words.rs` (an event in words), `app/map_undo.rs`, `viewport/event_tool.rs`, `api/events.rs`; the document is `rules::events` ([rules-events.md](../../formats/rules/rules-events.md)). Tests: `app/events/tests.rs`, `viewport/event_tool.rs`, `api/tests/events_tests.rs`.
+Status: Partly built. The events, their undo, the try in a paired game, the socket's calls, the Event tool and its panes are built. The World screen that shows the tool is not, and no event has been tried in a running game.
+Code: `crates/apps/studio/src/app/events.rs` (`App::events_now`, `App::event_apply`), `app/events/make.rs` (a new row of each kind), `app/events/words.rs` (an event in words), `app/map_undo.rs`, `viewport/event_tool.rs`, `ui/screens/world/events/` (the tool), `api/events.rs`; the document is `rules::events` ([rules-events.md](../../formats/rules/rules-events.md)). Tests: `app/events/tests.rs`, `viewport/event_tool.rs`, `ui/screens/world/events/tests.rs`, `api/tests/events_tests.rs`.
 Switch: none.
 
 An event is "when this, do that" in a match on the open level. Studio
@@ -61,6 +61,41 @@ or into a new one. `EventAction::Aim` says as what (`make::Put`):
 
 A trigger volume with no name gets one from the event (`ambush_area`), for a
 script finds it by its name. An object with none is refused.
+
+### The tool
+
+```text
+ [area][squad][place][door] | [play][put back] Try this event
+ +---------------------------------------+  +-- Event -----------------+
+ | the picture                           |  | Name                     |
+ |                                       |  | When       happens, area |
+ |                                       |  | Only if    + conditions  |
+ +-- Events -----------------------------+  | Do 3       + rows        |
+ | + copy delete | play | List  Script   |  | Open gate  its values    |
+ | Name  When  If  After  How often  Do  |  | In a match gold, red     |
+ +---------------------------------------+  +--------------------------+
+```
+
+| Part | Does |
+|---|---|
+| The four at the left of the bar | what a press on the picture puts in, below |
+| Play, Put back | [Try](#try). What the game waits for stands beside them |
+| **Happens**, **Does** | the kind. One the level has nothing for is grey and says what is missing |
+| The square at the right of a value | filled when the value is not as it was when the script was saved. A press puts it back |
+| A row under **Only if** or **Do** | shows its values in the band under the two. The cross, or Delete, takes it out |
+| A row under **Do** | dragged, or ⌥ and an arrow, runs earlier or later |
+| **In a match** | gold: what a match makes of it. Red: what is wrong with it |
+| **Events**, a heading | sorts. A third press gives back the script's order, which is the order the events run in |
+| **Events**, the last line | a name and Return add an event at the end |
+| **Script** | the open script's text, at the picked event. It is the script page's own text, cursor and undo |
+
+A number that is dragged is one step until it is let go. A line of text is
+taken when it is left. Each value's row is made by `sheet.rs` from one
+function that finds the value in a trigger, a condition or an action, so a
+kind's rows are a list and no kind has a pane of its own.
+
+With no script to hold events both panes say why and start one. A script
+with unsaved edits is asked about first.
 
 ### On the picture
 

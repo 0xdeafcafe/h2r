@@ -1,0 +1,120 @@
+//! The Event tool drawn over an invented level whose trigger volume is
+//! named `yard`.
+use ::rules::events::{Action as Does, Audience, Event, Trigger, Who};
+use dear_imgui_rs::Key;
+use scenario_edit::fixture;
+
+use super::*;
+use crate::app::shell_tests::Temp;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+use crate::ui::screens::world::bench;
+
+fn level(t: &Temp) -> App {
+    let map = t.0.join("arena.map");
+    std::fs::write(&map, fixture::fixture_with_named_volumes()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(map));
+    app
+}
+
+fn click(h: &mut Headless, app: &mut App, target: &str) {
+    h.step(app, &Step::Click(target.into(), Button::Left)).unwrap_or_else(|e| panic!("{target}: {e}"));
+}
+
+fn events(app: &mut App) -> Vec<Event> {
+    app.events_now().list.events.clone()
+}
+
+fn says(name: &str, text: &str) -> Event {
+    Event::new(name, Trigger::RoundStart, vec![Does::Message { to: Audience::All, text: text.into() }])
+}
+
+#[test]
+fn with_no_script_the_pane_starts_one_then_an_event_and_its_trigger_is_picked() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("event-hand-start");
+    let mut app = level(&t);
+    let mut h = bench::window(&mut app, Events::default());
+    assert!(h.scene.find("tools-world>##event-put-area").is_ok());
+    click(&mut h, &mut app, "pane-world-event>###event-none");
+    assert_eq!(app.events_now().reading, Reading::Ready);
+    click(&mut h, &mut app, "pane-world-event>###event-first");
+    assert_eq!((events(&mut app).len(), app.events.selected), (1, Some(0)));
+
+    click(&mut h, &mut app, "pane-world-event>###event-happens");
+    click(&mut h, &mut app, "###menu-event-kind-0");
+    assert_eq!(events(&mut app)[0].when, Trigger::Enters { area: "yard".into(), who: Who::Players });
+    // Its own rows come with it, and its row in the list says it.
+    assert!(h.scene.find("pane-world-event>###event-area").is_ok());
+    assert!(h.scene.find("pane-world-events>###event-0").is_ok());
+}
+
+#[test]
+fn a_name_typed_under_the_list_is_an_event_and_a_press_picks_its_row() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("event-hand-list");
+    let mut app = level(&t);
+    app.event_apply(EventAction::Start).unwrap();
+    let mut h = bench::window(&mut app, Events::default());
+    for name in ["ambush", "reward"] {
+        click(&mut h, &mut app, "pane-world-events>##event-new");
+        h.step(&mut app, &Step::Type(name.into())).unwrap();
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.step(&mut app, &Step::Wait(3)).unwrap();
+    }
+    let names: Vec<String> = events(&mut app).into_iter().map(|e| e.name).collect();
+    assert_eq!(names, ["ambush", "reward"]);
+    assert_eq!(app.events.selected, Some(1));
+    click(&mut h, &mut app, "pane-world-events>###event-0");
+    assert_eq!(app.events.selected, Some(0));
+    click(&mut h, &mut app, "pane-world-events>##events-delete");
+    assert_eq!(events(&mut app).len(), 1);
+}
+
+#[test]
+fn what_it_does_is_picked_added_and_taken_out() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("event-hand-do");
+    let mut app = level(&t);
+    app.event_apply(EventAction::Start).unwrap();
+    app.event_apply(EventAction::Add { name: None, event: Some(Box::new(says("hello", "hi"))) }).unwrap();
+    let mut h = bench::window(&mut app, Events::default());
+    click(&mut h, &mut app, "pane-world-event>##event-do-add");
+    // Title.
+    click(&mut h, &mut app, "###menu-event-kind-8");
+    assert_eq!(events(&mut app)[0].actions[1], Does::Title { text: "hello".into() });
+    assert_eq!(app.events.action, Some(1));
+    assert!(h.scene.find("pane-world-event>##do-text").is_ok(), "the picked one shows its rows");
+    click(&mut h, &mut app, "pane-world-event>##event-do-0-trail");
+    assert_eq!(events(&mut app)[0].actions, [Does::Title { text: "hello".into() }]);
+    assert_eq!(app.events.action, Some(0), "the same one stays picked");
+}
+
+#[test]
+fn the_status_says_what_a_press_does_and_what_is_wrong() {
+    let t = Temp::new("event-hand-status");
+    let mut app = level(&t);
+    let mut hand = Events::default();
+    hand.read(&mut app);
+    assert!(hand.status(&app).hint.contains("Start a script"));
+    app.event_apply(EventAction::Start).unwrap();
+    app.event_apply(EventAction::Add { name: None, event: Some(Box::new(says("hello", "hi"))) }).unwrap();
+    app.event_apply(EventAction::Here).unwrap_err();
+    app.session.select_volume(Some(0));
+    app.event_apply(EventAction::Here).unwrap();
+    hand.read(&mut app);
+    let status = hand.status(&app);
+    assert!(status.hint.contains("draw an area"));
+    assert_eq!(status.cells.iter().map(|c| c.words.as_str()).collect::<Vec<_>>(), ["1 event"]);
+    assert_eq!(hand.facts(&app), Some(("hello".into(), "a player enters yard".into())));
+    app.dispatch(Action::NameVolume { index: 0, name: None });
+    hand.read(&mut app);
+    assert_eq!(hand.status(&app).cells[0].words, "1 event has a problem");
+    app.event_apply(EventAction::Aim(Put::Place)).unwrap();
+    assert!(hand.status(&app).hint.contains("under Do first"));
+    app.event_apply(EventAction::Pick(Some(0))).unwrap();
+    assert!(hand.status(&app).hint.contains("Message"));
+}

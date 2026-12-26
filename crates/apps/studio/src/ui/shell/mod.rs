@@ -267,6 +267,12 @@ impl Shell {
         Self { screens: super::screens::all(), shared: super::screens::shared(), front: BTreeMap::new() }
     }
 
+    /// A screen in front of the others, for a test of a part of one.
+    #[cfg(test)]
+    pub(super) fn add(&mut self, screen: Box<dyn Screen>) {
+        self.screens.insert(0, screen);
+    }
+
     fn screen_of(&self, app: &App, page: Page) -> Option<usize> {
         self.screens.iter().position(|s| s.shows(app, page))
     }

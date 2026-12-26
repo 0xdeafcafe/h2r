@@ -332,3 +332,17 @@ fn an_event_says_what_a_match_makes_of_it() {
     let gone = Event { actions: vec![Does::Remove { what: "ff_slot_03".into() }], ..enters("gone") };
     assert!(words::in_a_match(&gone)[0].contains("Firefight"));
 }
+
+#[test]
+fn the_script_shows_the_picked_event() {
+    let t = Temp::new("events-line");
+    let mut app = started(&t);
+    add(&mut app, enters("ambush"));
+    add(&mut app, enters("reward"));
+    app.event_apply(EventAction::Select(Some(0))).unwrap();
+    let at = |app: &App| app.rules.want_cursor.map(|at| app.rules.text[at..].lines().next().unwrap().to_owned());
+    app.event_apply(EventAction::View(EventsView::Script)).unwrap();
+    assert!(at(&app).unwrap().contains("ambush"));
+    app.event_apply(EventAction::Select(Some(1))).unwrap();
+    assert!(at(&app).unwrap().contains("reward"));
+}
