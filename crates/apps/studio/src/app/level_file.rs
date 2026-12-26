@@ -8,12 +8,17 @@
 //! write target at its first save. A map takes one document
 //! (`workspace`'s `level` builder), so another package's is named and not
 //! shown.
+//!
+//! Placement edits a package keeps as patches of the scenario are read into
+//! the level as it opens ([`level_patches`]), one undo step. The next save
+//! writes them with the level and takes the patches out.
 use std::path::PathBuf;
 
 use ::content::level_doc::{self, LevelDoc};
 use ::content::package::{Kind, Maps};
+use scenario_edit::{BlockKind, Command};
 
-use super::{App, package_doc, path_tool};
+use super::{App, level_patches, package_doc, path_tool};
 
 /// Where the open level is kept.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,6 +27,21 @@ pub struct LevelFile {
     pub package: Option<String>,
     /// Why that document is not the level shown. Save leaves it alone.
     pub unread: Option<String>,
+    /// The placement patches read into the level and still in their
+    /// packages: each package, and its patches' ids.
+    pub patches: Vec<(String, Vec<String>)>,
+}
+
+impl LevelFile {
+    /// Whether patch `id` of `pkg` is in the level shown.
+    pub(super) fn has_patch(&self, pkg: &str, id: &str) -> bool {
+        self.patches.iter().any(|(p, ids)| p == pkg && ids.iter().any(|i| i == id))
+    }
+}
+
+/// "1 placement patch", "3 placement patches".
+fn patches_word(n: usize) -> String {
+    if n == 1 { "1 placement patch".to_owned() } else { format!("{n} placement patches") }
 }
 
 /// What a level save did.
@@ -77,13 +97,88 @@ impl App {
         out
     }
 
-    /// Give the map just opened the level its package has. What cannot be
-    /// shown is said, and stays in its package as it is.
+    /// Give the map just opened the level its package has, and the
+    /// placement patches of the enabled packages. What cannot be shown is
+    /// said, and stays in its package as it is.
     pub(super) fn open_saved_level(&mut self) {
         self.level_file = LevelFile::default();
         if !self.level_goes_to_package() {
             return;
         }
+        self.open_level_item();
+        let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");
+        self.read_level_patches(keep);
+    }
+
+    /// Read the enabled packages' placement patches for the open map into
+    /// its level as one undo step, and say so. `keep` says why they stay in
+    /// their packages: then they are named and nothing is read.
+    pub(super) fn read_level_patches(&mut self, keep: Option<&str>) {
+        if !self.level_goes_to_package() {
+            return;
+        }
+        let Some(map) = self.session.map_name().map(str::to_owned) else {
+            return;
+        };
+        let mut lists = Vec::new();
+        for pkg in self.stack_packages() {
+            // A list that does not read is named by the packages list.
+            if let Ok(list) = self.patches_read(&pkg)
+                && !list.is_empty()
+            {
+                lists.push((pkg, list));
+            }
+        }
+        let Some(scenario) = self.session.scenario() else {
+            return;
+        };
+        let read = level_patches::read(scenario, &map, &lists);
+        for why in &read.left {
+            self.notice(format!(
+                "{map}: the patches of {why} are not in the level shown. They stay in their package, and the game still gets them"
+            ));
+        }
+        if read.taken.is_empty() {
+            return;
+        }
+        let n = read.count();
+        let from = read.taken.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(" and ");
+        let refused = match keep {
+            Some(why) => Some(why.to_owned()),
+            None if read.ops.is_empty() => None,
+            None => {
+                // One undo order with the tags' steps (`app::map_undo`).
+                self.session.share_steps(self.tags.step_clock());
+                let command = Command {
+                    label: format!("Read {} of {from}", patches_word(n)),
+                    ops: read.ops,
+                    merge: None,
+                };
+                self.session.apply(command).err().map(|e| e.to_string())
+            }
+        };
+        if let Some(why) = refused {
+            self.notice(format!(
+                "{map}: {} of {from} not read into the level ({why}). They stay in {from}, and the game still gets them",
+                patches_word(n)
+            ));
+            return;
+        }
+        // The level's home is the package its placements came from.
+        let home = self.level_file.package.get_or_insert_with(|| read.taken[0].0.clone()).clone();
+        let said = format!(
+            "read {} of {from} into the level. Save writes them with the level in {home} and takes the patches out",
+            patches_word(n)
+        );
+        if read.kinds.contains(&BlockKind::LightFixtures) {
+            self.lighting_tool.said = Some(said.clone());
+        }
+        self.info(format!("{map}: {said}"));
+        self.level_file.patches = read.taken;
+    }
+
+    /// Show the level the enabled packages have for the open map.
+    fn open_level_item(&mut self) {
         let Some(map) = self.session.map_name().map(str::to_owned) else {
             return;
         };
@@ -101,6 +196,7 @@ impl App {
         self.level_file = LevelFile {
             package: Some(pkg.clone()),
             unread: read.err(),
+            patches: Vec::new(),
         };
         for (other, _) in docs {
             self.notice(format!(
@@ -118,9 +214,34 @@ impl App {
     }
 
     /// Save the open level's placements as a level document: in the package
-    /// that has it, else in `target`. Answers what to say of it; none when
-    /// there was nothing to write.
+    /// that has it, else in `target`. The patches read into it leave their
+    /// packages then. Answers what to say of it; none when there was
+    /// nothing to write.
     pub(super) fn save_level(&mut self, target: &str) -> Result<Option<String>, String> {
+        let saved = self.save_level_item(target)?;
+        let mut said: Vec<String> = saved.into_iter().collect();
+        for (pkg, ids) in std::mem::take(&mut self.level_file.patches) {
+            let out = self.patches_edit(&pkg, |list| {
+                list.retain(|p| !ids.contains(&p.id));
+                Ok(())
+            });
+            match out {
+                Ok(_) => said.push(format!("took {} out of {pkg}", patches_word(ids.len()))),
+                Err(e) => {
+                    let n = patches_word(ids.len());
+                    self.level_file.patches.push((pkg.clone(), ids));
+                    said.push(format!(
+                        "{n} could not be taken out of {pkg} ({e}). The level has them too, so the game would get them twice: save again"
+                    ));
+                }
+            }
+        }
+        let said = (!said.is_empty()).then(|| said.join("; "));
+        if self.level_file.patches.is_empty() { Ok(said) } else { Err(said.unwrap_or_default()) }
+    }
+
+    /// [`Self::save_level`]'s document.
+    fn save_level_item(&mut self, target: &str) -> Result<Option<String>, String> {
         let map = self.session.map_name().ok_or("no map is open")?.to_owned();
         let doc = self.session.level_doc().map_err(|e| e.to_string())?;
         let home = self.level_file.package.clone();
@@ -181,7 +302,7 @@ impl App {
             self.paths_landed(&recipes);
         }
         if did == Did::TookOut {
-            self.level_file = LevelFile::default();
+            self.level_file.package = None;
         }
         if !changed && baked {
             return Ok(Some(format!("saved {map}'s paths in {pkg}")));
@@ -197,4 +318,4 @@ impl App {
 
 #[cfg(test)]
 #[path = "level_file_tests.rs"]
-mod tests;
+pub(super) mod tests;

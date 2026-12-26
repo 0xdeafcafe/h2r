@@ -99,6 +99,7 @@ pub mod concepts;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+mod level_patches;
 pub mod light_inspect;
 pub mod lighting;
 pub mod physics_lab;

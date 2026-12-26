@@ -87,14 +87,41 @@ A refusal turns the package off for that map, as any does
 | **Save** | writes the document to the package the level was read from, or to the write target at its first save (`App::save_level`). A level put back as the map has it takes the item out again |
 | Opening the map | reads the document of the first enabled local package that has one (`App::open_saved_level`). It counts as saved, and undo stops at it. The log names the package, and any other that has one |
 | A document that does not read | the map's own level is shown, the log says why, and Save does not write over it |
+| Placement patches | read into the level, one undo step ([below](#placement-patches)) |
 | Paths | their recipes are kept beside it, `levels/<map>.paths.json` ([studio-path-tool.md](../path-array/studio-path-tool.md)) |
 | Export map | writes the whole `.map`, the level in it |
 
 A map opened from a file or a map package of its own
 ([maps-saving.md](../../formats/content/maps-saving.md)) saves there, whole, and has no document.
 
+### Placement patches
+
+A package can also say a placement edit as a patch of the scenario
+([tag-workspace.md](../workspace/tag-workspace.md#patches)): a field of a
+row set, a light's row added or removed. The level shown is the one home
+of a placement, so opening the map reads the enabled packages' placement
+patches into it (`App::read_level_patches`, `app::level_patches`):
+
+```text
+open  patches of scnr:<level> for this map ──> rows of the level, one undo step
+save  the level ──> levels/<map>.level.toml     the patches ──> out of their packages
+```
+
+- The log says how many were read and from which package. With no level
+  document yet, that package becomes its home.
+- A patch names a row by its place in the list, so a list is read whole or
+  left whole. One is left when a patch is for more than this map, changes
+  another part of the scenario too, names a value the row does not hold or
+  a row it lacks, or when the level document changes that list as well. The
+  log names the list and the reason, and the patches stay in the package.
+- A light's cone over pi is degrees, as the dial that wrote it showed.
+- A map opened from a map package of its own keeps its level in that
+  package. The log counts the patches, and they stay.
+
 ## Limits
 
+- The tag editor also edits the scenario's rows, as patches. They are read
+  into the level when the map is next opened.
 - `Scenario::edits_beyond_lines` names what the document does not hold.
   Save names those as not saved and opens Export map.
 - A pathfinding reference is not edited: an added row's is a copy of a

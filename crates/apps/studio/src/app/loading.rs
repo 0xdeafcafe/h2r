@@ -764,6 +764,7 @@ impl App {
                     Some(Ok((id, label))) => {
                         self.session.install_package(read, &entry.dir, id, &label);
                         self.opened_package = Some(key.clone());
+                        self.read_level_patches(Some("a map package holds its own level"));
                         let msg = self.session.status().to_owned();
                         self.info(msg);
                     }

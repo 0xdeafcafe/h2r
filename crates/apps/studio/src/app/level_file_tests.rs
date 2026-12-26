@@ -7,20 +7,30 @@ use scenario_edit::{BlockKind, Command, Value, fixture};
 use super::*;
 use crate::app::{Action, SaveTarget, Status};
 
-struct Temp(PathBuf);
+/// A folder with the map `example` and Studio's data.
+pub(in crate::app) struct Temp(PathBuf);
 impl Temp {
     fn new(tag: &str) -> Self {
+        Self::with(tag, &fixture::fixture_at_end())
+    }
+
+    /// [`Self::new`] with other bytes for the map.
+    pub(in crate::app) fn with(tag: &str, map: &[u8]) -> Self {
         let dir = std::env::temp_dir().join(format!("h2studio-level-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("example.map"), fixture::fixture_at_end()).unwrap();
+        std::fs::write(dir.join("example.map"), map).unwrap();
         Temp(dir)
     }
 
+    pub(in crate::app) fn data(&self) -> PathBuf {
+        self.0.join("data")
+    }
+
     /// The map open in a Studio whose edits go to package `mine`.
-    fn open(&self) -> App {
+    pub(in crate::app) fn open(&self) -> App {
         let mut app = App::new();
-        app.set_data_root(self.0.join("data"));
+        app.set_data_root(self.data());
         app.edits_to_target();
         self.package("mine");
         package_doc::edit_target(&app.data_root(), Some("mine"), false).unwrap();
@@ -31,8 +41,8 @@ impl Temp {
     }
 
     /// Local package `id`, made when it is not there.
-    fn package(&self, id: &str) -> PathBuf {
-        let data = self.0.join("data");
+    pub(in crate::app) fn package(&self, id: &str) -> PathBuf {
+        let data = self.data();
         let dir = data.join("packages").join(id);
         if !dir.exists() {
             package_doc::new(&data, id, id).unwrap();
@@ -40,7 +50,7 @@ impl Temp {
         dir
     }
 
-    fn level(&self, id: &str) -> PathBuf {
+    pub(in crate::app) fn level(&self, id: &str) -> PathBuf {
         self.package(id).join(level_doc::file("example"))
     }
 }
@@ -72,7 +82,7 @@ fn flag_x(app: &App) -> f32 {
 }
 
 /// Every line the app has said, in order.
-fn said(app: &App) -> String {
+pub(in crate::app) fn said(app: &App) -> String {
     let text = |s: &Status| match s {
         Status::Info(m) => m.clone(),
         Status::Error(m) => format!("error: {m}"),

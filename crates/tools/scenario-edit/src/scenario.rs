@@ -2101,6 +2101,14 @@ impl Scenario {
                     for at in [0x2c, 0x32] {
                         e[at..at + 2].copy_from_slice(&(-1i16).to_le_bytes());
                     }
+                    // The shape most of them have. Zero would be a light of
+                    // no size once the row's own shape is turned on.
+                    for (name, v) in [("width", 1.0f32), ("height scale", 1.0), ("field of view", 1f32.to_radians())] {
+                        if let Some(f) = block.def.field(name) {
+                            let o = f.offset as usize;
+                            e[o..o + 4].copy_from_slice(&v.to_le_bytes());
+                        }
+                    }
                 }
                 if kind == BlockKind::NetgameFlags {
                     flag_rules::give(&mut e);
