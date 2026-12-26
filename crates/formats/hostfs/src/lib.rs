@@ -5,7 +5,7 @@
 //! [`api`] over a [`Fs`] (an empty [`MemFs`] until the page
 //! [`install`]s another), because `std::fs` has nothing to open there. A
 //! reader of the data root calls `hostfs::` for files and
-//! [`PathExt`] for `exists`/`is_dir`/`is_file` (a `Path`'s own methods go
+//! [`PathExt`] for `exists`/`is_dir`/`is_file`/`canonicalize` (a `Path`'s own methods go
 //! through `std::fs`, which finds nothing in the browser).
 
 mod api;
@@ -42,11 +42,12 @@ pub fn tmp_id() -> u32 {
     return 0;
 }
 
-/// `Path::exists`, `is_dir` and `is_file` on the data root's file system.
+/// `Path::exists`, `is_dir`, `is_file` and `canonicalize` on the data root's file system.
 pub trait PathExt {
     fn fs_exists(&self) -> bool;
     fn fs_is_dir(&self) -> bool;
     fn fs_is_file(&self) -> bool;
+    fn fs_canonicalize(&self) -> std::io::Result<std::path::PathBuf>;
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -60,6 +61,9 @@ impl PathExt for std::path::Path {
     fn fs_is_file(&self) -> bool {
         self.is_file()
     }
+    fn fs_canonicalize(&self) -> std::io::Result<std::path::PathBuf> {
+        self.canonicalize()
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -72,6 +76,9 @@ impl PathExt for std::path::Path {
     }
     fn fs_is_file(&self) -> bool {
         api::is_file(self)
+    }
+    fn fs_canonicalize(&self) -> std::io::Result<std::path::PathBuf> {
+        api::canonicalize(self)
     }
 }
 

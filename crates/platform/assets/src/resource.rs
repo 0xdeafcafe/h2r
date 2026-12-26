@@ -10,7 +10,7 @@
 
 use crate::{Error, Result};
 use map::ResourceFile;
-use std::fs::File;
+use hostfs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -147,7 +147,7 @@ impl ResourceFiles {
             let reader = File::open(&region.path)?;
             (reader.metadata()?.len(), Some(reader))
         } else {
-            (std::fs::metadata(&region.path)?.len(), None)
+            (hostfs::metadata(&region.path)?.len(), None)
         };
         if end > host {
             return Err(Error::Invalid(format!(

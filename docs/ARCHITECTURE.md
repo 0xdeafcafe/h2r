@@ -186,6 +186,7 @@ the workspace checks are in
 | `xenos-ucode` | formats | *(no description)* † |  |  |
 | `xiso` | formats | Reads the XDVDFS game partition (plain XISO or full Redump image) † |  | done |
 | `xma` | formats | *(no description)* † |  |  |
+| `zstd-any` | formats | The zstd crate's calls our formats use: the C library natively, pure Rust in the browser (docs/formats/zstd-any/zstd-any.md) | [zstd-any.md](formats/zstd-any/zstd-any.md) |  |
 | `analyze` | recompiler | Disassembly (iced-x86), function discovery, coverage report, per-function CFG export † |  | done |
 | `clif` | recompiler | The Cranelift fast tier: planned IR straight to host objects (docs/recompiler/clif/cranelift-tier.md) | [cranelift-tier.md](recompiler/clif/cranelift-tier.md) |  |
 | `emit` | recompiler | IR to C11 against the runtime ABI (`h2abi.h`), sharded; clang build glue (output under `target/`, never committed) † |  | done |

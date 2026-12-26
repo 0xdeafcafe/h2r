@@ -277,6 +277,7 @@ dependencies = [
 name = "anim-edit"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -539,6 +540,7 @@ name = "assets"
 version = "0.1.0"
 dependencies = [
  "gfx",
+ "hostfs",
  "map",
  "mem-watch",
  "png 0.18.1",
@@ -2036,6 +2038,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "hostfs",
  "map",
  "png 0.18.1",
  "pogo",
@@ -2048,6 +2051,7 @@ dependencies = [
  "tag-writers",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
  "toml 0.9.12+spec-1.1.0",
  "workspace",
  "xiso",
@@ -3122,6 +3126,7 @@ dependencies = [
  "anyhow",
  "content",
  "content-hash",
+ "hostfs",
  "map",
  "serde",
  "serde_json",
@@ -3367,7 +3372,7 @@ dependencies = [
  "sha2 0.10.9",
  "timeline",
  "url",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -4167,7 +4172,7 @@ dependencies = [
  "vfs",
  "wgpu",
  "xapi",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -5274,6 +5279,7 @@ dependencies = [
  "anyhow",
  "editor-core",
  "firefight",
+ "hostfs",
  "live-proto",
  "map",
  "thiserror 2.0.21",
@@ -5437,6 +5443,7 @@ dependencies = [
  "assets",
  "font",
  "frame-scene",
+ "hostfs",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -6266,7 +6273,7 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -6510,6 +6517,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hkdf 0.12.4",
  "hmac 0.12.1",
+ "hostfs",
  "rules",
  "serde",
  "serde_json",
@@ -6791,6 +6799,7 @@ checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
 name = "map"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "thiserror 2.0.21",
 ]
 
@@ -9655,6 +9664,7 @@ dependencies = [
  "frame-scene",
  "game-markers",
  "gfx",
+ "hostfs",
  "level-geo",
  "level-light",
  "map",
@@ -10514,7 +10524,7 @@ dependencies = [
  "runtime",
  "thiserror 2.0.21",
  "timeline",
- "zstd",
+ "zstd-any",
 ]
 
 [[package]]
@@ -12287,6 +12297,7 @@ version = "0.1.0"
 dependencies = [
  "content",
  "content-hash",
+ "hostfs",
  "iced-x86",
  "map",
  "rules",
@@ -12815,6 +12826,7 @@ dependencies = [
  "xapi",
  "xbe",
  "xiso",
+ "zstd-any",
 ]
 
 [[package]]
@@ -14145,6 +14157,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20cc960326ece64f010d2d2107537f26dc589a6573a316bd5b1dba685fa5fde4"
 dependencies = [
  "zstd-safe",
+]
+
+[[package]]
+name = "zstd-any"
+version = "0.1.0"
+dependencies = [
+ "ruzstd",
+ "zstd",
 ]
 
 [[package]]

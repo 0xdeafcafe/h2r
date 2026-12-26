@@ -17,7 +17,7 @@ Nothing is uploaded and nothing from the game is hosted: the visitor's disc is r
 | What has to build for wasm32 | `studio` with `--features web`: Dear ImGui, wgpu, winit, `h2-web`, `map`, `tags` | `map` and `tags` |
 | Shared with Studio | the shell, the theme, the fonts, the docking layout and the command set | the format crates and the command set |
 
-Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's own tag document (`crates/apps/studio/src/app/tag_doc.rs`) sits behind `scenario-edit`, which pulls in wgpu and native-render, so the web build uses `WebDoc`, the subset it needs, until the model moves into a crate both builds use (slice 2).
+Route (a) is the design: one editor, one look, and each native part moves to the browser as its crates build for wasm32. Studio's own tag document (`crates/apps/studio/src/app/tag_doc.rs`) is a module of the native build, so the web build uses `WebDoc`, the subset it needs, until the model moves into a crate both builds use (slice 2).
 
 ## What blocks wasm32
 
@@ -30,14 +30,11 @@ Route (a) is the design: one editor, one look, and each native part moves to the
 | `content`, `host-dirs` | pulled in by `tags` | filesystem and `process::id` behind calls the browser does not make; `host-dirs` reads only the environment | clean |
 | `h2-web` | `WebDoc`, `api`, `ranges` | the page imports (`h2w.read_at`) and `h2w_*` exports, behind its `module` feature, and the boot load behind `boot`, both of which Studio leaves off | clean |
 | `dear-imgui-rs`, `-wgpu`, `-winit` 0.23 | the UI | `wasm` feature: cimgui from the `imgui-sys-v1` provider; no test engine, multi-viewport, clipboard or ini file on wasm32; the font atlas needs `wasm-font-atlas-experimental` | clean with the provider |
-| `editor-core` | map sources, undo, tag bundles | `h1-assets` takes `gfx` with its default `gpu` feature (wgpu); sources open paths | gate: `gfx` without defaults, an in-memory source |
-| `workspace` | package builds onto a `TagSet` | `game` always pulls `zstd` (C); `live-proto` needs wasm-bindgen on wasm32; `Instant::now` in `kits.rs` and `project_build.rs` | hard until `zstd` and `live-proto` are gated |
-| `anim-edit`, `sound-edit`, `bitmap-edit` | edit documents | none found (`audio` without its `cpal` default) | clean |
-| `geometry-edit`, `hopper-edit` | modelling writes, playlists | inherit `editor-core`; `hopper-edit` also `live-proto` | gate |
-| `scenario-edit`, `hud-edit` | placements, HUD | direct `wgpu`, `native-render`, `Instant::now` in `session.rs` | hard: split the render half out |
+| `editor-core`, `workspace`, `scenario-edit` without `native-preview`, `anim-edit`, `sound-edit`, `bitmap-edit`, `geometry-edit`, `hopper-edit`, `hud-edit`, `content-kit` | the tools' documents | none in the build: files go through `hostfs`, zstd through `zstd-any`, clocks through `timeline::host_clock`; the page gives them no files yet ([studio-crates.md](studio-crates.md)) | clean |
+| `scenario-edit` with `native-preview` | the viewport | wgpu and native-render ([studio-crates.md](studio-crates.md#the-viewport)) | hard |
 | `studio` (`native`) | the rest of `h2studio` | the test engine, `rfd`, the agent API's Unix socket and threads, `libc::kill`, `std::process::Command`, `portable-pty`, `cpal`, `ureq` with TLS, `std::fs` paths, multi-viewport | gated by the `native` feature |
 
-The verdicts are read from the manifests and sources; see "Not verified".
+Every crate Studio links, with its state, is in [studio-crates.md](studio-crates.md). The verdicts are read from the manifests and sources; see "Not verified".
 
 ## How it runs
 
@@ -143,9 +140,9 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | Scenario viewport | native-render and gfx need a device made synchronously, compile and render threads and a pipeline cache on disk ([wasm32-port.md](../web-runtime/wasm32-port.md)) | the Viewport panel says so |
-| HUD editor | `hud-edit` draws its preview through wgpu and native-render | the HUD's tags in the fields |
-| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their documents sit on `editor-core`, `scenario-edit`, `workspace` (table above) | their tags in the fields |
-| Packages and projects | built by `workspace`, which does not build for wasm32 yet (`zstd`, `live-proto`) | the disc's maps |
+| HUD editor | its panel is native; `hud-edit` draws its picture on the CPU and builds for wasm32 | the HUD's tags in the fields |
+| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native and nothing opens a map in their documents here ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags in the fields |
+| Packages and projects | `content::Library` reads package folders with `std::fs`, and the page keeps none | the disc's maps |
 | Native file dialogs | `rfd` | the browser's file and folder pickers, or a drop |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
@@ -179,7 +176,7 @@ The document's own rules:
 
 The Pages workflow (`.github/workflows/pages.yml`, "Build Studio for the browser") installs wasm-bindgen-cli and the Emscripten SDK and runs the script before `bun run build`. The step has `continue-on-error: true`, so a failed Studio build doesn't hold the site, but the step after it writes an error annotation on the run; the page then says Studio could not start. The page's host and the worker are the site's own, built by `bun run build`, and `h2-web.wasm` (`bun run wasm`) carries `h2w_doc_open` and `h2w_doc_save`.
 
-CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` for wasm32 on every push and pull request, so a change that breaks the web build fails there. On the host, `cargo xtask test -p studio` and `cargo xtask check` run `cargo check -p studio --no-default-features --features web` (`studio_web_check` in `crates/tools/xtask/src/main.rs`), the one build of the web feature set that needs no wasm32 toolchain: a native-gated module reached from `theme`, `web` or `h2-web` fails it.
+CI's wasm32 check (`.github/workflows/ci.yml`, job `wasm32`) compiles `studio-web` and, in a step of their own, the tools' documents for wasm32 on every push and pull request, so a change that breaks either fails there. On the host, `cargo xtask test -p studio` and `cargo xtask check` run `cargo check -p studio --no-default-features --features web` (`studio_web_check` in `crates/tools/xtask/src/main.rs`), the one build of the web feature set that needs no wasm32 toolchain: a native-gated module reached from `theme`, `web` or `h2-web` fails it.
 
 Live reuses a complete Pages bundle from the same master commit ([deploy from CI](../../live/live-worker/live-worker-deploy.md#deploy-from-ci)). Otherwise the deploy workflow (`.github/workflows/live-deploy.yml`) runs the script in its own job (`web (studio)`), also `continue-on-error` with an error annotation when it fails (and a check that the module and the provider's three files exist), hands `web/public/halo2/studio/` to the deploy job as an artifact, and ships the site at live.forbes.red, so Studio is at /couch/halo2/edit/ there too; `/sofa/halo2/edit` and the old `/halo2/editor/` go there ([web-play.md](../h2-web/web-play.md#on-liveforbesred)). The page's importmap names the public files' path (`/halo2/studio/`) and the rest goes through `publicPath` (`web/src/halo2/siteBlobs.ts`). There `studio-web_bg.wasm` is a blob in R2: `main.ts` asks `siteUrl` and hands the glue `/halo2/blob/<sha256>`; the provider's `imgui-sys-v1.wasm` stays a static asset ([web-play.md](../h2-web/web-play.md#heavy-files)).
 
@@ -192,8 +189,8 @@ Live reuses a complete Pages bundle from the same master commit ([deploy from CI
 | 3 | disc images and game folders in Studio through the site's worker, the recorded load and the worker's save, the disc remembered with the game's (this page) | `h2-web`'s `ranges` |
 | 3b | the loose tag repository in the browser ("The tag repository in the browser"), and Studio reading tags from it | slice 2 |
 | 4 | list add, remove, duplicate and growth; new strings | slice 2 |
-| 5 | `editor-core` on wasm32, and the tools on it | `gfx` without defaults in `h1-assets`, an in-memory map source |
-| 6 | the scenario viewport | native-render on WebGPU ([wasm32-port.md](../web-runtime/wasm32-port.md)) |
+| 5 | the tools' panels over their documents | a map opened in a document ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) |
+| 6 | the scenario viewport | [studio-crates.md](studio-crates.md#the-viewport), and native-render on WebGPU ([wasm32-port.md](../web-runtime/wasm32-port.md)) |
 
 ## The tag repository in the browser
 
@@ -216,6 +213,7 @@ Slice 3b, the owner's "non-built maps" direction ([tag-repo.md](../../formats/ta
 
 ## Related
 
+- [studio-crates.md](studio-crates.md): every crate Studio links and whether it builds for wasm32, and the plan for the viewport.
 - [web-play.md](../h2-web/web-play.md): the site, its picker, the remembered disc, the worker and the module Studio reads the disc through.
 - [editor.md](../studio/editor.md): Studio, the native editor.
 - [agent-api.md](../studio/agent-api/agent-api.md): Studio's socket API, whose methods the web build answers in-process.
