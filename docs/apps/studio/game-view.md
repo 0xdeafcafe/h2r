@@ -966,9 +966,11 @@ flowchart LR
 | Player | controller 0, signed in before Create (`editor_bots::profile`) with the profile UI's own calls: its last profile, else the first saved profile in the data dir, else a new saved profile named "Studio". The session seats it beside the bots, the round starts with one local player and N phantoms, and the Player camera and Studio's input drive it |
 | Later | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#seating-bots)) |
 
-The Game panel's **Bots** section picks the count (None, 1 to 15) and the
-difficulty, each from a list; `Launch::bots` passes them at the next
-start. Without bots the game is the level boot's local game.
+The **Launch round** dialog and the Game panel's **Bots** section pick the
+count (None, 1 to 15) and the difficulty, each from a list, and
+`game.start {bots, bot_difficulty}` sets the same choice (`Play::bots`).
+Every later start passes it (`Launch::bots`) until it is changed, a Forge
+start included. Without bots the game is the level boot's local game.
 
 ### Forge in the own game
 
@@ -984,7 +986,7 @@ Forge document edit ──► the document's op ──► forge.propose {op} ─
 
 | Part | What |
 |---|---|
-| Start | **Start in Forge** in the Forge variant window (`Request::StartOwnForge`) or `game.start {forge: true}`: the own-game launch with `Launch::forge` (`--forge`) |
+| Start | **Start in Forge** in the Forge variant window, **Forge** in the Launch round dialog (both `Request::StartOwnForge`) or `game.start {forge: true}`: the own-game launch with `Launch::forge` (`--forge`) |
 | Variant | the open Forge document, when its map is the level's, is written as `forge.h2mapvariant` in the launch scratch and passed as `--map-variant`; another map's is left out and the log says so ([forge-editing.md](../../extensions/forge/forge-editing.md#starting-in-forge)) |
 | Edits | **Place** (an add op: palette index and position), **Move** (an entry op setting the position; the position box in the window while the game is in Forge) and **Delete** (an entry op removing the entry) append one op each to the document and send that op as `forge.propose`. A base entry is named with its print, from the document's own entry ops or the game's `forge.things` |
 | List | each `forge.propose` answer, accepted or refused, asks `forge.things` again; the window's line shows its things and how many the session changes (`LiveThings`). A refusal's sentence stays under it |
@@ -1662,7 +1664,7 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 | `game.status` | read | the one session (`null`, or instance, origin, rights, access, endpoint, map, tick, placement), the link's state and edit permissions, the launched game (`none`, `starting`, `running`), the camera, `placement` (`docked` or `window`), the picture's state, rate, age, drops, tick lag and `stream` id (built) |
 | `game.placement {to: docked \| window}` | act | pop the picture out into the Game window or snap it back; the window does it at its next frame and answers `{placement, requested}`. `REFUSED` with no Studio window (`--serve`) (built) |
 | `game.list`, `game.connect {socket?}`, `game.disconnect {leave?}` | read, act | find games (never a batch worker), connect to one in View mode, release the link leaving the game running (built) |
-| `game.start {variant?, script?, mode?, forge?, walkthrough?}`, `game.stop` | act | launch the game on the open document, or stop a launched game (`REFUSED` for a connected one). Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game") |
+| `game.start {variant?, script?, mode?, forge?, bots?, bot_difficulty?, walkthrough?}`, `game.stop` | act | launch the game on the open document, or stop a launched game (`REFUSED` for a connected one). Both leave a request for the window and answer `{requested}` (built). `variant` (a `.h2variant` path), `script` (a built-in script or game type key, or a `.rules` path) or `mode` (`default`, `firefight`) start in that mode and the document keeps it; with none, the Game panel's mode picker decides ([editor-play.md](editor-play.md), "Game variants"); `forge: true` starts it in Forge ("Forge in the own game"); `bots` seats that many bots at `bot_difficulty` ("Bots") |
 | `game.play`, `game.edit`, `game.control`, `game.settings` | act | F5 and its prompt answers, the edit lease, pause, step and resume, spawn and pause-on-focus (built) |
 | `game.preview`, `game.audio`, `game.result` | act, read | content shown in the session's game, bound to its instance ([agent-api-pairing.md](agent-api/agent-api-pairing.md), "Previewing in the session") |
 | `forge.variant.place`, `forge.variant.move`, `forge.variant.delete` | act | a Forge document edit, sent to the launched game in Forge as `forge.propose` ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) (built) |

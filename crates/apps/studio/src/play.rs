@@ -31,6 +31,7 @@ pub mod issues;
 pub mod launch;
 pub mod link;
 pub mod mode;
+pub mod start;
 pub mod setup;
 pub mod pair;
 pub mod objects;
@@ -2181,7 +2182,7 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_) | Request::LaunchSimulation { .. }) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartOwnForge | Request::Launch(_) | Request::LaunchSimulation { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 if matches!(r, Request::LaunchSimulation { .. }) {
@@ -2249,11 +2250,14 @@ impl Play {
                         }
                     }
                 }
-                Request::StartOwnForge => {
-                    if let Err(why) = self.start_own_forge(app) {
+                Request::Bots(bots) => self.bots = bots,
+                Request::StartOwnForge => match self.start_own_forge(app) {
+                    Ok(()) => app.pairing.start_failure = None,
+                    Err(why) => {
                         app.error(format!("Game: {why}"));
+                        app.pairing.start_failure = Some(why);
                     }
-                }
+                },
                 Request::ForgePropose(op) => self.forge_propose(app, json!({"op": op})),
                 Request::ForgeProposeBatch(ops) => self.forge_propose(app, json!({"ops": ops})),
                 Request::ForgeThings => self.forge_things(app),

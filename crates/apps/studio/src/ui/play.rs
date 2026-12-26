@@ -1,6 +1,7 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
 mod lab;
+mod launch_options;
 mod loading;
 mod recovery;
 pub(super) mod possession;
@@ -548,12 +549,17 @@ impl PlayUi {
     /// `variant` (a multiplayer game type's text; none for a campaign
     /// mission from its start), on the Spartan's camera.
     fn launch(&mut self, app: &mut App, variant: Option<String>) {
+        self.launch_as(app, Request::Launch(variant));
+    }
+
+    /// The World shows the level's game, and `start` is asked for.
+    fn launch_as(&mut self, app: &mut App, start: Request) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};
         if app.areas.mode == AreaMode::Geometry {
             app.dispatch(crate::app::Action::Area(AreaAction::Mode(AreaMode::Objects)));
         }
         self.focus_level_game(app);
-        self.play.request(Request::Launch(variant));
+        self.play.request(start);
     }
 
     /// F5: Walk here with a game at rest on the level, else Play.
@@ -730,8 +736,10 @@ impl PlayUi {
         let saved: Vec<(String, PathBuf)> =
             all.iter().filter(|(label, _)| needle.is_empty() || label.to_lowercase().contains(&needle)).cloned().collect();
         let mut chosen = None;
-        let rows = entries.len() + saved.len() + 5;
+        let mut forge = false;
+        let rows = entries.len() + saved.len() + 6;
         theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), rows, 18, || {
+            forge = launch_options::forge_row(ui, app, &self.launch_search);
             for entry in &entries {
                 if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == current) {
                     chosen = Some(entry.mode.clone());
@@ -750,10 +758,15 @@ impl PlayUi {
                 ui.text_disabled("No matching rules or saved variant");
             }
         });
+        ui.separator();
+        launch_options::bots_picker(ui, &mut self.play);
         if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
             ui.close_current_popup();
         }
-        if let Some(mode) = chosen {
+        if forge {
+            ui.close_current_popup();
+            self.launch_as(app, Request::StartOwnForge);
+        } else if let Some(mode) = chosen {
             ui.close_current_popup();
             match mode.variant_text() {
                 Ok(text) => {
@@ -829,7 +842,7 @@ impl PlayUi {
         theme::section(ui, "Session");
         self.session(ui, app, view);
         theme::section(ui, "Bots");
-        bots_picker(ui, &mut self.play);
+        launch_options::bots_picker(ui, &mut self.play);
         theme::section(ui, "Player");
         self.player(ui, app, view);
         if view.paired {
@@ -1259,10 +1272,6 @@ impl PlayUi {
     }
 }
 
-/// The own game's bots: how many Clankers it starts with and how well they
-/// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).
-/// The choice applies at the next start; `bots.add` and `bots.remove`
-/// change a running game's.
 /// The World's "Lighting out of date" chip, up once edits settle, hidden
 /// while a game is played and back after Stop (`Auto::ask_up`): **Bake** starts them, Esc or the
 /// close mark drops the ask and bakes nothing.
@@ -1284,38 +1293,6 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
     ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
     // The strip goes on beside the chip, not on a row of its own.
     super::controls::same_line_if_fits(ui, "Setup: Map native");
-}
-
-fn bots_picker(ui: &Ui, play: &mut Play) {
-    use boot::editor_bots::{Difficulty, Request};
-    let count = play.bots.map_or(0, |b| b.count);
-    let difficulty = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
-    let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
-    if let Some(_combo) = theme::combo(ui, "Bots", shown(count).as_str(), 124.0) {
-        for n in 0..=15u8 {
-            if crate::ui::controls::option_row(ui, shown(n).as_str(), n == count) {
-                play.bots = Request::new(n, difficulty).ok();
-            }
-        }
-    }
-    ui.set_item_tooltip("Bots in the own game, from its next start");
-    states::help(
-        ui,
-        "play-bots",
-        "With bots, the level is hosted as a System Link lobby on this Mac only, with no player \
-         of your own. Watch it with Free cam in the Camera menu.",
-    );
-    if count == 0 {
-        return;
-    }
-    if let Some(_combo) = theme::combo(ui, "Difficulty##bots", difficulty.label(), 124.0) {
-        for d in Difficulty::ALL {
-            if crate::ui::controls::option_row(ui, d.label(), d == difficulty) {
-                play.bots = Request::new(count, d).ok();
-            }
-        }
-    }
-    ui.set_item_tooltip("How well the bots play; Mixed is Normal, Heroic and Easy in turn");
 }
 
 /// The panel toolbar's overlays on the editor-mode game's picture: each

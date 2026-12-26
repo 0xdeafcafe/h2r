@@ -116,7 +116,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Pose studio](apps/studio/pose-studio.md) | posing under the game's renderer | brow sliders, picker thumbnails, saving a pose as an animation | M | |
 | [Main menu editing](apps/studio/main-menu.md) | `mainmenu.map` elements | model scenes and the 3D backdrop, `shared.map` screens | M | |
 | [Playtest](apps/studio/playtest.md) | static checks, the runner over `h2 sim batch`, overlays, before and after | the run on save (PT4), the pool of kept games (PT7), fresh maps (PT8) | M | game |
-| [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, bots from the panel, Forge from the variant window | `game.start`'s `bots` and `forge` modes (`play/mode.rs` refuses both), the picture of a game over `tcp://` | S | window |
+| [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, starts with bots and in Forge from the Launch dialog and `game.start` | a normal round, not a Forge session, in a map variant (`h2 play` refuses `--map-variant` without `--forge`), the picture of a game over `tcp://` | M | window |
 | [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, drawing its marks, the concept board, the look and lighting | depth and normal passes, a scoped agent session, a picked sky, props | L | owner |
 | [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Why, Layers, Values, Mind, Targets and Sim lenses, the ring (I2 to I7, I9) | L | game |
 | [Click to edit](apps/studio/click-to-edit.md) | C1 to C3 | one undo timeline (C4), clicking a live object (C5), a unique copy of a tag chain (C6) | M | |
