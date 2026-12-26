@@ -474,6 +474,14 @@ impl Names {
     }
 }
 
+/// Sets `held` to `next`, and moves `rev` on when that changes it.
+fn replace<T: PartialEq>(held: &mut T, next: T, rev: &mut u64) {
+    if *held != next {
+        *held = next;
+        *rev += 1;
+    }
+}
+
 /// The scenario tag's placement blocks.
 #[derive(Clone, Debug)]
 pub struct Scenario {
@@ -543,6 +551,8 @@ pub struct Scenario {
     /// The Sound window's mouth curve writes (raw patches only). See
     /// [`Self::set_sound_changes`].
     sound: GeometryChanges,
+    /// See [`Self::art_rev`].
+    art_rev: u64,
     /// The area of each netgame flag that has one, by placement, so a
     /// swap-removal or an append moves nothing
     /// (docs/formats/game-markers/gametype-markers.md, "In the document"). Edited through
@@ -802,6 +812,7 @@ impl Scenario {
             geometry: GeometryChanges::default(),
             bitmap: GeometryChanges::default(),
             sound: GeometryChanges::default(),
+            art_rev: 0,
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
             labels: std::collections::BTreeMap::new(),
@@ -1166,16 +1177,22 @@ impl Scenario {
     /// block that outgrew it. Unchanged bytes are never written; a removal
     /// leaves the old tail element's bytes in place as dead data.
     pub fn changes(&self) -> Changes {
+        self.changes_with(&self.geometry, &self.bitmap)
+    }
+
+    /// [`Self::changes`] with these writes in place of the Modeling and
+    /// Textures tools' last ones.
+    pub(crate) fn changes_with(&self, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Changes {
         let mut out = Changes {
             patches: self.tag_patches.clone(),
             bsp_patches: self.bsp_patches.clone(),
             tag_grown: self.tag_grown.clone(),
             tree_grown: self.tag_trees.clone(),
             strings: self.tag_strings.clone(),
-            raw_patches: self.geometry.raw_patches.clone(),
-            raw_appends: self.geometry.raw_appends.clone(),
-            geometry_grown: self.geometry.grown.clone(),
-            geometry_refusal: self.geometry.refusal.clone(),
+            raw_patches: geometry.raw_patches.clone(),
+            raw_appends: geometry.raw_appends.clone(),
+            geometry_grown: geometry.grown.clone(),
+            geometry_refusal: geometry.refusal.clone(),
             ..Changes::default()
         };
         // The areas count as a change when they are not the ones the map
@@ -1189,19 +1206,19 @@ impl Scenario {
         out.patches.extend(self.script_patches.iter().cloned());
         out.tag_grown.extend(self.script_grown.iter().cloned());
         out.patches.extend(self.cinematic_patches.iter().cloned());
-        out.patches.extend(self.geometry.patches.iter().cloned());
+        out.patches.extend(geometry.patches.iter().cloned());
         out.bsp_patches
-            .extend(self.geometry.bsp_patches.iter().cloned());
+            .extend(geometry.bsp_patches.iter().cloned());
         // The Textures tool's writes go out the same way, after the
         // Modeling tool's (a raw block patch never shares a block with a
         // grown one: bitmap pixels and mesh sections are other blocks).
-        out.patches.extend(self.bitmap.patches.iter().cloned());
-        out.raw_patches.extend(self.bitmap.raw_patches.iter().cloned());
-        out.raw_appends.extend(self.bitmap.raw_appends.iter().cloned());
-        out.geometry_grown.extend(self.bitmap.grown.iter().cloned());
-        out.tag_moves.extend(self.geometry.moved.iter().cloned());
-        out.tag_moves.extend(self.bitmap.moved.iter().cloned());
-        out.bitmap_refusal = self.bitmap.refusal.clone();
+        out.patches.extend(bitmap.patches.iter().cloned());
+        out.raw_patches.extend(bitmap.raw_patches.iter().cloned());
+        out.raw_appends.extend(bitmap.raw_appends.iter().cloned());
+        out.geometry_grown.extend(bitmap.grown.iter().cloned());
+        out.tag_moves.extend(geometry.moved.iter().cloned());
+        out.tag_moves.extend(bitmap.moved.iter().cloned());
+        out.bitmap_refusal = bitmap.refusal.clone();
         // The Sound window's mouth curves: raw patches in the extra-info
         // resource, a block no other tool patches.
         out.raw_patches.extend(self.sound.raw_patches.iter().cloned());
@@ -1305,9 +1322,17 @@ impl Scenario {
                 "the scenario tag's bytes belong to the Scenario tool",
             ));
         }
-        self.tag_patches = patches;
+        replace(&mut self.tag_patches, patches, &mut self.art_rev);
         Ok(())
     }
+
+    /// Moves on when the writes a renderer reads change: the tag editor's,
+    /// the Modeling tool's or the Textures tool's. Setting the same ones
+    /// again leaves it. Placements have `Session::placement_rev`.
+    pub fn art_rev(&self) -> u64 {
+        self.art_rev
+    }
+
     /// The patches to other tags' bytes.
     pub fn tag_patches(&self) -> &[(u32, Vec<u8>)] {
         &self.tag_patches
@@ -1315,7 +1340,7 @@ impl Scenario {
 
     /// Replace the BSP region patches. Save checks the ranges against the source map.
     pub fn set_bsp_patches(&mut self, patches: Vec<BspPatch>) {
-        self.bsp_patches = patches;
+        replace(&mut self.bsp_patches, patches, &mut self.art_rev);
     }
 
     /// Replace the Modeling tool's writes (all of them, not a delta).
@@ -1346,7 +1371,7 @@ impl Scenario {
                 return Err(Error::Refused("a grown block has no elements"));
             }
         }
-        self.geometry = changes;
+        replace(&mut self.geometry, changes, &mut self.art_rev);
         Ok(())
     }
     /// The Modeling tool's writes.
@@ -1378,7 +1403,7 @@ impl Scenario {
                 "the scenario tag's bytes belong to the Scenario tool",
             ));
         }
-        self.bitmap = changes;
+        replace(&mut self.bitmap, changes, &mut self.art_rev);
         Ok(())
     }
     /// The Textures tool's writes.
@@ -1518,7 +1543,7 @@ impl Scenario {
     /// [`Self::tag_trees`] writes it.
     pub fn set_tag_grown(&mut self, grown: Vec<TagGrown>) -> Result<()> {
         self.check_tag_blocks(&grown, &self.tag_trees)?;
-        self.tag_grown = grown;
+        replace(&mut self.tag_grown, grown, &mut self.art_rev);
         Ok(())
     }
     /// Whether another tag's block may be written whole: what
@@ -1553,7 +1578,7 @@ impl Scenario {
     /// a `rebase` offset whose word is not within `bytes`.
     pub fn set_tag_trees(&mut self, trees: Vec<TreeGrown>) -> Result<()> {
         self.check_tag_blocks(&self.tag_grown, &trees)?;
-        self.tag_trees = trees;
+        replace(&mut self.tag_trees, trees, &mut self.art_rev);
         Ok(())
     }
     /// Replace both sets at once, by the rules of [`Self::set_tag_grown`]
@@ -1561,8 +1586,8 @@ impl Scenario {
     /// is in exactly one before and after. A refusal changes neither.
     pub fn set_tag_blocks(&mut self, grown: Vec<TagGrown>, trees: Vec<TreeGrown>) -> Result<()> {
         self.check_tag_blocks(&grown, &trees)?;
-        self.tag_grown = grown;
-        self.tag_trees = trees;
+        replace(&mut self.tag_grown, grown, &mut self.art_rev);
+        replace(&mut self.tag_trees, trees, &mut self.art_rev);
         Ok(())
     }
     /// Whether the two sets may be written together.
@@ -1598,7 +1623,7 @@ impl Scenario {
     /// the patches that use them; the save checks each gets the index it
     /// was given.
     pub fn set_tag_strings(&mut self, strings: Vec<String>) {
-        self.tag_strings = strings;
+        replace(&mut self.tag_strings, strings, &mut self.art_rev);
     }
     pub fn tag_strings(&self) -> &[String] {
         &self.tag_strings

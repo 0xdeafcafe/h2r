@@ -508,9 +508,20 @@ impl App {
     /// writes and each level collision edit's (patches in place, grown
     /// blocks in the metadata).
     pub(crate) fn geometry_changes(&self) -> GeometryChanges {
+        let mut c = self.geometry_writes();
+        let g = &self.modeling.session;
+        let edited = g.has_changes() || !g.collision_boxes().is_empty();
+        if edited && c.refusal.is_none() && !self.modeling.allow_unverified {
+            c.refusal = Some(UNVERIFIED_REFUSAL.to_owned());
+        }
+        c
+    }
+
+    /// [`Self::geometry_changes`] whatever the switch says: a copy that is
+    /// only drawn and never saved.
+    pub(crate) fn geometry_writes(&self) -> GeometryChanges {
         let g = &self.modeling.session;
         let mut c = GeometryChanges::default();
-        let edited = g.has_changes() || !self.modeling.session.collision_boxes().is_empty();
         if g.has_changes() {
             match g.changes() {
                 Ok(p) => {
@@ -584,9 +595,6 @@ impl App {
                 bytes: g.bytes,
                 align: g.align,
             }));
-        }
-        if edited && c.refusal.is_none() && !self.modeling.allow_unverified {
-            c.refusal = Some(UNVERIFIED_REFUSAL.to_owned());
         }
         c
     }

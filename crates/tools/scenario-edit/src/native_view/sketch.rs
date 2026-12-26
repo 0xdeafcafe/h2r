@@ -1,0 +1,341 @@
+//! A level drawn before its materials are compiled, and its reads made on
+//! every core (docs/apps/studio/level-view.md, "The order of the
+//! pictures").
+//!
+//! ```text
+//!  Shape (geometry, lightmap pages) ─┬─> sketch: each base map grey, then
+//!                                    │   coarse, then whole, times its page
+//!                                    └─> NativeLoad::of_shape: the game's world
+//! ```
+//!
+//! A sketch draws by the fixed pass the debug views draw with, so it needs
+//! no world program and nothing traced.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+use native_render::light_gpu::TextureDim;
+use native_render::stage_images::{LayeredImages, MapStageSource, SharedDecodes, StageSource};
+use native_render::world::Aabb;
+
+use super::*;
+use crate::save::{MapReader, MapSource};
+
+/// One BSP as the map holds it, with its lightmap pages and no base map.
+pub struct Shape {
+    pub(super) index: usize,
+    pub(super) loaded: load::LoadedWorld,
+    /// The lightmap bitmap's images, by page.
+    images: Vec<tags::Image>,
+    pub(super) pages: HashMap<LightmapKey, Image>,
+    /// The bitmap each material's base map comes from.
+    pub(super) base: HashMap<u16, TagId>,
+}
+
+impl Shape {
+    /// BSP `index` with its pages.
+    pub(super) fn read<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
+        let mut shape = Self::geometry(map, files, index)?;
+        for key in shape.loaded.world.lightmap_keys() {
+            if let Some(page) = shape.page(files, key) {
+                shape.pages.insert(key, page);
+            }
+        }
+        Ok(shape)
+    }
+
+    /// BSP `index` with no page decoded.
+    fn geometry<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, index: usize) -> Result<Self, String> {
+        let loaded = load::load_world(map, &mut Files(files), index, None).map_err(|e| e.to_string())?;
+        let base = loaded
+            .world
+            .materials()
+            .into_iter()
+            .filter_map(|m| Some((m, load::base_map(map, *loaded.shaders.get(usize::from(m))?)?)))
+            .collect();
+        let images = loaded
+            .lightmap_bitmap
+            .and_then(|id| tags::DecodedTag::read(map, id).ok())
+            .and_then(|tag| match tag.data {
+                tags::TagData::Bitmap(b) => Some(b.images),
+                _ => None,
+            })
+            .unwrap_or_default();
+        Ok(Self { index, loaded, images, pages: HashMap::new(), base })
+    }
+
+    fn page(&self, files: &mut ResourceFiles, key: LightmapKey) -> Option<Image> {
+        let image = self.images.get(usize::from(key.page))?;
+        let palette = load::page_palette(&self.loaded.palettes, key).ok()?;
+        load::decode_lightmap(image, palette, files, false).ok()
+    }
+
+    /// The pages the game's world binds: a linear page's coordinates are in
+    /// texels, which it refuses.
+    pub(super) fn game_pages(&self) -> HashMap<LightmapKey, Image> {
+        let linear = |k: &LightmapKey| self.images.get(usize::from(k.page)).is_some_and(tags::Image::is_linear);
+        self.pages.iter().filter(|(k, _)| !linear(k)).map(|(k, image)| (*k, image.clone())).collect()
+    }
+
+    /// The BSP by its base maps in `images` times its lightmap; a base map
+    /// that is not there yet is grey.
+    pub fn sketch(&self, images: &HashMap<TagId, Image>) -> NativeLoad {
+        let grey = Image::solid([128, 128, 128, 255]);
+        let base = self.base.iter().map(|(&m, bitmap)| (m, images.get(bitmap).unwrap_or(&grey).clone())).collect();
+        NativeLoad { sketch: true, ..NativeLoad::new(self.loaded.bsp, self.loaded.world.clone(), base, self.pages.clone()) }
+    }
+}
+
+/// A camera's place and direction, for what it sees first.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    pub eye: [f32; 3],
+    pub forward: [f32; 3],
+}
+
+impl View {
+    /// How far `b` is, and whether any of it may be in the picture: a corner
+    /// within 60 degrees of straight ahead, or the eye in it or beside it.
+    fn sees(&self, b: &Aabb) -> (f32, bool) {
+        let apart = |p: [f32; 3]| -> [f32; 3] { std::array::from_fn(|k| p[k] - self.eye[k]) };
+        let length = |d: [f32; 3]| d.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let near = length(apart(std::array::from_fn(|k| self.eye[k].max(b.min[k]).min(b.max[k]))));
+        let ahead = (0..8).any(|corner: usize| {
+            let d = apart(std::array::from_fn(|k| if corner >> k & 1 == 0 { b.min[k] } else { b.max[k] }));
+            d.iter().zip(self.forward).map(|(a, b)| a * b).sum::<f32>() > 0.5 * length(d)
+        });
+        (near, ahead || near < 1.0)
+    }
+}
+
+/// The base maps of `shapes`, each once: those `view` may see, and the rest,
+/// the nearest first in both. With no view they are all in the first.
+pub fn base_maps(shapes: &[Shape], view: Option<View>) -> (Vec<TagId>, Vec<TagId>) {
+    let mut found: HashMap<TagId, (bool, f32)> = HashMap::new();
+    for shape in shapes {
+        for draw in &shape.loaded.world.draws {
+            let Some(&bitmap) = shape.base.get(&draw.material) else { continue };
+            let (far, seen) = view.map_or((0.0, true), |v| v.sees(&draw.bounds));
+            let held = found.entry(bitmap).or_insert((!seen, far));
+            // A part in the picture goes before any that is not.
+            if (!seen, far) < *held {
+                *held = (!seen, far);
+            }
+        }
+    }
+    let mut order: Vec<(TagId, (bool, f32))> = found.into_iter().collect();
+    order.sort_by(|(a, x), (b, y)| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)).then(a.0.cmp(&b.0)));
+    let seen = order.partition_point(|(_, (hidden, _))| !hidden);
+    let ids = |part: &[(TagId, (bool, f32))]| part.iter().map(|(id, _)| *id).collect();
+    (ids(&order[..seen]), ids(&order[seen..]))
+}
+
+/// The smallest stored detail of a bitmap's first image: a sixteenth of the
+/// texels, or all of them for one stored at a single detail.
+pub fn coarse(map: &mut Map<MapReader>, files: &mut ResourceFiles, bitmap: TagId) -> Option<Image> {
+    let mut image = tags::Image::read(map, bitmap, 0).ok()?;
+    let last = image.lods.iter().rposition(Option::is_some)?;
+    image.lods[..last].fill(None);
+    load::colour_levels(assets::decode_image(&image, files).ok()?.levels)
+}
+
+/// A bitmap's first image, whole.
+pub fn whole(map: &mut Map<MapReader>, files: &mut ResourceFiles, bitmap: TagId) -> Option<Image> {
+    load::decode_first(map, files, bitmap)
+}
+
+/// What a load was given already decoded; it decodes the rest.
+#[derive(Default)]
+pub struct Decoded {
+    pub base: HashMap<TagId, Image>,
+    /// The stage images of the world's materials.
+    pub stages: Option<Arc<SharedDecodes>>,
+}
+
+struct Reader {
+    map: Map<MapReader>,
+    files: ResourceFiles,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// One map open several times, so its tags and textures are read on that
+/// many threads at once. Not for wasm32, which has no threads.
+pub struct Readers {
+    each: Vec<Mutex<Reader>>,
+    /// Run at the start of each thread: its priority is the caller's to say.
+    on_start: fn(),
+}
+
+impl Readers {
+    /// `source` open `count` times (at least once).
+    pub fn open(source: &MapSource, count: usize, on_start: fn()) -> Result<Self, String> {
+        let open = || -> Result<Mutex<Reader>, String> {
+            let map = source.open().map_err(|e| e.to_string())?;
+            Ok(Mutex::new(Reader { map, files: crate::scene::resource_files(source) }))
+        };
+        let each = std::thread::scope(|s| {
+            let opening: Vec<_> = (0..count.max(1)).map(|_| s.spawn(open)).collect();
+            opening
+                .into_iter()
+                .map(|t| t.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        Ok(Self { each, on_start })
+    }
+
+    /// `work` on every item, in the items' order, one thread a reader. Items
+    /// are begun in order.
+    pub fn each<I: Sync, T: Send>(
+        &self,
+        items: &[I],
+        work: impl Fn(&mut Map<MapReader>, &mut ResourceFiles, &I) -> T + Sync,
+    ) -> Vec<T> {
+        let next = AtomicUsize::new(0);
+        let (next, work) = (&next, &work);
+        let mut done: Vec<(usize, T)> = std::thread::scope(|s| {
+            let threads: Vec<_> = self
+                .each
+                .iter()
+                .take(items.len())
+                .map(|reader| {
+                    s.spawn(move || {
+                        (self.on_start)();
+                        let reader = &mut *lock(reader);
+                        let mut done = Vec::new();
+                        loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(item) = items.get(i) else { return done };
+                            done.push((i, work(&mut reader.map, &mut reader.files, item)));
+                        }
+                    })
+                })
+                .collect();
+            threads
+                .into_iter()
+                .flat_map(|t| t.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                .collect()
+        });
+        done.sort_by_key(|(i, _)| *i);
+        done.into_iter().map(|(_, t)| t).collect()
+    }
+
+    /// Every BSP of the scenario with its lightmap pages, and why each one
+    /// that did not read did not, by BSP index.
+    pub fn shapes(&self) -> (Vec<Shape>, Vec<(usize, String)>) {
+        let count = load::scenario_bsps(&mut lock(&self.each[0]).map).map_or(0, |b| b.len());
+        let (mut shapes, mut errors) = (Vec::new(), Vec::new());
+        let read = self.each(&(0..count).collect::<Vec<_>>(), |map, files, &index| Shape::geometry(map, files, index));
+        for (index, shape) in read.into_iter().enumerate() {
+            match shape {
+                Ok(shape) => shapes.push(shape),
+                Err(why) => errors.push((index, why)),
+            }
+        }
+        let keys: Vec<(usize, LightmapKey)> = shapes
+            .iter()
+            .enumerate()
+            .flat_map(|(i, shape)| shape.loaded.world.lightmap_keys().into_iter().map(move |k| (i, k)))
+            .collect();
+        let pages = self.each(&keys, |_, files, &(i, key)| shapes[i].page(files, key));
+        for ((i, key), page) in keys.into_iter().zip(pages) {
+            if let Some(page) = page {
+                shapes[i].pages.insert(key, page);
+            }
+        }
+        (shapes, errors)
+    }
+
+    /// `bitmaps` as `decode` reads them ([`coarse`], [`whole`]), without
+    /// those that do not decode.
+    pub fn images(
+        &self,
+        bitmaps: &[TagId],
+        decode: fn(&mut Map<MapReader>, &mut ResourceFiles, TagId) -> Option<Image>,
+    ) -> HashMap<TagId, Image> {
+        let read = self.each(bitmaps, |map, files, &bitmap| decode(map, files, bitmap));
+        bitmaps.iter().zip(read).filter_map(|(&bitmap, image)| Some((bitmap, image?))).collect()
+    }
+
+    /// The bitmaps the materials of `shapes` name, decoded as their stages
+    /// sample them: what [`Self::worlds`] would decode one after another.
+    pub fn stages(&self, shapes: &[Shape], palette: Option<&ScenePalette>) -> Arc<SharedDecodes> {
+        let shaders: HashSet<TagId> = shapes.iter().flat_map(|s| s.loaded.shaders.iter().copied()).collect();
+        let shaders: Vec<TagId> = shaders.into_iter().collect();
+        let named = self.each(&shaders, |map, _, &shader| load::shader_bitmaps(map, shader).map_or(Vec::new(), |(_, ids)| ids));
+        let mut bitmaps: Vec<TagId> = named.into_iter().flatten().collect();
+        bitmaps.sort_unstable_by_key(|id| id.0);
+        bitmaps.dedup();
+        let shared = Arc::new(SharedDecodes::default());
+        self.each(&bitmaps, |map, files, &bitmap| {
+            let mut decoder = ScenePalette::decoder(palette);
+            decoder.share(Arc::clone(&shared));
+            let (mut images, mut layered) = (StageImages::new(), LayeredImages::new());
+            let mut source =
+                MapStageSource { map, files, decoder: &mut decoder, images: &mut images, layered: &mut layered };
+            // A cube or a volume is decoded by asking for its shape.
+            if matches!(source.dimension(bitmap, 0), Ok(TextureDim::D2)) {
+                let _ = source.image(0, bitmap, 0);
+            }
+        });
+        shared
+    }
+
+    /// The game's world of each of `shapes` ([`NativeLoad::of_shape`]).
+    pub fn worlds(&self, shapes: Vec<Shape>, palette: Option<&ScenePalette>, decoded: &Decoded) -> Vec<NativeLoad> {
+        let shapes: Vec<_> = shapes.into_iter().map(|shape| Mutex::new(Some(shape))).collect();
+        self.each(&shapes, |map, files, shape| {
+            let shape = lock(shape).take()?;
+            Some(NativeLoad::of_shape(map, files, shape, palette, decoded))
+        })
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+
+    /// The models of `objects`, as [`NativeModels::read`] reads them.
+    pub fn models(&self, mut objects: Vec<TagId>) -> NativeModels {
+        objects.sort_unstable_by_key(|o| o.0);
+        objects.dedup();
+        // The object tags' context is read once a share.
+        let shares: Vec<&[TagId]> = objects.chunks(objects.len().div_ceil(self.each.len()).max(1)).collect();
+        let read = self.each(&shares, |map, files, share| NativeModels::read(map, files, share.iter().copied()));
+        let mut out = NativeModels::default();
+        for part in read {
+            out.models.extend(part.models);
+            for (tag, why) in part.errors {
+                if !out.errors.iter().any(|(t, _)| *t == tag) {
+                    out.errors.push((tag, why));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Takes the bakes of `loads` from `roots` as a session takes them.
+/// `custom`: a map people made ([`crate::Session::is_custom`]).
+pub fn take_bakes(source: &MapSource, loads: &mut [NativeLoad], custom: bool, roots: &crate::session::BakeRoots) -> Result<(), String> {
+    use level_light::relight::MapOrigin;
+    let origin = if custom { MapOrigin::Custom } else { MapOrigin::Shipped };
+    let mut map = source.open().map_err(|e| e.to_string())?;
+    for load in loads {
+        load.retake_bake(&mut map, origin, roots);
+    }
+    Ok(())
+}
+
+/// The sun and fog of the scenario's sky, without the rest of its scene.
+pub fn atmosphere(source: &MapSource) -> Result<crate::scene::Atmosphere, String> {
+    let mut map = source.open().map_err(|e| e.to_string())?;
+    let mut raw = crate::geometry::RawFiles::open(source).map_err(|e| e.to_string())?;
+    let mut builder = crate::scene::SceneBuilder::new(&mut map, &mut raw, ResourceFiles::new());
+    builder.atmosphere();
+    Ok(builder.finish().atmosphere)
+}
+
+#[cfg(test)]
+#[path = "sketch_tests.rs"]
+mod tests;

@@ -126,6 +126,32 @@ fn snapshots_are_equal_until_an_edit() {
     assert_ne!(PreviewSnapshot::new(&s), grown);
 }
 
+/// A picture's copy has the newest pixels and vertices while the save's
+/// stay as they were handed over, and the revision says when to make one.
+#[test]
+fn a_copy_to_look_at_takes_edits_the_save_was_not_handed() {
+    let t = Temp::new("snapshot-showing");
+    let (_, source) = t.map("source.map", &fixture_at_end());
+    let mut s = read(&source);
+    let refused = |why: &str| GeometryChanges { refusal: Some(why.into()), ..Default::default() };
+    assert_eq!(s.art_rev(), 0);
+    s.set_geometry_changes(refused("the switch is off")).unwrap();
+    s.set_geometry_changes(refused("the switch is off")).unwrap();
+    assert_eq!(s.art_rev(), 1, "the same writes again are no edit");
+    s.set(BlockKind::Weapons, 1, "position", Value::Vec3([10.0, 11.5, 12.0])).unwrap();
+    assert_eq!(s.art_rev(), 1, "a placement is not the renderer's");
+
+    let none = GeometryChanges::default();
+    let out = t.0.join("shown.map");
+    assert!(PreviewSnapshot::new(&s).write(&source, &out).is_err());
+    PreviewSnapshot::showing(&s, &none, &none).write(&source, &out).unwrap();
+    assert_ne!(std::fs::read(&out).unwrap(), fixture_at_end(), "the placement is in it");
+    assert!(s.geometry_changes().refusal.is_some(), "the save keeps what it was handed");
+    assert!(PreviewSnapshot::showing(&s, &none, &refused("locked")).write(&source, &out).is_err());
+    s.set_geometry_changes(none).unwrap();
+    assert_eq!(s.art_rev(), 2);
+}
+
 #[test]
 fn a_snapshot_writes_what_was_taken_on_another_thread() {
     let t = Temp::new("snapshot-write");

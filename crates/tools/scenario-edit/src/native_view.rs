@@ -321,6 +321,9 @@ pub struct NativeLoad {
     checksum: Option<u32>,
     /// The scenario's BSP index it was read from.
     index: Option<usize>,
+    /// It is drawn by its base maps and pages alone
+    /// ([`sketch::Shape::sketch`]).
+    sketch: bool,
 }
 
 impl NativeLoad {
@@ -339,45 +342,33 @@ impl NativeLoad {
         index: usize,
         palette: Option<&ScenePalette>,
     ) -> Result<Self, String> {
-        let loaded = load::load_world(map, &mut Files(files), index, None).map_err(|e| e.to_string())?;
+        let shape = sketch::Shape::read(map, files, index)?;
+        Ok(Self::of_shape(map, files, shape, palette, &sketch::Decoded::default()))
+    }
+
+    /// The game's world of `shape`, with what `decoded` holds of its images
+    /// and the rest decoded here.
+    fn of_shape<R: Read + Seek>(
+        map: &mut Map<R>,
+        files: &mut ResourceFiles,
+        shape: sketch::Shape,
+        palette: Option<&ScenePalette>,
+        decoded: &sketch::Decoded,
+    ) -> Self {
+        let game_pages = shape.game_pages();
+        let sketch::Shape { index, loaded, pages, base: mut base_bitmaps, .. } = shape;
         let mut base = HashMap::new();
-        let mut base_bitmaps = HashMap::new();
-        for m in loaded.world.materials() {
-            let bitmap = loaded
-                .shaders
-                .get(usize::from(m))
-                .and_then(|&shader| load::base_map(map, shader));
-            let image = bitmap.and_then(|bitmap| load::decode_first(map, files, bitmap));
-            if let (Some(bitmap), Some(image)) = (bitmap, image) {
-                base.insert(m, image);
-                base_bitmaps.insert(m, bitmap);
+        base_bitmaps.retain(|&m, &mut bitmap| {
+            let image = decoded.base.get(&bitmap).cloned().or_else(|| load::decode_first(map, files, bitmap));
+            image.is_some_and(|image| base.insert(m, image).is_none())
+        });
+        let decoder = || {
+            let mut decoder = ScenePalette::decoder(palette);
+            if let Some(stages) = &decoded.stages {
+                decoder.share(Arc::clone(stages));
             }
-        }
-        let bitmap = loaded
-            .lightmap_bitmap
-            .and_then(|id| tags::DecodedTag::read(map, id).ok())
-            .and_then(|tag| match tag.data {
-                tags::TagData::Bitmap(b) => Some(b),
-                _ => None,
-            });
-        let mut pages = HashMap::new();
-        // The game's pages carry their mip chains (`native_world_glue::load_ready`).
-        let mut game_pages = HashMap::new();
-        for k in loaded.world.lightmap_keys() {
-            let mut decoded = |mips| {
-                bitmap
-                    .as_ref()
-                    .and_then(|b| b.images.get(usize::from(k.page)))
-                    .zip(load::page_palette(&loaded.palettes, k).ok())
-                    .and_then(|(image, palette)| load::decode_lightmap(image, palette, files, mips).ok())
-            };
-            if let Some(image) = decoded(false) {
-                pages.insert(k, image);
-            }
-            if let Some(image) = decoded(true) {
-                game_pages.insert(k, image);
-            }
-        }
+            decoder
+        };
         // Layers 1, 5, 7, 8, 15 and 20; layer 3 is the game's world below
         // (its own compile is the Shader tab's alone).
         let layers = NativeLayers::read_for_scene(
@@ -389,7 +380,7 @@ impl NativeLoad {
             loaded.lightmap_bitmap.is_none(),
             &loaded.per_vertex_placements,
             0.0,
-            palette,
+            decoder(),
             false,
         );
         // The game's world, compiled and kept as the game's load keeps it.
@@ -402,7 +393,7 @@ impl NativeLoad {
             loaded.lightmap_bitmap.is_some(),
             &loaded.per_vertex_placements,
             game_pages,
-            &mut ScenePalette::decoder(palette),
+            &mut decoder(),
         );
         let mut out = Self::new(loaded.bsp, loaded.world, base, pages);
         out.base_bitmaps = base_bitmaps;
@@ -412,7 +403,21 @@ impl NativeLoad {
         out.checksum = Some(loaded.checksum);
         out.index = Some(index);
         out.lightmap_error = loaded.lightmap_error;
-        Ok(out)
+        out
+    }
+
+    /// The same BSP by its base maps and pages alone, for a picture while the
+    /// game's world is uploaded again.
+    pub fn sketched(&self) -> Self {
+        Self {
+            sketch: true,
+            game: None,
+            layers: None,
+            bake: None,
+            base_bitmaps: HashMap::new(),
+            gpu_refused: Default::default(),
+            ..self.clone()
+        }
     }
 
     /// A world and its images: the draws with no base map are left out; a
@@ -456,6 +461,7 @@ impl NativeLoad {
             bake_note: None,
             checksum: None,
             index: None,
+            sketch: false,
         }
     }
 
@@ -715,7 +721,8 @@ impl NativeLayers {
         unlit_bsp: bool,
         time: f64,
     ) -> Self {
-        Self::read_for_scene(map, files, shaders, world, pages, unlit_bsp, &[], time, None, true)
+        let decoder = ScenePalette::decoder(None);
+        Self::read_for_scene(map, files, shaders, world, pages, unlit_bsp, &[], time, decoder, true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -728,7 +735,7 @@ impl NativeLayers {
         unlit_bsp: bool,
         per_vertex_placements: &[bool],
         time: f64,
-        palette: Option<&ScenePalette>,
+        mut decoder: StageDecoder,
         with_layer3: bool,
     ) -> Self {
         let world = World {
@@ -739,7 +746,6 @@ impl NativeLayers {
             ..Default::default()
         };
         let mut images = StageImages::new();
-        let mut decoder = ScenePalette::decoder(palette);
         let mut view = layers_load::load_with(
             map,
             files,
@@ -955,6 +961,9 @@ pub struct NativeWorld {
     /// (`level_world::GameWorldDraw`); `None` for a load whose game world
     /// compiled nothing, or that has none.
     game_parts: Option<Vec<(Owner, u32)>>,
+    /// The Game look draws the fixed pass: base map times lightmap page
+    /// ([`sketch::Shape::sketch`]).
+    sketch: bool,
     /// The frame's object shadow casters and the map epoch of their caster
     /// models ([`Self::set_casters`]): the game's world's sun frame casts
     /// them under Dynamic.
@@ -1175,6 +1184,7 @@ impl NativeWorld {
             checked: false,
             view_fog: ViewFog::NONE,
             game_parts,
+            sketch: load.sketch,
             casters: (0, Vec::new()),
         }
     }
@@ -1206,6 +1216,7 @@ impl NativeWorld {
             checked: false,
             view_fog: ViewFog::NONE,
             game_parts: Some(game.parts.clone()),
+            sketch: false,
             casters: (0, Vec::new()),
         }
     }
@@ -1233,6 +1244,7 @@ impl NativeWorld {
     pub fn gap(&self) -> Option<String> {
         match self.lighting {
             Lighting::Collision => None,
+            Lighting::Game if self.sketch => None,
             Lighting::Game => (self.game_parts.is_none() && !self.layers.iter().any(|l| l.layer == LAYER_3))
                 .then(|| no_game_world(self.bsp)),
             Lighting::Flat | Lighting::LightmapOnly | Lighting::LightmapDensity => (!self.gpu.has_debug_maps()).then(|| {
@@ -1697,6 +1709,8 @@ impl NativeWorld {
                                     .entry(format!("layer 3: the game's world draws nothing ({why})")).or_default() += 1;
                             }
                         }
+                    } else if world.sketch {
+                        world.gpu.encode(device, encoder, color, color_format, depth, depth_format, viewport, extent);
                     } else {
                         // The preview's own layer 3; with none, nothing
                         // stands in and the gap is named (`NativeWorld::gap`).
@@ -2266,6 +2280,7 @@ impl NativeObjects {
 pub mod animate;
 pub mod code;
 pub mod preview;
+pub mod sketch;
 
 #[cfg(test)]
 mod tests;
