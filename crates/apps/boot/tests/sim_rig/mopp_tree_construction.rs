@@ -33,7 +33,7 @@ fn mopp_tree_constructors_match_the_original() {
     ] {
         let mut dispatch = Dispatch::default();
         family
-            .install(&mut dispatch, |at, len| image.xbe.bytes_at(at, len).ok(), [entry])
+            .install(&mut dispatch, |at, len| image.xbe.bytes_at(at, len).ok(), std::iter::once(entry))
             .unwrap();
         let mut guest = Guest::new();
         guest.map_zeroed(HEAP, HEAP_BYTES, Permissions::RW).unwrap();
