@@ -13,8 +13,8 @@
 //! [`Resolver`] says what each name is and which map label it has.
 //!
 //! [`check`] compiles the block with the script around it and puts every
-//! error at its event. [`Support`] says what the rules language or a game's
-//! host cannot do yet.
+//! error at its event. Everything a list may hold runs in a match
+//! (`game-rules`, `runtime::tests::events`).
 
 mod names;
 mod read;
@@ -199,7 +199,8 @@ pub enum Audience {
     TheirTeam,
 }
 
-/// One squad to place: `count` of a kit class at a squad place.
+/// One squad to place: `count` of a kit class at an object, an area or a
+/// squad place.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Placing {
@@ -210,17 +211,22 @@ pub struct Placing {
     pub at: String,
 }
 
-/// What an event does. A [`Support::Missing`] action stays in the list and
-/// in the source as a comment, and [`check`] refuses the script while it is
-/// there.
+/// What an event does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Door { door: String, to: Door },
-    /// Moves a lift, or any object, to where another thing of the level is.
+    /// Sends a door or a lift ([`Kind::Machine`]) to a part of the way
+    /// along its own travel: `percent` of it, 0 its start and 100 its end.
+    GoTo { machine: String, percent: u8 },
+    /// Moves an object to where another thing of the level is. A door or a
+    /// lift goes by its own machine: [`Action::GoTo`]. [`Action::moving`]
+    /// makes the right one of the two.
     Move { object: String, to: String, over: Ticks },
     /// One squad, or the squads of a wave at once.
     Spawn { squads: Vec<Placing> },
+    /// One squad, brought by the drop ship of its kind: it flies in, unloads
+    /// at the place and leaves.
     DropShip { squad: Placing },
     PlayMusic { track: String },
     StopMusic,
@@ -231,7 +237,7 @@ pub enum Action {
         at: Option<String>,
     },
     Message { to: Audience, text: String },
-    /// Big text over the middle of the screen.
+    /// A line across everyone's screen for three seconds.
     Title { text: String },
     /// The objective line, for one team or for every team.
     Objective {
@@ -239,11 +245,14 @@ pub enum Action {
         team: Option<u8>,
         text: String,
     },
+    /// Players spawn near where they stand now, until the next one.
     Checkpoint,
-    /// Takes `percent` of an object's health.
+    /// Takes `percent` of a full body from an object's health.
     Damage { object: String, percent: u8 },
     /// Removes an object, or every member of a squad.
     Remove { what: String },
+    /// Plays a cinematic of the map to everyone, by its script's name. The
+    /// match goes on under it.
     Cinematic { name: String },
     /// Puts the match's sun at an hour, 0 to 24, moving `pace` clock hours a
     /// minute of play (0 stands still).
@@ -254,33 +263,11 @@ pub enum Action {
     Script { lines: String },
 }
 
-/// Whether a part of an event can run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Support {
-    Runs,
-    /// The language has it and `h2 rules run` plays it, but the game's host
-    /// refuses a script that uses it. Why.
-    NotInGame(&'static str),
-    /// The language has no way to say it. Why.
-    Missing(&'static str),
-}
-
-const SQUADS: &str = "a match has no squads of a script's own: only Firefight's director places them";
+/// The most actors a match holds at once: what the host sends its players
+/// (`actor_net::wire::MAX_ACTORS`).
+const ACTORS: i64 = 32;
 
 impl Trigger {
-    pub fn support(&self) -> Support {
-        match self {
-            Trigger::SquadDown { .. } | Trigger::SquadBelow { .. } => Support::NotInGame(SQUADS),
-            Trigger::Pressed { .. } => Support::NotInGame("a game does not tell a script of a press yet"),
-            Trigger::Enters { .. }
-            | Trigger::Leaves { .. }
-            | Trigger::Destroyed { .. }
-            | Trigger::Timer { .. }
-            | Trigger::ObjectiveSet { .. }
-            | Trigger::RoundStart => Support::Runs,
-        }
-    }
-
     /// Whether it names the player who set it off.
     fn gives_player(&self) -> bool {
         match self {
@@ -291,31 +278,16 @@ impl Trigger {
     }
 }
 
-impl Condition {
-    pub fn support(&self) -> Support {
-        match self {
-            Condition::SquadBelow { .. } | Condition::SquadAtLeast { .. } => Support::NotInGame(SQUADS),
-            _ => Support::Runs,
-        }
-    }
-}
-
 impl Action {
-    /// Removing a squad is the one part this cannot tell from the action
-    /// alone: [`write`] finds it by the level's names.
-    pub fn support(&self) -> Support {
-        match self {
-            Action::Spawn { .. } => Support::NotInGame(SQUADS),
-            Action::DropShip { .. } => {
-                Support::Missing("drop ships fly for Firefight's director alone, and a script has no call for one")
-            }
-            Action::Title { .. } => {
-                Support::Missing("a script has no big text of its own: a message is the nearest it has")
-            }
-            Action::Checkpoint => Support::Missing("a script cannot save the game"),
-            Action::Damage { .. } => Support::Missing("a script reads damage but cannot do any"),
-            Action::Cinematic { .. } => Support::Missing("a script cannot play a cinematic"),
-            _ => Support::Runs,
+    /// What a person who picks "move" for `name` means: [`Action::GoTo`]
+    /// the end of its way for a door or a lift, and [`Action::Move`] to
+    /// `to` for the rest. An editor offers this and never picks between the
+    /// two itself.
+    pub fn moving(name: &str, to: &str, over: Ticks, level: &dyn Resolver) -> Action {
+        if level.find(name).is_some_and(|t| t.kind == Kind::Machine) {
+            Action::GoTo { machine: name.into(), percent: 100 }
+        } else {
+            Action::Move { object: name.into(), to: to.into(), over }
         }
     }
 }
@@ -323,11 +295,18 @@ impl Action {
 /// What a name of the level is to an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// One placed object: a door, a lift, a switch, a crate, a vehicle.
+    /// One placed object with no travel of its own: a switch, a crate, a
+    /// vehicle.
     Object,
+    /// One of the map's machines, which goes along its own travel: a door,
+    /// a lift. It is an object too, and is taken wherever one is, but for
+    /// [`Action::Move`].
+    Machine,
     /// One area: a trigger volume or a netgame flag's.
     Area,
-    /// Where a squad is placed: one or more objects of one label.
+    /// Many things of one label, which a script has only as a set: where
+    /// a squad is placed. A squad is placed at an object, a machine or an
+    /// area too.
     SquadPlace,
     /// A squad, by its slot, 0 to 15.
     Squad(u8),
@@ -337,6 +316,7 @@ impl Kind {
     pub fn words(self) -> &'static str {
         match self {
             Kind::Object => "an object",
+            Kind::Machine => "a door or a lift",
             Kind::Area => "an area",
             Kind::SquadPlace => "a squad place",
             Kind::Squad(_) => "a squad",
@@ -347,6 +327,7 @@ impl Kind {
     fn word(self) -> &'static str {
         match self {
             Kind::Object => "object",
+            Kind::Machine => "machine",
             Kind::Area => "area",
             Kind::SquadPlace => "place",
             Kind::Squad(_) => "squad",
@@ -354,7 +335,9 @@ impl Kind {
     }
 
     fn of_word(word: &str) -> Option<Kind> {
-        [Kind::Object, Kind::Area, Kind::SquadPlace, Kind::Squad(0)].into_iter().find(|k| k.word() == word)
+        [Kind::Object, Kind::Machine, Kind::Area, Kind::SquadPlace, Kind::Squad(0)]
+            .into_iter()
+            .find(|k| k.word() == word)
     }
 }
 
@@ -374,6 +357,12 @@ pub trait Resolver {
     /// Every name, for the nearest one in a message.
     fn names(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// What `name` is, for a name the level has and no script can find:
+    /// "a trigger volume, and ...".
+    fn why_not(&self, _name: &str) -> Option<String> {
+        None
     }
 }
 
@@ -397,7 +386,7 @@ pub enum Part {
     Action(usize),
 }
 
-/// One thing wrong, or one thing to know, and where.
+/// One thing wrong, and where. The script cannot be built with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     /// The event's place in the list; none for the script round the block.
@@ -406,13 +395,6 @@ pub struct Finding {
     pub name: String,
     pub part: Part,
     pub problem: Problem,
-}
-
-impl Finding {
-    /// Whether the script cannot be built with it.
-    pub fn is_error(&self) -> bool {
-        !matches!(self.problem, Problem::NotInGame(_))
-    }
 }
 
 impl std::fmt::Display for Finding {
@@ -444,8 +426,12 @@ pub enum Problem {
     Text(&'static str),
     #[error("the level has nothing named \"{name}\"{}", .near.as_ref().map(|n| format!(". Did you mean \"{n}\"?")).unwrap_or_default())]
     Unknown { name: String, near: Option<String> },
+    #[error("\"{name}\" is {why}")]
+    OutOfReach { name: String, why: String },
     #[error("\"{name}\" is {is}, and this takes {wants}")]
     WrongKind { name: String, is: &'static str, wants: &'static str },
+    #[error("\"{name}\" is a door or a lift, and it goes along its own way: use Go to and not Move")]
+    GoTo { name: String },
     #[error("\"{name}\" has the label \"{label}\", and a label is 1 to 32 lowercase letters, digits, _, - and .")]
     BadLabel { name: String, label: String },
     #[error("\"{name}\" and \"{other}\" have one label, so a script cannot tell them apart")]
@@ -462,10 +448,6 @@ pub enum Problem {
     Itself,
     #[error("no event sets the objective \"{0}\"")]
     NeverSet(String),
-    #[error("not in the rules language yet: {0}")]
-    Missing(&'static str),
-    #[error("a game refuses the script for now: {0}")]
-    NotInGame(&'static str),
     /// The compiler's own message, at a line of the source.
     #[error("line {line}: {message}")]
     Script { line: u32, message: String },
@@ -480,20 +462,17 @@ pub enum Problem {
 /// Everything there is to say about the list in the script `base`: what the
 /// list has wrong, then the compiler's errors at the events they came from.
 pub fn check(base: &str, list: &EventList, level: &dyn Resolver) -> Vec<Finding> {
-    let written = match write(base, list, level) {
-        Ok(w) => w,
-        Err(findings) => return findings,
-    };
-    let mut findings = written.findings.clone();
-    findings.extend(crate::diagnose(&written.source).errors().map(|d| written.finding(d)));
-    findings
+    match write(base, list, level) {
+        Ok(w) => crate::diagnose(&w.source).errors().map(|d| w.finding(d)).collect(),
+        Err(findings) => findings,
+    }
 }
 
 /// The script with its events, compiled and held to the budget as
-/// [`crate::ship`] does; else every finding, an error among them.
+/// [`crate::ship`] does; else every finding.
 pub fn build(base: &str, list: &EventList, level: &dyn Resolver) -> Result<(Ir, Report), Vec<Finding>> {
     let findings = check(base, list, level);
-    if findings.iter().any(Finding::is_error) {
+    if !findings.is_empty() {
         return Err(findings);
     }
     let source = write(base, list, level)?.source;

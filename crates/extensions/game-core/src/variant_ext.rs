@@ -10,7 +10,9 @@
 //! **Who applies it.** A machine alone, the host of a Live game, and a
 //! Live guest whose block came from its host. Never on System Link
 //! (decided 6a: extras are off there, so every machine plays the game's
-//! own rules).
+//! own rules), but for the time of day: it changes only the picture, and
+//! goes to the guests with the record itself (`rules::record`;
+//! [`Decision::Light`]).
 //!
 //! **How a guest gets it** ([`Transport`]). The game's wire drops the
 //! spare bytes, so a guest's record has none of its own. At each
@@ -168,20 +170,28 @@ pub enum Decision {
     Apply { ext: Ext, who: &'static str },
     /// The block asks for options this machine doesn't apply; why.
     Off { ext: Ext, why: &'static str },
+    /// A System Link game: the block's time of day (`light`) and none of
+    /// its other options.
+    Light { ext: Ext, light: Ext },
 }
 
 impl Decision {
     /// The host and guests using its block apply the same clock override.
     pub fn day_night(&self) -> bool {
-        matches!(self, Decision::Apply { ext, .. } if ext.day_night)
+        matches!(self, Decision::Apply { ext, .. } | Decision::Light { light: ext, .. } if ext.day_night)
     }
 
     /// The options when they set the match's time of day or how long a day
-    /// takes ([`crate::match_sun`]): host, guest with its host's block, or
-    /// alone. Each machine works the hour out from the game tick.
+    /// takes ([`crate::match_sun`]): host, guest with its host's block,
+    /// alone, or any machine on System Link. Each machine works the hour out
+    /// from the game tick.
     pub fn light(&self) -> Option<Ext> {
         match self {
-            Decision::Apply { ext, .. } if ext.time_of_day != 0 || ext.day_length != 0 => Some(*ext),
+            Decision::Apply { ext, .. } | Decision::Light { light: ext, .. }
+                if ext.time_of_day != 0 || ext.day_length != 0 =>
+            {
+                Some(*ext)
+            }
             _ => None,
         }
     }
@@ -269,9 +279,17 @@ impl Decision {
             Decision::Off { ext, why } => {
                 format!("variant options: {} not applied: {why}", ext.summary())
             }
+            Decision::Light { ext, light } if ext == light => {
+                format!("variant options: {} (System Link)", light.summary())
+            }
+            Decision::Light { ext, light } => {
+                format!("variant options: only {} of {}: {LINK}", light.summary(), ext.summary())
+            }
         }
     }
 }
+
+const LINK: &str = "System Link plays the game's own rules";
 
 /// Decides for a variant's options and the squad session (`class` its
 /// network class at `+0x18`); `host_sent` when a guest's block came from
@@ -283,9 +301,9 @@ pub fn decide(e: Ext, session: Option<(&Session, u32)>, host_sent: bool) -> Deci
     match session {
         Some((s, class)) if s.live() && s.peers > 1 => {
             if class == SYSTEM_LINK {
-                Decision::Off {
-                    ext: e,
-                    why: "System Link plays the game's own rules",
+                match e.light() {
+                    Some(light) => Decision::Light { ext: e, light },
+                    None => Decision::Off { ext: e, why: LINK },
                 }
             } else if s.is_host() {
                 Decision::Apply {
@@ -377,7 +395,7 @@ pub fn heard(h: &HostVariantExt, own: u64) -> Heard {
 pub enum Part {
     /// No networked game: nothing to send or take.
     Alone,
-    /// System Link: extras off.
+    /// System Link: extras off, but for the time of day.
     SystemLink,
     LiveHost,
     LiveGuest,
@@ -411,6 +429,13 @@ pub fn part_now<M: Gm + ?Sized>(m: &M) -> (Part, Vec<live_proto::Xuid>) {
         _ => Vec::new(),
     };
     (part, guests)
+}
+
+/// Whether this machine is in a System Link session, alone in it or not:
+/// what a record sent or read now takes its time of day along by.
+pub fn on_system_link<M: Gm + ?Sized>(m: &M) -> bool {
+    coop_probe::read_session(m)
+        .is_some_and(|s| m.u32(s.addr.wrapping_add(SESSION_NETWORK_CLASS)) == Some(SYSTEM_LINK))
 }
 
 /// Asks `ask` (the HLE, waiting at most its argument) until the host's
@@ -726,10 +751,8 @@ impl hooks::Feature for Transport {
                     Part::Alone => {}
                     Part::SystemLink => {
                         if !mine.is_default() {
-                            logging::info!(
-                                target: "variant_options", "{} off: System Link plays the game's own rules",
-                                mine.summary()
-                            );
+                            let s = session.as_ref().map(|(s, c)| (s, *c));
+                            logging::info!(target: "variant_options", "{}", decide(mine, s, false).line());
                         }
                     }
                     Part::LiveHost => {
@@ -889,8 +912,25 @@ mod tests {
         assert!(decide(e, Some((&host, 2)), false).day_night());
         assert!(decide(e, Some((&guest, 2)), true).day_night());
         assert!(!decide(e, Some((&guest, 2)), false).day_night());
-        assert!(!decide(e, Some((&host, SYSTEM_LINK)), false).day_night());
+        assert!(decide(e, Some((&host, SYSTEM_LINK)), false).day_night());
+        assert!(decide(e, Some((&guest, SYSTEM_LINK)), false).day_night());
         assert!(!decide(Ext::default(), None, false).day_night());
+    }
+
+    #[test]
+    fn system_link_takes_the_time_of_day_and_no_other_option() {
+        let light = Ext { time_of_day: 19, day_night: true, day_length: 48, ..Ext::RETAIL };
+        let every = Ext { gravity: 50, speed: 200, damage: 200, unlimited_grenades: true, primary: 1, ..light };
+        for machine in [session(3, true), session(3, false)] {
+            let d = decide(every, Some((&machine, SYSTEM_LINK)), false);
+            assert_eq!(d.light(), Some(light));
+            assert_eq!((d.gravity(), d.speed(), d.vitality(), d.weapons()), (1.0, None, None, None));
+            assert!(!d.unlimited_grenades() && d.script().is_none());
+            assert!(d.line().contains("only"), "{}", d.line());
+            // What a guest hears is the light alone, and it plays the same.
+            assert_eq!(decide(light, Some((&machine, SYSTEM_LINK)), false).light(), d.light());
+        }
+        assert_eq!(decide(half(), Some((&session(3, true), SYSTEM_LINK)), false).light(), None);
     }
 
     #[test]
@@ -905,7 +945,6 @@ mod tests {
             assert_eq!(on_host.sun().unwrap().at(tick), on_guest.sun().unwrap().at(tick));
         }
         assert_eq!(decide(e, Some((&guest, 2)), false).light(), None, "not the host's block");
-        assert_eq!(decide(e, Some((&host, SYSTEM_LINK)), false).light(), None);
         let still = Ext { day_night: true, ..Ext::default() };
         assert_eq!(decide(still, None, false).light(), None, "the level light starts the map's clock");
     }

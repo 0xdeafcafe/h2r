@@ -104,7 +104,8 @@ Two consequences:
   unchanged.
 - **The spare bytes do not.** A client's copy holds whatever its receive
   buffer had there. Anything outside the wire fields needs a channel of its
-  own (section 3).
+  own (section 3), but for a time of day on System Link, which follows the
+  fields ([match-time-of-day.md](match-time-of-day.md#who-agrees-with-whom)).
 
 Matchmaking: the host picks a hopper entry (`0x192eb0`) and installs its
 record with `0x5b9d0` without the clean-up; clients get it as above. The

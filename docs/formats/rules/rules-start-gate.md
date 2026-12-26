@@ -205,10 +205,12 @@ when it is set. It is set in every replay and while a film named with
 - The gate blocks on label and tag-group problems only.
 - The host answers the label reads (**Code**, `rules/census.rs`):
   `objects labelled`, `o.number`, `zone.label`, `zone.id` and `o.team`.
-  `runtime::host_refusal` refuses a script that calls `inside` or
-  `ticks_held` or answers `on enter` or `on leave`, since no zone has a
-  volume a host can test; such a script that passes the gate plays the
-  carrier's rules.
+- A trigger volume is in the census by its name in lowercase, on both
+  builders (`forge_doc::add_volumes`). A flag, an object or a starting
+  location of the same label wins over it, so a label finds what it found
+  on a map whose volumes have no names. On a host whose map file did not
+  read it is missing, and a script that needs it is blocked. A census Live
+  holds has the volumes that the build which wrote it read.
 - The teams `per team` reads on the host are the roster's teams when the
   variant is a team game, and none otherwise.
 - The lobby's verdict is this machine's. A guest's status line shows

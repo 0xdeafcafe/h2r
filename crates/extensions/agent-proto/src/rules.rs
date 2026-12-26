@@ -113,7 +113,7 @@ pub struct Labelled {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<u8>,
     /// The placement id `zone.id` reads: the block's number times 65,536
-    /// plus the entry's index.
+    /// (255 for a trigger volume) plus the entry's index.
     pub id: u32,
     /// The script declares a label of this text.
     pub declared: bool,
@@ -122,7 +122,8 @@ pub struct Labelled {
 // ---- rules.zones ----
 
 /// One zone the host built (docs/formats/game-markers/gametype-markers.md, "In a
-/// script"): a netgame flag's, with the shape a script's `inside` tests.
+/// script"): a netgame flag's, with the shape a script's `inside` tests, or
+/// a trigger volume's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Zone {
     /// The placement id `zone.id` reads.
@@ -132,14 +133,15 @@ pub struct Zone {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<i32>,
     /// Which step of the order made the shape: `area` (the flag's own),
-    /// `corners` (a hill's corner flags) or `default` (the cylinder).
+    /// `corners` (a hill's corner flags) or `default` (the cylinder); or
+    /// `volume`, whose area is the upright box round the volume.
     pub shape: String,
     /// The area, in plain numbers: `{"radius": r, "below": b, "above": a}`
     /// or `{"path": [[x, y], ...], "below": b, "above": a}`, the path in
     /// offsets from `at`.
     pub area: serde_json::Value,
-    /// The area's centre marker in world units: the flag, or a hill's
-    /// corners' middle.
+    /// The area's centre marker in world units: the flag, a hill's corners'
+    /// middle, or the middle of a volume's floor.
     pub at: [f32; 3],
     /// This zone reports its players' enters and leaves; the other
     /// corners of a hill name the same zone and report none.
@@ -147,7 +149,7 @@ pub struct Zone {
 }
 
 /// `rules.zones`' answer: the running script's zones, in id order; empty
-/// when no script runs or the map has no flags.
+/// when no script runs or the map has no flags and no named volumes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Zones {
     #[serde(default)]

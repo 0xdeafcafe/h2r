@@ -189,7 +189,7 @@ quick time_limit, bounce_points, suicide_costs
   `quick.unknown`, a repeated one `quick.twice`. Five is the pregame
   panel's row count (`lobby_options::PANEL_ROWS`, **Code**). The dialog
   lists the marks first; when the script's unmarked options fit after
-  them in its eight rows (`variant_quick::DIALOG_ROWS`), they follow in
+  them in eight rows (`variant_quick::DIALOG_ROWS`), they follow in
   declaration order, so the dialog is the script's whole options page
   (Siege: five marks, then Overtime and Rounds). A script with more
   keeps its marks alone.
@@ -286,9 +286,20 @@ Moved to [rules-variants-lineup.md](rules-variants-lineup.md).
 
 ### Quick Options in the lobby
 
-**Day-night cycle**, then **Time of day**, appear at the end of the dialog
-when the script has Quick Options marks and a slot is free after its own
-rows. **Time of day** is the hour the match is lit for
+**Day-night cycle**, then **Time of day**, are the last rows of the dialog
+when the script has Quick Options marks. The dialog shows eight rows. With
+more (Siege has nine) the eighth is **More settings**, whose picker turns the
+page:
+
+| Siege | Rows 1 to 7 | Row 8 |
+|---|---|---|
+| first page | Respawn Time, Respawn wave, Phase time, Capture time, Sites, Overtime, Rounds | More settings: 1 of 2 |
+| second page | Phase time, Capture time, Sites, Overtime, Rounds, Day-night cycle, Time of day | More settings: 2 of 2 |
+
+The last page ends at the last row and repeats some of the page before, so
+the list has eight rows on every page (`variant_quick::page::Dialog`).
+
+**Time of day** is the hour the match is lit for
 ([match-time-of-day.md](../../extensions/game/match-time-of-day.md)).
 **As the Map** clears it. For the cycle, pick **On** to run the [map clock](../../engine/native-render/lighting/day-night.md#map-and-match-defaults)
 or **Map default** to clear the override. The five lines on the lobby
@@ -338,7 +349,7 @@ the page `variant-quick` in place of retail's screen 222. It is the
 shared settings dialog ([ui-builder.md](../../extensions/game/ui-builder.md#the-settings-dialog))
 from `content/ui/screens/variant-quick.yaml`: Quick Options' own panel,
 the variant's name, eight row slots bound `quick.0` to `quick.7`
-(`variant_quick::dialog_rows_with`), the
+(`variant_quick::dialog_rows_with`, a page at a time), the
 focused row's help under the rows (an option's description; for a
 setting, what it sets: `page::help`) and the value picker on A, which
 lists at most twelve values: a wider range is a ladder of round values

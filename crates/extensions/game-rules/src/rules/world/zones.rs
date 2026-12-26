@@ -2,10 +2,10 @@
 //! `inside`, `player_of`, `ticks_held`, `on enter`, `on leave`, `on spawn`
 //! and `on death` read in the running game.
 //!
-//! A zone is a labelled netgame flag ([`super::super::census::Table`]): the
-//! host's census has no trigger volumes, so every zone is a flag. Its
-//! shape is an [`Area`] round the flag, from the first of these that
-//! applies (docs/formats/game-markers/gametype-markers.md, "In a script"):
+//! A zone is a labelled netgame flag or a named trigger volume of the map
+//! ([`super::super::census::Table`]). A flag's shape is an [`Area`] round it,
+//! from the first of these that applies
+//! (docs/formats/game-markers/gametype-markers.md, "In a script"):
 //!
 //! 1. The flag's own area, when the census has one (the Forge document's
 //!    area on the flag, `Thing::area`): a radius, a box, a sphere or a
@@ -31,12 +31,21 @@
 //!    [`Area::default`], an upright cylinder of [`RADIUS`]
 //!    from [`BELOW`] under it to [`ABOVE`] over it. [`Source::Default`].
 //!
+//! A trigger volume ([`Source::Volume`]) is its own box, turned and tilted
+//! as the map has it, and a player is in it by the middle of its unit, as
+//! the game's own test has it (`0x0011c470`). Its [`Shape`] is the upright
+//! box round that one, which is itself unless it is tilted: what is drawn
+//! and what the bots go to. A volume that moves with an object is no zone
+//! (`forge_doc::VolumeRow`).
+//!
 //! The sizes of the default are ours: retail's capture radius and height
 //! (Territories' marker `T+0/+0x20/+0x40`) are not traced, so they are
 //! "Not verified".
 //!
 //! A body is a living player's unit ([`bodies`]): its roster slot, team,
-//! unit datum and place. A unit in a vehicle holds its position relative to
+//! unit datum and place. A labelled object of the map enters and leaves a
+//! zone too ([`Zones::objects_in`]), as its own handle, and holds none: only
+//! players do. A unit in a vehicle holds its position relative to
 //! the seat, so its place is the vehicle's
 //! ([`super::objects::position`]). [`Zones::occupancy`] is who is in which zone
 //! now; [`Seen`] is what the VM was last told, and [`events`] is the
@@ -52,6 +61,7 @@ use forge_doc::BlockKind;
 use game_markers::Area;
 use game_markers::area::{RACE_CHECKPOINT_HEIGHT, RACE_CHECKPOINT_RADIUS, RACE_CHECKPOINT_VEHICLE_RADIUS};
 
+use crate::coop_players::volumes::Volume;
 use crate::firefight::runtime::read_players;
 use crate::rules::census::Table;
 
@@ -102,6 +112,8 @@ pub enum Source {
     Corners,
     /// The default cylinder round a lone flag.
     Default,
+    /// A trigger volume of the map.
+    Volume,
 }
 
 impl Source {
@@ -111,6 +123,7 @@ impl Source {
             Source::Area => "area",
             Source::Corners => "corners",
             Source::Default => "default",
+            Source::Volume => "volume",
         }
     }
 }
@@ -125,16 +138,79 @@ pub struct Zone {
     /// A race checkpoint with no area of its own: [`Zone::holds`] is Halo
     /// 1's touch test round its flag, not the shape.
     pub checkpoint: bool,
+    /// A trigger volume's own box, which tells who is in it.
+    pub volume: Option<Volume>,
 }
 
 impl Zone {
-    /// Whether a player's body is in the zone.
-    pub fn holds(&self, b: &Body) -> bool {
-        match &self.shape {
-            Shape::Area { at, .. } if self.checkpoint => checkpoint_touched(*at, b),
-            shape => shape.contains(b.at),
+    /// The zone of the trigger volume `v`, reported by its own handle.
+    pub fn of_volume(handle: u32, v: Volume) -> Zone {
+        // Half its reach along `axis`, over its three sides.
+        let reach = |axis: [f32; 3]| -> f32 {
+            let along = |side: [f32; 3]| side.iter().zip(axis).map(|(a, b)| a * b).sum::<f32>().abs();
+            v.axes.iter().zip(v.size).map(|(&side, len)| along(side) * len / 2.0).sum()
+        };
+        let [forward, ..] = v.axes;
+        let yaw = if forward[0].hypot(forward[1]) > 1e-4 { forward[1].atan2(forward[0]) } else { 0.0 };
+        let (s, c) = yaw.sin_cos();
+        let up = reach([0.0, 0.0, 1.0]);
+        let [x, y, z] = volume_middle(&v);
+        let mut area = Area::boxed([reach([c, s, 0.0]), reach([-s, c, 0.0])]);
+        (area.below, area.above) = (0.0, 2.0 * up);
+        Zone {
+            shape: Shape::Area { at: [x, y, z - up], yaw, area },
+            reporter: handle,
+            source: Source::Volume,
+            checkpoint: false,
+            volume: Some(v),
         }
     }
+
+    /// Whether the place `at` is in the zone.
+    pub fn contains(&self, at: [f32; 3]) -> bool {
+        self.volume.map_or_else(|| self.shape.contains(at), |v| v.contains(at))
+    }
+
+    /// Whether a player's body is in the zone.
+    pub fn holds(&self, b: &Body) -> bool {
+        match (&self.shape, self.volume) {
+            (_, Some(v)) => v.contains(b.middle),
+            (Shape::Area { at, .. }, None) if self.checkpoint => checkpoint_touched(*at, b),
+            (shape, None) => shape.contains(b.at),
+        }
+    }
+}
+
+/// The middle of a trigger volume.
+fn volume_middle(v: &Volume) -> [f32; 3] {
+    let half = |k: usize| v.axes.iter().zip(v.size).map(|(side, len)| side[k] * len / 2.0).sum::<f32>();
+    [0, 1, 2].map(|k| v.origin[k] + half(k))
+}
+
+/// How far over a trigger volume's bottom its place is, at most.
+pub const VOLUME_PLACE: f32 = 3.0;
+
+/// The place a trigger volume stands for, where a squad comes and a thing
+/// is moved to: its middle, or [`VOLUME_PLACE`] over its bottom in a tall
+/// one. A squad's cast for the ground goes from 1 over its place to 6
+/// under it (`firefight::spot`), so it finds ground up to 3 under the
+/// volume's bottom.
+pub fn volume_place(v: &Volume) -> [f32; 3] {
+    let Shape::Area { at, area, .. } = Zone::of_volume(0, *v).shape;
+    [at[0], at[1], at[2] + (area.above / 2.0).min(VOLUME_PLACE)]
+}
+
+/// The trigger volume `index` of the loaded scenario.
+pub fn volume(m: &dyn GuestMemory, index: u32) -> Option<Volume> {
+    use crate::coop_players::volumes::{VOLUME_FORWARD, VOLUME_ORIGIN, VOLUME_SIZE, VOLUME_STRIDE, VOLUME_UP};
+    use map::scenario_layout::TRIGGER_VOLUMES;
+    let scenario = m.u32(guest_layout::points::SCENARIO.base).ok().filter(|&s| s != 0)?;
+    let count = m.u32(scenario.wrapping_add(TRIGGER_VOLUMES)).ok()?;
+    let base = m.u32(scenario.wrapping_add(TRIGGER_VOLUMES + 4)).ok()?;
+    let at = base.wrapping_add((index < count).then_some(index)?.wrapping_mul(VOLUME_STRIDE));
+    let part = |field: u32| m.vec3(at.wrapping_add(field)).ok();
+    let index = u16::try_from(index).ok()?;
+    Volume::new(index, part(VOLUME_ORIGIN)?, part(VOLUME_FORWARD)?, part(VOLUME_UP)?, part(VOLUME_SIZE)?)
 }
 
 /// Halo 1's touch test of a race checkpoint at `flag`
@@ -148,7 +224,7 @@ pub fn checkpoint_touched(flag: [f32; 3], b: &Body) -> bool {
     (b.riding || z.abs() <= RACE_CHECKPOINT_HEIGHT) && x * x + y * y + z * z <= radius * radius
 }
 
-/// Every flag's zone in a game, by handle.
+/// Every zone of a game, by handle.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Zones {
     zones: BTreeMap<u32, Zone>,
@@ -255,7 +331,7 @@ impl Zones {
         // each a checkpoint of their own, as in Halo 1.
         let mut groups: BTreeMap<(&str, i32), Vec<(u32, [f32; 3])>> = BTreeMap::new();
         for t in table.things() {
-            if t.block != BlockKind::NetgameFlags
+            if t.block != Some(BlockKind::NetgameFlags)
                 || t.area.is_some()
                 || t.text == forge_doc::RACE_CHECKPOINT_LABEL
             {
@@ -267,7 +343,7 @@ impl Zones {
         }
         let mut zones = BTreeMap::new();
         for t in table.things() {
-            if t.block != BlockKind::NetgameFlags {
+            if t.block != Some(BlockKind::NetgameFlags) {
                 continue;
             }
             let Some(p) = at(t.index) else { continue };
@@ -280,6 +356,7 @@ impl Zones {
                 reporter: t.handle(),
                 source: Source::Area,
                 checkpoint: false,
+                volume: None,
             });
             let corners = || {
                 let group = t.number.and_then(|n| groups.get(&(t.text.as_str(), n)))?;
@@ -294,6 +371,7 @@ impl Zones {
                     reporter: group.iter().map(|(h, _)| *h).min().unwrap_or(t.handle()),
                     source: Source::Corners,
                     checkpoint: false,
+                    volume: None,
                 })
             };
             let zone = own.or_else(corners).unwrap_or_else(|| Zone {
@@ -305,13 +383,15 @@ impl Zones {
                 reporter: t.handle(),
                 source: Source::Default,
                 checkpoint: t.text == forge_doc::RACE_CHECKPOINT_LABEL,
+                volume: None,
             });
             zones.insert(t.handle(), zone);
         }
         Zones { zones }
     }
 
-    /// The zones of the loaded map's flags; none when they cannot be read.
+    /// The zones of the loaded map's flags and trigger volumes; none when
+    /// they cannot be read.
     pub fn read(m: &dyn GuestMemory, table: &Table) -> Zones {
         let facings = engine::objectives::netgame_flag_facings(m).unwrap_or_default();
         let flags: Vec<([f32; 3], f32)> = engine::objectives::netgame_flags(m)
@@ -320,7 +400,13 @@ impl Zones {
             .enumerate()
             .map(|(i, (at, _, _))| (at, facings.get(i).copied().unwrap_or(0.0)))
             .collect();
-        Zones::new(table, &flags)
+        let mut zones = Zones::new(table, &flags);
+        // A thing in no block is a trigger volume.
+        for t in table.things().iter().filter(|t| t.block.is_none()) {
+            let zone = volume(m, t.index).map(|v| Zone::of_volume(t.handle(), v));
+            zones.zones.extend(zone.map(|z| (t.handle(), z)));
+        }
+        zones
     }
 
     pub fn get(&self, zone: u32) -> Option<&Zone> {
@@ -339,7 +425,7 @@ impl Zones {
     /// Whether `at` is inside `zone`'s shape; a handle with no zone holds
     /// nothing.
     pub fn contains(&self, zone: u32, at: [f32; 3]) -> bool {
-        self.zones.get(&zone).is_some_and(|z| z.shape.contains(at))
+        self.zones.get(&zone).is_some_and(|z| z.contains(at))
     }
 
     /// Whether a player's body is in `zone` ([`Zone::holds`]).
@@ -373,6 +459,19 @@ impl Zones {
             for b in bodies.iter().filter(|b| z.holds(b)) {
                 out.insert((handle, b.unit));
             }
+        }
+        out
+    }
+}
+
+impl Zones {
+    /// Which of the map's labelled objects are in which zone, as
+    /// `(zone, object)` pairs, by where each object is
+    /// (`super::objects::labelled_places`).
+    pub fn objects_in(&self, objects: &[(u32, [f32; 3])], reports: impl Fn(u32) -> bool) -> BTreeSet<(u32, u32)> {
+        let mut out = BTreeSet::new();
+        for (&handle, z) in self.zones.iter().filter(|(h, z)| z.reporter == **h && reports(**h)) {
+            out.extend(objects.iter().filter(|(_, at)| z.contains(*at)).map(|(object, _)| (handle, *object)));
         }
         out
     }
@@ -781,6 +880,33 @@ mod tests {
         assert_eq!(seen.alive, 0);
     }
 
+    /// A tilted trigger volume holds what its own box holds, and its shape,
+    /// which is drawn, is the upright box round that one.
+    #[test]
+    fn a_tilted_volume_is_its_own_box_and_its_shape_goes_round_it() {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        // Four long up a slope of 45 degrees, two wide and one thick.
+        let v = Volume::new(0, [0.0; 3], [half, 0.0, half], [-half, 0.0, half], [4.0, 2.0, 1.0]).unwrap();
+        let zone = Zone::of_volume(7, v);
+        assert_eq!((zone.reporter, zone.source), (7, Source::Volume));
+        let on_the_slope = [1.5, 1.0, 1.8];
+        let under_it = [2.5, 1.0, 0.5];
+        for (at, inside) in [(on_the_slope, true), (under_it, false)] {
+            assert_eq!(zone.contains(at), inside, "{at:?}");
+            assert!(zone.shape.contains(at), "the shape is the room it takes: {at:?}");
+            // A player is in it by its middle, not its feet.
+            let b = Body { middle: at, ..body(0, 0, [90.0; 3]) };
+            assert_eq!(zone.holds(&b), inside, "{at:?}");
+        }
+        for corner in [[0.0; 3], [4.0 * half, 2.0, 4.0 * half], [-half, 0.0, half]] {
+            let Shape::Area { at, yaw, area } = &zone.shape;
+            // In by a hair, which the turn's rounding takes.
+            let mid = zone.shape.middle();
+            let within = [0, 1, 2].map(|k| corner[k] + (mid[k] - corner[k]) * 1e-3);
+            assert!(area.contains_turned(*at, *yaw, within), "{corner:?}");
+        }
+    }
+
     /// A box on a flag facing a quarter turn and a half: its zone turns
     /// with the flag, and the wall the game draws for it has its corners
     /// where the zone does.
@@ -798,7 +924,7 @@ mod tests {
             number: None,
             class: Class::Flag,
             designator: None,
-            block: BlockKind::NetgameFlags,
+            block: Some(BlockKind::NetgameFlags),
             index: 0,
             area: Some(forge_doc::Area::try_from(&boxed).unwrap()),
         }]);

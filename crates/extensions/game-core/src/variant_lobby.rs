@@ -4,12 +4,13 @@
 //!
 //! One or two options read as "Gravity: 50%"; more as "More Options: 4 on",
 //! since the panel holds five lines. Two things a player must know come
-//! first: that System Link plays without them, and how many of a Live
+//! first: that System Link plays without them, but for the time of day
+//! ([`crate::variant_ext::Decision::Light`]), and how many of a Live
 //! host's guests are on a build that lacks them (their presence says so,
 //! [`live_hle::Hle::players_lacking`]).
 //!
-//! **A guest's lines.** The game's wire drops the block, so a guest's lobby
-//! record has none. A Live host puts the block on its session as soon as
+//! **A guest's lines.** The game's wire drops the block, so a Live guest's
+//! lobby record has none. A Live host puts the block on its session as soon as
 //! the lobby's variant has it, not only at the start
 //! ([`crate::variant_ext::Transport`], which sends it again then), and a
 //! guest reads it from there every [`EVERY`].
@@ -100,14 +101,19 @@ pub fn lines(e: &Ext, part: Part, older: usize) -> Lines {
     if options.is_empty() {
         return Lines::default();
     }
+    let every = options.len();
     if part == Part::SystemLink {
-        return Lines {
-            warning: Some("No extras on System Link".into()),
-            options: Vec::new(),
-        };
+        // The time of day is played there, and nothing else.
+        options = e.light().map(|light| self::options(&light)).unwrap_or_default();
     }
+    let left_out = every > options.len();
+    let none = options.is_empty();
     if options.len() > OWN_LINES {
         options = vec![format!("More Options: {} on", options.len())];
+    }
+    if left_out {
+        let warning = if none { "No extras on System Link" } else { "Only light on System Link" };
+        return Lines { warning: Some(warning.into()), options };
     }
     let warning = (part == Part::LiveHost)
         .then_some(older)
@@ -404,6 +410,11 @@ mod tests {
         let link = lines(&half(), Part::SystemLink, 0);
         assert_eq!(link.warning.as_deref(), Some("No extras on System Link"));
         assert!(link.options.is_empty(), "nothing it does not play");
+        let dusk = Ext { time_of_day: 19, ..Ext::default() };
+        let own = Lines { warning: None, options: vec!["Time of Day: Dusk".into()] };
+        assert_eq!(lines(&dusk, Part::SystemLink, 0), own);
+        let warning = Some("Only light on System Link".into());
+        assert_eq!(lines(&Ext { time_of_day: 19, ..half() }, Part::SystemLink, 0), Lines { warning, ..own });
         let host = |n| lines(&half(), Part::LiveHost, n).warning;
         assert_eq!(host(0), None);
         assert_eq!(host(1).as_deref(), Some("1 player on an older build"));
