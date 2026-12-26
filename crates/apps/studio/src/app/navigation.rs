@@ -233,6 +233,24 @@ impl App {
         }
     }
 
+    /// Changes what is selected with `pick`, one step of Back and Forward,
+    /// or logs why it did nothing. Something `taken` lets go of a picked
+    /// sky, clouds or sun (`app::sky_pick`).
+    pub(super) fn picking<T>(
+        &mut self,
+        taken: bool,
+        pick: impl FnOnce(&mut scenario_edit::Session) -> scenario_edit::Result<T>,
+    ) -> Option<T> {
+        if taken {
+            self.pairing.environment.picked = None;
+        }
+        let before = self.nav_location();
+        let made = pick(&mut self.session);
+        let made = self.ok_or_log(made)?;
+        self.record_placement_selection(before);
+        Some(made)
+    }
+
     pub(super) fn navigate(&mut self, action: NavAction) -> Result<(), String> {
         self.navigate_location(action)?;
         if let Some(id) = self.tags.selected {

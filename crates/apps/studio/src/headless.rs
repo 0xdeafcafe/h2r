@@ -1580,9 +1580,19 @@ mod tests {
             "##outliner-body",
             "##placement-hierarchy",
             // The scenario sidebar and the independently scrolling tag panes.
-            "##tag-outline",
-            "##tag-second",
+            "##tag-found",
             "##tag-drawer",
+            "##pane-library",
+            "##pane-preview",
+            "##pane-curve",
+            "##pane-changes",
+            "##pane-links",
+            "##pane-history",
+            "##tag-side-preview",
+            "##tag-side-curve",
+            "##tag-side-changes",
+            "##tag-side-links",
+            "##tag-side-history",
             "##tag-path-picker",
             // The Scenario tags list, one scroll, and the editor under it.
             "##map-tags-tool",
@@ -2149,19 +2159,10 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        // The head says where edits go and holds Tag actions; the side
-        // panel's fold is on the panel's own top edge, under them.
-        let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
-        assert!(words.starts_with("Package: ") && words.contains(" · every map"), "the chip names the package and its reach: {words}");
-        let (menu, _) = h.scene.find("###tag-head-more").unwrap();
-        if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
-            assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
-            h.step(&mut app, &click("##tag-aside-fold")).unwrap();
-            h.frames(&mut app, 2).unwrap();
-            assert!(app.frame.aside_folded);
-            h.step(&mut app, &click("##tag-aside-unfold")).unwrap();
-            h.frames(&mut app, 2).unwrap();
-            assert!(!app.frame.aside_folded);
+        // The bar says which levels an edit reaches and has the whole
+        // tag's menu.
+        for part in ["tools-tag>###tag-reach", "tools-tag>###tag-lens-1", "tools-tag>##tag-head-more"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
         }
         // The named flags show at once.
         h.step(&mut app, &click("Quiet###flags-")).unwrap();
@@ -2253,7 +2254,7 @@ mod tests {
         let mode = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "mode"}))
             .unwrap();
-        h.step(&mut app, &click("Off###choice")).unwrap();
+        h.step(&mut app, &click("###choice")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let listed: Vec<_> = h.scene.items.iter().filter_map(|i| i.label.split_once("###menu-choice-").map(|(name, _)| name)).collect();
         assert_eq!(listed, names(&mode, "values"));
@@ -2435,7 +2436,7 @@ mod tests {
         h.step(&mut app, &click("###menu-list-alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
-        h.step(&mut app, &click("weap: objects\\test\\blaster###crumb0")).unwrap();
+        h.step(&mut app, &click("###tag-element-path-crumb-0")).unwrap();
         assert_eq!(app.nav_location().element, None);
         assert!(drawn(&h).contains(&"parts".to_owned()), "back at the root");
 
@@ -2527,16 +2528,13 @@ mod tests {
     }
 
     /// The tag page at the reference size (1280×800,
-    /// docs/apps/studio/tag-editing.md, "The tag sheet"): the head holds the
-    /// identity and write chip. With World and the library beside the page,
-    /// the commands can wrap. The tabs, the path bar and the section title
-    /// lead straight to Speed. The chip and head must fit their window.
+    /// docs/apps/studio/design/tags.md): the bar, then the section's title
+    /// lead straight to Speed.
     #[test]
     fn the_tag_page_starts_its_form_near_the_top_at_the_reference_size() {
         use crate::app::tag_tests;
         use crate::script::Button;
         use crate::ui::kit::tokens::size;
-        use crate::ui::tags::grid;
         let Some((_turn, mut h)) = headless() else {
             return;
         };
@@ -2548,38 +2546,20 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
         let drawn = h.studio.tags.drawn.clone();
-        let head = h.scene.find("win:##bench-head").expect("the tag's head").0;
-        assert!((drawn.top - head[1]).abs() <= 1.0, "the head starts the page: {drawn:?} {head:?}");
-        // One search, on the toolbar under the head and its tabs, above
-        // the rows.
-        let search = h.scene.find("##field-search").expect("the form's search").0;
-        assert!(search[1] >= head[3] - 0.5, "the search is under the head: {search:?} {head:?}");
+        let bar = h.scene.find("win:###tools-tag").expect("the bar").0;
+        let page = h.scene.find("win:###screen-tag").expect("the document").0;
+        assert!((drawn.top - page[1]).abs() <= 0.5 && bar[3] <= page[1] + 0.5, "the bar, then the page: {bar:?} {page:?}");
         let first_row = drawn.first_row.expect("the form drew its rows");
-        assert!(search[3] <= first_row + 0.5, "the search is above the rows: {search:?} {first_row}");
         assert_eq!(h.scene.items.iter().filter(|i| i.label == "##field-search").count(), 1);
-        // The narrow page gains exactly one command row. There is no
-        // extra panel inset between the tabs and the path bar.
-        let wrapped = head[2] - head[0] < grid::HEAD_TWO_ROWS_UNDER;
-        let identity = grid::HEAD_H + if wrapped { grid::HEAD_ROW2_H } else { 0.0 };
-        let check_y = |part: &str, y: f32, expected: f32| {
-            let down = y - drawn.top;
-            assert!((down - expected).abs() <= 0.5, "{part} is {down} points down, expected {expected}: {drawn:?}");
-        };
-        check_y("tabs", drawn.bottom, identity);
-        let bar = identity + grid::TABS_H;
-        check_y("end of head", head[3], bar);
         let panes = &app.tag_views.live.drawn;
-        let path = panes.path_bar.expect("the path bar");
-        check_y("path bar", path[1], bar);
-        for part in ["###tag-path-crumb-0", "###tag-reach", "##tag-view"] {
-            let r = h.scene.find(part).unwrap_or_else(|_| panic!("{part} on the path bar")).0;
+        let path = panes.path_bar.expect("the bar's parts");
+        for part in ["###tag-path-crumb-0", "###tag-reach", "##field-search", "##tag-view", "##tag-head-more"] {
+            let r = h.scene.find(part).unwrap_or_else(|_| panic!("{part} on the bar")).0;
             assert!(r[1] >= path[1] - 0.5 && r[3] <= path[3] + 0.5, "{part}: {r:?} {path:?}");
+            assert!(r[0] >= bar[0] - 0.5 && r[2] <= bar[2] + 0.5, "{part} runs past the bar: {r:?} {bar:?}");
         }
-        check_y("end of path bar", path[3], bar + grid::PATH_BAR_H);
         assert!(first_row >= path[3] - 0.5, "the form is under the path bar: {first_row} {path:?}");
-        let overview = h.scene.find("###overview").expect("the overview, folded").0;
-        let fold = h.scene.find("Weapon section###section-").expect("the first section").0;
-        assert!(overview[3] <= fold[1] && fold[1] - overview[3] < size::ROW, "one line over the first section: {overview:?} {fold:?}");
+        let fold = h.scene.find("Weapon###section-").expect("the first section").0;
         let first = *h.studio.tags.panel.drawn_y.first().expect("a field in the section");
         assert!((first - fold[3]).abs() <= 4.0, "Speed is the section's first line: {first} {fold:?}");
         let speed = h.scene.find("###speed-name").expect("the first field's row").0;
@@ -2590,19 +2570,6 @@ mod tests {
         let number = h.scene.find("##tag-form>##v-0").expect("Speed's control").0;
         assert!(number[1] < speed[3] && number[3] > speed[1], "{speed:?} {number:?}");
         assert!(number[0] >= speed[2], "Speed fits beside its label: {speed:?} {number:?}");
-        // The destination is never hidden: the chip lies whole in the head
-        // and on screen, and names the package edits go to.
-        let (chip, words) = drawn.chip.clone().expect("the write chip");
-        assert!(chip[2] - chip[0] >= 40.0, "the chip keeps its words: {chip:?}");
-        assert!(chip[0] >= head[0] - 0.5 && chip[2] <= head[2] + 0.5, "{chip:?} {head:?}");
-        assert!(chip[1] >= head[1] - 0.5 && chip[3] <= head[3] + 0.5, "{chip:?} {head:?}");
-        assert!(chip[2] <= 1280.0 && chip[3] <= 800.0);
-        assert!(words.contains(crate::app::patch_store::package_label(&app.write_target_name())), "{words}");
-        // The head fits its window: nothing in it is cut off at its edges.
-        for item in h.scene.items.iter().filter(|i| i.window.ends_with("##bench-head")) {
-            let r = item.rect;
-            assert!(r[3] <= head[3] + 0.5 && r[2] <= head[2] + 0.5, "{} runs past the head: {r:?} {head:?}", item.label);
-        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2729,7 +2696,7 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        assert!(h.scene.items.iter().any(|i| i.label == "Unnamed fields (1)"));
+        assert!(h.scene.items.iter().any(|i| i.label.starts_with("Unnamed fields (1)")));
         assert_eq!(drawn(&h), ["speed", "flags", "parts"], "folded");
         let mut api = crate::api::Api::new();
         let view = api.call(&mut app, m::TAG_VIEW, serde_json::json!({})).unwrap();

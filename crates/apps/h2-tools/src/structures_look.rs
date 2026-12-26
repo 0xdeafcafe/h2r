@@ -1,7 +1,7 @@
 //! The colour each of a level's materials has on the whole: its own
 //! texture's average, so a picture `h2 structures` draws can be recognised
 //! (docs/apps/studio/structure-pack.md, "Finding structures").
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::io::BufReader;
 
@@ -11,6 +11,8 @@ use editor_core::MapSource;
 use map::{Map, ResourceFile, TagId};
 use scenario_edit::geometry::SHARED_CACHES;
 use scenario_edit::scene::{self, BitmapRole, Image};
+use structure_import::Picture;
+use structure_import::level::shader_picture;
 
 use super::building_sheet::Rgb;
 
@@ -20,6 +22,8 @@ pub(super) struct Looks {
     files: ResourceFiles,
     /// By shader: the structure BSPs of a level share most of theirs.
     read: BTreeMap<u32, Option<Rgb>>,
+    /// By bitmap: shaders share them too.
+    pictures: HashMap<TagId, Option<Picture>>,
 }
 
 impl Looks {
@@ -41,6 +45,7 @@ impl Looks {
             map: source.open_map(level)?,
             files,
             read: BTreeMap::new(),
+            pictures: HashMap::new(),
         })
     }
 
@@ -57,6 +62,20 @@ impl Looks {
             out.push(colour);
         }
         out
+    }
+
+    /// The whole picture a shader is drawn with, if it has one that can be
+    /// read.
+    pub(super) fn picture(&mut self, shader: TagId, name: &str) -> Option<Picture> {
+        let (map, files) = (&mut self.map, &mut self.files);
+        shader_picture(
+            map,
+            files,
+            shader,
+            name,
+            &mut self.pictures,
+            &mut Vec::new(),
+        )
     }
 
     fn colour(&mut self, shader: TagId) -> Option<Rgb> {

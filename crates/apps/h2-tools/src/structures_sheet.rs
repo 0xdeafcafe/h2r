@@ -22,7 +22,7 @@ const HEADER: usize = 56;
 /// A structure's own picture file, one under the other.
 const LARGE: [[usize; 2]; 2] = [[1600, 900], [1600, 700]];
 /// Metres to a world unit.
-const METRES: f32 = 3.048;
+pub(super) const METRES: f32 = 3.048;
 /// How high the eyes of someone standing are.
 const EYES: f32 = 0.62;
 /// How far round a structure its ground is drawn.
@@ -348,6 +348,14 @@ impl Drawn<'_> {
             sheet.fill(at, [10, 10], MARKS[i % MARKS.len()]);
             label(&mut sheet, [at[0] + 6, at[1] + HIGH + 4], CELL - 12, p);
         }
+        sheet
+    }
+
+    /// What the library shows: what someone standing before it sees.
+    pub(super) fn portrait(&self, p: &Proposal) -> Sheet {
+        let [front, _] = LARGE;
+        let mut sheet = Sheet::new(front[0], front[1]);
+        sheet.paste([0, 0], &self.front(p, front));
         sheet
     }
 

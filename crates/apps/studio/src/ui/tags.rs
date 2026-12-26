@@ -1,6 +1,8 @@
-//! The Tags tool's field and resource windows: the Bench's tag sheet (a
-//! read-only band when due, the form, the preview and Links) and its Bytes lens. Actions go through the same navigation and
-//! editing commands as the scene inspector.
+//! What the pages of a tag share: its form's rows ([`form`]), its links,
+//! its facts and its Bytes lens, and the editors of the kinds that have no
+//! screen yet ([`fields`]). The Tag screen (`ui::screens::tag`) draws the
+//! rest. Actions go through the same navigation and editing commands as
+//! the scene inspector.
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
 use dear_imgui_rs::{ChildFlags, ListClipper, StyleVar, Ui, WindowFlags};
@@ -24,7 +26,9 @@ use super::inspector;
 use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::form as kit_form;
+use crate::ui::kit::row::Row;
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
@@ -32,7 +36,7 @@ use crate::viewport::Gpu;
 mod disc;
 #[path = "tag_preview.rs"]
 pub(crate) mod preview;
-mod aside;
+pub(in crate::ui) mod aside;
 pub(crate) mod changes;
 pub(crate) mod class;
 pub(in crate::ui) mod drawer;
@@ -40,13 +44,8 @@ pub(crate) mod grid;
 pub(crate) mod keys;
 pub(crate) mod layout;
 pub(crate) mod outline;
-mod path_bar;
 pub(in crate::ui) mod receipt;
 pub(crate) mod search;
-pub(crate) mod status;
-
-/// The form of a tag whose group has no layout here: what it says, once.
-const NO_LAYOUT: (&str, &str) = ("ick has no field names for this tag", "Bytes shows it raw.");
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -61,10 +60,10 @@ pub struct TagsUi {
     browser: disc::Browser,
     pub panel: PanelState,
     pub(super) data_active: bool,
-    shortcut_sheet: bool,
-    jump: path_bar::Jump,
+    pub(in crate::ui) shortcut_sheet: bool,
+    pub(in crate::ui) jump: super::screens::tag::bar::Jump,
     /// The crumb whose list's entries are open to pick from.
-    picking: Option<usize>,
+    pub(in crate::ui) picking: Option<usize>,
     reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
@@ -111,8 +110,6 @@ pub struct TagsUi {
     /// Frames left to put a view brought back to the front at its
     /// scroll ([`TagsUi::show_view`]).
     restore: u8,
-    /// The second pane's occupant ([`second_pane`]).
-    second: Option<Box<dyn SecondPane>>,
     /// The Changes accounts read this frame (`changes::records`).
     pub(in crate::ui) changes: changes::Cache,
     /// The Changes lens's and drawer's choices.
@@ -122,8 +119,6 @@ pub struct TagsUi {
     /// The bands over the form: the receipt closed, the shared answer
     /// asked (`receipt`).
     pub(in crate::ui) bands: receipt::Bands,
-    /// The tag the second pane's Changes are of.
-    second_tag: Option<TagId>,
 }
 
 /// Where the last frame drew a tag page's parts, in screen points: what
@@ -191,61 +186,59 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
     }
 }
 
-/// The sheet's width from which the aside (preview, Links, history)
-/// stands beside the form; under it the aside's parts open in a drawer
-/// over the form (`layout::Class`).
-pub(in crate::ui) const WIDE: f32 = layout::MEDIUM_FROM;
-
 /// Frames a view brought back to the front sets its panes' scroll for:
 /// a pane's scroll is clamped to the last frame's content, which was the
 /// other tab's.
 const RESTORE_FRAMES: u8 = 3;
 
-/// What fills the second pane of a page 1700 points wide and up: Compare,
-/// the Changes table or a pinned tag (docs/apps/studio/tag-editing.md,
-/// "The tag sheet"). The page hosts it; the lanes that build those fill it.
-pub trait SecondPane {
-    /// Its id in `tag.view`'s panes.
-    fn id(&self) -> &'static str;
-    fn draw(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>);
-    /// The occupant asked to leave (its **Hide**).
-    fn closed(&self) -> bool {
-        false
-    }
-}
-
-/// The Changes pane beside the form on a wide page
-/// (`changes::Beside`): there while the tag has changes, unless the tab
-/// hid it; **Show beside** in the Changes lens brings it back. Another
-/// occupant keeps its place.
-fn place_changes(app: &mut App, st: &mut TagsUi, id: TagId, wide: bool) {
-    let ours = st.second.as_ref().is_none_or(|s| s.id() == "changes");
-    if !ours {
-        return;
-    }
-    let want = wide
-        && match app.tag_views.live.changes_beside {
-            Some(on) => on,
-            None => changes::unsaved(app, &mut st.changes, id) > 0,
-        };
-    if !want {
-        st.second = None;
-        return;
-    }
-    let here = st.second.as_ref().is_some_and(|_| st.second_tag == Some(id));
-    if !here {
-        st.second = Some(Box::new(changes::Beside::new(id)));
-        st.second_tag = Some(id);
-    }
-}
-
-/// The second pane's occupant for the tab in front; none leaves the room
-/// to the form.
-pub fn second_pane(st: &mut TagsUi) -> Option<&mut (dyn SecondPane + 'static)> {
-    st.second.as_deref_mut()
-}
-
 impl TagsUi {
+    /// The tag `t` is in front of a page: its view comes back with it, the
+    /// scope it was given before, and its facts for `tag.view`.
+    pub(in crate::ui) fn begin(&mut self, app: &mut App, t: &TagEntry) {
+        let mut heading = TagHeader::new(app, t);
+        let editable = app.browsing().is_none() && t.access == Access::Edit;
+        if editable {
+            // The count is the Changes account's.
+            let changed = changes::unsaved(app, &mut self.changes, t.id);
+            heading.unsaved = fields::row::unsaved_words(Some(changed));
+        }
+        self.header = heading.probe_lines();
+        let key = TagKey::new(t.group, &t.name);
+        self.show_view(app, &Address::tag(&key).to_string());
+        if editable {
+            self.keep_scope(app, &key);
+        }
+    }
+
+    /// Whether this frame puts the view's panes at the scroll they were
+    /// left at. Asked once a frame.
+    pub(in crate::ui) fn restoring(&mut self) -> bool {
+        let restore = self.restore > 0;
+        self.restore = self.restore.saturating_sub(1);
+        restore
+    }
+
+    /// Play the sound a field was asked to.
+    pub(in crate::ui) fn play_reference(&mut self, app: &mut App) {
+        if let Some(target) = self.panel.play_reference.take() {
+            let looping = app.shown_tags().tag(target).is_some_and(|t| &t.group.0 == b"lsnd");
+            self.reference_sound.load(app, target, looping);
+            self.reference_sound.toggle(app);
+        }
+    }
+
+    /// The selected field's address, for `tag.view` and the other panels.
+    pub(in crate::ui) fn selected(&self, app: &App) -> Option<crate::app::field_addr::FieldAddr> {
+        let s = self.panel.selected.as_ref()?;
+        Some(crate::app::field_addr::FieldAddr {
+            tag: s.tag,
+            path: crate::app::field_addr::FieldPath::new(s.path.clone()),
+            region: crate::app::byte_map::region_of(app.shown_tags(), s.tag),
+            at: s.address,
+            len: s.layout.fields.iter().find(|g| s.at + g.offset == s.address).map_or(0, |g| g.kind.width()),
+        })
+    }
+
     /// Bring the view of the tag at `address` to the front: the view in
     /// front is parked with its tab (its search, open bars, selection and
     /// open elements), and the tag's own view is put back, or a fresh one
@@ -298,12 +291,6 @@ fn grip(ui: &Ui, id: &str, [x, y]: [f32; 2], h: f32) -> Option<f32> {
         out = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left)).then(|| ui.io().mouse_pos()[0]);
     });
     out
-}
-
-/// The words of the path bar's crumbs for `path` (`path_bar::trail`).
-#[cfg(test)]
-pub(crate) fn path_bar_trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<String> {
-    path_bar::trail(doc, tag, path, selected).into_iter().map(|c| c.text).collect()
 }
 
 /// One pane of the page at screen `at`, `size`, scrolling on its own: its
@@ -397,23 +384,17 @@ fn aside_rail(ui: &Ui, app: &mut App, [x, y]: [f32; 2], w: f32, h: f32, sound: b
     }
 }
 
-/// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
-/// sheet"). The Bench head names the tag, says where edits go on its write
-/// chip, and holds the view switch, the one search and the **Tag actions**
-/// menu (`frame::tag_header`). Under it the path bar names where the form
-/// is, pinned, then the body by the page's width (`layout`): the outline,
-/// the form, the second pane and the aside, each scrolling on its own; on
-/// a narrow page the form alone, the aside's parts in a drawer over its
-/// right edge. A tag that cannot be edited here says why, whole, on a band
-/// above the form. A group with a tag view draws it in place of the form
-/// when the view switch picks it (`fields::rich`), with the GPU for its
-/// pictures. Each tab keeps its own view (`TagsUi::show_view`).
+/// The editor of the selected tag's kind (docs/apps/studio/tag-editing.md,
+/// "The tag sheet"): the group's own view (`fields::rich`), its preview and
+/// links beside it by the page's width (`layout`), in a drawer over its
+/// right edge on a narrow page. The Bench head names the tag and holds the
+/// view switch. The form of every tag, and its panes, are the Tag screen's
+/// (`ui::screens::tag`). Each tab keeps its own view (`TagsUi::show_view`).
 #[allow(clippy::too_many_arguments)]
 pub fn fields(
     ui: &Ui,
     app: &mut App,
     st: &mut TagsUi,
-    fonts: &Fonts,
     dialogs: bool,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
@@ -421,6 +402,7 @@ pub fn fields(
 ) {
     let in_head = std::mem::take(&mut st.in_head);
     st.drawn.first_row = None;
+    st.data_active = false;
     let doc = app.shown_tags();
     let Some(id) = doc.selected else {
         states::panel(ui, app, Panel::Inspector);
@@ -430,150 +412,35 @@ pub fn fields(
         return;
     };
     let Some(t) = doc.tag(id).cloned() else { return };
-    let mut heading = TagHeader::new(app, &t);
-    // The window's count is the Changes account's, the write chip's number.
-    let mut changed = 0;
-    if app.browsing().is_none() && t.access == Access::Edit {
-        changed = changes::unsaved(app, &mut st.changes, id);
-        heading.unsaved = fields::row::unsaved_words(Some(changed));
-    }
-    st.header = heading.probe_lines();
     let key = TagKey::new(t.group, &t.name);
-    let address = Address::tag(&key);
-    st.show_view(app, &address.to_string());
-    if t.access == Access::Edit && app.browsing().is_none() {
-        st.keep_scope(app, &key);
-    }
+    st.begin(app, &t);
     let width = ui.content_region_avail()[0];
     access_band(ui, app, &t);
-    // Under the head: the last Save's receipt, a draft a run left, the
-    // answer shared data asks for (`receipt`).
     receipt::bands(ui, app, st, &t, actions);
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
-    // The outline and the path bar follow the field form, not a group's
-    // own editor or a tag with no layout.
-    let form = !matches!(t.access, Access::None(_))
-        && coverage(app.shown_tags(), id).is_some()
-        && fields::rich::tag_view(t.group, fields::rich::tab(t.group, &st.panel.settings.tab)).is_none();
-    st.data_active = form;
     st.panel.block_keys |= app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel);
-    if form && !st.panel.block_keys && !ui.io().want_text_input()
-        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-    {
-        match keys::pressed(ui) {
-            Some("help") => st.shortcut_sheet = true,
-            // A jump from the keyboard lands on a row: it wears the outline.
-            Some("jump") => {
-                st.jump.open = true;
-                st.panel.cursor_from_keys();
-            }
-            // Space is the outlined row's (a switch, a sound). With no row
-            // outlined the pointer drives the page: Space peeks the row under
-            // it, the chip under the mouse everywhere else.
-            Some("play") if !st.panel.cursor_by_keys() => {
-                let (hovered, current) =
-                    (app.frame.hovered_before.clone(), app.frame.chain.current().map(|l| l.address.clone()));
-                crate::app::frame::peek_toggle(&mut app.frame, hovered, current, ui.io().mouse_pos());
-            }
-            _ => {}
-        }
-    }
-    if form {
-        keys::sheet(ui, &mut st.shortcut_sheet);
-        path_bar::jump(ui, app, st, id, actions);
-    }
-    let restore = st.restore > 0;
-    st.restore = st.restore.saturating_sub(1);
-    place_changes(app, st, id, form && width >= layout::WIDE_FROM);
+    let restore = st.restoring();
     let ask = layout::Ask {
         widths: app.tag_views.live.widths,
         aside: !app.frame.aside_folded,
-        second: st.second.is_some(),
         // An open curve editor takes the drawer on a narrow page.
         drawer: app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel),
     };
-    let mut panes = layout::panes(width, ask);
-    // No outline where it has nowhere to go (one section, no list): the
-    // form takes its column.
-    let has_outline = form && outline::navigable(app.shown_tags(), id);
-    if !has_outline && let Some(o) = panes.outline.take() {
-        panes.form = layout::Span { x: 0.0, w: panes.form.end() - o.x };
-    }
-    let narrow = panes.class == layout::Class::Narrow;
-    // The curve editor is a panel beside the form (the aside, or the
+    let panes = layout::panes(width, ask);
+    // The curve editor is a panel beside the view (the aside, or the
     // drawer on a narrow page), never a dialog over it.
-    st.panel.curve_docked = panes.aside.is_some() || narrow;
+    st.panel.curve_docked = panes.aside.is_some() || panes.class == layout::Class::Narrow;
     let mut drawn = crate::app::tag_view::PaneRects::default();
-    if form {
-        // Band C: the way down to the field, where edits go, the search.
-        let [x, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, y + ((layout::PATH_BAR_H - size::TOOL) * 0.5).round()]);
-        st.panel.follow_level(app, id);
-        path_bar::draw(ui, app, st, id, width, narrow && has_outline, actions);
-        drawn.path_bar = Some([x, y, x + width, y + layout::PATH_BAR_H]);
-        ui.set_cursor_screen_pos([x, y + layout::PATH_BAR_H]);
-    }
     let [ox, oy] = ui.cursor_screen_pos();
     let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
     let rect = |s: layout::Span| [ox + s.x, oy, ox + s.end(), oy + height];
-    // The hit list stands in the outline column while it has one (the
-    // seam the field search fills, `outline::results`), else in the form.
-    let filtering = !st.panel.settings.search.is_empty() || st.panel.settings.changed;
-    let hits_in_form = filtering && panes.outline.is_none();
-    if filtering && matches!(keys::pressed(ui), Some("find_next" | "find_previous")) {
-        app.tag_views.live.find.hidden = false;
-    }
     let mut scroll = app.tag_views.live.scroll;
-    if let Some(o) = panes.outline {
-        theme::panel_rect([ox + o.x, oy], [o.w, height]);
-        pane(ui, "##tag-outline", [ox + o.x, oy], [o.w, height], restore, &mut scroll.outline, || {
-            if !outline::results(ui, app, st, id, actions) {
-                outline::draw(ui, app, st, id, actions);
-            }
-        });
-        drawn.outline = Some(rect(o));
-    }
-    if form && fields::rich::tab(t.group, &st.panel.settings.tab) == "data" {
-        grid::fit_form(&mut panes);
-        st.panel.prepare_summary(id, changed);
-    }
     let f = panes.form;
     placed_pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], WindowFlags::NO_NAV_INPUTS, restore, &mut scroll.form, || {
-        // A narrow page has no outline column: the results stand in the
-        // form, under the path bar's search.
-        let find = &app.tag_views.live.find;
-        if hits_in_form && (!find.hidden || find.last_query != st.panel.settings.search) {
-            st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
-            if search::results(ui, app, st, id, actions) {
-                return;
-            }
-        }
-        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
-        if st.panel.summary_changed_clicked() {
-            let find = &mut app.tag_views.live.find;
-            find.hidden = false;
-            find.scope = crate::app::tag_view::FindScope::Tag;
-            find.selected = None;
-        }
+        kind_view(ui, app, st, gpu, pictures, in_head, actions);
     });
-    if let Some(target) = st.panel.play_reference.take() {
-        let looping = app.shown_tags().tag(target).is_some_and(|t| &t.group.0 == b"lsnd");
-        st.reference_sound.load(app, target, looping);
-        st.reference_sound.toggle(app);
-    }
+    st.play_reference(app);
     drawn.form = Some(rect(f));
-    if let Some(s) = panes.second
-        && let Some(second) = second_pane(st)
-    {
-        theme::placed_pane(ui, "##tag-second", [ox + s.x, oy], [s.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, || {
-            second.draw(ui, app, actions);
-        });
-        drawn.second = Some(rect(s));
-        if second.closed() {
-            app.tag_views.live.changes_beside = Some(false);
-            st.second = None;
-        }
-    }
     if let Some(a) = panes.aside {
         // The head stays put over the aside's scroll, its fold on the
         // panel's top edge.
@@ -592,13 +459,7 @@ pub fn fields(
         aside_rail(ui, app, [ox + r.x, oy], r.w, height, sound);
         drawn.rail = Some(rect(r));
     }
-    // The grips go after the panes: their targets lie over the panes' edges.
-    if let Some(o) = panes.outline
-        && let Some(x) = grip(ui, "##tag-outline-grip", [ox + o.end(), oy], height)
-    {
-        let (lo, hi) = layout::OUTLINE_RANGE;
-        app.tag_views.live.widths.outline = Some((x - ox).clamp(lo, hi));
-    }
+    // The grip goes after the panes: its target lies over the panes' edges.
     if let Some(a) = panes.aside
         && let Some(x) = grip(ui, "##tag-aside-grip", [ox + a.x - layout::GRIP, oy], height)
     {
@@ -622,53 +483,23 @@ pub fn fields(
             app.tag_views.live.drawer = None;
         }
     }
-    // Where the form is: its topmost visible row, for the path bar, and
-    // the selection's address (`tag.view`).
-    let region = st.panel.selected.as_ref().map(|s| crate::app::byte_map::region_of(app.shown_tags(), s.tag));
+    let selected = st.selected(app);
     let view = &mut app.tag_views.live;
     if !restore {
         view.scroll = scroll;
     }
     view.drawn = drawn;
     view.class = panes.class.id();
-    if form && !hits_in_form {
-        let top = st
-            .panel
-            .drawn_y
-            .iter()
-            .position(|y| *y >= oy - 1.0)
-            .and_then(|i| st.panel.drawn.get(i))
-            .map(|d| d.path.clone());
-        if top.is_some() || st.panel.drawn.is_empty() {
-            view.top_row = top;
-        }
-    }
-    view.selected = st.panel.selected.as_ref().map(|s| {
-        let len = s.layout.fields.iter().find(|g| s.at + g.offset == s.address).map_or(0, |g| g.kind.width());
-        crate::app::field_addr::FieldAddr {
-            tag: s.tag,
-            path: crate::app::field_addr::FieldPath::new(s.path.clone()),
-            region: region.unwrap_or_default(),
-            at: s.address,
-            len,
-        }
-    });
+    view.selected = selected;
 }
 
-/// Why this tag cannot be edited here, whole on a band over the form (the
-/// head's write chip says **Read only** and keeps the reason in its
-/// tooltip). A browsed map's tags are edited as the open map's are.
-fn access_band(ui: &Ui, app: &mut App, t: &TagEntry) {
-    match &t.access {
-        Access::Edit => {}
-        Access::Read(why) => {
-            super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Read only here", why, None);
-            if *why == crate::app::tag_doc::TOO_SHORT {
-                related_editable(ui, app, t);
-            }
-        }
-        Access::None(why) => {
-            super::controls::view_state(ui, super::controls::ViewState::ReadOnly, "Not editable here", why, None);
+/// Why this tag cannot be edited here, whole on a line over the page. A
+/// browsed map's tags are edited as the open map's are.
+pub(in crate::ui) fn access_band(ui: &Ui, app: &mut App, t: &TagEntry) {
+    if let Access::Read(why) = &t.access {
+        feedback::message(ui, Level::Info, &format!("Read only here: {why}"), ui.content_region_avail()[0]);
+        if *why == crate::app::tag_doc::TOO_SHORT {
+            related_editable(ui, app, t);
         }
     }
 }
@@ -705,10 +536,10 @@ fn related_editable(ui: &Ui, app: &mut App, t: &TagEntry) {
     if related.is_empty() {
         return;
     }
-    super::controls::note(ui, "Editable tags beside it:", None);
+    feedback::message(ui, Level::Info, "These tags beside it can be edited:", ui.content_region_avail()[0]);
     let mut open = None;
     for (i, (address, label)) in related.iter().enumerate() {
-        if ui.selectable_config(format!("{label}##tag-related-{i}")).build() {
+        if Row::new(&format!("tag-related-{i}"), label).list().does("Opens it").show(ui).clicked {
             open = Some(address.clone());
         }
     }
@@ -739,7 +570,7 @@ struct MoreFacts {
 }
 
 /// History and Resources in the aside, read once per tag and package revision.
-fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
+pub(in crate::ui) fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
     let map = app.shown_map_name().or_else(|| app.session.map_name()).map(str::to_owned);
     let tag = ::workspace::edits::key_text(&TagKey::new(t.group, t.name.clone()));
     let key = (t.id, tag.clone(), map, app.data_root(), app.package_sets.rev());
@@ -905,7 +736,7 @@ fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
 /// kind shows `rows` rows until **Show all**. A click previews the target
 /// in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle
 /// click opens it in a tab beside.
-fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId, rows: usize, actions: &mut Vec<Action>) {
+pub(in crate::ui) fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId, rows: usize, actions: &mut Vec<Action>) {
     theme::section(ui, "Links");
     if st.links_for.as_ref() != Some(address) {
         st.links_for = Some(address.clone());
@@ -1099,84 +930,32 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
     }
 }
 
-fn tag_fields(
-    ui: &Ui,
-    fonts: &Fonts,
-    app: &mut App,
-    st: &mut TagsUi,
-    dialogs: bool,
-    gpu: &mut Gpu<'_>,
-    pictures: &mut MapListUi,
-    in_head: bool,
-    actions: &mut Vec<Action>,
-) {
+/// Show the tag's kind editor, or nothing: the frame it picks the form the
+/// page moves there (`Studio::sync_sheet_tab`).
+fn kind_view(ui: &Ui, app: &mut App, st: &mut TagsUi, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, in_head: bool, actions: &mut Vec<Action>) {
     let doc = app.shown_tags();
     let Some(id) = doc.selected else { return };
     let Some(t) = doc.tag(id) else { return };
-    if let Access::None(_) = &t.access {
-        if let Some(m) = &t.elsewhere
-            && crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Show it in {m}", icon::EYE))
-        {
-            let target = app.disc_index.borrow_mut().index(app).data_home(app, m, t);
-            match target {
-                Ok(tag) => actions.push(Action::Disc(DiscAction::Open { map: m.clone(), tag, field: None })),
-                Err(why) => app.error(why),
-            }
-        }
+    let group = t.group;
+    if matches!(t.access, Access::None(_)) || coverage(doc, id).is_none() {
         return;
     }
     st.panel.follow(app);
-    let doc = app.shown_tags();
-    let Some(t) = doc.tag(id) else { return };
-    if coverage(doc, id).is_none() {
-        // No layout: a structure BSP keeps its own dump; any other tag says
-        // so once and offers Bytes, which shows it raw.
-        if t.bsp.is_some() {
-            if let Some(bytes) = doc.read_source(id, t.address, t.size) {
-                theme::panel_body(ui, "##bsp-bytes", || bsp_hex(ui, fonts, bytes));
-            }
-        } else if super::controls::view_state(
-            ui,
-            super::controls::ViewState::NoSource,
-            NO_LAYOUT.0,
-            NO_LAYOUT.1,
-            Some(("Open Bytes", "tag-open-bytes")),
-        ) && let Some(c) = app.frame.chain.cursor
-            && let Some(link) = app.frame.chain.links.get_mut(c)
-        {
-            link.lens = "bytes".into();
-        }
-        return;
-    }
-    if let Some(p) = &st.panel.problem
-        && states::error_action(
-            ui,
-            &crate::app::panel_state::Failure::new("The edit was not made", p),
-            "OK",
-        )
-    {
-        st.panel.problem = None;
-    }
     // A group with tag views picks one on the page's tabs (its kind tab);
     // a sheet with no tag head draws its own tab bar: Tag data, then its views.
-    let shown = fields::rich::tab(t.group, &st.panel.settings.tab);
-    if !in_head && let Some(chosen) = fields::rich::tab_bar(ui, t.group, shown) {
+    let shown = fields::rich::tab(group, &st.panel.settings.tab);
+    if !in_head && let Some(chosen) = fields::rich::tab_bar(ui, group, shown) {
         let mut settings = st.panel.settings.clone();
         settings.tab = chosen.to_owned();
         st.panel.set_settings(settings);
     }
-    if let Some(view) = fields::rich::tag_view(t.group, shown) {
-        if view.id == fields::model_view::ID {
-            fields::model_view::draw(ui, app, id, gpu, pictures, &mut st.model);
-            st.panel.store(app);
-            return;
-        }
+    let Some(view) = fields::rich::tag_view(group, shown) else { return };
+    if view.id == fields::model_view::ID {
+        fields::model_view::draw(ui, app, id, gpu, pictures, &mut st.model);
+    } else if view.id == super::clouds_editor::TAB {
         // The Clouds tab draws with the app mutable: it edits the tag.
-        if view.id == super::clouds_editor::TAB {
-            super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
-            st.panel.store(app);
-            return;
-        }
+        super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
+    } else {
         let mut cx = fields::rich::ViewCx {
             gpu,
             pictures,
@@ -1185,9 +964,15 @@ fn tag_fields(
             fx: &mut st.fx,
         };
         (view.draw)(ui, app, id, &mut cx, actions);
-        st.panel.store(app);
-        return;
     }
+    st.panel.store(app);
+}
+
+/// The fields of tag `id`, or of the one element the navigation opened
+/// alone, in the window being drawn, which scrolls them.
+pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, dialogs: bool, actions: &mut Vec<Action>) {
+    st.panel.follow(app);
+    let doc = app.shown_tags();
     let scene = if app.browsing().is_none() {
         app.session.scenario()
     } else {
@@ -1236,11 +1021,7 @@ fn tag_fields(
         }
         st.focus = focus;
     }
-    // The one search is the toolbar's, above the path bar (`toolbar`).
     st.drawn.first_row = Some(ui.cursor_screen_pos()[1]);
-    // Nothing is pinned over the rows: the header scrolls with them, in
-    // the window (docs/apps/studio/tag-editing.md, "Panels on short windows").
-    // The field search's results stand beside them (`search`).
     fields::panel_with_marks(
         ui,
         doc,
@@ -1281,33 +1062,17 @@ fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {
 
 }
 
-/// The breadcrumbs over an element shown alone: the tag, then each list
-/// step; a click returns there.
-fn crumbs(
-    ui: &Ui,
-    doc: &TagDoc,
-    id: TagId,
-    steps: &[tag_api::ElementStep],
-    actions: &mut Vec<Action>,
-) {
-    let all = fields::row::breadcrumbs(doc, id, steps);
-    let last = all.len() - 1;
-    if let Some(t) = doc.tag(id) {
-        theme::type_glyph::lead(ui, theme::type_glyph::tag(t.group));
-    }
-    for (k, (text, element)) in all.into_iter().enumerate() {
-        if k > 0 {
-            crate::ui::controls::crumb_separator(ui);
-        }
-        if k == last {
-            ui.text(text);
-        } else if crate::ui::controls::ghost(ui, &text, &format!("crumb{k}")) {
-            actions.push(Action::Navigate(NavAction::Go {
-                tag: id,
-                path: None,
-                element,
-            }));
-        }
+/// The way back from an element shown alone: the tag, then each list it is
+/// under. A press returns there.
+fn crumbs(ui: &Ui, doc: &TagDoc, id: TagId, steps: &[tag_api::ElementStep], actions: &mut Vec<Action>) {
+    let mut all = fields::row::breadcrumbs(doc, id, steps);
+    let words: Vec<(&str, [f32; 4])> = all.iter().map(|(words, _)| (words.as_str(), theme::TEXT)).collect();
+    let hit = kit_form::crumb_row(ui, "tag-element-path", &words, None, ui.content_region_avail()[0]);
+    if let Some(hit) = hit
+        && hit.step + 1 < all.len()
+    {
+        let (_, element) = all.swap_remove(hit.step);
+        actions.push(Action::Navigate(NavAction::Go { tag: id, path: None, element }));
     }
 }
 
@@ -1391,6 +1156,12 @@ pub(crate) fn coverage(doc: &TagDoc, id: TagId) -> Option<String> {
         "layout {}: {} named fields, {} by offset",
         layout.name, c.named_fields, c.unnamed_fields
     ))
+}
+
+/// The words of the bar's crumbs for the row at `path` of `tag`.
+#[cfg(test)]
+pub(crate) fn path_bar_trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<String> {
+    super::screens::tag::bar::trail(doc, tag, path, selected).into_iter().map(|c| c.text).collect()
 }
 
 /// The header's facts for `tag.view`.

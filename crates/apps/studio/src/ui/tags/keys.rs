@@ -35,6 +35,7 @@ pub const TAG_PAGE: &[Key] = &[
     k("tab_3", "The third tab", "\u{2325}\u{2318}3"),
     k("tab_4", "The fourth tab", "\u{2325}\u{2318}4"),
     k("tab_5", "The fifth tab", "\u{2325}\u{2318}5"),
+    k("bytes", "Form or bytes", "\u{21e7}\u{2318}B"),
     k("open_new_tab", "Open in new tab", "\u{2318}\u{23ce}"),
     k("reveal", "Reveal in library", "\u{21e7}\u{2318}L"),
     k("quick_open", "Quick open", "\u{2318}P"),
@@ -174,7 +175,7 @@ pub(crate) fn pressed(ui: &dear_imgui_rs::Ui) -> Option<&'static str> {
     })
 }
 
-pub(super) fn sheet(ui: &dear_imgui_rs::Ui, open: &mut bool) {
+pub(in crate::ui) fn sheet(ui: &dear_imgui_rs::Ui, open: &mut bool) {
     use crate::{theme, ui::controls};
     controls::dialog(ui, "Tag data shortcuts###tag-shortcuts", open, [740.0, 400.0], [980.0, 620.0], || {
         let width = ui.content_region_avail()[0] / 3.0;
