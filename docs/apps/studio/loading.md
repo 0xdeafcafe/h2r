@@ -56,7 +56,9 @@ App::land -> Session::install / install_package / install_derived / open_referen
    `session::read_map` reads the level, stage by stage
    (`ReadStage`). Each stage stores its index for the progress line and
    checks the cancel flag. Beside it, a second thread reads the level's
-   tag document ("The tag document" below).
+   tag document ("The tag document" below). Studio's log gets the time of
+   each part (`ReadMap::times`) and of the tags:
+   `studio: <level> read: the scenario <n> ms, the structure <n> ms, …`.
 4. `App::poll_loads` takes the result between frames and lands it
    (`App::land`): the read becomes the open level, the log says
    `opened <map>: ...`, and the tabs follow (`sync_tool_tabs`). A failed
