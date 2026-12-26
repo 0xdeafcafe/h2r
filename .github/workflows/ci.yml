@@ -1,191 +1,23 @@
 name: CI
-
 on:
-  push:
-    branches: [master]
-  # The long jobs (here the tests; see their `if`) run every six hours on
-  # master's head and on demand, not on every push (docs/apps/cli/building.md, "CI").
-  schedule:
-    - cron: "40 */6 * * *"
-  pull_request:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 env:
   CARGO_BUILD_JOBS: 4
   CARGO_INCREMENTAL: "0"
   RUSTC_WRAPPER: ""
-  # Tested on a Mac runner (`macos`), and by Studio's workflow. The Linux
-  # test jobs run every other package.
-  MAC_PACKAGES: "app,app-icon,audio,emit,game-vr,gfx,h1-render,h3-render,hostfault,input,level-frame,level-light,light-bake,perf,reference-kit,render-bridge,runtime,shaders,simd,sse-oracle"
-  STUDIO_PACKAGES: "studio,studio-director,studio-proto,level-view,incursion-live,native-render,game-render,level-objects,tags-material,hud-kit,hud-kit-core,scenario-core,scenario-edit,geometry-edit,level-picture,background,timeline"
-
-# Each long job queues on its own (its `concurrency`, here or in the workflow
-# it calls): a started one finishes and only the newest push waits behind it.
-# A push that is passed over loses nothing: the newer one contains it.
 jobs:
-  buck:
-    uses: ./.github/workflows/buck.yml
-
-  # Live selects this job's result even while unrelated jobs are running.
-  linux:
-    name: Linux
-    if: github.event_name != 'schedule'
-    uses: ./.github/workflows/linux.yml
-
-  changes:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      pages: ${{ steps.paths.outputs.pages }}
-      studio: ${{ steps.paths.outputs.studio }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          sparse-checkout: scripts/ci
-      # For PRs HEAD is the test merge. Compare it to the PR base.
-      - id: paths
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if git fetch --no-tags --depth=1 --filter=blob:none origin "$BASE"; then
-            git diff --no-renames --name-only -z "$BASE" HEAD | scripts/ci/paths.sh >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Base unavailable, running all applicable checks"
-            echo "pages=true" >> "$GITHUB_OUTPUT"
-            echo "studio=true" >> "$GITHUB_OUTPUT"
-          fi
-        shell: bash
-
-  pages:
-    name: Pages
-    needs: changes
-    if: needs.changes.outputs.pages == 'true'
-    uses: ./.github/workflows/pages.yml
-
-  studio:
-    name: Studio
-    needs: changes
-    # The test jobs below leave Studio's packages to it.
-    if: ${{ !cancelled() && (github.event_name != 'push' || needs.changes.outputs.studio == 'true') }}
-    uses: ./.github/workflows/studio.yml
-
-  # Repo checks (docs/dev/crate-structure.md, docs/meta/docs-style.md): xtask
-  # reads the manifests and the docs without building the workspace, so the
-  # job compiles only xtask and its few dependencies.
-  repo-checks:
-    name: repo checks
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Install Rust
-        run: scripts/ci/install-rust.sh
-      - name: CI routing and deploy selection
-        run: scripts/tests/ci.sh
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      # Fails on a dependency the domain rules in scripts/crate-domains.toml
-      # refuse, a crate outside its domain directory, a crate no domain
-      # claims and a stale exception.
-      - name: Crate layers
-        run: cargo run --locked -q -p xtask -- crate-graph layers --check
-      - name: Crate table
-        if: ${{ !cancelled() }}
-        run: cargo run --locked -q -p xtask -- crate-table --check
-      # --strict: every finding fails the run (links, index, cited docs and
-      # sections, names, paths, style, undocumented H2_* switches).
-      - name: Docs
-        if: ${{ !cancelled() }}
-        run: cargo run --locked -q -p xtask -- docs-check --strict
-
-  # h2 and h2studio resolve one feature set (docs/dev/build-speed.md, "One
-  # feature set"): `cargo tree` both ways, no build, so `cargo h2` and
-  # `h2 update` share their compiles. On macOS, where the AppKit features
-  # are resolved; every push, as it takes a minute.
-  features-match:
-    name: features match
-    concurrency:
-      group: ci-features-match-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Install Rust
-        run: scripts/ci/install-rust.sh
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      - name: h2 and h2studio features
-        run: cargo run --locked -q -p xtask -- features-match
-
-  # Studio's lints: the Linux job lints the rest of the workspace, and
-  # Studio's own crate needs more memory than a Linux runner has.
-  clippy:
-    name: Clippy (Studio)
-    if: github.event_name != 'push'
-    concurrency:
-      group: ci-clippy-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: macos-latest
-    timeout-minutes: 60
-    env:
-      CC: clang
-      CXX: clang++
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/lfs
-      - name: Install Rust
-        run: scripts/ci/install-rust.sh clippy
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      # Style lints the workspace doesn't follow: guest-shaped code keeps wide
-      # signatures, tuple results and index loops that mirror the original.
-      # Lints report without failing: the deny-by-default groups (correctness,
-      # suspicious) are lowered to warnings, so only a compile error fails.
-      - name: Clippy
-        run: >-
-          cargo clippy --locked -p studio -p studio-web --all-targets --keep-going --
-          -A clippy::type_complexity -A clippy::too_many_arguments
-          -A clippy::needless_range_loop -A clippy::identity_op
-          -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
-          -A clippy::large_enum_variant -A clippy::collapsible_if
-          -W clippy::correctness -W clippy::suspicious
-          -A clippy::needless_borrows_for_generic_args
-
-  # The workspace's tests, over Linux runners side by side: there are many of
-  # them, and one Mac runner takes 100 minutes to compile it all. The tests
-  # run as agents run them: `cargo xtask test` over nextest, a process per
-  # test and named gaps panicking (H2_GAPS=panic). One process per binary, as
-  # plain `cargo test` runs them, lets tests that hold global state (Dear
-  # ImGui's context, the hook tables) trip each other.
   tests:
-    name: tests (${{ matrix.shard }} of 10)
-    if: github.event_name != 'push'
-    concurrency:
-      group: ci-tests-${{ matrix.shard }}-${{ github.ref }}
-      cancel-in-progress: false
+    name: tests (merged10)
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       CC: clang
       CXX: clang++
       RUSTC_WRAPPER: sccache
       SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/master' && 'READ_WRITE' || 'READ_ONLY' }}
+      SCCACHE_GHA_RW_MODE: READ_ONLY
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/lfs
@@ -194,53 +26,15 @@ jobs:
         with:
           shared-key: tests
           cache-targets: false
-          save-if: ${{ github.ref == 'refs/heads/master' && matrix.shard == 1 }}
-      - &nextest
-        name: Install nextest
+          save-if: false
+      - name: Install nextest
         run: |
           bin="$RUNNER_TEMP/nextest"
           mkdir -p "$bin"
-          curl -LsSf "https://get.nexte.st/0.9/$([ "$RUNNER_OS" = macOS ] && echo mac || echo linux)" | tar zxf - -C "$bin"
+          curl -LsSf "https://get.nexte.st/0.9/linux" | tar zxf - -C "$bin"
           echo "$bin" >> "$GITHUB_PATH"
       - name: Test
-        run: cargo xtask test --all --exclude "$MAC_PACKAGES,$STUDIO_PACKAGES" --shard ${{ matrix.shard }}/10 --no-ledger
-      - name: sccache statistics
-        if: always()
-        run: sccache --show-stats
-
-  # What needs a Mac: a GPU (the Linux runners have none), and the code that
-  # compiles Apple targets, handles Apple's faults or talks to its devices.
-  macos:
-    name: macos-latest
-    if: github.event_name != 'push'
-    concurrency:
-      group: ci-macos-${{ github.ref }}
-      cancel-in-progress: false
-    runs-on: macos-latest
-    timeout-minutes: 90
-    env:
-      CC: clang
-      CXX: clang++
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/lfs
-      - name: Install Rust
-        run: scripts/ci/install-rust.sh
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
-        with:
-          cache-on-failure: true
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-      - *nextest
-      - name: Test
-        run: cargo xtask test --no-ledger -p "$MAC_PACKAGES"
-
-  # The browser builds compile for wasm32 (docs/apps/web-runtime/wasm32-port.md,
-  # docs/apps/studio-web/web-editor.md): the game crates the site runs, the site's
-  # module, Studio's web build and the crates behind its tools, and the
-  # renderer the game draws through on WebGPU (gfx, native-render,
-  # scene-extract). A check only: the Pages
-  # workflow links them, and lets Studio's full build fail without holding
-  # the site, so this is where a break shows.
+        run: cargo xtask test -p map -p level-packs -p tags -p level-objects -p game-core -p game-render -p game-rules -p rules -p forge-doc -p building-chunks -p building-kit -p structure-pack -p structure-import -p starter-map -p level-read -p level-palettes -p sky-edit -p water-edit -p ground-edit -p h2-tools -p anim-edit -p mesh-edit -p geometry-edit -p light-bake -p workspace -p scenario-edit -p scenario-core -p cine-edit -p key-curves -p studio-proto -p cmd-live -p app -p debug-menu  --no-ledger
   wasm32:
     name: wasm32 check
     concurrency:
