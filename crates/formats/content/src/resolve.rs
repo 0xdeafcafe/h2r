@@ -1224,6 +1224,101 @@ pub(crate) mod tests {
         assert!(Library::open(t.0.join("absent")).is_empty());
     }
 
+    /// What a library lists, one line each: its packages in order
+    /// (directory, map, name), what each map in `maps` resolves to, then its
+    /// notices up to the reason. The maps folder is written `<maps>`.
+    fn listing(lib: &mut Library, root: &Path, maps: &[&str]) -> Vec<String> {
+        let mut out: Vec<String> = lib
+            .packages()
+            .iter()
+            .map(|p| {
+                format!(
+                    "package {} {} \"{}\"",
+                    p.dir_name(),
+                    p.manifest.base.map,
+                    p.manifest.package.name
+                )
+            })
+            .collect();
+        for map in maps {
+            let chosen = lib.choose(map).map(|p| p.dir_name().to_owned());
+            out.push(format!("{map} -> {}", chosen.as_deref().unwrap_or("disc")));
+        }
+        let canonical = root.canonicalize().unwrap();
+        for n in lib.take_notices() {
+            let n = n
+                .replace(canonical.to_str().unwrap(), "<maps>")
+                .replace(root.to_str().unwrap(), "<maps>")
+                .replace('\\', "/");
+            let n = match n.strip_prefix("warning: skipping package ") {
+                Some(rest) => format!("skipped {}", rest.split(": ").next().unwrap()),
+                None => n,
+            };
+            out.push(n);
+        }
+        out
+    }
+
+    /// One maps folder with every kind of entry a scan meets, and the exact
+    /// list it gives. The browser's file layer must not change this.
+    #[test]
+    fn the_library_lists_the_same_maps_and_packages() {
+        let t = Temp::new();
+        let disc = synthetic_map(&payload(0x100, 9));
+        let none = ips::tests::build(&[], None);
+        let ips: &[(&str, &[u8])] = &[("a.ips", &none)];
+        let two = package(&t.0, "lockout-2", "Lockout", Some(&disc), ips);
+        let one = package(&t.0, "lockout-1", "lockout", Some(&disc), ips);
+        let midship = package(&t.0, "a-midship", "midship", Some(&disc), ips);
+        let mine = package(&t.0, "mine", "mymap", None, &[("mymap.map", &disc)]);
+        package(&t.0, "turf", "turf", Some(&disc), ips);
+        // Not packages: hidden, the cache, a loose file, no manifest, and a
+        // manifest that does not read.
+        package(&t.0, ".hidden", "zanzibar", Some(&disc), ips);
+        package(&t.0, CACHE_DIR, "zanzibar", Some(&disc), ips);
+        std::fs::write(t.0.join("zanzibar.map"), &disc).unwrap();
+        std::fs::create_dir_all(t.0.join("empty")).unwrap();
+        std::fs::create_dir_all(t.0.join("broken")).unwrap();
+        std::fs::write(t.0.join("broken").join(MANIFEST_FILE), "not toml").unwrap();
+        std::fs::write(
+            t.0.join(ACTIVE_FILE),
+            "turf = false\nascension = \"gone\"\nmidship = \"a-midship\"\n",
+        )
+        .unwrap();
+        let maps = ["lockout", "MIDSHIP", "mymap", "turf", "ascension", "zanzibar"];
+        let want = [
+            "package a-midship midship \"a-midship package\"",
+            "package lockout-1 lockout \"lockout-1 package\"",
+            "package lockout-2 Lockout \"lockout-2 package\"",
+            "package mine mymap \"mine package\"",
+            "package turf turf \"turf package\"",
+            "lockout -> lockout-2",
+            "MIDSHIP -> a-midship",
+            "mymap -> mine",
+            "turf -> disc",
+            "ascension -> disc",
+            "zanzibar -> disc",
+            "skipped <maps>/broken",
+            "skipped <maps>/empty",
+            "lockout: 2 packages; using lockout-2 (last by name; set one in active.toml), not lockout-1",
+            "warning: active.toml picks gone for ascension, which is not a valid package; using the disc's",
+        ];
+        let mut lib = Library::open(&t.0);
+        assert_eq!(lib.root(), t.0.canonicalize().unwrap());
+        assert_eq!(listing(&mut lib, &t.0, &maps), want);
+        let ids: Vec<MapId> = lib.packages().iter().map(|p| p.id).collect();
+        assert_eq!(
+            ids[..4],
+            [&midship, &one, &two, &mine].map(Manifest::map_id),
+            "each package keeps its MapId"
+        );
+        // A rescan gives the same list.
+        assert_eq!(listing(&mut lib.reopen(), &t.0, &maps), want);
+        // A folder that is not there lists nothing and says nothing.
+        let mut absent = Library::open(t.0.join("absent"));
+        assert!(absent.packages().is_empty() && absent.take_notices().is_empty());
+    }
+
     #[test]
     fn bps_is_materialised_once_into_the_cache() {
         let t = Temp::new();
