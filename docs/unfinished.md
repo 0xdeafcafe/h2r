@@ -123,7 +123,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | start and item previews, links, motion and flight previews (GO4 to GO11) | L | |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
 | [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener or issues a grant, the Agent panel | M | owner |
-| [Extract](apps/studio/extract.md) | sounds, models, bitmaps, strings, placements | BSP geometry, sound permutation names, an `h2` command | M | |
+| [Extract](apps/studio/extract.md) | `h2 studio extract` and the page: sounds, models, bitmaps, strings, placements | BSP geometry, sound permutation names | M | |
 | [Loading](apps/studio/loading.md) | levels on a worker | a browsed map's tags, bitmaps, models and saves still block the UI | M | |
 | [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
 | [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |

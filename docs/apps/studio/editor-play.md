@@ -16,6 +16,7 @@ not start a game session or import maps.
 ```sh
 h2 studio --disc /path/to/halo2.iso --pick zanzibar
 h2 studio launch --no-disc
+h2 studio extract MAP --kind sound   # tags as files, no window (extract.md)
 cargo h2 studio
 cargo h2-all --release
 ```
