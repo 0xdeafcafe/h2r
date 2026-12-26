@@ -511,6 +511,12 @@ pub enum Action {
     /// (clearing the placements, the volume and the surface), or none.
     /// Read only.
     SelectNav(Option<scenario_edit::nav_view::NavPick>),
+    /// Select an object alive in the game that no placement stands for, by
+    /// its handle, with its definition in the tag tree.
+    SelectLive {
+        object: u32,
+        tag: Option<map::TagId>,
+    },
     /// The viewport gizmo's drag on the selected volume: its new box.
     /// Every one until [`Action::EndGesture`] is one undo step.
     VolumeGesture(scenario_edit::volumes::Frame),
@@ -2184,6 +2190,7 @@ impl App {
                 self.session.select_nav(pick);
                 self.record_placement_selection(before);
             }
+            Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
             Action::VolumeGesture(frame) => {
                 if let Err(e) = self.session.volume_gesture(&frame) {
                     self.error(e.to_string());

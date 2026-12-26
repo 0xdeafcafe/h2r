@@ -6,11 +6,12 @@
 //! present as the level, so they cannot run ahead of it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use agent_proto::editor::{GizmoHandle, GizmoTool, MarkGizmo};
 use dear_imguizmo::{MoveType, Operation};
 use scenario_edit::geometry::{self, Vec3};
+use timeline::host_clock::Instant;
 
 use crate::viewport::gizmo_look::{GIZMO_POINTS, RING_FACTOR};
 

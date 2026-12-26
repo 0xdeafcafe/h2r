@@ -80,11 +80,11 @@ fn waiting_for_a_genuine_frame_is_quiet_and_an_unavailable_mark_notifies_once() 
         answer(&mut play, &mut app, why, json!([]));
     }
     assert!(play.presence.marks_why.is_none());
-    assert_eq!(play.toasts(Instant::now()).count(), 0);
+    assert_eq!(play.toasts(std::time::Instant::now()).count(), 0);
     for _ in 0..2 {
         answer(&mut play, &mut app, "this host has no window", json!([]));
     }
-    assert_eq!(play.toasts(Instant::now()).count(), 1);
+    assert_eq!(play.toasts(std::time::Instant::now()).count(), 1);
     let errors = app.log().iter().filter(|l| l.status.text().contains("this host has no window"));
     assert_eq!(errors.count(), 1);
     // A frame delay does not mask a rejected object in the same mark set.
@@ -94,5 +94,5 @@ fn waiting_for_a_genuine_frame_is_quiet_and_an_unavailable_mark_notifies_once() 
         "waiting for a genuine frame",
         json!([{"index":1, "why":"object is gone"}]),
     );
-    assert!(play.toasts(Instant::now()).any(|(text, _)| text.contains("object is gone")));
+    assert!(play.toasts(std::time::Instant::now()).any(|(text, _)| text.contains("object is gone")));
 }

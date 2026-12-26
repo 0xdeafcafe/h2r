@@ -5059,7 +5059,7 @@ mod mirror_presence {
     use crate::play::{Conn, Play, select::EYE_HEIGHT, testing::fake};
     use agent_proto::{editor, live, sim};
     use std::sync::atomic::Ordering;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     const WEAPON: u32 = 0x0010_0003;
 
@@ -5195,7 +5195,8 @@ mod mirror_presence {
                 && a.pairing.pending.iter().any(|r| r["target"] == row)
         });
         let hit = select::from_aim(&app).unwrap();
-        select::apply(&mut app, hit, false);
+        let picked = select::apply(&app, hit, false);
+        app.stage_dispatch(picked);
         assert_eq!(select::selected_object(&app), Some(WEAPON));
         assert_eq!(app.selection(), Some(Selection::Tag(fixture::id(2))));
 
@@ -5219,7 +5220,7 @@ mod mirror_presence {
             m::SCENARIO_SELECT,
             json!({"block":"weapons","index":0}),
         );
-        let start = Instant::now();
+        let start = timeline::host_clock::Instant::now();
         fake::presence_at(&mut play, &mut app, start);
         let first = game.calls(editor::method::MARKS);
         assert_eq!(first.len(), 1);
@@ -5293,7 +5294,7 @@ mod mirror_presence {
             let (mut api, mut app, mut play) = (Api::new(), app(&t), Play::new());
             connect(&mut api, &mut app, &mut play, &game);
             call(&mut api, &mut app, m::SCENARIO_SELECT, json!({"block":"weapons","index":0}));
-            let now = Instant::now();
+            let now = timeline::host_clock::Instant::now();
             fake::presence_at(&mut play, &mut app, now);
             game.edits.lock().unwrap().mark_replies.push_back(Err(
                 agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, "fixture clear failed"),
@@ -5333,7 +5334,7 @@ mod mirror_presence {
         app.session.select_many(vec![(BlockKind::Weapons, 0), (BlockKind::NetgameFlags, 0)]);
         // The weapon has both a selected and a candidate mark. The flag has a
         // fixed box which the host still holds if the weapon disappears.
-        let start = Instant::now();
+        let start = timeline::host_clock::Instant::now();
         call(&mut api, &mut app, m::MIRROR_AIM_SELECT, json!({"enabled":true}));
         let why = "no camera for the presented frame";
         let refused = json!([
