@@ -58,6 +58,7 @@ web = [
     "dep:web-sys",
     "dep:js-sys",
     "dep:timeline",
+    "dep:gfx",
 ]
 
 [dependencies]
@@ -274,8 +275,9 @@ studio-director = { path = "../studio-director", optional = true }
 # The live Incursion Director (src/director/live.rs supplies its Rush brain).
 incursion-live = { path = "../incursion-live", optional = true }
 # The web build's tag document and its agent API methods (`WebDoc`,
-# `api::call`; src/web.rs), without the h2-web module's page imports.
-h2-web = { path = "../h2-web", default-features = false }
+# `api::call`; src/web.rs) and its scenario document, without the h2-web
+# module's page imports.
+h2-web = { path = "../h2-web", default-features = false, features = ["scenario"] }
 # The open map as a file its documents open (src/web/files.rs).
 hostfs.workspace = true
 

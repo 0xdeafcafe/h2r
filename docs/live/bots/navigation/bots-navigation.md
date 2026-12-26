@@ -9,9 +9,10 @@ Status: part of [bots-perception-navigation.md](bots-perception-navigation.md); 
 On Incursion, the published terrain and buildings can extend well beyond
 the starting pad, and no cached `.bots` file covers them.
 [`bots::live_nav`](../../../../crates/live/bots/src/live_nav.rs) builds the
-ordinary nav mesh from what is published. Its thread watches the
+ordinary nav mesh from what is published. Its watcher
+(`background::every`: a thread natively, between frames in the browser) reads the
 collision the game publishes (`sim_collision::patches::current`,
-`hulls::current`) and rebuilds when a `world.region.set` changes it. The
+`hulls::current`) and rebuilds when a `world.region.set` changes it. Natively the
 game thread does no part of the build.
 
 | Step | What it does |

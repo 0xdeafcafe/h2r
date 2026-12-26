@@ -1,22 +1,21 @@
 //! Studio's files in the browser (docs/apps/studio-web/studio-crates.md,
 //! "Opening a map in a document"): a memory file system for what the tools
-//! write, with the open map read-only at `/maps/<name>.map` over it.
+//! write, with the open map read-only at `/maps/<name>.map` over it, and
+//! the shared caches a level's scenario document reads beside it.
 //!
-//! The map's file holds the byte ranges the disc worker sent. A document
+//! Each file holds the byte ranges the disc worker sent. A document
 //! opens it by its path, as the native editor's do. A read of a byte that
 //! was not sent is an error that names the offset.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use h2_web::ranges::SentMap;
+use h2_web::scenario::maps_path;
 use hostfs::{Fs, MemFs, Overlay};
 
-/// Where the open map's file is.
-pub const MAPS: &str = "/maps";
-
-/// Studio's file system with at most one map in it.
+/// Studio's file system with at most one map open in it.
 pub struct Files {
     /// What the tools write, kept from one map to the next.
     written: Arc<dyn Fs>,
@@ -38,10 +37,22 @@ impl Files {
 
     /// These files with `map` as the one map, at the path returned.
     pub fn with_map(&self, file: &str, map: SentMap) -> io::Result<(Self, PathBuf)> {
-        let path = Path::new(MAPS).join(file);
+        Ok((self.with_files(vec![(file.to_owned(), map)])?, maps_path(file)))
+    }
+
+    /// These files with a level's own and its shared caches', by name, and
+    /// no other map.
+    pub fn with_files(&self, files: Vec<(String, SentMap)>) -> io::Result<Self> {
         let mut all = Overlay::new(Arc::clone(&self.written));
-        all.add(&path, Arc::new(map))?;
-        Ok((Self { written: Arc::clone(&self.written), all: Arc::new(all) }, path))
+        for (name, map) in files {
+            all.add(&maps_path(&name), Arc::new(map))?;
+        }
+        Ok(Self { written: Arc::clone(&self.written), all: Arc::new(all) })
+    }
+
+    /// The file system itself.
+    pub fn fs(&self) -> &Arc<dyn Fs> {
+        &self.all
     }
 
     /// These files with no map.
@@ -67,6 +78,7 @@ mod tests {
     use super::*;
     use h2_web::ranges::Ranges;
     use hostfs::portable as fs;
+    use std::path::Path;
 
     fn map(len: u64) -> SentMap {
         let mut ranges = Ranges::default();
