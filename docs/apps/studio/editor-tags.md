@@ -172,9 +172,15 @@ real address (`scenario_edit::TagGrown`, `Changes::tag_grown`); the old
 elements stay as dead bytes, and the elements' own child blocks keep pointing
 where they did.
 
-A block inside grown elements does not grow until the map is saved and
-reopened. Growth needs the metadata to end the file (as on retail maps) and
-the engine's size limits to hold; the save refuses otherwise. An element with
+A block or data reference inside grown elements grows too, and a block grows
+round elements that hold grown ones. The save then writes the outermost one
+whole, what grew inside it after its elements (`TagDoc::grown_trees`,
+`scenario_edit::TreeGrown`): the copy goes at the end of the metadata and its
+address is added to each nested pair. One pair is written by a tree or by a
+grown block, never by both: `Session::set_tag_grown` and `set_tag_trees` each
+refuse a pair the other holds, and `Session::set_tag_blocks` replaces the two
+at once, so a block can move between them. Growth needs the metadata to end
+the file (as on retail maps) and the engine's size limits to hold; the save refuses otherwise. An element with
 nonempty child blocks or data is not duplicated: the copy would share them.
 Elsewhere in the map, indices into a block are not updated when its elements
 move.
@@ -603,7 +609,7 @@ click or a jump to a field opens them.
 | Copy several fields | **Copy section** copies the named, non-list fields in a visible section. For a custom group, Cmd/Ctrl-click a row's label adds or drops it and Shift-click picks the range from the last row (lists are excluded); Cmd+C or **Copy N fields** copies the selection. The system clipboard includes the full source tag and element path, each field's relative path, label, kind and value. Cmd+V or **Paste N fields** shows the source and destination above wrapping Field, Old and New columns. Hover a field for both full paths. The review counts unchanged values and explains skipped fields. **Paste** applies the changes in one undo step, subject to the destination's edit scope. A plain click or Esc clears the selection. Fields match by name and kind, else by label and kind, so they can be pasted onto another element or tag | `fields.rs` (`Cx::element`, `Cx::click`, `Cx::row_menu`), `fields/paste.rs`, `app/field_clip.rs` |
 | **Add** | a blank element at the end, which becomes the one shown | `BlockOp::Add` |
 | **Insert** | a blank element before the one shown | `BlockOp::Insert` |
-| **Duplicate** | a copy of the one shown, after it. The copy is deep: its nested lists and data are new room with the same bytes, never shared; the tooltip counts them (`copies 1 list, 2 elements`). An element with nested elements needs room in the list as it is and growing on, and nested elements with no lists of their own; else Duplicate is off and says which | `tag_structure::copy_plan` |
+| **Duplicate** | a copy of the one shown, after it. The copy is deep: its nested lists and data are new room with the same bytes, never shared; the tooltip counts them (`copies 1 list, 2 elements`). An element with nested elements needs growing on, and nested elements with no lists of their own; else Duplicate is off and says which | `tag_structure::copy_plan` |
 | **Delete** | removes the one shown; the element that moved down is shown, else the last | `BlockOp::Remove` |
 | Index fields | a field that names an entry of the list by its number ([Numbers that point at entries](tag-form-actions.md#numbers-that-point-at-entries)). Every list command and paste renumbers them in the same undo step; one that named a deleted element becomes -1 when signed | `tag_structure::index_refs`, `tag_structure::remapped`, `app/index_links.rs` |
 | **Delete all** | removes every element | `BlockOp::Clear` |

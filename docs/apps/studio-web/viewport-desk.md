@@ -50,7 +50,6 @@ pub(crate) trait Stage {
     fn set_fly_speed(&mut self, speed: f32);
     // Every call below has a body that does nothing or answers `None`.
     fn begin_world(&mut self, _aspect: f32) {}
-    fn world_drag_ended(&mut self) {}
     fn live(&self) -> Option<&dyn Live> { None }
     fn live_mut(&mut self) -> Option<&mut dyn Live> { None }
     fn sky(&self) -> Option<&dyn Sky> { None }
@@ -74,14 +73,13 @@ A function takes the least it needs:
 
 ### In a screen
 
-The viewport is one item of a screen's document. The screen draws the level's picture as an ImGui item, and `ViewportView::draw` puts the marks, gizmos and tools over that item and runs its input:
+The viewport is one item of a screen's document ([screens.md](../studio/screens.md)). The screen draws the level's picture as an ImGui item, and `ViewportView::draw` puts the marks, gizmos and tools over that item and runs its input. In `Screen::document`, after the picture:
 
 ```rust
-ui.image(texture, size);
-let world = World::of_item(ui, *stage.desk().session.camera());
+let world = World::of_item(cx.ui, *cx.app.session.camera());
 let mut asked = Vec::new();
-viewport.draw(ui, stage, gpu, &world, &mut asked);
-actions.extend(viewport::action::queued(asked)); // natively, beside the window's own
+self.viewport.draw(cx.ui, cx.app, cx.gpu, &world, &mut asked);
+cx.actions.extend(viewport::action::queued(asked));
 ```
 
 | The screen gives | Which is |
@@ -170,7 +168,6 @@ Free functions that take the whole `App` change their parameter the same way:
 | `stage_dispatch` | the files that dispatch | `Stage::dispatch` | applied to the shell's `Session` and tools |
 | `stage_perform` | `bsp_whole` (a drag's step, a paint's step) | `Stage::perform`: both uses read only the refusal | as above |
 | `drop_check` | `ViewportView::draw` | `Stage::drop_check` | refuses a payload it has no document for |
-| `world_drag_ended` | `ViewportView::draw`'s gizmo | `Stage::world_drag_ended` | nothing |
 | `fly_speed`, `set_fly_speed` | the camera | `Stage`'s two of the same names | a field of the shell |
 | `sync_map_text`, `clouds::sync`, `frame.picture_aspect` | `ViewportView::draw` | `Stage::begin_world`, the first call of a frame | nothing |
 | `lighting::{find, edit}` | `lighting` | `Stage::light_position`, `Stage::move_light` | no light |
@@ -243,15 +240,15 @@ The browser has no running game, so its picture comes from the snapshot's path, 
 
 ### Shared with the renderer's process
 
-`level-view` draws a level with no game, as the browser does, so the two share the drawing and `Stage` holds no picture. `World` is the seam: the game, the process and the page each make one.
+`level-view` draws a level with no game, as the browser does, so the two share `level-picture`, and `Stage` holds no picture. `World` is the seam: the game, the process and the page each make one.
 
 | Piece | Today | Shared as |
 |---|---|---|
-| the level's stages | `level_view::layers`, used by `viewport/level.rs`, `app/pose_level.rs` and the process | a crate with no socket and no process, which wasm32 builds |
-| one frame of a level | `level_view::level::Level::draw`, and `viewport::level::LevelView::draw` beside it with the sky model and the lit objects | one function in that crate: worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are scene layers the caller adds, since `HostSky` and `HostObjects` are in a game crate |
-| how it looks | `Inputs` with `Layers` in Studio, `LookParams` on the wire; `play::level_view::look_of` turns one into the other | one struct of those ten values, made by whoever draws the picture |
+| the level's stages (built) | `level_picture::layers`, from `viewport/level.rs`, `app/pose_level.rs` and the process | `crates/tools/level-picture`: no socket and no process, and wasm32 builds it |
+| one frame of a level (built) | `level_picture::LevelPicture::draw`, from `viewport::level::LevelView::draw` and the process | worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are `Level::scene` layers the caller adds, since `HostSky` and `HostObjects` are in a game crate |
+| how it looks (built) | `level_picture::LevelLook`, ten values, which are also `level.look`'s params | `viewport::level::Inputs::with_layers` makes it from the `Inputs` and the `Desk`'s layers |
 | the placements | `Session::markers` at a `placement_rev`; `level.place` sends the whole list | nothing on `Stage`: both read the `Desk`'s `Session` |
-| what the picture lacks | `level_view::level::GAPS`, `viewport::level::Drawn::gaps` | the crate's list, shown in the page as in Studio |
+| what the picture lacks | `level_picture::GAPS`, `viewport::level::Drawn::gaps` | the crate's list, shown in the page as in Studio |
 | who draws the marks and the gizmo | `World::marks_by_game` and `World::gizmo_by_game` (built): the `Bridge`'s answer over the game's picture, false over the process's | the same two fields, false over the page's |
 
 The process keeps what is its own: the socket, `OpenParams` with its paths, the reader thread, the picture's transports and `render.capture`.
@@ -291,7 +288,7 @@ Steps 1 to 6 change nothing on screen: they are native refactors the host's test
 | 4 (built) | `Desk` and `App::desk`; the files that only read it (`nav`, `gameplay`, `spots_overlay`, `playtest`, `readiness`, `decals`, `paint`, `picture_marks`), and `mirror::label_sources` | `app::desk::tests`, and their own with `app.desk()` |
 | 5 (built) | `DeskMut`, then one tool a commit: its calls to `impl DeskMut`, its file to `&mut DeskMut`, its `world` and `overlay` to `&Desk`. `water` with `path_tool`, then `place_tools`, `blockout` with `plan`, the BSP tools, `encounters`, `cinematics`, `game_setup`, `lighting`. What dispatches, or edits a tag, is step 6's | each tool's tests |
 | 6 (built) | `Stage`, `Live`, `Sky` and `MapFiles`; `ViewportView::draw` and the dispatching files on them; `App` implements them (`app/stage.rs`) | the viewport's tests, which pass an `App` as the stage; a native Studio, paired and not, and with the renderer's process on show beside a paired game |
-| 7 | the level's stages and frame in a crate the renderer's process shares; the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
+| 7 | the modules build under `web`; the browser shell implements `Stage` with `session`, `layers` and `tool_options`, the tools off and no `Sky`, and draws the picture itself | the wasm32 check, then a level in the page |
 | 8 | tools turned on in the browser one at a time, as their host calls go | each tool in the page |
 
 Steps 2 to 6 touch files the component kit changes, so they wait for it. Step 1 touches `viewport/level.rs`, `app/environment.rs` and `api/view.rs` only.

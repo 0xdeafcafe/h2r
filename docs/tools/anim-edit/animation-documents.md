@@ -1,0 +1,208 @@
+# Animation documents: the graph, the clip, the rig and the mouth
+
+Status: Partly built. Built: the graph and clip editing (slices 1 and 2). Design: the rig and lip sync (slices 3 and 4).
+Code: `crates/tools/anim-edit/src/graph.rs` and `graph/` (`Graph`, `Edit`, `GraphDoc`), `clip.rs` (`ClipEdit`), `layers.rs` (`Layer`), `foot.rs`, `mirror.rs`, `ik.rs`, `fit.rs`; in `crates/apps/studio/src/`, `app/anim_graph.rs`, `app/anim/clip.rs`, `api/anim/graph.rs` and `api/anim/clip.rs`.
+Tests: `crates/tools/anim-edit/src/graph/tests.rs` and `clip_tests.rs`, `crates/apps/studio/src/api/anim/graph_tests.rs` and `clip_tests.rs`.
+Switch: none.
+
+What a creature, a weapon or a vehicle does is a graph: which clip plays
+in which state, and how one state goes to the next. This page is the
+documents behind an editor for it. They draw nothing.
+
+```mermaid
+flowchart LR
+  G["Graph<br/>sets, states, transitions, events"] --> C["Clip<br/>keys per bone, layers"]
+  C --> R["Rig<br/>IK, limits, parents, weights"]
+  A["A line's audio"] --> M["Mouth<br/>face shapes as keys"] --> C
+  C --> S["Save<br/>the animation package item"]
+  G --> T["Save<br/>the tag's fields and lists"]
+```
+
+Every document lives in `anim-edit`: no files, clocks, threads or devices
+in it, so a browser runs the same code. Studio adds the open map and the
+undo steps.
+
+## What there is
+
+| Part | Where | What it does |
+|---|---|---|
+| Read a graph, every codec, pose and compose | `tags::anim`, `tags::anim_sample` ([animation.md](../../formats/tags/animation.md)) | the game's own data, decoded |
+| A clip as sparse keys, with undo | `anim_edit::AnimDoc` | one key per bone, channel and frame, stepped, linear or smooth |
+| Retarget and glTF import | `anim_edit::retarget`, `gltf_clips` | a clip onto another skeleton |
+| The Animation window and `anim.*` | [animation-editor.md](../../apps/studio/animation-editor.md) | timeline, curves, gizmo, checks, Save to a package |
+| Arms and legs that reach a point, a held hand, look, mirror | `anim_edit::ik`, `anim_edit::mirror` ([pose-studio.md](../../apps/studio/pose-studio.md)) | one pose; a clip uses them frame by frame |
+| A mouth curve from audio | `sound_edit::lipsync` | how far the jaw is open at each tick |
+| A skin's strongest weights kept | `geometry-edit/src/grow.rs` | writes weights a mesh already has |
+| Keys and curves | `key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)) | the one curve type |
+
+## The slices
+
+| # | Slice | Adds | Calls |
+|---|---|---|---|
+| 1 (built) | [The graph](#the-graph) | sets, states, overlays, transitions, damage and events, read and edited | `anim.graph`, `anim.graph.find`, `anim.graph.clip`, `anim.graph.edit` |
+| 2 (built) | [Clips](#clips) | insert, cut, trim, loop, retime, mirror, layers, foot lock | `anim.clip.edit`, `anim.clip.layers` |
+| 3 | [The rig](#the-rig) | chains with a pole, joint limits, parents, markers, weights | `rig.read`, `rig.set`, `rig.solve`, `rig.bind`, `rig.weights` |
+| 4 | [The mouth](#the-mouth) | mouth shapes on the character's face, from a line | `anim.mouth.shapes`, `anim.mouth.auto`, `anim.mouth.keys` |
+
+## The graph
+
+```text
+ mode ─ weapon class ─ weapon type       a set: combat · rifle · br
+   ├─ actions       idle ──────────────► clip 12
+   ├─ overlays      aim_still_up ──────► clip 40
+   ├─ transitions   idle ─► crouch idle, through clip 132
+   └─ damage        h_kill, from the front, head ──► clip 101
+ clip ─ events      left foot at 11, sound 3 at 4
+```
+
+`Graph::read` reads a graph from any `Source`: something that gives bytes
+at an address and the text of a name. `Set` is a weapon type's place and
+prints as `combat:rifle:br`.
+
+**Which set the game uses.** A state is looked for in the exact mode, then
+in `any`; within each, the exact class, then `any`; within each, the exact
+type, then `any` (`Graph::find`; the engine's search,
+[animation-manager.md](../../engine/sim-anim/animation-manager.md#graph-lookup)).
+Actions and overlays are searched apart.
+
+**Damage** is by where the hit came from (front, left, right, back) and the
+part hit (gut, chest, head, then each limb's two parts). The order is **V**:
+the clips' own names on the disc's characters spell it.
+
+**Frame events** are numbers. Four have words: 0 the primary key, 1 the
+secondary key, 2 the left foot, 3 the right foot
+(`crates/games/h1-assets/src/models/jmad/player.rs`). The rest read as
+`event 10`.
+
+| Edit (`Edit`) | What it does |
+|---|---|
+| `play` | a state, an overlay, a transition or a damage part plays another clip |
+| `add_state` | a state or an overlay, with the mode, class and type it needs |
+| `add_transition` | from a state to another, through a clip |
+| `copy_set` | a weapon type's whole set under another name |
+| `rename` | a mode, class, type, state or overlay; a state's transitions follow |
+| `remove` | any of these, with the transitions out of it and those that would arrive nowhere |
+| `add_event`, `move_event`, `remove_event` | a clip's frame, sound and effect events |
+| `loop_from` | the frame a clip repeats from |
+
+An edit names what it changes, never an entry's number, so a list that
+the game keeps in name order can move under it. A batch of edits is one
+undo step, all or none.
+
+**Two hosts run the same edits** (`graph::apply` over `Host`):
+
+| Host | Where | Undo |
+|---|---|---|
+| `GraphDoc` | the tag's bytes in memory: a browser, a test, a tool | its own. Untouched, or undone to the start, it gives back the bytes it was given |
+| the open map's tag | `app/anim_graph.rs` over the tag document | the tab's, with the tag form's edits, and saved as they are |
+
+`GraphDoc` writes in place where it can. A list that grows goes to the end
+of the tag's bytes and the old one is left, so nothing else moves.
+
+**Limits in Studio.**
+
+- A list grows only with map growth on, and a new set's own lists cannot
+  grow until the map has been saved with it. The refusal says so.
+- A copied set must hold no damage or transitions, for the same reason.
+
+`anim.list`, `anim.read`, `anim.pose`, the Animation window and the Model
+tab's player read the draft (`TagDoc::draft_space`), and read it again
+when an edit changes the graph (`TagDoc::draft_mark`). An unsaved edit
+plays there, and an undo takes it back.
+
+## Clips
+
+A clip plays at whole frames, so those are what an edit gets right. Each
+one works out what every frame should show, keeps the keys that still show
+it, with their eases and slopes, and puts straight lines where they do not
+(`fit`, over `key_curves::Curve::from_samples`). A frame is within 0.02
+degrees, or 0.0002 units, of what it should be.
+
+| Edit (`ClipEdit`) | What it does |
+|---|---|
+| `insert`, `cut`, `trim`, `reverse` | time opens, closes or runs back. The curve on each side of a cut keeps its shape |
+| `retime` | a stretch plays in another number of frames |
+| `warp` | a `Curve<f64>`: at each new frame, the old one to show |
+| `loop` | the last frames blend round to the first pose, with the root's travel kept or not |
+| `mirror` | each bone takes its opposite's keys, by the names `pose.mirror` pairs. Exact, key for key |
+| `foot_lock` | a foot stays where it is put, by the leg's two-bone solve, and is brought there and away over a few frames |
+
+A list of edits is one undo step, all or none (`AnimDoc::edit`). Mirror and
+foot lock need the model's rest, so a model that uses the graph.
+
+**Footfalls** are given, or found where an ankle is within 5 % of the leg's
+length of its lowest and moves less than 2 % of it a frame, for three
+frames or more. A clip that walks on the spot needs `travel`, how far the
+game moves the model a frame.
+
+**Events stay with their poses.** They are the graph's, not the clip's, so
+`anim.clip.edit` answers `graph_edits`: the `move_event`, `remove_event`
+and `loop_from` that bring them along, for `anim.graph.edit`. They count
+from the clip as it was before the edit, so run them before the next one.
+
+```text
+ the document's own keys
+   + layer "breathe"   add,     all bones,      weight 1
+   + layer "reload"    replace, arms and hands, weight 0 ─ 1 ─ 1 ─ 0
+   = what plays, what a build bakes
+```
+
+**Layers** (`Layer`) are other clips laid over the document's own keys, the
+lowest first. `add` puts a clip's changes on top by the rule the game adds
+an overlay with; a whole clip added gives how it differs from its own
+first frame. `replace` takes the place of what is there. The weight is a
+number or a `Curve<f32>`. A package's `.anim.yaml` keeps them (`layers`),
+so they are still apart when it is opened again; `flatten` puts them into
+the keys.
+
+**Limits.**
+
+- A loop and a foot lock work on the document's own keys, so its layers
+  are flattened first. Time edits and mirror take the layers along.
+- A document's stored key is a whole frame with one slope for both its
+  sides, which is what the Animation window edits and a package holds.
+  `key-curves` does the work, and its bends that need more are written as
+  straight lines.
+- An event cannot be moved past the number of frames the graph gives a
+  clip, which changes when the clip is built. `notes` says which.
+- A build refuses a clip with root movement (`frame_info_type`), as it
+  does without these edits.
+
+## The rig
+
+| Part | What it is |
+|---|---|
+| Chain | two bones or more, a target, a pole and how much. Two bones have `ik::solve`; longer ones reach by passes from each end |
+| Limit | a cone and a twist for each joint, or a hinge. A solve stays inside |
+| Parent | a bone that follows another for part of a clip, keyed on and off |
+| Marker | a name, a bone, a place and a turn, as the model holds it |
+| Weights | up to four bones a vertex, adding to one |
+
+**Automatic weights** measure from each vertex to each bone along the
+surface, not through the air, so a hand by a hip does not follow the leg.
+Painting is add, take away, smooth and set, within a brush, for one bone,
+the rest shared out so they still add to one.
+
+## The mouth
+
+The game plays one number for a mouth: how far the `talk` overlay is
+blended ([rich-editors.md](../../apps/studio/rich-editors.md#sounds-and-facial-animation)).
+A full face in a cutscene is a clip.
+
+| Step | What |
+|---|---|
+| Shapes | a named pose of the character's own face bones: open, wide, round, closed, teeth on lip |
+| From audio | each stretch of a line gets the shape that fits it, with a weight that rises and falls |
+| Keys | one `Curve<f32>` for each shape, each key free to move |
+| Out | the jaw curve for a line in play, and a face clip for a cutscene |
+
+A character with only a jaw gets the jaw.
+
+## Not verified
+
+- What frame events from 4 up do. The disc's own use of them: 4 and 5 near
+  the end of a step or a move, 9 at the start of a turn, 10 where a body
+  falls.
+- What a transition's `link` does. The definitions
+  (`tag-defs-data/defs/jmad.txt`) call 0 no keyframe and 1 to 4 keyframe
+  types A to D; an edit keeps what it does not name.

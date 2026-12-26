@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use key_curves::Keyed;
 use serde::{Deserialize, Serialize};
 use tags::anim::AnimationType;
 use tags::anim_keys::Kind;
@@ -10,7 +11,7 @@ use tags::anim_write::{
     SelectedChannels, animated_stream_selected, flag_set_selected, static_stream_selected,
 };
 
-use crate::{AnimDoc, Interp, Key, Node};
+use crate::{AnimDoc, How, Interp, Key, Layer, Node, Tracks};
 
 /// An animation item joins an existing local graph. The graph path has no
 /// group prefix. The skeleton is in graph order, including unkeyed nodes.
@@ -24,6 +25,37 @@ pub struct Source {
     pub nodes: Vec<SourceNode>,
     #[serde(default)]
     pub channels: Vec<SourceChannel>,
+    /// Clips laid over the channels, the lowest first. A build plays what
+    /// comes out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<SourceLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceLayer {
+    pub name: String,
+    pub how: How,
+    #[serde(default = "full")]
+    pub weight: Keyed<f32>,
+    /// The clip's frame its first falls on.
+    #[serde(default)]
+    pub at: usize,
+    /// The bones it works on; absent is all it has keys for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nodes: Option<Vec<usize>>,
+    #[serde(default = "yes")]
+    pub on: bool,
+    pub frames: usize,
+    pub channels: Vec<SourceChannel>,
+}
+
+fn full() -> Keyed<f32> {
+    Keyed::Fixed(1.0)
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,21 +189,19 @@ impl Source {
                     parent: node.parent,
                 })
                 .collect(),
-            channels: doc
-                .channels()
-                .map(|(node, kind, keys)| SourceChannel {
-                    node,
-                    channel: kind.into(),
-                    keys: keys
-                        .iter()
-                        .map(|key| SourceKey {
-                            frame: key.frame,
-                            value: key.value[..kind.width()].to_vec(),
-                            interp: key.interp,
-                            tangent: (key.tangent != [0.0; 4])
-                                .then(|| key.tangent[..kind.width()].to_vec()),
-                        })
-                        .collect(),
+            channels: channels_of(&doc.tracks),
+            layers: doc
+                .layers()
+                .iter()
+                .map(|layer| SourceLayer {
+                    name: layer.name.clone(),
+                    how: layer.how,
+                    weight: layer.weight.clone(),
+                    at: layer.at,
+                    nodes: layer.nodes.clone(),
+                    on: layer.on,
+                    frames: layer.frames,
+                    channels: channels_of(&layer.tracks),
                 })
                 .collect(),
         }
@@ -220,19 +250,59 @@ impl Source {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut doc = AnimDoc::new(self.name.clone(), self.frames, nodes)?;
-        for channel in &self.channels {
-            let kind = Kind::from(channel.channel);
-            let track = (channel.node, kind);
-            let keys = channel.keys().map_err(|err| channel.problem(err))?;
-            doc.validate_keys(track, &keys)
-                .map_err(|err| channel.problem(err))?;
-            if doc.tracks.insert(track, Arc::new(keys)).is_some() {
-                return Err(channel.problem("channel appears twice"));
-            }
+        let mut doc = AnimDoc::new(self.name.clone(), self.frames, nodes.clone())?;
+        fill(&mut doc, &self.channels)?;
+        let mut layers = Vec::with_capacity(self.layers.len());
+        for layer in &self.layers {
+            let problem = |err: String| format!("layer {:?}: {err}", layer.name);
+            let mut clip = AnimDoc::new(layer.name.clone(), layer.frames, nodes.clone()).map_err(problem)?;
+            fill(&mut clip, &layer.channels).map_err(problem)?;
+            let layer = Layer {
+                name: layer.name.clone(),
+                how: layer.how,
+                weight: layer.weight.clone(),
+                at: layer.at,
+                nodes: layer.nodes.clone(),
+                on: layer.on,
+                frames: layer.frames,
+                tracks: clip.tracks,
+            };
+            layer.check(nodes.len())?;
+            layers.push(layer);
         }
+        doc.layers = Arc::new(layers);
         Ok(doc)
     }
+}
+
+fn channels_of(tracks: &Tracks) -> Vec<SourceChannel> {
+    let key = |kind: Kind, key: &Key| SourceKey {
+        frame: key.frame,
+        value: key.value[..kind.width()].to_vec(),
+        interp: key.interp,
+        tangent: (key.tangent != [0.0; 4]).then(|| key.tangent[..kind.width()].to_vec()),
+    };
+    tracks
+        .iter()
+        .map(|(&(node, kind), keys)| SourceChannel {
+            node,
+            channel: kind.into(),
+            keys: keys.iter().map(|k| key(kind, k)).collect(),
+        })
+        .collect()
+}
+
+fn fill(doc: &mut AnimDoc, channels: &[SourceChannel]) -> Result<(), String> {
+    for channel in channels {
+        let track = (channel.node, Kind::from(channel.channel));
+        let keys = channel.keys().map_err(|err| channel.problem(err))?;
+        doc.validate_keys(track, &keys)
+            .map_err(|err| channel.problem(err))?;
+        if doc.tracks.insert(track, Arc::new(keys)).is_some() {
+            return Err(channel.problem("channel appears twice"));
+        }
+    }
+    Ok(())
 }
 
 fn name(field: &str, value: &str) -> Result<(), String> {
@@ -307,6 +377,8 @@ pub struct Encoded {
 /// channel in codec 1. The engine reads only the animated stream for other
 /// kinds, so even a constant keyed delta must use codec 3 there.
 pub fn encode(doc: &AnimDoc, kind: ClipKind) -> Result<Encoded, String> {
+    let flat = doc.flattened();
+    let doc = flat.as_ref().unwrap_or(doc);
     let nodes = doc.nodes().len();
     node_count(nodes)?;
     let flag_size = (3 * flag_array_bytes(nodes)) as u8;

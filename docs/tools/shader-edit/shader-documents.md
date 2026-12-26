@@ -1,7 +1,7 @@
 # Shader documents
 
 Status: Partly built. The documents and the compiler are built. Studio has no page over them, and no renderer draws a compiled graph; Studio's Shader tab writes tag fields directly ([rich-editors.md](../../apps/studio/rich-editors.md), "Shaders").
-Code: `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `instance/template.rs` (`Template`), `instance/tree.rs` (the animation tables), `instance/view.rs` (`View`); `graph.rs` (`Graph`), `graph/kinds.rs` (`Kind`), `graph/document.rs` (`Document`, `Op`), `graph/compile.rs` (`Program`, `Cooked`), `graph/graph.wgsl`, `graph/object.rs` (`ObjectBlock`).
+Code: `crates/tools/shader-edit/src/instance.rs` (`ShaderTag`), `instance/template.rs` (`Template`), `instance/tree.rs` (the animation tables), `instance/view.rs` (`View`); `graph.rs` (`Graph`), `graph/kinds.rs` (`Kind`), `graph/document.rs` (`Document`, `Op`), `graph/compile.rs`, `graph/graph.wgsl`; `crates/formats/shader-program/src/` (`Cooked`, `Program`, `ObjectBlock`).
 Tests: `crates/tools/shader-edit/tests/instance.rs`, `tests/graph.rs`.
 Switch: none.
 
@@ -109,55 +109,17 @@ compile again.
 
 ### The program
 
-`Graph::compile` answers a `Program`; `Program::module(host)` is the WGSL
-with the host's camera ahead of it. The text depends on the graph alone.
-Every input that can hold a value has a place in `values`, wired or not, in
-order of node and input, so a wire moves no value.
-
-| Group | Binding | What |
-|---|---|---|
-| 0 | the host's | the camera |
-| 1 | 0 | uniform `GraphMaterial`: `array<vec4<f32>, 128>`, one input each |
-| 1 | 1 to 8 | the pictures, `Program::pictures` in order |
-| 1 | 9 to 16 | their samplers, which repeat or stop at the edge |
-| 2 | 0 | storage: the palette, three rows `(m0, m1, m2, shift)` a node |
-| 2 | 1 | uniform `GraphObject`, 224 bytes, written by `ObjectBlock::to_bytes` |
-| 2 | 2, 3 | the cube around the object, looked up by world direction, and its sampler |
-
-A program declares only the pictures it uses. The layout is the same for
-every program, so one pipeline layout serves all, with any picture in the
-places left over.
-
-The host supplies three functions and bind group 0:
-
-| Function | What |
-|---|---|
-| `graph_clip(world: vec3<f32>) -> vec4<f32>` | the vertex's clip position |
-| `graph_depth(position: vec4<f32>) -> f32` | the depth to store, from the pixel's `@builtin(position)` |
-| `graph_fog(colour: vec3<f32>, world: vec3<f32>, adds: bool) -> vec3<f32>` | the colour under fog; `adds` for light added to the picture |
-
-`HOST_PREVIEW` is the host of a preview: one matrix and no fog.
-
-The entry points are `vs_object`, `fs_main` and `fs_glow`. `fs_glow` draws
-the glow alone, for a target that is blurred and added; it is worth drawing
-when `Graph::glows`. The vertices are those of
-`h3_render::objects::ObjectVertex`: position, normal, binormal, tangent,
-UV, four node numbers, four weights and a colour at locations 0 to 7.
-
-| `Look::cover` | Blend | Depth write | `fs_main`'s alpha |
-|---|---|---|---|
-| `solid` | none | yes | 1 |
-| `cut_out` | none; opacity under a half is discarded | yes | 1 |
-| `blend` | source alpha, one minus source alpha | no | opacity |
-| `add` | one, one; the target's alpha kept | no | 0 |
-
-`Look::two_sided` turns culling off. The normal then faces the side being
-drawn.
+`Graph::compile` answers a `shader_program::Program`, laid out as
+[shader-program.md](../../formats/shader-program/shader-program.md) says.
+The text depends on the graph alone. Every input that can hold a value has a
+place (`Graph::slots`), wired or not, in order of node and input, so a wire
+moves no value. `HOST_PREVIEW` is the host of a preview: one matrix and no
+fog.
 
 ### Saved forms
 
 `Graph` is what Studio saves and opens; `Document::open` refuses a damaged
-one with the reason. `Graph::cook` makes a `Cooked`: the program, the values
+one with the reason. `Graph::cook` makes a `shader_program::Cooked`: the program, the values
 and whether it glows, for a renderer that knows nothing of graphs. Both are
 plain serde types.
 
@@ -191,6 +153,8 @@ plain serde types.
 
 ## Related
 
+- [shader-program.md](../../formats/shader-program/shader-program.md): a compiled
+  graph, its bindings, and what the game needs to draw one.
 - [shader-instances.md](../../formats/tags/shader-instances.md): the tags.
 - [effects.md](../../formats/tags/effects.md), "Function data": the curves.
 - [rich-editors.md](../../apps/studio/rich-editors.md): Studio's Shader tab.

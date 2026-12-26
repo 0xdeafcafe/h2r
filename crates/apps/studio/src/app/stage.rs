@@ -63,10 +63,6 @@ impl Stage for App {
         clouds::sync(self);
     }
 
-    fn world_drag_ended(&mut self) {
-        App::world_drag_ended(self);
-    }
-
     fn live(&self) -> Option<&dyn Live> {
         Some(self)
     }

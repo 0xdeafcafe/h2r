@@ -1,5 +1,5 @@
 //! What a drawn object tells its shader, as the program's `GraphObject`
-//! holds it (`graph.wgsl`).
+//! declares it.
 
 /// One object's block. The colours are in the values the game's textures
 /// hold.
@@ -20,9 +20,9 @@ pub struct ObjectBlock {
     pub health: f32,
     /// 1 full, 0 down.
     pub shield: f32,
-    /// The functions the program asks for ([`super::Program::functions`]),
+    /// The functions the program asks for ([`crate::Program::functions`]),
     /// in its order.
-    pub functions: [f32; super::MAX_FUNCTIONS],
+    pub functions: [f32; crate::MAX_FUNCTIONS],
 }
 
 impl Default for ObjectBlock {
@@ -38,7 +38,7 @@ impl Default for ObjectBlock {
             colours: [[1.0; 3]; 4],
             health: 1.0,
             shield: 1.0,
-            functions: [0.0; super::MAX_FUNCTIONS],
+            functions: [0.0; crate::MAX_FUNCTIONS],
         }
     }
 }

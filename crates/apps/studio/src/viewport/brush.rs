@@ -6,7 +6,7 @@
 //! Pure over the level's triangles and what the caller hands in: the
 //! things ([`Piece`]) with how often, how big and how wide each is; the
 //! limits of slope and height; and what is kept clear ([`Keep`] spawns and
-//! paths, [`Pool`] water, walls).
+//! paths, [`Water`], walls).
 
 use scenario_edit::geometry::{self, Ray, Tri, Vec3};
 
@@ -27,6 +27,9 @@ const SIDES: usize = 8;
 const FLOORS: usize = 8;
 /// A kept place on another floor than a point does not keep it away.
 const SAME_FLOOR: f32 = 3.0;
+/// Ground this little over water still counts as under it: water drawn as a
+/// solid surface is the ground a dart meets.
+const SHORE: f32 = 0.05;
 
 /// One of the things a brush lays.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +64,14 @@ pub struct Pool {
     pub height: f32,
 }
 
+/// The water a brush keeps out of.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Water {
+    pub pools: Vec<Pool>,
+    /// Surfaces of any outline: a level's own pools and lakes.
+    pub surfaces: Vec<Tri>,
+}
+
 /// What a brush lays and what it keeps to. The default lays one thing of no
 /// size, anywhere.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -73,7 +84,7 @@ pub struct Brush {
     /// Never past a wall from where the brush is, nor standing in one.
     pub walls: bool,
     pub keep: Vec<Keep>,
-    pub water: Vec<Pool>,
+    pub water: Water,
 }
 
 impl Brush {
@@ -141,6 +152,7 @@ pub fn lay(spec: &Spec, brush: &Brush, region: &Region, world: &[Tri], others: &
     } else {
         Vec::new()
     };
+    let water = Wet::near(&brush.water, world, lo, hi, bottom - DROP_ABOVE);
     let reach = spec.avoid.max(0.0) + widest;
     let others: Vec<[f32; 2]> = others
         .iter()
@@ -200,7 +212,7 @@ pub fn lay(spec: &Spec, brush: &Brush, region: &Region, world: &[Tri], others: &
             out.outside += 1;
             continue;
         }
-        if brush.water.iter().any(|w| w.over(at)) {
+        if water.over(at) {
             out.wet += 1;
             continue;
         }
@@ -283,11 +295,43 @@ fn in_a_wall(walls: &[Tri], at: Vec3, radius: f32) -> bool {
         })
 }
 
-impl Pool {
-    /// Whether `at` lies under it.
+/// The water near a brushed area, and what may hold it off the ground there.
+struct Wet<'a> {
+    pools: &'a [Pool],
+    surfaces: Vec<Tri>,
+    solid: Vec<Tri>,
+}
+
+impl<'a> Wet<'a> {
+    fn near(water: &'a Water, world: &[Tri], lo: [f32; 2], hi: [f32; 2], bottom: f32) -> Self {
+        let surfaces = within(&water.surfaces, lo, hi, 0.0, [bottom, f32::MAX]);
+        let top = water.pools.iter().map(|p| p.height).chain(surfaces.iter().flat_map(|t| t.p.map(|p| p[2])));
+        let top = top.fold(f32::MIN, f32::max);
+        let solid = if top > bottom { within(world, lo, hi, 0.0, [bottom, top]) } else { Vec::new() };
+        Self { pools: &water.pools, surfaces, solid }
+    }
+
+    /// Whether `at` lies under water with nothing solid between: a room under
+    /// a pool, or below the height of the sea outside, is dry.
     fn over(&self, at: Vec3) -> bool {
+        let up = |z: f32| Ray { origin: [at[0], at[1], z], dir: [0.0, 0.0, 1.0] };
+        let low = up(at[2] - SHORE);
+        let pools = self.pools.iter().filter_map(|p| p.height_at([at[0], at[1]]));
+        let surfaces = self.surfaces.iter().filter_map(|t| low.triangle(&t.p)).map(|d| low.origin[2] + d);
+        let clear = up(at[2] + SHORE);
+        let roof = |height: f32| {
+            self.solid.iter().filter_map(|t| clear.triangle(&t.p)).any(|d| clear.origin[2] + d < height - SHORE)
+        };
+        pools.chain(surfaces).any(|height| height > low.origin[2] && !roof(height))
+    }
+}
+
+impl Pool {
+    /// How high it lies at `xy`, where it does.
+    fn height_at(&self, xy: [f32; 2]) -> Option<f32> {
         let [x0, y0, x1, y1] = self.rect;
-        at[0] >= x0.min(x1) && at[0] <= x0.max(x1) && at[1] >= y0.min(y1) && at[1] <= y0.max(y1) && at[2] < self.height
+        let inside = xy[0] >= x0.min(x1) && xy[0] <= x0.max(x1) && xy[1] >= y0.min(y1) && xy[1] <= y0.max(y1);
+        inside.then_some(self.height)
     }
 }
 
@@ -453,7 +497,7 @@ mod tests {
                 // A path on a bridge far over it changes nothing here.
                 Keep { line: vec![[0.0, 0.0, 9.0]], radius: 50.0 },
             ],
-            water: vec![Pool { rect: [-10.0, 0.0, 0.0, 10.0], height: 0.5 }],
+            water: Water { pools: vec![Pool { rect: [-10.0, 0.0, 0.0, 10.0], height: 0.5 }], ..Water::default() },
             ..Brush::default()
         };
         let s = lay(&spec(80), &brush, &area, &world, &[]);
@@ -464,6 +508,36 @@ mod tests {
             assert!(p.at[0] > 0.0 || p.at[1] < 0.0, "{p:?}");
         }
         assert!(s.short().is_none_or(|why| why.contains("water")));
+    }
+
+    #[test]
+    fn a_lake_of_any_outline_is_kept_clear_and_a_room_under_it_is_not() {
+        let mut world = floor(WIDE.0, WIDE.1, 0.0);
+        // Half the lake lies on a roof 2 over the floor.
+        world.extend(floor([-10.0, 0.0], [10.0, 10.0], 2.0));
+        let n = [0.0, 0.0, 1.0];
+        // The triangle under the diagonal, west of it.
+        let surfaces = vec![Tri { p: [[-10.0, -10.0, 3.0], [10.0, 10.0, 3.0], [-10.0, 10.0, 3.0]], n }];
+        let brush = Brush { water: Water { surfaces, ..Water::default() }, ..Brush::default() };
+        let area = Region::Box { min: [-10.0, -10.0, -1.0], max: [10.0, 10.0, 1.0] };
+        let s = lay(&spec(80), &brush, &area, &world, &[]);
+        assert!(s.wet > 0);
+        for p in &s.points {
+            assert!(p.at[1] >= 0.0 || p.at[1] <= p.at[0], "under the lake: {p:?}");
+        }
+        assert!(s.points.iter().any(|p| p.at[1] > 0.0 && p.at[1] > p.at[0]), "the room under it is dry");
+    }
+
+    #[test]
+    fn water_drawn_as_solid_ground_takes_nothing() {
+        // The dart meets the water itself, at its own height.
+        let world = floor(WIDE.0, WIDE.1, 1.0);
+        let area = Region::Box { min: [-10.0, -10.0, 0.0], max: [10.0, 10.0, 5.0] };
+        let pools = vec![Pool { rect: [-10.0, -10.0, 10.0, 10.0], height: 1.0 }];
+        let brush = Brush { water: Water { pools, ..Water::default() }, ..Brush::default() };
+        let s = lay(&spec(10), &brush, &area, &world, &[]);
+        assert!(s.points.is_empty() && s.wet > 0);
+        assert_eq!(lay(&spec(10), &Brush::default(), &area, &world, &[]).points.len(), 10);
     }
 
     #[test]

@@ -68,10 +68,14 @@ content-kit = { path = "../../tools/content-kit" }
 # `h2 superbounce scan` (docs/live/superbounce/superbounce.md, "Spots in the geometry").
 superbounce = { path = "../../live/superbounce" }
 pathfind = { path = "../../formats/pathfind" }
-# `h2 building report` and its picture sheets (docs/apps/studio/building-tool.md).
+# `h2 building` and its picture sheets (docs/apps/studio/building-tool.md).
 building-kit = { path = "../../tools/building-kit" }
+# The levels those, `h2 structures` and `h2 palettes` read off the disc.
+level-read = { path = "../../tools/level-read" }
 # `h2 structures` (docs/apps/studio/structure-pack.md).
 structure-pack = { path = "../../tools/structure-pack" }
+# Its pictures: each material's own colour, from its texture.
+assets.workspace = true
 # `h2 palettes` (docs/apps/studio/level-palettes.md), with the Forge items
 # browser's names.
 level-palettes = { path = "../../tools/level-palettes" }

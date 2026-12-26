@@ -579,6 +579,7 @@ pub mod method {
     pub const SCENARIO_DUPLICATE: &str = "scenario.duplicate";
     pub const SCENARIO_SELECT: &str = "scenario.select";
     pub const SCENARIO_GROUP: &str = "scenario.group";
+    pub const SCENARIO_FIX_FLAGS: &str = "scenario.fix_flags";
     pub const VOLUME_LIST: &str = "volume.list";
     pub const VOLUME_SELECT: &str = "volume.select";
     pub const VOLUME_SET: &str = "volume.set";
@@ -1193,6 +1194,15 @@ pub mod method {
     pub const ANIM_NODES: &str = "anim.nodes";
     pub const ANIM_KEY_POSE: &str = "anim.key_pose";
     pub const ANIM_KEYS: &str = "anim.keys";
+    // A graph's sets, states, transitions and events
+    // (docs/tools/anim-edit/animation-documents.md).
+    pub const ANIM_GRAPH: &str = "anim.graph";
+    pub const ANIM_GRAPH_FIND: &str = "anim.graph.find";
+    pub const ANIM_GRAPH_CLIP: &str = "anim.graph.clip";
+    pub const ANIM_GRAPH_EDIT: &str = "anim.graph.edit";
+    // Time, loop, mirror, foot lock and layers of an open document.
+    pub const ANIM_CLIP_EDIT: &str = "anim.clip.edit";
+    pub const ANIM_CLIP_LAYERS: &str = "anim.clip.layers";
     // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
     // character of the map posed bone by bone, its mouth by hand or by a
     // sound, presets, mirror, and the stage drawn.

@@ -18,7 +18,9 @@
 //! (`MapEditor::append_metadata`) and its pair pointed at the real
 //! address ([`TagDoc::grown`], [`scenario_edit::TagGrown`]). Its old
 //! elements stay as dead bytes; its elements' own child blocks keep
-//! pointing where they did.
+//! pointing where they did. A list inside a grown list's elements grows
+//! too: the outer one is then saved whole with the lists that grew inside
+//! it ([`TagDoc::grown_trees`]).
 //!
 //! A data reference changes length the same way ([`TagDoc::resize_data`]):
 //! a shorter payload is written in place with its size patched (the tail
@@ -79,19 +81,9 @@ pub const DATA_GROWTH_REFUSAL: &str = "can't make this longer on this map: the d
 /// Why a data reference in a BSP region does not change length.
 pub const DATA_BSP_REFUSAL: &str =
     "a data reference in a structure BSP region cannot change length";
-/// Why a data reference inside a grown block's elements does not grow.
-pub const DATA_NESTED_GROWTH: &str = "the data lies in elements that were grown and not yet \
-     saved: save, reopen the map, then grow it";
 /// Why a BSP block may not grow past its original allocation.
 pub const BSP_GROWTH_REFUSAL: &str =
     "the block is full: blocks in a structure BSP region cannot grow past their source capacity";
-/// Why a block inside a grown block's elements does not grow.
-pub const NESTED_GROWTH: &str = "the block lies in elements that were grown and not yet saved: \
-     save, reopen the map, then grow it";
-/// Why a full block does not grow while a list inside one of its elements
-/// has grown.
-pub const HOLDS_GROWTH: &str = "one of its elements holds a list or data that grew and is not yet \
-     saved: save, reopen the map, then add";
 /// Why an element with child arrays is not duplicated.
 pub const SHARED_CHILDREN: &str = "the element has nonempty child blocks or data: a copy would \
      share those arrays with it";
@@ -174,7 +166,15 @@ pub enum BlockOp {
     Clear,
 }
 
-/// How many block operations [`TagDoc::block_ops_since`] reaches back.
+/// What changed a list's elements, for a view that holds one by its index.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ListChange {
+    Op(BlockOp),
+    /// The old indices in their new order.
+    Order(Vec<u32>),
+}
+
+/// How many list changes [`TagDoc::block_ops_since`] reaches back.
 const BLOCK_OPS_KEPT: usize = 64;
 
 /// Why **Delete all** is off on a list with no elements.
@@ -362,6 +362,15 @@ const _: fn() = || {
     send::<TagRead>();
 };
 
+/// [`TagDoc::draft_space`].
+pub(crate) struct DraftSpace {
+    pub(crate) bytes: Vec<u8>,
+    /// The virtual address of the first byte.
+    pub(crate) base: u32,
+    /// The map's strings, then those added.
+    pub(crate) strings: Vec<Option<String>>,
+}
+
 /// The open map's tags and the edits over them.
 #[derive(Clone)]
 struct Loaded {
@@ -393,11 +402,26 @@ struct Loaded {
     /// aligned); `ext` zero bytes of room there so far.
     ext_base: u32,
     ext: Vec<u8>,
-    /// Pairs of the source that were grown at some point: pair → element
-    /// size. Exported while they point into `ext`.
+    /// Pairs that were grown at some point, in the source or in `ext`:
+    /// pair → element size. Exported while they point into `ext`.
     grown: BTreeMap<u32, u32>,
     /// Grown allocations: provisional address → elements they hold.
     allocs: BTreeMap<u32, u32>,
+}
+
+/// The elements of a grown list where they lie in `Loaded::ext`.
+#[derive(Clone, Copy, Debug)]
+struct Room {
+    at: u32,
+    count: u32,
+    /// Bytes of one element.
+    size: u32,
+}
+
+impl Room {
+    fn len(&self) -> u32 {
+        self.count.saturating_mul(self.size)
+    }
 }
 
 impl Loaded {
@@ -549,7 +573,7 @@ pub struct TagDoc {
     changes: Vec<Change>,
     /// The latest block operations, oldest first, each with the shape
     /// revision it made ([`Self::block_ops_since`]).
-    block_ops: std::collections::VecDeque<(u64, TagId, u32, BlockOp)>,
+    block_ops: std::collections::VecDeque<(u64, TagId, u32, ListChange)>,
     /// Where the elements of each block a block operation changed lay in
     /// the loaded file, by tag and the block's elements address now
     /// ([`Self::element_origin`]). A block with no entry has its file's
@@ -1298,7 +1322,7 @@ impl TagDoc {
             && n >= self.capacity(tag, pair)
         {
             self.grow(tag, pair, layout, op, n, a)?;
-            self.note_block_op(tag, pair, op);
+            self.note_block_op(tag, pair, ListChange::Op(op.clone()));
             return Ok(());
         }
         let elem = |i: u32| a + i * size;
@@ -1386,7 +1410,7 @@ impl TagDoc {
         self.push_step(tag, step);
         self.sealed = true;
         self.shape_rev += 1;
-        self.note_block_op(tag, pair, op);
+        self.note_block_op(tag, pair, ListChange::Op(op.clone()));
         Ok(())
     }
 
@@ -1471,22 +1495,22 @@ impl TagDoc {
         Ok(self.read_source(tag, from + offset, len))
     }
 
-    /// Keep `op` on the block at `pair` in the short journal a view reads to
+    /// Keep `op` of the block at `pair` in the short journal a view reads to
     /// keep an element it holds by index ([`Self::block_ops_since`]).
-    fn note_block_op(&mut self, tag: TagId, pair: u32, op: &BlockOp) {
+    fn note_block_op(&mut self, tag: TagId, pair: u32, op: ListChange) {
         if self.block_ops.len() == BLOCK_OPS_KEPT {
             self.block_ops.pop_front();
         }
-        self.block_ops.push_back((self.shape_rev, tag, pair, op.clone()));
+        self.block_ops.push_back((self.shape_rev, tag, pair, op));
     }
 
     /// The block operations made after shape revision `rev`, oldest first:
     /// the block's `(count, address)` pair and the operation. A view that
     /// holds an element by its index (the field panel's selected row,
-    /// `fields::PanelState`) moves it as an insert or a removal moved the
-    /// element. `None` when the journal no longer reaches back to `rev`,
+    /// `fields::PanelState`) moves it as an insert, a removal or a new
+    /// order moved the element. `None` when the journal no longer reaches back to `rev`,
     /// or an undo, redo or load changed the shape since.
-    pub fn block_ops_since(&self, rev: u64) -> Option<Vec<(TagId, u32, &BlockOp)>> {
+    pub fn block_ops_since(&self, rev: u64) -> Option<Vec<(TagId, u32, &ListChange)>> {
         if rev == self.shape_rev {
             return Some(Vec::new());
         }
@@ -1609,6 +1633,7 @@ impl TagDoc {
                     .collect(),
             ));
         }
+        self.follow_grown(tag, pair, layout);
         step.origins = self.reorigin(tag, a, at, size, n, op);
         self.changed_tag_step(tag, &step);
         self.push_step(tag, step);
@@ -1617,17 +1642,13 @@ impl TagDoc {
         Ok(())
     }
 
-    /// Why the block at `pair` may not hold more elements than it has room
+    /// Why a block of `tag` may not hold more elements than it has room
     /// for, if it may not.
-    pub fn growth_refusal(&self, tag: TagId, pair: u32, layout: &Layout) -> Option<&'static str> {
+    pub fn growth_refusal(&self, tag: TagId) -> Option<&'static str> {
         if self.tag(tag).is_some_and(|t| t.bsp.is_some()) {
             Some(BSP_GROWTH_REFUSAL)
         } else if !self.allow_growth {
             Some(GROWTH_REFUSAL)
-        } else if self.is_grown_room(pair) {
-            Some(NESTED_GROWTH)
-        } else if !self.grown_in(tag, pair, layout).is_empty() {
-            Some(HOLDS_GROWTH)
         } else {
             None
         }
@@ -1657,7 +1678,7 @@ impl TagDoc {
         };
         (0..n)
             .flat_map(|i| nested.iter().map(move |&(at, size)| (first + i * layout.size + at, size)))
-            .filter(|&(p, _)| self.pair(tag, p).is_some_and(|(count, a)| count > 0 && self.is_grown_room(a)))
+            .filter(|&(p, _)| self.pair(tag, p).is_some_and(|(_, a)| self.is_grown_room(a)))
             .collect()
     }
 
@@ -1691,7 +1712,7 @@ impl TagDoc {
             BlockOp::Add | BlockOp::Duplicate(_) | BlockOp::Insert(_)
                 if n >= self.capacity(tag, pair) =>
             {
-                if let Some(why) = self.growth_refusal(tag, pair, layout) {
+                if let Some(why) = self.growth_refusal(tag) {
                     return Some(why);
                 }
                 match *op {
@@ -1723,15 +1744,7 @@ impl TagDoc {
         if n > 0 && self.read_source(tag, a, n).is_none() {
             return Some("the data is outside the tag's address space");
         }
-        if len > self.capacity(tag, pair) {
-            if !self.allow_growth {
-                return Some(DATA_GROWTH_REFUSAL);
-            }
-            if self.is_grown_room(pair) {
-                return Some(DATA_NESTED_GROWTH);
-            }
-        }
-        None
+        (len > self.capacity(tag, pair) && !self.allow_growth).then_some(DATA_GROWTH_REFUSAL)
     }
 
     /// Give the data reference at `field` of the element at `element`
@@ -2137,23 +2150,82 @@ impl TagDoc {
 
     /// The blocks and data references grown past their source room, with
     /// every element (for data, every byte, and `count` the length) as it
-    /// stands, for the save to append and repoint.
+    /// stands, for the save to append and repoint. One with grown lists
+    /// inside it is in [`Self::grown_trees`] instead.
     pub fn grown(&self) -> Vec<scenario_edit::TagGrown> {
+        self.grown_roots()
+            .into_iter()
+            .filter(|(_, room)| self.grown_inside(room).is_empty())
+            .filter_map(|(root, room)| {
+                Some(scenario_edit::TagGrown {
+                    root,
+                    count: room.count,
+                    bytes: self.read_metadata(room.at, room.len())?,
+                })
+            })
+            .collect()
+    }
+
+    /// The grown blocks whose elements hold grown lists or data of their
+    /// own: each whole, its elements and then what grew inside them, for
+    /// the save to append in one piece and repoint.
+    pub fn grown_trees(&self) -> Vec<scenario_edit::TreeGrown> {
+        self.grown_roots()
+            .into_iter()
+            .filter(|(_, room)| !self.grown_inside(room).is_empty())
+            .filter_map(|(root, room)| self.grown_tree(root, room))
+            .collect()
+    }
+
+    fn grown_tree(&self, root: u32, room: Room) -> Option<scenario_edit::TreeGrown> {
+        let mut bytes = self.read_metadata(room.at, room.len())?;
+        let mut rebase = Vec::new();
+        // Each room and where it lies in `bytes`.
+        let mut todo = vec![(room, 0u32)];
+        while let Some((outer, to)) = todo.pop() {
+            for (pair, inner) in self.grown_inside(&outer) {
+                let slot = to + (pair - outer.at);
+                let mut place = 0;
+                if inner.count > 0 {
+                    bytes.resize(bytes.len().next_multiple_of(16), 0);
+                    place = u32::try_from(bytes.len()).ok()?;
+                    bytes.extend(self.read_metadata(inner.at, inner.len())?);
+                    rebase.push(slot + 4);
+                    todo.push((inner, place));
+                }
+                let words = bytes.get_mut(slot as usize..slot as usize + 8)?;
+                words[..4].copy_from_slice(&inner.count.to_le_bytes());
+                words[4..].copy_from_slice(&place.to_le_bytes());
+            }
+        }
+        Some(scenario_edit::TreeGrown { root, count: room.count, bytes, rebase })
+    }
+
+    /// The loaded file's own pairs that point into grown room, and the
+    /// elements each has there.
+    fn grown_roots(&self) -> Vec<(u32, Room)> {
+        let base = self.loaded.as_ref().map_or(0, |l| l.ext_base);
+        let mut out = self.grown_pairs(0, base);
+        out.retain(|(_, room)| room.count > 0);
+        out
+    }
+
+    /// The pairs of the elements in `room` that point into grown room, one
+    /// emptied again included: its address is a provisional one too.
+    fn grown_inside(&self, room: &Room) -> Vec<(u32, Room)> {
+        self.grown_pairs(room.at, room.at.saturating_add(room.len()))
+    }
+
+    /// The pairs in `lo..hi` that point into grown room.
+    fn grown_pairs(&self, lo: u32, hi: u32) -> Vec<(u32, Room)> {
         let Some(l) = self.loaded.as_ref() else {
             return Vec::new();
         };
         l.grown
-            .iter()
-            .filter_map(|(&root, &size)| {
-                let (count, a) = self.pair_in(Region::Metadata, root)?;
-                if a < l.ext_base || count == 0 {
-                    return None;
-                }
-                Some(scenario_edit::TagGrown {
-                    root,
-                    count,
-                    bytes: self.read_metadata(a, count * size)?,
-                })
+            .range(lo..hi)
+            .filter_map(|(&pair, &size)| {
+                let (count, at) = self.pair_in(Region::Metadata, pair)?;
+                (at >= l.ext_base).then_some((pair, Room { at, count, size }))
             })
             .collect()
     }
@@ -2178,6 +2250,58 @@ impl TagDoc {
             })
         })
     }
+    /// A number for what the tag's edits, saved or not, make of it: 0 with
+    /// none, and another when a byte of the tag, of data its tab wrote past
+    /// it or of a list it grew changes. What was read of the tag is read
+    /// again when it moves.
+    pub(crate) fn draft_mark(&self, id: TagId) -> u64 {
+        let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
+            return 0;
+        };
+        let region = t.region();
+        let mut ranges = vec![(t.address, t.size)];
+        ranges.extend(self.shared_writes.get(&id).into_iter().flatten().copied());
+        if l.grown.range(t.address..).next().is_some_and(|(&root, _)| root - t.address < t.size) {
+            ranges.push((l.ext_base, l.ext.len() as u32));
+        }
+        let draft = l.overlay.get(&region);
+        let mut mark = 0_u64;
+        for bytes in [draft, l.disc.get(&region)].into_iter().flatten() {
+            for &(at, len) in &ranges {
+                for (&a, _) in bytes.range(at..).take_while(|&(&a, _)| a - at < len) {
+                    let saved = || l.src_range(region, a, 1).map_or(0, |b| b[0]);
+                    let byte = draft.and_then(|d| d.get(&a)).copied().unwrap_or_else(saved);
+                    let one = ((u64::from(a) << 8) | u64::from(byte)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    mark = mark.wrapping_add(one ^ (one >> 29));
+                }
+            }
+        }
+        mark
+    }
+
+    /// The metadata as the draft has it, in one piece with the room grown
+    /// lists took past its end, for a decoder that follows a tag's
+    /// addresses itself.
+    pub(crate) fn draft_space(&self) -> Option<DraftSpace> {
+        let l = self.loaded.as_ref()?;
+        let mut bytes = l.meta.to_vec();
+        if !l.ext.is_empty() {
+            bytes.resize((l.ext_base - l.base) as usize, 0);
+            bytes.extend_from_slice(&l.ext);
+        }
+        for (&a, &b) in l.overlay.get(&Region::Metadata).into_iter().flatten() {
+            if let Some(at) = bytes.get_mut((a - l.base) as usize) {
+                *at = b;
+            }
+        }
+        let added = l.new_strings.iter().cloned().map(Some);
+        Some(DraftSpace {
+            bytes,
+            base: l.base,
+            strings: l.strings.iter().cloned().chain(added).collect(),
+        })
+    }
+
     /// The addresses in the tag's own payload whose byte differs from the
     /// source, in order: what an edit line of the tag has to account for
     /// (`app/edit_lines.rs`).
@@ -2265,6 +2389,17 @@ impl TagDoc {
         let Some(l) = self.loaded.as_ref() else {
             return;
         };
+        // What grew inside the tag, and inside that.
+        let mut rooms = if region == Region::Metadata {
+            self.grown_pairs(t.address, t.address.saturating_add(t.size))
+        } else {
+            Vec::new()
+        };
+        let mut next = 0;
+        while let Some((_, room)) = rooms.get(next).copied() {
+            rooms.extend(self.grown_inside(&room));
+            next += 1;
+        }
         let mut addresses: Vec<u32> = l
             .overlay
             .get(&region)
@@ -2276,16 +2411,10 @@ impl TagDoc {
             })
             .unwrap_or_default();
         if region == Region::Metadata {
-            for (&pair, &size) in &l.grown {
-                if pair.checked_sub(t.address).is_none_or(|o| o >= t.size) {
-                    continue;
-                }
-                if let Some((n, a)) = self.pair_in(region, pair)
-                    && a >= l.ext_base
-                    && let Some(o) = l.overlay.get(&region)
-                {
-                    let end = u64::from(a) + u64::from(n) * u64::from(size);
-                    addresses.extend(o.range(a..).take_while(|&(&x, _)| u64::from(x) < end).map(|(&x, _)| x));
+            if let Some(o) = l.overlay.get(&region) {
+                for (_, room) in &rooms {
+                    let end = room.at.saturating_add(room.len());
+                    addresses.extend(o.range(room.at..end).map(|(&x, _)| x));
                 }
             }
             // What its tab wrote into a list no tag's payload holds.
@@ -2458,6 +2587,7 @@ impl TagDoc {
         self.push_step(tag, step);
         self.sealed = true;
         self.shape_rev += 1;
+        self.note_block_op(tag, pair, ListChange::Order(order.to_vec()));
         Ok(())
     }
 

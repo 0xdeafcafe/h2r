@@ -24,11 +24,12 @@ type Named = (
 );
 
 const NAMED: &[Named] = &[(
-    // The mossy stone temples of Delta Halo.
+    // The mossy stone and metal temples of Delta Halo. No other level uses
+    // their materials for more than a few faces.
     "delta-stone",
     "Delta stone",
-    &["05a_deltaapproach"],
-    &["covenant", "human", "industrial", "tech"],
+    &["05a_deltaapproach", "05b_deltatowers"],
+    &["covenant", "human", "industrial"],
 )];
 
 impl Style {
@@ -80,6 +81,7 @@ mod tests {
         assert!(!delta.has_material(r"shaders\Covenant\panel"));
         assert_eq!(Style::named("boxes"), None);
         assert_eq!(Style::of_level("05a_deltaapproach"), delta);
+        assert_eq!(Style::of_level("05b_deltatowers"), delta);
         assert_eq!(Style::of_level("lockout").levels, ["lockout"]);
     }
 }

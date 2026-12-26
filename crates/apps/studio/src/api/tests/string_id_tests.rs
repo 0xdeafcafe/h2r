@@ -195,6 +195,8 @@ fn a_name_set_directly_keeps_a_searched_list_in_order() {
     assert_eq!((&done["path"], &done["value"]), (&json!("parts[1].name"), &json!("a_much_longer_name")), "{done}");
     assert_eq!(held(&app, "weap", "parts[0].name"), "right");
     assert_eq!(app.tags.undo_len(), steps + 1, "the name and the order are one step");
+    let form = call(&mut api, &mut app, m::TAG_FORM, json!({"tag": "weap"}));
+    assert_eq!(form["blocks"][0]["element"], 1, "the form shows the entry it showed: {form}");
     app.dispatch(Action::Undo);
     assert_eq!(held(&app, "weap", "parts[0].name"), "left");
     assert_eq!(held(&app, "weap", "parts[1].name"), "right");

@@ -1357,10 +1357,6 @@ impl ViewportView {
                 GizmoOp::Scale => "scaled",
             };
             stage.desk_mut().info(format!("{verb} {what}"));
-            // The World's drag is a level patch too (`world.move`).
-            if self.op == GizmoOp::Translate {
-                stage.world_drag_ended();
-            }
         }
         (over, using)
     }

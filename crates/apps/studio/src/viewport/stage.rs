@@ -47,8 +47,6 @@ pub(crate) trait Stage {
 
     /// The viewport is about to draw over a picture of this aspect.
     fn begin_world(&mut self, _aspect: f32) {}
-    /// A drag moved the selection and ended.
-    fn world_drag_ended(&mut self) {}
 
     /// The running game, while there is one.
     fn live(&self) -> Option<&dyn Live> {
@@ -69,7 +67,7 @@ pub(crate) trait Stage {
     fn light_position(&mut self, _id: &str) -> Option<Vec3> {
         None
     }
-    /// Writes the light `id` at `to`.
+    /// Moves the light `id` to `to`, one undo step.
     fn move_light(&mut self, _id: &str, _to: Vec3) -> Result<(), String> {
         Err("no light can be moved here".into())
     }
