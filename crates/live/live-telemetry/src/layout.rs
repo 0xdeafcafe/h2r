@@ -405,6 +405,12 @@ pub const MANAGER_OFFSETS: std::ops::Range<i16> = 0x12c..0x2000;
 /// is why a biped under a low ceiling stays crouched with the button up.
 pub const UNIT_FLAGS: u32 = guest_layout::Unit::FLAGS.offset;
 pub const UNIT_FLAG_CROUCH: u32 = guest_layout::unit::CROUCH_REQUEST;
+/// The unit's active camouflage level (`f32`, 0 off to 1 full). Confirmed:
+/// `unit_camo_update` (`0x000c6810`) moves it by its rate (`+0x2b8`) times
+/// the tick towards 1 while unit flag bit 3 is set and towards 0 while it is
+/// clear, clamped to both; players' powerups and the Assassins skull's AI
+/// both go through that flag.
+pub const UNIT_CAMO_LEVEL: u32 = 0x2b0;
 /// Biped flags (`u16`). Bit 0 counts airborne ticks into
 /// `BIPED_AIRBORNE_TICKS` (`0x000dd608`); `0x000e4050` (the airborne test
 /// the crouch-to-velocity terms use) wants it set. likely: bit 0 airborne.

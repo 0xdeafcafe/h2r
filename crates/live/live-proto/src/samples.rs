@@ -157,6 +157,7 @@ fn player(index: u32, m: &Mover, t: f64, tick: u64, rng: &mut Rng) -> FramePlaye
             frame: (tick % 30) as f64,
         }),
         mid: None,
+        camo: None,
     }
 }
 
@@ -339,7 +340,7 @@ pub fn multiplayer(frames: usize) -> Vec<Frame> {
 /// from the tick before each frame, off the same paths. A path this smooth
 /// says nothing a frame's ends do not, so `jitter` adds what a real player
 /// would: a uniform error of up to that many world units on each axis, and
-/// of as many radians on the aim.
+/// of as many radians on the aim. Player 3 picks up active camouflage.
 pub fn multiplayer_30hz(frames: usize, jitter: f64) -> Vec<Frame> {
     let mut rng = Rng(0x5eed_0016);
     let movers: Vec<Mover> = (0..16).map(|_| Mover::new(&mut rng, 40.0)).collect();
@@ -356,6 +357,13 @@ pub fn multiplayer_30hz(frames: usize, jitter: f64) -> Vec<Frame> {
                 aim: p0.aim.map(|a| a.map(&mut off)),
             });
         }
+        f.players[3].camo = match n {
+            0..4 => None,
+            4 | 14 => Some(1),
+            5 | 13 => Some(2),
+            _ if n < 13 => Some(3),
+            _ => None,
+        };
     }
     out
 }
@@ -432,6 +440,7 @@ pub fn campaign(frames: usize) -> Vec<Frame> {
                             name: "combat:pistol:any:move_front".into(),
                             frame: ((tick + i as u64 * 7) % 45) as f64 * 0.5,
                         }),
+                        camo: None,
                     }
                 })
                 .collect();

@@ -1,6 +1,6 @@
 // What packed version 9 adds after a version 8 frame's lists: each player's
-// sample from the tick before the frame's, so players move at 30 Hz. The
-// writer is crates/live/live-proto/src/pack/v8/extras.rs, whose arithmetic
+// sample from the tick before the frame's, so players move at 30 Hz, and the
+// active camouflage of players and actors. The writer is crates/live/live-proto/src/pack/v8/extras.rs, whose arithmetic
 // this follows step for step.
 import { PackError, dir, dyaw, unoct, type Direction, type Entity, type Vec3 } from "./pack";
 import { oct } from "./pack-math";
@@ -9,6 +9,7 @@ import type { Frame, FrameMid } from "./types";
 
 /** The models this section uses, after the version 8 ones. */
 export const EXTRA_CONTEXTS = 256;
+const MAX_CAMO = 3;
 const MAX_DIR = 16382;
 const MAX_POS = 1e9 * 1024;
 
@@ -40,12 +41,14 @@ const turn = (d: number) => wrap(d + 8192) - 8192;
 export class ExtraStream {
   private poses: Pose[] = [];
   private had: boolean[] = [];
+  /** The players' camouflage, then the actors'; 0 for none. */
+  private camo: number[] = [];
 
   constructor(private readonly base: number) {}
 
   /** Reads the section after `players`, `dt` ticks after the last frame,
-   *  and gives `frame` with it. `frame` stays as it is: its players are
-   *  shared between frames. */
+   *  and gives `frame` with it. `frame` stays as it is: its players and
+   *  actors are shared between frames. */
   read(r: RangeReader, frame: Frame, players: Entity[], dt: number, key: boolean): Frame {
     const poses = players.map(e => poseOf(e, key));
     const mids: (FrameMid | undefined)[] = [];
@@ -57,8 +60,28 @@ export class ExtraStream {
     }
     this.had.length = poses.length;
     this.poses = poses;
+    const at = frame.players.length, camo = this.readCamo(r, at + (frame.actors?.length ?? 0));
+    if (camo) return {
+      ...frame,
+      players: frame.players.map((p, i) => mids[i] || camo[i] ? { ...p, ...(mids[i] && { mid: mids[i] }), ...(camo[i] && { camo: camo[i] }) } : p),
+      ...(frame.actors && { actors: frame.actors.map((a, i) => camo[at + i] ? { ...a, camo: camo[at + i] } : a) }),
+    };
     if (!any) return frame;
     return { ...frame, players: frame.players.map((p, i) => mids[i] ? { ...p, mid: mids[i] } : p) };
+  }
+
+  /** The camouflage of `rows` units by their place in the lists, or null
+   *  when nobody has any. */
+  private readCamo(r: RangeReader, rows: number): readonly number[] | null {
+    const camo = Array.from({ length: rows }, (_, i) => this.camo[i] ?? 0);
+    if (!r.bit(this.base)) {
+      for (let i = 0; i < rows; i++) {
+        const c = camo[i] = r.uint(this.base + 32);
+        if (c > MAX_CAMO) bad();
+      }
+    }
+    this.camo = camo;
+    return camo.some(c => c > 0) ? camo : null;
   }
 
   /** One sample: its error from the middle of the Hermite curve between the

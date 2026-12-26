@@ -6,7 +6,7 @@ use live_proto::game::{
     MAX_FRAME_HITS, MAX_FRAME_ITEMS, MAX_FRAME_MACHINES, MAX_FRAME_OBJECTS, MAX_FRAME_PROJECTILES,
     MAX_FRAME_SEAT, MAX_FRAME_SHIELD, MAX_FRAME_SHOTS, MAX_FRAME_SPEED, MAX_FRAME_VEHICLES,
     MAX_MACHINE_POSITIONS, MAX_PROJECTILE_SPEED, MachinePosition, ObjectKind, PlayerKilled,
-    PlayerLeft, ScoreChanged, Superbounce, Teabag,
+    PlayerLeft, ScoreChanged, Superbounce, Teabag, camo_level,
 };
 
 use crate::event::{
@@ -834,6 +834,7 @@ impl Session {
                             .as_ref()
                             .zip(mids)
                             .and_then(|(o, m)| m.before(tick, player.unit, o)),
+                        camo: object.as_ref().and_then(|o| camo_level(o.camo)),
                     })
                 })
                 .collect();
@@ -1380,6 +1381,7 @@ fn frame_actors<'a>(
                 seat: frame_seat(o),
                 body,
                 shield,
+                camo: camo_level(o.camo),
                 ..FrameActor::default()
             };
             (actor, o, a.datum)
@@ -2638,6 +2640,7 @@ mod tests {
         unit.velocity = Some([3.0, -4.0, 0.5]);
         unit.seat = Some(2);
         unit.vitality = Some((0.5, 3.5));
+        unit.camo = 0.25;
         let mut state = snapshot(1, vec![p.clone()]);
         state.objects[0] = Some(unit.clone());
         state.shots = [(rifle, 1)].into_iter().collect();
@@ -2650,6 +2653,7 @@ mod tests {
         assert_eq!(sent.vel, Some([3.0, -4.0, 0.5]), "units a second, as read");
         assert_eq!(sent.seat, None, "a seat only while in a vehicle");
         assert_eq!((sent.body, sent.shield), (Some(0.5), Some(3.5)));
+        assert_eq!(sent.camo, Some(1), "fading in");
         assert_eq!(sent.shots, Some(3));
         assert_eq!(sent.fire, Some(0b11), "ticks 2 and 1");
         // No shots: neither count nor mask.
@@ -2689,6 +2693,7 @@ mod tests {
         let mut grunt = armed(gun, 0xe100_0020);
         grunt.velocity = Some([0.0, 1.0, 0.0]);
         grunt.vitality = Some((0.25, 0.0));
+        grunt.camo = 1.0;
         grunt.vehicle = Some(0x9002_0001);
         grunt.seat = Some(1);
         state.tick = 7;
@@ -2707,6 +2712,7 @@ mod tests {
         assert_eq!(actor.vel, Some([0.0, 1.0, 0.0]));
         assert_eq!(actor.seat, Some(1));
         assert_eq!((actor.body, actor.shield), (Some(0.25), Some(0.0)));
+        assert_eq!(actor.camo, Some(3));
         live_proto::game::validate_frame(&f[0]).unwrap();
     }
 

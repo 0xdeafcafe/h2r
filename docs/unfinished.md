@@ -65,8 +65,8 @@ picking one up. Finished features are in [features.md](features.md).
 |---|---|---|---|---|
 | [Theater](live/theater-state/theater.md) | recording with the full-fidelity state track, library, film page, cameras, playback by exact replay | playback from the state track (`StateWatch` has no caller) | M | game |
 | [Film side stream](live/film/input-film.md) | capture, codec, start points, frames | the tunnel frame that carries it live, its pacing, the host and client that call it | M | game |
-| [Replay fidelity](live/web/replay-fidelity.md) | the game clock, chunked recording, archives, interpolation, the denser fields, players at 30 Hz | a powerup field, codec 2 | M | |
-| [Viewer effects](live/web/viewer-effects.md) | damage bars, ticks, kill confirms | the shared combat effects pool and the effects drawn from it | M | owner |
+| [Replay fidelity](live/web/replay-fidelity.md) | the game clock, chunked recording, archives, interpolation, the denser fields, powerups, players at 30 Hz | codec 2 | M | |
+| [Viewer effects](live/web/viewer-effects.md) | damage bars, ticks, kill confirms, active camouflage | the shared combat effects pool and the effects drawn from it | M | owner |
 | [AI over the network](live/actor-net/ai-networking.md) | actor channel, client puppets, digests, films | the P7 run, joining in progress (AN9, AN10), the full creature entity (AN13) | L | game |
 | [Native replication](live/netcode-options.md) | the datagram path, objects and players, acknowledgements, events | receiving creations, the correction appliers, the budget's driver, session messages, co-op's scripts, any mode moved onto it | L | game |
 | [Voice chat](platform/voice/live-voice.md) | the headset and microphone, once a microphone is chosen in settings, and the mute list | voice messages, checks in a Live match | M | game, hardware |

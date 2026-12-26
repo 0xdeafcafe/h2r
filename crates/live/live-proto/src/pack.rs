@@ -1144,6 +1144,7 @@ fn player_of(e: &Entity) -> Result<FramePlayer> {
         anim: as_anim(e, 19)?,
         // Version 9 (`v8/extras.rs`).
         mid: None,
+        camo: None,
     })
 }
 
@@ -1227,6 +1228,7 @@ fn actor_of(e: &Entity) -> Result<FrameActor> {
             .map(|n| n as u32),
         actions_ago: e.get(18).map(as_agos).transpose()?.flatten(),
         anim: as_anim(e, 19)?,
+        camo: None,
     })
 }
 
@@ -1357,7 +1359,7 @@ fn frame_of(
 
 /// What `decode(encode(frame))` gives: the frame with every value
 /// quantised as the live packed format carries it. Version 7 leaves out
-/// the players' `mid` samples.
+/// the players' `mid` samples and all `camo`.
 pub fn quantize(frame: &Frame) -> Result<Frame> {
     let lists = Lists::of(frame)?;
     let mut quantized = frame_of(

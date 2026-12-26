@@ -270,6 +270,11 @@ of the retail XBE.
   (`0x002a1a90`) read them: both 0 while the body-depleted damage flag is
   set. Sent clamped to 0..1 and 0..4 (an overshield charges past 1).
   Bodies (stance `dead`) carry none.
+- `camo`: unit `+0x2b0` (`f32`), which `unit_camo_update` (`0x000c6810`)
+  moves towards 1 while unit flag bit 3 is set and towards 0 while it is
+  clear, for a powerup and for the Assassins skull's AI alike. Sent in three
+  steps: 1 below a half, 2 below 1, 3 at 1 (`game::camo_level`), and absent
+  at 0 or when the read faults. One read a unit.
 - `fire`: each tick's fire-hook count for the held weapon also sets bit 0
   of a 32-bit mask, after moving the mask older by the ticks since the
   last shot (bits past 32 ticks drop off). The frame sends the mask as of

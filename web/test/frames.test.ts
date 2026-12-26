@@ -30,6 +30,19 @@ describe("interpolation", () => {
     expect(sampleFrames(frames, 30)[0]?.shield).toBeUndefined();
   });
 
+  test("holds camouflage on the observed tick", () => {
+    const at = (tick: number, camo?: number): Frame => {
+      const frame = f(tick, [[0, tick, 0]]);
+      if (camo) frame.players[0]!.camo = camo;
+      frame.actors = [{ id: "guard", species: "elite", pos: [tick, 3, 0], yaw: 0, camo }];
+      return frame;
+    };
+    const frames = [at(10, 3), at(20, 1), at(30)];
+    for (const sample of [sampleFrames, sampleActors]) {
+      expect([19.5, 20, 29.9, 30].map((t) => sample(frames, t)[0]!.camo)).toEqual([3, 1, 1, undefined]);
+    }
+  });
+
   test("the sampled hit retains its offset from the frame tick", () => {
     const frame: Frame = { ...f(10, []), hits: [{ to: "p0", pos: [1, 2, 3], ago: 2 }] };
     expect(sampleHits([frame], 10)?.hits[0]?.ago).toBe(2);

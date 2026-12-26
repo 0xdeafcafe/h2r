@@ -613,6 +613,27 @@ pub struct FramePlayer {
     /// Where they were a tick before the frame's (packed version 9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mid: Option<FrameMid>,
+    /// Their active camouflage: 1 fading, 2 mostly there, 3 full (packed
+    /// version 9; off is sent as absent). An overshield is `shield` past 1.
+    #[serde(default, skip_serializing_if = "no_camo")]
+    pub camo: Option<u32>,
+}
+
+/// The highest `camo`: full.
+pub const MAX_FRAME_CAMO: u32 = 3;
+
+/// A camouflage level as a frame sends it, from the game's 0 to 1.
+pub fn camo_level(level: f32) -> Option<u32> {
+    match level {
+        l if l >= 1.0 => Some(MAX_FRAME_CAMO),
+        l if l >= 0.5 => Some(2),
+        l if l > 0.0 => Some(1),
+        _ => None,
+    }
+}
+
+fn no_camo(camo: &Option<u32>) -> bool {
+    matches!(camo, None | Some(0))
 }
 
 /// A player's sample from the tick before a frame's, between it and the
@@ -1068,6 +1089,9 @@ pub struct FrameActor {
     /// The animation it plays and where in it (version 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anim: Option<FrameAnim>,
+    /// Its active camouflage, as a player's (packed version 9).
+    #[serde(default, skip_serializing_if = "no_camo")]
+    pub camo: Option<u32>,
 }
 
 /// Most actors one frame may carry.
@@ -1499,6 +1523,7 @@ pub fn validate_frame_player(p: &FramePlayer) -> Result<(), String> {
     }
     validate_motion(&p.stance, p.speed, &p.actions, &p.grenade)?;
     validate_v3(p.vel, p.body, p.shield, p.seat, &p.actions, &p.actions_ago)?;
+    validate_camo(p.camo)?;
     validate_anim(&p.anim)
 }
 
@@ -1527,7 +1552,15 @@ pub fn validate_frame_actor(a: &FrameActor) -> Result<(), String> {
     }
     validate_motion(&a.stance, a.speed, &a.actions, &a.grenade)?;
     validate_v3(a.vel, a.body, a.shield, a.seat, &a.actions, &a.actions_ago)?;
+    validate_camo(a.camo)?;
     validate_anim(&a.anim)
+}
+
+fn validate_camo(camo: Option<u32>) -> Result<(), String> {
+    if camo.is_some_and(|c| c > MAX_FRAME_CAMO) {
+        return Err(format!("camo must be 0 to {MAX_FRAME_CAMO}"));
+    }
+    Ok(())
 }
 
 /// Checks a telemetry frame.
@@ -2090,6 +2123,7 @@ pub fn normalize_frame(frame: &mut Frame) {
         if let Some(aim) = &mut a.aim {
             unit(aim);
         }
+        a.camo = a.camo.filter(|c| *c > 0);
         if a.shots == Some(0) {
             a.shots = None;
         }
@@ -2108,6 +2142,7 @@ pub fn normalize_frame(frame: &mut Frame) {
         }
         let mid = p.mid.as_mut().and_then(|m| m.aim.as_mut());
         p.aim.iter_mut().chain(mid).for_each(unit);
+        p.camo = p.camo.filter(|c| *c > 0);
         if p.shots == Some(0) {
             p.shots = None;
         }
@@ -2802,10 +2837,19 @@ mod tests {
             };
             assert!(validate_frame(&with(p)).is_err(), "{bad:?}");
         }
+        assert!(
+            validate_frame(&with(FramePlayer {
+                camo: Some(4),
+                ..ok.clone()
+            }))
+            .is_err()
+        );
 
-        // Stored frames have unit aim and no zero shot count.
+        // Stored frames have unit aim, no zero shot count and no camouflage
+        // that is off.
         let mut frame = with(FramePlayer {
             shots: Some(0),
+            camo: Some(0),
             mid: Some(mid),
             ..ok
         });
@@ -2817,6 +2861,14 @@ mod tests {
             Some([0.0, 1.0, 0.0])
         );
         assert_eq!(frame.players[0].shots, None);
+        assert_eq!(frame.players[0].camo, None);
+    }
+
+    #[test]
+    fn camouflage_is_sent_in_three_steps() {
+        let got = [-1.0, 0.0, 0.01, 0.49, 0.5, 0.99, 1.0, f32::NAN].map(camo_level);
+        let want = [None, None, Some(1), Some(1), Some(2), Some(2), Some(3), None];
+        assert_eq!(got, want);
     }
 
     #[test]

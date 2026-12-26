@@ -559,6 +559,7 @@ fn object_with_motion(
         .filter(|s| *s >= 0)
         .map(|s| s as u16);
     let vitality = vitality(guest, body).ok().flatten();
+    let camo = guest.f32(body + layout::UNIT_CAMO_LEVEL).unwrap_or(0.0);
     if !pos.iter().chain(forward.iter()).all(|v| v.is_finite()) {
         return Ok(None);
     }
@@ -577,6 +578,7 @@ fn object_with_motion(
         velocity,
         seat,
         vitality,
+        camo,
     }))
 }
 
@@ -2804,10 +2806,12 @@ mod tests {
         guest
             .set_f32(body + layout::BODY_SHIELD_VITALITY, 2.5)
             .unwrap();
+        guest.set_f32(body + layout::UNIT_CAMO_LEVEL, 0.75).unwrap();
         let o = object(&guest, unit).unwrap().unwrap();
         assert_eq!(o.velocity, Some([3.0, -4.0, 0.5]), "world units a second");
         assert_eq!(o.seat, None, "-1: in no seat");
         assert_eq!(o.vitality, Some((0.75, 2.5)));
+        assert_eq!(o.camo, 0.75);
         // A depleted body has none left, as the game's getters say.
         guest
             .set_u16(body + layout::BODY_DAMAGE_FLAGS, layout::BODY_DEPLETED)

@@ -1,19 +1,24 @@
 //! What version 9 adds to a version 8 frame: each player's sample from the
 //! tick before the frame's ([`FrameMid`]), so players move at 30 Hz while a
-//! frame still comes every second tick.
+//! frame still comes every second tick, and the active camouflage of players
+//! and actors.
 //!
 //! The values follow the frame's lists on the same range stream, in the
-//! players' order. A sample between two frames is close to the point their
-//! ends imply, so only its error from there is sent.
+//! lists' order. A sample between two frames is close to the point their
+//! ends imply, so only its error from there is sent. Camouflage is one bit a
+//! frame while nobody's changes.
 use super::*;
-use crate::game::FrameMid;
+use crate::game::{FrameMid, MAX_FRAME_CAMO};
 
 /// The models this section uses, after the version 8 ones.
 pub(super) const CONTEXTS: usize = 256;
 const BASE: usize = META + 256;
+/// Whether every row's camouflage is the last frame's.
+const CAMO_HELD: usize = BASE;
 /// Two binary contexts: whether the player's last frame had a sample.
 const PRESENT: usize = BASE + 1;
 const AIMED: usize = BASE + 3;
+const CAMO: usize = BASE + 32;
 /// Six integer models: position x, y, z, yaw and the two aim axes.
 const AXES: usize = BASE + 64;
 
@@ -47,6 +52,8 @@ impl Mid {
 #[derive(Default)]
 pub(super) struct Extras {
     mids: Vec<Option<Mid>>,
+    /// The players' camouflage, then the actors'; 0 for none.
+    camo: Vec<u8>,
 }
 
 impl Extras {
@@ -59,6 +66,13 @@ impl Extras {
                 .iter()
                 .map(|p| p.mid.as_ref().map(Mid::of).transpose())
                 .collect::<Result<_>>()?,
+            camo: (frame.players.iter().map(|p| p.camo))
+                .chain(frame.actors.iter().map(|a| a.camo))
+                .map(|c| match c.unwrap_or(0) {
+                    c @ 0..=MAX_FRAME_CAMO => Ok(c as u8),
+                    _ => Err(PackError::Value("camo")),
+                })
+                .collect::<Result<_>>()?,
         })
     }
 
@@ -66,6 +80,11 @@ impl Extras {
     pub(super) fn put(&self, frame: &mut Frame) {
         for (p, m) in frame.players.iter_mut().zip(&self.mids) {
             p.mid = m.map(|m| m.sample());
+        }
+        let units = (frame.players.iter_mut().map(|p| &mut p.camo))
+            .chain(frame.actors.iter_mut().map(|a| &mut a.camo));
+        for (unit, camo) in units.zip(&self.camo) {
+            *unit = (*camo > 0).then_some(u32::from(*camo));
         }
     }
 }
@@ -140,6 +159,7 @@ fn guess(before: Option<&Pose>, now: &Pose) -> Mid {
 pub(super) struct State {
     poses: Vec<Pose>,
     had: Vec<bool>,
+    camo: Vec<u8>,
 }
 
 impl State {
@@ -192,7 +212,28 @@ impl State {
             mids.push(Some(m));
         }
         self.poses = poses;
-        Ok(Extras { mids })
+        let camo = self.code_camo(r, lists[0].len() + lists[2].len(), want)?;
+        Ok(Extras { mids, camo })
+    }
+
+    /// The camouflage of `rows` units, by their place in the lists.
+    fn code_camo<T: Symbols>(
+        &mut self,
+        r: &mut T,
+        rows: usize,
+        want: Option<&Extras>,
+    ) -> Result<Vec<u8>> {
+        self.camo.resize(rows, 0);
+        if !r.bit(CAMO_HELD, want.is_none_or(|w| w.camo == self.camo)) {
+            for (i, last) in self.camo.iter_mut().enumerate() {
+                let c = r.uint(CAMO, want.map_or(0, |w| u64::from(w.camo[i])));
+                if c > u64::from(MAX_FRAME_CAMO) {
+                    return Err(PackError::Bad("camo"));
+                }
+                *last = c as u8;
+            }
+        }
+        Ok(self.camo.clone())
     }
 }
 

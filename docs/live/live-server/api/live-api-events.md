@@ -176,6 +176,9 @@ same rules. It is left out for a dead player, for one not on foot, and when
 the tick was not sampled. A subscriber of an earlier packed version does not
 get it.
 
+Players and actors under active camouflage carry `camo`: 1 fading, 2 mostly
+there, 3 full, absent when off. An overshield is `shield` over 1.
+
 A frame may also carry `hits`, `bsp`, `machines` and `machine_positions`:
 
 ```json

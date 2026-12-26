@@ -695,6 +695,7 @@ async fn campaign_frames_carry_vehicles_and_actors() {
                 name: "combat:pistol:any:idle".into(),
                 frame: 4.5,
             }),
+            camo: Some(3),
         }],
         hits: vec![live_proto::game::FrameHit {
             from: Some("90070007".into()),

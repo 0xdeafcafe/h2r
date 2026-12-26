@@ -13,8 +13,8 @@ omit the version receive v7, which leaves out what v9 adds. Readers
 dispatch on each record's version nibble, including when a replay contains
 records from different versions.
 
-The H2CK writer uses v9 records. Standalone frame pages and films use v7
-and v8.
+The H2CK writer and films use v9 records, and standalone frame pages v7.
+Films written with v8 records still read.
 [Discovery and stream API](../live-server/api/live-api-social.md#streams-websocket)
 
 V9 is v8 with one more section ([below](#what-version-9-adds)).
@@ -54,7 +54,8 @@ the same range stream. The writer is
 `web/src/api/pack-extras.ts`.
 
 The section holds each player's `mid`, the sample from the tick before the
-frame's, in the order of the player list:
+frame's, in the order of the player list, and then everyone's camouflage.
+A `mid`:
 
 | value | code |
 |---|---|
@@ -71,6 +72,10 @@ in 1/1024 unit and velocities in 1/128 unit a second, and the middle of the
 two yaws and aims. Otherwise it is the frame's own place less one tick of
 its velocity, with the frame's yaw and aim. A player on a smooth path codes
 zeros.
+
+Camouflage (`camo`, 0 to 3) is one bit when every row has the value it had
+in the last frame, counting the players and then the actors by their place
+in the lists; a key counts from 0. Otherwise a zero bit and one value a row.
 
 Frames travel bit-packed: game to server (`/v1/ingest`, binary messages),
 server to readers (`/v1/stream?frames=packed`), recorded frames at rest

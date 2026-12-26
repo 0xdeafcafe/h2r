@@ -1,5 +1,5 @@
 // Packed version 9: a version 8 stream with each player's sample from the
-// tick before the frame's.
+// tick before the frame's and active camouflage.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +22,21 @@ function key(section: (w: RangeWriter) => void): Uint8Array {
   return Uint8Array.from([9 | 16, 0, ...leb(inner.length), ...inner, ...w.finish()]);
 }
 
+const nobodyMid = (w: RangeWriter) => { for (let i = 0; i < 16; i++) w.bit(BASE + 1, false); };
+
 describe("packed version 9", () => {
+  test("camouflage is on the units that have it", () => {
+    const camo = (levels: Record<number, number>) => key(w => {
+      nobodyMid(w);
+      w.bit(BASE, false);
+      for (let i = 0; i < 16; i++) w.uint(BASE + 32, levels[i] ?? 0);
+    });
+    const got = new FrameDecoder().decode(camo({ 2: 3, 9: 1 })).frame;
+    expect(got).toEqual({ ...plain, players: plain.players.map((p, i) => i === 2 ? { ...p, camo: 3 } : i === 9 ? { ...p, camo: 1 } : p) });
+    expect(new FrameDecoder().decode(camo({})).frame).toEqual(plain);
+    expect(() => new FrameDecoder().decode(camo({ 0: 4 }))).toThrow(PackError);
+  });
+
   test("a key's samples sit back along the velocity, plus what was sent", () => {
     const off = [5, -2, 0];
     const got = new FrameDecoder().decode(key(w => {
@@ -35,6 +49,7 @@ describe("packed version 9", () => {
         w.signed(BASE + 192, 4);
         w.signed(BASE + 224, -9);
       }
+      w.bit(BASE, true);
     }));
     expect(got.keyframe).toBe(true);
     expect(isMachineBaseline(got.frame)).toBe(true);
@@ -53,7 +68,7 @@ describe("packed version 9", () => {
   });
 
   test("a damaged key is refused", () => {
-    const bytes = key(w => { for (let i = 0; i < 16; i++) w.bit(BASE + 1, false); });
+    const bytes = key(w => { nobodyMid(w); w.bit(BASE, true); });
     expect(new FrameDecoder().decode(bytes).frame).toEqual(plain);
     for (const n of [2, 5, inner.length, bytes.length - 1])
       expect(() => new FrameDecoder().decode(bytes.subarray(0, n))).toThrow(PackError);
@@ -68,5 +83,6 @@ describe("packed version 9", () => {
     new FrameDecoder().forEachRecord(new Uint8Array(readFileSync(golden)), f => got.push(f));
     expect(got).toEqual(want);
     expect(got.at(-1)!.players.every(p => p.mid)).toBe(true);
+    expect(new Set(got.map(f => f.players[3]!.camo ?? 0))).toEqual(new Set([0, 1, 2, 3]));
   });
 });

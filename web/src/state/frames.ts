@@ -47,6 +47,8 @@ export interface SampledPlayer {
   /** Vitality held at the frame at or before the sampled tick, when known. */
   body?: number;
   shield?: number;
+  /** Active camouflage held at that frame: 1 fading, 2 mostly there, 3 full. */
+  camo?: number;
   /** The observed tick and life state, which may precede a snapped pose. */
   vitalsTick?: number;
   vitalsAlive?: boolean;
@@ -326,6 +328,7 @@ export function fromFramePlayer(p: FramePlayer, tick?: number, held: FramePlayer
   if (seat !== null) out.seat = seat;
   if (typeof held?.body === "number" && held.body >= 0 && held.body <= 1) out.body = held.body;
   if (typeof held?.shield === "number" && held.shield >= 0 && held.shield <= 4) out.shield = held.shield;
+  if (held?.camo && held.camo >= 1 && held.camo <= 3) out.camo = Math.trunc(held.camo);
   if (held && (out.body !== undefined || out.shield !== undefined)) {
     if (tick !== undefined) out.vitalsTick = tick;
     out.vitalsAlive = held.alive && held.stance !== "dead";
@@ -467,7 +470,7 @@ function actorsOf(f: Frame): { players: FramePlayer[]; info: Map<number, { id: s
     players.push({
       index, alive: true, pos: a.pos, yaw: a.yaw, vehicle: cleanId(a.vehicle), species: a.species, aim: a.aim, weapon: a.weapon, shots: a.shots,
       stance: a.stance, speed: a.speed, actions: a.actions, grenade: a.grenade,
-      vel: a.vel, fire: a.fire, anim: a.anim, seat: a.seat, body: a.body, shield: a.shield,
+      vel: a.vel, fire: a.fire, anim: a.anim, seat: a.seat, body: a.body, shield: a.shield, camo: a.camo,
     });
   }
   return { players, info };

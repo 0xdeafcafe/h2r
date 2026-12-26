@@ -1,7 +1,7 @@
 # Damage and combat effects in the Viewer
 
-Status: Partly built. Damage bars, ticks and kill confirms are available. The shared combat-effects pool and derived effects are designs.
-Code: `web/src/viewer/effects3d.ts` (`Effects3D`), `web/src/viewer/projectiles.ts`, `web/src/map/events.ts` (`HitQueue`), `web/src/map/render.ts` (`drawHit`), `web/src/api/film-fx.ts`. Tests: `web/test/`.
+Status: Partly built. Damage bars, ticks, kill confirms and active camouflage are available. The shared combat-effects pool and derived effects are designs.
+Code: `web/src/viewer/effects3d.ts` (`Effects3D`), `web/src/viewer/projectiles.ts`, `web/src/viewer/camo3d.ts` (`Camouflage`), `web/src/map/events.ts` (`HitQueue`), `web/src/map/render.ts` (`drawHit`), `web/src/api/film-fx.ts`. Tests: `web/test/`.
 Switch: none. The address parameters `dmg` and `fx` and the `localStorage` keys `h2.viewer.damage` and `h2.viewer.fx` are listed in [viewer-overlay.md](viewer-overlay.md#interfaces).
 
 How damage reads in the 3D view and on the 2D maps, and what both draw
@@ -134,7 +134,7 @@ sends nothing new.
 | Shield break | `shield` reaches 0, alive | `VitalsTrack` | none |
 | Shield recharge | `shield` rises | `VitalsTrack` | none |
 | Overshield | `shield` above 1 | `VitalsTrack` | none |
-| Active camouflage | nothing | not derivable | a `camo` level per unit |
+| Active camouflage | `camo` | the frames | none |
 | Grenade, rocket and fuel rod explosions | a projectile id leaves the frames | its last `pos + vel × dt`, stopped at the level | none; the film's `blast` is exact |
 | Vehicle explosion | nothing says a vehicle died | not derivable | a `destroyed` event |
 | Plasma and needle impacts | a projectile id leaves the frames | the same extrapolation | none; the film's `terminal` is exact |
@@ -154,12 +154,14 @@ by the frame's `species`.
 
 Shield states: a *flare* on each hit, brightest on the attacker's side; a *break* (a brighter flare and sparks, then sparks at the shoulders while the shield stays at 0); *recharge* (a shell revealed from feet to head as `shield` rises); *overshield* (a green shell for as long as `shield > 1`). Without `body` and `shield` in the frames, no shell is drawn.
 
-**Active camouflage.** The frames say nothing of it, and it is not
-guessed. With the new field (below), a camouflaged biped's materials go to
-0.12 opacity with a rim shimmer (the shell's fresnel, at 0.3, scrolled by
-a hash noise), its weapon the same, and its tag stays, dimmed to 0.6 with
-`CAMO` after the name: the viewer is a spectator's tool, not a player's
-view.
+**Active camouflage (built).** The frames' `camo` says how far it is on: 1
+fading, 2 mostly there, 3 full. The biped and its weapon are drawn at 0.6,
+0.3 or 0.12 opacity with a rim shimmer (the shell's fresnel, at 0.3,
+scrolled by a hash noise) and cast no shadow. The tag stays, dimmed to 0.6
+with `CAMO` after the name: the viewer is a spectator's tool, not a
+player's view. Live games, recordings and films draw it the same way; a
+recording from before the field shows none. Reduced motion holds the
+shimmer still. The 2D map does not mark it.
 
 **Explosions.** A projectile whose shot kind is `grenade` or `rocket`
 (`Look.kind`) and whose id is in one frame and not the next, with the two
@@ -180,21 +182,18 @@ Three layers, sized by kind (a rocket 1.4 times a grenade): a camera-facing addi
 
 ### New telemetry
 
-Two additions, both optional on the wire and both dropped by a viewer
-that does not know them.
+One addition, optional on the wire and dropped by a viewer that does not
+know it.
 
 | Addition | What the game does | Game-thread cost | Wire cost |
 |---|---|---|---|
-| `camo` on a player or AI biped: 0 to 3 (off, fading, mostly, full) | one more read from the unit the tick's object scan already visits | one guest read per unit per frame tick | absent when off; 2 bits and a presence bit when on |
 | `destroyed` in a frame's new `fx` list: the vehicle's id and position | a record pushed when the body-depleted transition runs for a vehicle ([live-gamestate.md](../../retail/live-gamestate.md), "Damage-aware alternative": the transition without player attribution) | a few guest reads per vehicle death, as the damage hook's row in [live-telemetry.md](../live-telemetry/live-telemetry.md) has it; nothing per tick | a list count per frame (3 bits when empty), about 8 bytes per event |
 
-- Neither scans anything. The `fx` list keeps the newest 32 a frame.
-- Both ride the next packed frame version and the v8 live wire's field
-  list (`crates/live/live-proto/src/pack.rs`, `web/src/api/pack.ts`), and
-  [live-telemetry.md](../live-telemetry/live-telemetry.md) gains their rows.
-- The unit's camouflage field is not a located research point. It is
-  found with `h2 disasm` before the field is added; until then no viewer
-  code for camouflage is built.
+- It scans nothing. The `fx` list keeps the newest 32 a frame.
+- It rides the packed version 9 section
+  (`crates/live/live-proto/src/pack/v8/extras.rs`,
+  `web/src/api/pack-extras.ts`), and
+  [live-telemetry.md](../live-telemetry/live-telemetry.md) gains its row.
 - Exact detonations, impacts and muzzle positions need nothing new: the
   host film records them.
 
@@ -236,8 +235,10 @@ them.
 - `FxPool.spawn(fx)`, `FxPool.update(time, quality, still)`,
   `FxPool.dispose()`.
 - `ViewerScene.setFx(quality)` and `onFxDropped?: () => void`.
-- The frame's `fx` list and the units' `camo`, once slices 13 and 14 add
-  them: [live-telemetry.md](../live-telemetry/live-telemetry.md) is their home.
+- `Camouflage.wear(unit, level)`, `Camouflage.animate(now, still)` and
+  `tagCamo(tag, name, on)`.
+- The units' `camo`: [live-api-events.md](../live-server/api/live-api-events.md).
+- The frame's `fx` list, once it is added: [live-telemetry.md](../live-telemetry/live-telemetry.md) is its home.
 
 ## Rules and limits
 
@@ -294,8 +295,8 @@ them.
   splash read as the game's at a glance, without its textures.
 - The budget on a phone, and that the auto-drop to `LOW` triggers before
   the frame rate is felt.
-- Where the unit's active camouflage level lives, and whether it is a
-  level or a flag.
+- That 0.12 opacity and the shimmer keep a camouflaged unit findable on
+  every map.
 - That a teleporter's exit is always within 2.5 units of its link's end
   on every map.
 - Whether `anim` names a lunge distinctly.

@@ -423,7 +423,7 @@ pub struct Dropped {
 }
 
 /// Scene-only deltas and additional renderer fields use the same outer tag.
-/// A baseline starts a fresh supplemental v8 predictor for each HTTP range.
+/// A baseline starts a fresh supplemental predictor for each HTTP range.
 #[derive(Default)]
 pub struct Encoder {
     scene: Dictionary,
@@ -432,7 +432,7 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// The first changed supplemental sample in each time chunk is a v8 key.
+    /// The first changed supplemental sample in each time chunk is a key.
     /// Sleeping objects and unchanged player appearance still take no records.
     pub fn begin_chunk(&mut self) {
         self.packer = None;
@@ -460,7 +460,7 @@ impl Encoder {
             .scene
             .changes(&Dictionary::default(), true)
             .expect("baseline is present");
-        let mut packer = pack::Encoder::with_version(0, u64::MAX, 8)?;
+        let mut packer = pack::Encoder::with_version(0, u64::MAX, pack::LIVE_VERSION)?;
         let packed = self.extras.as_ref().map(|f| packer.encode(f)).transpose();
         let dropped = packed.is_err();
         if dropped {
@@ -589,7 +589,7 @@ impl Encoder {
             f.tick = tick;
         }
         if self.packer.is_none() {
-            self.packer = Some(pack::Encoder::with_version(0, u64::MAX, 8)?);
+            self.packer = Some(pack::Encoder::with_version(0, u64::MAX, pack::LIVE_VERSION)?);
         }
         let (bytes, _) = self.packer.as_mut().unwrap().encode(&f)?;
         let mut out = Vec::with_capacity(bytes.len() + 1);
@@ -755,7 +755,7 @@ impl Decoder {
 fn check_header(bytes: &[u8], baseline: bool) -> Result<()> {
     let header = *bytes.first().context("empty supplemental pose frame")?;
     ensure!(
-        matches!(header, 8 | 24) && (!baseline || header == 24),
+        matches!(header, 24 | 25) || (!baseline && matches!(header, 8 | 9)),
         "invalid supplemental pose header"
     );
     Ok(())

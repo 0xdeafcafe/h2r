@@ -80,6 +80,8 @@ export interface FramePlayer {
   anim?: FrameAnim | null;
   /** Where they were a tick before the frame's (packed version 9). */
   mid?: FrameMid | null;
+  /** Active camouflage: 1 fading, 2 mostly there, 3 full; absent when off. */
+  camo?: number | null;
 }
 
 /** A player's sample from the tick before a frame's, between it and the frame before. */
@@ -197,6 +199,8 @@ export interface FrameActor {
   actions_ago?: number[] | null;
   /** The animation it plays (version 4). */
   anim?: FrameAnim | null;
+  /** Active camouflage, as a player's. */
+  camo?: number | null;
 }
 
 /** A placed machine's travel, keyed by its scenario placement index. */

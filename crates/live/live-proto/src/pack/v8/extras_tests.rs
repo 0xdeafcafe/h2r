@@ -94,7 +94,7 @@ fn version_eight_streams_still_read_and_leave_the_samples_out() {
         let bytes = old.encode(f).unwrap().0;
         assert_eq!(bytes[0] & 15, V8);
         let mut want = quantize(f).unwrap();
-        want.players.iter_mut().for_each(|p| p.mid = None);
+        want.players.iter_mut().for_each(|p| (p.mid, p.camo) = (None, None));
         assert_eq!(d.decode(&bytes).unwrap().frame, want);
         let bytes = new.encode(f).unwrap().0;
         if i == 1 {
@@ -106,6 +106,32 @@ fn version_eight_streams_still_read_and_leave_the_samples_out() {
     let mut old = Encoder::with_version(5, 150, V8).unwrap();
     d.decode(&old.encode(&frames[0]).unwrap().0).unwrap();
     assert!(matches!(d.decode(&second), Err(PackError::Gap { .. })));
+}
+
+#[test]
+fn camouflage_comes_and_goes_on_players_and_actors() {
+    let mut frames = samples::campaign(24);
+    for (n, f) in frames.iter_mut().enumerate() {
+        f.players[0].camo = [None, Some(1), Some(2), Some(3)][n / 2 % 4];
+        for (i, a) in f.actors.iter_mut().enumerate() {
+            a.camo = (i == 5 && n > 3).then_some(3);
+        }
+        // The rows move under it.
+        if n % 9 == 8 {
+            f.actors.remove(2);
+        }
+    }
+    round_trip(&frames, 10);
+    // Nobody's changing costs a bit a frame at most.
+    let mut held = samples::campaign(300);
+    let plain = round_trip(&held, 300);
+    held.iter_mut().for_each(|f| f.players[0].camo = Some(3));
+    let extra = round_trip(&held, 300) - plain;
+    println!("300 frames of held camouflage: {extra} bytes");
+    assert!(extra < 60, "{extra} bytes");
+    // More than full is refused, by the writer too.
+    held[0].actors[1].camo = Some(4);
+    assert!(encoder(10).encode(&held[0]).is_err());
 }
 
 #[test]

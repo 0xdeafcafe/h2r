@@ -1,6 +1,6 @@
 # Replay fidelity: the spectator track
 
-Status: Partly built. The chunk container, recording, the index and the reads are built (codec 1); so are the denser fields and players at 30 Hz; powerups and codec 2 are design.
+Status: Partly built. The chunk container, recording, the index and the reads are built (codec 1); so are the denser fields, powerups and players at 30 Hz; codec 2 is design.
 
 The spectator track is the Viewer's record of a game: sampled state by game tick, in keyframe-and-delta chunks, small enough for a browser. It is the low-fidelity form of the film's state track that Theater plays ([theater-design.md](../theater-state/theater-design.md#the-state-track)); both use the game clock and seek by keyframe, then forward ([replay-fidelity.md](replay-fidelity.md#viewer-and-theater)).
 
@@ -36,7 +36,7 @@ frame):
 | `seat` (seat index in the vehicle) | driver, gunner, passenger poses | 1 byte, on change |
 | `vitality` (body and shield, 6 bits each) | health bars, low-shield flash | 1–2 bytes, on change |
 | `fire` (a bitmask of the ticks in this frame that fired) | each shot at its tick | 1 byte when firing |
-| `powerup` (camo, overshield) | | on change |
+| `camo` (0 to 3; an overshield is a shield past 1) | the unit drawn under its camouflage | about 2 bits a unit, only on change |
 | `cut` on the frame header: `{engine_tick}` | an explicit run boundary | once per revert |
 
 Hits and actions get a tick offset within their frame (2 bits at 15 Hz,

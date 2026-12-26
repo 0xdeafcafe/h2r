@@ -334,6 +334,13 @@ fn main() {
                                 aim: Some([yaw.cos(), yaw.sin(), 0.0]),
                             }
                         }),
+                        // One goes under active camouflage every 12 s.
+                        camo: match tick % 360 {
+                            t if i != 1 || t >= 270 => None,
+                            0..15 | 255.. => Some(1),
+                            15..30 | 240..255 => Some(2),
+                            _ => Some(3),
+                        },
                     }
                 })
                 .collect(),
