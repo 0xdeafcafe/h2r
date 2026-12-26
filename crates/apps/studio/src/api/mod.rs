@@ -1801,6 +1801,7 @@ impl Api {
             Err(RecvTimeoutError::Timeout) => self.settle_waits(app),
             Err(RecvTimeoutError::Disconnected) => return false,
         }
+        app.pairing.level_view.unwatched = true;
         play.update(app);
         app.poll_simulation();
         app.poll_bot_nav();

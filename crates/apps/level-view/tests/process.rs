@@ -276,6 +276,11 @@ fn a_level_read_again_keeps_its_picture_until_the_new_one() {
     let mut pixels = Vec::new();
     let frame = wait_for("frame", || ring.read_newest(&mut pixels));
     assert_eq!(frame.tick, Some(first));
+    // An edit's copy is sent once the whole level is up.
+    wait_for("the whole level", || {
+        ring.read_newest(&mut pixels);
+        (!status(&mut client).reading).then_some(())
+    });
 
     let broken = open_as(&mut client, &process.dir.join("missing.map"), true);
     let kept = wait_for("the failed read", || {

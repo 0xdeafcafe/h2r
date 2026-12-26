@@ -118,7 +118,11 @@ pub struct Status {
     /// level is read again (`keep`), and after that failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<u64>,
-    /// What is being read, while it opens.
+    /// More of the level is on its way: the picture so far is a sketch of
+    /// it, or the level before an edit.
+    #[serde(default)]
+    pub reading: bool,
+    /// What is being read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
     /// Why the level failed to open, or, when it is `ready`, why it was not
@@ -127,7 +131,8 @@ pub struct Status {
     pub why: Option<String>,
     /// Frames of this level drawn.
     pub frames: u64,
-    /// Nothing is compiling and the last change has been drawn.
+    /// The whole level is on show, nothing is compiling and the last change
+    /// has been drawn.
     pub settled: bool,
     /// The picture's size in pixels.
     pub size: [u32; 2],

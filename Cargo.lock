@@ -6394,6 +6394,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "agent-proto-render",
+ "background",
  "canvas-fit",
  "editor-core",
  "frame-scene",

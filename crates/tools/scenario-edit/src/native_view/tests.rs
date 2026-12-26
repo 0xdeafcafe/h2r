@@ -274,7 +274,7 @@ fn centre(
 }
 
 /// [`centre`] of a world already uploaded (and perhaps repainted).
-fn centre_of(
+pub(super) fn centre_of(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     world: &mut NativeWorld,

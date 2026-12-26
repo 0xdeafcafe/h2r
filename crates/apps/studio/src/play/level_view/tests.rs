@@ -73,6 +73,73 @@ fn an_edited_copy_is_the_same_level() {
     assert_eq!(view.failure(), None, "the picture before them stands");
 }
 
+/// The process draws for a reader alone. Studio is one until the whole level
+/// is up, whatever the World shows, and with no window to show it for as
+/// long as the level is open.
+#[cfg(unix)]
+#[test]
+fn the_picture_is_read_until_the_whole_level_is_up_and_always_with_no_window() {
+    use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
+    let t = Temp::new("level-view-reads");
+    let mut app = super::super::tests::editor(&t);
+    let world = app.session.world_rev();
+    let now = Instant::now();
+    let path = t.0.join("picture");
+    let ring = Ring::create(&path, (8, 8)).unwrap();
+    let publish = |frame| {
+        let meta = SlotMeta { camera: None, frame, tick: Some(1), present: frame, time_us: 0, width: 4, height: 2 };
+        ring.publish(meta, &[0; 4 * 2 * 4]);
+    };
+    let opened = Opened {
+        id: 1,
+        transport: Transport::Ring,
+        path: Some(path.clone()),
+        size: [8, 8],
+        format: "rgba8".into(),
+        fps: 60,
+    };
+    let control = Arc::new(Control::default());
+    let mut view = LevelView { enabled: true, ..Default::default() };
+    view.process = Some(Process {
+        child: std::process::Command::new("sleep").arg("60").spawn().unwrap().into(),
+        socket: t.0.join("socket"),
+        control: Arc::clone(&control),
+        picture: Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, now)),
+        reopen: None,
+        started: now,
+        log: PathBuf::new(),
+        files: tempfile::tempdir().unwrap(),
+    });
+    let say = |reading| {
+        *control.said() = Said {
+            connected: true,
+            opened: Some((world, Ok(Opens { first: 1, last: 1 }))),
+            status: Status { serial: 1, state: State::Ready, reading, settled: false, ..Default::default() },
+            ..Default::default()
+        };
+    };
+    let mut step = |view: &mut LevelView| {
+        view.step(&mut app, None, || None, now);
+        view.picture().and_then(Picture::frame).map(|f| f.number)
+    };
+
+    say(true);
+    assert_eq!(step(&mut view), None);
+    assert!(view.coming(world) && view.catching_up(world));
+    publish(1);
+    assert_eq!(step(&mut view), Some(1), "a sketch");
+    assert!(view.shows(world) && view.catching_up(world));
+    assert_eq!((&view.json(world)["state"], &view.json(world)["reading"]), (&json!("ready"), &json!(true)));
+    assert_eq!(view.edits_json(world)["state"], "shown", "nothing was edited");
+
+    say(false);
+    publish(2);
+    assert_eq!(step(&mut view), Some(1), "from here on it is the World's to read");
+    assert!(view.catching_up(world), "a capture waits for the last change");
+    view.unwatched = true;
+    assert_eq!(step(&mut view), Some(2));
+}
+
 #[test]
 fn taking_empties_what_waits_and_ends_when_studio_is_done() {
     let control = Control::default();

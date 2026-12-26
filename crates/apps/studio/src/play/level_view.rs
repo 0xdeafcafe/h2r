@@ -460,6 +460,11 @@ pub struct LevelView {
     /// tried on.
     gave_up: Option<(u64, String)>,
     starts: u32,
+    /// No window draws the World (`h2studio --serve`): the picture is read
+    /// here for the calls.
+    pub unwatched: bool,
+    /// When the World last had the picture's place on screen.
+    placed: Option<Instant>,
 }
 
 impl Default for LevelView {
@@ -475,6 +480,8 @@ impl Default for LevelView {
             due: None,
             gave_up: None,
             starts: 0,
+            unwatched: false,
+            placed: None,
         }
     }
 }
@@ -486,6 +493,38 @@ impl LevelView {
 
     pub fn picture_mut(&mut self) -> Option<&mut Picture> {
         self.process.as_mut()?.picture.as_mut()
+    }
+
+    /// The World has the picture's place on screen: there may be no picture
+    /// to put there yet.
+    pub fn place(&mut self, now: Instant) -> Option<&mut Picture> {
+        self.placed = Some(now);
+        let picture = self.picture_mut()?;
+        picture.show(now);
+        Some(picture)
+    }
+
+    /// Whether the World had the picture's place on screen since `at`.
+    pub fn placed_since(&self, at: Instant) -> bool {
+        self.placed.is_some_and(|placed| placed >= at)
+    }
+
+    /// The picture of the level at `world` is not the one it will settle
+    /// on: there is none yet, more of the level is being read, or the last
+    /// change is not drawn.
+    pub fn catching_up(&self, world: u64) -> bool {
+        self.process.is_some()
+            && self.failure().is_none()
+            && (!self.shows(world) || self.sizing.is_some() || self.reading(world) || !self.said.status.settled)
+    }
+
+    /// Whether the picture is read here. The process draws for a reader
+    /// alone, and the World reads only what it shows: with no reader a level
+    /// opened behind another tool, or in a run with no window, would never
+    /// be drawn. Once the whole of it is there the World is the only reader,
+    /// so a camera that moves behind the game's picture draws nothing.
+    fn reads_picture(&self, world: u64) -> bool {
+        self.unwatched || !self.shows(world) || self.reading(world)
     }
 
     /// The frame in hand is of the level that opened at `world`, with its
@@ -503,8 +542,11 @@ impl LevelView {
 
     /// The process is still at the level's newest open, or has not taken it.
     fn reading(&self, world: u64) -> bool {
+        let status = &self.said.status;
         self.said.copies < self.edits.handed()
-            || self.opens(world).is_none_or(|opens| self.said.status.serial < opens.last || self.said.status.state == State::Opening)
+            || self
+                .opens(world)
+                .is_none_or(|opens| status.serial < opens.last || status.state == State::Opening || status.reading)
     }
 
     /// Why the picture lacks edits: their copy was not written, was refused
@@ -517,7 +559,8 @@ impl LevelView {
 
     /// `edits` of `game.status`' `level_view`: whether the picture has them.
     fn edits_json(&self, world: u64) -> Value {
-        let state = if self.edits.waiting() || (self.shows(world) && self.reading(world)) {
+        let copied = self.edits.handed() > 0 && self.shows(world);
+        let state = if self.edits.waiting() || (copied && self.reading(world)) {
             "waiting"
         } else if self.edits_why().is_some() {
             "failed"
@@ -565,6 +608,7 @@ impl LevelView {
             "pid": self.process.as_ref().map(|p| p.child.id()),
             "log": self.process.as_ref().map(|p| &p.log),
             "stage": status.stage,
+            "reading": status.reading,
             "size": status.size,
             "frames": status.frames,
             "settled": status.settled,
@@ -646,6 +690,11 @@ impl LevelView {
         {
             process.keep_picture(now);
         }
+        if self.reads_picture(world)
+            && let Some(picture) = self.picture_mut()
+        {
+            picture.poll(now);
+        }
         self.look_from(app.session.camera(), now);
     }
 
@@ -717,7 +766,7 @@ impl LevelView {
 impl Play {
     /// Once a frame: the renderer's process follows the open level, and the
     /// game starting behind its picture is kept out of the way.
-    pub(super) fn drive_level_view(&mut self, app: &mut App, now: Instant) {
+    pub(crate) fn drive_level_view(&mut self, app: &mut App, now: Instant) {
         let mut view = std::mem::take(&mut app.pairing.level_view);
         let named = Some(self.h2_path.trim()).filter(|p| !p.is_empty()).map(PathBuf::from);
         view.step(app, self.world_size, || launch::find_h2(named.as_deref()), now);

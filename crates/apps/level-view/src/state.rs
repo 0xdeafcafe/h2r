@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
 use scenario_edit::geometry::Marker;
+use scenario_edit::native_view::sketch::View;
 
 use crate::wire::{ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, State, Status};
 
@@ -26,6 +27,14 @@ pub struct Pose {
     pub yaw: f32,
     pub pitch: f32,
     pub fov: f32,
+}
+
+impl Pose {
+    pub fn forward(&self) -> [f32; 3] {
+        let (sy, cy) = self.yaw.sin_cos();
+        let (sp, cp) = self.pitch.sin_cos();
+        [cy * cp, sy * cp, sp]
+    }
 }
 
 /// The largest side of a `level.image`, the renderer's own limit.
@@ -182,7 +191,7 @@ impl Shared {
             }
             w.serial += 1;
             status.serial = w.serial;
-            status.state = State::Opening;
+            (status.state, status.reading) = (State::Opening, true);
             (status.stage, status.why) = (None, None);
         } else {
             w.serial += 1;
@@ -194,6 +203,7 @@ impl Shared {
                 serial: w.serial,
                 name: Some(params.name.clone()),
                 state: State::Opening,
+                reading: true,
                 size: [w.size.0, w.size.1],
                 ..Status::default()
             };
@@ -322,6 +332,14 @@ impl Shared {
 
     pub fn status(&self) -> Status {
         self.lock().status.clone()
+    }
+
+    /// Where the client looks from, once it said.
+    pub fn view_from(&self) -> Option<View> {
+        self.lock().wanted.pose.map(|pose| View {
+            eye: pose.eye,
+            forward: pose.forward(),
+        })
     }
 
     /// How long ago the open level was asked for.

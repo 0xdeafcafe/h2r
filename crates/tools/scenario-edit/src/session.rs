@@ -852,6 +852,13 @@ impl Session {
         self.doc.as_ref().map(|d| &d.native_art().models)
     }
 
+    /// Every object tag the map's palettes and placements name, repeats
+    /// among them: the ones [`Self::native_models`] reads.
+    pub fn placed_object_tags(&self) -> Vec<TagId> {
+        let Some(doc) = &self.doc else { return Vec::new() };
+        placed_objects(&doc.scenario, &geometry::markers(&doc.scenario))
+    }
+
     /// Whether a placement has a drawable model in this map (the scene's:
     /// asking never reads the native art).
     pub fn has_placement_model(&self, marker: &Marker) -> bool {
