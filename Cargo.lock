@@ -3139,6 +3139,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "effect-edit"
+version = "0.1.0"
+dependencies = [
+ "editor-core",
+ "key-curves",
+ "map",
+ "serde",
+ "serde_json",
+ "tag-defs-data",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
