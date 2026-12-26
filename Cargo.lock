@@ -2042,7 +2042,7 @@ dependencies = [
  "map",
  "png 0.18.1",
  "pogo",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -3415,7 +3415,7 @@ dependencies = [
  "libm",
  "map",
  "pathfind",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "tag-defs-data",
  "tag-repo-build",
@@ -3598,7 +3598,7 @@ dependencies = [
  "bots",
  "collision-build",
  "map",
- "scenario-edit",
+ "scenario-core",
  "tags",
 ]
 
@@ -4242,7 +4242,7 @@ dependencies = [
  "mesh-edit",
  "mopp",
  "pathfind",
- "scenario-edit",
+ "scenario-core",
  "tags",
 ]
 
@@ -4611,7 +4611,7 @@ dependencies = [
  "mopp",
  "pathfind",
  "rules",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_yaml_ng",
  "shaders",
@@ -5448,7 +5448,7 @@ dependencies = [
  "hud-kit-core",
  "map",
  "png 0.18.1",
- "scenario-edit",
+ "scenario-core",
  "tag-defs-data",
  "tags",
  "xiso",
@@ -5463,7 +5463,7 @@ dependencies = [
  "hud-edit",
  "hud-kit-core",
  "map",
- "scenario-edit",
+ "scenario-core",
  "serde_json",
  "tag-defs-data",
  "tags",
@@ -9653,12 +9653,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "scenario-edit"
+name = "scenario-core"
 version = "0.1.0"
 dependencies = [
  "assets",
  "bytemuck",
  "collision-build",
+ "content",
+ "content-hash",
+ "game-markers",
+ "gfx",
+ "hostfs",
+ "level-geo",
+ "map",
+ "mopp",
+ "sky-light",
+ "tags",
+ "tags-material",
+ "thiserror 2.0.21",
+ "xiso",
+]
+
+[[package]]
+name = "scenario-edit"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "bytemuck",
  "content",
  "content-hash",
  "frame-scene",
@@ -9668,16 +9689,14 @@ dependencies = [
  "level-geo",
  "level-light",
  "map",
- "mopp",
  "native-render",
+ "scenario-core",
  "scene-extract",
  "serde",
  "serde_json",
  "shaders",
- "sky-light",
  "tags",
  "tags-material",
- "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
  "wgpu",
@@ -10999,7 +11018,7 @@ dependencies = [
  "map",
  "mesh-edit",
  "png 0.18.1",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -11176,7 +11195,7 @@ dependencies = [
  "forge-shapes",
  "map",
  "pathfind",
- "scenario-edit",
+ "scenario-core",
  "serde",
  "serde_json",
  "sim-collision",

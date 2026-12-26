@@ -57,8 +57,10 @@ workspace_library(
         "//crates/games/h1-convert:h1-convert",
         "//crates/live/bots:bots",
         "//crates/tools/content-kit:content-kit",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )
 
 workspace_test(
@@ -92,6 +94,8 @@ workspace_test(
         "//crates/live/bots:bots",
         "//crates/runtime/vfs:vfs",
         "//crates/tools/content-kit:content-kit",
-        "//crates/tools/scenario-edit:scenario-edit",
     ],
+    named_deps = {
+        "scenario_edit": "//crates/tools/scenario-core:scenario-core",
+    },
 )

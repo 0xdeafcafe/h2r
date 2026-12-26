@@ -881,7 +881,7 @@ impl Scenario {
 
     /// The rules host numbers built-in hills by flag type (11 through 18).
     /// A retail ring can include flags with several raw identifiers.
-    pub(crate) fn hill_members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+    pub fn hill_members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let flags = BlockKind::NetgameFlags;
         let ty = move |i| self.get(flags, i, "type").ok()?.as_int();
         let mine = ty(index).filter(|n| (11..=18).contains(n));
@@ -1682,7 +1682,7 @@ impl Scenario {
     }
 
     /// Validate a new switch. Existing switch records retain their indices.
-    pub(crate) fn check_bsp_link(&self, link: volumes::BspSwitch) -> Result<()> {
+    pub fn check_bsp_link(&self, link: volumes::BspSwitch) -> Result<()> {
         if let Some(why) = &self.volume_lock {
             return Err(Error::Declined(why.clone()));
         }

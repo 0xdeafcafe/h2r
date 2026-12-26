@@ -20,7 +20,7 @@ hs.workspace = true
 libm = "0.2"
 map.workspace = true
 pathfind = { path = "../../formats/pathfind" }
-scenario-edit = { path = "../scenario-edit", default-features = false }
+scenario-edit = { package = "scenario-core", path = "../scenario-core" }
 serde.workspace = true
 tags.workspace = true
 tag-repo-build.workspace = true

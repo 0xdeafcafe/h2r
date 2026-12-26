@@ -176,24 +176,8 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "native-preview")]
-    fn flag_type_changes_the_pennant_and_the_renderer_uses_its_team_tint() {
+    fn flag_type_changes_the_pennant_and_an_unknown_one_keeps_it() {
         let flag = marker(BlockKind::NetgameFlags, 2);
-        let tint = [0.25, 0.75, 0.5];
-        let render = |kind| {
-            crate::render::glyph_vertices_styled(&[flag], &[], |_| false, |_| (tint, Some(kind)))
-        };
-        let source = render(7);
-        assert!(source.iter().all(|v| v.color == tint));
-        let tip_height = |vertices: &[crate::render::Vertex]| {
-            vertices
-                .iter()
-                .filter(|v| v.position[0] > flag.position[0] + 0.7)
-                .map(|v| v.position[2] - flag.position[2])
-                .reduce(f32::max)
-                .unwrap()
-        };
-        assert!(tip_height(&render(8)) > tip_height(&source) + 0.4);
         assert_ne!(
             marker_triangles_styled(&flag, Some(10)),
             marker_triangles_styled(&flag, Some(11))

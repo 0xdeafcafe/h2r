@@ -13,7 +13,7 @@ See [build cache](../recompiler/emit/build-cache.md) and
 
 `cargo run --profile play -p cli -- play <iso>` builds an optimised `h2` that is incremental and split into 256 codegen units (`[profile.play]` in `Cargo.toml`). A one-line change in a large crate such as `game` recompiles only the units it touches. Frame-time numbers still come from release builds on the lab.
 
-`CARGO_INCREMENTAL=0`, which `scripts/agent-build` sets, wins over the profile: a `play` build under it is not incremental. Studio's **Rebuild game** has [a profile of its own](../apps/studio/engine-loop.md#the-builds-profile) that `scripts/agent-build` leaves incremental.
+`CARGO_INCREMENTAL=0`, which `scripts/agent-build` sets, wins over the profile: a `play` build under it is not incremental. The one exception is `engine-loop`, the profile Studio's **Rebuild game** uses ([its page](../apps/studio/engine-loop.md#the-builds-profile)): `scripts/agent-build` turns incremental state back on for that profile, so agents keep it too.
 
 Use `just mac-play profile=dev` for quick behaviour checks. To keep rebuilding
 in the same Cargo profile as you edit, run the matching binary with
