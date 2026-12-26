@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words};
+use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, UP, WAIT, WHO, Words, otherwise, used};
 use super::read::{BLOCK_END, BLOCK_START, EVENT, NOT_YET, SCRIPT, SCRIPT_END, read_action, split};
 use super::{
     ACTORS, Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, MAX_NAME, Part, Placing,
@@ -76,6 +76,17 @@ pub fn write(base: &str, list: &EventList, level: &dyn Resolver) -> Result<Writt
         let mut found = Vec::new();
         check_event(e, list, i, &mut found);
         book.collect(e, level, &mut found);
+        findings.extend(found.into_iter().map(|(part, problem)| Finding {
+            event: Some(i),
+            name: e.name.clone(),
+            part,
+            problem,
+        }));
+    }
+    // Then what only their lines of script name.
+    for (i, e) in list.events.iter().enumerate() {
+        let mut found = Vec::new();
+        book.collect_scripts(e, level, &mut found);
         findings.extend(found.into_iter().map(|(part, problem)| Finding {
             event: Some(i),
             name: e.name.clone(),
@@ -206,6 +217,8 @@ enum Wants {
     Squad,
     /// Something to take off the map.
     Removable,
+    /// Whatever a line of script does with it.
+    Any,
 }
 
 impl Wants {
@@ -217,6 +230,7 @@ impl Wants {
             Wants::SquadPlace => k == Kind::SquadPlace,
             Wants::Squad => matches!(k, Kind::Squad(_)),
             Wants::Removable => matches!(k, Kind::Object | Kind::Squad(_)),
+            Wants::Any => true,
         }
     }
 
@@ -228,6 +242,7 @@ impl Wants {
             Wants::SquadPlace => Kind::SquadPlace.words(),
             Wants::Squad => Kind::Squad(0).words(),
             Wants::Removable => "an object or a squad",
+            Wants::Any => "a thing of the level",
         }
     }
 }
@@ -309,6 +324,42 @@ impl Book {
         }
     }
 
+    /// Declares the things of the level that only `e`'s lines of script use,
+    /// by the words the block gives their names. A row that a person turned
+    /// into script, with a remark or a change of its own, keeps the thing it
+    /// was about.
+    fn collect_scripts(&mut self, e: &Event, level: &dyn Resolver, found: &mut Found) {
+        let conditions = e.conditions.iter().enumerate().filter_map(|(i, c)| match c {
+            Condition::Script { test } => Some((Part::Condition(i), test)),
+            _ => None,
+        });
+        let actions = e.actions.iter().enumerate().filter_map(|(i, a)| match a {
+            Action::Script { lines } => Some((Part::Action(i), lines)),
+            _ => None,
+        });
+        for (part, lines) in conditions.chain(actions) {
+            let used = used(lines);
+            for name in level.names() {
+                if self.names.thing(&name).is_some() {
+                    continue;
+                }
+                let Some(thing) = level.find(&name) else { continue };
+                let own = self.base.labels.iter().find(|(text, ..)| *text == thing.label).map(|(_, w, _)| w.clone());
+                let word = own.unwrap_or_else(|| self.words.word(&name, otherwise(thing.kind)));
+                if used.contains(word.as_str())
+                    && let Err(problem) = self.thing(&name, Wants::Any, level)
+                {
+                    found.push((part, problem));
+                }
+            }
+            for word in words(lines).into_iter().filter_map(|w| w.strip_suffix(LOCKED)) {
+                if self.names.thing_at(word).is_some() {
+                    self.names.locked.insert(word.to_string());
+                }
+            }
+        }
+    }
+
     fn thing(&mut self, name: &str, wants: Wants, level: &dyn Resolver) -> Result<(), Problem> {
         let fits = |kind: Kind| {
             if wants.takes(kind) {
@@ -331,7 +382,7 @@ impl Book {
             if slot > 15 {
                 return Err(Problem::Slot { name: name.into(), slot });
             }
-            let word = self.words.take(name, "squad");
+            let word = self.words.take(name, otherwise(thing.kind));
             let decl = format!("const {word} = {slot} {}", shown(&word));
             (word, decl)
         } else {
@@ -356,7 +407,7 @@ impl Book {
                     let other = self.names.things.get(at).map(|t| t.name.clone()).unwrap_or_default();
                     return Err(Problem::SameLabel { name: name.into(), other });
                 }
-                let word = self.words.take(name, "thing");
+                let word = self.words.take(name, otherwise(thing.kind));
                 let kind = match thing.kind {
                     Kind::Area => "zone",
                     Kind::SquadPlace => "objects",
@@ -460,7 +511,14 @@ fn check_trigger(t: &Trigger, list: &EventList) -> Result<(), Problem> {
         Trigger::Timer { after } => range("the time", after.0, 1, i64::from(i32::MAX)),
         Trigger::ObjectiveSet { text: objective } => {
             text(objective)?;
-            let sets = |a: &Action| matches!(a, Action::Objective { text, .. } if text == objective);
+            // A line of script may be what sets it: the row, with a remark.
+            let sets = |a: &Action| match a {
+                Action::Objective { text, .. } => text == objective,
+                Action::Script { lines } => {
+                    lines.contains(&quote(objective)) && words(lines).iter().any(|w| w.ends_with(SET))
+                }
+                _ => false,
+            };
             if list.events.iter().flat_map(|e| &e.actions).any(sets) {
                 Ok(())
             } else {

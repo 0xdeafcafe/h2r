@@ -179,7 +179,10 @@ fn marked_rows(
 /// [`DIALOG_ROWS`]. Siege marks five of its rows and has two options more
 /// (the overtime and the rounds), so its dialog is its whole options page.
 /// If the unmarked options would overflow, they stay in More Options.
-/// Append the clock when a slot remains. An unmarked script has no rows.
+/// Append the clock when a slot remains, and the hour after it. Incursion
+/// has no hour row: its expedition starts in the afternoon and runs into
+/// the night (`game_render::sky_light_package`), and an hour picked here
+/// would take that clock's place. An unmarked script has no rows.
 pub fn dialog_rows_with(
     record: &GameVariant,
     ir: &Ir,
@@ -216,7 +219,7 @@ pub fn dialog_rows_with(
             values: vec![(0, "Map default".into()), (1, "On".into())],
         });
     }
-    if rows.len() < DIALOG_ROWS {
+    if rows.len() < DIALOG_ROWS && ir.header.game_type != ::rules::types::Type::Incursion {
         rows.push(time_of_day_row(ext.time_of_day));
     }
     rows

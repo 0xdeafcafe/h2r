@@ -4,7 +4,7 @@
 //! event again from what it read and holds that to the source token by
 //! token, so a change it did not understand is a finding and never a loss.
 
-use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, WAIT, WHO};
+use super::names::{CLOCK, DONE, LOCKED, Named, Names, SET, WAIT, WHO, Words, otherwise};
 use super::write::{Line, action, braces, render};
 use super::{
     Action, Audience, Condition, Decimal, Door, Event, EventList, Finding, Kind, Part, Placing, Problem, Repeat,
@@ -157,7 +157,7 @@ pub fn read(source: &str) -> Result<Script, Vec<Finding>> {
                 declared.push((*head, format!("{word}{DONE}")));
             }
         }
-        findings.extend(dropped(&list, &names, &declared));
+        findings.extend(dropped(&base, &list, &names, &declared));
     }
     if findings.is_empty() { Ok(Script { base, list }) } else { Err(findings) }
 }
@@ -168,8 +168,10 @@ fn is_done(line: &str, word: &str) -> bool {
 }
 
 /// A word the block declares that no row of the list needs, while a line of
-/// script uses it: writing the list again would take it away.
-fn dropped(list: &EventList, names: &Names, declared: &[(u32, String)]) -> Vec<Finding> {
+/// script uses it, and that writing the list again would take away. The
+/// writer finds a thing of the level by the word its name makes, so only a
+/// word its name does not make is gone.
+fn dropped(base: &str, list: &EventList, names: &Names, declared: &[(u32, String)]) -> Vec<Finding> {
     let mut used: Vec<&str> = Vec::new();
     for e in &list.events {
         for a in &e.actions {
@@ -184,7 +186,20 @@ fn dropped(list: &EventList, names: &Names, declared: &[(u32, String)]) -> Vec<F
         }
     }
     let needed = needed(list, names);
-    let gone = declared.iter().filter(|(_, w)| used.contains(&w.as_str()) && !needed.contains(w));
+    // The words the writer will give: the rows' things first, then the ones
+    // the lines of script use.
+    let own = words(base);
+    let mut give = Words::new(base);
+    let (rows, scripts): (Vec<&Named>, Vec<&Named>) = names.things.iter().partition(|t| needed.contains(&t.word));
+    let mut kept: Vec<&str> = Vec::new();
+    for (t, row) in rows.into_iter().map(|t| (t, true)).chain(scripts.into_iter().map(|t| (t, false))) {
+        // A label of the script's own keeps its word.
+        if own.contains(&t.word.as_str()) || give.take(&t.name, otherwise(t.kind)) == t.word || row {
+            kept.push(&t.word);
+        }
+    }
+    let stays = |w: &String| needed.contains(w) || kept.contains(&w.strip_suffix(LOCKED).unwrap_or(w));
+    let gone = declared.iter().filter(|(_, w)| used.contains(&w.as_str()) && !stays(w));
     gone.map(|(line, _)| at_line(None, Part::Event, Problem::Changed { line: *line })).collect()
 }
 
