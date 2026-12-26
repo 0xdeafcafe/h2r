@@ -8,7 +8,7 @@ mod library;
 mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
-mod world;
+pub(super) mod world;
 
 use super::shell::{Screen, SharedPane};
 

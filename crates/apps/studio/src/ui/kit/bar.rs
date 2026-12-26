@@ -232,3 +232,46 @@ pub(crate) fn steer_note(ui: &Ui, field: &str) {
     text(ui, &theme::paint(), x + space::WORD + size::ICON + space::ICON, y, size::BAND, w, t::TEXT, &words);
     ui.dummy([w, size::BAND]);
 }
+
+/// A word on a bar, before the combo it names. What comes next goes beside
+/// it.
+pub(crate) fn word(ui: &Ui, words: &str) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.calc_text_size(words)[0].ceil();
+    text(ui, &theme::paint(), x + space::ICON, y, size::TOOL, w, t::LABEL, words);
+    ui.dummy([w + 2.0 * space::ICON, size::TOOL]);
+    ui.same_line_with_spacing(0.0, 0.0);
+}
+
+/// The two ends of a bar `width` wide, after its [`ground`]: `left` from
+/// its start, and `right`, `right_w` wide, against its end. `right` is
+/// always whole; `left` is cut off where it would run under it.
+pub(crate) fn ends(ui: &Ui, width: f32, right_w: f32, left: impl FnOnce(), right: impl FnOnce()) {
+    let [x, y] = ui.cursor_screen_pos();
+    let end = x + width - 2.0 * space::ICON;
+    let from = (end - right_w).max(x);
+    ui.with_clip_rect([x, y - space::ICON], [(from - space::WORD).max(x), y + size::TOOL + space::ICON], true, left);
+    ui.set_cursor_screen_pos([from, y]);
+    right();
+}
+
+/// The room a gap between two groups of a bar takes ([`gap`]).
+pub(crate) const GAP: f32 = 2.0 * space::ICON + 1.0;
+/// The room between two parts of a group ([`next`]).
+pub(crate) const NEXT: f32 = 2.0;
+
+/// The chip at the foot of the 3D view, its left end at `at` and its foot
+/// there too: a name, then what is said of it, dim. At most `room` wide.
+pub(crate) fn facts(ui: &Ui, at: [f32; 2], room: f32, name: &str, facts: &str) {
+    let inset = 2.0 * space::WORD;
+    let name_w = ui.calc_text_size(name)[0].min((room - inset).max(0.0)).ceil();
+    let facts_w = if facts.is_empty() { 0.0 } else { ui.calc_text_size(facts)[0].ceil() + space::WORD };
+    let w = (name_w + facts_w + inset).min(room);
+    let [x, y] = [at[0], at[1] - size::TOOL];
+    ui.set_cursor_screen_pos([x, y]);
+    glass(ui, [w, size::TOOL]);
+    let dl = theme::paint();
+    text(ui, &dl, x + space::WORD, y, size::TOOL, name_w + 1.0, t::TEXT, name);
+    let after = x + space::WORD + name_w + space::WORD;
+    text(ui, &dl, after, y, size::TOOL, x + w - space::WORD - after + 1.0, t::LABEL, facts);
+}

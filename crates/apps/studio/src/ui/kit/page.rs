@@ -606,6 +606,9 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("With an eye", &mut |state| {
             Row::new("eye", "Spawns").icon(Icon::Players).list().does("A layer of the level").trail(Icon::Show, "Hide", "Hides the layer in the 3D view").dim(state == State::Changed).selected(state.on(), true).off(state.off()).show(ui);
         });
+        row("An eye on hover", &mut |state| {
+            Row::new("eye-waits", "Crates").icon(Icon::Crate).note("61").list().does("A group of the level").trail_on_hover(Icon::Show, "Hide", "Hides them in the 3D view").selected(state.on(), true).off(state.off()).show(ui);
+        });
         row("Card row", &mut |state| {
             let tip = Tip::new("Coagulation", "Opens the level");
             Card { id: "level", tip, note: "multiplayer", picture: None, icon: Icon::Level, selected: state.on(), off: state.off() }.row(ui, COLUMN - 8.0);
@@ -679,6 +682,22 @@ fn panes(ui: &Ui, s: &mut Sample) {
         s.choice = n;
     }
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    heading(ui, "Options of the tool in hand");
+    let from = ui.cursor_screen_pos();
+    bar::ground(ui, 900.0, size::TOOLBAR);
+    bar::ends(
+        ui,
+        900.0,
+        size::TOOL,
+        || {
+            bar::word(ui, "Axes");
+            Combo::new("kit-axes", Tip::new("Axes", "The arrows follow the world, or the thing"), "World", 68.0).bar().choose(ui, &["World", "Its own"], 0);
+        },
+        || {
+            Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);
+        },
+    );
+    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();
     for (n, focused) in [true, false].into_iter().enumerate() {
@@ -715,6 +734,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     }
     ui.set_cursor_screen_pos([gx + 10.0, gy + 84.0]);
     bar::steer_note(ui, "Camera");
+    bar::facts(ui, [gx + 400.0, gy + 108.0], 280.0, "warthog", "4.6 × 2.9 × 2.4 units");
     end_at(ui, [gx, gy + 120.0 + space::EDGE]);
     heading(ui, "Status bar");
     for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {
