@@ -3,9 +3,7 @@
 //! reason, never silent (§8).
 //!
 //! **Answering arms.** The broadphase batch update (`broadphase`), the
-//! island integrate (`0x316a20`, `island_integrate`: the island solve or
-//! each entity's unconstrained virtuals, on a journal), the deactivation
-//! test (`0x316b30`, `deactivation`), the convex agent's process call
+//! deactivation test (`0x316b30`, `deactivation`), the convex agent's process call
 //! (`0x2eeb40`, `convex_agent`: the separated-pair path), the closest-feature query (`0x3048a0`,
 //! `convex_query`: the whole query, the triangle case and its penetration
 //! call included) and the add-point call (`0x302c70`, `contact_point`:
@@ -37,7 +35,9 @@
 //! `eflags` is not modelled, and no differential test pins it, so an
 //! applied motion could not be shown to leave the guest's registers.
 
-use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, island_integrate, motion};
+use super::{broadphase, contact_commit, contact_point, convex_agent, convex_query, deactivation, motion};
+#[cfg(feature = "differential")]
+use super::island_integrate;
 use sim_collision_bridge::mopp::boxq as mopp_box;
 use runtime::{CpuAbi, Guest};
 use std::cell::RefCell;
@@ -229,6 +229,7 @@ fn enter<P>(
 
 /// The island integrate's arm, at its entry: as [`broadphase_enter`]. A
 /// decline is counted by reason as well as on the arm.
+#[cfg(feature = "differential")]
 pub fn integrate_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     use sim_havok::{island_integrate as model, island_solve};
     enter(
@@ -250,7 +251,7 @@ pub fn integrate_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     )
 }
 
-/// The deactivation test's arm, at its entry: as [`integrate_enter`].
+/// The deactivation test's arm, at its entry: as [`broadphase_enter`].
 pub fn deactivation_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     use sim_havok::deactivation as model;
     enter(
@@ -268,7 +269,7 @@ pub fn deactivation_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     )
 }
 
-/// The convex agent's process call's arm, at its entry: as [`integrate_enter`].
+/// The convex agent's process call's arm, at its entry: as [`broadphase_enter`].
 pub fn convex_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     use sim_havok::convex as model;
     enter(
@@ -286,7 +287,7 @@ pub fn convex_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     )
 }
 
-/// The closest-feature query's arm, at its entry: as [`integrate_enter`].
+/// The closest-feature query's arm, at its entry: as [`broadphase_enter`].
 pub fn query_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     use sim_havok::closest as model;
     enter(
@@ -316,7 +317,7 @@ pub fn query_refusal(cpu: &CpuAbi, guest: &Guest) -> &'static str {
     }
 }
 
-/// The add-point call's arm, at its entry: as [`integrate_enter`].
+/// The add-point call's arm, at its entry: as [`broadphase_enter`].
 pub fn point_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
     use sim_havok::contact_point as model;
     enter(
@@ -345,7 +346,7 @@ pub enum Commit {
     Guest,
 }
 
-/// The contact commit's arm, at its entry: as [`integrate_enter`], except
+/// The contact commit's arm, at its entry: as [`broadphase_enter`], except
 /// that an answer stops at the world listener walk.
 pub fn commit_enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Commit {
     use sim_havok::commit as model;

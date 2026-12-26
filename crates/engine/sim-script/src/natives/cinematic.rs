@@ -5,8 +5,8 @@
 //! `cinematic_start` (`0x2a9740`) and `cinematic_stop` (`0x2a9760`) are
 //! one call each of `0x0013bff0` and `0x0013ca80`, the cinematic system's
 //! entry and exit; both run here, over the area host traits.
-use super::{Body, Host, HostResult, Spec, VOID};
-use hs::vm::Cell;
+use super::{Body, Host, HostResult, NONE, Spec, VOID};
+use hs::vm::{Cell, fistp};
 
 /// The object type bit of a projectile (type 5).
 const PROJECTILES: u32 = 1 << 5;
@@ -14,8 +14,32 @@ const PROJECTILES: u32 = 1 << 5;
 /// sweep is skipped.
 const SKIP_PROJECTILE_SWEEP: u8 = 4;
 
-/// The cinematic state block (`[0x00510c50]`).
+/// One side of a depth-of-field transition. A negative duration keeps the
+/// current blend for that side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlurTransition {
+    pub from: f32,
+    pub to: f32,
+    pub seconds: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlurSide {
+    Near,
+    Far,
+}
+
+/// Cinematic state and screen effects.
 pub trait CinematicHost {
+    fn title_index(&mut self, slot: u8) -> HostResult<i16>;
+    fn set_title_index(&mut self, slot: u8, title: i16) -> HostResult<()>;
+    fn set_title_elapsed(&mut self, slot: u8, ticks: i16) -> HostResult<()>;
+    fn frame_time(&mut self) -> HostResult<f64>;
+    fn set_focus(&mut self, focus: f32) -> HostResult<()>;
+    fn set_blur(&mut self, side: BlurSide, from: f32, to: f32, start: f32, end: f32) -> HostResult<()>;
+    fn bitmap_type(&mut self, bitmap: u32) -> HostResult<u16>;
+    fn bitmap_count(&mut self, bitmap: u32) -> HostResult<i32>;
+    fn set_environment_map_bitmap(&mut self, bitmap: u32) -> HostResult<()>;
     /// Mark the unit's first live playback for the recording phase to finish.
     fn kill_recording(&mut self, unit: u32) -> HostResult<()>;
     /// The skip byte (`+6`).
@@ -37,6 +61,50 @@ pub trait CinematicHost {
     fn hud_fade(&mut self, target: u32, seconds: u32) -> HostResult<()>;
     /// The render state record's first byte (`[[0x0050934c]]`).
     fn set_render_cinematic(&mut self, on: bool) -> HostResult<()>;
+}
+
+/// Start elapsed time below zero for a delayed title. A full queue
+/// leaves the clock untouched, even for an immediate title.
+pub(super) fn queue_title(h: &mut dyn Host, title: i16, delay: f32) -> HostResult<()> {
+    for slot in 0..4 {
+        if h.title_index(slot)? == -1 {
+            h.set_title_index(slot, title)?;
+            let ticks = fistp(f32::from(h.ticks_per_second()?) * delay);
+            return h.set_title_elapsed(slot, ticks.wrapping_neg() as i16);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn set_depth_of_field(
+    h: &mut dyn Host,
+    focus: f32,
+    near: BlurTransition,
+    far: BlurTransition,
+) -> HostResult<()> {
+    if !h.has_camera_settings()? {
+        return Ok(());
+    }
+    // Preserve negative zero and unordered focus values.
+    h.set_focus(if focus < 0.0 { 0.0 } else { focus })?;
+    for (side, blend) in [(BlurSide::Near, near), (BlurSide::Far, far)] {
+        if blend.seconds >= 0.0 {
+            // Each side samples the clock separately. Add before rounding.
+            let start = h.frame_time()?;
+            let end = start + f64::from(blend.seconds);
+            h.set_blur(side, blend.from, blend.to, start as f32, end as f32)?;
+        }
+    }
+    Ok(())
+}
+
+/// Only a nonempty cube map replaces the current bitmap.
+pub(super) fn select_environment_map(h: &mut dyn Host, bitmap: u32) -> HostResult<()> {
+    const CUBE_MAP: u16 = 2;
+    if h.has_camera_settings()? && bitmap != NONE && h.bitmap_type(bitmap)? == CUBE_MAP && h.bitmap_count(bitmap)? > 0 {
+        h.set_environment_map_bitmap(bitmap)?;
+    }
+    Ok(())
 }
 
 /// 1.0 (`[0x0045dbc0]`), the full letterbox.

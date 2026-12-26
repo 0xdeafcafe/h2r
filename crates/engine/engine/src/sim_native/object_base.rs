@@ -1,3 +1,5 @@
+#![cfg(feature = "differential")]
+
 //! Base object function imports. StringIDs, the PRNG parameters and the
 //! normalized random scale belong to the loaded image. The constants here
 //! identify operand locations, so the public source carries no retail IDs.

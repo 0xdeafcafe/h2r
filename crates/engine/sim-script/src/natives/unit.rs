@@ -39,6 +39,8 @@ const LATCH_LOOK: u32 = 0x1000 | 0x2000;
 
 /// Unit and player state the builtins reach.
 pub trait UnitHost {
+    /// The object list of seated unit children, or the none handle.
+    fn unit_riders(&mut self, unit: u32) -> HostResult<u32>;
     /// Unchecked read: a unit body's seat word (`+0x1fc`), 0xffff out of a
     /// vehicle.
     fn unit_seat(&mut self, unit: u32) -> HostResult<u16>;

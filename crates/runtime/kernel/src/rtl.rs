@@ -138,6 +138,12 @@ impl TimeFields {
     }
 }
 
+/// GetLocalTime uses zero bias for the console's unconfigured time zone.
+pub(super) fn calendar(time: u64) -> runtime::services::Calendar {
+    let t = TimeFields::from_time(time);
+    [t.year, t.month, t.day, t.hour, t.minute, t.second]
+}
+
 impl Core {
     pub(crate) fn rtl_call(&mut self, memory: &mut Guest, a: &Args) -> Result<Action, GuestFault> {
         match a.export.ordinal {
