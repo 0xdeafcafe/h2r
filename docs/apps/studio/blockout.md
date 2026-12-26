@@ -90,7 +90,7 @@ rows. Open **Face overrides** or **Checks** for per-face edits or measurements.
 | Pillar, Arch | click, then drag the size | `Cylinder`, `Arch` | a doorway the widest picked vehicle clears |
 | Rock | click; the wheel rerolls the seed | the natural set | by shape |
 | Water | drag a rectangle on the grid ([Water](#water)) | a `Block` of `form: water`, 8 u thick | the dragged plan, its top at the ground |
-| Terrain | brush strokes: raise, lower, flatten, smooth, ramp between two points | height samples | radius 4 cells |
+| Terrain | the ground tool's strokes and ramps ([ground.md](ground.md), "Operations") | height samples | radius 4 cells |
 | Zone | drag a box; a Door is an Arch or a gap marked as a portal | a cluster and its portals | |
 | Plan | paint regions, draw paths, drop points and tips | `plan.yaml` | |
 
@@ -263,7 +263,8 @@ same bytes, as `forge-shapes` promises for a definition.
 planes (`collision_build::Limits::HALO2`). The build triangulates
 adaptively: flat ground merges into large triangles, and a path's edges
 and a brush's footprint are kept exact. The budget is 16,000 terrain
-triangles; a level over it is refused with the cells that cost most.
+triangles; over it the detail falls to what fits, and a level whose exact
+edges alone need more is refused with the blocks that cost most.
 Render and collision use the same triangles, so a bullet never hits air.
 The sheet, its brushes and this triangulation are the `ground-edit` crate
 ([ground.md](ground.md)); the block-out build does not read one yet.

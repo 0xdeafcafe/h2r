@@ -4897,6 +4897,7 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "game-registry",
+ "ground-edit",
  "h1-game",
  "h2-game",
  "h3-game",
