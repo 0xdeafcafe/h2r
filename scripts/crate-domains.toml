@@ -4,6 +4,8 @@
 # of other domains its crates may depend on; a domain always may use itself.
 # `cargo xtask crate-graph layers --check` enforces it on normal and build
 # dependencies (dev-dependencies are free).
+# The engine and h2-game may never reach extensions transitively, even
+# through an exception. Only the app selects extension implementations.
 #
 # `crates` places every crate, including ones that have not landed yet.
 # Once a crate sits in a domain directory the directory is the truth, and

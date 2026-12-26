@@ -371,7 +371,10 @@ The optional third argument selects another private directory.
   both to match. An unmatched access remains unresolved. Extraction
   conflicts appear in `extraction-rejects.tsv`.
   For `override:widen` rows, the original byte span identifies the source
-  field and `rust_type` gives the owned width. These rows come from
+  field. The core retains retail widths. The `extension` column names the
+  provider of the wider `rust_type`, and `param` names the associated type
+  selected by the app. For array fields it selects the element type.
+  Blank cells leave the field independent of extensions. These rows come from
   `scripts/port-plan/tables/widen.awk` and take precedence over inferred
   fields. Use the cited decoder for packed bits, flags and sentinels.
   `sites.sh` lists overlapping reads and writes in `width-review.tsv` for

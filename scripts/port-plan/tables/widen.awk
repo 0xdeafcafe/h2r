@@ -63,7 +63,7 @@ function alias(t,key,size,side,src){
 }
 function field(t,f,o,w,src,ty,    k,i){
     k=t SUBSEP o
-    fields[k]=t OFS f OFS o OFS w OFS (ty?ty:"u32") OFS "" OFS "override:widen " src
+    fields[k]=t OFS f OFS o OFS w OFS (ty?ty:"u32") OFS "" OFS "override:widen " src OFS "level-geo" OFS "GeometryLimits::Index"
     for(i=o;i<o+w;i++) occupied[t,i]=1
 }
 FILENAME==ARGV[1] {
@@ -75,7 +75,12 @@ FILENAME==ARGV[1] {
     print > (out "/owner")
     next
 }
+FNR==1 {
+    if(NF==7) { $8="extension";$9="param" }
+    if(NF!=9 || $8!="extension" || $9!="param"){bad=1;exit 1}
+}
 FNR>1 {
+    if(NF==7){$8="";$9=""}
     for(i=$3;i<$3+$4;i++) if(($1,i) in occupied) next
 }
 {print > (out "/field")}
