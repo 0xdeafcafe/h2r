@@ -21,9 +21,9 @@ const ALIKE: usize = 12;
 
 const LIST: MethodDef = def(
     m::PALETTES_LIST,
-    "What a level can be filled with, from every map on the owner's disc (docs/apps/studio/level-palettes.md): the entries of a `palette` (rocks, plants, animals, human, covenant, forerunner, flood, vehicles, weapons, lights, game, wreckage, decals; `unsorted` for what nothing speaks for; none for every palette), narrowed by `look` (who made it), a `map` it is in and `text` (words, each in its name, path, kind or materials), a page at a time. `route` says what placing it takes: `here` (the open level holds it), `bring` (place.scatter with `bring: true`), `structure` (a level's own rock, built from the disc by its `recipe`) or `no`, with the `reason`. `palettes` counts every palette under the same `look`, `map` and `text`. The first call reads the disc in the background and keeps what it finds: until that is done `reading` says how far it is, and the lists are empty. REFUSED with no Halo 2 disc to read",
+    "What a level can be filled with, from every map on the owner's disc (docs/apps/studio/level-palettes.md): the entries of a `palette` (rocks, plants, cover, animals, human, covenant, forerunner, flood, vehicles, weapons, lights, game, wreckage, decals; `unsorted` for what nothing speaks for; none for every palette), narrowed by `look` (who made it), a `map` it is in and `text` (words, each in its name, path, kind or materials), a page at a time. `route` says what placing it takes: `here` (the open level holds it), `bring` (place.scatter with `bring: true`), `structure` (a level's own rock, built from the disc by its `recipe`) or `no`, with the `reason`. `palettes` counts every palette under the same `look`, `map` and `text`. The first call reads the disc in the background and keeps what it finds: until that is done `reading` says how far it is, and the lists are empty. REFUSED with no Halo 2 disc to read",
     r#"{"palette?":"string","look?":"string","map?":"string","text?":"string","offset?":"integer","limit?":"integer (default 60, at most 500)"}"#,
-    r#"{"total":"integer","offset":"integer","entries":"[{id:string (place.scatter's item.tag),name:string,kind:string,palette:string|null (null: unsorted),look:string|null,extents:[x,y,z]|null,radius:number (across the floor),maps:[string],moves:string,collision:boolean,physics:boolean,why:string (what sorted it),route:here|bring|structure|no,reason:string|null,recipe:string|null,favourite:boolean}]","palettes":"[{id,title,count}]","unsorted":"integer","reading":"{done:integer,total:integer (0 until the maps are counted),map:string (the last one read)}|null"}"#,
+    r#"{"total":"integer","offset":"integer","entries":"[{id:string (place.scatter's item.tag),name:string,kind:string,palette:string|null (null: unsorted),look:string|null,extents:[x,y,z]|null,radius:number (across the floor),maps:[string],from:string (the level it was first read from, and how many more),moves:string,collision:boolean,physics:boolean,why:string (what sorted it),route:here|bring|structure|no,reason:string|null,recipe:string|null,favourite:boolean}]","palettes":"[{id,title,count}]","unsorted":"integer","reading":"{done:integer,total:integer (0 until the maps are counted),map:string (the last one read)}|null"}"#,
     r#"{"palette":"rocks","text":"mossy"}"#,
 );
 
@@ -99,7 +99,7 @@ pub(super) fn route<'a>(app: &App, e: &'a Entry) -> Route<'a> {
     e.route(|group, path| app.placing_tag(&format!("{group}:{path}")).is_ok())
 }
 
-fn entry_json(app: &App, e: &Entry) -> Value {
+fn entry_json(app: &App, all: &Catalogue, e: &Entry) -> Value {
     let id = e.id();
     let route = route(app, e);
     let (reason, recipe) = match &route {
@@ -121,6 +121,7 @@ fn entry_json(app: &App, e: &Entry) -> Value {
         "extents": e.extents,
         "radius": e.footprint(),
         "maps": e.maps,
+        "from": all.from(e),
         "moves": e.moves.name(),
         "collision": e.collision,
         "physics": e.physics,
@@ -176,7 +177,7 @@ fn list(app: &mut App, p: &P) -> Reply {
     Ok(json!({
         "total": found.len(),
         "offset": offset,
-        "entries": found.iter().skip(offset).take(limit).map(|e| entry_json(app, e)).collect::<Vec<_>>(),
+        "entries": found.iter().skip(offset).take(limit).map(|e| entry_json(app, &catalogue, e)).collect::<Vec<_>>(),
         "palettes": Palette::ALL.map(|p| json!({"id": p.key(), "title": p.title(), "count": count(Within::One(p))})),
         "unsorted": count(Within::Unsorted),
         "reading": reading_json(reading),
@@ -193,12 +194,12 @@ fn similar(app: &mut App, p: &P) -> Reply {
     let rows: Vec<Value> = alike
         .iter()
         .map(|s| {
-            let mut v = entry_json(app, s.entry);
+            let mut v = entry_json(app, &catalogue, s.entry);
             (v["score"], v["why_alike"]) = (json!(s.score), json!(s.why));
             v
         })
         .collect();
-    Ok(json!({"of": entry_json(app, of), "entries": rows}))
+    Ok(json!({"of": entry_json(app, &catalogue, of), "entries": rows}))
 }
 
 fn favourite(app: &mut App, p: &P) -> Reply {
@@ -216,7 +217,7 @@ fn saved(app: &mut App) -> Reply {
     let shelf = app.palettes.shelf();
     let rows = |catalogue: &Catalogue, ids: &[String]| {
         let (found, gone) = shelf::look_up(catalogue, ids);
-        (found.into_iter().map(|e| entry_json(app, e)).collect::<Vec<_>>(), gone)
+        (found.into_iter().map(|e| entry_json(app, catalogue, e)).collect::<Vec<_>>(), gone)
     };
     let (favourites, mut missing) = rows(&catalogue, &shelf.favourites);
     let (recent, gone) = rows(&catalogue, &shelf.recent);

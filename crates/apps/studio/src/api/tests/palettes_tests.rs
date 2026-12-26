@@ -176,7 +176,7 @@ fn a_palette_is_listed_a_page_at_a_time_with_how_each_is_placed() {
     assert_eq!((ids(&v["entries"]), &v["entries"][0]["route"]), (vec!["tag:weap:objects\\test\\blaster"], &json!("here")));
     let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "animals"}));
     assert_eq!((ids(&v["entries"]), &v["entries"][0]["route"]), (vec!["tag:crea:objects\\test\\deer"], &json!("bring")));
-    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "plants"}));
+    let v = call(&mut api, &mut app, m::PALETTES_LIST, json!({"palette": "cover"}));
     assert_eq!((&v["entries"][0]["route"], &v["entries"][0]["reason"]), (&json!("bring"), &Value::Null), "{v}");
 
     // The counts follow what narrows the list.
