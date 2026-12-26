@@ -2426,6 +2426,9 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_PREVIEW
                         | m::GAME_AUDIO
                         | m::GAME_RESULT
+                        // A tag is tried in a game (play/try_it/tests.rs has one).
+                        | m::PREVIEW_TRY
+                        | m::PREVIEW_DO
                         // Live tag edits go to a paired game (api/tune/tests.rs pairs one).
                         | m::TUNE_PLAN
                         | m::TUNE_APPLY

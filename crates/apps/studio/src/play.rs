@@ -92,6 +92,7 @@ mod water;
 mod rendered_bsp;
 mod physics_lab;
 mod rebuild;
+pub mod try_it;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -530,6 +531,8 @@ pub struct Play {
     queue: Vec<Request>,
     /// The object standing for the tag being edited, in the own game.
     subject: subject::State,
+    /// The tag tried in the game (`play::try_it`).
+    trying: try_it::State,
     /// The grip inspector's state (`play::grip`).
     pub grip: grip::State,
     /// The VR section's state (`play::vr`).
@@ -651,6 +654,7 @@ impl Play {
             feedback: feedback::Feedback::default(),
             queue: Vec::new(),
             subject: Default::default(),
+            trying: Default::default(),
             grip: Default::default(),
             vr: Default::default(),
             bench: Default::default(),
@@ -2254,6 +2258,7 @@ impl Play {
         }
         // Every write's deliveries (docs/apps/studio/live-editors.md).
         self.fan_out(app);
+        self.try_update(app, now);
         let loaded = self.baseline.as_ref()
             .filter(|_| self.edits.world == Some(app.session.world_rev()))
             .map(|(_, base)| base);
@@ -2425,6 +2430,7 @@ impl Play {
                 }
                 Request::Grip(op) => self.grip_request(app, op),
                 Request::Possession(id) => self.possession_request(app, id),
+                Request::Try(op) => self.try_request(app, op),
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
@@ -2982,6 +2988,7 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
+            (Purpose::Try(ticket), result) => self.try_answer(app, ticket, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
             (Purpose::VrEditor, result) => self.editor_answer(app, method, result),
