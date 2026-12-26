@@ -127,6 +127,8 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 			it.reason = "review-existing"
 		case p.Crate == "":
 			it.reason = "unplaced"
+		case p.PointerResult:
+			it.reason = "review-pointer-result"
 		case !covered:
 			it.reason = "partial-paths"
 		default:

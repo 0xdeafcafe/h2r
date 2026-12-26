@@ -470,7 +470,9 @@ addresses to source bytes. Replay metadata and signatures still require a
 trusted producer.
 
 The command joins raw signatures to `modules.tsv` and checks `native.tsv`.
-It records every decision in `intake.tsv`. Existing claims, incomplete path
+It records every decision in `intake.tsv`. A pointer or reference in the
+demangled declaration before the argument list requires review even when
+the Rust body returns an integer. Existing claims, incomplete path
 coverage, missing placements, destination collisions and lexical screening
 failures stay out of the candidate tree. Review each candidate's types,
 callees and live callers before integrating it. Staging changes no game

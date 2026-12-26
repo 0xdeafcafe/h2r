@@ -12,6 +12,7 @@ import (
 
 type cleanPlace struct {
 	Crate, Folder, Existing string
+	PointerResult           bool
 }
 
 var (
@@ -43,7 +44,12 @@ func cleanPlacements(signatures, modules, native string) (map[string]cleanPlace,
 		if module != "" && !placementModule.MatchString(module) {
 			return nil, fmt.Errorf("%s: %s: invalid module %q", signatures, entry, module)
 		}
-		places[entry] = byModule[module]
+		p := byModule[module]
+		// Demangled pointer returns can become plain integers in a replayed body.
+		// Keep them out of owned code even when no memory operation is visible.
+		declaration, _, _ := strings.Cut(symbols[entry][3], "(")
+		p.PointerResult = strings.ContainsAny(declaration, "*&")
+		places[entry] = p
 	}
 	// A ledger claim blocks duplicate work even without proof or a signature.
 	// Keep it separate from the suggested destination, which may disagree.

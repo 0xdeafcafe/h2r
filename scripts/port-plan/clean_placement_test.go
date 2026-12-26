@@ -64,3 +64,17 @@ func TestCleanPlacementsRejectInvalidInput(t *testing.T) {
 		})
 	}
 }
+
+func TestCleanPointerResults(t *testing.T) {
+	got, err := placementFixture(t,
+		"00000001\tmail\tm\tchar const * __stdcall sender(struct message const *)\n"+
+			"00000002\tmail\tn\tbool __stdcall present(struct message const *)\n"+
+			"00000003\tmail\to\tpublic: struct Message & __thiscall Inbox::first(void)\n",
+		"mail\tsim-net\tsimulation\tfact\tonline\n", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got["00000001"].PointerResult || got["00000002"].PointerResult || !got["00000003"].PointerResult {
+		t.Fatalf("incorrect pointer return classification: %#v", got)
+	}
+}

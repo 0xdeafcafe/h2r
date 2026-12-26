@@ -12,6 +12,7 @@ import (
 func TestCleanIntake(t *testing.T) {
 	const body = "pub fn double(value: u32) -> u32 { value.wrapping_mul(2) }\n"
 	for _, tc := range []struct{ kind, decision string }{
+		{"pointer", "review-pointer-result"},
 		{"good", "candidate"}, {"partial", "partial-paths"}, {"existing", "review-existing"}, {"unknown", "unplaced"}, {"collision", "destination-conflict"},
 		{"tamper", ""}, {"order", ""}, {"escape", ""}, {"failed", ""}, {"empty", ""}, {"crlf", ""}, {"target", ""}, {"duplicate", ""}, {"digestLF", ""},
 	} {
@@ -31,6 +32,8 @@ func TestCleanIntake(t *testing.T) {
 			place := cleanPlace{Crate: "sim-ai", Folder: "actor"}
 			allowed := map[string]bool{"00012000": true, "00012001": true}
 			switch tc.kind {
+			case "pointer":
+				place.PointerResult = true
 			case "partial":
 				manifest = strings.Replace(manifest, "2/2", "1/2", 1)
 			case "existing":
